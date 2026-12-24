@@ -34,9 +34,10 @@ import type { HeldFolder, PathClass } from "./ordinary-paths";
 import { shortFolder } from "./edit-folders";
 import { looksCredentialBearing, plainOf, ruleDisplay, ruleKeyHash, shownCode } from "./strings";
 import { ruleShapeOf } from "./bot-check";
-import { cardSay } from "./card-words";
+import { cardSay, type CardWords } from "./card-words";
 import { botOwnerPlugin } from "../runtime-sdk/turn-loop/only-backends";
 import { isAnyPluginId, isUserTurn, topPluginIdOf } from "@waifucave/moss-protocol";
+import { nameInLine } from "./title-name";
 
 /** A saved rule as it sits on disk: its key's hash (what a request matches on) and a scrubbed display string. */
 export interface StoredRule {
@@ -74,7 +75,7 @@ export interface MossApprovalRequest extends ApprovalRequest {
    *  reach it, and it asks on a small card (one path, no input JSON), no reviewer first; a saved "always" for that file
    *  still answers it, as at ask for risky actions. */
   outsideWriteRoots?: boolean;
-  /** With `outsideWriteRoots`: the folder the card offers as its second answer, "Let its file tools change files in <folder>" (a real folder the bot check chose, never one the requester names): the answer
+  /** With `outsideWriteRoots`: the folder the card offers as its second answer, "Any file in <folder>" (a real folder the bot check chose, never one the requester names): the answer
    *  `FOLDER_OPTION_ID` lets the bot's file tools write there with no card for the rest of the session. */
   folderOffer?: string;
   /** With `pathsUnresolved`: an agent's move or delete whose input names files its listing doesn't read
@@ -103,7 +104,7 @@ export function botDisplayName(name: Text | undefined, id: string, lang = "en"):
 export const UNRESOLVED_PATHS_REASON = "These paths weren't checked on the environment that runs this session, so this asks every time.";
 /** The card's reason for an agent's request that names files its listing doesn't show. */
 export const OUTSIDE_WRITE_ROOTS_REASON = "This file is outside the folders its commands may write to at \"Accept edits\" (your Documents-style folders and its own). Allow this one change?";
-/** The option id of the card's folder answer ("Let its file tools change files in <folder>"); the first option, `once`, is "Just this change". */
+/** The option id of the card's folder answer ("Any file in <folder>"); the first option, `once`, is "Just this file". */
 export function outsideFolderReason(computer: string | undefined, folder: string): string {
   return `This file is outside the folders its commands may write to at "Accept edits"${computer === undefined ? "" : ` on ${computer}`}. Its file tools may change files in ${folder} until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change.`;
 }
@@ -163,13 +164,34 @@ interface Pending {
 }
 
 const DEFAULT_OPTIONS: CardOption[] = [
-  { id: "approve", kind: "approve", label: "Approve" },
+  { id: "approve", kind: "approve", label: "Allow" },
   { id: "deny", kind: "deny", label: "Deny" },
 ];
+/** The answers of a card that binds a call between two environments: each end builds that card itself, and one that hasn't these words
+ *  yet would build another, so they stay as they were until every environment knows the new ones. */
+const BOUND_OPTIONS: CardOption[] = [{ id: "approve", kind: "approve", label: "Approve" }, DEFAULT_OPTIONS[1]!];
 
 /** How long a resolved card stays readable (`card.get`), and how many are kept at most. */
 export const RESOLVED_KEEP_MS = 24 * 60 * 60 * 1000;
 export const RESOLVED_KEEP_MAX = 2_000;
+
+/** A folder on its answer: one of the person's own by its name ("Documents"), any other by its end; the card's reason has it in full. */
+function folderName(folder: string): string {
+  return nameInLine(/^(?:\/Users|\/home|[A-Za-z]:\\Users)[\\/][^\\/]+[\\/]([^\\/]+)$/.exec(folder)?.[1]) ?? shortFolder(shownCode(folder));
+}
+
+/** The two lines of the small card about an app, or the person's own mouse and keyboard. It has no details, so what is good to know
+ *  about the app stands in view. */
+function accessWords(req: MossApprovalRequest): Pick<CardWords, "title" | "does" | "acts" | "by"> {
+  const a = req.access!, on = plainOf((a.on ?? req.computers[0] ?? "").toWellFormed()), where = on === "" ? "" : ` on ${on}`;
+  return {
+    title: a.kind === "foreground" ? "Use your mouse and keyboard?" : `Use ${plainOf(a.name.toWellFormed())}?`,
+    does: a.kind === "foreground" ? `move the pointer and type${where}` : a.name === "your own browser" ? `use your tabs and sign-ins${where}` : `use this app${where}`,
+    acts: ["reason"],
+    // (An agent of the person's is named as the question names it.)
+    ...(a.who === undefined || req.bot !== undefined ? {} : { by: a.who }),
+  };
+}
 
 /** A held folder's card, in plain words: what the folder is, and the file. */
 export function heldReason(h: HeldFolder): string {
@@ -432,7 +454,7 @@ export class MossApprovalBroker implements ApprovalBroker {
       card, effect: req.effect, computers: req.computers, ...(req.paths === undefined ? {} : { paths: req.paths }),
       ...(req.bot === undefined ? {} : { bot: req.bot, name: botDisplayName(name, req.bot) }), ...(req.session === undefined ? {} : { session: req.session }),
       ...(shape === undefined ? {} : { rule: { kind: shape.kind, target: shape.kind === "file" ? shortFolder(ruleDisplay(shape.target)) : ruleDisplay(shape.target) } }),
-      ...(req.headlineByBot === undefined ? {} : { headline: this.#headlineOf(req) }), ...(req.access !== undefined ? { words: { labels: { reason: "Good to know" }, ...req.words, ask: this.#accessQuestion(req, req.access), said: ["title", "computer"] } } : req.words === undefined ? {} : { words: req.words }),
+      ...(req.headlineByBot === undefined ? {} : { headline: this.#headlineOf(req) }), ...(req.access !== undefined ? { words: { labels: { reason: "Good to know" }, ...accessWords(req), ...req.words, ask: this.#accessQuestion(req, req.access), said: ["title", "computer"] } } : req.words === undefined ? {} : { words: req.words }),
     });
   }
 
@@ -515,13 +537,13 @@ export class MossApprovalBroker implements ApprovalBroker {
     const folderOffer = this.#outsideRoots(req) ? (req as MossApprovalRequest).folderOffer : undefined;
     const options = folderOffer !== undefined
       ? [
-        // The first approve option is the card's primary one: "Just this change" (the narrow answer); the folder answer follows it and never leads.
-        { id: "once", kind: "approve" as const, label: "Just this change" },
-        { id: FOLDER_OPTION_ID, kind: "approve" as const, label: `Let its file tools change files in ${shortFolder(shownCode(folderOffer))}` },
+        // The first approve option is the card's primary one: "Just this file" (the narrow answer); the folder answer follows it and never leads.
+        { id: "once", kind: "approve" as const, label: "Just this file" },
+        { id: FOLDER_OPTION_ID, kind: "approve" as const, label: `Any file in ${folderName(folderOffer)}` },
         DEFAULT_OPTIONS[1]!,
       ]
       : once || !this.#rememberable(req)
-      ? (req.options ?? DEFAULT_OPTIONS).filter((o) => o.remember === undefined)
+      ? (req.options ?? (req.binds === undefined && req.boundCard === undefined ? DEFAULT_OPTIONS : BOUND_OPTIONS)).filter((o) => o.remember === undefined)
       : req.options ?? ([
         DEFAULT_OPTIONS[0]!, { id: "always", kind: "approve", label: "Always allow", remember: "always" }, DEFAULT_OPTIONS[1]!,
       ]);

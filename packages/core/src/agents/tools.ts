@@ -145,7 +145,7 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
       inputSchema: {
         type: "object",
         properties: {
-          description: { type: "string", description: "A short title for the task, three to six words." },
+          description: { type: "string", description: "A short title for the task, three to six words, beginning with what is to be done (Write the packing list)." },
           prompt: { type: "string", description: "The task, as a complete brief." },
           // Not named `model`: the runtime puts one family's aliases (fable, opus, sonnet, haiku) into the `model` property of any tool
           // named Agent, this one included, so the model would be told those are the only choices.

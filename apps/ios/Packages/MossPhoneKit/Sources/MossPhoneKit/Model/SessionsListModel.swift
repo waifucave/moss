@@ -60,7 +60,7 @@ public final class SessionsListModel {
 
     /// Groups ordered by their newest session; sessions inside newest first. Archived sessions and bots' own threads stay out.
     public var groups: [SessionGroup] {
-        let visible = rows.filter { $0.archived != true && $0.bot == nil && $0.parent == nil }
+        let visible = rows.filter { $0.archived != true && $0.isListed }
         let grouped = Dictionary(grouping: visible, by: \.project)
         return grouped.map { SessionGroup(project: $0.key.isEmpty ? "No folder" : $0.key, sessions: $0.value.sorted { $0.updatedAt > $1.updatedAt }) }
             .sorted { ($0.sessions.first?.updatedAt ?? 0, $1.project) > ($1.sessions.first?.updatedAt ?? 0, $0.project) }

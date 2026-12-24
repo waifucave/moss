@@ -1,6 +1,8 @@
 import { embeddedHostPathProtection, validWalkStop, withWorkshopOpen, embeddedFileProtectionSupported, embeddedContextProtectionSupported, type EmbeddedHostPathProtection, type EmbeddedProtectionCapability } from "./embedded-path-protection";
 import * as embeddedHostApi from "@waifucave/clover-agent-runtime/embedded-host";
 import { isCompiledBinary } from "../build-kind";
+import { threadThatLoads } from "../loaded-thread";
+import { EMBEDDED_LOADED, EMBEDDED_SILENT_MS } from "./embedded-loaded";
 import { hostStorageFloorDescriptor, registerHostStoragePolicyConsumer } from "./host-storage-fence";
 // WS-23 (ruling R1): CHAT AND DISPATCH RUN THE MOSS RUNTIME EMBEDDED — one Bun Worker per session,
 // inside `moss-core`. A-M1 (spec §3.3): CODE SESSIONS DO TOO. No session spawns the `winter` binary
@@ -190,6 +192,8 @@ export interface EmbeddedSessionHostDeps {
   log?: (line: string) => void;
   /** Observer for tests (WS-23 review I-2): every engine start and every Worker close, in order. */
   onLifecycle?: (event: EmbeddedLifecycleEvent) => void;
+  /** Test seam: a session's thread as `make` makes it, and how long it may take to load (`EMBEDDED_SILENT_MS`). */
+  thread?: { make(real: () => Worker): Worker; silentMs: number };
   /** Test seams; production derives both from `isCompiledDaemon()`. */
   workerEntry?: string;
   workflowWorkerCommand?: () => EmbeddedWorkflowWorkerCommand;
@@ -474,6 +478,10 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
       spawn: options,
       workflowWorkerCommand,
       killGraceMs: deps.killGraceMs ?? EMBEDDED_KILL_GRACE_MS,
+      // (Another entry says nothing when it has loaded.)
+      ...(deps.workerEntry !== undefined ? {} : { createWorker: (entry: string, env: Record<string, string>) => threadThatLoads(() => { const real = () => new Worker(entry, { env } as WorkerOptions); return deps.thread?.make(real) ?? real(); }, {
+        loaded: (m) => (m as { kind?: unknown }).kind === EMBEDDED_LOADED.kind, silentMs: deps.thread?.silentMs ?? EMBEDDED_SILENT_MS, said: (line) => log(`embedded session ${sessionId}: ${line}`),
+      }) }),
       ...(startAfter !== undefined ? { startAfter } : {}),
       ...(policy ? { hostCodeProtection: policy } : {}),
       // The session's per-command sandbox (lane XC's mounts; agent runtime 0.0.99 across the Worker): its callback, and

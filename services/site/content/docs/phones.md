@@ -1,6 +1,6 @@
 ---
 title: The phone apps
-description: Choose MOSS or MOSS Code on iPhone and Android, pair with your environments, switch hosts and change settings.
+description: Choose MOSS or MOSS Code on iPhone and Android, pair with your environments, work on any of them and change settings.
 ---
 
 > **Not released yet.** Both phone apps are in development.
@@ -18,27 +18,27 @@ Both apps run on iPhone and Android and share the same connection and pairing co
 2. Open MOSS or MOSS Code on the phone. On the welcome screen, tap **Get started**, then **Scan a code**. Scan the QR code for the app you opened.
 3. Compare the four words on the phone with the card on the environment. If they match, confirm once on the environment. The phone waits for that answer. Cancel if the words differ.
 
-Pair once per host. When you open the other app on the same phone, it joins automatically and goes to Home. You don’t need a second scan or confirmation.
+Pair once. Your devices are [one group](/docs/pairing/): the phone then has all of your environments, with no second scan. When you open the other app on the same phone, it joins automatically.
 
 While **Connecting** is on screen, the app is reaching your environment. If it can’t connect, check that the environment is awake and running MOSS, then tap **Try again**. Use **Pair another environment** to add a different one.
 
 The connection is encrypted end to end, even through a [relay](/docs/relays/).
 
-## Switch between hosts
+## Your environments
 
-A host is the environment the phone connects to. You can pair with several. In the phone app, open **Settings** → **This phone** → **Hosts**. Tap **Add a host** to scan another code, or tap a name to switch.
-
-Each host keeps its own view. Switching changes which bots or sessions you see. It does not combine the hosts. If something seems to be missing, check which host is selected.
+**Settings** → **This phone** → **Environments** lists the environments the phone can connect to. Tap a name to connect through that one. MOSS Code shows the coding sessions of all of them, whichever one the phone is connected to. **Add an environment** scans the code of one that isn't paired with your other devices yet.
 
 ## Coding sessions on iPhone and Android
 
-Open MOSS Code. The sessions list groups sessions by folder. Tap an environment name at the top to narrow the list, or **All** to show them together. This filter leaves your host selection alone.
+Open MOSS Code. The sessions list has your projects, your [chats](/docs/moss-code/#chats) and your folders with their sessions. Tap an environment name at the top to narrow the list, or **All** to show them together.
 
 Open a session and tap **Session actions** at the top.
 
 - **Rename** changes the title. **Pin** keeps the session near the top. Choose **Unpin** to undo it.
 - **Archive** moves the session out of the active list. Choose **Archived** in the list menu to find it again.
 - **Changes** shows what changed. **Files** lets you browse the session’s folder.
+- **Move** takes the session to another of your environments.
+- **Side chats** opens the [side chats](/docs/moss-code/#side-chats) of the session, if it has any.
 
 ## Phone notifications
 
@@ -86,4 +86,4 @@ On a Windows or Linux environment, holding ⌘ on a hardware keyboard sends Ctrl
 
 ## If you lose a phone
 
-On each host, open MOSS → **Settings** → **Devices**. Press **Remove** beside the phone and answer the card. This ends its connection to that environment. To reconnect, you must pair again.
+On any of your environments, open MOSS → **Settings** → **Devices**. Press **Remove** beside the phone and answer the card. The phone is then out on all of your devices; one that is off cuts it off as soon as it is back and hears of it. To use the phone again, pair it again.

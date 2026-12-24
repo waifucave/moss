@@ -1,5 +1,5 @@
 // The card for an edit outside the shell's folders at accept edits offers, first, "Let it work in <folder>" (the file's folder, or its repository's top): the file tools then write there with no
-// card for the rest of the conversation, one card in place of one per edit. "Just this change" is the second answer and denies stay. Nothing else is relaxed: the secret, run-later, held and
+// card for the rest of the conversation, one card in place of one per edit. "Just this file" is the second answer and denies stay. Nothing else is relaxed: the secret, run-later, held and
 // fenced refusals run per path before the level, and the shell is given nothing (the shell's roots are its sandbox's).
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -78,8 +78,8 @@ describe("the card for an edit outside the shell's folders offers the folder fir
     await w.call(...write(file));
     const card = w.cards[0]!;
     expect(optionsOf(card)).toEqual(["once:approve", "folder:approve", "deny:deny"]);
-    expect(card.options[0]!.label).toEqual("Just this change");
-    expect(card.options[1]!.label).toEqual(`Let its file tools change files in ${shortFolder(w.places.elsewhere)}`);
+    expect(card.options[0]!.label).toEqual("Just this file");
+    expect(card.options[1]!.label).toEqual(`Any file in ${shortFolder(w.places.elsewhere)}`);
     const reason = card.fields.reason;
     expect(reason?.type === "text" ? reason.text : "").toContain("on Studio");
     expect(reason?.type === "text" ? reason.text : "").toContain(`change files in ${w.places.elsewhere} until this conversation ends or MOSS restarts`);
