@@ -11,35 +11,35 @@
 // * A plugin reaches only its own store and folder: the plugin is the one the host stamped (review S3), never one an
 //   argument names.
 import { SYNCED_STORE_LIMIT_BYTES } from "@waifucave/moss-plugin-sdk";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
+import { errorCode, fileLanded, queuedText, queueFileWrite } from "../../file-writes";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
 import { listenerArg, stringArg, type ApiHandlers } from "./router";
 import { pluginDataFolder, pluginPath, readJsonOrKeepAside } from "../paths";
-import { randomUUID } from "node:crypto";
 
 export { pluginDataFolder, pluginPath };
 
 export interface SyncedStoreBackend {
   read(pluginId: string): Record<string, unknown>;
   write(pluginId: string, values: Record<string, unknown>): void;
+  /** Resolves once what was last written is kept, and rejects when it couldn't be. Without it a write is kept when it returns. */
+  written?(pluginId: string): Promise<void>;
 }
 
-/** The store files under `<home>/settings/plugin-stores/<id>.json`, written whole through a temp file. */
+/** The store files under `<home>/settings/plugin-stores/<id>.json`, written whole beside the main thread (file-writes.ts); a read sees the newest. */
 export function fileSyncedStores(mossHome: string): SyncedStoreBackend {
   const file = (id: string) => `${pluginPath(join(mossHome, "settings", "plugin-stores"), id)}.json`;
   return {
     read(id) {
       const f = file(id);
+      const queued = queuedText(f);
+      if (queued !== undefined) return queued.text === undefined ? {} : JSON.parse(String(queued.text)) as Record<string, unknown>;
       return readJsonOrKeepAside(f, `${id}'s synced store`);
     },
     write(id, values) {
-      const f = file(id);
-      mkdirSync(dirname(f), { recursive: true, mode: 0o700 });
-      const tmp = `${f}.${process.pid}.${randomUUID()}.tmp`;
-      writeFileSync(tmp, JSON.stringify(values), { mode: 0o600 });
-      renameSync(tmp, f);
+      void queueFileWrite(file(id), JSON.stringify(values), { mode: 0o600, dirMode: 0o700, what: `${id}'s synced store` });
     },
+    written: (id) => fileLanded(file(id)),
   };
 }
 
@@ -107,6 +107,14 @@ export class SyncedStores {
       this.#changed?.(pluginId, key);
     } catch {
       // a listener's failure never undoes the write
+    }
+  }
+
+  /** Resolves once what was last set, deleted or taken for this plugin is on the disk: awaited before anyone is told it is kept, and before a
+   *  synced record says this computer holds it. */
+  async written(pluginId: string): Promise<void> {
+    try { await this.#backend.written?.(pluginId); } catch (err) {
+      throw new ContractError("failed", `the synced store couldn't be saved on this environment (${errorCode(err)}); MOSS keeps the change and tries again`);
     }
   }
 
@@ -188,8 +196,8 @@ export function storageApi(stores: SyncedStores): ApiHandlers {
   const key = (args: readonly unknown[]) => stringArg(args, 0, "a store key");
   return {
     "storage.synced.get": (ctx, args) => stores.get(ctx.pluginId, key(args)),
-    "storage.synced.set": (ctx, args) => void stores.set(ctx.pluginId, key(args), args[1]),
-    "storage.synced.delete": (ctx, args) => void stores.delete(ctx.pluginId, key(args)),
+    "storage.synced.set": (ctx, args) => { stores.set(ctx.pluginId, key(args), args[1]); return stores.written(ctx.pluginId); },
+    "storage.synced.delete": (ctx, args) => { stores.delete(ctx.pluginId, key(args)); return stores.written(ctx.pluginId); },
     "storage.synced.keys": (ctx) => stores.keys(ctx.pluginId),
     "storage.synced.watch": (ctx, args) => stores.watch(ctx.pluginId, listenerArg<string>(args, 0)),
   };

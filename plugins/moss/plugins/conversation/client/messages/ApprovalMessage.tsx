@@ -311,7 +311,7 @@ export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: Messag
           </div>
           <Away item={item} />
           {tool ? (
-            <CardAnswers item={item} first={ctx.keyCard === item.cardId} folded={folded} more={!all && !cut} onMore={() => setAll(true)} lead={<>
+            <CardAnswers item={item} session={ctx.session} first={ctx.keyCard === item.cardId} folded={folded} more={!all && !cut} onMore={() => setAll(true)} lead={<>
               <button ref={openRef} type="button" className="cl-conv-link-button cl-conv-approval__open" data-open-card>
                 {S.approvalOpen}
               </button>

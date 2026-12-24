@@ -34,6 +34,7 @@ import { installMarkerPath, parseInstallMarker, poolStateDir } from "./win-sandb
 import { dcomStatePath } from "./win-dcom";
 import { currentUserSid } from "../platform/win-pipe";
 import { blocking } from "../loop-watch";
+import { runHelper } from "./win-profile";
 
 /** `%LOCALAPPDATA%` as the shell knows it (`SHGetKnownFolderPath(FOLDERID_LocalAppData)`); null when it can't be read. */
 export function localAppDataWin(): string | null {
@@ -154,26 +155,37 @@ const runDisk = (argv: readonly string[], timeoutMs?: number): number => {
   } catch { return 1; }
 };
 const lstatDisk = (p: string) => { try { return lstatSync(p); } catch { return null; } };
-const runAsyncDisk = async (argv: readonly string[], timeoutMs?: number): Promise<number> => {
-  try {
-    const child = Bun.spawn([...argv], { stdout: "ignore", stderr: "ignore" });
-    if (timeoutMs === undefined) return await child.exited;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<number>((done) => { timer = setTimeout(() => { try { child.kill(); } catch { /* ended */ } done(-1); }, timeoutMs); });
-    return await Promise.race([child.exited, late]).finally(() => clearTimeout(timer));
-  } catch { return 1; }
+/** The longest any of them may take when its caller names no time. */
+const LOCK_MS = 600_000;
+/** Off the engine's main thread (`runHelper`): starting icacls holds the thread that starts it too. */
+const runAsyncOutDisk = async (argv: readonly string[], timeoutMs: number = LOCK_MS): Promise<{ code: number; out: string }> => {
+  const r = await runHelper(argv, { timeoutMs });
+  return { code: r.timedOut === true ? -1 : r.code, out: `${r.stdout}\n${r.stderr}` };
 };
+const runAsyncDisk = async (argv: readonly string[], timeoutMs?: number): Promise<number> => (await runAsyncOutDisk(argv, timeoutMs)).code;
 
-const runAsyncOutDisk = async (argv: readonly string[], timeoutMs?: number): Promise<{ code: number; out: string }> => {
-  try {
-    const child = Bun.spawn([...argv], { stdout: "pipe", stderr: "pipe" });
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = timeoutMs === undefined ? null : new Promise<number>((done) => { timer = setTimeout(() => { try { child.kill(); } catch { /* ended */ } done(-1); }, timeoutMs); });
-    const [out, err] = [new Response(child.stdout).text(), new Response(child.stderr).text()];
-    const code = await (late === null ? child.exited : Promise.race([child.exited, late])).finally(() => clearTimeout(timer));
-    return { code, out: `${await out.catch(() => "")}\n${await err.catch(() => "")}` };
-  } catch { return { code: 1, out: "" }; }
-};
+/** What the work below stops for: icacls run to its end (answered with its exit code, -1 when it ran past its time), or a short wait. The work is written
+ *  once and driven either way: `now` does each on the caller's thread, `later` off it, and the work goes on only when it is done. */
+type Stop = { argv: readonly string[]; timeoutMs?: number } | { sleepMs: number };
+type Work<T> = Generator<Stop, T, number>;
+function now<T>(work: Work<T>, deps: HomeRegistryDeps): T {
+  const run = deps.run ?? runDisk;
+  let step = work.next();
+  while (step.done !== true) {
+    const s = step.value;
+    if ("sleepMs" in s) { sleepSync(s.sleepMs); step = work.next(0); } else step = work.next(run(s.argv, s.timeoutMs));
+  }
+  return step.value;
+}
+async function later<T>(work: Work<T>, deps: HomeRegistryDeps): Promise<T> {
+  const run = deps.run ?? deps.runAsync ?? runAsyncDisk;
+  let step = work.next();
+  while (step.done !== true) {
+    const s = step.value;
+    if ("sleepMs" in s) { await Bun.sleep(s.sleepMs); step = work.next(0); } else step = work.next(await run(s.argv, s.timeoutMs));
+  }
+  return step.value;
+}
 /** What icacls said of a tree pass that didn't end clean: its failed count and the first path it names. */
 export function treeFailure(out: string): string {
   const n = /Failed processing (\d+) files/i.exec(out)?.[1];
@@ -295,7 +307,7 @@ export function registryStateWin(dir: string): RegistryState {
  *  takeover reads the list again instead of dropping another's name). A lock whose holder is no longer alive is taken over at once;
  *  one older than `staleLockMs` (a holder alive but stuck) too. Let go only when still its own. False when it couldn't be had within
  *  `lockWaitMs` (about a second on a start: never a long stall on the start's path). */
-function withRegistryLock(dir: string, deps: HomeRegistryDeps, fn: (mine: () => boolean) => boolean): boolean {
+function* withRegistryLock(dir: string, deps: HomeRegistryDeps, fn: (mine: () => boolean) => Work<boolean>): Work<boolean> {
   const lock = `${mossHomesRegistryFile(dir)}.lock`;
   const me = `${process.pid} ${Math.random().toString(36).slice(2, 12)}`;
   const read = (): string | null => { try { return readFileSync(lock, "utf8"); } catch { return null; } };
@@ -314,21 +326,21 @@ function withRegistryLock(dir: string, deps: HomeRegistryDeps, fn: (mine: () => 
       // Taken over only as it was read (a waiter beside this one may have taken it over already).
       if (stale && read() === held) { rmSync(lock, { force: true }); continue; }
       if (Date.now() >= until) return false;
-      sleepSync(2 + Math.floor(Math.random() * 10));
+      yield { sleepMs: 2 + Math.floor(Math.random() * 10) };
     }
   }
   const mine = (): boolean => read() === me;
-  try { return fn(mine); } finally { if (mine()) rmSync(lock, { force: true }); }
+  try { return yield* fn(mine); } finally { if (mine()) rmSync(lock, { force: true }); }
 }
 
 /** Writes the list whole: a new file made empty, given a list of its own (the person and SYSTEM, inheritance off), then written
  *  and renamed over the list (the rename keeps the new file's list). */
-function writeList(dir: string, homes: readonly string[], sid: string, deps: HomeRegistryDeps, mine: () => boolean = () => true): boolean {
+function* writeList(dir: string, homes: readonly string[], sid: string, deps: HomeRegistryDeps, mine: () => boolean = () => true): Work<boolean> {
   const file = mossHomesRegistryFile(dir);
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 10)}.tmp`;
   try {
     closeSync(openSync(tmp, "wx"));
-    if ((deps.run ?? runDisk)([icaclsOf(deps), tmp, "/inheritance:r", "/grant:r", `*${sid}:F`, "*S-1-5-18:F", "/L"]) !== 0) { rmSync(tmp, { force: true }); return false; }
+    if ((yield { argv: [icaclsOf(deps), tmp, "/inheritance:r", "/grant:r", `*${sid}:F`, "*S-1-5-18:F", "/L"] }) !== 0) { rmSync(tmp, { force: true }); return false; }
     const fd = openSync(tmp, "r+");
     try { writeSync(fd, `${JSON.stringify({ homes }, null, 2)}\n`); } finally { closeSync(fd); }
     deps.beforeRename?.();
@@ -342,7 +354,8 @@ function writeList(dir: string, homes: readonly string[], sid: string, deps: Hom
 /** Names `home` (an absolute path) in the list, once, BEFORE the home's folder is made; true when it is named there after the
  *  call (read back). The list's folder is made the person's and SYSTEM's alone first (inheritance off). A list that can't be read
  *  is never rewritten; one that doesn't parse is moved aside (`homes.json.damaged-<when>`) and made again from this home. */
-export function registerMossHomeWin(dir: string, home: string, deps: HomeRegistryDeps = {}): boolean {
+export const registerMossHomeWin = (dir: string, home: string, deps: HomeRegistryDeps = {}): boolean => now(registerHome(dir, home, deps), deps);
+function* registerHome(dir: string, home: string, deps: HomeRegistryDeps): Work<boolean> {
   const sid = deps.userSid ?? null;
   if (!win32.isAbsolute(home) || sid === null) return false;
   try { mkdirSync(dir, { recursive: true }); } catch { /* the lock below says */ }
@@ -353,20 +366,20 @@ export function registerMossHomeWin(dir: string, home: string, deps: HomeRegistr
   const isNamed = (s: RegistryState): boolean => s.kind === "ok" && s.homes.some((h) => homeKey(h) === homeKey(home));
   const folderOwn = own(dir);
   if (folderOwn && isNamed(registryStateWin(dir)) && own(mossHomesRegistryFile(dir))) return true;
-  if (!folderOwn && (deps.run ?? runDisk)([icaclsOf(deps), dir, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F", "/L"]) !== 0) return false;
+  if (!folderOwn && (yield { argv: [icaclsOf(deps), dir, "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F", "/L"] }) !== 0) return false;
   const named = (): boolean => isNamed(registryStateWin(dir));
   for (let i = 0; i < 5; i++) {
-    const wrote = withRegistryLock(dir, deps, (mine) => {
+    const wrote = yield* withRegistryLock(dir, deps, function* (mine): Work<boolean> {
       const s = registryStateWin(dir);
       if (s.kind === "unreadable") return false;
       if (s.kind === "damaged") {
         const when = (deps.now?.() ?? new Date()).toISOString().replace(/[:.]/g, "-");
         try { renameSync(mossHomesRegistryFile(dir), `${mossHomesRegistryFile(dir)}.damaged-${when}`); } catch { return false; }
-        return writeList(dir, [win32.normalize(home)], sid, deps, mine);
+        return yield* writeList(dir, [win32.normalize(home)], sid, deps, mine);
       }
       // Written again even when it is named: a list an earlier build wrote takes its own list here.
       const homes = isNamed(s) ? s.homes : [...s.homes, win32.normalize(home)];
-      return writeList(dir, homes, sid, deps, mine);
+      return yield* writeList(dir, homes, sid, deps, mine);
     });
     if (wrote && named()) return true;
   }
@@ -426,18 +439,19 @@ const markOf = (stateDir: string, path: string): string => join(stateDir, "locke
  *  `*.auto-state.json`, and the `sdk\` ones: another home's last readable things when layers 2 and 3 are beaten). Looked at by
  *  `lstat`, set with `/L`: a link is never followed nor changed (said); a file with several names is locked (its list is shared
  *  by its names) and said. */
-export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o: { make?: boolean; filesOnly?: boolean; foldersInBackground?: boolean } = {}): ProtectReport {
+export const protectHomeItemsWin = (home: string, deps: HomeRegistryDeps = {}, o: ProtectOptions = {}): ProtectReport => now(protectItems(home, deps, o), deps);
+interface ProtectOptions { make?: boolean; filesOnly?: boolean; foldersInBackground?: boolean }
+function* protectItems(home: string, deps: HomeRegistryDeps, o: ProtectOptions): Work<ProtectReport> {
   const sid = deps.userSid ?? null;
   const lstat = deps.lstat ?? lstatDisk;
   const listOf = deps.listOf ?? listOfDisk;
   const stateDir = deps.stateDir ?? mossHomesRegistryDirWin();
-  const run = deps.run ?? runDisk;
   const failed: string[] = [];
   const links: string[] = [];
   const manyNames: { path: string; names: number }[] = [];
   const removed: { path: string; sid: string }[] = [];
   const kept: { path: string; trustee: string }[] = [];
-  const later: string[] = [];
+  const behind: string[] = [];
   const firstLocks: string[] = [];
   if (o.make === true) for (const rel of MADE_FOLDERS) {
     const p = join(home, ...rel.split("\\"));
@@ -448,9 +462,9 @@ export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o
   const mark = (path: string): void => { try { mkdirSync(join(stateDir, "locked"), { recursive: true }); writeFileSync(markOf(stateDir, path), path); } catch { /* done again next start */ } };
   /** Takes off the explicit allows that may reach it (said); one that can't be (refused, or an unknown alias) is kept and said:
    *  the lock goes on all the same, its `/inheritance:r` taking every inherited one. */
-  const strip = (path: string, v: ItemListVerdict | null): void => {
+  const strip = function* (path: string, v: ItemListVerdict | null): Work<void> {
     for (const r of v?.reach ?? []) {
-      if (run([icaclsOf(deps), path, "/remove:g", `*${r}`, "/L"]) === 0) removed.push({ path, sid: r }); else kept.push({ path, trustee: r });
+      if ((yield { argv: [icaclsOf(deps), path, "/remove:g", `*${r}`, "/L"] }) === 0) removed.push({ path, sid: r }); else kept.push({ path, trustee: r });
     }
     for (const u of v?.unknown ?? []) kept.push({ path, trustee: u });
   };
@@ -465,11 +479,12 @@ export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o
     const v = listOf(path);
     if (v?.own === true && (!folder || marked(path))) continue;
     if (sid === null) { failed.push(path); continue; }
-    strip(path, v);
+    yield* strip(path, v);
     const rel = path.slice(home.length + 1);
-    if (folder && o.foldersInBackground === true && !AT_ONCE.includes(rel)) { later.push(path); continue; }
-    const code = run(lockArgs(path, folder), o.foldersInBackground === true && CUT_AT_ONCE.includes(rel) ? (deps.atOnceMs ?? 5_000) : undefined);
-    if (code === -1 && folder) later.push(path); // its own list is set; the rest of its walk goes behind
+    if (folder && o.foldersInBackground === true && !AT_ONCE.includes(rel)) { behind.push(path); continue; }
+    const bounded = o.foldersInBackground === true && CUT_AT_ONCE.includes(rel);
+    const code = yield { argv: lockArgs(path, folder), ...(bounded ? { timeoutMs: deps.atOnceMs ?? 5_000 } : {}) };
+    if (code === -1 && bounded) behind.push(path); // its own list is set; the rest of its walk goes behind
     else if (code !== 0) failed.push(path);
     else if (folder) firstLocks.push(path);
   }
@@ -479,7 +494,7 @@ export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o
   const treeArgs = (path: string, sids: readonly string[]): string[] => [icaclsOf(deps), path, "/remove:g", ...sids.map((x) => `*${x}`), "/T", "/C", "/L"];
   if (o.foldersInBackground !== true) {
     const sids = firstLocks.length > 0 ? (deps.treeReach ?? poolReachSids)() : [];
-    for (const f of firstLocks) { if (run(treeArgs(f, sids)) === 0) mark(f); else failed.push(f); }
+    for (const f of firstLocks) { if ((yield { argv: treeArgs(f, sids) }) === 0) mark(f); else failed.push(f); }
     return { failed, links, manyNames, removed, kept };
   }
   /** How many starts in a row a folder's first lock failed (kept beside the marks); `null` clears it. */
@@ -501,7 +516,7 @@ export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o
     const runAsync = deps.runAsync ?? runAsyncDisk;
     const budget = deps.backgroundMs ?? 600_000;
     const runOut = deps.runAsyncOut ?? (deps.runAsync !== undefined ? async (a: readonly string[], t?: number) => ({ code: await deps.runAsync!(a, t), out: "" }) : runAsyncOutDisk);
-    const sids = firstLocks.length + later.length > 0 ? (deps.treeReach ?? poolReachSids)() : [];
+    const sids = firstLocks.length + behind.length > 0 ? (deps.treeReach ?? poolReachSids)() : [];
     /** A tree pass, then the mark; one that didn't end clean is said with what icacls named, and counted: a folder whose first lock
      *  keeps failing is walked again at every start, which its notice says. */
     const tree = async (f: string): Promise<void> => {
@@ -514,7 +529,7 @@ export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o
     // The credential folders' tree passes first (locked at once already), then the caches' locks and theirs.
     const atOnce = [...firstLocks];
     for (const f of atOnce) await tree(f);
-    for (const path of later) { if ((await runAsync(lockArgs(path, true), budget)) !== 0) bad.push(path); else await tree(path); }
+    for (const path of behind) { if ((await runAsync(lockArgs(path, true), budget)) !== 0) bad.push(path); else await tree(path); }
     // The pattern items there: one level of projects in each layout, a file at a time, those not yet so.
     for (const projects of [join(home, "projects"), join(home, "sdk", "projects")]) {
       let dirs: string[] = [];
@@ -528,7 +543,7 @@ export function protectHomeItemsWin(home: string, deps: HomeRegistryDeps = {}, o
           if (st === null || !st.isFile() || sid === null) continue;
           const v = listOf(f);
           if (v?.own === true) continue;
-          strip(f, v);
+          await later(strip(f, v), deps);
           if ((await runAsync(lockArgs(f, false), budget)) !== 0) bad.push(f);
         }
       }
@@ -565,15 +580,16 @@ export function homeItemLinksWin(home: string): string[] {
 export const linkAdvice = (path: string): string => `${path} is a link: MOSS can't protect it, and another MOSS's bots on this environment may be able to read through it. Replace it with a folder or file of its own and start MOSS again`;
 
 /** The file items alone (`protectHomeItemsWin`, `filesOnly`), each said in one line when it can't be set: run right after the
- *  engine starts a runtime child for a session and when it ends (what the runtime writes there is born with its parent's list).
- *  Windows only; elsewhere nothing. */
-export function protectHomeFilesWin(home: string): void {
-  if (process.platform !== "win32") return;
-  try {
-    const r = blocking("home files protect", () => protectHomeItemsWin(home, { userSid: currentUserSid() }, { filesOnly: true }));
+ *  engine starts a runtime child for a session and when it ends (what the runtime writes there is born with its parent's list),
+ *  one at a time and off the engine's main thread. Windows only; elsewhere nothing. */
+export function protectHomeFilesWin(home: string): Promise<void> {
+  if (process.platform !== "win32") return Promise.resolve();
+  const deps: HomeRegistryDeps = { userSid: currentUserSid() };
+  return files = files.then(() => later(protectItems(home, deps, { filesOnly: true }), deps)).then((r) => {
     if (r.failed.length > 0) console.error(`[runtime] ${r.failed.join(", ")}: couldn't be given an access list of their own (the person alone)`);
-  } catch { /* best effort: the next start does it again */ }
+  }).catch(() => { /* best effort: the next start does it again */ });
 }
+let files: Promise<void> = Promise.resolve();
 
 /** Whether `path` is a home named in `homes`, inside one, or holds one (folded spellings; an unjudgeable spelling counts). */
 export function touchesRegisteredHome(path: string, homes: readonly string[], inside: (p: string, root: string) => boolean): boolean {
@@ -594,14 +610,23 @@ const writeReport = (stateDir: string, home: string, r: ItemsReport): void => {
  *  home in the list before its folder is made (within about a second: a holder that died is taken over at once); `after` makes
  *  the home's items and locks the run folder, the credential folders and the files at once, the other folders behind. */
 export function bootstrapHomeWin(home: string, step: "before" | "after", deps: HomeRegistryDeps = {}): void {
-  const d: HomeRegistryDeps = { ...deps, userSid: deps.userSid === undefined ? currentUserSid() : deps.userSid };
+  const d = withPerson(deps);
+  now(bootstrapHome(home, step, d), d);
+}
+/** The same, the engine's main thread free while icacls runs; the caller goes on only once it is done. */
+export function bootstrapHomeWinLater(home: string, step: "before" | "after", deps: HomeRegistryDeps = {}): Promise<void> {
+  const d = withPerson(deps);
+  return later(bootstrapHome(home, step, d), d);
+}
+const withPerson = (deps: HomeRegistryDeps): HomeRegistryDeps => ({ ...deps, userSid: deps.userSid === undefined ? currentUserSid() : deps.userSid });
+function* bootstrapHome(home: string, step: "before" | "after", d: HomeRegistryDeps): Work<void> {
   if (step === "before") {
     const dir = mossHomesRegistryDirWin();
-    if (!registerMossHomeWin(dir, home, d)) console.error(`[moss-dir] ${home} couldn't be named in this user's list of MOSS homes (${mossHomesRegistryFile(dir)}): another MOSS on this environment grants no new folder in the home while it can't read that list`);
+    if (!(yield* registerHome(dir, home, d))) console.error(`[moss-dir] ${home} couldn't be named in this user's list of MOSS homes (${mossHomesRegistryFile(dir)}): another MOSS on this environment grants no new folder in the home while it can't read that list`);
     return;
   }
   const stateDir = d.stateDir ?? mossHomesRegistryDirWin();
-  const r = protectHomeItemsWin(home, d, { make: true, foldersInBackground: true });
+  const r = yield* protectItems(home, d, { make: true, foldersInBackground: true });
   if (r.failed.length > 0) console.error(`[moss-dir] ${r.failed.join(", ")}: couldn't be given an access list of their own (the person alone)`);
   for (const x of r.removed) console.error(`[moss-dir] ${x.path}: an entry for ${x.sid} taken off (a pool account's way in) before its lock`);
   for (const x of r.kept) console.error(`[moss-dir] ${x.path}: an entry for ${x.trustee} couldn't be taken off; locked all the same, it may still be read through it`);
