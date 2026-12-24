@@ -30,6 +30,8 @@ import { sessionExport } from "./session-export";
 import { startOver } from "./start-over";
 import { BESIDE_CALLS, besideCall } from "./beside-calls";
 import { MOVE_CALLS, moveCall } from "./move-calls";
+import { PROJECT_CALLS, projectCall } from "./project-calls";
+import { ROUTINE_CALLS, routineCall } from "./routine-calls";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
@@ -174,6 +176,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // stopped or cleared (`sessions.work`). A file marked as seen is only the person's place: a reader of the session may.
   "session.switchBranch": press(SESSIONS_WORK),
   "session.createPr": press(SESSIONS_WORK),
+  // "Sign in" on a connector of the session: the engine starts it and has main open the page; the part never sees the address.
+  "session.connectorSignIn": press(SESSIONS_WORK),
   "session.stopTask": press(SESSIONS_WORK),
   // The conversation made short, a waiting message of theirs taken back or sent now: each their own press.
   "session.compact": press(SESSIONS_WORK),
@@ -250,6 +254,21 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "agent.listOutside": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   "agent.adoptOutside": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   "agent.finishProject": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  // The person's coding projects (`project-calls.ts`): made and changed by their own press; a folder comes as a pick token.
+  "projects.list": read(SESSIONS_READ),
+  "projects.get": read(SESSIONS_READ),
+  "projects.openSession": read(SESSIONS_READ),
+  "projects.create": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "projects.edit": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  // Their coding routines (`routine-calls.ts`), the same way.
+  "coderoutines.list": read(SESSIONS_READ),
+  "coderoutines.get": read(SESSIONS_READ),
+  "coderoutines.openRun": read(SESSIONS_READ),
+  "coderoutines.create": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "coderoutines.edit": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "coderoutines.delete": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "coderoutines.runNow": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "coderoutines.stop": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   // What a start page offers before a session exists (spec revision 20, §9.5): the models and efforts of an agent, and what
   // the person started last (the folders never reach the page: `ui.pick {recent}` gives them as tokens).
   // "Open in MOSS" (spec revision 20, §9.5): the person's press opens a place in the other program (this app is MOSS Code; the
@@ -798,6 +817,14 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   if (START_CALLS.has(r.method) && obj(r.params).computer !== undefined && part.startsWith(MOSS_TREE + "/")) return startCall(r, part, c, has);
   if (START_CALLS.has(r.method) && !["agent.start", "agent.backends", "agent.options"].includes(r.method)) throw r.refuse(part.startsWith(MOSS_TREE + "/") ? "which environment?" : "Choosing an environment's folders is MOSS Code's own new session page's.");
   if (r.method === "agent.start") return agentStart(r, part, c);
+  if (PROJECT_CALLS.has(r.method)) {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Projects are MOSS Code's own.");
+    return projectCall(r, part, c);
+  }
+  if (ROUTINE_CALLS.has(r.method)) {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Coding routines are MOSS Code's own.");
+    return routineCall(r, part, c);
+  }
   if (BESIDE_CALLS.has(r.method)) {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Side chats and branches are MOSS Code's own.");
     return besideCall(r, has);
@@ -847,6 +874,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
         throw r.refuse(why);
       }
     }
+    if (r.method === "plugin.auth.signIn") return pluginSignIn(r, part, shaped.params);
     return r.request(r.method, logsCapped(r.method, shaped.params));
   }
   // Who calls is the connection's, never a part's word for it.
@@ -908,6 +936,26 @@ async function accountSignIn(r: TreeRoute, part: string): Promise<{ opened: true
   }
   r.openLink(page);
   return { opened: true };
+}
+
+/** `plugin.auth.signIn` from a part: a sign-in that goes on in the browser answers the page to open, and main opens it on the press that made
+ *  the call (the call used that press, so the part's own link would find none). A page that isn't opened is said, never passed over; the part
+ *  hears the state alone, not the address. */
+async function pluginSignIn(r: TreeRoute, part: string, params: unknown): Promise<unknown> {
+  const got = await r.request("plugin.auth.signIn", params);
+  const { authorizeUrl, ...rest } = obj(got);
+  if (authorizeUrl === undefined) return got;
+  let page: string | undefined;
+  try {
+    const u = new URL(String(authorizeUrl));
+    page = u.protocol === "https:" || (u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) ? u.toString() : undefined;
+  } catch { /* not an address */ }
+  if (page === undefined || r.openLink === undefined) {
+    r.log(`tree: ${part}: plugin.auth.signIn: ${page === undefined ? "the sign-in page isn't a secure web address" : "this app opens no pages"}, not opened`);
+    throw r.refuse(page === undefined ? "The sign-in page wasn't opened, because its address isn't a secure web address." : "This app can't open a sign-in page in your browser.");
+  }
+  r.openLink(page);
+  return rest;
 }
 
 /** The most log lines a part asks for at once. */

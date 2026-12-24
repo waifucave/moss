@@ -34,6 +34,7 @@ import {
   IconStop,
   IconTasks,
 } from "./icons";
+import { isOver } from "./tasks";
 import { S } from "./strings";
 import type { SessionPr, SessionTaskRow, SessionViewProps } from "./types";
 
@@ -165,6 +166,7 @@ export function SessionView(props: SessionViewProps) {
         {a.startedAt !== undefined && <Elapsed from={a.startedAt} to={a.endedAt} brief />}
       </button>
       {a.canStop && props.onStopTask && <button type="button" className="cl-tasks__stop" aria-label={S.stopTask(a.title)} title={S.stopTask(a.title)} onClick={() => props.onStopTask?.(a)}><IconStop /></button>}
+      {a.note !== undefined && !isOver(a) && <p className="cl-session__meta cl-tasks__note" title={a.note}>{a.note}</p>}
       {a.server && <Server at={a.server} {...(props.onOpenAddress ? { onOpen: props.onOpenAddress } : {})} />}
     </li>
   );
@@ -239,11 +241,15 @@ export function SessionView(props: SessionViewProps) {
               <button type="button" className="cl-session__row" onClick={() => connectors.onOpen?.(c.plugin)} title={c.name}>
                 <span className="cl-session__tile" aria-hidden="true">{[...c.name][0]?.toUpperCase()}</span>
                 <span className="cl-session__name">{c.name}</span>
-                {c.needSignIn && !c.off && <span className="cl-session__meta" data-status="needs-you">{S.signIn}</span>}
+                {c.needSignIn && !c.off && !(c.canSignIn && connectors.onSignIn) && <span className="cl-session__meta" data-status="needs-you">{S.signIn}</span>}
               </button>
+              {c.canSignIn && !c.off && connectors.onSignIn && (
+                <button type="button" className="cl-session__link" data-attention aria-label={S.signInTo(c.name)} onClick={() => connectors.onSignIn!(c.plugin)}>{S.signIn}</button>
+              )}
               {connectors.onSwitch && <Switch on={!c.off} label={S.useHere(c.name)} onSwitch={(on) => connectors.onSwitch!(c.plugin, on)} />}
             </li>
           )} />
+          {connectors.note !== undefined && <p className="cl-session__note" role="status">{connectors.note}</p>}
         </Section>
       ) : (
         <Section title={S.connectors} summary={

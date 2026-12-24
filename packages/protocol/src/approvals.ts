@@ -101,6 +101,8 @@ export const ChangeSubject = z.enum([
   "local-model",
   // Another model as the default, where the present one can't be used (`model-retention.ts`).
   "default-model",
+  /** A connector a session uses waits for the person's sign-in: the yes opens its page in their browser (`connector-sign-in-card.ts`). */
+  "connector-sign-in",
 ]);
 export type ChangeSubject = z.infer<typeof ChangeSubject>;
 

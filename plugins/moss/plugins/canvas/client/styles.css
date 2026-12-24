@@ -190,33 +190,36 @@
 
 /* ---- A block ---- */
 
+/* No layer of its own (no z-index): `--cv-z` orders the cards and what lies on them, over every block's "near" area. */
 .cv-node {
   position: absolute;
-  z-index: 1;
+  --cv-z: 1;
   box-sizing: border-box;
   cursor: default;
   --c1: var(--brand, var(--moss-color-text));
   --c2: var(--brand2, var(--c1));
 }
 
-/* The cursor is "near" a block within 30px of it: the unjoined points show then. */
+/* The cursor is "near" a block within 30px of it: the unjoined points show then. Under every card: a press on a block that
+   stands closer than that to another is that block's. */
 .cv-node::before {
   position: absolute;
+  z-index: 0;
   inset: -30px;
   content: "";
 }
 
 .cv-node[data-open] {
-  z-index: 6;
+  --cv-z: 4;
 }
 
 .cv-node[data-dragging] {
-  z-index: 7;
+  --cv-z: 5;
 }
 
 .cv-card {
   position: relative;
-  z-index: 1;
+  z-index: var(--cv-z);
   box-sizing: border-box;
   min-height: var(--bh);
   border: 1px solid var(--moss-color-hairline-raised);
@@ -425,7 +428,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  z-index: 2;
+  z-index: calc(var(--cv-z) + 1);
   width: 100%;
   height: 100%;
   overflow: visible;
@@ -499,7 +502,7 @@
 
 .cv-port {
   position: absolute;
-  z-index: 3;
+  z-index: calc(var(--cv-z) + 2);
   box-sizing: border-box;
   width: 10px;
   height: 10px;
@@ -512,7 +515,7 @@
 }
 
 .cv-port[data-port="l"] {
-  top: calc(var(--bh) / 2 - 5px);
+  top: calc(var(--up, 0px) + var(--bh) / 2 - 5px);
   left: -5px;
 }
 
@@ -522,7 +525,7 @@
 }
 
 .cv-port[data-port="t"] {
-  top: -5px;
+  top: calc(var(--up, 0px) - 5px);
   left: calc(var(--bw) / 2 - 5px);
 }
 
@@ -982,16 +985,6 @@
   font-size: var(--moss-font-size-caption);
 }
 
-.cv-project-list { max-height: 132px; overflow-y: auto; }
-.cv-project-name { margin-top: 12px; }
-.cv-project-open {
-  display: block;
-  max-width: 100%;
-  margin-top: 4px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-align: left;
-}
 .cv-field input { font: inherit; color: var(--moss-color-text); }
 .cv-field input,
 .cv-field select {

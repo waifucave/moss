@@ -22,6 +22,8 @@ import {
   APPROVAL_STATES,
   NO_INTERNET,
   NO_INTERNET_CARD,
+  CONNECTOR_CARD,
+  CONNECTOR_SIGN_IN,
   ACCESS_CARDS,
   APP_ACCESS,
   APP_ACCESS_KINDS,
@@ -73,7 +75,7 @@ const noop = () => undefined;
 
 // The cards pending and their sealed frames' words (an MCP Apps view draws nothing until the app serves them: the
 // SDK's AppView is empty, so the tool's text result shows).
-const runtime = mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, options: { [NO_INTERNET_CARD]: ["wait", "allow"] } }, { titledCards: [NO_INTERNET_CARD, CONFIRM_CARD, ELICITATION_CARD] });
+const runtime = mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, options: { [NO_INTERNET_CARD]: ["wait", "allow"], [CONNECTOR_CARD]: ["later", "sign-in"] } }, { titledCards: [NO_INTERNET_CARD, CONFIRM_CARD, ELICITATION_CARD, CONNECTOR_CARD] });
 
 const COMMON: Omit<ConversationViewProps, "items"> = {
   bot: BOT,
@@ -278,6 +280,11 @@ export const stories: Story[] = [
     height: 640,
     title: "A change that asks, everything shown: its labelled rows start at the question's own edge",
     render: () => <OpenedRows />,
+  },
+  {
+    id: "conversation/connector-sign-in",
+    title: "A connector that waits for a sign-in",
+    render: () => <View items={CONNECTOR_SIGN_IN} />,
   },
   {
     id: "conversation/approval-app",

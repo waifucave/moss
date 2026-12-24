@@ -518,6 +518,56 @@ async function lineRow(s: Ctx, cp: CpState): Promise<string> {
   return `${cp.made}'s SendMessage to ${other} was drawn: the light on their line (${seen.msg}), ${cp.made}'s ring (${seen.from}) and ${other}'s ring turning from the sender's colour (${seen.to}); session.links keeps the pair, and the line was there again after the canvas was closed and opened`;
 }
 
+/** The wheel with the control key, about the canvas's middle: `delta` above 0 zooms out. */
+async function zoom(s: Ctx, canvas: Doc, delta: number): Promise<void> {
+  const doc = await canvas.session();
+  const vp = await s.cdp.centerOf(doc, ".cv-viewport");
+  if (vp === undefined) s.x.fail("no canvas viewport");
+  await s.cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: vp!.x, y: vp!.y, deltaX: 0, deltaY: delta, modifiers: 2 }, doc);
+  await sleep(150);
+}
+
+/** Drags `upper` to a place free of every other block, with room above for its open card, and `lower` right under it (14 of the
+ *  canvas's own pixels between them). Both are in view first (zoomed out as far as that takes), and where each came to rest is read. */
+async function stack(s: Ctx, canvas: Doc, upper: string, lower: string): Promise<void> {
+  const doc = await canvas.session();
+  const mouse = (type: string, px: number, py: number, buttons: number) => s.cdp.send("Input.dispatchMouseEvent", { type, x: px, y: py, button: type === "mouseMoved" ? (buttons === 1 ? "left" : "none") : "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1 }, doc);
+  const boxOf = (id: string) => canvas.eval<{ x: number; y: number; w: number; h: number }>(`(() => { const r = document.querySelector(${JSON.stringify(`[data-block="${id}"]`)}).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+  const drag = async (id: string, left: number, top: number) => {
+    const b = await boxOf(id);
+    const [fx, fy, tx, ty] = [b.x + b.w / 2, b.y + b.h / 2, left + b.w / 2, top + b.h / 2];
+    await mouse("mouseMoved", fx, fy, 0);
+    await mouse("mousePressed", fx, fy, 1);
+    for (const t of [0.1, 0.4, 0.7, 1]) {
+      await mouse("mouseMoved", fx + (tx - fx) * t, fy + (ty - fy) * t, 1);
+      await sleep(60);
+    }
+    await mouse("mouseReleased", tx, ty, 0);
+    await sleep(200);
+  };
+  // A free place in the view for the two and the open card's room: the canvas's own size at this zoom.
+  const free = () => canvas.eval<{ x: number; y: number } | null>(`(() => {
+    const v = document.querySelector('.cv-viewport').getBoundingClientRect(); const bar = document.querySelector('.cl-window__bar')?.getBoundingClientRect(); const top = Math.max(v.top, bar?.bottom ?? 0);
+    const nodes = [...document.querySelectorAll('.cv-node')]; const rects = nodes.map((n) => n.getBoundingClientRect());
+    const k = document.querySelector(${JSON.stringify(`[data-block="${upper}"]`)}).getBoundingClientRect().width / 252;
+    const w = 340 * k, above = 260 * k, below = (86 + 14 + 64 + 30) * k;
+    for (let y = top + above + 10; y + below < v.bottom - 10; y += 10) for (let x = v.left + 40; x + w < v.right - 20; x += 10)
+      if (!rects.some((r) => r.left < x + w && x - 30 * k < r.right && r.top < y + below && y - above < r.bottom)) return { x, y };
+    return null; })()`);
+  let at: { x: number; y: number } | null = null;
+  for (let i = 0; i < 12; i++) {
+    if ((await canvas.eval<boolean>(inView(upper))) && (await canvas.eval<boolean>(inView(lower))) && (at = await free()) !== null) break;
+    await zoom(s, canvas, 15);
+  }
+  if (at === null) s.x.fail("no free place on the canvas for two blocks, however far it is zoomed out");
+  await drag(upper, at!.x, at!.y);
+  const u = await boxOf(upper);
+  const k = u.w / 252;
+  await drag(lower, u.x, u.y + u.h + 14 * k);
+  const l = await boxOf(lower);
+  if (Math.abs(l.x - u.x) > 2 || Math.abs(l.y - (u.y + u.h + 14 * k)) > 2) s.x.fail(`${lower}'s block didn't rest right under ${upper}'s: ${JSON.stringify({ u, l, k })}`);
+}
+
 /** Row 8: a block's composer sends as the user; a bot's block opens "Open in MOSS". */
 /** One plain line about the element a click is about to aim at: where its box is, and what is at its centre (the element itself, or
  *  what covers it). Printed before each press of the block row, so a run that cannot press says what stood in the way. */
@@ -553,6 +603,10 @@ async function blockRow(s: Ctx, cp: CpState): Promise<string> {
   for (const type of ["keyDown", "keyUp"]) await s.cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, doc);
   await canvas.waitFor("Enter on a focused block opening it", `document.querySelector('[data-block="${cp.made}"]')?.hasAttribute('data-open') || null`, 5_000);
   await closeAll();
+  // The bot's block right under the other one, both dragged there: the open card then has no room below and rises, and the block
+  // under it must still take its press.
+  const bot = await canvas.waitFor<string>("a bot's block", "document.querySelector('.cv-node[data-type=bot]')?.getAttribute('data-block') ?? null", 30_000);
+  await stack(s, canvas, cp.other!, bot);
   await canvas.click(`[data-block="${cp.other}"] .cv-head`);
   await canvas.type(`[data-block="${cp.other}"] .cv-composer__field`, "CANVAS-COMPOSER: from the canvas");
   await canvas.click(`[data-block="${cp.other}"] .cv-send`);
@@ -564,9 +618,8 @@ async function blockRow(s: Ctx, cp: CpState): Promise<string> {
   if (said.type !== "user_message") x.fail(`the composer's words arrived as ${said.type}, not the user's`);
   // A bot's block: Open in MOSS (MOSS runs: CA's row 4 started it).
   if (s.mossCdp === undefined) x.fail("MOSS isn't running (CA's row 4 starts it)");
-  const bot = await canvas.waitFor<string>("a bot's block", "document.querySelector('.cv-node[data-type=bot]')?.getAttribute('data-block') ?? null", 30_000);
-  // The bot's block brought into view the person's way: the wheel pans the canvas.
-  await bringIntoView(s, canvas, bot);
+  const lift = await canvas.eval<{ fit?: string; gap: number }>(`(() => { const c = document.querySelector('[data-block="${cp.other}"] .cv-card'); const b = document.querySelector('[data-block="${bot}"] .cv-head').getBoundingClientRect(); return { fit: c.dataset.fit, gap: Math.round(b.top - c.getBoundingClientRect().bottom) }; })()`);
+  if (lift.fit !== "up" || lift.gap < 0) x.fail(`the open card over ${bot}'s block didn't rise clear of it: ${JSON.stringify(lift)}`);
   await aimNote(canvas, `[data-block="${bot}"] .cv-head`, `${bot}'s head`);
   await canvas.click(`[data-block="${bot}"] .cv-head`);
   await canvas.click(`[data-block="${bot}"] .cv-button`, "Open in MOSS");

@@ -7,13 +7,18 @@
 // * + asks for the last start and the recent folders (`agent.recent`, `ui.pick` with `recent`), the agent's models and
 //   efforts (`agent.options`), the folder dialog (`ui.pick`) and starts the session (`agent.start`), then opens its tab.
 // Until lanes CA and CG serve them, the calls that aren't served yet fail soft: the agent's own default, the dialog.
-import { MossIcon, SessionShard, Spot, useFill, useKept, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, SessionShard, Spot, useCodeRoutines, useProjects, useFill, useKept, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { barLink, useBar, type BarLink } from "./bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, type CanvasProps, type View } from "./Canvas";
 import type { Point } from "./layout";
 import { NewSessionPage } from "./NewSessionPage";
-import { startSource } from "./start";
+import { ProjectDialog } from "./ProjectDialog";
+import { projectSource } from "./project-source";
+import { ProjectsPage, type ProjectsPageProps } from "./ProjectsPage";
+import { routineSource } from "./routine-source";
+import { RoutinesPage } from "./RoutinesPage";
+import { startSource, type StartSource } from "./start";
 import type { FolderToken } from "./preselect";
 import { decodePlaces, encodePlaces, readLastLine, useSessionGraph } from "./source";
 import { coalesced, type CoalescedSetting } from "./writes";
@@ -128,6 +133,7 @@ export function CanvasStart({ props }: { props: CanvasStartProps }) {
       onWaveDone={graph.waveDone}
       onSend={(session, text) => (send === undefined ? Promise.reject(new Error("This page can't send")) : send({ session }, { text }))}
       onOpenTab={openTab}
+      {...(props.navigate !== undefined ? { onProjects: () => props.navigate!({ route: "projects", params: {} }) } : {})}
       onOpenInMoss={async (bot) => {
         const r = (await call("app.openIn", { program: "moss", what: { kind: "bot", bot } })) as { opened?: boolean; refused?: string } | undefined;
         if (r?.opened === false) throw new Error(r.refused ?? "MOSS didn't open it");
@@ -181,11 +187,16 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   // A session about a file of the library: its name stands in the box, before what was written there.
   const about = props.params?.library;
   useEffect(() => { if (about !== undefined) setKept((was) => (was.includes(about) ? was : `"${about}" ${was}`)); }, [about]); // eslint-disable-line react-hooks/exhaustive-deps
-  const source = useMemo(() => startSource((method, params) => (coreRef.current === undefined ? Promise.reject(new Error("MOSS isn't running")) : Promise.resolve(coreRef.current.call(method, params)))), []);
+  const source = useMemo(() => startSource(coreCall(coreRef)), []);
+  const projects = useMemo(() => projectSource(coreCall(coreRef)), []);
+  /** A project made of it, with the words written so far. */
+  const [goal, setGoal] = useState<string | undefined>();
   // The voice plugin's button, as the composer has it (its `voice` key): dictation works before there is a session.
   const mics = useSpotEntries("composer.action", "*", {}).entries.filter((e) => e.key === "voice");
   return (
+    <div className="cv-project-room">
     <NewSessionPage
+      onProject={setGoal}
       {...(mics.length > 0
         ? { mic: (insert: (words: string) => void) => mics.map((e) => <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ insert }} />) }
         : {})}
@@ -201,7 +212,62 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
       onSend={(session, text, images, files) => (send === undefined ? Promise.reject(new Error("This page can't send")) : send({ session }, { text, ...(images.length > 0 ? { images: images.map((x) => ({ mediaType: x.mediaType as "image/png" | "image/jpeg" | "image/webp", data: x.data })) } : {}), ...(files.length > 0 ? { files } : {}) }))}
       {...(props.navigate !== undefined ? { onAddEnvironment: () => props.navigate!({ route: "settings", params: { section: "devices" } }) } : {})}
     />
+    {goal !== undefined && <ProjectDialog source={source} projects={projects} goal={goal} onClose={() => setGoal(undefined)} onDone={(session) => { setGoal(undefined); setDraft(""); props.navigate?.({ route: "agent", params: { session } }); }} />}
+    </div>
   );
+}
+
+const coreCall = (core: { current: ReturnType<typeof useCore> }) => (method: string, params: unknown): Promise<unknown> => (core.current === undefined ? Promise.reject(new Error("MOSS isn't running")) : Promise.resolve(core.current.call(method, params)));
+
+export interface ProjectsStartProps {
+  route?: string;
+  /** `new`: the dialog for a new one stands open; `edit`: the one of that project. */
+  params?: { new?: string; edit?: string };
+  navigate?: (route: ShellRoute) => void;
+  /** The gallery's pictures only. */
+  now?: number;
+  initial?: ProjectsPageProps["initial"];
+}
+
+/** This environment's name, and the time, which goes on while a page is open ("5m"). */
+function useHereAndNow(source: StartSource): { here: string | undefined; clock: number } {
+  const [here, setHere] = useState<string | undefined>();
+  useEffect(() => { let live = true; void source.environments().then((l) => { if (live) setHere(l.find((e) => e.here)?.name); }, () => undefined); return () => { live = false; }; }, [source]);
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => { if (document.visibilityState !== "hidden") setClock(Date.now()); }, 60_000); return () => clearInterval(t); }, []);
+  return { here, clock };
+}
+
+/** The Projects page (`main` keyed `projects`). */
+export function ProjectsStart({ props }: { props: ProjectsStartProps }) {
+  const core = useCore();
+  const coreRef = useRef(core);
+  coreRef.current = core;
+  const source = useMemo(() => startSource(coreCall(coreRef)), []);
+  const calls = useMemo(() => projectSource(coreCall(coreRef)), []);
+  const projects = useProjects(true);
+  const { here, clock } = useHereAndNow(source);
+  const go = (params: Record<string, string>) => props.navigate?.({ route: "projects", params });
+  return (
+    <ProjectsPage
+      projects={projects} source={source} calls={calls} now={props.now ?? clock} here={here} {...(props.initial !== undefined ? { initial: props.initial } : {})}
+      dialog={props.params?.edit !== undefined ? { edit: props.params.edit } : props.params?.new !== undefined ? {} : undefined}
+      onDialog={(d) => go(d === undefined ? {} : d.edit !== undefined ? { edit: d.edit } : { new: "1" })}
+      onOpen={(session) => props.navigate?.({ route: "agent", params: { session } })}
+    />
+  );
+}
+
+/** The Routines page (`main` keyed `routines`). */
+export function RoutinesStart({ props }: { props: { navigate?: ProjectsStartProps["navigate"]; now?: number } }) {
+  const core = useCore();
+  const coreRef = useRef(core);
+  coreRef.current = core;
+  const source = useMemo(() => startSource(coreCall(coreRef)), []);
+  const calls = useMemo(() => routineSource(coreCall(coreRef)), []);
+  const routines = useCodeRoutines(true);
+  const { here, clock } = useHereAndNow(source);
+  return <RoutinesPage routines={routines} source={source} calls={calls} now={props.now ?? clock} here={here} onOpen={(session) => props.navigate?.({ route: "agent", params: { session } })} />;
 }
 
 export interface CanvasBarProps {
@@ -227,8 +293,8 @@ export function CanvasBar({ props }: { props: CanvasBarProps }) {
           {bar.showEnded ? S.hideEnded : S.endedCount(bar.folded)}
         </button>
       )}
-      <button type="button" className="cv-folded" aria-haspopup="dialog" aria-expanded={bar.project} onClick={() => link.plus(true)}>Projects</button>
-      <button type="button" className="cv-plus" title={S.newSession} aria-label={S.newSession} aria-expanded={bar.panel && !bar.project} aria-haspopup="dialog" onClick={() => link.plus()}>
+      <button type="button" className="cv-folded" onClick={() => link.projects()}>{S.projects}</button>
+      <button type="button" className="cv-plus" title={S.newSession} aria-label={S.newSession} aria-expanded={bar.panel} aria-haspopup="dialog" onClick={() => link.plus()}>
         <MossIcon name="plus" size={16} />
       </button>
     </div>

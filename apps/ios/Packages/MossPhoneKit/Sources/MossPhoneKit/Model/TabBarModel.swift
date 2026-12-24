@@ -55,7 +55,7 @@ public struct BarItem: Identifiable, Hashable, Sendable {
     public var id: String { row.id }
     public var needsYou: Bool { (row.needsYou?.total ?? 0) > 0 }
     /// What VoiceOver says: the session's title and where it runs.
-    public var label: String { "\(row.title ?? "Untitled"), \(row.computer)" }
+    public var label: String { "\(row.title ?? row.untitled), \(row.computer)" }
 }
 
 /// A computer's sessions in the picker.

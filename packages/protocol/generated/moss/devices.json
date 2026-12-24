@@ -1936,7 +1936,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "access": {
@@ -2061,7 +2062,8 @@
                       "bot-delete",
                       "home-erase",
                       "local-model",
-                      "default-model"
+                      "default-model",
+                      "connector-sign-in"
                     ]
                   },
                   "binds": {
@@ -2893,7 +2895,15 @@
               "session.begin",
               "session.file",
               "session.made",
-              "session.delete"
+              "session.delete",
+              "projects.begin",
+              "projects.get",
+              "projects.states",
+              "projects.follow",
+              "projects.finish",
+              "coderoutines.list",
+              "coderoutines.get",
+              "coderoutines.do"
             ]
           },
           "params": {

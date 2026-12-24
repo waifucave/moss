@@ -60,7 +60,7 @@ describe("CI's own definition, a selection script or a lockfile", () => {
   const LINUX = ["acceptance-linux", "packages", "gallery", "core-linux", "link", "scripts", "cli-linux", "typecheck"];
 
   test("everything still runs on Linux and Windows; on Macs only the jobs whose definition changed", () => {
-    const gallery = own([CI], edited("name: gallery ${{ matrix.shard }} of 6", "name: gallery ${{ matrix.shard }} of six"));
+    const gallery = own([CI], edited("name: gallery ${{ matrix.shard }} of 10", "name: gallery ${{ matrix.shard }} of ten"));
     expect(gallery.own.mode).toBe("full");
     expect(gallery.macos).toBe(0);
     const scoped = planForFiles([CI]);

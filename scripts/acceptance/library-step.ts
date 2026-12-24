@@ -100,7 +100,8 @@ export async function showsInLibrary(ctx: ExampleCtx, session: string, plugin: s
 
 /** New, from the library's page: a sheet saved once lies in the person's own folder, and is listed as theirs. The page is up. */
 export async function makesInLibrary(ctx: ExampleCtx): Promise<string> {
-  const own = `${ctx.home}-library`;
+  // As on a person's own computer: the run's home is `.moss` in its user's home (`ownFolder`).
+  const own = join(ctx.userHome, "MOSS", "Library");
   if (existsSync(own)) fail(`${own} is there before anything was saved`);
   await press(ctx, "New", ".cl-library .cl-page__button[data-main]", "New");
   await press(ctx, "Sheets in the New menu", "[role=menuitem]", "Sheets");
