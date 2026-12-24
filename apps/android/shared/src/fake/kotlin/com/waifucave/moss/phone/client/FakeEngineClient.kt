@@ -1192,13 +1192,17 @@ class FakeEngineClient(
 
     // Starting a session
 
-    override suspend fun backends(): List<AgentBackend> { maybeFail(); return SampleData.backends }
-    override suspend fun startOptions(backend: String): BackendOptions { maybeFail(); return SampleData.options(backend) }
+    /** What was asked of which environment, and the words another one refuses a start in. */
+    val asked = mutableListOf<String?>()
+    var startRefusal: String? = null
+    override suspend fun backends(computer: String?): List<AgentBackend> { maybeFail(); asked.add(computer); return SampleData.backends }
+    override suspend fun startOptions(backend: String, computer: String?): BackendOptions { maybeFail(); return SampleData.options(backend) }
     private var recent = SampleData.recentStart
     override suspend fun recentStart(): RecentStart { maybeFail(); return recent }
     val started = mutableListOf<StartRequest>()
     override suspend fun startSession(request: StartRequest): String {
         maybeFail()
+        startRefusal?.let { throw StartRefused(it) }
         val root = if (request.chat) "home/chats/c${101 + started.size}-7f3a" else request.root.trim()
         if (if (request.chat) request.root.isNotEmpty() || request.backend != NewSessionModel.MOSS_CODE else root.isEmpty() || root.contains("..") || root.startsWith("home/.moss") || root == ".moss") throw StartException(StartError.folderRefused)
         started.add(request)

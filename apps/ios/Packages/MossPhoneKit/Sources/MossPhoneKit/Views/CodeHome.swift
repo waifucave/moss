@@ -171,6 +171,12 @@ struct CodeHome: View {
         return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
     }
 
+    private var environmentMenu: some View {
+        Menu {
+            ForEach(names, id: \.self) { name in Button(name) { Task { await model.move(to: name == host.name ? nil : name) } } }
+        } label: { chip(model.environment ?? host.name, .monitor) }
+    }
+
     private var choices: some View {
         HStack(spacing: 6) {
             if model.chat {
@@ -184,6 +190,8 @@ struct CodeHome: View {
                         }
                     } label: { chip([model.modelChoices.first { $0.id == model.model }?.name, model.effort?.capitalized].compactMap { $0 }.joined(separator: " "), .chip) }
                 }
+                // Which environment it is on is a choice only where there is more than one.
+                if names.count > 1 { environmentMenu }
                 Spacer(minLength: 0)
             } else {
                 Button { focused = false; folderPicker = true } label: {
@@ -192,9 +200,7 @@ struct CodeHome: View {
                 Menu {
                     ForEach(model.backends) { item in Button(item.name) { model.backend = item.id } }
                 } label: { chip(model.backends.first { $0.id == model.backend }?.name ?? "Agent", .chip) }
-                Menu {
-                    ForEach(names, id: \.self) { name in Button(name) { model.environment = name == host.name ? nil : name } }
-                } label: { chip(model.environment ?? host.name, .monitor) }
+                environmentMenu
             }
                 Menu {
                     Button("Use environment settings") { model.permission = nil }

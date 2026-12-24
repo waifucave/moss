@@ -1421,8 +1421,8 @@ public actor CoreEngineClient: EngineClient {
 
     // MARK: Starting a session
 
-    public func backends() async throws -> [AgentBackend] { try await link().backends() }
-    public func startOptions(backend: String) async throws -> BackendOptions { try await link().startOptions(backend: backend, computer: computer?.name) }
+    public func backends(on place: String?) async throws -> [AgentBackend] { try await link().backends(computer: place) }
+    public func startOptions(backend: String, on place: String?) async throws -> BackendOptions { try await link().startOptions(backend: backend, computer: place ?? computer?.name) }
     public func recentStart() async throws -> RecentStart { try await link().recentStart() }
     public func finishProject(session: String) async throws {
         try await link().finishProject(session: session)
@@ -1445,6 +1445,8 @@ public actor CoreEngineClient: EngineClient {
         let at = now()
         do { return try await c.startSession(r) } catch LinkError.rpc(let code, let words, let data) {
             if words.localizedCaseInsensitiveContains("not installed") { throw StartError.notInstalled }
+            // Another environment says in its own words why not: it can't be reached, or its MOSS is older.
+            if let here = computer?.name, r.computer != here, !words.isEmpty { throw StartRefused(words: words) }
             if code == -32602 { throw StartError.folderRefused }
             throw LinkError.rpc(code: code, words: words, dataJSON: data)
         } catch LinkError.timeout {

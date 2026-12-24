@@ -107,8 +107,9 @@ interface EngineClient {
     suspend fun shows(card: Card, app: PhoneApp): Boolean
 
     /** Starting a coding session (MOSS Code): `agent.backends`, `agent.options`, `agent.recent`, `agent.start`. */
-    suspend fun backends(): List<AgentBackend>
-    suspend fun startOptions(backend: String): BackendOptions
+    /** `computer`: another of the person's environments, which answers for itself; none: the one this phone is linked to. */
+    suspend fun backends(computer: String? = null): List<AgentBackend>
+    suspend fun startOptions(backend: String, computer: String? = null): BackendOptions
     suspend fun recentStart(): RecentStart
     suspend fun startSession(request: StartRequest): String
     suspend fun finishProject(session: String)

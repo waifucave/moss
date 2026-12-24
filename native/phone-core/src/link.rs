@@ -1873,8 +1873,8 @@ impl Connection {
     pub async fn card_outcome(&self, id: String) -> Result<crate::engine::CardOutcome, CoreError> {
         typed!(self, |i| crate::engine::card_outcome(&*i, &id))
     }
-    pub async fn backends(&self) -> Result<Vec<crate::engine::AgentBackend>, CoreError> {
-        typed!(self, |i| crate::engine::backends(&*i))
+    pub async fn backends(&self, computer: Option<String>) -> Result<Vec<crate::engine::AgentBackend>, CoreError> {
+        typed!(self, |i| crate::engine::backends(&*i, computer))
     }
     pub async fn start_options(&self, backend: String, computer: Option<String>) -> Result<crate::engine::BackendOptions, CoreError> {
         typed!(self, |i| crate::engine::start_options(&*i, &backend, computer))

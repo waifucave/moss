@@ -566,6 +566,12 @@ public struct StartRequest: Hashable, Sendable {
     }
 }
 
+/// Another environment said why nothing was started on it, in words for the person.
+public struct StartRefused: Error, Equatable, Sendable {
+    public var words: String
+    public init(words: String) { self.words = words }
+}
+
 public enum StartError: Error, Equatable, Sendable {
     /// The engine refused the folder (outside the fence, or it holds the MOSS home).
     case folderRefused

@@ -83,8 +83,9 @@ public protocol EngineClient: AnyObject, Sendable {
 
     /// Starting a coding session (MOSS Code): `agent.backends`, `agent.options`, `agent.recent`, `agent.start`.
     /// `startSession` returns the new session's id; `sessions()` then lists it.
-    func backends() async throws -> [AgentBackend]
-    func startOptions(backend: String) async throws -> BackendOptions
+    /// `on`: another of the person's environments, which answers for itself; none: the one this phone is linked to.
+    func backends(on computer: String?) async throws -> [AgentBackend]
+    func startOptions(backend: String, on computer: String?) async throws -> BackendOptions
     func recentStart() async throws -> RecentStart
     func startSession(_ request: StartRequest) async throws -> String
     func finishProject(session: String) async throws
@@ -306,4 +307,9 @@ public extension EngineClient {
         await unpair()
         return nil
     }
+}
+
+public extension EngineClient {
+    func backends() async throws -> [AgentBackend] { try await backends(on: nil) }
+    func startOptions(backend: String) async throws -> BackendOptions { try await startOptions(backend: backend, on: nil) }
 }

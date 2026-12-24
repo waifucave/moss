@@ -1269,8 +1269,8 @@ class CoreEngineClient(
 
     // Starting a session
 
-    override suspend fun backends(): List<AgentBackend> = io { c().backends().mapNotNull { Typed.backend(it, treeName) } }
-    override suspend fun startOptions(backend: String): BackendOptions = io { Typed.options(c().startOptions(backend, treeName)) }
+    override suspend fun backends(computer: String?): List<AgentBackend> = io { c().backends(computer).mapNotNull { Typed.backend(it, computer ?: treeName) } }
+    override suspend fun startOptions(backend: String, computer: String?): BackendOptions = io { Typed.options(c().startOptions(backend, computer ?: treeName)) }
     override suspend fun recentStart(): RecentStart = io { Typed.recent(c().recentStart()) }
     override suspend fun memberActivity(session: String): String? = io {
         c().history(session, null, 16u).items.asReversed().firstNotNullOfOrNull { item ->
@@ -1299,6 +1299,9 @@ class CoreEngineClient(
     } catch (e: CoreException.Rpc) {
         val w = e.computersWords.lowercase()
         throw when {
+            "not installed" in w || "isn't installed" in w -> StartException(StartError.notInstalled)
+            // Another environment says in its own words why not: it can't be reached, or its MOSS is older.
+            treeName != null && request.computer != treeName && w.isNotBlank() -> StartRefused(e.computersWords)
             "install" in w -> StartException(StartError.notInstalled)
             // Only an environment older than chats asks for a folder here; every other no is told in its own way below.
             request.chat -> if (e.code == -32602L) StartException(StartError.folderRefused) else e

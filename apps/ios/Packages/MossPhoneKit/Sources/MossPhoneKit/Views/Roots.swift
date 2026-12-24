@@ -750,11 +750,7 @@ public struct MossCodeRoot: View {
 
     /// A new session in this one's folder, or a new chat.
     private func startBeside(_ row: SessionRow) {
-        newSession.begin(chat: row.chat)
-        guard !row.chat else { return }
-        newSession.typedFolder = ""
-        newSession.pickedFolder = row.root
-        newSession.environment = row.computer == paired?.name ? nil : row.computer
+        Task { await newSession.beside(row, linked: paired?.name) }
     }
 
     private func openRow(_ row: SessionRow) {

@@ -1303,11 +1303,16 @@ public actor FakeEngineClient: EngineClient {
 
     // MARK: Starting a session
 
-    public func backends() async throws -> [AgentBackend] {
+    /// What was asked of which environment, and the words another one refuses a start in.
+    public private(set) var asked: [String?] = []
+    private var refusal: String?
+    func refuseStarts(_ words: String?) { refusal = words }
+    public func backends(on computer: String?) async throws -> [AgentBackend] {
         try await maybeFail()
+        asked.append(computer)
         return SampleData.backends.map { AgentBackend(id: $0.id, name: $0.name, canOrchestrate: true) }
     }
-    public func startOptions(backend: String) async throws -> BackendOptions {
+    public func startOptions(backend: String, on computer: String?) async throws -> BackendOptions {
         try await maybeFail()
         return SampleData.options(for: backend)
     }
@@ -1316,6 +1321,7 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var started: [StartRequest] = []
     public func startSession(_ request: StartRequest) async throws -> String {
         try await maybeFail()
+        if let refusal { throw StartRefused(words: refusal) }
         let root = request.chat ? "home/chats/c\(101 + started.count)-7f3a" : request.root.trimmingCharacters(in: .whitespaces)
         if request.chat ? !request.root.isEmpty || request.backend != AgentLook.mossCode : root.isEmpty || root.contains("..") || root.hasPrefix("home/.moss") || root == ".moss" { throw StartError.folderRefused }
         started.append(request)

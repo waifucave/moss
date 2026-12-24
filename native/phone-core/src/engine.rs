@@ -1604,8 +1604,9 @@ pub async fn skip_question(c: &impl Caller, session: &str, call_id: &str) -> Res
     c.call_json("session.answer", json!({ "id": session, "callId": call_id, "answers": {}, "skipped": true })).await.map(|_| ())
 }
 
-pub async fn backends(c: &impl Caller) -> Result<Vec<AgentBackend>, CoreError> {
-    let r = c.call_json("agent.backends", json!({})).await?;
+/// `computer`: another of the person's environments, which answers for itself; none: the paired one.
+pub async fn backends(c: &impl Caller, computer: Option<String>) -> Result<Vec<AgentBackend>, CoreError> {
+    let r = c.call_json("agent.backends", computer.map_or(json!({}), |cm| json!({ "computer": cm }))).await?;
     answer_of(&r, "agent.backends")?;
     Ok(arr(&r, "backends").iter().filter_map(backend).collect())
 }

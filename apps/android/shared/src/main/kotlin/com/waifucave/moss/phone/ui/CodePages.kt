@@ -60,6 +60,9 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
     fun show(next: StartSheet) { dictation.end(); focusManager.clearFocus(); sheet = next }
     val ready = !model.loading && !model.loadFailed
     StartSheets(model, sessions, client, sheet) { sheet = it }
+    var others by remember { mutableStateOf(emptyList<String>()) }
+    LaunchedEffect(client) { others = try { client.codeDirectory().environments.map { it.name } } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() } }
+    val choosesPlace = (others + sessions.sessions.map { it.computer }).any { it != model.hostName }
     Scaffold(containerColor = c.background, topBar = {
         CenterAlignedTopAppBar(modifier = Modifier.softTop(),
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
@@ -73,7 +76,7 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
             if (pending && !starting) {
                 TextButton(onClick = start) { Text(if (model.chat) "Open created chat" else "Open created session") }
                 if (model.errorText != null) TextButton(onClick = openUnsent) { Text("Open without sending") }
-            } else if (ready) StartPills(model) { show(it) }
+            } else if (ready) StartPills(model, choosesPlace) { show(it) }
             ComposerFrame(false, field = { modifier ->
                 Box(modifier, contentAlignment = Alignment.CenterStart) {
                     if (model.prompt.isEmpty()) FadingText(dictationHint(dictation, if (model.chat) "Ask or tell me anything" else "Message"), MossType.body, c.secondary, Modifier.fillMaxWidth(),
@@ -110,13 +113,18 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
 
 /** The choices over the box: a chat or the folder, the agent or the model, the environment and the level. */
 @Composable
-private fun StartPills(model: NewSessionModel, show: (StartSheet) -> Unit) {
+private fun StartPills(model: NewSessionModel, choosesPlace: Boolean, show: (StartSheet) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         val fits = Modifier.weight(1f, fill = false)
         if (model.chat) {
             StartPill(MossIcon.Chat, "Chat", "Chat", "start-in") { show(StartSheet.Place) }
             val words = listOfNotNull(model.modelChoices.firstOrNull { it.id == model.model }?.name, model.effort?.let { ModelGroup.shown(it) }).joinToString(" ")
             Box(Modifier.weight(1f)) { if (words.isNotEmpty()) StartPill(MossIcon.Chip, words, "Model, $words", "start-model") { show(StartSheet.Model) } }
+            // Which environment it is on is a choice only where there is more than one.
+            if (choosesPlace) {
+                val place = model.environment ?: model.hostName
+                StartPill(MossIcon.Monitor, place, "Environment, $place", "start-environment", fits) { show(StartSheet.Environment) }
+            }
         } else {
             val folder = model.folder.trimEnd('/').substringAfterLast('/').ifEmpty { "Folder" }
             StartPill(MossIcon.Folder, folder, "Folder, " + model.folder, "start-in", fits) { show(StartSheet.Place) }
@@ -186,7 +194,7 @@ private fun StartSheets(model: NewSessionModel, sessions: SessionsListModel, cli
             Column(block) {
                 (listOf(model.hostName) + (listed + sessions.sessions.map { it.computer }).sorted()).distinct().forEach { name ->
                     SheetRow(name, null, name == (model.environment ?: model.hostName), "start-on-$name", MossIcon.Monitor.vector) {
-                        model.environment = name.takeIf { it != model.hostName }
+                        scope.launch { model.move(name) }
                         show(null)
                     }
                 }

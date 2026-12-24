@@ -221,7 +221,7 @@ async fn pairs_calls_hears_and_answers_cards_then_is_revoked() {
     // Where the test engine can't answer (its agents don't run on a temp home), the typed call gives the same error the
     // raw one does; where it answers, the typed call reads it.
     for (method, typed) in [
-        ("agent.backends", conn.backends().await.map(|v| v.len())),
+        ("agent.backends", conn.backends(None).await.map(|v| v.len())),
         ("agent.recent", conn.recent_start().await.map(|_| 0)),
         ("models.list", conn.models(None).await.map(|v| v.models.len())),
         ("command.list", conn.commands().await.map(|v| v.len())),
