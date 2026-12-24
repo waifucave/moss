@@ -919,7 +919,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             // MOSS's sandbox is said not to be held to them (its OK card and a notice; fence/person-reads.ts).
             readRules: personReads,
             ...(input.notices === undefined ? {} : { readRulesGap: (backend: string) => { input.notices?.add({ kind: `read-rule.agent-unheld.${backend.toLowerCase().replace(/[^a-z0-9._-]/g, "-").slice(0, 60)}`, text: `Your read rules don't hold for the ${backend} agent: it runs outside MOSS's sandbox, so it can read a file you ruled out. Only MOSS's own agents are held to them.` }); } }),
-            registry: b.registry, levelOf: d.levelOf, pause, userHome: input.userHome, peers,
+            registry: b.registry, levelOf: d.levelOf, plans: () => side?.questions, pause, userHome: input.userHome, peers,
             // The harnesses' group (bridge/group.ts): the door for a session recorded as attached, and the one set of exec tools.
             group: { routing: routingFactory, exec },
             // The plugins' tool.before hooks see an agent's permission requests (best effort, the manager's header).

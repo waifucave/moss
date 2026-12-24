@@ -36,7 +36,7 @@ import { FULL, percent } from "./ContextCard";
 import { argsFor, inScope, refusalText, resultText, type SlashCommand } from "./slash";
 import type { SlashEntry } from "./slash-rows";
 import { ACTION_TITLES, COMMAND_TITLES, COMMAND_WORDS, keyRows, TAKES } from "./slash-words";
-import { chatLevels, MOSS_LEVELS } from "./levels";
+import { chatLevels, MOSS_LEVELS, PLAN_LEVEL } from "./levels";
 import { isAway, planNote, type PlanReading, putAway, readAway } from "./plan-note";
 import { useHint, type HintId } from "./hints";
 import { S } from "./strings";
@@ -232,6 +232,8 @@ interface Offers {
   folders?: string[];
   /** `session.changeFolder` works on it. */
   changesFolder?: true;
+  /** Its agent has a plan mode. */
+  plans?: true;
   style?: { now: string; list: { name: string; description: string }[] };
   commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[];
   waiting: { seq: number; text: string; images: number; files: number }[];
@@ -815,7 +817,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   } : undefined;
 
   // The window's search lists this session's own too. One with choices opens the menu here, at them.
-  const levelNow = session?.level ?? computer?.level;
+  const levelNow = session?.planning !== undefined ? PLAN_LEVEL.id : session?.level ?? computer?.level;
   const openAt = (name: string) => () => { setDraft(`/${name} `); requestAnimationFrame(() => { const el = field.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }); };
   const handed: WindowAction[] = [
     ...(model ? [{ id: "model", value: modelName(current ?? "") || S.defaultModel, setting: true as const, run: openAt("model") }] : []),
@@ -966,12 +968,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
             level: {
               computer: computer.name,
               // A coding session's own level; without one it follows its computer's.
-              level: session?.level ?? computer.level,
-              ...(session?.chat !== undefined ? { levels: chatLevels(session.level ?? computer.level), words: CHAT_LEVEL_WORDS } : { levels: MOSS_LEVELS }),
+              level: session?.planning !== undefined ? PLAN_LEVEL.id : session?.level ?? computer.level,
+              ...(session?.chat !== undefined ? { levels: chatLevels(session.level ?? computer.level), words: CHAT_LEVEL_WORDS } : { levels: offers?.plans === true || session?.planning !== undefined ? [PLAN_LEVEL, ...MOSS_LEVELS] : MOSS_LEVELS }),
               ...(kind === "coding" && host !== undefined ? {
                 follows: computer.level,
                 // The session's view brings the new level; a no in MOSS's own question changes nothing and needs no words.
-                onRequest: (level: string | null) => { setNotice(undefined); host.setLevel(level).catch((err: unknown) => { if (!/wasn't confirmed/.test(refusalText(err))) setNotice(S.levelRefused); }); },
+                onRequest: (level: string | null) => { setNotice(undefined); (level === PLAN_LEVEL.id ? host.setLevel("read-only", true) : host.setLevel(level)).catch((err: unknown) => { if (!/wasn't confirmed/.test(refusalText(err))) setNotice(S.levelRefused); }); },
               } : {}),
             },
           }

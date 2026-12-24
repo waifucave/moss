@@ -71,6 +71,10 @@ export type SessionView = {
     };
   };
   level?: string;
+  planning?: {
+    then: string;
+    follows?: true;
+  };
   definition?: string;
   queued?: number;
   needsYou?: {

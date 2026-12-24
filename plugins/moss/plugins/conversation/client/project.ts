@@ -442,6 +442,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
               ...(str(o.preview) ? { preview: str(o.preview)! } : {}),
             })),
             multiSelect: q.multiSelect === true,
+            ...(str(q.plan) ? { plan: str(q.plan)! } : {}),
           })),
         });
         turn = { running: true, phase: "waiting" };

@@ -1871,8 +1871,8 @@ export interface ComposerHost {
    *  own press only, the engine's `session.setConfig`; the agent may refuse it. */
   setOption(option: string, value: string): Promise<unknown>;
   /** The session's own approval level, or `null` to follow its environment's again: the person's own press only, and a step to Fully
-   *  automatic is confirmed in the app's own dialog. MOSS's own composer only (another plugin's entry is refused). */
-  setLevel(level: string | null): Promise<unknown>;
+   *  automatic is confirmed in the app's own dialog. `planning`, with `read-only`: the session plans. MOSS's own composer only (another plugin's entry is refused). */
+  setLevel(level: string | null, planning?: true): Promise<unknown>;
   interrupt(): Promise<void>;
   stop(): Promise<void>;
   /** The slash menu's commands: those of plugins that are on, OK'd and running, the bot's own plugin's first. The
@@ -1916,7 +1916,7 @@ export function useComposerHost(): ComposerHost | undefined {
       models: () => ask("models") as ReturnType<ComposerHost["models"]>,
       setModel: (model, effort) => ask("setModel", { model, ...(effort !== undefined ? { effort } : {}) }),
       setOption: (option, value) => ask("setOption", { option, value }),
-      setLevel: (level) => ask("setLevel", { level }),
+      setLevel: (level, planning) => ask("setLevel", { level, ...(planning === undefined ? {} : { planning }) }),
       interrupt: () => ask("interrupt").then(() => undefined),
       stop: () => ask("stop").then(() => undefined),
       commands: () => ask("commands") as ReturnType<ComposerHost["commands"]>,

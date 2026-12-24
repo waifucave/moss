@@ -99,6 +99,7 @@ export const S = {
     "accept-edits": { label: "Ask before risky actions, edits allowed", detail: "Edits files freely, asks for the rest" },
     automatic: { label: "Fully automatic", detail: "Never asks; the fences still hold" },
   } as const,
+  levelPlan: { label: "Plan", detail: "Looks around and writes a plan; nothing changes until you start it" },
   /** The same levels in a chat (`CHAT_LEVEL_WORDS` has their names). */
   chatLevels: {
     "read-only": "Reads what you send, never changes anything",
@@ -117,7 +118,7 @@ export const S = {
     out: (window: string) => `You reached your ${window} limit`,
   },
   planUsed: (used: number) => `${used}% used`,
-  planResets: (when: string) => `Resets at ${when}`,
+  planResets: (when: string) => `Resets ${when}`,
   planOpen: "See usage",
   waiting: "Waiting for the turn to end",
   waitingSend: "Send now",

@@ -24,7 +24,7 @@ async function mount(s: SessionView = session({}), opts: { onComputers?: (l: () 
   const composerHost = {
     models: opts.modelsRead ?? (async () => ({ models: opts.models ?? [{ id: "openai/gpt-6", name: "GPT-6", providerName: "OpenAI" }, { id: "xai/grok-5", name: "Grok 5", providerName: "xAI" }], ...(opts.options ? { options: opts.options } : {}) })),
     setOption: async (option: string, value: string) => { host.push(["setOption", option, value]); if (opts.refuseOption) throw new Error("refused"); },
-    setLevel: async (level: unknown) => { host.push(["setLevel", String(level)]); if (opts.refuseLevel !== undefined) throw new Error(opts.refuseLevel); },
+    setLevel: async (level: unknown, planning?: true) => { host.push(["setLevel", `${String(level)}${planning === true ? "+plan" : ""}`]); if (opts.refuseLevel !== undefined) throw new Error(opts.refuseLevel); },
     setModel: async (model: string, effort?: string) => { host.push(["setModel", model, effort ?? ""]); held = { ...held, model, ...(effort !== undefined ? { effort } : {}) }; },
     interrupt: async () => { host.push(["interrupt"]); },
     stop: async () => { host.push(["stop"]); },
@@ -359,6 +359,24 @@ describe("the composer entry", () => {
     cleanup();
     await mount();
     expect(screen.queryByRole("button", { name: /^Approval level/ })).toBeNull();
+  });
+
+  test("Plan is the menu's first choice where the session's agent has that mode, and nowhere else; while it plans the level says so", async () => {
+    const rows = () => screen.getAllByRole("menuitemradio").map((e) => e.textContent!.replace(/^(Plan|Read only).*/, "$1"));
+    const open = () => fireEvent.click(screen.getByRole("button", { name: /^Approval level: / }));
+    const coding = await mount(session({ id: "code-9", kind: "coding", bot: undefined, level: "ask" }), { calls: { "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting: [], plans: true }) } });
+    open();
+    expect(rows().slice(0, 2)).toEqual(["Plan", "Read only"]);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Plan/ }));
+    await act(() => settle());
+    expect(coding.host).toEqual([["setLevel", "read-only+plan"]]);
+    cleanup();
+    await mount(session({ id: "code-9", kind: "coding", bot: undefined, level: "read-only", planning: { then: "ask" } }));
+    expect(screen.getByRole("button", { name: "Approval level: Plan" })).toBeTruthy();
+    cleanup();
+    await mount(session({ id: "code-9", kind: "coding", bot: undefined, level: "ask" }));
+    open();
+    expect(rows()[0]).toBe("Read only");
   });
 
   test("a level the engine refuses is said; a no in MOSS's own question is not", async () => {

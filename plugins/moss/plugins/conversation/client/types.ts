@@ -281,6 +281,8 @@ export interface Question {
   options: QuestionOption[];
   multiSelect: boolean;
   placeholder?: string;
+  /** The finished plan it asks about (markdown): drawn as a card of its own (messages/PlanCard.tsx). */
+  plan?: string;
 }
 
 /** `AskUserQuestion`: readable, unlike approvals (spec §5.5). */
@@ -441,6 +443,10 @@ export interface ConversationActions {
   onAnswerQuestion?: (callId: string, answer: QuestionAnswer) => void | Promise<unknown>;
   /** The person skips a question that does not wait for them (a bot's): the card shows a Skip button only where a host gives this. */
   onSkipQuestion?: (callId: string) => void | Promise<unknown>;
+  /** The person starts a finished plan, or keeps the agent planning, with words when they wrote some. */
+  onAnswerPlan?: (callId: string, start: boolean, words?: string) => Promise<unknown>;
+  /** The level the session goes on with once its plan is started. */
+  onPlanLevel?: (level: string) => Promise<unknown>;
   /** Starts a session the agent proposed, or sets it aside. Without it the card only shows. */
   onAnswerProposal?: (proposal: string, start: boolean) => Promise<unknown>;
   /** Open a link in the user's browser; the view never navigates itself. */

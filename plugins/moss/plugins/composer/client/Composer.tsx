@@ -652,13 +652,14 @@ export function Composer(props: ComposerProps) {
 
   // What the menu lists: the session's settings the box has controls for, then what its host gives, then the plugins' commands.
   const planned = options.find((o) => o.values.some((v) => /^plan$/i.test(v.value)));
+  const plans = level?.onRequest !== undefined && level.level !== "plan" && level.levels.some((l) => l.id === "plan") ? level.onRequest : undefined;
   const entries: SlashEntry[] = !slashOpen ? [] : [
     ...(model ? [{ id: "model", name: "model", title: COMMAND_TITLES.model, about: COMMAND_WORDS.model, value: shortModel(modelLabel), setting: true, choices: () => groupsOf(modelSections({ ...model, efforts: [], find: "", onFind: () => {}, all: false, onAll: () => {} })) }] : []),
     ...(level ? [{ id: "permissions", name: "permissions", title: COMMAND_TITLES.permissions, about: COMMAND_WORDS.permissions, value: LEVEL_WORDS[level.level]?.short ?? levelLabel, setting: true, ...(level.onRequest ? { choices: () => groupsOf(levelSections) } : { still: true }) }] : []),
     ...(place?.computer ? [{ id: "environment", name: "environment", title: COMMAND_TITLES.environment, about: COMMAND_WORDS.environment, value: attached?.name ?? place.computer.name, setting: true, still: true }] : []),
     ...(plugins ? [{ id: "plugins", name: "plugins", title: COMMAND_TITLES.plugins, about: COMMAND_WORDS.plugins, setting: true, words: ["plugin"], run: () => plugins.onOpen() }] : []),
     ...(model?.efforts?.length ? [{ id: "effort", name: "effort", about: COMMAND_WORDS.effort, words: ["thinking"], choices: () => effortGroups(model) }] : []),
-    ...(planned ? [{ id: "plan", name: "plan", about: COMMAND_WORDS.plan, run: () => planned.onChange(planned.values.find((v) => /^plan$/i.test(v.value))!.value) }] : []),
+    ...(plans ? [{ id: "plan", name: "plan", about: COMMAND_WORDS.plan, run: () => plans("plan") }] : planned ? [{ id: "plan", name: "plan", about: COMMAND_WORDS.plan, run: () => planned.onChange(planned.values.find((v) => /^plan$/i.test(v.value))!.value) }] : []),
     ...options.filter((o) => o !== planned).map((o) => ({ id: `option:${o.id}`, name: o.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), about: S.optionMenu(o.name), choices: () => [{ rows: o.values.map((v) => ({ key: v.value, label: v.label, checked: v.value === o.value, pick: () => o.onChange(v.value) })) }] })),
     ...(context ? [{ id: "context", name: "context", about: COMMAND_WORDS.context, words: ["usage", "tokens"], run: () => setMenu("context") }] : []),
     ...(plugins ? [{ id: "mcp", name: "mcp", about: COMMAND_WORDS.mcp, words: ["connectors"], run: () => plugins.onOpen() }] : []),

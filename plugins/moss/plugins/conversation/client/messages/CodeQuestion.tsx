@@ -17,7 +17,7 @@ import { answerOf, emptyDraft, keyedAnswers, type QuestionDraft } from "./Questi
 const letter = (i: number) => String.fromCharCode(65 + i);
 
 /** The person's own words, on as many lines as they need. The microphone and the arrow stand under them while they are being written. */
-function OwnAnswer({ value, placeholder, disabled, mic, go, onChange, onEnter }: { value: string; placeholder: string; disabled: boolean; mic?: MessageContext["mic"]; go: ReactNode; onChange: (text: string) => void; onEnter: () => void }) {
+export function OwnAnswer({ value, placeholder, disabled, mic, go, onChange, onEnter }: { value: string; placeholder: string; disabled: boolean; mic?: MessageContext["mic"]; go: ReactNode; onChange: (text: string) => void; onEnter: () => void }) {
   const field = useRef<HTMLTextAreaElement>(null);
   const insert = useWordsAtCursor(field, value, onChange);
   return (

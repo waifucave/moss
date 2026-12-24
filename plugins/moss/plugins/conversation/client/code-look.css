@@ -1038,8 +1038,8 @@ button.cl-conv-working__beside:hover {
   gap: 12px;
   min-height: 44px;
   margin: 0;
-  padding: 12px 14px 12px 10px;
-  border-radius: var(--cl-option-radius, var(--moss-radius-medium));
+  padding: 12px 16px 12px 10px;
+  border-radius: 10px;
   background: var(--cl-answer-ground);
   color: var(--moss-color-text);
 }
@@ -1663,4 +1663,49 @@ button.cl-conv-started__row:hover {
 
 .cl-conv-started__needs {
   color: var(--moss-color-attention-text);
+}
+
+/* A finished plan: the whole column, what it says as an answer is written, and the person's words and answers under it. */
+.cl-conv__column .cl-conv-plan {
+  max-width: none;
+}
+
+.cl-conv-plan__head {
+  margin: 0;
+  padding: 0 8px;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-conv-plan__text {
+  padding: 4px 8px 8px;
+  font-size: var(--moss-font-size-body);
+}
+
+.cl-conv-plan__text[data-over] {
+  padding: 0 10px;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-conv-plan__level {
+  position: relative;
+  margin-inline-end: auto;
+}
+
+.cl-conv-plan__then {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: none;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cl-conv-plan__then:hover:not(:disabled) {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
 }

@@ -663,16 +663,16 @@ describe("thinking", () => {
 describe("tool runs", () => {
   test("where a step ran is said only of another environment than the session's own", () => {
     const { container } = renderView({ items: TOOLS.slice(0, 6), environment: "studio" });
-    fireEvent.click(screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Ran 3 commands, read 2 files/ }));
     expect(container.textContent).not.toContain("on Studio");
     cleanup();
     renderView({ items: TOOLS.slice(0, 6), environment: "Laptop" });
-    expect(screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ }).textContent).toContain("on Studio");
+    expect(screen.getByRole("button", { name: /Ran 3 commands, read 2 files/ }).textContent).toContain("on Studio");
   });
 
   test("a run reads as one sentence with its environment, and opens to each call", () => {
     renderView({ items: TOOLS.slice(0, 6) });
-    const summary = screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ });
+    const summary = screen.getByRole("button", { name: /Ran 3 commands, read 2 files/ });
     expect(summary.textContent).toContain("on Studio");
     expect(summary.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(summary);
@@ -1194,6 +1194,43 @@ describe("questions, as MOSS draws them", () => {
     expect(screen.getByText("Postgres")).toBeTruthy();
     expect(screen.getByText("No answer in time; Alpha went on without it.")).toBeTruthy();
     expect(document.querySelector(".cl-conv-answered :is(button, input, textarea)")).toBeNull();
+  });
+});
+
+describe("a coding agent's finished plan", () => {
+  const PLAN = question(at(0, 1, 0), { questions: [{ question: "Start with this plan?", multiSelect: false, options: [{ label: "Start" }, { label: "Keep planning" }], plan: "1. **Move** the colours." }] });
+  const press = (name: RegExp) => act(async () => void fireEvent.click(screen.getByRole("button", { name })));
+
+  test("it stands whole, and Start is one press that counts once; the level it goes on with is named and can be changed", async () => {
+    const said: unknown[] = [], levels: string[] = [];
+    renderView({ items: [PLAN], planThen: "ask-risky", onAnswerPlan: async (...a: unknown[]) => void said.push(a), onPlanLevel: async (l: string) => void levels.push(l) });
+    expect(document.querySelector(".cl-conv-plan strong")!.textContent).toBe("Move");
+    await press(/goes on with: Ask if risky/);
+    await act(async () => void fireEvent.click(screen.getByRole("menuitemradio", { name: /edits allowed/ })));
+    expect(levels).toEqual(["accept-edits"]);
+    await press(/^Start/);
+    await press(/^Start/);
+    expect(said).toEqual([[PLAN.callId, true, undefined]]);
+  });
+
+  test("words go along with Keep planning and are never lost to Start; one that didn't go through can be pressed again", async () => {
+    const said: unknown[] = [];
+    renderView({ items: [PLAN], onAnswerPlan: async (...a: unknown[]) => { said.push(a); throw new Error("no"); } });
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: " Smaller steps. " } });
+    expect((screen.getByRole("button", { name: /^Start/ }) as HTMLButtonElement).disabled).toBe(true);
+    await press(/^Keep planning/);
+    expect(said).toEqual([[PLAN.callId, false, "Smaller steps."]]);
+    expect(screen.getByRole("alert").textContent).toContain("didn't go through");
+    expect((screen.getByRole("button", { name: /^Keep planning/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  test("once it is over it says what came of it, with no buttons", () => {
+    for (const [answers, words] of [["Start", "Started"], ["Keep planning", "Kept planning"], ["Smaller steps.", "Smaller steps."], [undefined, "Not started"]] as const) {
+      cleanup();
+      renderView({ items: [{ ...PLAN, ...(answers === undefined ? { state: "withdrawn" as const } : { state: "answered" as const, answers: { "Start with this plan?": answers } }) }] });
+      expect(document.querySelector(".cl-conv-answered__row")!.textContent).toBe(words);
+      expect(screen.queryByRole("button", { name: /^(Start|Keep planning)/ })).toBeNull();
+    }
   });
 });
 

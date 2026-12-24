@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { ConversationView, type ConversationViewProps } from "../client/ConversationView";
 import type { MessageContext } from "../client/context";
 import { MarkdownText } from "../client/Markdown";
+import { PlanCard } from "../client/messages/PlanCard";
 import { CodeQuestion } from "../client/messages/CodeQuestion";
 import { QuestionMessage } from "../client/messages/QuestionMessage";
 import { openUIFence } from "../client/openui/Block";
@@ -189,6 +190,22 @@ const PERSON = { "--cl-person": "#EF6B81", "--cl-person-mark": PERSON_PAINT.ink,
 /** How that call can end: each question with its answer, or why it has none. */
 const over = (id: string, more: Partial<QuestionItem>): QuestionItem => ({ ...QUESTION_OWN, id: `${QUESTION_OWN.id}-${id}`, state: "answered", ...more });
 const [ENVIRONMENTS, TIME] = QUESTION_OWN.questions as [Question, Question];
+const PLAN_TEXT = `## Dark mode for the settings page
+
+1. Move the colours of \`settings.css\` onto the theme's tokens. Today eleven of them are written out.
+2. Follow the system's choice, with a switch for **Light**, **Dark** and **System**.
+3. Test both, and take pictures of every tab.
+
+The page's layout stays as it is. What I am least sure of: the charts keep colours of their own.`;
+const plan = (id: string, more: Partial<QuestionItem> = {}): QuestionItem => ({
+  ...QUESTION_MULTI, id: `plan-${id}`, callId: `plan-${id}`, questions: [{ question: "Start with this plan?", header: "Plan", multiSelect: false, options: [{ label: "Start" }, { label: "Keep planning" }], plan: PLAN_TEXT }], ...more,
+});
+const PLANNING: MessageContext = { ...ASKING, planThen: "ask-risky", actions: { ...COMMON, onAnswerPlan: async () => undefined, onPlanLevel: async () => undefined } };
+const PLANS_OVER: QuestionItem[] = [
+  plan("started", { state: "answered", answers: { "Start with this plan?": "Start" } }),
+  plan("words", { state: "answered", answers: { "Start with this plan?": "Leave the charts alone, and do the switch first." } }),
+  plan("kept", { state: "answered", answers: { "Start with this plan?": "Keep planning" } }),
+];
 const QUESTIONS_OVER: QuestionItem[] = [
   over("one", { questions: [TIME], answers: { [TIME.question]: "At two (Recommended)" }, answeredOn: "iPhone" }),
   over("several", { answers: { [ENVIRONMENTS.question]: "Studio, Laptop, the old one in the attic", [TIME.question]: "After the backup of the photos, and only on days when the laptop is at home. If the photos are not done by five, wait for the next night." } }),
@@ -354,6 +371,20 @@ export const stories: Story[] = [
     title: "The person's own answer, on several lines",
     notes: "The option the agent would take wears a chip; the last row grows with the words, the microphone and the arrow under them; the pages at the left, Skip at the right.",
     render: () => <Parts><div className="cl-conv__column" style={PERSON}><CodeQuestion item={QUESTION_OWN} ctx={ASKING} initialPage={1} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "After the backup of the photos, and only on days when the laptop is at home. If the photos are not done by five, wait for the next night." }]} /></div></Parts>,
+  },
+  {
+    id: "conversation/plan",
+    height: 1100,
+    title: "A finished plan",
+    notes: "What the agent wrote, whole, and the two answers; the level it goes on with at the left. Below: with words written, which go along with Keep planning.",
+    render: () => <Parts><div className="cl-conv__column" style={PERSON}><PlanCard item={plan("one")} ctx={PLANNING} plan={PLAN_TEXT} /><PlanCard item={plan("two")} ctx={PLANNING} plan={PLAN_TEXT} initialWords="Leave the charts alone, and do the switch first." /></div></Parts>,
+  },
+  {
+    id: "conversation/plan-over",
+    height: 900,
+    title: "Plans that are over",
+    notes: "Started; sent back with words; kept planning. The plan's first part in grey, the rest behind Show more.",
+    render: () => <Parts><div className="cl-conv__column" style={PERSON}>{PLANS_OVER.map((q) => <PlanCard key={q.id} item={q} ctx={PLANNING} plan={PLAN_TEXT} />)}</div></Parts>,
   },
   {
     id: "conversation/questions-over",

@@ -54,6 +54,7 @@ SendGate), and keeps that rule for every holder.
 | `session.search` | moss/shell | `sessions.read` (existing) | no → no | A line of each coding session whose messages hold the words; never a bot's conversation, a step's output or an agent's thinking. |
 | `session.sideChat`, `session.branch` | MOSS's own parts (moss/shell) | `sessions.work` (existing) | yes → yes | A side chat beside a session, which only reads; a new session with the conversation up to an answer, in the same folder or a worktree. |
 | `session.skipQuestion` | MOSS's own parts (moss/conversation) | `sessions.work` (existing) | yes → yes | The question a session's agent waits on, skipped by the person: the agent is told to go on without an answer. Never an installed part's. |
+| `session.answerPlan`, `session.planThen` | MOSS's own parts (moss/conversation) | `sessions.work` (existing) | yes → yes | A session's finished plan started, or sent back with words; the level it goes on with, fully automatic only after main's own question. Never an installed part's. |
 | `session.moveStatus` | MOSS's own parts | `sessions.read` (existing) | no → no | Names, sizes and ids of the door's, never a path. |
 | `session.markSeen` | moss/panel-diff | `sessions.read` (existing) | yes → yes | A note of the person's own; nothing of the session's changes. |
 | `session.switchBranch`, `session.createPr`, `session.unlinkPr`, `session.connectorSignIn`, `session.stopTask`, `session.clearTasks` | moss/panel | NEW `sessions.work` | yes → yes | The person's press only: never a bot's or an agent's. |

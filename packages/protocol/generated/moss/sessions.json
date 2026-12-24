@@ -1767,6 +1767,24 @@
                   "type": "string",
                   "maxLength": 32
                 },
+                "planning": {
+                  "type": "object",
+                  "properties": {
+                    "then": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32
+                    },
+                    "follows": {
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "then"
+                  ],
+                  "additionalProperties": false
+                },
                 "definition": {
                   "type": "string",
                   "maxLength": 200
@@ -2699,6 +2717,24 @@
               "level": {
                 "type": "string",
                 "maxLength": 32
+              },
+              "planning": {
+                "type": "object",
+                "properties": {
+                  "then": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  },
+                  "follows": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "then"
+                ],
+                "additionalProperties": false
               },
               "definition": {
                 "type": "string",
@@ -5971,6 +6007,10 @@
             "type": "boolean",
             "const": true
           },
+          "plans": {
+            "type": "boolean",
+            "const": true
+          },
           "style": {
             "type": "object",
             "properties": {
@@ -7177,7 +7217,7 @@
       }
     },
     "session.setLevel": {
-      "doc": "Sets the approval level of a coding session, or takes it back to following its environment's (`level: null`: it has none of its own again, and a later change of the environment's level reaches it) (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic`, and following an environment that is at `automatic`, need `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
+      "doc": "Sets the approval level of a coding session, or takes it back to following its environment's (`level: null`: it has none of its own again, and a later change of the environment's level reaches it) (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic`, and following an environment that is at `automatic`, need `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it. With `planning` the session plans at read-only until the person starts its plan; any level chosen without it ends that.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -7216,6 +7256,21 @@
           "confirmed": {
             "type": "boolean",
             "const": true
+          },
+          "planning": {
+            "type": "object",
+            "properties": {
+              "then": {
+                "type": "string",
+                "enum": [
+                  "read-only",
+                  "ask",
+                  "ask-risky",
+                  "accept-edits",
+                  "automatic"
+                ]
+              }
+            }
           }
         },
         "required": [
@@ -9144,6 +9199,11 @@
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 80
+                      },
+                      "plan": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20000
                       }
                     },
                     "required": [
@@ -12511,6 +12571,23 @@
               "level": {
                 "type": "string",
                 "maxLength": 32
+              },
+              "planning": {
+                "type": "object",
+                "properties": {
+                  "then": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  },
+                  "follows": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "then"
+                ]
               },
               "definition": {
                 "type": "string",

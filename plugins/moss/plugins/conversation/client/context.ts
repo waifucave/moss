@@ -21,6 +21,8 @@ export interface MessageContext {
   agents?: readonly AgentLive[];
   /** The sessions of the project this conversation leads, by id: each one's name and how it stands. */
   members?: Readonly<Record<string, MemberLive>>;
+  /** The session plans, and goes on with this level once its plan is started. */
+  planThen?: string;
   botId: string;
   botName: string;
   /** The session this conversation is, for `<AppView call>` (a call id is unique only within it). */

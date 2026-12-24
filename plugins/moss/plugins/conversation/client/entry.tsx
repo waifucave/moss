@@ -230,6 +230,8 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   const archived = props.archived === true;
   // The kind of the session shown, from the session itself (never from what the placing part says): a live session's own
   // view says it; an archived one's can't be told, so its spots need both reads.
+  /** The level the session goes on with once its plan is started; undefined: it doesn't plan. */
+  const [planThen, setPlanThen] = useState<string | undefined>(undefined);
   const [kindOf, setKindOf] = useState<{ session: string; kind: string; computer?: string; /** Only listed here (`SessionView.listed`). */ listed?: boolean } | undefined>(undefined);
   useEffect(() => {
     if (archived) return;
@@ -237,6 +239,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     conv?.get?.(props.session).then((v) => {
       if (!live) return;
       setKindOf({ session: props.session, kind: String(v.kind), ...(v.computer === undefined ? {} : { computer: v.computer }), listed: v.listed === true });
+      setPlanThen(v.planning?.then);
       setChosen({ session: props.session, view: viewOf(v), ...(v.chat !== undefined ? { chat: true } : {}) });
       setSeen({ session: props.session, upTo: v.seen });
     }, () => undefined);
@@ -460,6 +463,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       if (me?.id !== props.session) return;
       setChosen({ session: me.id, view: viewOf(me), ...(me.chat !== undefined ? { chat: true } : {}) });
       setKindOf((k) => (k?.session !== me.id || k.listed === (me.listed === true) ? k : { ...k, listed: me.listed === true }));
+      setPlanThen(me.planning?.then);
       setSeen({ session: me.id, upTo: me.seen });
     });
   }, [core, archived, props.session]);
@@ -636,6 +640,10 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         onAnswerQuestion={archived ? undefined : (callId: string, answer: QuestionAnswer) => api.conversation?.answer?.(props.session, callId, answer.answers)}
         onOpenAgent={props.onOpenAgent}
         {...(archived || !core || shownKind !== "coding" ? {} : { onSkipQuestion: (callId: string) => core.call("session.skipQuestion", { id: props.session, callId }) })}
+        {...(archived || !core || shownKind !== "coding" ? {} : {
+          onAnswerPlan: (callId: string, start: boolean, words?: string) => core.call("session.answerPlan", { id: props.session, callId, start, ...(words === undefined ? {} : { words }) }),
+          ...(planThen === undefined ? {} : { planThen, onPlanLevel: (level: string) => core.call("session.planThen", { id: props.session, level }) }),
+        })}
         {...(archived || !core || shownKind !== "coding" ? {} : { onAnswerProposal: (proposal: string, start: boolean) => core.call("session.answerProposal", { id: props.session, proposal, start }) })}
         {...(mic === undefined ? {} : { mic })}
         {...(archived || props.onSideChat === undefined ? {} : { onSideChat: props.onSideChat })}

@@ -25,7 +25,7 @@ import { BotMessage } from "./messages/BotMessage";
 import { LeftNote } from "./messages/LeftNote";
 import { FilesMessage } from "./messages/FilesMessage";
 import { NoteMessage } from "./messages/NoteMessage";
-import { CodeQuestion } from "./messages/CodeQuestion";
+import { CodeAsk } from "./messages/PlanCard";
 import { RoutineResult } from "./messages/RoutineResult";
 import { TaskNotification } from "./messages/TaskNotification";
 import { askedOf } from "./messages/asked";
@@ -85,7 +85,7 @@ export const DEFAULT_RENDERERS: MessageRenderers = {
   bot: BotMessage,
   tool: ToolRun,
   approval: ApprovalMessage,
-  question: CodeQuestion,
+  question: CodeAsk,
   "routine-result": RoutineResult,
   "task-notification": TaskNotification,
   "agent-report": AgentReport,
@@ -128,6 +128,8 @@ export interface ConversationViewProps extends ConversationActions {
   format?: ConversationFormat;
   /** The sessions of the project this conversation leads, live. */
   members?: MessageContext["members"];
+  /** The level the session goes on with once its plan is started. */
+  planThen?: string;
   /** What stands at the conversation's very beginning, in place of the line an empty one has (a project's welcome). */
   opening?: () => ReactNode;
   /** Whether the host has read the transcript yet (its first page answered). Until then the view draws no empty state:
@@ -384,6 +386,8 @@ export function ConversationView(props: ConversationViewProps) {
     initialExpanded,
     onAnswerQuestion,
     onSkipQuestion,
+    onAnswerPlan,
+    onPlanLevel,
     onAnswerProposal,
     onOpenLink,
     onOpenFile,
@@ -425,7 +429,7 @@ export function ConversationView(props: ConversationViewProps) {
   }, [items, now, format.locale, format.timeZone, editsLive, show]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef(props);
   latest.current = props;
-  const handlers = { onAnswerQuestion, onSkipQuestion, onAnswerProposal, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenTerminal, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onAgain, onEditMessage, onVersion, onSendOn, onPin };
+  const handlers = { onAnswerQuestion, onSkipQuestion, onAnswerPlan, onPlanLevel, onAnswerProposal, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenTerminal, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onAgain, onEditMessage, onVersion, onSendOn, onPin };
   const present = (Object.keys(handlers) as (keyof typeof handlers)[]).filter((k) => handlers[k] !== undefined).join(",");
   const actions = useMemo<ConversationActions>(() => {
     const out: Record<string, unknown> = {};
@@ -450,8 +454,8 @@ export function ConversationView(props: ConversationViewProps) {
   const askedKey = onAgain === undefined && onEditMessage === undefined && onVersion === undefined ? undefined : JSON.stringify(askedOf(items, running, props.hasEarlier === true, props.versions));
   const asked = useMemo(() => (askedKey === undefined ? undefined : (JSON.parse(askedKey) as NonNullable<MessageContext["asked"]>)), [askedKey]);
   const ctx = useMemo<MessageContext>(
-    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(agents.length > 0 ? { agents } : {}), ...(props.members === undefined ? {} : { members: props.members }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.terminals === undefined ? {} : { terminals: props.terminals }), ...(props.connectors === undefined ? {} : { connectors: props.connectors }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
-    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.terminals, props.connectors, props.pinned, actions, agents, messageActions, mic, keyCard, branchable, props.members, asked],
+    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(agents.length > 0 ? { agents } : {}), ...(props.members === undefined ? {} : { members: props.members }), ...(props.planThen === undefined ? {} : { planThen: props.planThen }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.terminals === undefined ? {} : { terminals: props.terminals }), ...(props.connectors === undefined ? {} : { connectors: props.connectors }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
+    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.terminals, props.connectors, props.pinned, actions, agents, messageActions, mic, keyCard, branchable, props.members, props.planThen, asked],
   );
 
   // A finished reply's add-ons go in its actions row when the theme asks: only where that row shows (its last word in a

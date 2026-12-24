@@ -93,7 +93,8 @@ export interface AgentHooks {
   /** `session.setCompactAt`. */
   setAgentCompactAt?(id: string, size: number | null): Promise<void>;
   /** `session.setLevel` on an agent or coding session: says when the new level applies. */
-  setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
+  setAgentLevel?(id: string, level: Level | null, planning?: { then?: Level }): Promise<"now" | "at-turn-end">;
+  startAgentPlan?(id: string): Promise<void>;
   /** A session's own plugins changed. */
   pluginsSwitched?(id: string): Promise<void>;
   /** The level a coding session follows with none of its own: its environment's. */

@@ -70,7 +70,7 @@ export { EARLIER_SHOWN_BASE, isShownEarlierSeq } from "./earlier-shown";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
-  clampSentAt, pluginIdToSegment, SessionChat, SessionView as SessionViewSchema, STOPPED_BEFORE_RUN_WHY, TRANSIENT_EVENT_TYPES,
+  clampSentAt, pluginIdToSegment, SessionChat, SessionPlanning, SessionView as SessionViewSchema, STOPPED_BEFORE_RUN_WHY, TRANSIENT_EVENT_TYPES,
   FILE_EDIT_PATH_MAX, FILE_EDITS_MAX, PICTURE_PREVIEW_B64_MAX_LENGTH,
   type Caller, type ReplyFile, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type SessionWork, type TurnOrigin, SESSION_LABEL_MAX,
 } from "@waifucave/moss-protocol";
@@ -274,6 +274,8 @@ export interface SessionMeta {
   /** `SessionView.level`: an agent's or coding session's own approval level, written when the person picks it. A plain string, kept
    *  as it is when the meta is saved again (a value a later release wrote stays). Absent: it follows its computer's level. */
   level?: string;
+  /** `SessionView.planning`: written and taken off together with `level`. */
+  planning?: SessionPlanning;
   /** `SessionView.chat`: it is a chat, for its whole life. */
   chat?: SessionView["chat"];
   startedAt: number;
@@ -332,18 +334,18 @@ const PIN_TEXT = 160;
 
 export interface SessionHanding { to: string; move: string; /** Notes that waited for its next turn (`letGo`). */ notes?: DeliveredInput[]; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
 /** What of a session's settings goes with it when it is handed over; the rest is its computer's own. */
-export const HANDED_META = ["project", "title", "titleBy", "pinned", "label", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "chat", "pluginsOff", "workBranches", "linkedPrs", "watchedPrs", "watchedSessions", "refusedSuggestions", "tasksClearedAt", "startedBy", "reports", "branchOf", "wroteBy", "moved"] as const;
+export const HANDED_META = ["project", "title", "titleBy", "pinned", "label", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "planning", "chat", "pluginsOff", "workBranches", "linkedPrs", "watchedPrs", "watchedSessions", "refusedSuggestions", "tasksClearedAt", "startedBy", "reports", "branchOf", "wroteBy", "moved"] as const;
 export type HandedMeta = Partial<Pick<SessionMeta, (typeof HANDED_META)[number]>>;
 /** What the computers that have a handed-over session tell each other of it (`kept-there.ts`); `settings` only from its keeper. */
 export interface ToldSession {
   id: string; title?: string; titleBy?: TitleSource; pinned?: boolean; label?: string; transcript?: "short" | "all"; pins?: number[]; seen?: number; archived?: boolean; archivedWhy?: string;
   at: NonNullable<SessionMeta["organizedAt"]>;
-  settings?: { model?: string; effort?: string; level?: string; awake?: true; /** The project it is in; null: none. */ project?: { id: string; name: string } | null };
+  settings?: { model?: string; effort?: string; level?: string; planning?: SessionPlanning; awake?: true; /** The project it is in; null: none. */ project?: { id: string; name: string } | null };
 }
 
 /** The fields `update` and a reattaching `open` may change; who the session is (kind, bot, parent) never changes.
  *  `undefined` leaves a field as it is, and `null` clears it (the session's `computer` can't be cleared). */
-export type SessionSpecPatch = { computer?: string; attachedComputer?: string; level?: string | null } & {
+export type SessionSpecPatch = { computer?: string; attachedComputer?: string; level?: string | null; planning?: SessionPlanning | null } & {
   [K in "title" | "backend" | "model" | "effort" | "root" | "routine" | "definition"]?: string | null;
 };
 
@@ -769,6 +771,12 @@ export interface OpenQuestion {
   questions: unknown[];
 }
 
+/** The plan a question asks about (`Question.plan`); undefined: it is no plan's. */
+export function planOf(q: Pick<OpenQuestion, "questions">): string | undefined {
+  const first = q.questions[0] as { plan?: unknown } | undefined;
+  return typeof first?.plan === "string" ? first.plan : undefined;
+}
+
 /** Tracks the open `AskUserQuestion`s a driver's events show; true when the set changed. */
 function trackQuestion(questions: Map<string, OpenQuestion>, event: { type: string; [key: string]: unknown }, at: { seq: number; ts: number }): boolean {
   const callId = typeof event.callId === "string" ? event.callId : undefined;
@@ -1103,6 +1111,8 @@ function readMeta(path: string): SessionMeta | undefined {
   if (meta.shellMode !== undefined && (typeof meta.shellMode !== "string" || meta.shellMode.length === 0 || meta.shellMode.length > 32)) delete meta.shellMode;
   if (meta.attachedComputer !== undefined && (typeof meta.attachedComputer !== "string" || meta.attachedComputer.length === 0 || meta.attachedComputer.length > 200)) delete meta.attachedComputer;
   if (meta.level !== undefined && (typeof meta.level !== "string" || meta.level.length === 0 || meta.level.length > 32)) delete meta.level;
+  // (One that can't be read plans no more: its level, read-only, holds.)
+  if (meta.planning !== undefined && !SessionPlanning.safeParse(meta.planning).success) delete meta.planning;
   // (A mark that can't be read is a chat still: never more than its own folder.)
   if (meta.chat !== undefined && !SessionChat.safeParse(meta.chat).success) meta.chat = {};
   if (meta.workBranches !== undefined && !(Array.isArray(meta.workBranches) && meta.workBranches.length <= 50 && meta.workBranches.every((b) => typeof b === "string" && b.length > 0 && b.length <= 256))) delete meta.workBranches;
@@ -2853,6 +2863,7 @@ export class DurableSessionHost implements SessionHost {
       };
       for (const k of ["backend", "model", "effort", "root", "routine", "definition", "shellMode", "attachedComputer"] as const) if (view[k] !== undefined) meta[k] = view[k];
       if (view.kind === "coding" && view.level !== undefined) meta.level = view.level;
+      if (view.kind === "coding" && view.planning !== undefined) meta.planning = { ...view.planning };
       // A run of a routine there stands under its routine here too, and one a session's agent started under that session.
       if (view.kind === "coding" && (view.startedBy?.kind === "routine" || view.startedBy?.kind === "session")) meta.startedBy = { ...view.startedBy };
       if (view.kind === "coding" && view.chat !== undefined) meta.chat = view.chat;
@@ -2874,7 +2885,7 @@ export class DurableSessionHost implements SessionHost {
     // attach is the truth).
     if (s.driver === undefined && view.attachedComputer !== undefined && view.attachedComputer !== s.meta.attachedComputer) this.#patchMeta(s, { attachedComputer: view.attachedComputer });
     // Its own approval level too, as the computer running it last said: none there is none here.
-    if (s.driver === undefined && view.kind === "coding" && view.level !== s.meta.level) this.#patchMeta(s, { level: view.level ?? null });
+    if (s.driver === undefined && view.kind === "coding" && (view.level !== s.meta.level || !Bun.deepEquals(view.planning, s.meta.planning))) this.#patchMeta(s, { level: view.level ?? null, planning: view.planning ?? null });
     const hosted = s;
     const target = this.#logOf(hosted);
     // The copies replayed onto what the session holds now, as a restart would read the whole log.
@@ -2953,8 +2964,8 @@ export class DurableSessionHost implements SessionHost {
       this.#writeMeta(s, { ...Object.fromEntries(HANDED_META.map((k) => [k, meta[k]])), arriving: undefined, kept: { by: from, move: view.id, listed }, computer: from });
     } else {
       // Its name, pin and archive come with what is told of it, where the last change wins.
-      const { root, backend, model, effort, level, awake, project } = view;
-      this.#writeMeta(s, { root, backend, model, effort, level, awake, project, kept: { by: from, move: view.id, listed }, computer: from });
+      const { root, backend, model, effort, level, planning, awake, project } = view;
+      this.#writeMeta(s, { root, backend, model, effort, level, planning, awake, project, kept: { by: from, move: view.id, listed }, computer: from });
     }
     this.#emitView(s);
     if (!isEnded(view.status)) this.#settleTo(view.id);
@@ -2978,9 +2989,9 @@ export class DurableSessionHost implements SessionHost {
 
   told(id: string): ToldSession {
     const { meta } = this.#must(id);
-    const { title, titleBy, pinned, label, transcript, pins, seen, archived, archivedWhy, model, effort, level, awake } = meta;
+    const { title, titleBy, pinned, label, transcript, pins, seen, archived, archivedWhy, model, effort, level, planning, awake } = meta;
     const plain = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
-    return { id, ...plain({ title, titleBy, pinned, label, transcript, pins, seen, archived, archivedWhy }), at: { ...meta.organizedAt }, ...(this.keptHere(id) ? { settings: { ...plain({ model, effort, level, awake }), project: meta.project === undefined ? null : { ...meta.project } } } : {}) };
+    return { id, ...plain({ title, titleBy, pinned, label, transcript, pins, seen, archived, archivedWhy }), at: { ...meta.organizedAt }, ...(this.keptHere(id) ? { settings: { ...plain({ model, effort, level, planning, awake }), project: meta.project === undefined ? null : { ...meta.project } } } : {}) };
   }
 
   /** What `from` told of a session both have: the keeper's settings on its copy, and each of name, pin and archive that was changed
@@ -3008,7 +3019,7 @@ export class DurableSessionHost implements SessionHost {
     take("archived", { archived: t.archived, archivedWhy: t.archivedWhy });
     if (Object.keys(at).length > 0) patch.organizedAt = at;
     if (t.seen !== undefined && t.seen > (s.meta.seen ?? -1)) patch.seen = t.seen;
-    if (keeper && t.settings !== undefined) Object.assign(patch, { model: t.settings.model, effort: t.settings.effort, level: t.settings.level, awake: t.settings.awake, ...(t.settings.project === undefined ? {} : { project: t.settings.project ?? undefined }) });
+    if (keeper && t.settings !== undefined) Object.assign(patch, { model: t.settings.model, effort: t.settings.effort, level: t.settings.level, planning: t.settings.planning, awake: t.settings.awake, ...(t.settings.project === undefined ? {} : { project: t.settings.project ?? undefined }) });
     if (Object.entries(patch).every(([k, v]) => Bun.deepEquals(s.meta[k as keyof SessionMeta], v))) return;
     this.#writeMeta(s, patch);
     this.#emitView(s);
@@ -3602,7 +3613,9 @@ export class DurableSessionHost implements SessionHost {
    *  stay open as cards until the person answers or skips them), so a bot's are left. */
   #closeOpenQuestions(s: Hosted): void {
     if (s.meta.kind === "bot") return;
-    for (const callId of [...s.questions.keys()]) {
+    for (const [callId, asked] of [...s.questions]) {
+      // A finished plan waits for the person as long as the session plans: started after a restart, it reaches the agent as their message.
+      if (s.meta.planning !== undefined && planOf(asked) !== undefined) continue;
       this.#tryRecord(s, { type: "driver", event: { type: "question_resolved", callId, answers: {}, by: "aborted", cause: "engine-stopped" } });
     }
   }
@@ -4603,10 +4616,15 @@ export class DurableSessionHost implements SessionHost {
     }
   }
 
-  #patchMeta(s: Hosted, patch: SessionSpecPatch): boolean {
+  #patchMeta(s: Hosted, { planning, ...patch }: SessionSpecPatch): boolean {
     let changed = false;
     const next: SessionMeta = { ...s.meta };
-    for (const [k, v] of Object.entries(patch) as [keyof SessionSpecPatch, string | null | undefined][]) {
+    if (planning !== undefined && !Bun.deepEquals(planning ?? undefined, next.planning)) {
+      if (planning === null) delete next.planning;
+      else next.planning = { ...planning };
+      changed = true;
+    }
+    for (const [k, v] of Object.entries(patch) as [Exclude<keyof SessionSpecPatch, "planning">, string | null | undefined][]) {
       if (v === undefined || next[k] === v) continue;
       if (v === null) {
         if (k === "computer" || next[k] === undefined) continue;
@@ -4723,6 +4741,7 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.shellMode === undefined ? {} : { shellMode: meta.shellMode }),
     ...(meta.attachedComputer === undefined ? {} : { attachedComputer: meta.attachedComputer }),
     ...(meta.level === undefined ? {} : { level: meta.level }),
+    ...(meta.planning === undefined ? {} : { planning: { ...meta.planning } }),
     ...(meta.chat === undefined ? {} : { chat: meta.chat }),
     ...(meta.sideOf === undefined ? {} : { sideOf: meta.sideOf }),
     ...(meta.branchOf === undefined ? {} : { branchOf: meta.branchOf }),

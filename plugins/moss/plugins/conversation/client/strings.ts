@@ -176,6 +176,16 @@ export const S = {
   questionGoOn: "Next",
   questionSend: "Send",
   questionSendAll: "Send all",
+  plan: "Plan",
+  planStart: "Start",
+  planKeep: "Keep planning",
+  planSend: "Send",
+  planWords: "What should change?",
+  planThen: "Goes on with",
+  planThenIs: (level: string) => `Once started it goes on with: ${level}`,
+  planStarted: "Started",
+  planKept: "Kept planning",
+  planOver: "Not started",
   questionOwnAnswer: "Answer with your own words",
 
   // Routines.
