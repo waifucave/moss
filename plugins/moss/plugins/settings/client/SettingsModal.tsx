@@ -527,6 +527,7 @@ function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalPro
       <div className="cl-settings__text">
         <span className="cl-settings__label">
           {row.name}
+          {row.byAccount !== undefined ? <HelpMark text={S.keysByAccountHelp} /> : null}
           {row.connected ? <span className="cl-settings__state" data-state="running">{row.status}</span> : null}
         </span>
         {row.lines}
@@ -569,7 +570,8 @@ function KeysPage({ props }: { props: SettingsModalProps }) {
   if (rows === undefined) return <p className="cl-settings__note">{S.keysLoading}</p>;
   const connected = rows.filter((r) => r.connected);
   const q = query.trim().toLowerCase();
-  const rest = rows.filter((r) => !r.connected).sort((a, b) => a.name.localeCompare(b.name));
+  // MOSS's own first, as in the setup guide; the others by name.
+  const rest = rows.filter((r) => !r.connected).sort((a, b) => Number(b.byAccount !== undefined) - Number(a.byAccount !== undefined) || a.name.localeCompare(b.name));
   const found = q === "" ? rest : rest.filter((r) => r.name.toLowerCase().includes(q));
   const marked = props.item !== undefined ? found.find((r) => r.id === props.item) : undefined;
   const shown = [...(marked !== undefined ? [marked] : []), ...found.filter((r) => r !== marked)].slice(0, KEYS_SHOWN);

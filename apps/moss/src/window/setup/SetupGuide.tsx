@@ -235,8 +235,8 @@ function Provider(props: { row: ProviderRow; setup?: SetupRow; onCheck?: () => v
               <label className="setup__check"><input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} data-setup-terms={p.pluginId} />{WORDS.accept(p.name)}</label>
             </>
           ) : null}
-          {/* Where the messages go, read before it is turned on. */}
-          {p.auth.map((a) => (a.method === "core" && a.help !== undefined ? <p key={`h${a.index}`} className="muted small" data-setup-help={p.pluginId}>{a.help}</p> : null))}
+          {/* Where the messages go, read while choosing; once it is on, the row has nothing left to explain. */}
+          {p.auth.map((a) => (a.method === "core" && a.help !== undefined && a.state !== "signed-in" ? <p key={`h${a.index}`} className="muted small" data-setup-help={p.pluginId}>{a.help}</p> : null))}
           <fieldset className="setup__ways" disabled={!accepted}>
             <ul className="kv ma2-keys">
               {p.auth.map((a) => (

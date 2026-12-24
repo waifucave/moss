@@ -1002,6 +1002,15 @@ describe("the setup guide (2026-11-20)", () => {
     r.unmount();
   });
 
+  test("where a provider reached with the MOSS account sends the messages is said while choosing, and no more once it is on", async () => {
+    for (const state of ["signed-out", "signed-in"]) {
+      const r = await withGuide(view({ setup: NOT_SET }), { setupProviders: async () => [{ pluginId: "moss/model-moss-cloud", name: "MOSS Cloud", auth: [{ index: 0, method: "core", state, account: "Sam", help: "Where they go." }] }] });
+      expect(r.container.querySelector("[data-setup-help]")?.textContent).toBe(state === "signed-in" ? undefined : "Where they go.");
+      expect(r.container.querySelector("[data-account-use]")?.textContent).toBe(state === "signed-in" ? "Turn off" : "Use MOSS Cloud");
+      r.unmount();
+    }
+  });
+
   test("a home that isn't set up opens it by itself; a skip goes to the engine and closes it", async () => {
     let skipped = 0;
     const r = await withGuide(view({ setup: NOT_SET }), {
