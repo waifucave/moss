@@ -34,7 +34,7 @@ import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
 
 setDefaultTimeout(120_000);
 const REPO_PLUGINS = join(import.meta.dir, "../../../../plugins");
-const PLUGIN = "moss/model-moss-cloud", MODEL = "moss-cloud/muse-ember-1.1";
+const PLUGIN = "moss/model-moss-cloud", MODEL = "moss-cloud/claude-haiku-5-5";
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
 let home: string, cloud: CloudHarness, started: StartedModelPlugins, auth: PluginAuth;
@@ -58,7 +58,7 @@ beforeAll(async () => {
   await buildDevBundledPlugins({ sources: REPO_PLUGINS, ids: ["moss"], mossHome: home });
   const staged = stageBundledPlugins({ ...devBundledSource(home)!, out: stagedBundledDir(home) });
   mkdirSync(join(home, "plugins"), { recursive: true });
-  opened = await openPluginRegistry({ mossHome: home, os: "macos", broker: new FakeApprovalBroker({ clock: new FakeClock() }), secrets: contract, bundledDirs: [staged.dir!], settleMs: 50 });
+  opened = await openPluginRegistry({ mossHome: home, os: "macos", broker: new FakeApprovalBroker({ clock: new FakeClock() }), secrets: contract, bundledDirs: [staged.dir!], settleMs: 50, tryServices: true });
   ph = await startPluginHost({ home, computer: "Studio", registry: opened.registry, secrets: contract, bundledDigests: staged.digests });
   started = await startModelPlugins({
     registry: opened.registry, host: ph.host, pluginSecrets: ph.pluginSecrets, home, secrets: new FileSecretStore(join(home, "secrets")),
@@ -123,7 +123,7 @@ describeWithEmbeddedRuntime("MOSS Cloud, from MOSS's engine to the upstream and 
     mkdirSync(ctx.paths.scratch, { recursive: true });
     const picture = join(ctx.paths.scratch, "dot.png");
     writeFileSync(picture, PNG);
-    cloud.plan({ toolCall: { id: "call_1", name: "Read", arguments: JSON.stringify({ file_path: picture }) }, usage: { prompt: 9_000, completion: 30, cached: 0 } }, { text: ["A single ", "dot."], usage: { prompt: 9_200, completion: 5, cached: 9_000 } });
+    cloud.plan({ toolCall: { id: "call_1", name: "Read", arguments: JSON.stringify({ file_path: picture }) }, thinking: { text: "I'll look.", signature: "c2lnbmF0dXJl" }, usage: { input: 100, writeHour: 8_900, output: 30 } }, { text: ["A single ", "dot."], usage: { input: 200, cached: 9_000, output: 5 } });
     const driver = driverFor(spawn, ctx);
     try {
       const end = await driver.turn(user("what is on it?", { images: [{ n: 1, path: picture }] }), control());
@@ -133,22 +133,33 @@ describeWithEmbeddedRuntime("MOSS Cloud, from MOSS's engine to the upstream and 
       await driver.stop();
     }
     const [first, second] = cloud.sent();
-    expect(first!.headers.authorization).toBe("Bearer made-up-upstream-key");
-    expect(first!.body).toMatchObject({ model: "vendor/ember", stream: true, stream_options: { include_usage: true }, reasoning_effort: "medium" });
-    expect((first!.body.tools as { function: { name: string } }[]).map((t) => t.function.name)).toContain("Read");
+    expect(first!.headers["x-api-key"]).toBe("made-up-upstream-key");
+    expect(first!.body).toMatchObject({ model: "vendor-haiku", stream: true, thinking: { type: "adaptive" }, output_config: { effort: "high" } });
+    expect((first!.body.tools as { name: string }[]).map((t) => t.name)).toContain("Read");
     // The picture itself, after the tool's result.
     expect(JSON.stringify(first!.body)).not.toContain(PNG.toString("base64"));
     expect(JSON.stringify(second!.body)).toContain(PNG.toString("base64"));
-    expect((second!.body.messages as { role: string }[]).map((m) => m.role)).toContain("tool");
-    // The same conversation both times, under a number of the service's own.
-    expect(first!.headers["x-vendor-session"]).toMatch(/^[\w-]{32}$/);
-    expect(second!.headers["x-vendor-session"]).toBe(first!.headers["x-vendor-session"]);
+    const messages = second!.body.messages as { role: string; content: { type: string; [k: string]: unknown }[] }[];
+    expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "user"]);
+    expect(messages[2]!.content.map((c) => c.type)).toContain("tool_result");
+    // Its thinking goes back as it gave it, and the beginning is the same both times and marked to be kept for an hour: the upstream's cache works on that.
+    expect(messages[1]!.content[0]).toEqual({ type: "thinking", thinking: "I'll look.", signature: "c2lnbmF0dXJl" });
+    const plain = (v: unknown) => JSON.stringify(v, (k, x) => (k === "cache_control" ? undefined : x));
+    expect(plain(second!.body.system)).toBe(plain(first!.body.system));
+    expect(plain(second!.body.tools)).toBe(plain(first!.body.tools));
+    expect(plain(messages).startsWith(plain(first!.body.messages).slice(0, -1))).toBe(true);
+    for (const s of [first, second]) {
+      const marks = [...JSON.stringify(s!.body).matchAll(/"cache_control":(\{[^}]*\})/g)].map((m) => m[1]);
+      expect(marks.length).toBeGreaterThan(1);
+      expect(marks.length).toBeLessThanOrEqual(4);
+      expect(new Set(marks)).toEqual(new Set(['{"type":"ephemeral","ttl":"1h"}']));
+    }
     for (const s of cloud.sent()) expect(JSON.stringify(s.headers)).not.toMatch(/ada|b_luna|studio/i);
   });
 
   test("the day's part that is used is read as a plan's window, and a title is written by the same model", async () => {
     const { reading } = await ph.host.invoke<{ reading: { windows: { id: string; usedPercent: number }[] } }>({ pluginId: PLUGIN, handler: "usage", method: "plan", args: { now: Date.now(), reports: {} }, caller: { kind: "core" } });
-    // 9,200 new tokens and 9,000 read before, 35 written: 0.00067 dollars of 0.05.
+    // 8,900 tokens kept for an hour, 300 only read, 9,000 read before and 35 written: 0.0019 dollars of 0.15.
     expect(reading.windows.map((w) => [w.id, w.usedPercent])).toEqual([["day", 1.3], ["everyone", 0]]);
     expect(internalEligibleProviderIds().has("moss-cloud")).toBe(true);
     const settings = { provider: { model: MODEL } } as unknown as Settings;
@@ -158,13 +169,13 @@ describeWithEmbeddedRuntime("MOSS Cloud, from MOSS's engine to the upstream and 
     if ("refusal" in built) throw new Error(built.refusal.detail);
     cloud.plan({ text: ["A dot"] });
     let title = "";
-    for await (const e of built.provider.streamTurn({ model: "muse-ember-1.1", instructions: "Name it.", input: [{ type: "message", role: "user", content: "a dot" }], tools: [], reasoningEffort: "low" } as never)) if (e.type === "text_delta") title += e.delta;
+    for await (const e of built.provider.streamTurn({ model: "claude-haiku-5-5", instructions: "Name it.", input: [{ type: "message", role: "user", content: "a dot" }], tools: [], reasoningEffort: "low" } as never)) if (e.type === "text_delta") title += e.delta;
     expect(title).toBe("A dot");
   });
 
   test("the day used up in the middle of a turn: no error, the message waits until midnight UTC, and the service isn't asked again before", async () => {
     // One answer that uses the whole day and more, with a tool call after which the turn wants to go on.
-    cloud.plan({ toolCall: { id: "call_2", name: "Bash", arguments: JSON.stringify({ command: "true" }) }, usage: { prompt: 0, completion: 200_000, cached: 0 } });
+    cloud.plan({ toolCall: { id: "call_2", name: "Bash", arguments: JSON.stringify({ command: "true" }) }, usage: { input: 0, output: 300_000 } });
     const wait = new AllowanceWait({ name: () => "MOSS Cloud", local: () => false, resume: () => {}, stillWaits: () => true, history: () => [] });
     const driver = withAllowanceWait((ctx) => driverFor(spawn, ctx), wait, () => false)(context());
     const said: { type: string; [k: string]: unknown }[] = [];

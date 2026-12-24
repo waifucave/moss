@@ -5358,6 +5358,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       broker: pluginsBroker, stopping: () => partsStopping,
       log: (line) => console.error(`[plugins] ${line}`),
       onOkApproved: (id) => okTicks.approved(id),
+      ...(devCopyNoIsland(process.env, resolveMossProfile(), DIST_BUILD) ? { tryServices: true } : {}),
       indexes: {
         cacheDir: join(mossHome, "plugins-state", "index-cache"),
         // A test build only (compiled out of a real one), or a test's own seam: the indexes and npm reach the acceptance

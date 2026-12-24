@@ -1,4 +1,4 @@
-// moss/model-moss-cloud's host half: MOSS Cloud, the model MOSS offers by itself (services/cloud/PROTOCOL.md). The runtime's own chat adapter speaks to
+// moss/model-moss-cloud's host half: MOSS Cloud, the model MOSS offers by itself (services/cloud/PROTOCOL.md). The runtime's own Anthropic adapter speaks to
 // cloud.waifucave.com; the core adds the MOSS account's token to each request (`auth: "waifucave"`), and only while the person has MOSS Cloud on. Written by
 // hand: the other model plugins come from the SDK's catalog, which doesn't know this one.
 //
@@ -16,13 +16,20 @@ export const PLUGIN_ID = "moss/model-moss-cloud";
 /** This plugin's one `models[]` entry. */
 export const ENTRY = manifest.contributes.models[0] as unknown as ModelEntry;
 const ORIGIN = new URL(catalogFile.provider.defaultEndpoints.api).origin;
-const DIALECT = "winter.openai-chat-completions";
+const DIALECT = "winter.anthropic-messages";
 const own = catalogOfModelPlugin(PLUGIN_ID, ENTRY, catalogFile);
-/** The runtime's chat adapter over this plugin's own rows, under this plugin's own id: the plain one's would be the core's, which has no account token to add. */
-const chat = familyAdapterById({ ...own, providers: own.providers.map((p) => ({ ...p, adapterId: DIALECT })) }, DIALECT);
+/** The runtime's adapter over this plugin's own rows, under this plugin's own id: the plain one's would be the core's, which has no account token to add. */
+const messages = familyAdapterById({ ...own, providers: own.providers.map((p) => ({ ...p, adapterId: DIALECT })) }, DIALECT);
+
+const { countTokens: _none, ...whole } = modelAdapterFromProviderAdapter(messages, { id: catalogFile.provider.adapterId, auth: { name: "waifucave", material: "bearer" } });
+/** What a turn has said before is kept for an hour, not for five minutes: a person writes to a bot every now and then, and reading it all anew after each pause
+ *  costs more than the hour does (services/cloud/README.md, "The numbers"). */
+const FOR_AN_HOUR = { cacheTtl: "1h", messageCacheTtl: { rolling: "1h", lookback: "1h" } } as const;
 
 export const modelAdapter: ModelAdapter = {
-  ...modelAdapterFromProviderAdapter(chat, { id: catalogFile.provider.adapterId, auth: { name: "waifucave", material: "bearer" } }),
+  ...whole,
+  // Without an address of its own that adapter speaks to Anthropic itself.
+  streamTurn: (req, ctx) => whole.streamTurn({ ...req, ...FOR_AN_HOUR }, { ...ctx, connection: { ...ctx.connection, baseUrl: ORIGIN, endpointOrigin: "reviewed" } }),
   validateCredential: (ctx) => checked((init) => ctx.fetch(`${ORIGIN}/v1/allowance`, init, { auth: "waifucave" })),
 };
 

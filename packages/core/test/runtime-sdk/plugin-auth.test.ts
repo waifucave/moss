@@ -99,13 +99,13 @@ describe("keylessProviders: only a local server is had with no key (2026-11-24)"
 
 describe("a provider reached with the person's MOSS account", () => {
   const CLOUD = rec("moss/model-moss-cloud", "bundled", { contributes: { models: [{ provider: "moss-cloud", adapter: "adapter", auth: [{ method: "core", flow: "moss-account" }] }] } });
-  const make = (accountWaitMs = 60_000) => {
+  const make = (accountWaitMs = 60_000, state = "running") => {
     const told: PluginAuthView[] = [], refreshed: string[] = [], out: string[][] = [], asked: unknown[] = [];
     let account: { signedIn: boolean; name?: string } | undefined = { signedIn: false };
     let served: unknown = { ok: true };
     const pluginSecrets = new MemorySecretStore();
     const auth = createPluginAuth({
-      registry: { get: (id) => (id === CLOUD.id ? CLOUD : undefined) },
+      registry: { get: (id) => (id === CLOUD.id ? { ...CLOUD, state } as PluginRecord : undefined) },
       host: { invoke: async (req) => { asked.push([req.handler, req.method]); return served as never; } },
       secrets: new DaemonStore(), pluginSecrets, account: async () => account, accountWaitMs,
       changed: (_id, view) => { told.push(view); }, credentialChanged: (p) => { refreshed.push(p); }, signedOut: (p) => { out.push([...p]); },
@@ -139,6 +139,10 @@ describe("a provider reached with the person's MOSS account", () => {
     await late.auth.signIn(CLOUD.id, 0);
     await Bun.sleep(30);
     expect((await late.auth.list(CLOUD.id))[0]).toMatchObject({ state: "failed", reason: "You didn't sign in to your MOSS account. Try again." });
+  });
+
+  test("it isn't offered while its plugin is off (its service isn't live)", async () => {
+    expect(await make(60_000, "off").auth.list(CLOUD.id)).toEqual([]);
   });
 
   test("an account the service doesn't serve leaves it off, in the service's words", async () => {

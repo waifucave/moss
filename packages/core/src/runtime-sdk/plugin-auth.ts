@@ -458,7 +458,8 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
     async list(id) {
       const r = record(id);
       const bundled = bundledModelProviderOf(r);
-      const own = authEntriesOf(r);
+      // One reached with the account isn't offered while its plugin isn't there: it has nothing to hold until then.
+      const own = authEntriesOf(r).filter((n) => r.state !== "off" || !isAccountFlow(n.entry));
       const connectors = deps.connectors?.servers(id) ?? [];
       const views = await Promise.all([
         ...own.map((n) => view(id, n, bundled !== undefined && n.provider === bundled ? bundled : undefined)),

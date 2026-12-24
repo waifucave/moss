@@ -119,10 +119,10 @@ afterAll(async () => {
 });
 
 describe("the bundled code adapters through a real plugin host", () => {
-  test("all six, and MOSS Cloud, describe themselves from their plugins and are served; none is left on the compiled path", () => {
+  test("all six describe themselves from their plugins and are served; none is left on the compiled path", () => {
     const snap = started.plugins.snapshot!;
     expect(snap.refused).toEqual([]);
-    expect([...snap.served.values()].map((s) => s.provider).sort()).toEqual([...Object.keys(CODE_PLUGINS), "moss-cloud"].sort());
+    expect([...snap.served.values()].map((s) => s.provider).sort()).toEqual(Object.keys(CODE_PLUGINS).sort());
     expect(lines.some((l) => l.includes("compiled path"))).toBe(false);
   });
 

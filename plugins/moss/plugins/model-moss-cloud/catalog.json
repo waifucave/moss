@@ -2,18 +2,18 @@
  "catalog": 1,
  "provider": {
   "protocols": [
-   "openai-chat-completions"
+   "anthropic-messages"
   ],
   "authKinds": [
    "custom"
   ],
   "defaultEndpoints": {
-   "api": "https://cloud.waifucave.com/v1"
+   "api": "https://cloud.waifucave.com"
   },
   "modelDiscovery": "none",
   "liveCatalogAuthority": "unknown",
-  "adapterId": "moss.cloud-chat",
-  "family": "openai",
+  "adapterId": "moss.cloud-messages",
+  "family": "anthropic",
   "upstream": {
    "project": "winter",
    "commit": "",
@@ -31,23 +31,29 @@
    "citation": "services/cloud/PROTOCOL.md: MOSS's own service, reached with a token of the person's MOSS account.",
    "tier": "local"
   },
-  "scope": "llm",
-  "conversationIdHeader": "x-moss-session"
+  "scope": "llm"
  },
  "rows": [
   {
-   "key": "moss-cloud/muse-ember-1.1",
+   "key": "moss-cloud/claude-haiku-5-5",
    "providerId": "moss-cloud",
-   "upstreamId": "muse-ember-1.1",
-   "displayName": "Muse Ember 1.1",
+   "upstreamId": "claude-haiku-5-5",
+   "displayName": "Claude Haiku 5.5",
    "aliases": [],
    "endpoints": [
     "chat"
    ],
    "contextWindow": {
-    "value": 262144,
+    "value": 68000,
     "source": "official-doc",
-    "sourceRef": "services/cloud/PROTOCOL.md: MAX_INPUT_TOKENS, the most MOSS Cloud passes on in one request. The model itself reads 1,048,576 (https://dev.meta.ai/docs/muse-ember, read 2026-12-23).",
+    "sourceRef": "services/cloud/PROTOCOL.md, \"How long a conversation may be\": the runtime shortens a conversation at 0.92 of this, 62,560 tokens, so that the largest single tool result (100,000 characters, about 33,000 tokens) still fits under the 97,000 MOSS Cloud passes on. The model itself reads 1,000,000 (https://platform.claude.com/docs/en/models/haiku-5-5/overview); over 100,000 a request costs five times as much.",
+    "confidence": "declared",
+    "observedAt": "2026-12-24T00:00:00Z"
+   },
+   "maxOutputTokens": {
+    "value": 16384,
+    "source": "official-doc",
+    "sourceRef": "services/cloud/PROTOCOL.md: MAX_OUTPUT_TOKENS, thinking counted in. The model itself writes up to 128,000.",
     "confidence": "declared",
     "observedAt": "2026-12-24T00:00:00Z"
    },
@@ -57,74 +63,126 @@
      "image"
     ],
     "source": "official-doc",
-    "sourceRef": "services/cloud/PROTOCOL.md: what MOSS Cloud passes on. The model itself also reads video, audio and PDF (https://dev.meta.ai/docs/muse-ember, read 2026-12-23).",
+    "sourceRef": "https://platform.claude.com/docs/en/models/haiku-5-5/overview — Claude Haiku 5.5 input → output: text and images → text.",
     "confidence": "declared",
-    "observedAt": "2026-12-24T00:00:00Z"
+    "observedAt": "2026-10-24T00:00:00Z"
    },
    "outputModalities": {
     "value": [
      "text"
     ],
-    "source": "winter-default",
-    "sourceRef": "WINTER DEFAULT: the provider's page read for this row states no output modality; \"text\" is Winter's inference for a chat model.",
-    "observedAt": "2026-12-23T00:00:00Z",
-    "confidence": "unknown"
+    "source": "official-doc",
+    "sourceRef": "https://platform.claude.com/docs/en/models/haiku-5-5/overview — Claude Haiku 5.5 input → output: text and images → text.",
+    "confidence": "declared",
+    "observedAt": "2026-10-24T00:00:00Z"
    },
    "toolCalling": {
     "value": "native",
     "source": "official-doc",
-    "sourceRef": "https://dev.meta.ai/docs/muse-ember (read 2026-11-24) — \"works with computer use, image understanding, tool calling, structured output, and search grounding\"; API formats Responses, Chat Completions and Messages INFERRED for muse-ember-1.1: carried from the sibling row; not read for this model.",
-    "confidence": "inferred",
-    "observedAt": "2026-11-24T00:00:00Z"
+    "sourceRef": "https://platform.claude.com/docs/en/about-claude/models/overview — \"All current models support text and image input, text output, multilingual capabilities, vision, and tool use\"; Claude Haiku 5.5 is in the current lineup.",
+    "confidence": "declared",
+    "observedAt": "2026-10-24T00:00:00Z"
    },
    "nativeTools": {
     "value": true,
     "source": "official-doc",
-    "sourceRef": "https://dev.meta.ai/docs/muse-ember (read 2026-11-24) — tool calling supported INFERRED for muse-ember-1.1: carried from the sibling row; not read for this model.",
-    "confidence": "inferred",
-    "observedAt": "2026-11-24T00:00:00Z"
-   },
-   "parallelTools": {
-    "value": true,
-    "source": "official-doc",
-    "sourceRef": "https://dev.meta.ai/docs/tool-calling — parallel_tool_calls true by default in Chat and Responses; multiple tool calls may be returned INFERRED for muse-ember-1.1: carried from the sibling row; not read for this model.",
-    "confidence": "inferred",
-    "observedAt": "2026-09-25T10:38:08Z"
+    "sourceRef": "https://platform.claude.com/docs/en/about-claude/models/overview — every current model supports tool use (client tools declared in `tools`); Claude Haiku 5.5 is in the current lineup.",
+    "confidence": "declared",
+    "observedAt": "2026-10-24T00:00:00Z"
    },
    "promptCaching": {
     "value": true,
     "source": "official-doc",
-    "sourceRef": "https://dev.meta.ai/docs/pricing-rate-limits — Muse Spark cached input has a separate price and prompt-prefix cache hits are documented INFERRED for muse-ember-1.1: carried from the sibling row; not read for this model.",
-    "confidence": "inferred",
-    "observedAt": "2026-09-25T10:38:08Z"
+    "sourceRef": "https://platform.claude.com/docs/en/about-claude/pricing — Claude Haiku 5.5 has 5m/1h cache-write and cache-hit price columns; https://platform.claude.com/docs/en/models/haiku-5-5/overview — \"The minimum cacheable prompt length is 512 tokens\".",
+    "confidence": "declared",
+    "observedAt": "2026-10-24T00:00:00Z"
    },
    "reasoning": {
     "supported": {
      "value": true,
      "source": "official-doc",
-     "sourceRef": "services/cloud/PROTOCOL.md: MAX_EFFORT is medium. The model itself reasons from \"minimal\" to \"max\" (https://dev.meta.ai/docs/muse-ember, read 2026-12-23).",
+     "sourceRef": "https://platform.claude.com/docs/en/models/haiku-5-5/overview — Claude Haiku 5.5 thinking: Adaptive, on by default; https://platform.claude.com/docs/en/models/haiku-5-5/whats-new-haiku-5-5 — manual extended thinking (budget_tokens) returns an error.",
      "confidence": "declared",
-     "observedAt": "2026-12-23T00:00:00Z"
+     "observedAt": "2026-10-24T00:00:00Z"
+    },
+    "continuation": "opaque-provider-state",
+    "readableState": {
+     "value": "summary",
+     "source": "live-probe",
+     "sourceRef": "packages/conformance/compat/anthropic/0.3.250/derived-shapes-p6.md capture (F) — the runtime normalises an unsigned thinking block to signature: \"\" and replays it",
+     "confidence": "declared",
+     "observedAt": "2026-09-05T00:00:00Z"
+    },
+    "summaryRequest": {
+     "value": {
+      "field": "thinking.display",
+      "values": [
+       "summarized",
+       "omitted"
+      ]
+     },
+     "source": "official-doc",
+     "sourceRef": "https://platform.claude.com/docs/en/models/haiku-5-5/whats-new-haiku-5-5 — \"Thinking text is omitted by default\": \"To receive summarized thinking, set `thinking.display` to `\\\"summarized\\\"`\". `updates` is not listed for this model on these pages, so it is not recorded.",
+     "confidence": "declared",
+     "observedAt": "2026-10-24T00:00:00Z"
+    },
+    "completionEvent": {
+     "value": "content_block_stop",
+     "source": "official-doc",
+     "sourceRef": "R6-D's pinned stream vocabulary — a thinking block's `signature` arrives across `signature_delta` events, so the COMPLETE replayable block exists only at `content_block_stop`; an earlier partial copy would replay an unsigned block",
+     "confidence": "declared",
+     "observedAt": "2026-09-05T00:00:00Z"
+    },
+    "replayScope": {
+     "value": "all-turns",
+     "source": "live-probe",
+     "sourceRef": "continuity report §3 (wire probe of the pinned Claude Agent SDK, 0.3.250→0.3.258) — every uncompacted historical thinking/redacted block is replayed on every later request",
+     "confidence": "declared",
+     "observedAt": "2026-09-05T00:00:00Z"
+    },
+    "effortRequest": {
+     "value": {
+      "field": "output_config.effort"
+     },
+     "source": "official-doc",
+     "sourceRef": "https://platform.claude.com/docs/en/build-with-claude/effort — supportedModels lists claude-haiku-5-5; effort is requested through `output_config.effort`; \"Claude Haiku 5.5 supports all five effort levels, and `medium` is the default\".",
+     "confidence": "declared",
+     "observedAt": "2026-10-24T00:00:00Z"
     },
     "efforts": [
-     "minimal",
      "low",
-     "medium"
+     "medium",
+     "high"
     ],
-    "continuation": "none",
-    "defaultEffort": "medium"
+    "defaultEffort": "high",
+    "continuationDomain": {
+     "value": [
+      "moss-cloud/claude-haiku-5-5"
+     ],
+     "source": "official-doc",
+     "sourceRef": "continuity report §4.4, BOTH halves, as on every Claude row: the model's own `thinking` blocks are replayed to it unchanged, in order, with their signatures intact, and \"when changing Claude models, prior `thinking` and `redacted_thinking` blocks should be stripped because they are tied to the model that produced them\". The domain is this model alone, never the Anthropic provider.",
+     "confidence": "declared",
+     "observedAt": "2026-10-24T00:00:00Z"
+    }
    },
-   "unsupportedParameters": [],
+   "unsupportedParameters": [
+    "temperature",
+    "top_p",
+    "top_k",
+    "thinking.type.enabled",
+    "thinking.type.disabled+output_config.effort.xhigh",
+    "thinking.type.disabled+output_config.effort.max"
+   ],
    "status": "candidate",
-   "maxOutputTokens": {
-    "value": 16384,
+   "assistantPrefill": {
+    "value": false,
     "source": "official-doc",
-    "sourceRef": "services/cloud/PROTOCOL.md: MAX_OUTPUT_TOKENS. The model itself writes up to 524,288 (https://dev.meta.ai/docs/muse-ember, read 2026-12-23).",
+    "sourceRef": "https://platform.claude.com/docs/en/models/haiku-5-5/whats-new-haiku-5-5 — \"Assistant message prefill returns an error\" (Breaking): \"End `messages` with a user turn.\"",
     "confidence": "declared",
-    "observedAt": "2026-12-24T00:00:00Z"
+    "observedAt": "2026-10-24T00:00:00Z"
    },
-   "canonicalModelId": "muse-ember-1.1",
-   "modelFamily": "muse",
+   "canonicalModelId": "claude-haiku-5.5",
+   "modelFamily": "claude",
    "strength": "weak"
   }
  ]

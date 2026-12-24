@@ -2,6 +2,13 @@
   "manifest": 1,
   "name": "MOSS Cloud",
   "description": "A model to start with, with no key and no subscription: free for signed-in MOSS accounts, up to an amount that is new each day.",
+  "availability": {
+    "status": "not-yet",
+    "reason": "service-not-live",
+    "note": {
+      "en": "Waits for MOSS Cloud (cloud.waifucave.com) to be live."
+    }
+  },
   "engines": {
     "moss": "^1.0.0"
   },
@@ -22,7 +29,7 @@
           {
             "method": "core",
             "flow": "moss-account",
-              "help": "MOSS’s server passes your messages on to the model’s provider and keeps none of them."
+              "help": "MOSS’s server passes your messages on to the model’s provider and keeps none of them. Its answers can be wrong."
           }
         ],
         "adapter": "adapter"

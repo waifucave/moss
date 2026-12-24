@@ -51,7 +51,7 @@ function routedFetch(routes: Record<string, FakeServer>): (url: string, init: Re
 async function world(opts: { fetch?: (url: string, init: RequestInit) => Promise<Response>; extra?: FakePluginInput[] } = {}) {
   const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [...bundled, ...(opts.extra ?? [])] });
   const host = new FakePluginHost({ clock: new FakeClock() });
-  for (const id of [...Object.keys(CODE_PLUGINS), "moss-cloud"]) {
+  for (const id of Object.keys(CODE_PLUGINS)) {
     const record = registry.get(modelPluginId(id))!;
     host.define(record.id, (await import(join(record.folder, record.manifest!.host!.entry))) as HostModule, { source: "bundled", runtime: record.manifest!.host!.runtime ?? "bun", ...(record.manifest!.host!.process === "own" ? { process: "own" as const } : {}) });
   }
@@ -96,19 +96,18 @@ describe("the model plugins, loaded", () => {
     const { plugins } = await world();
     const snap = await plugins.start();
     expect(snap.refused).toEqual([]);
-    // And MOSS Cloud with its one model, which the SDK's catalog doesn't know.
-    expect(snap.set.catalog.providers.map((p) => p.id).sort()).toEqual([...sdk.providers.map((p) => p.id), "moss-cloud"].sort());
-    expect(snap.set.catalog.models.length).toBe(sdk.models.length + 1);
+    expect(snap.set.catalog.providers.map((p) => p.id).sort()).toEqual(sdk.providers.map((p) => p.id).sort());
+    expect(snap.set.catalog.models.length).toBe(sdk.models.length);
     // What the SDK says of a model's end is in the catalog MOSS reads: the day, and the model that takes its place.
     const ends = (c: typeof sdk) => c.models.filter((m) => m.successor !== undefined || m.endsOn !== undefined).map((m) => `${m.key} ${m.endsOn?.value ?? ""} ${m.successor?.value ?? ""}`).sort();
     expect(ends(sdk).length).toBeGreaterThan(0);
     expect(ends(snap.set.catalog)).toEqual(ends(sdk));
-    expect([...snap.served.keys()].sort()).toEqual(["moss.cloud-chat", "winter.azure-openai", "winter.bedrock-converse", "winter.codex-oauth", "winter.google-generate-content", "winter.vertex-gemini", "winter.xai-oauth"]);
+    expect([...snap.served.keys()].sort()).toEqual(["winter.azure-openai", "winter.bedrock-converse", "winter.codex-oauth", "winter.google-generate-content", "winter.vertex-gemini", "winter.xai-oauth"]);
     // The file the sessions read: content-addressed, and it is the catalog.
     const bytes = readFileSync(snap.catalogPath);
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(snap.catalogSha256);
-    // The bundled plugins' 221, and the model MOSS runs itself where the runtime has the engine (the core's own, no plugin's).
-    expect(JSON.parse(bytes.toString("utf8")).providers.filter((p: { id: string }) => p.id !== "local").length).toBe(221);
+    // The bundled plugins' 220, and the model MOSS runs itself where the runtime has the engine (the core's own, no plugin's).
+    expect(JSON.parse(bytes.toString("utf8")).providers.filter((p: { id: string }) => p.id !== "local").length).toBe(220);
     const option = plugins.sessionOption({ caller: { kind: "core" } })!;
     expect(option.catalog).toEqual({ path: snap.catalogPath, sha256: snap.catalogSha256 });
     expect(option.hostAdapters!.map((a) => a.id).sort()).toEqual([...snap.served.keys()].sort());

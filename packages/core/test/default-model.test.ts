@@ -150,7 +150,7 @@ describe("the recommended default: the family's one default, as the provider ser
 describe("effectiveDefault", () => {
   test("a provider whose only model is weak and that is all the person has gives it as the default; beside another it recommends nothing", () => {
     const none = (): undefined => undefined;
-    const own = { model: "moss-cloud/muse-ember-1.1", effort: "medium" };
+    const own = { model: "moss-cloud/claude-haiku-5-5", effort: "high" };
     expect(effectiveDefault(undefined, new Set(["moss-cloud"]), none)).toEqual({ ...own, source: "computed" });
     expect(settledDefault(undefined, { present: new Set(["moss-cloud"]), complete: true }, none)).toEqual({ kind: "write", ...own });
     expect(effectiveDefault(undefined, new Set(["moss-cloud", "groq"]), none)).toEqual({});

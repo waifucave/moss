@@ -82,7 +82,7 @@ export const MOVED_DEFAULTS: Readonly<Record<string, { from: FamilyChoice; to: s
 /** Providers whose own model is the default for somebody who chose that provider and has NOTHING else, whatever its strength (the owner, 2026-12-24, for MOSS
  *  Cloud: free, and without this its one, weak, model would leave a person who took it without a default). Beside any other provider it recommends nothing. */
 export const ALONE_DEFAULTS: Readonly<Record<string, FamilyChoice>> = {
-  "moss-cloud": { model: "moss-cloud/muse-ember-1.1", effort: "medium" },
+  "moss-cloud": { model: "moss-cloud/claude-haiku-5-5", effort: "high" },
 };
 
 export const FAMILY_DEFAULTS: Readonly<Record<string, FamilyDefault>> = {
@@ -158,8 +158,7 @@ export const FAMILY_LIGHT_MODELS: Readonly<Record<string, FamilyDefault>> = {
   // Meta's "efficient execution model" (agent SDK 0.0.85). The catalog rates it WEAK; it is Muse's light model, and so the
   // command safety reviewer on Meta runs on it, by the owner's decision (2026-11-21: each family's light model does the
   // titles and the command safety check; 2026-11-24: "a weak model per every family").
-  // 1.1 where a provider serves that one alone.
-  muse: { model: "muse-ember-1.0", effort: "low", then: [{ model: "muse-ember-1.1", effort: "low" }] },
+  muse: { model: "muse-ember-1.0", effort: "low" },
   nemotron: { model: "nemotron-3.5-super-vl-120b-a12b", effort: "low" },
   // Its vendors serve only weak models, so no default; the light model is the family's own (a person who picks one gets its jobs on it).
   gemma: { model: "gemma-4-31b-it", effort: "low" },
