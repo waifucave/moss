@@ -34,6 +34,8 @@ export interface LedgerRowInput {
   model?: string;
   bot?: string;
   session?: string;
+  /** `own`: a bot's turn nobody asked for (bots/own-work.ts). */
+  kind?: "own";
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens?: number;
@@ -47,7 +49,7 @@ export interface LedgerCursor {
   ts: number;
 }
 
-export type UsageGroupBy = "source" | "model" | "bot" | "computer" | "day" | "session";
+export type UsageGroupBy = "source" | "model" | "bot" | "computer" | "day" | "session" | "kind";
 
 export interface UsageTotals {
   rows: number;
@@ -80,6 +82,7 @@ interface DbRow {
   model: string | null;
   bot: string | null;
   session: string | null;
+  kind: string | null;
   input: number;
   output: number;
   cache_read: number | null;
@@ -148,6 +151,8 @@ export class UsageLedger {
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       PRAGMA user_version = ${LEDGER_SCHEMA_VERSION};
     `);
+    // (Added later, and by name: a MOSS from before it goes on reading and writing the file.)
+    if (!(this.#db.query("PRAGMA table_info(rows)").all() as { name: string }[]).some((c) => c.name === "kind")) this.#db.exec("ALTER TABLE rows ADD COLUMN kind TEXT");
     this.#db.query("INSERT OR IGNORE INTO meta (key, value) VALUES ('database', $v)").run({ $v: randomBytes(6).toString("hex") });
     this.database = (this.#db.query("SELECT value FROM meta WHERE key = 'database'").get() as { value: string }).value;
   }
@@ -176,8 +181,8 @@ export class UsageLedger {
   /** Adds rows, skipping any already counted, and moves the cursor of each session given, in one transaction. Returns the
    *  rows it added. */
   add(rows: readonly LedgerRowInput[], ...cursors: readonly (LedgerCursor & { session: string })[]): UsageRow[] {
-    const insert = this.#db.query(`INSERT OR IGNORE INTO rows (id, dedupe, computer, source, at, provider, model, bot, session, input, output, cache_read, cache_write, cost_usd)
-      VALUES ($id, $dedupe, $computer, $source, $at, $provider, $model, $bot, $session, $input, $output, $cacheRead, $cacheWrite, $cost)`);
+    const insert = this.#db.query(`INSERT OR IGNORE INTO rows (id, dedupe, computer, source, at, provider, model, bot, session, kind, input, output, cache_read, cache_write, cost_usd)
+      VALUES ($id, $dedupe, $computer, $source, $at, $provider, $model, $bot, $session, $kind, $input, $output, $cacheRead, $cacheWrite, $cost)`);
     const rename = this.#db.query("UPDATE rows SET id = $id WHERE n = $n");
     const added: UsageRow[] = [];
     this.#db.transaction(() => {
@@ -186,7 +191,7 @@ export class UsageLedger {
         if (r.costUsd !== undefined && !(Number.isFinite(r.costUsd) && r.costUsd >= 0)) throw new ContractError("invalid", `usage row ${r.dedupe}: a cost is a non-negative number`);
         const res = insert.run({
           $id: `pending:${r.dedupe}`, $dedupe: r.dedupe, $computer: this.computer, $source: r.source, $at: r.at,
-          $provider: r.provider ?? null, $model: r.model ?? null, $bot: r.bot ?? null, $session: r.session ?? null,
+          $provider: r.provider ?? null, $model: r.model ?? null, $bot: r.bot ?? null, $session: r.session ?? null, $kind: r.kind ?? null,
           $input: r.inputTokens, $output: r.outputTokens, $cacheRead: r.cacheReadTokens ?? null, $cacheWrite: r.cacheWriteTokens ?? null,
           $cost: r.costUsd ?? null,
         });
@@ -196,7 +201,7 @@ export class UsageLedger {
         rename.run({ $id: id, $n: n });
         added.push(toWire({
           n, id, computer: this.computer, source: r.source, at: r.at, provider: r.provider ?? null, model: r.model ?? null,
-          bot: r.bot ?? null, session: r.session ?? null, input: r.inputTokens, output: r.outputTokens,
+          bot: r.bot ?? null, session: r.session ?? null, kind: r.kind ?? null, input: r.inputTokens, output: r.outputTokens,
           cache_read: r.cacheReadTokens ?? null, cache_write: r.cacheWriteTokens ?? null, cost_usd: r.costUsd ?? null,
         }));
       }
@@ -277,6 +282,7 @@ export class UsageLedger {
       bot: "COALESCE(bot, '-')",
       computer: "computer",
       session: "COALESCE(session, '-')",
+      kind: "COALESCE(kind, '-')",
     }[q.groupBy];
     return out(this.#db.query(`SELECT ${key} AS k, SUM(input) AS i, SUM(output) AS o, SUM(cost_usd) AS c FROM rows WHERE ${where.join(" AND ")} GROUP BY k ORDER BY k`).all(params) as { k: string; i: number; o: number; c: number | null }[]);
   }
@@ -305,6 +311,7 @@ function toWire(r: DbRow): UsageRow {
     ...(r.model === null ? {} : { model: r.model }),
     ...(r.bot === null ? {} : { bot: r.bot }),
     ...(r.session === null ? {} : { session: r.session }),
+    ...(r.kind === "own" ? { kind: "own" as const } : {}),
     inputTokens: r.input,
     outputTokens: r.output,
     ...(r.cache_read === null ? {} : { cacheReadTokens: r.cache_read }),

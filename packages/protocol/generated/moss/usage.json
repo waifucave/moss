@@ -123,6 +123,12 @@
                   "maxLength": 128,
                   "pattern": "^[A-Za-z0-9._:-]+$"
                 },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "own"
+                  ]
+                },
                 "inputTokens": {
                   "type": "integer",
                   "minimum": 0,
@@ -295,7 +301,8 @@
               "bot",
               "computer",
               "day",
-              "session"
+              "session",
+              "kind"
             ]
           },
           "bot": {

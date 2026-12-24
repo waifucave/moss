@@ -207,6 +207,14 @@ export interface RoutineEngineOptions {
   warn?: (message: string) => void;
 }
 
+/** A time the engine keeps that no file says (a bot's looks and its first words, `bots/own-work.ts`): on the routines' clock, armed again after a sleep, and
+ *  one whose moment passed while this environment was away is never made up. It isn't among the bot's routines. */
+export interface KeptTime {
+  /** When it is due next; undefined: not again. */
+  next(now: number): number | undefined;
+  due(): Promise<void>;
+}
+
 interface Loaded {
   routine: RoutineFile;
   bot: string;
@@ -258,6 +266,7 @@ export class RoutineEngine {
   readonly #o: RoutineEngineOptions;
   readonly #loaded = new Map<string, Loaded>();
   readonly #running = new Set<string>();
+  readonly #times = new Map<string, { time: KeptTime; timer?: TimerHandle }>();
   /** Fires that came while a routine's run was going, by id: counted on that run, never a record each. */
   readonly #skippedWhileRunning = new Map<string, { count: number; why: string }>();
   /** When a plugin's trigger started each routine's runs in the last hour. */
@@ -317,12 +326,48 @@ export class RoutineEngine {
     this.#offSleep?.();
     this.#offSleep = undefined;
     for (const l of this.#loaded.values()) this.#disarm(l);
+    for (const id of [...this.#times.keys()]) this.#dropTime(id);
     this.#started = false;
+  }
+
+  /** Keeps a time under `id`, in place of the one there. */
+  keepTime(id: string, time: KeptTime): void {
+    this.#dropTime(id);
+    this.#times.set(id, { time });
+    this.#armTime(id);
+  }
+  /** Lets go of the times under `id`. */
+  dropTime(id: string): void { this.#dropTime(id); }
+
+  #dropTime(id: string): void {
+    const kept = this.#times.get(id);
+    if (kept?.timer !== undefined) this.#o.clock.clearTimeout(kept.timer);
+    this.#times.delete(id);
+  }
+
+  #armTime(id: string): void {
+    const kept = this.#times.get(id);
+    if (kept === undefined) return;
+    if (kept.timer !== undefined) this.#o.clock.clearTimeout(kept.timer);
+    const at = kept.time.next(this.#o.clock.now());
+    if (at === undefined) { this.#times.delete(id); return; }
+    const arm = (): void => {
+      const left = Math.max(0, at - this.#o.clock.now());
+      kept.timer = this.#o.clock.setTimeout(() => {
+        if (this.#times.get(id) !== kept) return;
+        if (left > MAX_TIMER_MS) { arm(); return; }
+        const late = this.#o.clock.now() - at > SCHEDULE_LATE_MS;
+        void (late ? Promise.resolve() : kept.time.due().catch((err: unknown) => this.#warn(`${id} went wrong: ${err instanceof Error ? err.message : String(err)}`)))
+          .then(() => { if (this.#times.get(id) === kept) this.#armTime(id); });
+      }, Math.min(left, MAX_TIMER_MS));
+    };
+    arm();
   }
 
   /** The computer woke from sleep: every routine's schedule is armed again, file changed or not, and a fire missed
    *  meanwhile follows the missed-run rule (one that is under `SCHEDULE_LATE_MS` late runs as on time). */
   async wake(): Promise<void> {
+    for (const id of [...this.#times.keys()]) this.#armTime(id);
     await this.rescan({ catchUp: true, wake: true });
   }
 

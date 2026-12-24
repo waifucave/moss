@@ -65,6 +65,9 @@
                 "visualAnswers": {
                   "type": "boolean"
                 },
+                "ownWork": {
+                  "type": "boolean"
+                },
                 "greeting": {
                   "type": "string",
                   "maxLength": 20000
@@ -426,6 +429,9 @@
               "visualAnswers": {
                 "type": "boolean"
               },
+              "ownWork": {
+                "type": "boolean"
+              },
               "greeting": {
                 "type": "string",
                 "maxLength": 20000
@@ -681,6 +687,12 @@
                 ]
               },
               "visualAnswers": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "ownWork": {
                 "type": [
                   "boolean",
                   "null"
@@ -1076,6 +1088,9 @@
               "visualAnswers": {
                 "type": "boolean"
               },
+              "ownWork": {
+                "type": "boolean"
+              },
               "greeting": {
                 "type": "string",
                 "maxLength": 20000
@@ -1257,6 +1272,89 @@
         },
         "required": [
           "bot"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "bot.looks": {
+      "doc": "A bot's last looks for something to do by itself, the newest first, and when it looks next. The environment that runs the bots has them.",
+      "owner": "BT",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "looks": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "at": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "endedAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "outcome": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "nothing",
+                    "did",
+                    "stopped",
+                    "failed"
+                  ]
+                },
+                "found": {
+                  "type": "string",
+                  "maxLength": 400
+                },
+                "said": {
+                  "type": "string",
+                  "maxLength": 400
+                }
+              },
+              "required": [
+                "at",
+                "outcome"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "next": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "looks"
         ],
         "additionalProperties": false
       }
@@ -2141,6 +2239,9 @@
                 "maxLength": 32
               },
               "visualAnswers": {
+                "type": "boolean"
+              },
+              "ownWork": {
                 "type": "boolean"
               },
               "greeting": {

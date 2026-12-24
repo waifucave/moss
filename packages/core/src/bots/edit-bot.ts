@@ -82,6 +82,7 @@ export function botFields(edit: boolean): Record<string, unknown> {
     effort: text(32, "The model's effort, as the model names it.", "the model's own"),
     greeting: text(20_000, "What it says first in an empty conversation.", "none"),
     visualAnswers: { type: "boolean", description: "Choices, links, photos, maps and sessions in its replies." },
+    ownWork: { type: "boolean", description: "Starts things by itself: its first words, and a look a few times a day for something useful to do. On unless turned off; set false when the person says they don't want that." },
     settings: { type: "object", additionalProperties: { type: ["string", "number", "boolean", "null"] }, description: "The rest of its settings page, such as its voice or tool type: each setting's id after `bot:<id>.` in SettingsSearch, with its value." },
   };
 }
@@ -90,7 +91,7 @@ export function botFields(edit: boolean): Record<string, unknown> {
 export const BotRows = z.record(z.string().min(1).max(280), SettingValue).optional();
 const Input = EditBotInput.extend({ settings: BotRows });
 /** The list's rows a field of its own stands for. */
-const OWN_FIELDS: ReadonlySet<string> = new Set(["name", "model", "visualAnswers", "shape", "color", "eyes", "temper", "material"]);
+const OWN_FIELDS: ReadonlySet<string> = new Set(["name", "model", "visualAnswers", "ownWork", "shape", "color", "eyes", "temper", "material"]);
 const app = { kind: "app" } as const;
 
 /** One of a bot's rows: what it is called there, what it is, and what it would be. */
@@ -155,6 +156,10 @@ function changesOf(b: BotRecordView, instructionsNow: string, p: z.infer<typeof 
     if (to === undefined || to === was) continue;
     patch[k] = to; back[k] = was;
     lines.push({ label, was: was ?? none, now: to ?? none });
+  }
+  if (p.ownWork !== undefined && p.ownWork !== (b.ownWork !== false)) {
+    patch.ownWork = p.ownWork; back.ownWork = !p.ownWork;
+    lines.push({ label: "Starts things by itself", was: said(!p.ownWork), now: said(p.ownWork) });
   }
   if (p.visualAnswers !== undefined && p.visualAnswers !== (b.visualAnswers !== false)) {
     patch.visualAnswers = p.visualAnswers; back.visualAnswers = !p.visualAnswers;

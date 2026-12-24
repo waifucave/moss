@@ -56,6 +56,7 @@ export function recordToolDefs(deps: RecordToolsDeps, sessionId: string): CoreTo
         if (typeof found === "string") return fail(`The bot wasn't made: ${found}.`);
         const rest = [...(input.effort === undefined ? [] : [row("Effort", input.effort)]), ...(input.greeting === undefined ? [] : [row("Greeting", input.greeting)]),
           ...(input.visualAnswers === undefined ? [] : [row("Visual answers", said(input.visualAnswers))]),
+          ...(input.ownWork === undefined ? [] : [row("Starts things by itself", said(input.ownWork))]),
           ...found.rows.map((r) => row(r.title, r.entry.choices?.find((c) => c.value === r.to)?.title ?? said(r.to)))];
         const long = [input.greeting, ...found.rows.map((r) => r.to)].some((v) => typeof v === "string" && v.length > CARD_ROW_MAX);
         if (long) return fail(`The bot wasn't made: a greeting or a setting is too long to show the person on a card (at most about ${CARD_ROW_MAX} characters).`);

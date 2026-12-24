@@ -278,7 +278,7 @@ export async function gatherSettings(s: SettingsSources, state: Pick<Awaited<Ret
   return {
     ui, pluginUi, model, keys, fields, botFields, tools,
     // What the list shows of a bot, and no more: its instructions' size isn't there, so a change to them is none of the list's.
-    bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, face: b.face, toolType: s.toolType?.(b.id) })),
+    bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, ownWork: b.ownWork, face: b.face, toolType: s.toolType?.(b.id) })),
     toolType: s.toolType?.(),
     coding: s.coding && await quiet(async () => ({ instructions: await s.coding!.instructions(), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix() })),
   };
@@ -593,6 +593,9 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     putToolType(bot.toolType, bot.id);
     put({ id: `bot:${bot.id}.visualAnswers`, section, title: `${name}: visual answers`, help: "Choices, links, photos, maps and sessions in its replies.", apps: MOSS, kind: "toggle", value: bot.visualAnswers !== false, belongs, rule: "open" }, async (value) => {
       await s.call("bot.edit", { id: bot.id, patch: { visualAnswers: value } });
+    });
+    put({ id: `bot:${bot.id}.ownWork`, section, title: `${name}: starts things by itself`, help: "Its own first words, and a look a few times a day for something useful to do. It writes only when it has something, and asks before anything that can't be undone.", apps: MOSS, kind: "toggle", value: bot.ownWork !== false, belongs, rule: "open" }, async (value) => {
+      await s.call("bot.edit", { id: bot.id, patch: { ownWork: value } });
     });
     for (const { pluginId, bots: per } of parts.botFields) {
       for (const v of per[bot.id] ?? []) {

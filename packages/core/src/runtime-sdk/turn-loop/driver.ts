@@ -3413,6 +3413,8 @@ export class BotSessionDriver implements SessionDriver {
     const small = this.#d.small;
     const line = this.#deviceLine(input);
     if (this.#ownThread && input.from === "reaction") return reactionInput(input);
+    // What it does by itself is the engine's own text, whole (`bots/own-work.ts`).
+    if (input.from === "routine" && input.own !== undefined) return input.text;
     if (this.#ownThread && input.from === "routine" && input.notify === true) return formatTurnInput(input, this.#ctx.kind, line).replace(ROUTINE_REPORT_FRAME, () => ROUTINE_REPORT_OWN);
     if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line);
     const { images, ...rest } = input;
@@ -3423,6 +3425,7 @@ export class BotSessionDriver implements SessionDriver {
   #beside(input: TurnInput, text: string): string {
     if (this.#ownThread) {
       if (input.from === "reaction") return text;
+      if (input.from === "routine" && input.own !== undefined) return `${text}\n[${ONLY_SENT}]`;
       if (input.from !== "user") return `${INTO_YOUR_THREAD}\n${text}`;
       if (input.text.trimStart().startsWith("/")) return text;
       const cut = this.#d.messages!.latest(this.#ctx.sessionId), told = cut?.cutOff !== true || cut.id === this.#cutOffTold;

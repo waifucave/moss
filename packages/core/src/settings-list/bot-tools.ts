@@ -48,7 +48,7 @@ export interface SettingsTools {
 export const SETTINGS_ACTIONS = {
   "bot.records": "List bots and their session IDs",
   "bot.create": "name, optional instructions, model, effort and face. Undo with bot.remove",
-  "bot.edit": "id, patch with name, model, effort, face or visualAnswers. EditBot does it all in one call, instructions too. Restore previous fields with bot.edit",
+  "bot.edit": "id, patch with name, model, effort, face, visualAnswers or ownWork. EditBot does it all in one call, instructions too. Restore previous fields with bot.edit",
   "bot.remove": "id. Archive, undo with bot.restore",
   "bot.restore": "id. Undo with bot.remove",
   "bot.delete": "id. Permanently delete, no undo",
@@ -254,7 +254,7 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
   p = STRICT[a]?.parse(p) ?? p;
   if (a === "bot.edit" && (p.patch as Params | undefined)?.manageSettings !== undefined) return { text: "No change made. " + ONLY_MOSS, isError: true };
   if (a === "bot.edit") z.strictObject({ name: z.string().optional(), model: z.string().nullable().optional(), effort: z.string().nullable().optional(),
-    face: z.record(z.string(), z.unknown()).optional(), visualAnswers: z.boolean().optional() }).parse(p.patch);
+    face: z.record(z.string(), z.unknown()).optional(), visualAnswers: z.boolean().optional(), ownWork: z.boolean().optional() }).parse(p.patch);
   if (a === "plugin.field") {
     const { id, field, value } = z.strictObject({ id: key, field: key, value: SettingValue }).parse(p);
     if (mayI !== undefined && !await mayI()) return denied;

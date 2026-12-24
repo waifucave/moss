@@ -100,7 +100,9 @@ type DeliveredBody =
    *  does not see: it starts (or folds into) a turn like any other message, and the bot writes it up in its own words;
    *  without it, the result is posted as a note the person is shown (the fallback when the bot could not write it up,
    *  and every result written before the flag). `at`: when the run ended, on a notification. */
-  | { from: "routine"; routine: string; name: string; sideThread: string; text: string; failed?: boolean; notify?: boolean; at?: number; note?: string }
+  | { from: "routine"; routine: string; name: string; sideThread: string; text: string; failed?: boolean; notify?: boolean; at?: number; note?: string;
+      /** With `notify`: no routine's, but what the bot does by itself (`bots/own-work.ts`): its first words, or what one of its looks found to do. */
+      own?: "begin" | "look" }
   /** A plugin's `conversation.send`, or an MCP Apps page's `ui/message` (`app`), which is never the user's (§5.5). */
   | { from: "plugin"; pluginId: string; text: string; app?: { callId: string } }
   | { from: "note"; label: string; text: string; by: { kind: "plugin"; pluginId: string } | { kind: "hook"; pluginId: string; hook: string } | { kind: "core" } }

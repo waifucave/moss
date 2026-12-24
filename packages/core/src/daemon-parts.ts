@@ -320,6 +320,8 @@ export interface DaemonPartsInput {
   updateGate?: BotSideOptions["updateGate"];
   /** What holds the messages that wait for the internet (`local-model/offline.ts`). */
   offline?: BotSideOptions["offline"];
+  /** What the bots do by themselves (`bots/own-work.ts`). */
+  ownWork?: BotSideOptions["ownWork"];
   /** Lane K's agents over the bot side's host; false for none. They need the node (the folder tree) and the bot side. */
   agents?: false | DaemonAgentsInput;
   /** The MOSS Browser on this computer (its tabs live in the app; the headless shell where no display is); false for none. */
@@ -1043,6 +1045,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // Lane M's gate (lane D's #246): the bot side's turns are its `bot-turns` source, and none starts while it's closed.
         ...(input.updateGate ? { updateGate: input.updateGate } : {}),
         ...(input.offline ? { offline: input.offline } : {}),
+        ...(input.ownWork ? { ownWork: input.ownWork } : {}),
         ...(agentsFactory ? { agents: agentsFactory } : {}),
         // Lane D's bot-side options: the relay to the computer running a bot, routines, voices, compaction, assets.
         ...botSideOptions({ b, links, node, computer: runner.self, ...(outbox ? { outbox } : {}) }),

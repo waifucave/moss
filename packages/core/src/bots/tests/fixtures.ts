@@ -138,6 +138,8 @@ export async function boot(opts: {
   settingsList?: BotSideOptions["settingsList"];
   /** The default bot (Alpha) offered by the move with records as the source; off unless a test asks for it. */
   defaultBot?: boolean;
+  /** What bots do by themselves (own-work.ts); nothing unless a test asks for it. */
+  ownWork?: BotSideOptions["ownWork"]; offline?: BotSideOptions["offline"];
 }): Promise<Boot & { side: BotSide; shutdown(): Promise<void> }> {
   const clock = opts.clock ?? new FakeClock();
   const warnings: string[] = [];
@@ -158,6 +160,7 @@ export async function boot(opts: {
     ...(opts.pluginSettings === undefined ? {} : { pluginSettings: opts.pluginSettings }),
     ...(opts.settingsList === undefined ? {} : { settingsList: opts.settingsList }),
     ...(opts.main === undefined ? {} : { main: opts.main }),
+    ...(opts.ownWork === undefined ? {} : { ownWork: opts.ownWork }), ...(opts.offline === undefined ? {} : { offline: opts.offline }),
     ...(opts.relay === undefined ? {} : { relay: opts.relay }),
     ...(opts.compaction === undefined ? {} : { compaction: opts.compaction }),
     ...(opts.approvals === undefined ? {} : { approvals: opts.approvals }),

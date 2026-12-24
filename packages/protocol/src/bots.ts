@@ -96,6 +96,9 @@ export const BotRecord = z.looseObject({
   /** The "visual answers" switch: the bot's instructions carry the catalogue of buttons, charts and forms it may draw in
    *  a reply. Absent reads as on; only an explicit `false` turns it off. */
   visualAnswers: z.boolean().optional(),
+  /** Whether it does things by itself: its own first words, and a look a few times a day for something useful to do. Absent reads as on; only an explicit
+   *  `false` turns it off. */
+  ownWork: z.boolean().optional(),
   greeting: utf16(20_000).optional(),
   face: BotFace.optional(),
   madeBy: BotMaker,
@@ -120,10 +123,21 @@ export const BotPatch = z.object({
   effort: utf16(32).nullable().optional(),
   /** `null` clears it back to on. */
   visualAnswers: z.boolean().nullable().optional(),
+  /** `null` clears it back to on. */
+  ownWork: z.boolean().nullable().optional(),
   greeting: utf16(20_000).nullable().optional(),
   face: BotFaceInput.nullable().optional(),
 });
 export type BotPatch = z.infer<typeof BotPatch>;
+
+/** One of a bot's looks for something to do by itself, and what came of it: `nothing` worth doing (the usual), something it `did`, `stopped` at its limit,
+ *  `failed`, or still `running`. `found`: what it found to do. `said`: how what it then wrote to the person begins; absent when it wrote nothing. */
+export const BotLook = z.object({
+  at: Timestamp, endedAt: Timestamp.optional(),
+  outcome: z.enum(["running", "nothing", "did", "stopped", "failed"]),
+  found: utf16(400).optional(), said: utf16(400).optional(),
+});
+export type BotLook = z.infer<typeof BotLook>;
 
 /** The core tool a bot makes a bot with (the controller's ruling of 2026-11-17): its input, and what the bot is told. The
  *  new bot exists only after the person's yes on the OK card, which names the maker; `model` must be one the person has
@@ -137,6 +151,7 @@ export const MakeBotInput = z.strictObject({
   effort: utf16(32).optional(),
   greeting: utf16(20_000).optional(),
   visualAnswers: z.boolean().optional(),
+  ownWork: z.boolean().optional(),
 });
 export type MakeBotInput = z.infer<typeof MakeBotInput>;
 export const MakeBotResult = z.discriminatedUnion("outcome", [
@@ -274,6 +289,13 @@ export const BOTS_METHODS = {
     params: z.object({ id: BotId }),
     result: z.object({ bot: BotRecordView }),
     doc: "Brings an archived bot back as it was; refused while another bot has its id.",
+  }),
+  botLooks: defineMethod({
+    name: "bot.looks", owner: "BT", roles: ["app", "cli", "remote"], userOnly: true, chat: "reads",
+    /** `id`: the bot's conversation. */
+    params: z.object({ id: SessionId }),
+    result: z.object({ looks: z.array(BotLook).max(50), /** When it looks next. */ next: Timestamp.optional() }),
+    doc: "A bot's last looks for something to do by itself, the newest first, and when it looks next. The environment that runs the bots has them.",
   }),
   botInstructionsGet: defineMethod({
     /** The person's own client only (`userOnly`): what they edit in MOSS's window, so an edit never writes over text they

@@ -73,7 +73,7 @@ export async function engineAsks(d: Dispatch, a: Action, p: Params): Promise<boo
 
 const LABELS: Readonly<Record<string, string>> = {
   id: "ID", pluginId: "Plugin", entryId: "What fills it", point: "Place", url: "Address", mode: "Relay", device: "Environment", server: "Tools of", tool: "Tool", bot: "Bot", rule: "Rule", path: "Folder",
-  token: "What you gave", visualAnswers: "Visual answers", field: "Setting", value: "New value", availability: "When", index: "Sign-in", effort: "Effort",
+  token: "What you gave", visualAnswers: "Visual answers", ownWork: "Starts things by itself", field: "Setting", value: "New value", availability: "When", index: "Sign-in", effort: "Effort",
 };
 /** Said by the question already. */
 const SAID = new Set(["enabled", "pinned", "muted", "on", "permission"]);

@@ -86,7 +86,7 @@ const LINES: Lines = [
   [{ of: "here" }, "user.send"],
   // (A bot's conversation alone has reactions; the log is written where the bots run.)
   [{ of: "session", key: "id", bot: true }, "session.react"],
-  [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread"],
+  [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread bot.looks"],
   // (A talk: the microphone, the voice and what is open are this device's. The session may be any of the person's: what they say goes there as their message does.)
   [{ of: "here" }, "talk.open talk.end talk.list talk.allow"],
   [{ of: "session", key: "id", older: "end" }, "session.stop"],
