@@ -461,7 +461,14 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     check("run_now_pressed_here_runs_it_on_beta", await until("its run on Beta", 60_000, async () => (await beta.app.request<{ runs: { outcome: string }[] }>("coderoutines.get", { computer: "Beta", id: tide.id })).runs.some((x) => x.outcome === "done")).then(() => true, () => false));
 
     // Beta away: the card stays, and says so before anyone presses.
-    await press("the session's row again", sessionRowSelector(session), 60_000);
+    // (The routine's run is a session of its own, which joins the list about now and moves its rows: the press is on this one once its row is the current one.)
+    await until("the session shown again", 60_000, async () => {
+      const row = sessionRowSelector(session);
+      if ((await docWith(`${row}[aria-current]`)) !== undefined) return true;
+      await press("the session's row again", row, 20_000);
+      await sleep(1_000);
+      return undefined;
+    });
     const third = await ask("third.txt");
     await until("the third card's buttons in the window", 45_000, () => allow(third));
     check("reachable_the_card_says_nothing_of_it", !(await says("can't be reached now. You can answer once it is back.")));
