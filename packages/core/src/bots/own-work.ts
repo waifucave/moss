@@ -1,8 +1,9 @@
 // What a bot does by itself (spec §6.4 "A bot starts by itself"; the owner, 2026-12-24). Two things, both turns nobody asked for:
 //
 // * **Its beginning.** A new bot writes its own first words and does a first small thing, once in its life: a turn in its conversation, on its own model. Where
-//   no model can be reached its fixed greeting stands instead, marked `begins: "owed"`, and it begins under that greeting once one can. A conversation the
-//   person has written in, one from before, and one that was cleared never begin anew: what says so is the log itself, which goes with the bot wherever it moves.
+//   no model can be reached its written greeting stands instead (or nothing, where it has none), and it begins once one can. A conversation the person has
+//   written in, one from before, and one that was cleared never begin anew: the log says so, which goes with the bot wherever it moves; what is owed is this
+//   environment's own to keep.
 // * **Its looks.** A few times a day, at a time that varies within the hours the person tends to write, it looks for something worth doing: a short run beside
 //   the conversation (a side thread, as a routine's) on the light model of its model's family, with a limit of its own. It ends with nothing, which is the
 //   normal case, or with one thing, which the bot then does in its conversation on its own model, writing to the person only when there is something to say.
@@ -16,6 +17,7 @@ import type { DeliveredInput, SessionRecord, TurnEnd } from "../contracts/sessio
 import type { KeptTime } from "../routines/engine";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { transcriptsDir } from "../sessions/ids";
+import { familyOfModel, lightModelForJob } from "../runtime-sdk/model-plugins/light-model";
 import { timeOf } from "./messages/lines";
 import { messageOf } from "./messages/ledger";
 
@@ -33,7 +35,12 @@ export const LOOK_LIMIT = { ms: 4 * MIN, calls: 12 } as const;
 export const PLAN_NEARLY_USED = 90;
 /** So many looks in a row that wrote to the person and heard nothing back: one a day from then on, and none after `GIVE_UP` of them. */
 const UNANSWERED = 3, GIVE_UP = 7;
-const LOOKS_KEPT = 30, OWED_EVERY_MS = 15_000;
+/** After a time that passed while this environment was off or asleep: soon, but not at the door. (One that is never awake for hours at a stretch would
+ *  otherwise never look.) */
+const AFTER_AWAY_MS = { least: 20 * MIN, more: 40 * MIN } as const;
+/** So long another bot waits at most for what came of a look. */
+const DOING_MS = HOUR;
+const LOOKS_KEPT = 30, OWED_EVERY_MS = 15_000, AGAIN_MS = 10 * MIN, TRIES = 3;
 /** The hours looks fall in while too little was written to tell the person's own. */
 const USUAL_HOURS = [8, 22] as const;
 /** How new a bot is that begins as its conversation opens: an old one that was never written to doesn't start talking after an update. */
@@ -85,8 +92,6 @@ export interface OwnWorkDeps {
   lightOf?(model: string): { model: string; effort?: string } | undefined;
   /** The windows of the plan a model runs on; none for one paid by key. */
   planOf?(model: string): Promise<PlanWindowNow[]>;
-  /** The looks of a bot changed. */
-  changed?(bot: string): void;
   warn?(line: string): void;
 }
 
@@ -94,6 +99,8 @@ interface Kept {
   next?: number;
   /** It began already: its conversation, emptied since, opens with the written greeting. */
   begun?: true;
+  /** It is to begin once a model can be reached; the tries that failed so far. */
+  owed?: number;
   looks: BotLook[];
 }
 interface State { bots: Record<string, Kept>; /** The plan windows the person was told of, by plan and window, until they are new. */ told: Record<string, number> }
@@ -101,6 +108,8 @@ interface State { bots: Record<string, Kept>; /** The plan windows the person wa
 const seconds = (r: SessionRecord): number => r.ts;
 const isPerson = (r: SessionRecord): boolean => r.type === "input" && (r.input.from === "user" || r.input.from === "reaction") || r.type === "driver" && r.event.type === "message_reaction" && r.event["by"] === "person";
 const own = (r: SessionRecord): "begin" | "look" | undefined => (r.type === "input" && r.input.from === "routine" ? r.input.own : undefined);
+/** A message of the bot's own, its written greeting aside. */
+const isWord = (r: SessionRecord): boolean => messageOf(r)?.by === "bot" && !(r.type === "driver" && r.event["greeting"] === true);
 const oneLine = (text: string, most: number): string => { const t = text.replace(/\s+/g, " ").trim(); return t.length <= most ? t : `${t.slice(0, most).toWellFormed()}…`; };
 
 export class OwnWork {
@@ -108,6 +117,8 @@ export class OwnWork {
   #state: State;
   /** The bot whose look (or what came of it) is under way: never two at once. */
   #busy: string | undefined;
+  /** Ends the wait for what came of a look, when its bot is gone. */
+  #letGo: { bot: string; end(): void } | undefined;
   #started = false;
   /** Each bot as it was last taken: whether its switch was on. */
   readonly #known = new Map<string, boolean>();
@@ -121,6 +132,8 @@ export class OwnWork {
   /** The bots are open: their looks are kept, and what a stop cut off is settled. */
   start(): void {
     this.#started = true;
+    // A look a stop cut off isn't running any more.
+    for (const kept of Object.values(this.#state.bots)) for (const l of kept.looks) if (l.outcome === "running") l.outcome = "failed";
     for (const b of this.#d.bots.list()) this.bot(b.id);
   }
   stop(): void {
@@ -139,13 +152,14 @@ export class OwnWork {
     this.#of(id);
     this.#settleBeginning(id);
     this.#d.times.keepTime(`look:${id}`, { next: (now) => this.#nextLook(id, now), due: () => this.look(id) });
-    this.greeted(id);
+    this.#keepOwed(id);
   }
-  /** Its greeting stands with a beginning owed: it begins once a model can be reached. */
-  greeted(id: string): void {
-    if (this.#started && this.#owes(id)) this.#d.times.keepTime(`begin:${id}`, { next: (now) => (this.#owes(id) ? now + OWED_EVERY_MS : undefined), due: async () => { if (this.#d.mayRun() && await this.#d.canReach(id) && this.#owes(id) && ownWorkOn(this.#record(id))) await this.#begin(id, true); } });
+  /** One that is still to begin does once a model can be reached. */
+  #keepOwed(id: string): void {
+    if (this.#started && this.#owes(id)) this.#d.times.keepTime(`begin:${id}`, { next: (now) => (this.#owes(id) ? now + (this.#of(id).owed ? AGAIN_MS : OWED_EVERY_MS) : undefined), due: async () => { if (this.#d.mayRun() && await this.#d.canReach(id) && this.#owes(id) && ownWorkOn(this.#record(id))) await this.#begin(id); } });
   }
   gone(id: string): void {
+    if (this.#letGo?.bot === id) this.#letGo.end();
     this.#known.delete(id);
     this.#d.times.dropTime(`look:${id}`); this.#d.times.dropTime(`begin:${id}`);
     if (this.#state.bots[id] !== undefined) { delete this.#state.bots[id]; this.#save(); }
@@ -167,41 +181,55 @@ export class OwnWork {
     const main = this.#main(id);
     // A greeting that stands already (written while no model could be reached, or by an earlier build) isn't followed by another.
     if (main !== undefined && this.#d.host.history(main).some((r) => r.type === "driver" && r.event["greeting"] === true)) return "no";
-    if (!this.#d.mayRun() || !(await this.#d.canReach(id))) return "owed";
-    await this.#begin(id, false);
+    if (!this.#d.mayRun() || !(await this.#d.canReach(id))) {
+      this.#of(id).owed = 0;
+      this.#save();
+      this.#keepOwed(id);
+      return "owed";
+    }
+    await this.#begin(id);
     return "began";
   }
 
-  /** Nothing in the conversation but the greeting that says a beginning is owed. */
+  /** Its beginning is still to come, and nobody has written in its conversation: nothing is there but its greeting, and tries of it that failed. */
   #owes(id: string): boolean {
     const main = this.#main(id);
-    if (main === undefined || this.#d.host.length(main) > 20) return false;
-    const all = this.#d.host.history(main);
-    return all.some((r) => r.type === "driver" && r.event["begins"] === "owed") && !all.some((r) => r.type === "input" || isPerson(r));
+    if (main === undefined || this.#state.bots[id]?.owed === undefined || this.#d.host.length(main) > 60) return false;
+    return !this.#d.host.history(main).some((r) => isPerson(r) || (r.type === "input" && own(r) !== "begin") || isWord(r));
   }
 
-  async #begin(id: string, greeted: boolean): Promise<void> {
+  async #begin(id: string): Promise<void> {
     const main = this.#main(id), record = this.#record(id);
     if (main === undefined || record === undefined) return;
-    const { host } = this.#d;
-    this.#of(id).begun = true;
+    const { host } = this.#d, kept = this.#of(id), tries = kept.owed ?? 0;
+    const greeted = host.history(main).some((r) => r.type === "driver" && r.event["greeting"] === true);
+    kept.begun = true;
+    delete kept.owed;
     this.#save();
-    const input = { from: "routine", routine: OWN_BEGIN, name: "Its first words", sideThread: main, text: beginText(record, greeted), notify: true, own: "begin", at: this.#d.clock.now(), deliveryId: `own-begin:${id}` } as DeliveredInput;
-    const off = host.subscribe(main, (r) => { if (r.type === "turn_ended" && r.end.held !== true) { off(); setImmediate(() => { if (this.#started) this.#settleBeginning(id); }); } });
+    const input = { from: "routine", routine: OWN_BEGIN, name: "Its first words", sideThread: main, text: beginText(record, greeted), notify: true, own: "begin", at: this.#d.clock.now(), deliveryId: `own-begin:${id}:${this.#d.clock.now()}` } as DeliveredInput;
+    const off = host.subscribe(main, (r) => { if (r.type === "turn_ended" && r.end.held !== true) { off(); setImmediate(() => { if (this.#started) this.#settleBeginning(id, tries); }); } });
     try { await host.deliver(main, input); } catch (err) {
       off();
       this.#warn(`${id} couldn't begin: ${err instanceof Error ? err.message : String(err)}`);
-      this.#greet(id);
+      this.#unbegun(id, tries);
     }
   }
 
-  /** A beginning that ended with no word to the person (its model failed, it was cut off, it said nothing): its greeting stands after all. */
-  #settleBeginning(id: string): void {
+  /** A beginning that ended with no word to the person (its model failed, it was cut off, it said nothing). */
+  #settleBeginning(id: string, tries = 0): void {
     const main = this.#main(id);
     if (main === undefined || this.#d.host.length(main) > 200 || this.#d.host.turnOrigin(main) !== undefined) return;
     const all = this.#d.host.history(main), last = all.findLast((r) => r.type === "turn_ended");
     if (!all.some((r) => own(r) === "begin") || all.some(isPerson) || last === undefined || last.type === "turn_ended" && last.end.held === true) return;
-    if (!all.some((r) => messageOf(r)?.by === "bot")) this.#greet(id);
+    if (!all.some((r) => messageOf(r)?.by === "bot")) this.#unbegun(id, tries);
+  }
+  /** Its greeting stands after all; one that has none tries again, a few times. */
+  #unbegun(id: string, tries: number): void {
+    if (this.#record(id)?.greeting !== undefined) { this.#greet(id); return; }
+    if (tries + 1 >= TRIES) return;
+    this.#of(id).owed = tries + 1;
+    this.#save();
+    this.#keepOwed(id);
   }
   #greet(id: string): void {
     const main = this.#main(id), greeting = this.#record(id)?.greeting;
@@ -214,6 +242,7 @@ export class OwnWork {
     const kept = this.#of(id);
     // One already set and still ahead stands, also over a restart; one whose moment passed is not made up.
     if (kept.next !== undefined && kept.next > now) return kept.next;
+    if (kept.next !== undefined) return this.#set(id, this.#whenThere(now + AFTER_AWAY_MS.least + this.#random() * AFTER_AWAY_MS.more));
     const gap = this.#unanswered(id) >= UNANSWERED ? SLOW_GAP_MS : LOOK_GAP_MS;
     return this.#set(id, this.#whenThere(now + gap.least + this.#random() * gap.more));
   }
@@ -291,7 +320,6 @@ export class OwnWork {
     kept.looks.push(it);
     kept.looks = kept.looks.slice(-LOOKS_KEPT);
     this.#save();
-    this.#d.changed?.(id);
     try {
       const found = await this.#run(id, it, model, recent);
       if (found !== undefined) await this.#do(id, main, it, found);
@@ -302,8 +330,7 @@ export class OwnWork {
       this.#busy = undefined;
       it.endedAt = clock.now();
       this.#save();
-      this.#d.changed?.(id);
-    }
+      }
   }
 
   /** The look itself, on the light model: what it found to do, or nothing. */
@@ -333,6 +360,7 @@ export class OwnWork {
     const { host, clock } = this.#d;
     let seq: number | undefined, took = false, from = host.length(main);
     const seen: SessionRecord[] = [];
+    let ceiling: ReturnType<Clock["setTimeout"]> | undefined, late = false;
     let end!: (e: TurnEnd | undefined) => void;
     const over = new Promise<TurnEnd | undefined>((r) => { end = r; });
     const read = (r: SessionRecord): void => {
@@ -347,11 +375,13 @@ export class OwnWork {
       from = host.length(main);
       ({ seq } = await host.deliver(main, { from: "routine", routine: OWN_LOOK, name: "Something to do", sideThread: found.session, text: doText(found.text), notify: true, own: "look", at: clock.now(), deliveryId: `own-look:${found.session}` } as DeliveredInput));
       for (const r of seen) read(r);
+      this.#letGo = { bot: id, end: () => end(undefined) };
+      ceiling = clock.setTimeout(() => { late = true; end(undefined); }, DOING_MS);
       const ended = await over;
-      it.outcome = ended?.reason === "end_turn" ? "did" : "failed";
+      it.outcome = ended?.reason === "end_turn" || late ? "did" : "failed";
       const said = host.history(main, { afterSeq: from - 1 }).flatMap((r) => { const m = messageOf(r); return m?.by === "bot" ? [m.text.trim() === "" ? m.files.join(", ") : m.text] : []; });
       if (said.length > 0) it.said = oneLine(said.join(" "), 300);
-    } finally { off(); }
+    } finally { off(); this.#letGo = undefined; if (ceiling !== undefined) clock.clearTimeout(ceiling); }
   }
 
   /** The plan it runs on is nearly used up: no look, and the person is told once for each window. */
@@ -379,6 +409,13 @@ export class OwnWork {
   #warn(line: string): void { this.#d.warn?.(line); }
   #file(): string { return join(transcriptsDir(this.#d.home), "own-work.json"); }
   #save(): void { try { writeJsonAtomic(this.#file(), this.#state); } catch (err) { this.#warn(`what the bots did by themselves wasn't kept: ${err instanceof Error ? err.message : String(err)}`); } }
+}
+
+/** The light model a look runs on: of the model's own family where its provider serves one, else the cheapest light one served there (as titles choose). */
+export function lightForLook(catalog: Parameters<typeof lightModelForJob>[0], model: string): { model: string; effort?: string } | undefined {
+  const provider = model.slice(0, Math.max(0, model.indexOf("/")));
+  const light = lightModelForJob(catalog, provider, familyOfModel(catalog, provider, model) ?? "", "light");
+  return light === undefined ? undefined : { model: light.tag, ...(light.effort === undefined ? {} : { effort: light.effort }) };
 }
 
 /** What holds for both: nobody asked, and nobody's leave comes with it. */

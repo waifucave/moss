@@ -94,7 +94,7 @@ export function UsageView(props: UsageViewProps): ReactElement {
       // How much of each bot's was its own doing (its looks and what came of them), for the bots shown.
       const own = new Map<string, UsageGroup>();
       if (by === "bot") await Promise.all(groups.filter((g) => g.key !== "-").slice(0, 20).map(async (g) => {
-        const mine = (await a.summary({ ...period, groupBy: "kind", bot: g.key })).find((k) => k.key === "own");
+        const mine = (await a.summary({ ...period, groupBy: "kind", bot: g.key }).catch(() => [])).find((k) => k.key === "own");
         if (mine !== undefined) own.set(g.key, mine);
       }));
       return { days, groups, plans, period, at, own };

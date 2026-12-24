@@ -7254,8 +7254,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // The bots' running turns keep an update's restart waiting.
         updateGate,
         offline: { mayStart: (id) => offline.mayStart(id) && retention.mayStart(id), routines: internetForRoutines },
-        // What the bots do by themselves (bots/own-work.ts). A run that must stay quiet (the tests' engines) turns it off by name.
-        ...(process.env["MOSS_OWN_WORK"] === "off" && p.ownWork === undefined ? {} : { ownWork: {
+        // What the bots do by themselves (bots/own-work.ts). An engine a test or an acceptance run started does nothing by itself
+        // unless it is asked to (`MOSS_OWN_WORK=on`, or the parts' own); a release is never one of those.
+        ...((process.env["MOSS_OWN_WORK"] ?? (underTest() ? "off" : "on")) === "off" && p.ownWork === undefined ? {} : { ownWork: {
           // The one plan MOSS's own models run on whose windows can be read: Codex's.
           planOf: async (model: string) => (usage === undefined || !model.startsWith("codex-oauth/") ? [] : (await planReadings({ readers: usage.service, computer: () => "" })).filter((r) => r.source === "codex")),
           ...(p.ownWork ?? {}),

@@ -58,8 +58,6 @@ process.env.MOSS_OLD_HOME = mkdtempSync(join(tmpdir(), "moss-test-old-home-"));
 // instead of blocking on a macOS Keychain consent dialog or, worse, reading the user's real
 // `openai:default`/`codex-oauth:default`/`anthropic:default` material.
 process.env.MOSS_KEYCHAIN_SERVICE = "com.waifucave.moss.core.test-isolated";
-// No bot of a test's engine starts anything by itself, unless the test asks for it (`parts.ownWork`).
-process.env.MOSS_OWN_WORK = "off";
 // macOS: and this process's own throwaway keychain FILE, the only keychain a test may reach (./test-keychain.ts).
 await import("./test-keychain");
 // And `Bun.secrets` itself fenced: a call that would reach the user's own store (any on macOS; on Linux off the

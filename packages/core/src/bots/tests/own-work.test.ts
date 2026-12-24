@@ -6,11 +6,16 @@ import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { MossUsageCounter } from "../../usage/counter";
 import { UsageLedger } from "../../usage/ledger";
-import { LOOK_LIMIT, type PlanWindowNow } from "../own-work";
+import { RoutineNotificationEvent } from "@waifucave/moss-protocol";
+import { projectRecords } from "../../sessions/wire";
+import { soleComputer } from "../main-computer";
+import { activeCatalog } from "../../runtime-sdk/model-plugins/catalog-source";
+import { LOOK_LIMIT, lightForLook, type PlanWindowNow } from "../own-work";
 import { boot, tempDir } from "./fixtures";
 import { join } from "node:path";
 
 const MIN = 60_000, HOUR = 60 * MIN, NOON = Date.UTC(2026, 11, 24, 12);
+const BIG = "anthropic/claude-opus-5-5";
 type Own = Extract<TurnInput, { from: "routine" }>;
 
 async function world(o: { home?: string; clock?: FakeClock; keys?: () => boolean; plan?: () => PlanWindowNow[]; random?: () => number; defaultBot?: boolean; approvals?: FakeApprovalBroker; main?: Parameters<typeof boot>[0]["main"] } = {}) {
@@ -53,6 +58,10 @@ describe("a bot's beginning", () => {
     expect((turn.input as Own).text).toContain("not the person's request");
     await w.answers(id, "Hello, I'm Nova. I'll sort your reading list first.", "Done: 12 articles, oldest first.");
     expect(w.said(id)).toHaveLength(2);
+    // The apps know what gave it the turn as the kind of record they never draw.
+    const seen = projectRecords(w.b.host.history(`b_${id}`), { kind: "bot" }).filter((e) => e.type !== "status");
+    expect(seen.filter((e) => e.type === "routine_notification").map((e) => RoutineNotificationEvent.safeParse(e).success)).toEqual([true]);
+    expect(seen.map((e) => e.type)).not.toContain("routine_result");
     await w.b.shutdown();
   });
 
@@ -100,6 +109,44 @@ describe("a bot's beginning", () => {
     expect(again.inputs(id)).toHaveLength(1);
     expect(again.inputs(id)[0]!.text).toContain("don't greet them again");
     await again.b.shutdown();
+  });
+
+  test("a bot the person made has no written greeting: with no model it says nothing, and begins once there is one", async () => {
+    let keys = false;
+    const w = await world({ keys: () => keys });
+    const { id } = await w.make();
+    await w.wait(5 * MIN);
+    expect([w.said(id), w.inputs(id)]).toEqual([[], []]);
+    keys = true;
+    await w.wait(MIN);
+    expect(w.inputs(id)).toHaveLength(1);
+    expect(w.inputs(id)[0]!.text).toContain("who you are");
+    // Its model fails: it tries again, a few times and no more.
+    for (let i = 0; i < 6; i++) { if (w.main(id).running) w.main(id).end({ reason: "failed", text: "overloaded" }); await w.settle(); await w.wait(20 * MIN); }
+    expect(w.inputs(id)).toHaveLength(3);
+    await w.b.shutdown();
+  });
+
+  test("only on the environment that runs the bots", async () => {
+    const elsewhere = { ...soleComputer("Studio"), runsHere: () => false };
+    const w = await world({ main: elsewhere as never });
+    const { id } = await w.make("Nova", { greeting: "Hi, I'm Nova." });
+    await w.wait(30 * HOUR);
+    expect([w.inputs(id), w.sides(id)]).toEqual([[], []]);
+    await w.b.shutdown();
+  });
+
+  test("it is nobody's yes: a card it raises lapses unanswered, and nothing happens", async () => {
+    const clock = new FakeClock({ start: NOON }), approvals = new FakeApprovalBroker({ clock });
+    const w = await world({ clock, approvals });
+    const { id } = await w.make();
+    const made = w.b.side.tools(`b_${id}`).find((t) => t.name === "MakeBot")!.run({ name: "Helper", instructions: "Helps." });
+    await w.settle();
+    expect(approvals.cards()).toHaveLength(1);
+    await w.wait(11 * MIN);
+    expect((await made).isError).toBe(true);
+    expect(w.b.bots.records!.list().map((r) => r.id)).toEqual([id]);
+    await w.b.shutdown();
   });
 
   test("not once the person wrote first", async () => {
@@ -207,12 +254,12 @@ describe("a bot's looks", () => {
     const w = await world();
     const a = await w.begun("Nova"), b = await w.begun("Pip");
     for (const id of [a, b]) { await w.tells(id, "hello"); await w.answers(id, "hi"); }
-    // Both come due at the same time (one random number for both): one looks, the other is put off, also when the first one's work goes on for hours.
+    // Both come due at the same time (one random number for both): one looks, the other is put off, also while the first one's work goes on.
     for (let i = 0; i < 2_000 && w.sides(a).length + w.sides(b).length === 0; i++) await w.wait(MIN);
     const busy = w.sides(a).length === 1 ? a : b, other = busy === a ? b : a;
     w.side(busy).end({ text: "Tidy the notes." });
     await w.settle();
-    await w.wait(3 * HOUR);
+    await w.wait(50 * MIN);
     expect([w.sides(busy).length, w.sides(other).length]).toEqual([1, 0]);
     await w.answers(busy, "Tidied.");
     // At work: nothing begins in it.
@@ -236,7 +283,12 @@ describe("a bot's looks", () => {
     const later = await world({ home: w.home, clock: w.clock });
     await later.wait(10 * MIN);
     expect(later.sides(id)).toEqual([]);
-    await later.look(id);
+    // One, within the hour, for all that passed: an environment that is only ever on for an hour looks too.
+    await later.wait(55 * MIN);
+    expect(later.sides(id)).toHaveLength(1);
+    if (later.side(id).running) later.side(id).end({ text: "NOTHING" });
+    await later.wait(3 * HOUR);
+    expect(later.sides(id)).toHaveLength(1);
     await later.b.shutdown();
   });
 
@@ -260,6 +312,45 @@ describe("a bot's looks", () => {
     expect(looks).toBeLessThanOrEqual(9);
     await w.b.shutdown();
   }, 60_000);
+
+  test("a look runs on the light model of its bot's family, what it finds on the bot's own", async () => {
+    const w = await world();
+    const { id } = await w.make("Nova", { model: BIG });
+    await w.answers(id, "Hello.");
+    await w.wait(5 * MIN); await w.tells(id, "hello"); await w.answers(id, "hi");
+    await w.look(id);
+    const light = lightForLook(activeCatalog(), BIG)!.model;
+    expect(light).not.toBe(BIG);
+    expect(w.sides(id)[0]!.model).toBe(light);
+    expect(w.b.host.get(`b_${id}`)!.model).toBe(BIG);
+    await w.b.shutdown();
+  });
+
+  test("what came of a look never holds the other bots up for good: an hour at most, and not at all once its bot is gone", async () => {
+    const w = await world();
+    const a = await w.begun("Nova"), b = await w.begun("Pip");
+    for (const id of [a, b]) { await w.tells(id, "hello"); await w.answers(id, "hi"); }
+    for (let i = 0; i < 2_000 && w.sides(a).length + w.sides(b).length === 0; i++) await w.wait(MIN);
+    const busy = w.sides(a).length === 1 ? a : b, other = busy === a ? b : a;
+    w.side(busy).end({ text: "Tidy the notes." });
+    await w.settle();
+    await w.wait(2 * HOUR);
+    expect(w.sides(other)).toHaveLength(1);
+    await w.b.shutdown();
+  });
+
+  test("a look a stop cut off isn't running any more after the restart", async () => {
+    const w = await world();
+    const id = await w.begun();
+    await w.tells(id, "hello"); await w.answers(id, "hi");
+    for (let i = 0; i < 2_000 && w.sides(id).length === 0; i++) await w.wait(MIN);
+    expect((await w.looks(id)).looks[0]!.outcome).toBe("running");
+    await w.b.shutdown();
+    const again = await world({ home: w.home, clock: w.clock });
+    expect((await again.looks(id)).looks[0]!.outcome).not.toBe("running");
+    expect(again.said(id)).toHaveLength(2);
+    await again.b.shutdown();
+  });
 
   test("a look has a limit of its own", async () => {
     const w = await world();
@@ -285,6 +376,8 @@ describe("a bot's looks", () => {
     const notes = w.b.host.history(`b_${id}`).flatMap((r) => (r.type === "input" && r.input.from === "note" ? [r.input.text] : []));
     expect(notes).toHaveLength(1);
     expect(notes[0]).toContain("93 % of your pro plan");
+    // Said to the person; the bot takes no turn for it.
+    expect(w.main(id).running).toBe(false);
     used = 4;
     await w.tells(id, "hello again"); await w.answers(id, "hi");
     (await w.look(id)).end({ text: "NOTHING" });

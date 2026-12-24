@@ -265,8 +265,6 @@ export interface BotServiceOptions {
   defaultBot?: boolean;
   /** A bot's empty conversation opened: whether the bot begins by itself, so its greeting isn't written (`own-work.ts`). */
   opened?(id: string): Promise<"began" | "owed" | "no">;
-  /** The greeting of one that owes its beginning stands. */
-  greeted?(id: string): void;
   /** Built with this gate's `mayStart` and its main computer's `epoch` (wiring.ts does both). */
   host: DurableSessionHost;
   /** When bots may think here: the runner (lane H's lease) and the pause switch. */
@@ -639,9 +637,6 @@ export class BotService {
   onEvent(fn: (event: BotServiceEvent) => void): Unsubscribe {
     return this.#events.add(fn);
   }
-
-  /** What a bot's page shows changed. */
-  changed(id: string): void { const live = this.#bots.get(id); if (live !== undefined) this.#emitBot(live); }
 
   /** The bots whose conversations this computer runs now (lane J's `bots()` for the folder tree). */
   botsRunHere(): string[] {
@@ -1627,9 +1622,7 @@ export class BotService {
     // A new bot begins by itself instead (`own-work.ts`), where it can.
     const began = plugin === undefined && cleared !== true && host.length(live.mainSession) <= 1 && this.#remoteRunner() === undefined ? await this.#o.opened?.(id) : undefined;
     if (began !== "began" && host.length(live.mainSession) <= 1 && greeting !== undefined && (plugin !== undefined || this.#remoteRunner() === undefined)) {
-      host.recordCore(live.mainSession, { type: "assistant_message", threadId: live.mainSession, text: greeting, greeting: true, ...(began === "owed" ? { begins: "owed" } : {}) });
-      // (Once the drive holds it: until then the log doesn't show it.)
-      if (began === "owed") void host.settled(live.mainSession).then(() => this.#o.greeted?.(id), () => {});
+      host.recordCore(live.mainSession, { type: "assistant_message", threadId: live.mainSession, text: greeting, greeting: true });
     }
     if (plugin === undefined) this.#followSummary(live);
     await this.#endCutOffRuns(bot.id, live.mainSession);

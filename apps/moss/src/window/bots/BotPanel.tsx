@@ -221,8 +221,11 @@ function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said: string
   const [seen, setSeen] = useState<{ looks: BotLookRow[]; next?: number } | "waiting" | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    void (bridge().botLooks?.(rec.id) ?? Promise.resolve({ waiting: true as const })).then((r) => { if (live) setSeen("waiting" in r ? "waiting" : r); });
-    return () => { live = false; };
+    const read = (): void => { void (bridge().botLooks?.(rec.id) ?? Promise.resolve({ waiting: true as const })).then((r) => { if (live) setSeen("waiting" in r ? "waiting" : r); }); };
+    read();
+    // (A look runs for minutes: while the page is open its list follows.)
+    const again = setInterval(read, 10_000);
+    return () => { live = false; clearInterval(again); };
   }, [rec]);
   return (
     <>

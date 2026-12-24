@@ -28,10 +28,9 @@ import { BotProviderConsent } from "./provider-consent";
 import { botQuestions, type BotQuestions } from "./questions";
 import { BotGate } from "./gate";
 import { soleComputer, type MainComputer } from "./main-computer";
-import { OwnWork, type OwnWorkDeps } from "./own-work";
+import { lightForLook, OwnWork, type OwnWorkDeps } from "./own-work";
 import { isLocalModel } from "../local-model/address";
 import { rowForTag, toolsRefusedFor } from "../runtime-sdk/provider-selection";
-import { familyOfModel, lightModelForJob } from "../runtime-sdk/model-plugins/light-model";
 import { handler, requireUser, sessionsMethods, type MethodHandler, type SessionsMethodsDeps } from "./rpc";
 import { BotService, type BotRelay, type BotServiceOptions, type DriverFactory } from "./service";
 import { AGENT_REPORT_LABEL, senderOfInput, type OutboxHooks } from "../links/outbox";
@@ -505,7 +504,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.bundledChoice === undefined ? {} : { bundledChoice: o.bundledChoice }),
     ...(o.assetUrl === undefined ? {} : { assetUrl: o.assetUrl }),
     ...(o.warn === undefined ? {} : { warn: o.warn }),
-    ...(o.ownWork === undefined || o.routines === undefined ? {} : { opened: async (id: string) => (await ownWork?.opened(id)) ?? "no" as const, greeted: (id: string) => ownWork?.greeted(id) }),
+    ...(o.ownWork === undefined || o.routines === undefined ? {} : { opened: async (id: string) => (await ownWork?.opened(id)) ?? "no" as const }),
   });
   letGo = (bot) => bots.letGo(bot);
   const computerLevel = (): Level => levelOf(o.computer) ?? "ask-risky";
@@ -559,11 +558,9 @@ export function createBotSide(o: BotSideOptions): BotSide {
         return (await o.offline?.routines?.none(id, undefined)) !== true;
       },
       lightOf: (model) => {
-        const catalog = activeCatalog(), provider = model.slice(0, Math.max(0, model.indexOf("/"))), family = familyOfModel(catalog, provider, model);
-        const light = family === undefined ? undefined : lightModelForJob(catalog, provider, family, "light");
-        return light === undefined || o.modelOffer?.(light.tag) === "absent" ? undefined : { model: light.tag, ...(light.effort === undefined ? {} : { effort: light.effort }) };
+        const light = lightForLook(activeCatalog(), model);
+        return light === undefined || o.modelOffer?.(light.model) === "absent" ? undefined : light;
       },
-      changed: (id) => bots.changed(id),
     });
     bots.onEvent((e) => { if (e.type === "bot_removed") ownWork!.gone(e.id); else if (e.type === "bot_changed" || e.type === "bot_record_changed") ownWork!.bot(e.bot.id); });
   }
