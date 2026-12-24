@@ -1002,6 +1002,73 @@ button.cl-conv-working__beside:hover {
   background: var(--moss-color-hover);
 }
 
+/* A question that is over: its frame barely stands off the page, the answer in a filled row 5 inside it, 44 high for one line. */
+.cl-conv__column .cl-conv-answered {
+  --cl-answer-ground: color-mix(in srgb, var(--moss-color-text) 6%, var(--moss-color-surface));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 480px;
+  padding: 11px 5px 5px;
+  font-size: var(--moss-font-size-control);
+  line-height: 20px;
+  border: 1px solid light-dark(color-mix(in srgb, var(--moss-color-text) 10%, transparent), color-mix(in srgb, var(--moss-color-text) 5%, transparent));
+  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
+}
+
+.cl-conv-answered__one {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+
+.cl-conv-answered__one > dt {
+  padding: 0 10px 2px;
+  color: var(--moss-color-text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-answered__row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  margin: 0;
+  padding: 12px 14px 12px 10px;
+  border-radius: var(--cl-option-radius, var(--moss-radius-medium));
+  background: var(--cl-answer-ground);
+  color: var(--moss-color-text);
+}
+
+.cl-conv-answered__row[data-none],
+.cl-conv-answered__row > .cl-conv-icon {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-conv-answered__row > .cl-conv-icon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.cl-conv-answered__words {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cl-conv-answered__words p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-answered__words .cl-conv-cut__fade {
+  background: linear-gradient(to bottom, transparent, var(--cl-answer-ground));
+}
+
 /* A question: one at a time, on the composer's own ground, 480 wide. */
 .cl-conv__column .cl-conv-ask {
   box-sizing: border-box;

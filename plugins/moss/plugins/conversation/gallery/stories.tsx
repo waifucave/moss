@@ -12,7 +12,7 @@ import { QuestionMessage } from "../client/messages/QuestionMessage";
 import { openUIFence } from "../client/openui/Block";
 import { AccentContext } from "../client/openui/block-context";
 import { ThinkingRow } from "../client/messages/ThinkingRow";
-import type { BotItem, ConversationItem, QuestionItem, ToolCall } from "../client/types";
+import type { BotItem, ConversationItem, Question, QuestionItem, ToolCall } from "../client/types";
 import {
   approval,
   bot,
@@ -186,8 +186,17 @@ const QUESTION_OWN: QuestionItem = {
 /** A person's own colour, which the window gives (shell/client/person-colour.ts): the arrow and the chip wear it. */
 const PERSON_PAINT = faceAccentPaint("#EF6B81")!;
 const PERSON = { "--cl-person": "#EF6B81", "--cl-person-mark": PERSON_PAINT.ink, "--cl-person-line": `light-dark(${PERSON_PAINT.rimLight}, ${PERSON_PAINT.rimDark})` } as CSSProperties;
-/** The same, sent with its first question skipped. */
-const QUESTION_OWN_SENT: QuestionItem = { ...QUESTION_OWN, id: `${QUESTION_OWN.id}-sent`, state: "answered", answers: { [QUESTION_OWN.questions[1]!.question]: "After the backup of the photos" } };
+/** How that call can end: each question with its answer, or why it has none. */
+const over = (id: string, more: Partial<QuestionItem>): QuestionItem => ({ ...QUESTION_OWN, id: `${QUESTION_OWN.id}-${id}`, state: "answered", ...more });
+const [ENVIRONMENTS, TIME] = QUESTION_OWN.questions as [Question, Question];
+const QUESTIONS_OVER: QuestionItem[] = [
+  over("one", { questions: [TIME], answers: { [TIME.question]: "At two (Recommended)" }, answeredOn: "iPhone" }),
+  over("several", { answers: { [ENVIRONMENTS.question]: "Studio, Laptop, the old one in the attic", [TIME.question]: "After the backup of the photos, and only on days when the laptop is at home. If the photos are not done by five, wait for the next night." } }),
+  over("part", { answers: { [TIME.question]: "At four" } }),
+  over("long", { questions: [TIME], answers: { [TIME.question]: `Not at a fixed hour. ${"First the photos, then the documents, and the rest only when both are done and nothing else runs. ".repeat(9)}` } }),
+  over("skipped", { questions: [ENVIRONMENTS], state: "skipped" }),
+  over("expired", { questions: [ENVIRONMENTS], state: "expired" }),
+];
 
 /** The `tool.result` spot in use: a plugin draws its own tool's result. */
 function blenderResult(call: ToolCall): ReactNode | undefined {
@@ -343,8 +352,15 @@ export const stories: Story[] = [
   {
     id: "conversation/question-own",
     title: "The person's own answer, on several lines",
-    notes: "The option the agent would take wears a chip; the last row grows with the words, the microphone and the arrow under them; the pages at the left, Skip at the right. Under it the same questions once sent, the first skipped.",
-    render: () => <Parts><div className="cl-conv__column" style={PERSON}><CodeQuestion item={QUESTION_OWN} ctx={ASKING} initialPage={1} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "After the backup of the photos, and only on days when the laptop is at home. If the photos are not done by five, wait for the next night." }]} /><QuestionMessage item={QUESTION_OWN_SENT} ctx={ASKING} /></div></Parts>,
+    notes: "The option the agent would take wears a chip; the last row grows with the words, the microphone and the arrow under them; the pages at the left, Skip at the right.",
+    render: () => <Parts><div className="cl-conv__column" style={PERSON}><CodeQuestion item={QUESTION_OWN} ctx={ASKING} initialPage={1} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "After the backup of the photos, and only on days when the laptop is at home. If the photos are not done by five, wait for the next night." }]} /></div></Parts>,
+  },
+  {
+    id: "conversation/questions-over",
+    height: 1500,
+    title: "Questions that are over",
+    notes: "A thin frame, the question in grey, what was given in a filled row with a tick: one choice; two questions with several choices and own words; one of two skipped; a long answer, cut; skipped; no answer in time.",
+    render: () => <Parts><div className="cl-conv__column" style={PERSON}>{QUESTIONS_OVER.map((q) => <CodeQuestion key={q.id} item={q} ctx={ASKING} />)}</div></Parts>,
   },
   {
     id: "conversation/question-states",

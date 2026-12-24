@@ -11,10 +11,9 @@ import { minutesUntil } from "../format";
 import { IconArrowUp, IconCheck, IconChevron, IconChevronLeft } from "../icons";
 import { S } from "../strings";
 import type { QuestionItem } from "../types";
-import { answerOf, emptyDraft, keyedAnswers, QuestionOver, type QuestionDraft } from "./QuestionMessage";
+import { CodeAnswered, RECOMMENDED } from "./CodeAnswered";
+import { answerOf, emptyDraft, keyedAnswers, type QuestionDraft } from "./QuestionMessage";
 
-/** An agent marks the option it would take by ending its name with "(Recommended)": shown as a tag, and still sent as written. */
-const RECOMMENDED = /\s*\(recommended\)\s*$/i;
 const letter = (i: number) => String.fromCharCode(65 + i);
 
 /** The person's own words, on as many lines as they need. The microphone and the arrow stand under them while they are being written. */
@@ -46,7 +45,7 @@ export function CodeQuestion({ item, ctx, initialDraft, initialPage = 0 }: { ite
   const [left, setLeft] = useState<ReadonlySet<number>>(() => new Set());
   const card = useRef<HTMLElement>(null);
   const asked = useId();
-  if (item.state !== "pending") return <QuestionOver item={item} ctx={ctx} />;
+  if (item.state !== "pending") return <CodeAnswered item={item} ctx={ctx} />;
 
   const all = item.questions.length;
   const at = Math.min(page, all - 1);

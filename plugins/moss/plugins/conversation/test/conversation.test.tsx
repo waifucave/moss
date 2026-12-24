@@ -1190,10 +1190,10 @@ describe("questions, as MOSS draws them", () => {
         { ...QUESTION_FREE, id: "q-e", state: "expired" },
       ],
     });
-    expect(screen.getByText("You answered on iPhone")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "You answered on iPhone" })).toBeTruthy();
     expect(screen.getByText("Postgres")).toBeTruthy();
     expect(screen.getByText("No answer in time; Alpha went on without it.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Send answer" })).toBeNull();
+    expect(document.querySelector(".cl-conv-answered :is(button, input, textarea)")).toBeNull();
   });
 });
 
@@ -1286,7 +1286,34 @@ describe("a coding agent's question", () => {
 
   test("answered in part, the card in the transcript says which question was skipped", () => {
     renderView({ items: [question(at(0, 1, 0), { questions: [deploy, { ...deploy, question: "And the copy?" }], state: "answered", answers: { "And the copy?": "In the cloud" } })] });
-    expect([...document.querySelectorAll(".cl-conv-question__answer")].map((e) => [e.querySelector("dt")!.textContent, e.querySelector("dd")!.textContent])).toEqual([["Where should it run?", "Skipped"], ["And the copy?", "In the cloud"]]);
+    expect(rows()).toEqual([["Where should it run?", ["Skipped"]], ["And the copy?", ["In the cloud"]]]);
+    // Only what was given has a tick.
+    expect([...document.querySelectorAll(".cl-conv-answered__row")].map((e) => e.querySelector("svg") !== null)).toEqual([false, true]);
+  });
+
+  /** Each question of the card that is over, with its rows. */
+  const rows = () => [...document.querySelectorAll(".cl-conv-answered__one")].map((e) => [e.querySelector("dt")!.textContent, [...e.querySelectorAll("dd")].map((d) => d.textContent)]);
+  const over = (o: Partial<Parameters<typeof question>[1]>) => { cleanup(); renderView({ items: [question(at(0, 1, 0), { questions: [deploy, parts], ...o })] }); return rows(); };
+
+  test("answered, the card is the question and what was given: no heading, no choice left aside, no tag", () => {
+    expect(over({ questions: [deploy], state: "answered", answers: { "Where should it run?": "On this computer (Recommended)" } })).toEqual([["Where should it run?", ["On this computer"]]]);
+    expect(document.querySelector(".cl-conv-answered")!.textContent).toBe("Where should it run?On this computer");
+  });
+
+  test("several choices are a row each, the person's own words after them", () => {
+    expect(over({ questions: [parts], state: "answered", answers: { "Which parts first?": "Orders, Search, the footer, and its links" } })).toEqual([["Which parts first?", ["Orders", "Search", "the footer, and its links"]]]);
+    // Own words that begin as a choice does are theirs.
+    expect(over({ questions: [parts], state: "answered", answers: { "Which parts first?": "Search and Orders" } })).toEqual([["Which parts first?", ["Search and Orders"]]]);
+  });
+
+  test("own words are shown as they were written", () => {
+    expect(over({ questions: [deploy], state: "answered", answers: { "Where should it run?": "in the attic\nbehind the boxes" } })).toEqual([["Where should it run?", ["in the attic\nbehind the boxes"]]]);
+  });
+
+  test("without an answer the card says why, once", () => {
+    expect(over({ state: "skipped" })).toEqual([["Where should it run?", []], ["Which parts first?", ["Skipped"]]]);
+    expect(over({ state: "withdrawn", withdrawnBy: "interrupt" })).toEqual([["Where should it run?", []], ["Which parts first?", ["Withdrawn when you interrupted"]]]);
+    expect(document.querySelector(".cl-conv-answered svg")).toBeNull();
   });
 
   test("an answer that didn't go through gives the card back, with a note; Skip is there as before", async () => {
