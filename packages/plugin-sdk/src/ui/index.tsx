@@ -6,7 +6,7 @@
 // the layer's root; E-M2 the themes' sheets, strings (`useT`) and layouts. Sealed cards (`<Card>`, `useApprovals`,
 // E-M3), MCP Apps (`<AppView>`, E-M3) and the plugin API in layers (`usePluginApi`, with lane B's host side) are
 // placeholders that draw nothing and never fail, so components written against the declarations already run.
-import { follow, freeFocus, holdFocus, leave } from "./hand-over";
+import { follow, leave } from "./hand-over";
 import { EVENT_AREAS } from "./event-areas";
 import { BackendNamesReader } from "./backend-names";
 import {
@@ -109,7 +109,7 @@ function rt(): Runtime {
 }
 
 /** Sets the layer up (the app's layer boot calls it once, before rendering). Not for plugins. */
-export function configureLayer(input: { bridge: LayerBridge; unseen?: true; modules?: Record<string, ClientModule> | Map<string, ClientModule>; load?: Runtime["load"]; sleepAfterMs?: number; testApi?: Runtime["testApi"]; testKeptScope?: Runtime["testKeptScope"]; testOwnsCard?: Runtime["testOwnsCard"] }): void {
+export function configureLayer(input: { bridge: LayerBridge; modules?: Record<string, ClientModule> | Map<string, ClientModule>; load?: Runtime["load"]; sleepAfterMs?: number; testApi?: Runtime["testApi"]; testKeptScope?: Runtime["testKeptScope"]; testOwnsCard?: Runtime["testOwnsCard"] }): void {
   const r: Runtime = {
     bridge: input.bridge,
     // A map is kept as given (a test layer adds the modules of the layers it sets up later).
@@ -140,7 +140,6 @@ export function configureLayer(input: { bridge: LayerBridge; unseen?: true; modu
     }
     if (m.type === "focus-returned") restoreFocus();
     if (m.type === "leaving") leave(KEPT_DOC, lastFocused);
-    if (m.type === "seen") lastFocused = freeFocus() ?? lastFocused;
     if (m.type === "questions") r.questions = m.questions;
     if (m.type === "api-event") {
       const e = m.params as { type?: unknown; card?: CardMeta; id?: unknown; outcome?: unknown } | undefined;
@@ -161,7 +160,6 @@ export function configureLayer(input: { bridge: LayerBridge; unseen?: true; modu
     }
     for (const l of r.listeners) l(m);
   });
-  if (input.unseen === true) holdFocus();
   trackFocus();
 }
 
