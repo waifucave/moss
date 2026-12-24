@@ -46,7 +46,7 @@ struct BotRoutines: View {
                     EmptyLine(model.away ?? "Ask \(bot.name) to make one.")
                 }
             }
-            .scrollEdgeEffectStyle(.soft, for: .bottom)
+            .fadesUnderTabs()
             .navigationTitle("Routines")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(plain ? .hidden : .automatic, for: .navigationBar)
