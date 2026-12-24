@@ -601,6 +601,7 @@
       "bot.restore",
       "bot.setUserLayer",
       "bots.pause",
+      "card.list",
       "cli.path.get",
       "clock.status",
       "codeAgent.open",

@@ -76,7 +76,9 @@ export function cardMethods(broker: () => CardBroker | undefined, capabilitiesOf
       // A card a device may not answer (a revoke that names it, or one only a computer answers) is not listed to it.
       const b = up();
       const asking = linkDevice(conn);
-      return { cards: b.cards().filter((c) => b.answerableBy(c.id, asking)) };
+      // The person's terminal reads what waits in the conversation it has open, and nothing else.
+      const here = (c: Card) => conn.role !== "cli" || (c.session !== undefined && conn.follows.has(c.session));
+      return { cards: b.cards().filter((c) => here(c) && b.answerableBy(c.id, asking)) };
     },
     [APPROVALS_METHODS.cardGet.name]: async (conn, params) => {
       usersOwn(conn, APPROVALS_METHODS.cardGet.name);
