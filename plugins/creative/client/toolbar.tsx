@@ -12,6 +12,7 @@ export interface FileActions {
   open(): unknown;
   save(): unknown;
   saveAs(suggested?: string, mode?: "save" | "export" | "copy"): unknown;
+  rename(name: string): unknown;
   history(action: "undo" | "redo"): unknown;
 }
 
@@ -63,10 +64,11 @@ export function CreativeToolbar({ app, view, ctl, canvas, appearance }: { app: C
   return <QuietTop
     data={{ "data-creative-toolbar": "" }}
     name={name}
-    title={view.target?.kind === "path" ? view.target.path : name}
+    title={view.target?.path ?? name}
     dirty={view.dirty}
     ready={view.editor === "ready" && view.busy === undefined && view.sheet === undefined}
     state={state}
+    {...(view.target?.path !== undefined ? { rename: (name: string) => ctl.rename(name) } : {})}
     menu={[
       [
         ...(view.aside === true ? [] : [{ id: "open", label: "Open…", run: () => ctl.open(), data: command("open") }]),

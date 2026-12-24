@@ -117,7 +117,7 @@ export class SessionGrants {
     if (state !== undefined) return state;
     state = { grants: new Map(), declined: new Set() };
     const length = this.#o.host.length(session);
-    for (const r of this.#o.host.history(session, { afterSeq: Math.max(-1, length - GRANT_SCAN - 1) })) {
+    for (const r of this.#o.host.history(session, { afterSeq: Math.max(-1, length - GRANT_SCAN - 1), written: true })) {
       const grant = grantOf(r);
       if (grant !== undefined) state.grants.set(grant.key, grant.cardId);
       const hold = holdOf(r);

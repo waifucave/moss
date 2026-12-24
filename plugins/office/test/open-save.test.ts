@@ -41,6 +41,8 @@ class FakeCraft {
   refuseClose = false;
   /** An editor that says a document is clean only in its list, never by a `dirty` event (nothing says it after a save). */
   quiet = false;
+  /** Done once, when the editor has written down what it holds and its answer is still on the way. */
+  meanwhile?: () => void;
   #next = 1;
   constructor(readonly app: OfficeApp, readonly canvas: HTMLCanvasElement) {
     this.add("Untitled", "blank");
@@ -132,10 +134,18 @@ class FakeCraft {
       if (method === "window.activate" && a === "gridcraft") return void (this.active = Number(params.window));
       throw new Error(`unknown method ${method}`);
     };
+    /** The answer as it was when it was asked for, whatever comes before it arrives. */
+    const said = async <T>(answer: Promise<T>): Promise<T> => {
+      const is = await answer, then = this.meanwhile;
+      this.meanwhile = undefined;
+      then?.();
+      return is;
+    };
     return {
-      execute, request,
+      execute: (c: string, p?: Record<string, unknown>) => (c === "view.switchWindows" && p?.id === undefined ? said(execute(c, p)) : execute(c, p)),
+      request: (m: string, p?: Record<string, unknown>) => (m === "window.list" ? said(request(m, p)) : request(m, p)),
       commands: async () => [],
-      docInspect: async () => (a === "deckcraft" && this.docs.length === 0 ? Promise.reject(new Error("no presentation is open")) : a === "deckcraft" ? { path: this.shown?.content === "blank" ? null : this.shown?.title ?? null, dirty: this.shown?.dirty ?? false } : { path: null, dirty: this.shown?.dirty ?? false, text: this.shown?.content ?? "" }),
+      docInspect: () => said((async () => (a === "deckcraft" && this.docs.length === 0 ? Promise.reject(new Error("no presentation is open")) : a === "deckcraft" ? { path: this.shown?.content === "blank" ? null : this.shown?.title ?? null, dirty: this.shown?.dirty ?? false } : { path: null, dirty: this.shown?.dirty ?? false, text: this.shown?.content ?? "" }))()),
       uiInspect: async () => ({ documents: this.docs.map((d) => ({ title: d.title, dirty: d.dirty, path: d.content === "blank" ? null : d.title })) }),
       screenshot: async () => ({}),
     };
@@ -159,6 +169,7 @@ function disk(initial: Record<string, Uint8Array>) {
     writeBegin: pieced.writeBegin,
     writePiece: pieced.writePiece,
     writeEnd: pieced.writeEnd,
+    move: async (from: string, to: string) => { store.set(to, store.get(from)!); store.delete(from); },
   };
 }
 
@@ -187,7 +198,7 @@ function noGuard(): SaveGuards {
   return {
     prepare: async () => ({ opened: { notes: [] }, id: "none", accept: () => undefined }),
     record: async () => ({ notes: [] }),
-    notes: () => [], has: () => false, settled: async () => true, settle: () => undefined, forget: () => undefined, adopted: () => undefined,
+    notes: () => [], has: () => false, settled: async () => true, settle: () => undefined, forget: () => undefined, moved: () => undefined, adopted: () => undefined,
     original: () => undefined, rebase: () => undefined, check: async () => ({}),
   } as unknown as SaveGuards;
 }
@@ -259,6 +270,14 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect(w.fs.store.get(B)).toEqual(b0);
     });
 
+    test("a change made while the editor is asked what it holds is unsaved, though the answer still calls the document clean", async () => {
+      const w = await world(appId, { [A]: a0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.meanwhile = () => w.craft.edit("+typed");
+      await w.editor.bindActive(`A.${ext}`);
+      expect([w.craft.meanwhile === undefined, w.craft.shown.dirty, w.editor.dirty, w.ctl.view.dirty]).toEqual([true, true, true, true]);
+    });
+
     test("the person's save key is the panel's Save: the file is written, and the editor never sees the key", async () => {
       const w = await world(appId, { [A]: a0 });
       await w.tool("OfficeOpen", { path: A, app: appId });
@@ -285,6 +304,22 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect((await w.ctl.save()).saved).toBe(true);
       expect(textOf(w.fs.store.get("grant:Other"))).toBe("A-original+as+next");
       expect(w.fs.store.get(A)).toEqual(a0);
+    });
+
+    test("Rename… gives the open document's file another name: unsaved changes stay unsaved, and the next Save writes the renamed file", async () => {
+      const w = await world(appId, { [A]: a0, [B]: a0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+kept");
+      expect(await w.ctl.rename("B")).toBe(false);
+      expect(w.ctl.view.note).toMatchObject({ error: true, text: `Not renamed: there is already a B.${ext} here` });
+      const done = await w.ctl.rename("Renamed");
+      expect([done, w.ctl.view.note?.text]).toEqual([true, `Renamed to Renamed.${ext}.`]);
+      const now = A.replace(`A.${ext}`, `Renamed.${ext}`);
+      expect([w.fs.store.has(A), w.fs.store.get(now)]).toEqual([false, a0]);
+      expect(w.ctl.view).toMatchObject({ name: `Renamed.${ext}`, target: { kind: "path", path: now }, dirty: true });
+      expect((await w.ctl.save()).saved).toBe(true);
+      expect(textOf(w.fs.store.get(now))).toBe("A-original+kept");
+      expect([w.fs.store.has(A), w.ctl.view.dirty, w.ctl.view.name]).toEqual([false, false, `Renamed.${ext}`]);
     });
 
     test("a Save chosen inside the editor is the panel's Save; one of another file is kept for a Save as, and the document stays unsaved", async () => {

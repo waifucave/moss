@@ -15,6 +15,7 @@ import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
 import { appById, appForFile, appForMediaType, baseName } from "../shared/apps";
 import { CHANNEL, type ToHost, type WriteAnswer } from "../shared/wire";
 import { readWhole, writeDocument, writeInPlace, SaveGuards, type FileCalls } from "./files";
+import { renameFile } from "../../creative/shared/rename";
 import { Frames } from "./frames";
 import { serveMcp } from "./mcp";
 import { bundledProgramPath, Headless } from "./headless";
@@ -43,7 +44,17 @@ export function servePanel(channel: Channel, files: () => FileCalls, held: SaveG
       held.settle(m.path, m.id, m.result);
       return void (await reply?.({ ok: true }));
     }
-    if (m?.op !== "write" || reply === undefined) return;
+    if (reply === undefined) return;
+    if (m?.op === "rename" && typeof m.from === "string" && typeof m.to === "string") {
+      try {
+        await renameFile(files(), m.from, m.to);
+      } catch (e) {
+        return void (await reply.fail(e instanceof Error ? e.message : String(e)));
+      }
+      held.moved(m.from, m.to);
+      return void (await reply({ ok: true }));
+    }
+    if (m?.op !== "write") return;
     if (bytes === undefined) return void reply.fail("no bytes to write");
     if (m.to.kind === "path") {
       const w = await writeInPlace(files(), held, m.to.path, bytes);

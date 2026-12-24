@@ -52,6 +52,7 @@ async function stopped(o: { windowMs?: number; turns?: FakeAcpStep[][] } = {}) {
   await waitFor(() => p.b.manager.peerHosted(r.sessionId) === undefined, "the agent stopped on Laptop");
   expect(p.a.host.get(r.sessionId)?.status).toBe("stopped");
   // The agent's first answer and its stop's report are with the bot already: a message's turn is the next one.
+  await waitFor(() => notifications(p.a) === 2, "the stop's report");
   return { p, id: r.sessionId, base: notifications(p.a) };
 }
 

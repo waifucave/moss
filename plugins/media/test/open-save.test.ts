@@ -41,6 +41,16 @@ describe("a project with its clip beside it", () => {
     expect(JSON.parse((await w.tool("MediaInspect", { what: "beside" })).text)).toEqual({ beside: { loaded: info.beside.loaded, missing: [], steps: expect.any(Array) } });
   });
 
+  test("Rename… gives the project's file another name: its clip stays beside it, and the next Save writes the renamed file", async () => {
+    const w = await world(files());
+    await w.tool("MediaOpen", { path: "home/S/work/Edit.fcproj" });
+    const done = await w.ctl.rename("Cut");
+    expect([done, w.ctl.view.note?.text]).toEqual([true, "Renamed to Cut.fcproj."]);
+    expect(w.ctl.view).toMatchObject({ name: "Cut.fcproj", target: { kind: "path", path: "home/S/work/Cut.fcproj" }, dirty: false });
+    expect((await w.tool("MediaSave", {})).text).toBe("Saved Cut.fcproj to home/S/work/Cut.fcproj (Video).");
+    expect([w.fs.store.has("home/S/work/Edit.fcproj"), sha(w.fs.store.get("home/S/work/Cut.fcproj")!)]).toEqual([false, sha(original)]);
+  });
+
   test("saved with no change, the project on disk is byte-identical", async () => {
     const w = await world(files());
     await w.tool("MediaOpen", { path: "home/S/work/Edit.fcproj" });

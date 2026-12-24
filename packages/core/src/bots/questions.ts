@@ -129,7 +129,7 @@ export function questionTimeoutMs(origin: TurnOrigin | undefined, unattendedMs: 
 const REPLAY_TAIL = 400;
 
 export function botQuestions(o: {
-  host: Pick<DurableSessionHost, "get" | "recordCore" | "turnOrigin" | "openQuestions"> & Partial<Pick<DurableSessionHost, "history" | "sentAs" | "sendUser" | "length">>;
+  host: Pick<DurableSessionHost, "get" | "recordCore" | "turnOrigin" | "openQuestions"> & Partial<Pick<DurableSessionHost, "history" | "sentAs" | "sendUser" | "length" | "settled">>;
   warn?: (message: string) => void;
   /** The 10-minute rule's wait (tests shorten it). */
   unattendedMs?: number;
@@ -166,6 +166,7 @@ export function botQuestions(o: {
           if (o.host.get(sessionId) === undefined) return;
           o.host.recordCore(sessionId, event as unknown as { type: string; [key: string]: unknown });
         },
+        kept: async () => await o.host.settled?.(sessionId) ?? true,
         ...(o.warn === undefined ? {} : { log: { info: () => {}, error: (message: string) => o.warn!(`${sessionId}: ${message}`) } }),
       });
       return (toolName, input, opts) => {

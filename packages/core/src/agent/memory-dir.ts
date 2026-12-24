@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { realpathSync } from "node:fs";
 import { storeHomeFor } from "./paths";
+import { gitProgram } from "../platform/git-program";
 
 /**
  * File-based memory (MEMDIR, T1) — project-key derivation + the per-project memory directory
@@ -97,7 +98,7 @@ export function repoRootFor(cwd: string): string {
 
   let root = key;
   try {
-    const p = Bun.spawnSync(["git", "-C", key, "rev-parse", "--git-common-dir"]);
+    const p = Bun.spawnSync([gitProgram(), "-C", key, "rev-parse", "--git-common-dir"]);
     if (p.exitCode === 0) {
       const raw = p.stdout.toString("utf8").trim();
       if (raw) {
@@ -132,7 +133,7 @@ function within(path: string, dir: string): boolean {
 
 /** The cwd's own worktree top (`git rev-parse --show-toplevel`), canonical; `null` when git refuses. */
 function showToplevel(cwd: string): string | null {
-  const p = Bun.spawnSync(["git", "-C", cwd, "rev-parse", "--show-toplevel"]);
+  const p = Bun.spawnSync([gitProgram(), "-C", cwd, "rev-parse", "--show-toplevel"]);
   if (p.exitCode !== 0) return null;
   const raw = p.stdout.toString("utf8").trim();
   return raw ? canon(raw) : null;
@@ -141,7 +142,7 @@ function showToplevel(cwd: string): string | null {
 /** `core.worktree` from `commonDir`'s OWN config (a submodule's checkout), canonical — relative
  *  values resolve against the git dir, as git resolves them; `null` when unset. */
 function configuredWorktree(commonDir: string): string | null {
-  const p = Bun.spawnSync(["git", "--git-dir", commonDir, "config", "--get", "core.worktree"]);
+  const p = Bun.spawnSync([gitProgram(), "--git-dir", commonDir, "config", "--get", "core.worktree"]);
   if (p.exitCode !== 0) return null;
   const raw = p.stdout.toString("utf8").trim();
   return raw ? canon(isAbsolute(raw) ? raw : resolve(commonDir, raw)) : null;
@@ -149,7 +150,7 @@ function configuredWorktree(commonDir: string): string | null {
 
 /** The worktrees `commonDir` registers (the main one included), canonical; `[]` when git refuses. */
 function registeredWorktrees(commonDir: string): string[] {
-  const p = Bun.spawnSync(["git", "--git-dir", commonDir, "worktree", "list", "--porcelain"]);
+  const p = Bun.spawnSync([gitProgram(), "--git-dir", commonDir, "worktree", "list", "--porcelain"]);
   if (p.exitCode !== 0) return [];
   return p.stdout.toString("utf8").split("\n")
     .filter((line) => line.startsWith("worktree "))

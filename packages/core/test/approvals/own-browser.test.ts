@@ -61,6 +61,23 @@ describe("connecting the person's own browser", () => {
     expect(await w.own.state()).toMatchObject({ on: true, connected: false });
   });
 
+  test("OpenSky doesn't run until it is needed: the press starts it, and one that ended is started again", async () => {
+    let woken = 0;
+    const w: ReturnType<typeof world> = world({ wake: async () => { woken++; w.own.heard(CLOSED, w.ask); } });
+    expect([w.own.on, woken]).toEqual([false, 0]);
+    await w.own.connect(CHROME);
+    expect([w.own.on, woken, (w.asked.at(-1) as { open: boolean }).open]).toEqual([true, 1, true]);
+    w.own.heard({ ...OPEN, connected: true }, w.ask);
+    await w.own.connect(CHROME);
+    expect(woken).toBe(1);
+    w.own.gone();
+    expect([w.own.connected, w.changes]).toEqual([false, [true, false]]);
+    await w.own.connect(CHROME);
+    expect(woken).toBe(2);
+    await w.own.disconnect();
+    expect(w.own.on).toBe(false);
+  });
+
   test("after a new start of the engine or of OpenSky it is still connected, and the file names this build", async () => {
     const w = world();
     await w.own.connect(CHROME);

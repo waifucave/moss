@@ -40,7 +40,7 @@ export interface HeldTask { session: string; plugin: string; server: string; tas
 export interface ConnectorTasksDeps {
   file: string;
   now(): number;
-  host(): Pick<DurableSessionHost, "get" | "list" | "deliver" | "recordCore" | "openQuestions" | "taskStarted" | "taskEnded" | "runsNowHere" | "watch"> | undefined;
+  host(): Pick<DurableSessionHost, "get" | "list" | "deliver" | "recordCore" | "openQuestions" | "taskStarted" | "taskEnded" | "runsNowHere" | "watch"> & Partial<Pick<DurableSessionHost, "settled">> | undefined;
   /** One request to the connector for this session. */
   ask(o: { plugin: string; server: string; session: string; method: string; params: Record<string, unknown> }): Promise<unknown>;
   nameOf(plugin: string): string;
@@ -419,10 +419,17 @@ export class ConnectorTasks {
     h.responses[key] = response;
     if (h.call !== undefined) {
       // A call is sent again whole, with every answer.
-      if (h.asked.size === 0) this.#again(h);
+      if (h.asked.size === 0) this.#onceKept(h, () => this.#again(h));
       return;
     }
-    void this.#update(h, key, 0);
+    this.#onceKept(h, () => void this.#update(h, key, 0));
+  }
+
+  /** The person's answer goes on once the drive holds it. */
+  #onceKept(h: Held, send: () => void): void {
+    const kept = this.#o.host()?.settled?.(h.session);
+    if (kept === undefined) return send();
+    void kept.then((held) => { if (held && h.gone !== true) send(); });
   }
 
   async #update(h: Held, key: string, tries: number): Promise<void> {

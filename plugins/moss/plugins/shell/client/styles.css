@@ -827,6 +827,11 @@ button.cl-tab--start[data-selected] {
   font-size: var(--moss-font-size-label);
 }
 
+/* A plugin's line that hasn't said its size yet: one row, not the 150 px the browser gives a frame, which would lift all above it for a moment. */
+.cl-window__status iframe:not([data-moss-drawn]) {
+  height: 18px;
+}
+
 /* What main shows when nothing fills it, or while it loads. */
 .cl-shell-empty {
   display: flex;

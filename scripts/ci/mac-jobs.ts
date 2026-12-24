@@ -7,7 +7,7 @@
 //   * a Mac job runs for its own sources, for a changed file that names macOS, or when its own definition in ci.yml changed.
 //   * CI's own definition or a lockfile starts everything on Linux and Windows as before, and on Macs only what `macReach` can name; a file it cannot
 //     judge (the toolchain, the root manifest, a lockfile that brings a new package) keeps every Mac job.
-// The merge queue and the twice-a-day run take every unit and every job on Macs.
+// The merge queue and the all-day run take every unit and every job on Macs.
 import { ON_GITHUB } from "./acceptance-units";
 
 /** The units a Mac runs for any change to the shared harness: `chain` (the engine, a plugin, a restart) and `window-1` (the app's window), and every unit
@@ -83,5 +83,5 @@ export function macLine(units: readonly string[], off: readonly MacOff[]): strin
   const left = ON_GITHUB.length - units.length;
   const jobs = off.filter((o) => o !== "macos-legs").map((o) => ({ machine: "the Mac build and its window test", "sealed-core": "the sealed core on a Mac", installers: "the Mac installer", mount: "the mount helper's Mac tests" })[o as Exclude<MacOff, "macos-legs">]);
   if (left === 0 && jobs.length === 0) return "nothing was left off the Macs";
-  return `${left} acceptance unit${left === 1 ? "" : "s"} on Macs not run here${jobs.length > 0 ? `, nor ${jobs.join(", ")}` : ""}; the twice-daily run has them`;
+  return `${left} acceptance unit${left === 1 ? "" : "s"} on Macs not run here${jobs.length > 0 ? `, nor ${jobs.join(", ")}` : ""}; the all-day run has them`;
 }
