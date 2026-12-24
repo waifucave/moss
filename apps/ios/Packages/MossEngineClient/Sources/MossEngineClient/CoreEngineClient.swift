@@ -59,8 +59,8 @@ public actor CoreEngineClient: EngineClient {
         guard let push, let index = try? await ensureIndex() else { return }
         await registerCurrent()
         for slot in index.slots where slot.id != hostIndex?.activeId {
-            guard hostIndex?.slots.contains(slot) == true, let other = try? openCore(prefix: slot.prefix) else { continue }
-            if let peer = try? other.pairedComputers().last(where: { $0.app == linkApp }),
+            guard hostIndex?.slots.contains(slot) == true, let (other, close) = try? borrowed(slot.prefix) else { continue }
+            if let peer = try? record(of: slot, in: other),
                let link = try? await other.connect(computerId: peer.id, clientName: clientName, areas: []) {
                 for _ in 0..<50 where link.state() != .up {
                     if Task.isCancelled || hostIndex?.activeId == slot.id { break }
@@ -69,7 +69,7 @@ public actor CoreEngineClient: EngineClient {
                 if link.state() == .up && hostIndex?.slots.contains(slot) == true { await push.register(link, host: slot.id) }
                 link.disconnect()
             }
-            await other.shutdown()
+            await close()
         }
     }
 
@@ -163,6 +163,20 @@ public actor CoreEngineClient: EngineClient {
         }
     }
 
+    /// The core of a store, for a short use beside the link on the screen: the open one where it is the same store (one key is on the network
+    /// once), else one opened for this and ended by the second value.
+    private func borrowed(_ prefix: String) throws -> (CoreLink, () async -> Void) {
+        if let core, activePrefix == prefix { return (core, {}) }
+        let opened = try openCore(prefix: prefix)
+        return (opened, { await opened.shutdown() })
+    }
+
+    /// An entry's own record in its store, which may hold several environments' (`learnEnvironments`).
+    private func record(of slot: HostIndex.Slot, in core: CoreLink) throws -> LinkComputer? {
+        try core.pairedComputers().last { $0.app == linkApp && (slot.environmentID == nil || $0.id == slot.environmentID) }
+    }
+    private func isShared(_ prefix: String, in index: HostIndex) -> Bool { index.slots.filter { $0.prefix == prefix }.count > 1 }
+
     private func saveHostIndex(_ index: HostIndex) throws {
         let data = try JSONEncoder().encode(index)
         try factory.saveIndex(data)
@@ -215,7 +229,7 @@ public actor CoreEngineClient: EngineClient {
         var pairedAt: [String: Int64] = [:]
         for i in idx.slots.indices {
             guard let core = try? openCore(prefix: idx.slots[i].prefix) else { continue }
-            if let c = try? core.pairedComputers().last(where: { $0.app == linkApp }) {
+            if let c = try? record(of: idx.slots[i], in: core) {
                 idx.slots[i].environmentID = c.id
                 pairedAt[idx.slots[i].id] = c.pairedAt
             }
@@ -231,7 +245,7 @@ public actor CoreEngineClient: EngineClient {
         idx.slots.removeAll { s in dropped.contains { $0.id == s.id } }
         do {
             try saveHostIndex(idx)
-            for s in dropped { try? factory.wipePrefix(s.prefix) }
+            for s in dropped where !idx.slots.contains(where: { $0.prefix == s.prefix }) { try? factory.wipePrefix(s.prefix) }
             return idx
         } catch { return index }
     }
@@ -286,8 +300,7 @@ public actor CoreEngineClient: EngineClient {
     /// Connects to the active paired host, if there is one and no link is kept yet. Safe to call often.
     public func start() async {
         guard conn == nil else { return }
-        guard let (_, activeCore) = try? await ensureActiveCore(),
-              let c = try? activeCore.pairedComputers().last(where: { $0.app == linkApp }) else { return }
+        guard let (slot, activeCore) = try? await ensureActiveCore(), let c = try? record(of: slot, in: activeCore) else { return }
         computer = c
         await connect(activeCore, c)
     }
@@ -408,7 +421,7 @@ public actor CoreEngineClient: EngineClient {
             up = true
             lastUp = now()
             emit(.connection(.connected))
-            Task { await registerCurrent() }
+            Task { await registerCurrent(); await learnEnvironments() }
             await afterReconnect()
         case .connecting, .down, .unpaired:
             invalidatePrompts()
@@ -474,9 +487,17 @@ public actor CoreEngineClient: EngineClient {
             if app == .code, method == "core.event", let pair = SessionConnection.live(json) {
                 emit(.sessionLink(pair))
             }
+            // The devices changed: one paired anywhere is an environment here too, and one removed anywhere isn't any more.
+            if Self.tellsOfDevices(method, json) { Task { await learnEnvironments() } }
         case .tamperedCard, .messageDropped, .closed:
             break
         }
+    }
+
+    private static func tellsOfDevices(_ method: String, _ json: String) -> Bool {
+        struct Event: Decodable { let type: String? }
+        let names: Set<String> = ["device_changed", "device_removed"]
+        return names.contains(method) || method == "core.event" && names.contains((try? JSONDecoder().decode(Event.self, from: Data(json.utf8)))?.type ?? "")
     }
 
     private func sessionItem(_ item: LinkItem, seq: UInt64, session: String) {
@@ -699,7 +720,7 @@ public actor CoreEngineClient: EngineClient {
         get async {
             do {
                 guard let (slot, activeCore) = try await ensureActiveCore(),
-                      let c = try activeCore.pairedComputers().last(where: { $0.app == linkApp }) else { return nil }
+                      let c = try record(of: slot, in: activeCore) else { return nil }
                 computer = c
                 if conn == nil { await connect(activeCore, c) }
                 return PairedComputer(id: slot.id, name: shownName(slot), deviceName: activeCore.deviceName, lastSeen: lastUp)
@@ -735,12 +756,12 @@ public actor CoreEngineClient: EngineClient {
         do {
             let idx = try await ensureIndex()
             return idx.slots.map { slot in
-                PairedHost(id: slot.id, name: shownName(slot), deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId, reachable: slot.id == idx.activeId ? activeReachability : nil)
+                PairedHost(id: slot.id, name: shownName(slot), deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId, reachable: slot.id == idx.activeId ? activeReachability : nil, joined: isShared(slot.prefix, in: idx))
             }
         } catch LinkError.storageNotAvailable {
             if let idx = hostIndex, !idx.slots.isEmpty {
                 return idx.slots.map { slot in
-                    PairedHost(id: slot.id, name: shownName(slot), deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId, reachable: slot.id == idx.activeId ? activeReachability : nil)
+                    PairedHost(id: slot.id, name: shownName(slot), deviceName: slot.deviceName, lastSeen: slot.id == idx.activeId ? lastUp : nil, isActive: slot.id == idx.activeId, reachable: slot.id == idx.activeId ? activeReachability : nil, joined: isShared(slot.prefix, in: idx))
                 }
             }
             if let c = computer {
@@ -765,7 +786,7 @@ public actor CoreEngineClient: EngineClient {
         hostIndex = idx
         try? saveHostIndex(idx)
         let opened = try openCore(prefix: slot.prefix)
-        guard let c = try opened.pairedComputers().last(where: { $0.app == linkApp }) else {
+        guard let c = try record(of: slot, in: opened) else {
             await opened.shutdown()
             throw PairingError.unreachable
         }
@@ -792,15 +813,19 @@ public actor CoreEngineClient: EngineClient {
         DefaultsPinStore.clear(hostID: removed.id)
         DefaultsBarStore.clear(hostID: removed.id)
 
+        // Another entry stands in the same store: only this environment's record goes.
+        let shared = idx.slots.contains { $0.prefix == removed.prefix }
         if !wasActive {
-            try? factory.wipePrefix(removed.prefix)
+            if !shared { try? factory.wipePrefix(removed.prefix) }
+            else if let (other, close) = try? borrowed(removed.prefix) { forget(removed, in: other); await close() }
             hostIndex = idx
             try? saveHostIndex(idx)
             return await pairedComputer
         }
 
         if let activeCore = core {
-            for c in (try? activeCore.pairedComputers()) ?? [] { try? activeCore.forgetComputer(c.id) }
+            if shared { forget(removed, in: activeCore) }
+            else { for c in (try? activeCore.pairedComputers()) ?? [] { try? activeCore.forgetComputer(c.id) } }
         }
         await disconnectActiveCore()
         clearActiveState()
@@ -814,14 +839,14 @@ public actor CoreEngineClient: EngineClient {
             return nil
         }
 
-        try? factory.wipePrefix(removed.prefix)
-        let nextSlot = idx.slots[0]
+        if !shared { try? factory.wipePrefix(removed.prefix) }
+        let nextSlot = idx.slots.first { $0.prefix == removed.prefix } ?? idx.slots[0]
         idx.activeId = nextSlot.id
         hostIndex = idx
         try? saveHostIndex(idx)
 
         if let opened = try? openCore(prefix: nextSlot.prefix),
-           let c = try? opened.pairedComputers().last(where: { $0.app == linkApp }) {
+           let c = try? record(of: nextSlot, in: opened) {
             core = opened
             activePrefix = nextSlot.prefix
             computer = c
@@ -833,6 +858,78 @@ public actor CoreEngineClient: EngineClient {
         }
         emit(.hostChanged(nil))
         return nil
+    }
+
+    /// The core forgets it by itself when the signed statements say it is out.
+    private func forget(_ slot: HostIndex.Slot, in core: CoreLink) {
+        if let c = try? record(of: slot, in: core) { try? core.forgetComputer(c.id) }
+    }
+
+    // MARK: The person's environments, one group
+
+    private var learning = false
+    private var learnsAgain = false
+    /// What was said of this phone's keys: a store and the environment it was said to.
+    private var saidSame: Set<String> = []
+
+    /// Paired with one environment, the phone has them all: each that belongs is an entry beside the one asked, in the same store, and one that is
+    /// out goes. An older MOSS has no such list, and everything stays as it is.
+    private func learnEnvironments() async {
+        guard let conn, up else { return }
+        if learning { learnsAgain = true; return }
+        learning = true
+        defer { learning = false }
+        repeat {
+            learnsAgain = false
+            let prefix = activePrefix
+            guard let now = try? await conn.readEnvironments() else { return }
+            await take(now, in: prefix)
+            await saySamePhone(now, over: conn, in: prefix)
+        } while learnsAgain && self.conn === conn
+    }
+
+    private func take(_ now: LinkGroup, in prefix: String) async {
+        if now.selfOut { return await leaveAll(in: prefix) }
+        guard var idx = hostIndex, idx.slots.contains(where: { $0.prefix == prefix }) else { return }
+        let mine = now.environments.filter { $0.app == linkApp }
+        var changed = false
+        for c in mine where !idx.slots.contains(where: { $0.environmentID == c.id }) {
+            idx.slots.append(.init(id: UUID().uuidString.lowercased(), prefix: prefix, name: factory.visibleName(c.name), deviceName: core?.deviceName ?? "", environmentID: c.id))
+            changed = true
+        }
+        for i in idx.slots.indices where idx.slots[i].prefix == prefix {
+            guard let c = mine.first(where: { $0.id == idx.slots[i].environmentID }), idx.slots[i].name != factory.visibleName(c.name) else { continue }
+            idx.slots[i].name = factory.visibleName(c.name)
+            changed = true
+        }
+        if changed {
+            hostIndex = idx
+            try? saveHostIndex(idx)
+        }
+        for gone in idx.slots where gone.prefix == prefix && gone.environmentID != nil && !mine.contains(where: { $0.id == gone.environmentID }) {
+            _ = await removeHost(id: gone.id)
+            changed = true
+        }
+        if changed { emit(.hostsChanged) }
+    }
+
+    /// This phone is out, or leaves: every environment of that one pairing goes, the one on the screen last.
+    private func leaveAll(in prefix: String) async {
+        let slots = (hostIndex?.slots ?? []).filter { $0.prefix == prefix }
+        for slot in slots.sorted(by: { a, b in a.id != hostIndex?.activeId && b.id == hostIndex?.activeId }) { _ = await removeHost(id: slot.id) }
+        if !slots.isEmpty { emit(.hostsChanged) }
+    }
+
+    /// Environments paired one by one before they were one group each know this phone by another key: it says itself that they are one phone.
+    private func saySamePhone(_ now: LinkGroup, over link: ConnectionLink, in prefix: String) async {
+        guard let core, activePrefix == prefix, let asked = computer?.id, let slots = hostIndex?.slots else { return }
+        let others = Set(slots.filter { s in s.prefix != prefix && now.environments.contains { $0.id == s.environmentID } }.map(\.prefix))
+        for other in others.sorted() where !saidSame.contains(other + "\n" + asked) {
+            guard let (second, close) = try? borrowed(other) else { continue }
+            let said = try? second.samePhone(computerId: asked, first: core.deviceID)
+            await close()
+            if let said, (try? await link.saySamePhone(said)) == true { saidSame.insert(other + "\n" + asked) }
+        }
     }
 
     /// Reissue only for the active environment. The engine allows at most one sibling.
@@ -937,23 +1034,23 @@ public actor CoreEngineClient: EngineClient {
                 guard let conn, await comesUp(conn) else { return nil }
             }
         } else {
-            guard await takePlace(qr, slot), let other = try? openCore(prefix: slot.prefix) else { return nil }
+            guard await takePlace(qr, slot), let (other, close) = try? borrowed(slot.prefix) else { return nil }
             var up = false
-            if let c = try? other.pairedComputers().last(where: { $0.app == linkApp }),
+            if let c = try? record(of: slot, in: other),
                let link = try? await other.connect(computerId: c.id, clientName: clientName, areas: []) {
                 up = await comesUp(link)
                 link.disconnect()
             }
-            await other.shutdown()
+            await close()
             guard up else { return nil }
         }
         return try? await selectHost(id: slot.id)
     }
 
     private func takePlace(_ qr: String, _ slot: HostIndex.Slot) async -> Bool {
-        guard let core = try? openCore(prefix: slot.prefix) else { return false }
+        guard let (core, close) = try? borrowed(slot.prefix) else { return false }
         let held = (try? core.pairedByCode(qr)) != nil
-        await core.shutdown()
+        await close()
         return held
     }
 
@@ -1005,7 +1102,7 @@ public actor CoreEngineClient: EngineClient {
         do {
             try saveHostIndex(idx)
             // Only once the list names the new pairing: a save that failed leaves the earlier one whole.
-            for old in earlier where old.prefix != pending.prefix { try? factory.wipePrefix(old.prefix) }
+            for old in earlier where !idx.slots.contains(where: { $0.prefix == old.prefix }) { try? factory.wipePrefix(old.prefix) }
         } catch {}
         core = pending.core
         activePrefix = pending.prefix
@@ -1029,8 +1126,8 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func unpair() async {
-        if let idx = try? await ensureIndex(), let activeId = idx.activeId {
-            _ = await removeHost(id: activeId)
+        if let idx = try? await ensureIndex(), let active = idx.slots.first(where: { $0.id == idx.activeId }) {
+            await leaveAll(in: active.prefix)
         } else {
             await forgetEverything()
         }

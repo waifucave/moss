@@ -97,8 +97,8 @@ public struct SettingsScreen: View {
             guard before != nil, now == nil else { return }
             Task { await model.cardSettled() }
         }
-        .confirmationDialog("Unpair from \(model.computer?.name ?? "this environment")?", isPresented: $model.confirmingUnpair, titleVisibility: .visible) {
-            Button("Unpair", role: .destructive) {
+        .confirmationDialog(model.leavesAll ? "Leave your devices?" : "Unpair from \(model.computer?.name ?? "this environment")?", isPresented: $model.confirmingUnpair, titleVisibility: .visible) {
+            Button(model.leavesAll ? "Leave" : "Unpair", role: .destructive) {
                 let removedID = model.computer?.id
                 Task {
                     await model.unpair()
@@ -110,7 +110,7 @@ public struct SettingsScreen: View {
                 }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("You will have to scan the code on your environment again.") }
+        } message: { Text(model.leavesAll ? "This phone forgets all of your environments. Remove it there too, in Settings, Devices." : "You will have to scan the code on your environment again.") }
         .confirmationDialog(
             "Remove \(model.confirmingRemoveHost?.name ?? "this host")?",
             isPresented: Binding(get: { model.confirmingRemoveHost != nil }, set: { if !$0 { model.cancelRemoveHost() } }),
@@ -334,9 +334,12 @@ public struct SettingsScreen: View {
             }
 
             Section {
-                Button("Unpair \(model.computer?.name ?? "environment")", role: .destructive) { model.confirmingUnpair = true }
-                    .disabled(model.computer == nil)
-            } footer: { Text("This phone forgets the environment. To use \(appName) again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone.").foregroundStyle(Theme.subtle) }
+                if model.leavesAll { Button("Leave your devices", role: .destructive) { Task { await model.leave() } }.accessibilityIdentifier("settings-leave") }
+                else {
+                    Button("Unpair \(model.computer?.name ?? "environment")", role: .destructive) { model.confirmingUnpair = true }
+                        .disabled(model.computer == nil)
+                }
+            } footer: { Text(model.leavesAll ? "This phone leaves all of your environments. To use \(appName) here again, pair it with any one of them." : "This phone forgets the environment. To use \(appName) again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone.").foregroundStyle(Theme.subtle) }
 
             Section {
                 FadingDetailRow(label: "Version", value: model.version)
@@ -432,8 +435,11 @@ public struct SettingsScreen: View {
             ForEach(model.hosts) { host in
                 hostButton(host, closeAfterSwitch: false)
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button("Remove", role: .destructive) {
-                        model.requestRemoveHost(host)
+                    // One of all that came by one pairing isn't removed alone: the phone leaves them all, below.
+                    if !host.joined {
+                        Button("Remove", role: .destructive) {
+                            model.requestRemoveHost(host)
+                        }
                     }
                 }
             }

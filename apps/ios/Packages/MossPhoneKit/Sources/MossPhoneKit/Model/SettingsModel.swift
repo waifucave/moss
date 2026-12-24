@@ -278,6 +278,8 @@ public final class SettingsModel {
             resetHostSettings()
             reloadTask?.cancel()
             reloadTask = Task { await self.load() }
+        case .hostsChanged:
+            Task { hosts = await client.hosts() }
         case .settingsChanged:
             reloadTask?.cancel()
             reloadTask = Task { await self.reloadSettings() }
@@ -532,6 +534,14 @@ public final class SettingsModel {
 
     /// The paired environment's displays, to watch and drive one (Screen).
     public func displaysModel() -> ScreenDisplaysModel { ScreenDisplaysModel(client: client) }
+
+    /// This phone has the environment by one pairing with all of them: it leaves them all, never one.
+    public var leavesAll: Bool { hosts.first(where: \.isActive)?.joined == true || host.devices.contains(where: \.isCaller) }
+    /// The environment asks with its own card; while it can't be reached, the phone asks and forgets them by itself.
+    public func leave() async {
+        guard hosts.first(where: \.isActive)?.reachable != false, let me = host.devices.first(where: \.isCaller) else { confirmingUnpair = true; return }
+        await host.leave(me)
+    }
 
     /// The person confirmed. Forgets the active host; switches to another host if one remains, or back to the pairing screen.
     public func unpair() async {
