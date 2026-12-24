@@ -38,7 +38,7 @@
 import type { ProjectStore } from "../projects/store";
 import type { SessionIcons } from "../sessions/session-icons";
 import {
-  SENT_AT_WINDOW_MS, type CommandApprovalNote, type SessionFailure, type SessionStarter, type SessionKind, type SessionStatus, type SessionView, type TurnOrigin, type UserMessageInput,
+  SENT_AT_WINDOW_MS, type CommandApprovalNote, type SessionFailure, type SessionStarter, type SessionKind, type SessionStatus, type SessionView, type SpokenWords, type TurnOrigin, type UserMessageInput,
   userMessageHashInput, userMessageSigningInput,
 } from "@waifucave/moss-protocol";
 import { fromBase64, type Unsubscribe } from "./common";
@@ -56,6 +56,8 @@ export type UserInput = {
   images?: { n: number; path: string }[];
   /** Other attachments, as folder-tree paths (§8.5). */
   files?: { n: number; path: string }[];
+  /** The person said it aloud in a talk (`talks/service.ts`): told to the agent beside the message, by the engine (`talks/spoken-line.ts`). */
+  spoken?: SpokenWords;
   /** Set when another computer relayed it (`peer.session.send`): the relaying computer's device, and whether the
    *  sending device's signature held (`verifyUserMessage`). Unsigned, its turn's origin is `peer` (review N3). */
   relayed?: { by: string; signed: boolean };

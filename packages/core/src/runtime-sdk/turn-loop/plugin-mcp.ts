@@ -1114,7 +1114,7 @@ export class PluginMcp {
               return this.#list(key, latest);
             });
             const rank = this.#wakes(key, c);
-            listed = await (rank === undefined || this.#o.starts === undefined ? list() : this.#o.starts.run(`mcp:${key}`, rank, list));
+            listed = await (rank === undefined || this.#o.starts === undefined ? list() : this.#o.starts.run(`mcp:${key}`, rank, list, c.pluginId));
           } catch (err) {
             // The channel closed under the listing: its plugin's worker went (a crash, a reload; the host closes its
             // channels then). Once more, on the worker that replaces it; a plugin that keeps failing fails here.

@@ -903,8 +903,8 @@ export function SettingsModal(input: SettingsModalProps) {
     else search.current?.focus();
     wasEditing.current = editing;
   }, [editing]);
-  // The marked row is brought into view once per section and item; its rows may arrive after the page, so this looks
-  // again on each render until the row is there.
+  // The marked row is brought into view once per section and item; its rows may arrive after the page (a plugin's own page draws
+  // them without a render here), so this looks again on each change of the page until the row is there.
   const shownItem = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (props.item === undefined) {
@@ -913,10 +913,17 @@ export function SettingsModal(input: SettingsModalProps) {
     }
     const key = `${section}\n${props.item}`;
     if (shownItem.current === key) return;
-    const row = [...(page.current?.querySelectorAll<HTMLElement>("[data-item]") ?? [])].find((el) => el.dataset.item === props.item);
-    if (!row) return;
-    shownItem.current = key;
-    row.scrollIntoView?.({ block: "center" });
+    const look = (): boolean => {
+      const row = [...(page.current?.querySelectorAll<HTMLElement>("[data-item]") ?? [])].find((el) => el.dataset.item === props.item);
+      if (!row) return false;
+      shownItem.current = key;
+      row.scrollIntoView?.({ block: "center" });
+      return true;
+    };
+    if (look() || page.current === null) return;
+    const later = new MutationObserver(() => { if (look()) later.disconnect(); });
+    later.observe(page.current, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-item"] });
+    return () => later.disconnect();
   });
   const q = query.trim().toLowerCase();
   const extras = new Map(props.extraSections?.map(x => [x.id, x]));

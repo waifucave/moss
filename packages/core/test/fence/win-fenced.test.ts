@@ -769,6 +769,43 @@ describe("the roots seed gates every command (the WS5 reviewer's should-fix 2)",
     await new Promise((res) => setTimeout(res, 200));
     expect(calls3).toEqual(["stamp", "restore"]);
   });
+  test.skipIf(process.platform === "win32")("an account's stamps that can't come off while a Repair has srt-win's lock come off once it is free, and the read grant on the profile is then made with no note", async () => {
+    dropStandingStamps();
+    const m = machine();
+    const cwd = join(m.home, ".moss", "outputs", "c1");
+    mkdirSync(cwd, { recursive: true });
+    const rec = recorder(mkdtempSync(join(tmpdir(), "ws6-rec-")));
+    const calls: string[] = [];
+    let busy = true, standing = false, granted = 0;
+    const exec = m.deps.exec;
+    const deps: WinFencedDeps = { ...m.deps, launcher: rec.launcher, resetPollMs: 10, profileBusyPollMs: 5, profileHeldWaitMs: 400, async exec(argv, o) {
+      if (argv[1] === "acl" && argv[2] === "stamp") standing = true;
+      if (argv[1] === "acl" && argv[2] === "restore") {
+        calls.push(busy ? "restore: busy" : "restore");
+        if (busy) return { code: 25, stdout: "", stderr: '{"error":{"code":"profile_operation_in_progress"}}' };
+        standing = false;
+      }
+      // srt-win makes no profile grant beside a stamp: it counts as a running command.
+      if (argv[1] === "profile" && argv[2] === "grant") { if (standing) return { code: 24, stdout: "", stderr: "error: 1 sandbox session(s) or command(s) are running" }; granted++; }
+      return exec(argv, o);
+    } };
+    const s = winFencedSpawner({ fence: m.fence, deps, grantAhead: false });
+    await s.run(coding(cwd));
+    const before = granted;
+    const hold = holdCommandsForSetup();
+    m.files["moss-sb-aaaaaa-1.gen"] = "a".repeat(32); // its reset is done, under the Repair
+    const until = async (yes: () => boolean) => { for (const end = Date.now() + 5_000; !yes(); await Bun.sleep(5)) if (Date.now() > end) throw new Error("timed out"); };
+    await until(() => calls.length >= 3);
+    expect(calls).not.toContain("restore");
+    busy = false;
+    expect(await forgetKeptWriteGrants(deps)).toBe("done");
+    const next = s.run(coding(cwd));
+    hold.release();
+    const said = await next;
+    expect(calls.at(-1)).toBe("restore");
+    expect([said.kind, granted > before, "stderr" in said ? said.stderr.includes("the read grant on your profile didn't complete") : undefined]).toEqual(["exited", true, false]);
+    dropStandingStamps();
+  }, 30_000);
   test.skipIf(process.platform === "win32")("an account's reset asked at its command's end and lost (the task runs one instance at a time) is asked again until its generation is remade, and no more after", async () => {
     dropStandingStamps();
     const m = machine({ files: { "moss-sb-aaaaaa-1.gen": GEN1, "moss-sb-aaaaaa-1.used": "", "moss-sb-aaaaaa-2.gen": GEN2, "moss-sb-aaaaaa-2.used": "" } });

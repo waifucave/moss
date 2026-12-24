@@ -527,6 +527,8 @@ export interface IpcHooks {
   terminalInput(windowId: number, frameId: string, pluginId: string, terminalId: string, input: { kind: "key"; key: string } | { kind: "paste" }): Promise<void>;
   /** The user's own words from a `moss` surface's part (`user.send`), after the gate. */
   userSend(windowId: number, to: unknown, message: { text: string; wait?: true; images?: unknown; files?: unknown }, active: boolean, frameId: string): Promise<{ seq?: number }>;
+  /** A talk to one session from a part whose plugin holds `user.send` (`talk.open`), after the same gate. */
+  talk(windowId: number, pluginId: string, to: { session: unknown; environment?: unknown }, active: boolean, frameId: string): Promise<unknown>;
   /** The shell's press on a drag region (`shell`: the main process's own record says this is the shell in `app.root`). */
   windowDrag(windowId: number, shell: boolean): void;
   /** The session a window shows now, as the `moss` layer's shell says (null: none). */
@@ -1051,6 +1053,13 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       if (err instanceof LayerError && !err.message.startsWith(ENGINE_SAID)) log(`send: refused (${err.message})`); // the engine's own sentence was logged by its kind where it came
       throw err;
     }
+  });
+  handle("moss:talk", (event, a) => {
+    const s = sender(event);
+    const mount = str(a.mount, 32);
+    if (mount === undefined) throw new LayerError("bad request");
+    const { windowId, pluginId } = runtime.talker(s.frame, mount);
+    return hooks.talk(windowId, pluginId, { session: a.session, environment: a.environment }, a.active === true, `${s.frame.processId}:${s.frame.routingId}`);
   });
   on("moss:window-drag", (event, a) => {
     const s = sender(event);

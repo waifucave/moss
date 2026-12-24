@@ -15,7 +15,7 @@ import type { BotView, CardMeta, ComputerView, DeviceView, PluginDetail, PluginS
 import type { TokenValue } from "../catalogs/tokens";
 import { spotInfo, STOCK_KEYS } from "../catalogs/spots";
 import type { EntryProps, UiComponent } from "../api/ui-api";
-import type { PluginApi, PointEntry, Unsubscribe } from "../api/plugin-api";
+import type { OpenTalk, PluginApi, PointEntry, Unsubscribe } from "../api/plugin-api";
 import { configureLayer, LayerRoot, type ClientModule } from "./index";
 import { pairCardOf } from "@waifucave/moss-protocol";
 import { cardMarks } from "./icons/art";
@@ -82,6 +82,8 @@ export interface TestRuntime {
   /** The core as a plugin's parts reach it (`useCore`, and the wire calls `usePluginApi` makes by name). */
   core?(pluginId: string): TestCore | undefined;
   /** The user's own words (`useUserSend`). */
+  /** Opens a talk (`useTalk`), or refuses it by throwing. */
+  talk?(pluginId: string): ((session: string, environment?: string) => Promise<OpenTalk> | OpenTalk) | undefined;
   userSend?(pluginId: string): ((to: UserSendTarget, message: { text: string }) => Promise<unknown> | unknown) | undefined;
   composerHost?(pluginId: string): TestComposerHost | undefined;
   tokens?(): Readonly<Record<string, TokenValue>>;
@@ -625,6 +627,12 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       return core.call(method, params);
     },
     terminalInput: async (mount, terminalId, input) => void note("terminalInput", mount, [terminalId, input]),
+    async talk(mount, session, environment) {
+      note("talk", mount, [session, environment]);
+      const open = runtime.talk?.(pluginOf(mount));
+      if (open === undefined) throw new Error("the test gives no talk");
+      return { talk: await open(session, environment) };
+    },
     async userSend(mount, to, message) {
       note("userSend", mount, [to, message]);
       const send = runtime.userSend?.(pluginOf(mount));

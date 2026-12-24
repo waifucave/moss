@@ -17,6 +17,30 @@ const CODE_MAX_BYTES = 16 * 1024 * 1024;
 
 /** `loaderReach` over a folder on disk, given its files (tree paths). */
 export function folderLoaderReach(folder: string, files: readonly string[]): LoaderReach {
+  return toEnd(folderSteps(folder, files));
+}
+
+/** How long the engine reads on before what waits (a window's call, a link) has its turn. */
+const TURN_MS = 15;
+
+/** The same for the engine as it runs: MOSS's own tree has hundreds of code files, and read in one go they held everything else up as it started. */
+export async function folderLoaderReachInTurns(folder: string, files: readonly string[], o: { turn?: () => Promise<void>; now?: () => number } = {}): Promise<LoaderReach> {
+  const turn = o.turn ?? (() => new Promise<void>((r) => { setImmediate(r); }));
+  const now = o.now ?? (() => performance.now());
+  const steps = folderSteps(folder, files);
+  let since = now();
+  for (;;) {
+    const s = steps.next();
+    if (s.done === true) return s.value;
+    if (now() - since < TURN_MS) continue;
+    await turn();
+    since = now();
+  }
+}
+
+const toEnd = (steps: Generator<void, LoaderReach>): LoaderReach => { for (;;) { const s = steps.next(); if (s.done === true) return s.value; } };
+
+function folderSteps(folder: string, files: readonly string[]): Generator<void, LoaderReach> {
   const read = (max: number) => (path: string) => {
     try {
       const abs = join(folder, path);
@@ -26,7 +50,7 @@ export function folderLoaderReach(folder: string, files: readonly string[]): Loa
     }
   };
   const readConfig = read(LOADER_CONFIG_MAX_BYTES);
-  return loaderReach(files, readConfig, read(CODE_MAX_BYTES), pluginEntries(files, readConfig));
+  return reachSteps(files, readConfig, read(CODE_MAX_BYTES), pluginEntries(files, readConfig));
 }
 
 const MANIFEST = /(^|\/)moss\.json$/i;
@@ -160,6 +184,11 @@ export interface LoaderEntries {
 }
 
 export function loaderReach(files: readonly string[], readText: (path: string) => string | undefined, readCode: (path: string) => string | undefined = readText, entries?: LoaderEntries): LoaderReach {
+  return toEnd(reachSteps(files, readText, readCode, entries));
+}
+
+/** `loaderReach`, a step per code file. */
+function* reachSteps(files: readonly string[], readText: (path: string) => string | undefined, readCode: (path: string) => string | undefined, entries?: LoaderEntries): Generator<void, LoaderReach> {
   const have = new Set(files);
   const inside = new Set<string>();
   const outside: LoaderReach["outside"] = [];
@@ -251,6 +280,9 @@ export function loaderReach(files: readonly string[], readText: (path: string) =
       else for (const f of files) if (f === resolved || f.startsWith(`${resolved}/`)) inside.add(f);
     }
   }
+  /** Every folder a file of the plugin is in, with its trailing `/`. */
+  const folders = new Set<string>();
+  for (const f of files) for (let d = dirOf(f); d !== "" && !folders.has(d); d = dirOf(d.slice(0, -1))) folders.add(d);
   // The folder of the dependency a bare specifier names (`dep/x`, `@scope/dep/x`), found in a node_modules folder from
   // `dir` up inside the plugin; undefined when the plugin has none.
   const dependencyFolder = (dir: string, spec: string): string | undefined => {
@@ -259,7 +291,7 @@ export function loaderReach(files: readonly string[], readText: (path: string) =
     if (name === "" || name === "." || name === ".." || name.includes("..") || (spec.startsWith("@") && parts.length < 2)) return undefined;
     for (let d = dir; ; d = dirOf(d.slice(0, -1))) {
       const folder = `${d}node_modules/${name}/`;
-      if (files.some((f) => f.startsWith(folder))) return folder;
+      if (folders.has(folder)) return folder;
       if (d === "") return undefined;
     }
   };
@@ -336,7 +368,14 @@ export function loaderReach(files: readonly string[], readText: (path: string) =
   const edges = new Map<string, string[]>();
   const opaque = new Set<string>();
   const unshipped: { file: string; spec: string }[] = [];
+  const scanners = new Map<string, Bun.Transpiler>();
+  const scannerOf = (loader: ReturnType<typeof loaderOf>): Bun.Transpiler => {
+    let t = scanners.get(loader);
+    if (t === undefined) scanners.set(loader, (t = new Bun.Transpiler({ loader, ...({ macro: false } as object) })));
+    return t;
+  };
   for (const file of scanned) {
+    yield;
     const text = readCode(file);
     if (text === undefined) {
       missing.push({ file, field: "size", target: "" });
@@ -345,7 +384,7 @@ export function loaderReach(files: readonly string[], readText: (path: string) =
     }
     let imports: { path: string }[];
     try {
-      imports = new Bun.Transpiler({ loader: loaderOf(file), ...({ macro: false } as object) }).scanImports(text);
+      imports = scannerOf(loaderOf(file)).scanImports(text);
     } catch {
       continue; // it doesn't parse, so it doesn't run
     }

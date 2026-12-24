@@ -73,6 +73,7 @@ export const LISTENER_ARGS = {
   "pictures.watch": { at: 1 },
   "activity.watch": { at: 1 },
   "sessions.watch": { at: 0 },
+  "talks.watch": { at: 0 },
   "sessions.follow": { at: 1 },
 } as const satisfies Partial<Record<ApiCallPath, ListenerArg>>;
 

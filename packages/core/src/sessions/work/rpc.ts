@@ -186,7 +186,10 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     if (host === undefined || steps === undefined) return [];
     const cleared = host.tasksClearedAt(v.id);
     const servers = await host.tasks.servers(v.id);
-    const out: SessionTask[] = host.tasks.list(v.id).map((t) => ({
+    // An agent in the background is the row its call made, with what stops it.
+    const agents = new Map(host.tasks.list(v.id).flatMap((t) => (t.call === undefined ? [] : [[t.call.slice(0, 128), t] as const])));
+    const rows = new Set((v.subagents ?? []).map((s) => s.id));
+    const out: SessionTask[] = host.tasks.list(v.id).filter((t) => t.call === undefined || !rows.has(t.call.slice(0, 128))).map((t) => ({
       id: t.id.slice(0, 128), kind: t.kind, title: t.title.split("\n")[0]!.slice(0, 300) || "Background command", failed: 0, canStop: t.endedAt === undefined && t.stop !== undefined,
       state: t.endedAt === undefined ? "running" as const : t.failed === true ? "failed" as const : "done" as const,
       startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), ...(t.connector === true ? { connector: true as const } : t.kind === "command" ? { output: true } : {}),
@@ -195,7 +198,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     }));
     for (const s of v.subagents ?? []) {
       const of = await steps.of(v.id, s.id);
-      out.push({ id: s.id, kind: "agent", title: s.name || "Agent", state: s.state, startedAt: s.startedAt, ...(s.endedAt === undefined ? {} : { endedAt: s.endedAt }), failed: of.failed, canStop: false, ...(of.count > 0 ? { steps: true } : {}) });
+      out.push({ id: s.id, kind: "agent", title: s.name || "Agent", state: s.state, startedAt: s.startedAt, ...(s.endedAt === undefined ? {} : { endedAt: s.endedAt }), failed: of.failed, canStop: s.state === "running" && agents.get(s.id)?.endedAt === undefined && agents.get(s.id)?.stop !== undefined, ...(of.count > 0 ? { steps: true } : {}) });
     }
     for (const c of started(v.id)) {
       const ended = c.status === "failed" || c.failure !== undefined ? "failed" as const : "done" as const;
@@ -223,7 +226,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       await host.stop(task, "stopped by the user");
       return true;
     }
-    return host.tasks.stop(v.id, task);
+    return host.tasks.stop(v.id, host.tasks.list(v.id).find((t) => t.call?.slice(0, 128) === task && t.endedAt === undefined)?.id ?? task);
   }
 
   type Params = { id: string; [key: string]: unknown };
