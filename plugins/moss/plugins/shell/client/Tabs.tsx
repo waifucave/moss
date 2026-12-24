@@ -1,6 +1,6 @@
 // The tab the shell ships: a session's live tab (`main` keyed `agent`, and `panel` keyed `agent` for a coding agent
 // opened in the panel): the conversation over the composer. MOSS Code's window has no bot's tab (spec §9.4, G8).
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { takesHanded } from "./handed";
 import type { BotRef } from "./local";
 import type { EntryProps, SessionView } from "@waifucave/moss-plugin-sdk";
@@ -8,7 +8,7 @@ import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { failureEndWhenIdle, END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 import { Spot, useApprovals, useBackendNames, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
-import { useLoad } from "./data";
+import { KnownSessions, useLoad } from "./data";
 import { S } from "./strings";
 import { ProjectOpening, RunWaits, useOpening } from "./ProjectHeader";
 import { BotTab } from "./Window";
@@ -79,7 +79,9 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
   }, [api, id, initial]);
   // What the person points at in this session's browser panel lands in this message box (handed.ts).
   const takeHanded = useCallback((take: (part: unknown) => boolean) => (id === undefined ? () => undefined : takesHanded(id, take)), [id]);
-  const session = latest && latest.id === id ? latest : initial;
+  const known = useContext(KnownSessions);
+  // Of the session asked for, never the last one's: its own read, and until then what the window's list says of it.
+  const session = latest?.id === id ? latest : initial?.id === id ? initial : known?.find((s) => s.id === id) ?? initial;
   const leadId = !inPanel && session !== undefined && session.id === id && session.project?.id === id ? id : undefined;
   useEffect(() => setLead(leadId), [leadId]);
   if (!id || !session) return <div className="cl-shell-empty" role="status">{S.loading}</div>;

@@ -117,7 +117,7 @@ public struct ConversationScreen: View {
     private var freshLook: FreshLook {
         FreshLook(count: model.messages.count, first: model.messages.first?.id, last: model.messages.last?.id, earlier: model.hasEarlier, running: model.isRunning,
                   here: scene == .active && (scrollTarget == nil || atTarget || leftInitialPosition) && model.loaded && cards.loaded && !composerCovering && watching == nil && linked == nil && openFile == nil,
-                  atEnd: atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil)))
+                  atEnd: followsEnd)
     }
 
     private var botMood: BotFaceView.Mood {
