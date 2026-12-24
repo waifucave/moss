@@ -123,6 +123,10 @@ const sameBytes = (s: Omit<SameStatement, "sig">): Uint8Array => encode(["moss/g
  *  are its own (`device.samePhone`). All three are device ids. */
 export const samePhoneBytes = (to: string, caller: string, other: string): Uint8Array => encode(["moss/same-phone/1", to, caller, other]);
 
+/** What a phone signs with its key `old` to say, to the environment `to` and over the link it proved with its key `caller`, that `caller` is the
+ *  same phone paired anew and `old` isn't used any more (`device.replacesPhone`). All three are device ids. */
+export const replacesPhoneBytes = (to: string, caller: string, old: string): Uint8Array => encode(["moss/replaces-phone/1", to, caller, old]);
+
 /** What of a registry's record an in says. A computer's answer keys are left out: it sends them itself, over its own
  *  link, with their own proofs. */
 export function belongRecordOf(d: DeviceRecord): BelongRecord {
