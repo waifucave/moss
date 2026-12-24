@@ -15,7 +15,7 @@ plugins/alpha/           Alpha, a top-level plugin of its own: its bot, its tab 
 services/<service>       Cloudflare Workers and the web companion
 services/shared          source the Workers share, a package (@waifucave/moss-service-shared) but not a Worker
 native/<area>            per-OS helpers in their own languages: sandbox, input, mounts, link-sidecar
-apple/                   WinterKit and WinterProtocol for the iOS app; ComputerUse and apple/Winter for reference only, not built
+apple/                   ComputerUse, Cowork and what is left of the app before MOSS (apple/Winter): MOSS's apps don't ship them
 extensions/              Winter for Chrome, until opensky
 spikes/<spike>           the spike lanes' experiments, one folder each
 examples/<example>       example plugins for the plugin SDK
