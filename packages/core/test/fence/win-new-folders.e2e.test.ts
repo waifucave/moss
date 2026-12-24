@@ -276,8 +276,11 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     const up = join(scratch, `nf-up-${tag}`);
     rmSync(up, { force: true });
     const long = timed(`echo up > '${fwd(up)}'; sleep 20; echo long-done`);
+    // (A command that is over without its mark won't make one: in a session where every launch is refused, this waited its ten minutes out.)
+    let over = false;
+    void long.then(() => { over = true; }, () => { over = true; });
     const upBy = Date.now() + 600_000;
-    while (!existsSync(up) && Date.now() < upBy) await Bun.sleep(200);
+    while (!existsSync(up) && !over && Date.now() < upBy) await Bun.sleep(200);
     expect(existsSync(up)).toBe(true);
     const fenceB = new MossFence({ home, mossHome: b });
     const bashB = windowsShellTools({ spawner: fencedSpawner({ fence: fenceB }), caller: CALLER, kind: "bot", cwd: () => join(b, "scratch", BOT), userHome: home, temp: fenceB.temp, mossHome: b,
