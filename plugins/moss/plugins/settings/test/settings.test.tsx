@@ -320,7 +320,7 @@ describe("the settings window", () => {
   });
 
   test("devices: files that lie on one environment only are said on its row while they are copied; its buttons stay", () => {
-    setup({ section: "devices", onMakeMain: () => undefined, values: { ...VALUES, devices: [{ id: "d1", name: "Studio", kind: "computer", main: true, here: true }, { id: "d2", name: "Laptop", kind: "computer", ...copyingOf({ on: "Studio", waiting: [{ computer: "laptop", files: 3 }] }, "Laptop") }] } });
+    setup({ section: "devices", onMakeMain: () => undefined, values: { ...VALUES, devices: [{ id: "d1", name: "Studio", kind: "computer", main: true, here: true }, { id: "d2", name: "Laptop", kind: "computer", ...copyingOf({ on: "Studio", files: 4, waiting: [{ computer: "laptop", files: 3 }] }, "Laptop") }] } });
     expect(screen.getByText(/3 files are still being copied to Studio/)).toBeTruthy();
     expect((screen.getByRole("button", { name: "Make Laptop the main environment" }) as HTMLButtonElement).disabled).toBe(false);
     const space = { on: "Studio", files: 4, waiting: [] };
