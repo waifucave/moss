@@ -1042,7 +1042,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .file-page__text { flex: 1; min-height: 0; box-sizing: border-box; width: 100%; margin: 0; padding: 28px max(28px, calc(50% - 380px)) 40px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; user-select: text; }
 
 /* ---- What the person attaches: small in the message box, over the words; in the conversation pictures as pictures, files as cards. ---- */
-.conversation[data-floating] .composer__box:has(> .staged) { flex-wrap: wrap; }
+.conversation[data-floating] .composer__box:has(> .staged) { flex-wrap: wrap; row-gap: 0; }
 .staged { order: -1; flex: 0 0 100%; min-width: 0; box-sizing: border-box; display: flex; gap: 6px; padding: 8px 6px 0 2px; overflow-x: auto; scrollbar-width: none; }
 .staged__item { position: relative; flex: none; display: flex; align-items: center; height: 56px; box-sizing: border-box; border-radius: 21px; corner-shape: superellipse(1.65); border: 1px solid var(--card-rim); overflow: hidden; }
 .staged__item[data-kind="picture"] { width: 56px; }
