@@ -9,7 +9,7 @@ app.whenReady().then(async () => {
   const win = new BrowserWindow({ width: 1000, height: 760, show: !offscreen, webPreferences: { offscreen, backgroundThrottling: false } });
   if (offscreen) win.webContents.setFrameRate(60);
   console.log(`[bench] ${process.platform} offscreen ${offscreen} gpu ${JSON.stringify(app.getGPUFeatureStatus().gpu_compositing)}`);
-  const rows = [["", 24], ["nofoot", 24], ["nofoot only1", 24], ["nofoot only2", 24], ["nofoot only3", 24], ["nofoot nomask", 24], ["nofoot split", 24], ["nofoot splitw", 24], ["nofoot splito", 24], ["split", 24], ["split plaincapsule", 24], ["split", 12], ["noblur", 24], ["", 24]];
+  const rows = [["", 24], ["", 24], ["", 12], ["two", 24], ["two", 12], ["noedge bar", 24], ["noblur", 24], ["", 12], ["two", 12], ["", 24]];
   for (const [way, fps] of rows) {
     await win.loadFile(join(__dirname, "page.html"), { search: `way=${encodeURIComponent(way)}&fps=${fps}` });
     await sleep(2500);

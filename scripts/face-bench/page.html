@@ -24,6 +24,8 @@ body[data-way~=wrapo] .under{opacity:.999}
 body[data-way~=wrapf] .under{filter:blur(0)}
 body[data-way~=bar] .head{backdrop-filter:blur(20px) saturate(1);background:rgb(255 255 255/86%)}
 body[data-way~=only1] .soft-edge>i:not(:nth-child(1)),body[data-way~=only2] .soft-edge>i:not(:nth-child(2)),body[data-way~=only3] .soft-edge>i:not(:nth-child(3)){display:none}
+body[data-way~=two] .soft-edge>i:nth-child(1){display:none}
+body[data-way~=two] .soft-edge>i:nth-child(2){backdrop-filter:blur(1.8px);mask-image:linear-gradient(var(--in),transparent,rgb(0 0 0/48%) 10px,rgb(0 0 0/67%) 26px,rgb(0 0 0/87%) 48px,black 72px)}
 body[data-way~=nomask] .soft-edge>i{mask-image:none!important}
 body[data-way~=nofoot] .foot{display:none}
 .cross>i{--v:linear-gradient(black,black);mask-composite:intersect}
