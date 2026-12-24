@@ -34,6 +34,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -618,7 +619,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 }
                 "folders" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
-                    compose.onNodeWithText("Folders").performClick()
+                    compose.onNode(hasText("Folders") and hasClickAction()).performClick()
                     compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("folder-add")).fetchSemanticsNodes().isNotEmpty() }
                     compose.onAllNodes(hasTestTag("folder-add"))[1].performClick()
                     compose.waitUntil(10_000) { compose.onAllNodesWithText("Remove").fetchSemanticsNodes().isNotEmpty() }
