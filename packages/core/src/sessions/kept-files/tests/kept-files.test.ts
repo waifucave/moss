@@ -1,6 +1,6 @@
 // The library's kept files over several environments, each with a home of its own on this disk; the link between them is a call.
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LibraryLinkCall } from "@waifucave/moss-protocol";
@@ -274,4 +274,20 @@ test("a copy the engine's end cut off is made again, while the original is what 
   writeFileSync(join(g.home("Studio"), "library", "kept.jsonl"), `${line("a", path, st.mtimeMs)}\n${line("b", changed, 1)}\n{"copying":{"id":"fi`);
   const k = g.start("Studio");
   expect([await text(k, `file_${"a".repeat(32)}`), await k.where(`file_${"b".repeat(32)}`)]).toEqual(["whole", { none: true }]);
+});
+
+test("a copy the engine's end cut off, its original on a disk that isn't there at the next start: made once the disk is back", async () => {
+  const g = group(["Studio"]);
+  await g.stop("Studio");
+  const path = g.file("j.txt", "whole"), st = statSync(path), one = `file_${"c".repeat(32)}`, old = `file_${"d".repeat(32)}`;
+  const line = (id: string, of: string, at: number) => `${JSON.stringify({ copying: { id, name: "j.txt", size: 5, at, by: "session", from: "Studio", of: { path: of, mtimeMs: st.mtimeMs } } })}\n`;
+  mkdirSync(join(g.home("Studio"), "library"), { recursive: true });
+  writeFileSync(join(g.home("Studio"), "library", "kept.jsonl"), line(one, path, Date.now()) + line(old, path, 1));
+  renameSync(path, `${path}.away`);
+  expect(await g.start("Studio").where(one)).toEqual({ none: true });
+  await g.stop("Studio");
+  renameSync(`${path}.away`, path);
+  const k = g.start("Studio");
+  // (One sent more than a month before was given up.)
+  expect([await text(k, one), await k.where(old)]).toEqual(["whole", { none: true }]);
 });
