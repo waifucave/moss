@@ -1384,7 +1384,7 @@ This works like Winter's auto mode with the safety reviewer. The user can change
 
 ### 9.2 Cloud computers
 
-> **Overtaken.** The simplest form below works today: MOSS on a machine you rent, paired as any other. The provider plugins that make one for you are written but not switched on.
+> **Overtaken.** For now the simplest form below needs an engine you build for Linux yourself (`bun run build:daemon --target linux-x64`), paired as any other computer: one to download comes with the first public release. The provider plugins that make a machine for you are written and wait for that same download.
 
 **[D]** Bots can use cloud computers, and all of the user's bots share them.
 

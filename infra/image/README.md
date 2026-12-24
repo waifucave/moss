@@ -37,9 +37,9 @@ pairing it began for a VM made from MOSS's own image, and only when the device t
 core, has no answer key, and calls itself that VM's computer. A folder that names any other image gets no ticket and no
 automatic confirming: the person pairs it themselves with the four words (the create card says so).
 
-Open before the live gate :
+Open before the live gate:
 
 - `IMAGE_DAEMON_PIN` in `packages/core/src/computers/image.ts` is not set: no Linux build of the engine is published for
   a VM to download, so no cloud computer is created (and the two providers stay `availability: not-yet`);
 - the browser pin is the one the daemon's own headless install uses (`packages/core/src/browser/headless/headless-shell.pins.json`);
-- a desktop session for computer use comes with opensky, not here.
+- a machine has no desktop session, so computer use there is the browser only.

@@ -61,7 +61,7 @@ each `moss.json` `availability`). Every bundled host half now reads only the plu
 | relay-cloudflare | parked (`device-id`, now stale: the id is `api.plugin.device` with `devices.read`) | the link sidecar takes only iroh relays (`RelayMode::Custom`) and `services/relay` speaks its own room protocol: either the Worker speaks iroh's relay protocol or `native/link` carries a link over a room. Not a deploy |
 | companion-web | parked (`pairing-registry`) | its host half needs a device registry `add`, a link adoption door and a pair store the plugin API doesn't have, and its pairing card would hold the four words in plugin text; the engine's own pairing for a browser is the shape it needs. The core calls no `companions` handler yet |
 | companion-ios | parked (`pairing-registry`) | the phone apps pair by scanning the engine's own QR and speak the `remote` role on the core's link (`native/phone-core`); the core calls no `companions` handler and the apps register no `moss://` scheme, so this plugin has nothing to do as it stands |
-| provider-gcp, provider-hetzner | parked (`cloud-computers`) | the image a machine starts from, and a live check |
+| provider-gcp, provider-hetzner | parked (`cloud-computers`) | a published Linux build of the engine for the machine to download (`IMAGE_DAEMON_PIN`), and a live check |
 
 ## Known gaps in the plugin API's device doors
 - The parked mark (`availability: not-yet`, with its `note`) stays MOSS's own for the first release: a plugin outside the bundled `moss` tree is refused for it (decided 2026-11-24).
