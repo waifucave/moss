@@ -543,53 +543,104 @@ async fn unpaired_the_phone_pairs_the_same_computer_again_as_a_new_device() {
     engine.stop().await;
 }
 
-/// The person's devices are one group: a phone paired with one environment has the others too, and one that is removed is gone from the phone.
+/// Two environments pair: `joiner` with the code `host` shows, and the person confirms the words on `host`.
+async fn pair_engines(host: &mut Engine, joiner: &mut Engine) {
+    let begun = host.ok(json!({ "cmd": "begin" })).await;
+    joiner.ok(json!({ "cmd": "join", "qr": begun["qr"] })).await;
+    let words = host.ok(json!({ "cmd": "words", "pairingId": begun["pairingId"] })).await;
+    let r = host.ok(json!({ "cmd": "confirm", "pairingId": begun["pairingId"], "words": words })).await;
+    assert!(r["refused"].is_null(), "{r}");
+}
+
+/// This environment's own id, as its list says it.
+async fn own_id(engine: &mut Engine) -> String {
+    let list = engine.ok(json!({ "cmd": "devices" })).await;
+    list["devices"].as_array().unwrap().iter().find(|d| d["isThis"] == json!(true)).expect("itself in its list")["id"].as_str().unwrap().to_string()
+}
+
+/// Asks the environment for the person's others until `f` holds of what came in and what is out.
+async fn until_group(conn: &Connection, what: &str, mut f: impl FnMut(&moss_phone_core::GroupChange) -> bool) -> moss_phone_core::GroupChange {
+    let end = tokio::time::Instant::now() + Duration::from_secs(45);
+    loop {
+        let g = conn.read_environments().await.expect("the environments");
+        if f(&g) {
+            return g;
+        }
+        assert!(tokio::time::Instant::now() < end, "timed out waiting for {what}: {g:?}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// The person's devices are one group, over real engines and the real phone core.
 #[tokio::test(flavor = "multi_thread")]
-async fn paired_with_one_environment_the_phone_reaches_the_others_and_a_removed_one_is_gone() {
+async fn a_phone_paired_with_one_environment_has_them_all_and_a_removed_device_is_out_everywhere_until_it_is_paired_again() {
     if !enabled() {
         return;
     }
-    let mut studio = Engine::start().await;
-    let mut laptop = Engine::start_with(&["--name".into(), "Laptop".into()]).await;
-    let this = |d: Value| d["devices"].as_array().unwrap().iter().find(|d| d["isThis"] == json!(true)).unwrap()["id"].as_str().unwrap().to_string();
-    let studio_id = this(studio.ok(json!({ "cmd": "devices" })).await);
-    let laptop_id = this(laptop.ok(json!({ "cmd": "devices" })).await);
-    // The two computers become one group.
-    let begun = studio.ok(json!({ "cmd": "begin" })).await;
-    laptop.ok(json!({ "cmd": "join", "qr": begun["qr"] })).await;
-    let words = studio.ok(json!({ "cmd": "words", "pairingId": begun["pairingId"] })).await;
-    studio.ok(json!({ "cmd": "confirm", "pairingId": begun["pairingId"], "words": words, "approve": true })).await;
-    studio.ok(json!({ "cmd": "waitDevice", "device": laptop_id })).await;
-    laptop.ok(json!({ "cmd": "waitDevice", "device": studio_id })).await;
+    let named = |n: &str| ["--name".to_string(), n.to_string()];
+    let mut studio = Engine::start_with(&named("Studio")).await;
+    let mut laptop = Engine::start_with(&named("Laptop")).await;
+    let mut server = Engine::start_with(&named("Server")).await;
+    let (laptop_id, server_id) = (own_id(&mut laptop).await, own_id(&mut server).await);
+    pair_engines(&mut studio, &mut laptop).await;
+    pair_engines(&mut studio, &mut server).await;
+    laptop.ok(json!({ "cmd": "waitDevice", "device": server_id })).await;
 
-    // The phone pairs with the first only.
     let core = phone(Arc::new(MemStorage::default()));
-    let first = pair(&mut studio, &core, None, true).await.0.expect("the pairing with the first");
-    let options = |name: &str| ConnectOptions { client_name: name.into(), areas: vec!["devices".into()], call_timeout_ms: 30_000 };
-    let conn = core.clone().connect(first.id.clone(), options("to the first")).await.unwrap();
-    until_event(&conn, "the link to the first", |e| matches!(e, ConnEvent::Up)).await;
-    let now = conn.read_environments().await.expect("the environments");
-    assert!(!now.self_out && now.gone.is_empty(), "{now:?}");
-    let mut names: Vec<String> = core.paired_computers().unwrap().iter().map(|c| c.name.clone()).collect();
-    names.sort();
-    assert_eq!(names, ["Laptop", "Studio"]);
+    let first = pair(&mut studio, &core, None, true).await.0.expect("the pairing with Studio");
+    let me = core.identity().device_id;
+    let opts = || ConnectOptions { client_name: "one group".into(), areas: vec!["devices".into()], call_timeout_ms: 30_000 };
+    let at_studio = core.clone().connect(first.id.clone(), opts()).await.unwrap();
+    until_event(&at_studio, "Studio", |e| matches!(e, ConnEvent::Up)).await;
+    let has = |g: &moss_phone_core::GroupChange, id: &str| g.environments.iter().any(|e| e.id == id);
 
-    // The other hears of the phone from the first, and answers it as one of the person's devices.
-    laptop.ok(json!({ "cmd": "waitDevice", "device": core.identity().device_id })).await;
-    let other = core.paired_computers().unwrap().into_iter().find(|c| c.name == "Laptop").unwrap();
-    let there = core.clone().connect(other.id.clone(), options("to the other")).await.unwrap();
-    until_event(&there, "the link to the other", |e| matches!(e, ConnEvent::Up)).await;
-    there.call("bot.list".into(), "{}".into()).await.expect("bot.list on the other");
-    there.disconnect();
+    // Laptop and Server are the phone's too, with no pairing of their own; it links with them, and they list it.
+    until_group(&at_studio, "all three", |g| has(g, &laptop_id) && has(g, &server_id)).await;
+    for e in [&mut laptop, &mut server] {
+        e.ok(json!({ "cmd": "waitDevice", "device": me })).await;
+    }
+    let at_laptop = core.clone().connect(laptop_id.clone(), opts()).await.unwrap();
+    until_event(&at_laptop, "Laptop, never paired with this phone", |e| matches!(e, ConnEvent::Up)).await;
+    at_laptop.call("bot.list".into(), "{}".into()).await.expect("a call to Laptop");
+    let at_server = core.clone().connect(server_id.clone(), opts()).await.unwrap();
+    until_event(&at_server, "Server, never paired with this phone", |e| matches!(e, ConnEvent::Up)).await;
 
-    // The person removes the other on the first: the phone hears of it and has it no more.
-    studio.ok(json!({ "cmd": "revoke", "device": laptop_id })).await;
-    let after = conn.read_environments().await.expect("the environments after the removal");
-    assert!(!after.self_out, "{after:?}");
-    assert_eq!(core.paired_computers().unwrap().iter().map(|c| c.name.clone()).collect::<Vec<_>>(), ["Studio"]);
-    assert!(core.clone().connect(other.id, options("to the removed one")).await.is_err(), "nothing is dialled for it any more");
-    conn.call("bot.list".into(), "{}".into()).await.expect("the first still answers");
-    conn.disconnect();
-    laptop.stop().await;
+    // Server, removed on Studio, is out on Laptop and on the phone, and stays out however often it is asked.
+    studio.ok(json!({ "cmd": "revoke", "device": server_id })).await;
+    laptop.ok(json!({ "cmd": "waitNoDevice", "device": server_id })).await;
+    until_group(&at_laptop, "Server out", |g| !has(g, &server_id)).await;
+    for conn in [&at_studio, &at_laptop] {
+        assert!(!has(&conn.read_environments().await.unwrap(), &server_id));
+    }
+    assert!(!core.paired_computers().unwrap().iter().any(|c| c.id == server_id));
+    assert!(core.clone().connect(server_id.clone(), opts()).await.is_err(), "the phone links with it no more");
+    at_server.disconnect();
+
+    // A new pairing, with Laptop this time, brings it back for all of them.
+    server.ok(json!({ "cmd": "waitNoDevice", "device": me })).await;
+    pair_engines(&mut laptop, &mut server).await;
+    studio.ok(json!({ "cmd": "waitDevice", "device": server_id })).await;
+    until_group(&at_studio, "Server back", |g| has(g, &server_id)).await;
+    server.ok(json!({ "cmd": "waitDevice", "device": me })).await;
+    let at_server = core.clone().connect(server_id.clone(), opts()).await.unwrap();
+    until_event(&at_server, "Server again", |e| matches!(e, ConnEvent::Up)).await;
+
+    // The phone, removed on Laptop, is out on the one it was paired with too; paired again, it has them all again.
+    laptop.ok(json!({ "cmd": "revoke", "device": me })).await;
+    studio.ok(json!({ "cmd": "waitNoDevice", "device": me })).await;
+    until_event(&at_studio, "out on Studio", |e| matches!(e, ConnEvent::Revoked)).await;
+    assert!(at_studio.call("bot.list".into(), "{}".into()).await.is_err());
+    for conn in [&at_studio, &at_laptop, &at_server] {
+        conn.disconnect();
+    }
+    let again = pair(&mut laptop, &core, None, true).await.0.expect("paired again, with Laptop");
+    let at_laptop = core.clone().connect(again.id.clone(), opts()).await.unwrap();
+    until_event(&at_laptop, "Laptop after the new pairing", |e| matches!(e, ConnEvent::Up)).await;
+    studio.ok(json!({ "cmd": "waitDevice", "device": core.identity().device_id })).await;
+    until_group(&at_laptop, "all three again", |g| has(g, &first.id) && has(g, &server_id)).await;
+    at_laptop.disconnect();
+    core.shutdown().await;
     studio.stop().await;
+    laptop.stop().await;
+    server.stop().await;
 }

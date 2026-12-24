@@ -42,7 +42,7 @@ describe("where a call's thing lives", () => {
         "project": 6,
         "settings": 10,
         "start": 8,
-        "told": 64,
+        "told": 65,
         "tree": 22,
         "work": 18,
       }
