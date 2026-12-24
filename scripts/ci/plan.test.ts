@@ -78,9 +78,9 @@ describe("planFor: the checks and macOS runners a run starts", () => {
 
   test("acceptance-upgrade runs only when named", () => {
     const has = (p: { jobs: { id: string }[] }): boolean => p.jobs.some((j) => j.id === "acceptance-upgrade");
-    // Named: one macOS runner, and none of the acceptance matrices beside it.
+    // Named: a macOS runner for each of its two old builds, and none of the acceptance matrices beside it.
     const named = planForFiles(undefined, "workflow_dispatch", "acceptance-upgrade");
-    expect(named.jobs.find((j) => j.id === "acceptance-upgrade")).toMatchObject({ checks: 1, macos: 1 });
+    expect(named.jobs.find((j) => j.id === "acceptance-upgrade")).toMatchObject({ checks: 2, macos: 2 });
     for (const id of ["acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "acceptance-windows"]) expect([id, named.jobs.some((j) => j.id === id)]).toEqual([id, false]);
     // Not named: every other `only`, a full, scoped or own run, a push, a pull request and a merge-queue group never start it.
     const ci = Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "ci.yml"), "utf8")) as { on: { workflow_dispatch: { inputs: { only: { options: string[] } } } } };

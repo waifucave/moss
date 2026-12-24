@@ -57,9 +57,9 @@ on:
         description: "true: a newer push to the branch does not end this own run (started for this very head on purpose)"
         type: boolean
         default: false
-      # The old build of the upgrade pair (`only: acceptance-upgrade`): a commit or tag after the rename; the default is try 31.
+      # The old build of the upgrade pair (`only: acceptance-upgrade`): a commit or tag after the rename; the default is the job's own.
       from:
-        description: "with only=acceptance-upgrade: the old build the pair starts from (a commit or tag after the rename); empty is 4afa0b0a3 (try 31)"
+        description: "with only=acceptance-upgrade: the old build the pair starts from (a commit or tag after the rename); empty is the MOSS a person has installed (the job's UPGRADE_FROM)"
         type: string
         default: ""
       # A `scoped` or `all` run started by hand on a lane's branch (`lane/**`) is an OWN run unless the starter says why: this input (free text) or
@@ -3764,17 +3764,22 @@ jobs:
         env:
           MOSS_WIN_PEER_PROBE: "1"
 
-  # The upgrade pair from source (scripts/acceptance/upgrade.ts): the old build (`from`, default try 31) makes only the state the
+  # The upgrade pair from source (scripts/acceptance/upgrade.ts): the old build makes only the state the
   # new half reads (--keep-state: state.ts OLD_HALF_PLAN, and a row of it that doesn't fails the job by its name), then this
   # checkout starts on the state it left, with the upgrade rows (steps.ts UPGRADE_STEPS: a bot's memory
   # note, a routine on a schedule and a pairing with a second engine among them). Only when asked (`scripts/ci/lane start --only
   # acceptance-upgrade`): never on a push, a merge-queue group, an own, scoped or full run, or the twice-a-day one; in neither gate.
+  # Two legs: from the MOSS a person has installed (or `from`), and from this checkout to itself, which holds everything this version keeps.
   # It proves the engines' state across the update, not the packaged apps: its summary names what only the pair on a Mac proves.
   acceptance-upgrade:
-    name: acceptance-upgrade (the upgrade pair from source)
+    name: acceptance-upgrade · from ${{ matrix.old }} (the upgrade pair from source)
     needs: changes
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'acceptance-upgrade'
     runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        old: [installed, itself]
     # The old half runs only the rows that make the state the new half reads (state.ts OLD_HALF_PLAN): run 49667562428 took 9.5
     # minutes for the job (it was 129 with a full old half, run 49640649976); 25 is that with room for a slow runner.
     timeout-minutes: 25
@@ -3783,7 +3788,8 @@ jobs:
       MOSS_ACCEPT_TICK_MIN: "10"
       MOSS_ACCEPT_TIME_SCALE: "3"
       MOSS_ACCEPT_MEASURE: "mac-only"
-      UPGRADE_FROM: ${{ inputs.from || '4afa0b0a3' }}
+      # The build in /Applications since 2026-12-20 (every MOSS so far says 0.124.0, and none has a release tag). The one place that names it.
+      UPGRADE_FROM: ${{ matrix.old == 'itself' && github.sha || inputs.from || '84549ff238fec04566fe7a4b16d3bc07fd28e783' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -3823,7 +3829,6 @@ jobs:
           warm="$RUNNER_TEMP/old-warm"
           git worktree add --detach "$warm" "$UPGRADE_FROM"
           ( cd "$warm" && bash "$GITHUB_WORKSPACE/scripts/ci/bun-install-retry.sh" --frozen-lockfile )
-          git worktree remove --force "$warm"
 
       # The pairing row's second engine talks over the real link: the built sidecar, cached as the `computers` unit caches it.
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
@@ -3834,8 +3839,16 @@ jobs:
         with:
           workspaces: native/link -> target
 
-      - name: Build moss-link
-        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
+      # The old build's own link program, for its engine and for the peer that stays on it; then this build's.
+      - name: Build moss-link, the old build's and this one's
+        shell: bash
+        run: |
+          set -e
+          warm="$RUNNER_TEMP/old-warm"
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/native/link/target" cargo build --release --locked --manifest-path "$warm/native/link/Cargo.toml"
+          cp native/link/target/release/moss-link "$RUNNER_TEMP/old-moss-link"
+          git worktree remove --force "$warm"
+          cargo build --release --locked --manifest-path native/link/Cargo.toml
 
       - name: What this job does not prove
         shell: bash
@@ -3853,6 +3866,7 @@ jobs:
       - name: The upgrade pair from ${{ env.UPGRADE_FROM }}
         env:
           MOSS_ACCEPTANCE_LINK_BIN: ${{ github.workspace }}/native/link/target/release/moss-link
+          MOSS_ACCEPTANCE_OLD_LINK_BIN: ${{ runner.temp }}/old-moss-link
         run: bun scripts/acceptance/upgrade.ts --from "$UPGRADE_FROM" --verbose --keep-logs "$RUNNER_TEMP/up"
 
       - name: The rows
@@ -3866,7 +3880,7 @@ jobs:
         if: always()
         continue-on-error: true
         with:
-          name: acceptance-upgrade${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+          name: acceptance-upgrade-${{ matrix.old }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
           path: ${{ runner.temp }}/up
           retention-days: 7
           if-no-files-found: warn
@@ -3875,7 +3889,7 @@ jobs:
         if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
         shell: bash
         env:
-          ARTIFACT: acceptance-upgrade${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+          ARTIFACT: acceptance-upgrade-${{ matrix.old }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
         run: |
           echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
           { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
