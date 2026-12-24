@@ -66,4 +66,11 @@ final class ChatRowsTests: XCTestCase {
     func testTheGreetingFollowsTheHour() {
         XCTAssertEqual([2, 9, 14, 20, 23].map { CodeHome.greeting($0) }, ["Still awake?", "Good morning", "Good afternoon", "Good evening", "Still awake?"])
     }
+
+    func testARowSaysNothingOfChatsUnlessItIsOne() throws {
+        let session = try JSONEncoder().encode(SampleData.sessions[0]), chat = try JSONEncoder().encode(SampleData.chats[0])
+        XCTAssertFalse(String(decoding: session, as: UTF8.self).contains("chatMark"))
+        XCTAssertFalse(try JSONDecoder().decode(SessionRow.self, from: session).chat)
+        XCTAssertTrue(try JSONDecoder().decode(SessionRow.self, from: chat).chat)
+    }
 }

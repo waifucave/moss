@@ -228,7 +228,7 @@ struct SessionsSidebar: View {
                     }
                     if !visible.isEmpty {
                         Text("Folders").font(.headline).accessibilityAddTraits(.isHeader)
-                            .padding(.leading, 24).padding(.bottom, 14)
+                            .padding(.leading, 24).padding(.bottom, 14).padding(.top, chats.isEmpty ? 0 : 14)
                     }
                     ForEach(visible) { group in
                         project(group, duplicate: (counts[group.project]?.count ?? 0) > 1)
