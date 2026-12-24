@@ -41,14 +41,6 @@
       "default": 0,
       "scope": "device",
       "hidden": true
-    },
-    "newsVersion": {
-      "type": "string",
-      "title": "The version whose news you saw",
-      "description": "Kept by the new session page, so What's new shows after an update until you have looked.",
-      "default": "",
-      "scope": "device",
-      "hidden": true
     }
   },
   "contributes": {

@@ -49,11 +49,11 @@ struct EnvironmentList: View {
                             Text(first.chat ? "Chats" : first.project.isEmpty ? "No folder" : first.project)
                                 .font(.headline).fadesWhenLong(wrapLines: 1)
                             Spacer()
-                            if first.root != nil, !first.chat {
+                            if first.root != nil || first.chat {
                                 Button { compose(first) } label: {
                                     MossGlyph(.edit, size: 22).frame(width: 44, height: 44).contentShape(.rect)
                                 }
-                                .accessibilityLabel("New session in " + first.project + " on " + first.computer)
+                                .accessibilityLabel(first.chat ? "New chat" : "New session in " + first.project + " on " + first.computer)
                             }
                         }
                         .padding(.top, 8)

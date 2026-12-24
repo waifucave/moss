@@ -35,7 +35,7 @@ import { conversationPage } from "../sessions/conversation-page";
 import { TurnSteps } from "./turn-steps";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
 import { listedFile, fetchReplyChunk, openReplyFile, type ReplyFileDoorDeps } from "../sessions/reply-file-door";
-import { findFile, namedFilesDeps, openNamed, pieceOf, type FileAsk, type Found, type NamedFilesDeps } from "../sessions/named-files";
+import { findFile, namedFilesDeps, openNamed, pieceOf, type Found, type NamedFilesDeps } from "../sessions/named-files";
 import { botHome, type HomeReads } from "./home-files";
 import { listMemory, readMemory } from "./memory";
 import { botPaths } from "./paths";
@@ -48,7 +48,7 @@ import { ANSWER_MESSAGE_ID_PREFIX, reservedMessageIdWords, type BotQuestions } f
 import { CONNECTOR_CALL_PREFIX } from "../runtime-sdk/turn-loop/connector-tasks";
 import { fromPeer } from "../sessions/exchange-depth";
 import { composerModes, type ComposerOffersDeps } from "../sessions/composer-offers";
-import type { KeptAct } from "../sessions/kept-there";
+import { KeptThere } from "../sessions/kept-there";
 import { isPhoneCaller, requirePairedPhone, type PhoneMay } from "../rpc/phone-door";
 
 // The handler helpers are shared with every lane's methods (rpc/handler.ts, H-M1's ask).
@@ -56,18 +56,8 @@ export { MethodError, handler, requireUser, toMethodError, type MethodContext, t
 import { MethodError, handler, requireUser, toMethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
 
 export interface SessionsMethodsDeps {
-  /** Does the person's act on `computer`, which keeps the session (the link's `session.act`). */
-  actThere?(computer: string, act: KeptAct): Promise<unknown>;
-  /** Waits out the moment in which a session is handed over to the computer that runs it (`SessionMoves.settled`). */
-  settled?(id: string): Promise<void>;
-  /** The person opened a session (`SessionMoves.opened`). */
-  opened?(id: string): void;
-  /** Stages a picture on `computer`, which keeps the session (the link's `picture.put`); answers its path there. */
-  /** Asks `computer` about a file a session's conversation names (the link's `session.file`). */
-  askFile?(computer: string, q: FileAsk): Promise<unknown>;
-  /** Takes a file that lies here to `computer`, which keeps the session (the link's `file.put`); answers its place there. */
-  fileThere?(computer: string, session: string, file: { path: string; name: string }): Promise<string>;
-  pictureThere?(computer: string, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): Promise<string>;
+  /** Which environment keeps a session, and what is done with it there. Without it only a message goes to another. */
+  there?: KeptThere;
   homeReads?: HomeReads;
   home: string;
   bots: BotService;
@@ -142,6 +132,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
   const M = SESSIONS_METHODS;
   /** A caller other than the user's own app and devices gets cards without their sealed parts. */
   const sealed = (ctx: MethodContext) => !readsSealed(ctx.caller);
+  /** Which of the person's environments keeps a session, and what they do with it there (sessions/kept-there.ts). */
+  const there = deps.there ?? new KeptThere({ host, send: (computer, id, input, message) => bots.sendUserToSession(computer, id, input, message) });
   type UserCaller = Extract<Caller, { kind: "user" }>;
   const isLocal = (caller: UserCaller) => (caller.client === "app" || caller.client === "cli") && (caller.device === undefined || caller.device === deps.localDevice);
   /** What each client off this computer staged, per session: the only images it may name (kept across restarts). */
@@ -177,7 +169,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       }
     }
     // Its pictures are where the session is kept, which checks them.
-    if (host.get(id)?.kind !== "bot" && host.runsElsewhere(id)) return [...images];
+    if (host.get(id)?.kind !== "bot" && there.keeper(id) !== undefined) return [...images];
     try {
       return validateImageRefs(id, text, images, { mossHome: deps.home, folder: picturesFolder(id) });
     } catch (err) {
@@ -219,7 +211,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     ...(deps.replyRefusal === undefined ? {} : { refusal: deps.replyRefusal }),
   });
   /** A coding session's named file, wherever it lies (sessions/named-files.ts). */
-  const namedDeps = (): NamedFilesDeps => namedFilesDeps(replyDoorDeps(), host, deps.askFile);
+  const namedDeps = (): NamedFilesDeps => namedFilesDeps(replyDoorDeps(), host, there.asks ? (computer, q) => there.askFile(computer, q) : undefined);
   const found = new Map<string, { at: number; file: Found }>();
   /** A bot's conversation is only reachable while its bot is installed. */
   const reachable = (id: string): SessionView => {
@@ -261,12 +253,13 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
   const acts = <S extends MethodSpec>(spec: S, key: "id" | "session", here: (p: z.output<S["params"]>, ctx: MethodContext) => Promise<z.input<S["result"]>>): MethodHandler => handler(spec, async (p, ctx) => {
     const id = (p as Record<string, unknown>)[key] as string;
     const { caller } = ctx;
-    await deps.settled?.(id);
-    if (deps.actThere === undefined || caller.kind !== "user" || host.get(id)?.kind !== "coding" || !host.runsElsewhere(id)) return here(p, ctx);
+    await there.settled(id);
+    const keeper = caller.kind === "user" ? there.acts(id) : undefined;
+    if (keeper === undefined) return here(p, ctx);
     const phone = isPhoneCaller(caller);
     // A phone is told what it may choose by its composer; that computer holds it to the same.
     if (phone && spec.name === M.sessionSetConfig.name) requirePairedPhone(caller, deps.phoneMay, "change a session's mode");
-    return await deps.actThere(host.get(id)!.computer, { method: spec.name, params: p as Record<string, unknown>, ...(phone ? { phone: true as const } : {}) }) as z.input<S["result"]>;
+    return await there.act(keeper, { method: spec.name, params: p as Record<string, unknown>, ...(phone ? { phone: true as const } : {}) }) as z.input<S["result"]>;
   });
 
   return {
@@ -279,16 +272,17 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (!isPhoneCaller(caller)) throw new ContractError("refused", "a file is sent from the app by dropping it on a conversation");
       requirePairedPhone(caller, deps.phoneMay, "send a file");
       if (files === undefined) throw new ContractError("refused", "this environment takes no files from a phone");
-      await deps.settled?.(p.id);
+      await there.settled(p.id);
       // For a session another environment keeps, the file is put together here and then goes there, as a picture does.
-      const away = reachable(p.id).kind === "coding" && host.runsElsewhere(p.id) && deps.fileThere !== undefined ? view(p.id).computer : undefined;
+      reachable(p.id);
+      const away = there.acts(p.id);
       const target: StageTarget = away === undefined ? stageTarget(p.id) : { kind: "coding", session: p.id };
       const who = { device: caller.device!, client: caller.client };
       const r = files.stage(who, target, "name" in p ? { name: p.name, size: p.size, dataBase64: p.dataBase64 } : "cancel" in p ? { upload: p.upload, cancel: true } : { upload: p.upload, offset: p.offset, dataBase64: p.dataBase64 });
       const placed = r.done && away !== undefined ? files.placed(r.upload) : undefined;
       if (placed === undefined) return r;
       try {
-        const path = await deps.fileThere!(away!, p.id, placed);
+        const path = await there.file(away!, p.id, placed);
         files.moved(r.upload, path);
         return { ...r, path };
       } catch (err) {
@@ -301,18 +295,19 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       const caller = requireUser(ctx, "attach an image");
       // Known before anything is written: a client off this computer must say which device it is.
       if (!isLocal(caller)) remoteKey(id, caller);
-      await deps.settled?.(id);
+      await there.settled(id);
       const v = reachable(id);
+      const away = there.keeper(id);
       // On the computer that holds the session: a bot's conversation where its bot runs, any other session here.
       if (v.kind === "bot" && v.bot !== undefined && bots.mainSession(v.bot) === id) {
         if (!bots.botsRunHere().includes(v.bot)) throw new ContractError("refused", `${v.bot}'s conversation runs on another environment; stage the image there`);
-      } else if (v.computer !== deps.computer && host.runsElsewhere(id)) {
+      } else if (away !== undefined) {
         // A session another environment keeps has its pictures there, and the message names them there. (One this computer keeps
         // while its agent runs elsewhere takes them here: they go there with the message.)
-        if (deps.pictureThere === undefined) throw new ContractError("refused", `${id} runs on ${v.computer}; stage the image there`);
-        const there = await deps.pictureThere(v.computer, { id, mediaType, dataBase64 });
-        if (!isLocal(caller)) staged.add(remoteKey(id, caller), there, true);
-        return { path: there };
+        if (!there.asks) throw new ContractError("refused", `${id} runs on ${v.computer}; stage the image there`);
+        const path = await there.picture(away, { id, mediaType, dataBase64 });
+        if (!isLocal(caller)) staged.add(remoteKey(id, caller), path, true);
+        return { path };
       }
       const path = stagePictureFor(id, mediaType, dataBase64);
       if (!isLocal(caller)) staged.add(remoteKey(id, caller), path);
@@ -329,9 +324,10 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       requirePairedPhone(caller, deps.phoneMay, "send a picture");
       if (files === undefined) throw new ContractError("refused", "this environment takes no pictures from a phone");
       remoteKey(p.id, caller);
-      await deps.settled?.(p.id);
+      await there.settled(p.id);
       // For a session another environment keeps, the picture is put together here and then goes there, as the desktop's does.
-      const away = reachable(p.id).kind === "coding" && host.runsElsewhere(p.id) && deps.pictureThere !== undefined ? view(p.id).computer : undefined;
+      reachable(p.id);
+      const away = there.acts(p.id);
       const target: StageTarget = away === undefined ? stageTarget(p.id) : { kind: "coding", session: p.id };
       const r = files.stage({ device: caller.device!, client: caller.client }, target,
         "mediaType" in p ? { mediaType: p.mediaType, size: p.size, dataBase64: p.dataBase64 } : "cancel" in p ? { upload: p.upload, cancel: true } : { upload: p.upload, offset: p.offset, dataBase64: p.dataBase64 }, "picture");
@@ -340,7 +336,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         rmSync(r.path, { force: true });
         const mediaType = sniffImageMediaType(whole);
         if (mediaType === undefined) throw new ContractError("refused", "The picture couldn't be staged.");
-        r.path = await deps.pictureThere!(away, { id: p.id, mediaType, dataBase64: whole.toString("base64") });
+        r.path = await there.picture(away, { id: p.id, mediaType, dataBase64: whole.toString("base64") });
       }
       if (r.done && r.path !== undefined) staged.add(remoteKey(p.id, caller), r.path, away !== undefined);
       return r;
@@ -414,6 +410,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     // busy log for one). The same session check as the other reads; the answer is `session.answer`'s.
     [M.sessionOpenQuestions.name]: handler(M.sessionOpenQuestions, async ({ id }) => {
       if (bots.awaitingConversation(id) && host.get(id) === undefined) return { open: [] };
+      await there.whole(id);
       view(id);
       return { open: openQuestionsOf(host.openQuestions(id), (callId) => (callId.startsWith(CONNECTOR_CALL_PREFIX) && deps.connectorQuestion !== undefined) || deps.questions?.canSkip(id, callId) === true) };
     }),
@@ -421,6 +418,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionHistory.name]: handler(M.sessionHistory, async ({ id, before, limit }, ctx) => {
       // A bot listed from its record while its conversation's copy is on the way: nothing to show yet.
       if (bots.awaitingConversation(id) && host.get(id) === undefined) return { events: [], hasMore: false };
+      if (ctx.caller.kind === "user") await there.whole(id);
       const v = view(id);
       const opts = { kind: v.kind, sealed: sealed(ctx), pictures: ctx.caller.kind === "user" && ctx.caller.client === "app" && isLocal(ctx.caller) };
       // Back from `before` until the page holds `limit` events: records with no event (status changes) don't count; what
@@ -431,7 +429,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     // With `since`, the events after it are replayed a page of records at a time; without it, the stream starts now and
     // the backlog is `session.history`'s, so a bot's lifelong conversation is never read whole.
     [M.sessionAttach.name]: handler(M.sessionAttach, async ({ id, since }, ctx) => {
-      if (ctx.caller.kind === "user") deps.opened?.(id);
+      if (ctx.caller.kind === "user") there.opened(id);
       const stream = ctx.stream;
       const follow = (v: SessionView, from: number | undefined): Unsubscribe => {
         const opts = { kind: v.kind, sealed: sealed(ctx), pictures: ctx.caller.kind === "user" && ctx.caller.client === "app" && isLocal(ctx.caller) };
@@ -517,7 +515,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (message.clientMessageId.startsWith(ANSWER_MESSAGE_ID_PREFIX)) throw new ContractError("invalid", reservedMessageIdWords);
       // A record bot made or come here while another computer runs the bots: its conversation comes from there, waited for.
       await bots.awaitConversation(id);
-      await deps.settled?.(id);
+      await there.settled(id);
       reachable(id);
       const images = checkedImages(caller, id, message.text, message.images);
       const attached = checkedFiles(caller, id, message.text, message.clientMessageId, message.files);
@@ -542,10 +540,11 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       }
       // Any other session another computer runs (an agent, a coding session; here only a copy of it) is reached there, as a bot's
       // conversation is: the message as its device sent it, its signature and id with it (§6.4). The computer running it checks it all again.
-      if (host.runsElsewhere(id)) {
+      const keeper = there.keeper(id);
+      if (keeper !== undefined) {
         // A side thread takes no message from the person, wherever it runs: said before where it runs.
         if (v.kind === "side-thread") throw new ContractError("refused", sideThreadWords);
-        const { seq } = await bots.sendUserToSession(v.computer, id, input, message);
+        const { seq } = await there.send(keeper, id, input, message);
         attached.commit();
         return { seq };
       }
@@ -641,7 +640,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionStop.name]: handler(M.sessionStop, async ({ id }, ctx) => {
       requireUser(ctx, "stop a session");
       if (view(id).kind === "bot") throw new ContractError("refused", "a bot's conversation never stops; interrupt it instead");
-      await deps.settled?.(id);
+      await there.settled(id);
       await host.stop(id, "stopped by the user");
       return { ok: true as const };
     }),

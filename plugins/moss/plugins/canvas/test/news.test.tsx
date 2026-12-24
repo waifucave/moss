@@ -1,48 +1,32 @@
-// "What's new" on the new session page: after an update only, until the person has looked.
-import { afterEach, expect, mock, test } from "bun:test";
-import { fakeApi, fakeCore, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+// "What's new" on the new session page: only when the app says an update has something to show, until the person has looked.
+import { afterEach, expect, test } from "bun:test";
+import { fakeApi, fakeCore, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { NEWS_SETTING, useNews } from "../client/news";
-import { NewSessionPage } from "../client/NewSessionPage";
-import { startSource } from "../client/start";
+import { NewSessionStart } from "../client/entry";
 
 afterEach(() => cleanup());
 
-async function page(kept: string | undefined, current: unknown, opens = true) {
-  const api = fakeApi({ settings: kept === undefined ? {} : { [NEWS_SETTING]: kept } });
-  const core = fakeCore({ "update.status": () => ({ current, channel: "stable", ready: false, idle: true, busy: [] }) });
-  const openLink = mock(async (_url: string) => opens);
-  const source = startSource((method, params) => Promise.resolve(core.call(method, params)));
-  function Page() {
-    const news = useNews((method, params) => Promise.resolve(core.call(method, params)), openLink, true);
-    return <NewSessionPage source={source} draft="" onDraft={() => undefined} onStarted={() => undefined} onSend={async () => undefined} onNews={news} />;
-  }
-  render(<TestLayer runtime={runtimeWith({ api: () => api, core: () => core })} pluginId="moss/canvas" entry="new" spot="main" spotKey="new"><Page /></TestLayer>);
-  await act(() => Bun.sleep(20));
-  return { news: () => screen.queryByRole("button", { name: "What\u2019s new" }), kept: () => api.stored.get(NEWS_SETTING), opened: () => openLink.mock.calls.map((c) => c[0]) };
+async function page(news: Record<string, () => unknown>) {
+  const core = fakeCore(news);
+  render(<TestLayer runtime={runtimeWith({ api: () => fakeApi(), core: () => core })} pluginId="moss/canvas" entry="new" spot="main" spotKey="new"><NewSessionStart props={{}} /></TestLayer>);
+  await act(() => settle(20));
+  return { link: () => screen.queryByRole("button", { name: "What\u2019s new" }), opened: () => core.calls.filter((c) => c.method === "app.openNews").length };
 }
 
-test("the first start only notes the version, and the same one says nothing", async () => {
-  const first = await page(undefined, "1.4.0");
-  expect([first.news(), first.kept()]).toEqual([null, "1.4.0"]);
+test("nothing shows with no release behind the version that runs, or an app that can't say", async () => {
+  expect((await page({ "app.news": () => ({ any: false }) })).link()).toBeNull();
   cleanup();
-  expect((await page("1.4.0", "1.4.0")).news()).toBeNull();
-  cleanup();
-  const odd = await page("1.4.0", "../else");
-  expect([odd.news(), odd.kept()]).toEqual([null, "1.4.0"]);
+  expect((await page({})).link()).toBeNull();
 });
 
-test("after an update it stands there, and leads to that version's release notes once", async () => {
-  const p = await page("1.4.0", "1.5.0");
-  expect(p.kept()).toBe("1.4.0");
-  fireEvent.click(p.news()!);
-  await act(() => Bun.sleep(20));
-  expect([p.opened(), p.news(), p.kept()]).toEqual([["https://github.com/waifucave/moss/releases/tag/v1.5.0"], null, "1.5.0"]);
-});
-
-test("a link that didn't open leaves it there", async () => {
-  const p = await page("1.4.0", "1.5.0", false);
-  fireEvent.click(p.news()!);
-  await act(() => Bun.sleep(20));
-  expect([p.news() === null, p.kept()]).toEqual([false, "1.4.0"]);
+test("after an update it stands there until its page was opened", async () => {
+  let opens = false;
+  const p = await page({ "app.news": () => ({ any: true }), "app.openNews": () => { if (!opens) throw new Error("no browser"); return { opened: true }; } });
+  fireEvent.click(p.link()!);
+  await act(() => settle(20));
+  expect(p.link()).not.toBeNull();
+  opens = true;
+  fireEvent.click(p.link()!);
+  await act(() => settle(20));
+  expect([p.opened(), p.link()]).toEqual([2, null]);
 });

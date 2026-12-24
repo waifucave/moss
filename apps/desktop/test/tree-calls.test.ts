@@ -522,7 +522,8 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "point.active.list": { needs: ["app.settings"], gesture: false },
   "point.active.set": { needs: ["app.settings"], gesture: true },
   "computer.list": { needs: ["computers.read"], gesture: false },
-  "update.status": { needs: ["computers.read"], gesture: false },
+  "app.news": { needs: ["shell.control"], gesture: false },
+  "app.openNews": { needs: ["shell.control"], gesture: true },
   "screen.remote.displays": { needs: ["screen.remote"], gesture: false },
   "screen.remote.watch": { needs: ["screen.remote"], gesture: true },
   "screen.remote.stop": { needs: ["screen.remote"], gesture: false },
@@ -707,7 +708,8 @@ const WORST: Record<string, Worst> = {
   "plugin.dev.list": "read",
   "plugin.grant.list": "read", // the files and folders picked for one plugin: paths only the user chose
   "command.list": "read", // each command's default key and whether it is bound, for the Plugins page's Keys lines
-  "update.status": "read", // the version that runs, and whether an update could be installed now: nothing of the person's
+  "app.news": "read", // whether the last update has something to show: yes or no
+  "app.openNews": "harmless change", // that release's page, the app's own address, in the person's browser
   "computer.list": "read", // the computers' names, to tick which a plugin's server runs on
   "screen.remote.displays": "read", // the displays of one of the person's own computers: sizes and which is the main one
   "screen.remote.watch": "user's permission press", // starts a view of another of the person's own computers' screens (the watched computer's own consent is unchanged); the person's own press on Watch
@@ -980,7 +982,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
         for (const gesture of [true, false]) {
           const tokens = new PickTokens();
           const calls: string[] = [];
-          const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => join(homedir(), "picked", "folder"), openKey: async () => true, openGuide: async () => undefined, openLink: () => undefined, saveAs: async () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
+          const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => join(homedir(), "picked", "folder"), openKey: async () => true, openGuide: async () => undefined, news: { page: () => "https://example.com/new", looked: () => undefined }, openLink: () => undefined, saveAs: async () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
           const ok = gesture || !want.gesture;
           const got = await routeCall(r).then(() => "ok", (e: Error) => e.message);
           // Another environment's folders and the person's repositories are MOSS's own page's, whatever an installed part holds.
@@ -1047,7 +1049,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
       [SHELL_PART]: ["session.search", "account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
       "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize", "session.read", "session.programs"],
       "moss/panel": ["session.outputs", "session.context", "session.connectors", "session.keepAwake", "session.setPlugin", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen", "library.list", "library.preview", "library.read", "library.own", "library.place", "library.open"],
-      "moss/canvas": ["update.status"],
+      "moss/canvas": ["app.news", "app.openNews"],
       "moss/browser-view": ["session.servers"],
       "moss/panel-diff": ["session.diff", "session.diffLines", "session.turnChanges", "session.markSeen"],
       "moss/archive": ["archive.list", "archive.history"],
@@ -1364,6 +1366,17 @@ describe("the Plugins page's calls as main sends them", () => {
     await expect(routeCall(call(true, ["files"]))).rejects.toThrow("capability");
     await expect(routeCall(call(true, ["app.settings"], false))).rejects.toThrow("no setup guide");
     expect(opened).toBe(1);
+  });
+
+  test("app.news and app.openNews: whether an update has something to show; its page opens on the person's press, and never one the page named", async () => {
+    const did: string[] = [];
+    let page: string | undefined = "https://example.com/v2";
+    const call = (method: string, gesture = true) => routeCall(route({ tree: { windowId: 1, pluginId: THIRD }, caps: ["shell.control"], method, params: { url: "https://example.com/other" }, gesture, news: { page: () => page, looked: () => { did.push("looked"); page = undefined; } }, openLink: (u) => { did.push(u); } }).r);
+    expect(await call("app.news", false)).toEqual({ any: true });
+    await expect(call("app.openNews", false)).rejects.toThrow("only right after the user's own");
+    expect(await call("app.openNews")).toEqual({ opened: true });
+    expect([did, await call("app.news")]).toEqual([["https://example.com/v2", "looked"], { any: false }]);
+    await expect(call("app.openNews")).rejects.toThrow("nothing new");
   });
 
   test("app.openIn (Open in MOSS): the other program's window or a bot, from a holder of shell.control (a bot also bots.read), on the user's press; the page never names the program", async () => {

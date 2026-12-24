@@ -243,8 +243,6 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // The models a session or a bot can be set to, with whether each provider is signed in (the catalog, no session's data).
   "models.list": read(["sessions.read", "bots.read"]),
   "computer.list": read("computers.read"),
-  // The version that runs, for "What's new" after an update (the answer says too whether something runs that an update would wait for).
-  "update.status": read("computers.read"),
   // A new session (spec §9.4): the coding agents plugins bring, with what this computer has; and starting one, the
   // person's own press, in a folder they picked in main's dialog (a pick token, `agentStart`), with no prompt.
   "agent.backends": read(SESSIONS_READ),
@@ -283,6 +281,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // The setup guide again, from Settings (MOSS Code has no other door on Windows and Linux): the person's press, from a holder of
   // `app.settings`. It opens the app's own core page; the part is told nothing.
   "app.openSetup": { ...press(APP_SETTINGS), chat: NOT_A_SETTING.opens },
+  // "What's new" after an update (`news.ts`): whether there is any, and its release's page opened in the person's browser on their press.
+  "app.news": read("shell.control"),
+  "app.openNews": { ...press("shell.control"), chat: NOT_A_SETTING.opens },
   "agent.options": read(SESSIONS_START),
   "agent.recent": read(SESSIONS_START),
   "plugin.logs": read("logs.read"),
@@ -647,6 +648,8 @@ export interface TreeRoute {
   openKey?(target: KeyTarget): Promise<boolean>;
   /** Opens the setup guide (the core page "welcome") over the window: `app.openSetup`, the person's press in Settings. */
   openGuide?(): Promise<void>;
+  /** What the last update changed (`app.news`, `app.openNews`): the release's page, and that the person has looked. */
+  news?: { page(): string | undefined; looked(): void };
   /** Main's own question before a raise to Fully automatic from Settings (`settings.set`): a native dialog the page can't draw
    *  or answer. True on the person's yes. Absent: such a raise is refused. */
   confirmFullyAutomatic?(windowId: number, q: { environment: string; self: boolean; choice: string }): Promise<boolean>;
@@ -852,6 +855,14 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   if (r.method === "app.openSetup") {
     if (r.openGuide === undefined) throw r.refuse("this app has no setup guide to open");
     await r.openGuide();
+    return { opened: true };
+  }
+  if (r.method === "app.news") return { any: r.news?.page() !== undefined };
+  if (r.method === "app.openNews") {
+    const page = r.news?.page();
+    if (page === undefined || r.openLink === undefined) throw r.refuse("there is nothing new to show");
+    r.openLink(page);
+    r.news!.looked();
     return { opened: true };
   }
   if (r.method === "account.signIn") return accountSignIn(r, part);
