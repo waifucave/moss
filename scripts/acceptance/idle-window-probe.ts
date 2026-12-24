@@ -85,6 +85,16 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     out(`${what}: ${n("Display::DrawAndSwap")} pictures/s drawn; ended ${ended}, ${seen.size} names`);
     if (!named) { named = true; out(`${what}: ${[...seen].sort((x, y) => y[1] - x[1]).slice(0, 40).map(([k, v]) => `${k} ${(v / T).toFixed(1)}/s`).join(", ")}`); }
   };
+  const screen = async (what: string) => {
+    if (process.env.ON_SCREEN === undefined) return;
+    const { spawnSync } = await import("node:child_process");
+    for (const l of (spawnSync(process.env.ON_SCREEN, [], { encoding: "utf8" }).stdout ?? "").trim().split("\n")) out(`${what}: on the screen: ${l}`);
+    const shot = join(ctx.root, "screen.jpg");
+    spawnSync("screencapture", ["-x", "-t", "jpg", shot]);
+    spawnSync("sips", ["-Z", "1000", "-s", "formatOptions", "60", shot]);
+    const { existsSync, readFileSync } = await import("node:fs");
+    if (existsSync(shot)) { const b = readFileSync(shot).toString("base64"); console.log(`@@BEGIN probe screen-${what.replace(/[^a-z0-9]+/gi, "-")}.jpg ${b.length} -`); for (const l of b.match(/.{1,3000}/g) ?? []) console.log(`@@D ${l}`); console.log("@@END probe"); }
+  };
   /** The pace the window is offered: asked for by each document itself, so after what is counted, never during it. */
   const offered = async (what: string) => {
     for (const d of await treeDocs(cdp)) out(`${what}: offered ${String(await cdp.evaluate(d.session, "(async () => { let n = 0; const from = performance.now(); while (performance.now() - from < 2000) { await new Promise((r) => requestAnimationFrame(r)); n++; } return JSON.stringify({ perSecond: n / 2, front: document.hasFocus(), sees: document.visibilityState, held: document.documentElement.hasAttribute('data-moss-paused'), size: [innerWidth, innerHeight] }); })()").catch((e: Error) => e.message))}`);
@@ -127,6 +137,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
       if (r !== "") out(`${variant}, ${what}: marks ${r}`);
     }
   };
+  await screen(`${variant} before`);
   // Each twice, turn about, so a runner's own work shows as a difference between two alike.
   for (const round of [1, 2]) {
     await look("as it is");

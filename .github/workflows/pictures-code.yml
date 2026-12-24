@@ -83,7 +83,7 @@ jobs:
       matrix:
         mode: ["before", "after"]
         scale: [2]
-        round: [a, b]
+        round: [a]
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
@@ -180,9 +180,10 @@ jobs:
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
           mkdir -p "$TMPDIR"
           echo "TMPDIR $TMPDIR"
-          export PROBE_VARIANT=${{ matrix.mode }} PROBE_SCALE=${{ matrix.scale }} PROBE_REAL_WINDOW=1 PROBE_APP_ENV='{"MOSS_IPC_STATS":"1"}'
+          export PROBE_VARIANT=${{ matrix.mode }} PROBE_SCALE=${{ matrix.scale }} PROBE_REAL_WINDOW=1 PROBE_APP_ENV='{"MOSS_IPC_STATS":"1","PROBE_ON_TOP":"1"}'
           for k in reduceMotion reduceTransparency; do echo "$k was $(defaults read com.apple.universalaccess $k 2>/dev/null || echo unset)"; defaults write com.apple.universalaccess $k -bool false || echo "$k can't be set here"; done
           caffeinate -d -i -m -u -t 3000 &
           system_profiler SPDisplaysDataType | head -40
+          swiftc scripts/shard-bench/on-screen.swift -o "$RUNNER_TEMP/on-screen" && export ON_SCREEN="$RUNNER_TEMP/on-screen"
           bun scripts/acceptance/ui-probe.ts scripts/acceptance/idle-window-probe.ts
 

@@ -3086,6 +3086,8 @@ function showMainWindow(win: BrowserWindow): void {
   if (process.platform === "darwin") app.setActivationPolicy("regular");
   win.setVisibleOnAllWorkspaces(false);
   win.show();
+  // (The probe's branch only, on a GitHub runner: nothing stands over the window it measures.)
+  if (process.env.PROBE_ON_TOP === "1" && process.env.GITHUB_ACTIONS === "true") { win.setAlwaysOnTop(true, "floating"); win.moveTop(); win.focus(); log("probe: the window stays on top"); }
   syncActivation();
 }
 
