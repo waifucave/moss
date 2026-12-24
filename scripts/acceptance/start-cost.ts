@@ -6,7 +6,7 @@
 //   * nothing of Apple's developer tools runs, and no xcodebuild when a session is begun either: MOSS's git, and the agent runtime's (`gitProgram`), is the
 //     real one, not Apple's stand-in that asks for it.
 //
-//   bun scripts/acceptance/start-cost.ts [--no-app] [--profile]         --profile: a third start as well, and where the engine itself spends it
+//   bun scripts/acceptance/start-cost.ts [--no-app] [--profile]         --profile: a third start as well, and where the engine and the app spend it
 //   bun scripts/acceptance/start-cost.ts --engine <Resources/daemon>     the test-marked engine as the release lays it out (stage-packaged-mac.ts), alone:
 //                                                                       compiled, as a person has it, but with no plugin (their Bun runs only with
 //                                                                       the team's signature, which a runner's build hasn't); only printed
@@ -117,22 +117,30 @@ async function one(name: string, seconds: number, session: boolean, profile = fa
   const { MOSS_PROFILE: _dev, ...release } = env;
   const engine = ENGINE !== undefined ? start("engine", ENGINE, ["daemon", "run"], { ...release, ...USAGE_INERT_ENV })
     : start("engine", process.execPath, [...(profile ? ["--cpu-prof", `--cpu-prof-dir=${join(root, "prof")}`] : []), join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env, ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_COMPUTER_NAME: "Alpha" });
-  const roots: Record<string, string> = { [String(engine.pid)]: "engine" };
-  const watching = watch(roots, seconds, 150);
+  const roots: Record<string, string> = { [String(engine.pid)]: "engine" }, began = Date.now();
+  const watching = watch(roots, seconds, 150), ports: [number, number] | undefined = profile ? [freePort(), freePort()] : undefined;
+  let ended: (() => Promise<void>) | undefined;
   if (APP) {
     for (let i = 0; i < 400 && !existsSync(join(home, "run", "core.sock")); i++) await sleep(100);
     const front = join(root, "front"), appearance = join(root, "appearance"), stub = join(root, "core-stub");
     writeFileSync(front, "front"); writeFileSync(appearance, "light"); writeFileSync(stub, "#!/bin/sh\nexit 1\n", { mode: 0o700 });
     const pkg = dirname(createRequire(join(DESKTOP, "package.json")).resolve("electron/package.json")), exe = join(pkg, "dist", readFileSync(join(pkg, "path.txt"), "utf8").trim());
-    const app = start("app", exe, [DESKTOP, "--moss-headless", `--moss-capture=${join(root, "app.png")}`, "--use-mock-keychain"], { ...env, MOSS_DAEMON_BIN: stub, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: front, MOSS_TEST_APPEARANCE_FILE: appearance });
+    const app = start("app", exe, [DESKTOP, "--moss-headless", `--moss-capture=${join(root, "app.png")}`, "--use-mock-keychain", ...(ports === undefined ? [] : [`--inspect-brk=127.0.0.1:${ports[0]}`, `--remote-debugging-port=${ports[1]}`])], { ...env, MOSS_DAEMON_BIN: stub, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: front, MOSS_TEST_APPEARANCE_FILE: appearance });
     roots[String(app.pid)] = "app";
+    if (ports !== undefined) ended = await profileApp(...ports);
   }
-  const watched = await watching, of = [...watched.seen.values()];
+  const watched = await watching;
+  await ended?.();
+  const of = [...watched.seen.values()];
   say(name, watched, seconds, [30, 60, 120].filter((x) => x <= seconds));
+  const running = timed().flatMap((l) => { const m = /^(\S+) .*\[plugin-host\] (\S+) is running$/.exec(l), at = m === null ? NaN : (Date.parse(m[1]!) - began) / 1000; return at >= 0 ? [`${m![2]!} at ${at.toFixed(1)} s`] : []; });
+  row(`${name}_plugins_running`, running.join(", ") || "none");
   if (name === "next_start" && ENGINE === undefined) {
-    const used = of.reduce((n, s) => n + usedBy(s, 30), 0), plugins = [...new Set(of.filter((s) => s.name.startsWith("plugins ")).map((s) => s.name.slice(8)))], tools = of.filter(isDeveloperTool);
+    const used = of.reduce((n, s) => n + usedBy(s, 30), 0), programs = of.filter((s) => /\/plugins\/opensky\//.test(s.words)).map(() => "OpenSky's program"),
+      plugins = [...new Set([...of.filter((s) => s.name.startsWith("plugins ")).map((s) => s.name.slice(8)), ...programs])], tools = of.filter(isDeveloperTool);
     check("a_next_start_stays_small", used <= LIMIT_SECONDS, `${used.toFixed(1)} s of processor in 30 s, at most ${LIMIT_SECONDS}`);
     check("a_next_start_starts_no_plugin_to_ask_it", plugins.every((p) => p === "moss"), `started: ${plugins.join(", ") || "none"}`);
+    check("a_next_start_runs_no_trigger_without_a_routine", !running.some((x) => /^moss\/trigger-/.test(x)), "no routine is here");
     check("a_next_start_runs_no_developer_tool", tools.length === 0, `${tools.length} ran`);
   }
   if (session) {
@@ -157,27 +165,66 @@ async function one(name: string, seconds: number, session: boolean, profile = fa
 }
 
 interface Profile { nodes: { id: number; callFrame: { functionName: string; url: string; lineNumber: number }; children?: number[] }[]; samples: number[]; timeDeltas: number[] }
-/** Where the engine's own thread was during the start, from its profile: milliseconds by function, itself alone and with all it called. */
-function sayProfile(): void {
+/** Where a thread was during the start: milliseconds by function, itself alone and with all it called. */
+function sayProfile(what: string, p: Profile, lines: [number, number]): void {
+  const node = new Map(p.nodes.map((n) => [n.id, n])), parent = new Map(p.nodes.flatMap((n) => (n.children ?? []).map((c) => [c, n.id] as const)));
+  const name = (id: number): string => { const c = node.get(id)!.callFrame; return `${c.functionName || "(anonymous)"} ${c.url.split("/").slice(-3).join("/")}:${c.lineNumber + 1}`; };
+  const idle = new Set(p.nodes.filter((n) => n.callFrame.functionName === "(idle)").map((n) => n.id));
+  const self = new Map<string, number>(), within = new Map<string, number>();
+  let all = 0, looks = 0;
+  p.samples.forEach((id, i) => {
+    if (idle.has(id)) return;
+    // (A gap between two looks is time the thread slept, or was held by the system: it counts as one look.)
+    const ms = Math.min(p.timeDeltas[i] ?? 0, 2_000) / 1000;
+    all += ms;
+    looks++;
+    self.set(name(id), (self.get(name(id)) ?? 0) + ms);
+    const path = new Set<string>();
+    for (let at: number | undefined = id; at !== undefined; at = parent.get(at)) path.add(name(at));
+    for (const n of path) within.set(n, (within.get(n) ?? 0) + ms);
+  });
+  const top = (m: Map<string, number>, n: number) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${v.toFixed(0).padStart(6)} ms  ${k}`).join("\n");
+  console.log(`--- profile ${what}: ${all.toFixed(0)} ms in ${looks} looks\n--- by itself\n${top(self, lines[0])}\n--- with what it called\n${top(within, lines[1])}`);
+}
+function sayEngineProfile(): void {
   const dir = join(root, "prof"), files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".cpuprofile")) : [];
-  row("profile_files", files.length);
-  for (const f of files) {
-    const p = JSON.parse(readFileSync(join(dir, f), "utf8")) as Profile, node = new Map(p.nodes.map((n) => [n.id, n])), parent = new Map(p.nodes.flatMap((n) => (n.children ?? []).map((c) => [c, n.id] as const)));
-    const name = (id: number): string => { const c = node.get(id)!.callFrame; return `${c.functionName || "(anonymous)"} ${c.url.split("/").slice(-3).join("/")}:${c.lineNumber + 1}`; };
-    const self = new Map<string, number>(), within = new Map<string, number>();
-    let all = 0;
-    p.samples.forEach((id, i) => {
-      // (A gap between two looks is time the thread slept, or was held by the system: it counts as one look.)
-      const ms = Math.min(p.timeDeltas[i] ?? 0, 2_000) / 1000;
-      all += ms;
-      self.set(name(id), (self.get(name(id)) ?? 0) + ms);
-      const path = new Set<string>();
-      for (let at: number | undefined = id; at !== undefined; at = parent.get(at)) path.add(name(at));
-      for (const n of path) within.set(n, (within.get(n) ?? 0) + ms);
-    });
-    const top = (m: Map<string, number>, n: number) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${v.toFixed(0).padStart(6)} ms  ${k}`).join("\n");
-    console.log(`--- profile ${f}: ${all.toFixed(0)} ms in ${p.samples.length} looks\n--- by itself\n${top(self, 60)}\n--- with what it called\n${top(within, 130)}`);
-  }
+  row("engine_profiles", files.length);
+  for (const f of files) sayProfile("engine", JSON.parse(readFileSync(join(dir, f), "utf8")) as Profile, [60, 130]);
+}
+
+/** One DevTools connection: its calls, and its events. */
+async function devtools(address: string, heard: (method: string, params: any, session?: string) => void = () => {}) {
+  const ws = new WebSocket(address), waiting = new Map<number, (r: any) => void>();
+  let next = 1;
+  await new Promise<void>((ok, bad) => { ws.onopen = () => ok(); ws.onerror = () => bad(new Error("the app's DevTools didn't answer")); });
+  ws.onmessage = (e) => { const m = JSON.parse(String(e.data)); if (m.id !== undefined) { waiting.get(m.id)?.(m.result); waiting.delete(m.id); } else heard(m.method, m.params, m.sessionId); };
+  return (method: string, params: unknown = {}, sessionId?: string): Promise<any> => new Promise((ok) => { const id = next++; waiting.set(id, ok); ws.send(JSON.stringify({ id, method, params, ...(sessionId === undefined ? {} : { sessionId }) })); });
+}
+const answered = async (url: string): Promise<any> => { for (let i = 0; i < 1_000; i++) { try { return await (await fetch(url)).json(); } catch { await sleep(20); } } throw new Error(`nothing answers at ${url}`); };
+const freePort = (): number => { const l = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } }), { port } = l; l.stop(true); return port; };
+/** The app's main process, which waits for this at its first line, and each of its pages from the moment it is made. The answer stops and prints them. */
+async function profileApp(main: number, pages: number): Promise<() => Promise<void>> {
+  const PROFILE = async (call: (m: string, p?: unknown) => Promise<unknown>) => { await call("Profiler.enable"); await call("Profiler.setSamplingInterval", { interval: 500 }); await call("Profiler.start"); await call("Runtime.runIfWaitingForDebugger"); };
+  const inMain = await devtools((await answered(`http://127.0.0.1:${main}/json/list`))[0].webSocketDebuggerUrl);
+  await PROFILE((m, p) => inMain(m, p));
+  const seen = new Map<string, string>(), ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
+  const browser = await devtools((await answered(`http://127.0.0.1:${pages}/json/version`)).webSocketDebuggerUrl, (method, p) => {
+    if (method !== "Target.attachedToTarget") return;
+    seen.set(p.sessionId, `${p.targetInfo.type} ${String(p.targetInfo.url).split(/[?#]/)[0]!.split("/").slice(-3).join("/")}`);
+    // (A frame in a process of its own is told of by the page that holds it.)
+    void browser("Target.setAutoAttach", ATTACH, p.sessionId).then(() => PROFILE((m, q) => browser(m, q, p.sessionId)));
+  });
+  await browser("Target.setAutoAttach", ATTACH);
+  return async () => {
+    const stopped = (call: Promise<any>): Promise<Profile | undefined> => Promise.race([call.then((r) => r?.profile as Profile | undefined), sleep(10_000).then(() => undefined)]);
+    const own = await stopped(inMain("Profiler.stop"));
+    row("app_main_profile", own !== undefined);
+    if (own !== undefined) sayProfile("app main", own, [60, 130]);
+    // (One that has gone meanwhile has none to give.)
+    const pages = await Promise.all([...seen].map(async ([session, what]) => ({ what, p: await stopped(browser("Profiler.stop", {}, session)) })));
+    row("app_page_profiles", `${pages.filter((x) => x.p !== undefined).length} of ${pages.length}`);
+    for (const { what, p } of pages) if (p !== undefined) sayProfile(`page ${what}`, p, [30, 70]);
+  };
 }
 
 const dummyKey = `sk-ant-probe-dummy-${randomBytes(12).toString("hex")}`;
@@ -196,10 +243,12 @@ async function main(): Promise<void> {
   `], { cwd: REPO, env: { ...process.env, HOME: user, MOSS_HOME: home }, encoding: "utf8", timeout: 600_000 });
   if (built.status !== 0) throw new Error(`the bundled plugins didn't build: ${built.stderr.slice(-300)}`);
   row("cores", cpus().length);
+  // Without its runtime OpenSky's program ends at once, at every start, and its tools are never listed: not what a person has.
+  if (ENGINE === undefined) check("opensky_is_here", existsSync(join(REPO, "plugins/moss/plugins/opensky/runtime/src/cli.mjs")), "scripts/fetch-runtime.ts of the opensky plugin");
   row("git_of_the_path", spawnSync("which", ["-a", "git"], { encoding: "utf8" }).stdout.trim().split("\n").join(", "));
   await one("first_start", 45, false);
   await one("next_start", 60, ENGINE === undefined);
-  if (process.argv.includes("--profile")) { await one("profiled_start", 30, false, true); sayProfile(); }
+  if (process.argv.includes("--profile")) { await one("profiled_start", 30, false, true); sayEngineProfile(); }
   fake.close();
 }
 

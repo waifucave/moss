@@ -93,7 +93,7 @@ describe("a plugin's routine trigger", () => {
       // Its card says it starts routines and runs in the background.
       expect(JSON.stringify(shown.fields)).toContain("It adds routine triggers (ping)");
       await broker.answer(card!, { optionId: "approve", hash: shown.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card!)!, input: "click", at: Date.now() }, ...((shown.children ?? []).some((c) => c.checked) ? { children: shown.children!.filter((c) => c.checked).map((c) => c.id) } : {}) }, { role: "app" });
-      // Approved: its host half starts at once (triggers do), the routine is armed through it, and it fires.
+      // Approved: its host half starts at once (a routine here uses its trigger), the routine is armed through it, and it fires.
       await until(() => runs.length === 1).catch((e: Error) => { throw new Error(`${e.message}\nhost: ${lines.join(" | ")}\nlog: ${logOf()}\nstatus: ${JSON.stringify(ph.host.status("pinger"))}`); });
       expect(logOf()).toContain("armed r_pinged01 ping");
       expect(runs[0]).toMatchObject({ routine: "r_pinged01", name: "Pinged", computer: "Studio" });

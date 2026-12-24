@@ -975,6 +975,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         : {})}
       {...(attached && props.task !== true ? { attached } : {})}
       {...(place && !beside && !lead && props.task !== true ? { place } : {})}
+      // Whatever the meter shows as it is pressed: a card opened before the number is there shows its parts with it.
+      onContextOpen={() => setFilling((n) => n + 1)}
       {...(full !== undefined && used !== undefined ? { context: {
         used, tokens: full.tokens, limit, ...(reach !== undefined ? { room: reach.room } : {}), ...(full.measured !== undefined ? { measured: full.measured } : {}), ...(full.at !== undefined ? { at: full.at } : {}),
         running: running && compacting !== "now", ...(full.fill !== undefined ? { fill: full.fill } : {}),
@@ -982,7 +984,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         ...(compactNow !== undefined ? { onCompact: offers?.compacts ? compactHere : compactNow } : {}),
         ...(compacting !== undefined ? { compacting } : {}), ...(full.compactedAt !== undefined ? { compactedAt: full.compactedAt } : {}),
         leads: { ...(props.onOpenMemory !== undefined ? { memoryFiles: props.onOpenMemory } : {}), ...(props.onOpenPlugins !== undefined ? { skills: () => props.onOpenPlugins!(), agents: () => props.onOpenPlugins!() } : {}) },
-      }, onContextOpen: () => setFilling((n) => n + 1) } : sizes !== undefined && context && host ? { context: { used: 0, limit, compactAt: { size, sizes: sizes.sizes, later: chosenLate, onChange: choose } } } : kind === "coding" && host ? { contextLater: true } : {})}
+      } } : sizes !== undefined && context && host ? { context: { used: 0, limit, compactAt: { size, sizes: sizes.sizes, later: chosenLate, onChange: choose } } } : kind === "coding" && host ? { contextLater: true } : {})}
       {...(branches && !beside && !lead ? { branches } : {})}
       {...(folder && !beside && !lead ? { folder } : {})}
       {...(plugins ? { plugins } : {})}
