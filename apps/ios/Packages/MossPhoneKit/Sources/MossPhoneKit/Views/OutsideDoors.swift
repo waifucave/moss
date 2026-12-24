@@ -93,10 +93,17 @@ private struct FilePlaces: View {
 /// Over the files another app handed over: whose message box they are in, and the way to another one.
 struct HandedLine: View {
     let model: ConversationModel
+    /// A question stands in the message box's place: the files can't be seen until it is answered.
+    var behindQuestion = false
+
+    static func words(_ files: [String], title: String, behindQuestion: Bool) -> String {
+        guard behindQuestion else { return "For \(title)" }
+        return files.count == 1 ? "\(files[0]) is kept until you answer" : "\(files.count) files are kept until you answer"
+    }
 
     var body: some View {
         HStack(spacing: 10) {
-            Text("For \(model.title)").fadesWhenLong(wrapLines: 1)
+            Text(Self.words(model.handed.map(\.name), title: model.title, behindQuestion: behindQuestion)).fadesWhenLong(wrapLines: 1)
             Button("Change") {
                 let files = model.handed
                 PhoneDoors.shared.moving = .init(files: files, from: model.subject, bots: model.kind == .bot) { model.letGo(files) }
