@@ -130,6 +130,15 @@ describe("the model of the sample scene", () => {
     expect(at(8_000).byId.get("s_b")!.status).toBe("Waiting · 1 background job");
   });
 
+  test("a session that waits for the person needs them, though its turn runs or a job of its does; one that only works doesn't", () => {
+    const s = (id: string, more: Partial<SessionView>): SessionView => ({ id, kind: "coding", computer: "c", status: "prompting", startedAt: 1, updatedAt: 1, ...more });
+    const m = buildModel({ card: s("card", { needsYou: { cards: 1, questions: 0 } }), asks: s("asks", { status: "idle", waiting: { tasks: 1, children: 0 }, needsYou: { cards: 0, questions: 1 } }), works: s("works", { needsYou: { cards: 0, questions: 0 } }), rests: s("rests", { status: "idle" }) }, looks);
+    expect(["card", "asks", "works", "rests"].map((id) => [m.byId.get(id)!.needsYou, m.byId.get(id)!.status])).toEqual([[true, "Needs you"], [true, "Needs you"], [undefined, "Running"], [undefined, "Idle"]]);
+    // A bot that asks, by what it says it does.
+    const bot = (state?: "asking" | "working") => buildModel({ b: { ...s("b", {}), kind: "bot", bot: "moss" } }, looks, new Map([["moss", "MOSS"]]), new Map(state === undefined ? [] : [["moss", state]])).byId.get(botBlockId("moss"))!.needsYou;
+    expect([bot("asking"), bot("working"), bot()]).toEqual([true, undefined, undefined]);
+  });
+
   test("an archived session leaves the canvas, and a child of one becomes a root", () => {
     const st = sceneAt(SAMPLE_SESSION_SCENE, 20_000).sessions;
     const m = buildModel({ ...st, s_a: { ...st.s_a!, archived: true } }, looks);
