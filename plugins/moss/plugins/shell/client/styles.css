@@ -1848,7 +1848,7 @@ button.cl-tab--start[data-selected] {
 .cl-bell__button {
   position: absolute;
   top: 8.5px;
-  left: calc(var(--cl-safe-left, 0px) + 98px);
+  left: calc(var(--cl-safe-left, 0px) + 90px);
   z-index: 3;
   display: grid;
   place-items: center;

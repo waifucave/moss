@@ -817,6 +817,7 @@ button.cl-conv-working__beside:hover {
 
 /* A code block: hardly lifted from the page, its language in grey, no line under it. */
 .cl-conv__column .cl-conv-code {
+  max-width: calc(100% + 2 * var(--cl-text-inset));
   margin: 0 calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
   border: none;
   border-radius: var(--moss-radius-medium);

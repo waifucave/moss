@@ -818,7 +818,11 @@
   list-style: disc;
 }
 
+/* As wide as its longest line, at most as wide as the words around it: a longer line scrolls inside. */
 .cl-conv-code {
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
   margin: 0 0 10px;
   overflow: hidden;
   border: 1px solid var(--moss-color-hairline-raised);
@@ -830,6 +834,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
   padding: 3px 6px 3px 12px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);
