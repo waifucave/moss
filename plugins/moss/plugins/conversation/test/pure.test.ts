@@ -103,6 +103,15 @@ describe("tool phrases", () => {
     expect(toolSentence([call("mcp__linear__create_issue", toolFacts("mcp__linear__create_issue", '{"title":"Fix the login"}'))])).toBe("Used Linear's create issue");
   });
 
+  test("a coding agent's own tools read as what they did, by the word the call gives", () => {
+    const own = (tool: string, args: object, more = {}) => call(`mcp__${tool}`, { ...toolFacts(`mcp__${tool}`, JSON.stringify(args)), ...more });
+    expect(toolSentence([own("Settings", { do: "search", query: "level" }), own("Settings", { do: "set", id: "x", value: true })])).toBe("Looked up a setting and changed a setting");
+    expect(toolSentence([own("Sessions", { do: "archive" }), own("Sessions", { do: "archive" }), own("Sessions", { do: "unarchive" })])).toBe("Archived 2 sessions and brought back a session");
+    expect(toolSentence([own("Workspace", { do: "awake" }), own("Workspace", { do: "remove_worktrees" }, { status: "running" })])).toBe("Kept this environment awake and cleaning up worktrees");
+    expect(toolSentence([own("Panel", { do: "show", what: "changes", title: "x" })])).toBe("Put something beside the conversation");
+    expect(toolSentence([own("Workspace", { do: "else" })])).toBe("Used Workspace");
+  });
+
   test("a run reads as one sentence, each kind of call counted once", () => {
     const calls = [call("Read"), call("Read"), call("Glob"), call("Bash"), call("Bash"), call("Bash"), call("Read")];
     expect(stretches(calls).map((s) => [s.name, s.calls.length])).toEqual([

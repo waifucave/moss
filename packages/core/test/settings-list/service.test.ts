@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { describe, expect, jest, test } from "bun:test";
-import { LINK_FEATURE_SETTINGS, type Level, type SettingsRecordEntry } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, type Level, type SettingsRecordEntry } from "@waifucave/moss-protocol";
 import { isContractError } from "../../src/contracts/common";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeComputerRegistry } from "../../src/contracts/fakes/computer-registry";
@@ -18,7 +18,7 @@ const BETA = "b".repeat(32);
 const GAMMA = "c".repeat(32);
 const SECRET = "sk-test-dummy123";
 
-function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined } = {}) {
+function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined; /** Beta's MOSS takes them by the one door. */ door?: boolean } = {}) {
   const calls: { method: string; params: unknown }[] = [];
   // The level goes to the environments' registry (the contract fake), which refuses a raise without a proof.
   const registry = new FakeComputerRegistry({ clock: new FakeClock(), self: { name: "Studio", device: SELF } });
@@ -70,6 +70,7 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined } 
     sources,
     computers: () => computers,
     peerFeatures: (d) => (d === BETA && (o.betaOnline ?? true) ? ("betaFeatures" in o ? o.betaFeatures : [LINK_FEATURE_SETTINGS]) : undefined),
+    ...(o.door ? { carry: async (computer: string, method: string, params: Record<string, unknown>) => { requests.push({ device: computer, method, params }); return method === "settings.set" ? { applied: true, entry: { id: params["id"], section: "appearance", title: "Light or dark", apps: ["moss"], kind: "choice", value: "dark", belongs: "computer", change: "yes", asOf: 5 } } : method === "settings.icon" ? { png: null } : { choices: [] }; } } : {}),
     async request(device, method, params) {
       requests.push({ device, method, params });
       return { applied: true, entry: { id: "ui.appearance", section: "appearance", title: "Light or dark", apps: ["moss"], kind: "choice", value: "dark", belongs: "computer", change: "yes", asOf: 5 } };
@@ -589,6 +590,20 @@ describe("another environment", () => {
     const r = await w.list.set(phone, { computer: "Beta", id: "ui.appearance", value: "dark", confirmed: true });
     expect(w.requests).toEqual([{ device: BETA, method: "settings.set", params: { id: "ui.appearance", value: "dark", confirmed: true } }]);
     expect(r.entry.value).toBe("dark");
+  });
+
+  test("by the one door a change, a choice list and an icon are asked there by their own names, with what the person's card said", async () => {
+    const w = world({ door: true, betaFeatures: [LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON] });
+    await w.list.set(app, { computer: "Beta", id: "ui.appearance", value: "dark", byBot: true });
+    await w.list.set(app, { computer: "Beta", id: "plugin:x.token", value: SECRET, secretOnly: true });
+    await w.list.choices({ computer: "beta", list: "models" });
+    await w.list.icon({ computer: "Beta", id: "opensky:x" });
+    expect(w.requests.map((r): unknown => ({ ...r, params: { ...(r.params as object), ...((r.params as { value?: string }).value === SECRET ? { value: "<secret>" } : {}) } }))).toEqual([
+      { device: "Beta", method: "settings.set", params: { computer: "Beta", id: "ui.appearance", value: "dark", byBot: true } },
+      { device: "Beta", method: "settings.set", params: { computer: "Beta", id: "plugin:x.token", value: "<secret>", secretOnly: true } },
+      { device: "Beta", method: "settings.choices", params: { computer: "Beta", list: "models" } },
+      { device: "Beta", method: "settings.icon", params: { computer: "Beta", id: "opensky:x" } },
+    ]);
   });
 
   test("an unknown environment is not found", async () => {

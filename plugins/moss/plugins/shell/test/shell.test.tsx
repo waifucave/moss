@@ -913,6 +913,137 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(document.querySelector('.cl-agent-tab[data-place="main"]')).not.toBeNull();
   });
 
+  test("what the session's agent shows: a closed panel stays closed and wears a sign; opened, it is there; in an open one it stands beside the tab they look at, with a sign, the focus where it was", async () => {
+    let tell: ((v: SessionView) => void) | undefined;
+    const files = entry("moss/panel-files", "panel", "Files", { key: "files", when: { session: "coding" }, enabledAt: 5, source: "installed" });
+    const diff = entry("moss/panel-diff", "panel", "ChangesAsked", { key: "diff", when: { session: "coding" }, enabledAt: 5, source: "installed" });
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [files, diff], SESSIONS, (l) => { tell = l; });
+    const mine = SESSIONS.find((x) => x.id === "code-1")!;
+    const shows = async (n: number, what: string, path?: string) => { act(() => tell!({ ...mine, shows: { n, what, ...(path === undefined ? {} : { path }) } })); await act(() => settle(20)); };
+    const sign = () => document.querySelector("[data-panel-button][data-news]");
+    await shows(1, "file", `${mine.root}/src/a.ts`);
+    expect(document.querySelector(".cl-window__panel")).toBeNull();
+    expect(sign()).not.toBeNull();
+    fireEvent.click(sign()!);
+    await act(() => settle(20));
+    expect(frontView()).toBe("files");
+    expect(stubText("panel:files")).toContain(`"openFile":{"path":"${mine.root}/src/a.ts"`);
+    expect(sign()).toBeNull();
+    // Open now, and the person writes elsewhere: it comes beside what they look at, and their focus doesn't move.
+    const box = document.body.appendChild(document.createElement("textarea"));
+    box.focus();
+    const tabs = () => [...document.querySelectorAll<HTMLElement>("[data-panel-tab]")].map((t) => `${t.dataset.panelTab}${t.querySelector(".cl-panel-tabs__news") === null ? "" : " (sign)"}`);
+    const press = async (id: string) => { fireEvent.click(document.querySelector(`[data-panel-tab="${id}"] [role=tab]`)!); await act(() => settle(20)); };
+    await shows(2, "changes");
+    expect([frontView(), tabs(), document.activeElement]).toEqual(["files", ["files", "diff (sign)"], box]);
+    // Another file while they read in the file tab: that file stays, the tab wears the sign, and a press on it opens the other.
+    await shows(3, "file", `${mine.root}/src/b.ts`);
+    expect([frontView(), tabs()]).toEqual(["files", ["files (sign)", "diff (sign)"]]);
+    expect(stubText("panel:files")).toContain(`"path":"${mine.root}/src/a.ts"`);
+    await press("files");
+    expect(stubText("panel:files")).toContain(`"path":"${mine.root}/src/b.ts"`);
+    expect(tabs()).toEqual(["files", "diff (sign)"]);
+    // The same ask told again shows nothing twice, and a tab looked at wears no sign.
+    await press("diff");
+    await shows(3, "file", `${mine.root}/src/b.ts`);
+    expect([frontView(), tabs()]).toEqual(["diff", ["files", "diff"]]);
+    // They work in the panel: still beside.
+    const inside = document.querySelector(".cl-panel")!.appendChild(document.createElement("input"));
+    inside.focus();
+    await shows(4, "file", `${mine.root}/src/a.ts`);
+    expect([frontView(), tabs(), document.activeElement]).toEqual(["diff", ["files (sign)", "diff"], inside]);
+    box.focus();
+    // Taken back: what waited in a tab that was there goes with its sign; a tab made for it would go.
+    await shows(5, "nothing");
+    expect(tabs()).toEqual(["files", "diff"]);
+    await press("files");
+    expect(stubText("panel:files")).toContain(`"path":"${mine.root}/src/b.ts"`);
+    box.remove();
+  });
+
+  test("a page the agent opens: nothing loads behind the closed panel's sign; opened, it is there; another one comes beside the tab the person looks at, with a sign, and never takes its place or the focus; taken back", async () => {
+    let tell: ((v: SessionView) => void) | undefined;
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" })], SESSIONS, (l) => { tell = l; });
+    const mine = SESSIONS.find((x) => x.id === "code-1")!;
+    const shows = async (n: number, what: string, url?: string) => { act(() => tell!({ ...mine, shows: { n, what, ...(url === undefined ? {} : { url }) } })); await act(() => settle(20)); };
+    browserHost = undefined;
+    await shows(1, "page", "http://localhost:5173/shop");
+    expect([document.querySelector(".cl-window__panel"), browserHost]).toEqual([null, undefined]);
+    fireEvent.click(document.querySelector("[data-panel-button][data-news]")!);
+    await act(() => settle(20));
+    expect([frontView(), browserHost!.address, browserHost!.focus]).toEqual(["browser", "http://localhost:5173/shop", false]);
+    // Its page is there now: asked for again, that tab comes forward; another page gets a tab of its own.
+    const info = (url: string) => ({ title: "Shop", url, loading: false, held: false });
+    act(() => { browserHost!.onPage(browserHost!.tab!, "p1"); browserHost!.onInfo({ p1: info("http://localhost:5173/shop") }); });
+    await act(() => settle(20));
+    await shows(2, "page", "http://localhost:5173/shop");
+    expect([tabRow().length, browserHost!.page]).toEqual([1, "p1"]);
+    const signs = () => [...document.querySelectorAll<HTMLElement>("[data-panel-tab]")].map((t) => t.querySelector(".cl-panel-tabs__news") !== null);
+    // The person writes meanwhile.
+    const box = document.body.appendChild(document.createElement("textarea"));
+    box.focus();
+    await shows(3, "page", "https://example.com/plan");
+    expect([tabRow(), signs(), browserHost!.page, document.activeElement]).toEqual([["Shop", "example.com/plan"], [false, true], "p1", box]);
+    // They work in the panel: still beside what they work in.
+    const inside = document.querySelector(".cl-panel")!.appendChild(document.createElement("input"));
+    inside.focus();
+    await shows(4, "page", "https://example.com/two");
+    expect([tabRow().length, browserHost!.page, document.activeElement]).toEqual([3, "p1", inside]);
+    // Brought to the front, it opens and its sign goes.
+    fireEvent.click([...document.querySelectorAll<HTMLElement>(".cl-panel-tabs [role=tab]")][1]!);
+    await act(() => settle(20));
+    expect([browserHost!.address, signs()[1]]).toEqual(["https://example.com/two", false]);
+    // Taken back, once they have left the panel: the last one it made goes, the others stay.
+    await shows(5, "nothing");
+    expect(tabRow().length).toBe(3);
+    box.focus();
+    await act(() => settle(20));
+    expect(tabRow()).toEqual(["Shop", "example.com/plan"]);
+    box.remove();
+  });
+
+  test("a terminal the agent opened: in the row behind what is there, the sign on the closed panel, in front when asked for, and gone with it", async () => {
+    let tell: ((v: SessionView) => void) | undefined;
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [], SESSIONS, (l) => { tell = l; });
+    const mine = SESSIONS.find((x) => x.id === "code-1")!;
+    const now = async (extra: Partial<SessionView>) => { act(() => tell!({ ...mine, ...extra })); await act(() => settle(20)); };
+    const tab = { id: "tab_1_a", title: "Dev server", running: true };
+    const watch = { id: "tab_2_b", title: "Watch", running: true };
+    await now({ terminals: [tab], shows: { n: 1, what: "terminal", tab: tab.id } });
+    expect(document.querySelector(".cl-window__panel")).toBeNull();
+    fireEvent.click(document.querySelector("[data-panel-button][data-news]")!);
+    await act(() => settle(20));
+    expect(tabRow()).toHaveLength(1);
+    expect(document.querySelector(".cl-panel")!.textContent).toContain('"agentTab":{"id":"tab_1_a","title":"Dev server"}');
+    // One more without being asked for joins behind; the front stays.
+    await now({ terminals: [tab, watch], shows: { n: 1, what: "terminal", tab: tab.id } });
+    expect(tabRow()).toHaveLength(2);
+    expect(document.querySelectorAll(".cl-panel-tabs [role=tab]")[0]!.getAttribute("aria-selected")).toBe("true");
+    // Asked for: a sign on its tab, the front as it was.
+    await now({ terminals: [tab, watch], shows: { n: 2, what: "terminal", tab: watch.id } });
+    expect([...document.querySelectorAll<HTMLElement>("[data-panel-tab]")].map((t) => [t.querySelector("[role=tab]")!.getAttribute("aria-selected"), t.querySelector(".cl-panel-tabs__news") !== null])).toEqual([["true", false], ["false", true]]);
+    // One that was closed before it could be shown makes no tab.
+    await now({ terminals: [tab, watch], shows: { n: 3, what: "terminal", tab: "tab_gone" } });
+    expect(tabRow()).toHaveLength(2);
+    await now({ terminals: [watch] });
+    expect(tabRow()).toHaveLength(1);
+    await now({});
+    expect(tabRow()).toHaveLength(0);
+  });
+
+  test("a shortcut pressed while the sign is on opens what was pressed, the agent's behind it", async () => {
+    let tell: ((v: SessionView) => void) | undefined;
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/panel-files", "panel", "Files", { key: "files", when: { session: "coding" }, enabledAt: 5, source: "installed" })], SESSIONS, (l) => { tell = l; });
+    const mine = SESSIONS.find((x) => x.id === "code-1")!;
+    act(() => tell!({ ...mine, shows: { n: 1, what: "file", path: `${mine.root}/a.ts` } }));
+    await act(() => settle(20));
+    fireEvent.click(document.querySelector('[data-shortcut="terminal"]')!);
+    await act(() => settle(20));
+    expect(frontView()).toBe("terminal");
+    expect(tabRow().sort()).toEqual(["Files", "Terminal"]);
+    expect(document.querySelector('[data-panel-tab="files"] .cl-panel-tabs__news')).not.toBeNull();
+  });
+
   test("the files the steps changed open in the changes panel, all of them or the one pressed", async () => {
     const own = entry("moss/edits", "conversation", "EditsConversation", { enabledAt: 5, source: "installed" });
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [own, entry("moss/panel-diff", "panel", "ChangesAsked", { key: "diff", when: { session: "coding" }, enabledAt: 5, source: "installed" })]);

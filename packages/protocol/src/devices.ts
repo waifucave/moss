@@ -425,7 +425,8 @@ export const DEVICES_METHODS = {
   mainSet: defineMethod({
     name: "main.set", owner: "H", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
     chat: { action: "main.set" },
-    params: z.object({ device: DeviceId }), result: ChangeResult,
+    /** `step`: from the environment where the person was asked, to the chosen one: whether it can be (`applied` says so, and nothing is changed), then that they confirmed. */
+    params: z.object({ device: DeviceId, step: z.enum(["check", "confirmed"]).optional() }), result: ChangeResult,
     doc: "Chooses the main computer, from any environment: one confirmation where the person asked, none on the chosen one. A new cloud computer becomes main only after the user confirms (§6.4).",
   }),
   mainHandOver: defineMethod({

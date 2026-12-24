@@ -13,6 +13,8 @@ export type Unit =
   | { type: "thinking"; key: string; item: ThinkingItem }
   /** A session of the project that was started here. */
   | { type: "session"; key: string; title: string; session?: string }
+  /** A terminal the agent opened beside the conversation. */
+  | { type: "terminal"; key: string; title: string; tab: string }
   /** The files the steps over it changed (a coding session's). */
   | { type: "edits"; key: string; files: FileEdit[]; made: MadeEdit[] }
   /** Short view: all the work of a turn on one line, and what that line stands for. */
@@ -20,7 +22,7 @@ export type Unit =
   | { type: "message"; key: string; item: MessageItem; final?: boolean };
 
 /** What follows a bot message inside the same stretch of work, so it is not the last word. */
-const CONTINUES_WORK = new Set(["tools", "thinking", "session"]);
+const CONTINUES_WORK = new Set(["tools", "thinking", "session", "terminal"]);
 const CONTINUES_KINDS = new Set(["bot", "approval", "question"]);
 
 function continuesWork(unit: Unit | undefined): boolean {
@@ -42,6 +44,10 @@ export function buildTimeline(items: readonly ConversationItem[], now: SharedTim
     }
     if (item.kind === "tool" && item.call.started !== undefined) {
       units.push({ type: "session", key: `session:${item.id}`, ...item.call.started });
+      continue;
+    }
+    if (item.kind === "tool" && item.call.opened !== undefined) {
+      units.push({ type: "terminal", key: `terminal:${item.id}`, ...item.call.opened });
       continue;
     }
     if (item.kind === "tool") {

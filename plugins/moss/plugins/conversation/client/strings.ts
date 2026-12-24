@@ -16,6 +16,13 @@ export const S = {
   took: (time: string) => `took ${time}`,
 
   startedSession: "Started a session",
+  proposalStart: "Start",
+  proposalStarting: "Starting",
+  proposalNotNow: "Not now",
+  proposalFailed: "It couldn't be started. Try again.",
+  proposalAside: (title: string) => `Not started: ${title}`,
+  proposalWhere: (folder: string, environment: string | undefined, worktree: boolean) => `${folder}${environment === undefined || environment === folder ? "" : ` on ${environment}`}${worktree ? ", in a worktree of its own" : ""}`,
+  openedTerminal: (title: string) => `Opened a terminal: ${title}`,
   startingSession: "Starting a session",
   needsYou: "Needs you",
   empty: (bot: string) => `This is the start of your conversation with ${bot}.`,

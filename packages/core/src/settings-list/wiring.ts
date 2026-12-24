@@ -20,7 +20,7 @@ import { during } from "../loop-watch";
 import { RecordStream } from "../sync/record-stream";
 import type { SettingsSources } from "./entries";
 import { mountSettingsLink } from "./rpc";
-import { SettingsList, type SettingsRecordStore, type StoredSettingsRecord } from "./service";
+import { SettingsList, type SettingsRecordStore, type StoredSettingsRecord, type SettingsListOptions } from "./service";
 
 /** The records' file: `<home>/settings/settings-lists.json`, one text per environment by device id. Never a secret. */
 export function fileRecordStore(home: string): SettingsRecordStore {
@@ -84,6 +84,8 @@ export interface SettingsListWiringOptions extends Pick<SettingsSources, "keyTak
   node(): SettingsComputersNode | undefined;
   /** This engine's methods, as the person's app on this environment. */
   dispatch(method: string, params: unknown): Promise<unknown>;
+  /** `KeptThere.carry`, once the sessions are up. */
+  carry?: SettingsListOptions["carry"];
   /** Every plugin this engine has. */
   plugins(): readonly PluginRecord[];
   attach(): string | undefined;
@@ -276,6 +278,7 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
       const v = links?.transport.links().find((l) => l.peer === device && l.up);
       return v === undefined ? undefined : (v.features ?? []);
     },
+    ...(o.carry ? { carry: o.carry } : {}),
     request: async (device, method, params) => {
       if (links === undefined) throw new Error("no links");
       const link = await links.transport.connect(device);

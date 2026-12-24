@@ -282,7 +282,7 @@ function compose(card: { session?: string; kind: string; say?: CardSay; fields: 
   const browserCard = what.startsWith(BROWSER_WHAT);
   const who = agentCard
     ? (card.bot !== undefined ? `${botName ?? nameFromId(card.bot)}'s agent` : "This coding session")
-    : botName ?? (card.bot !== undefined ? nameFromId(card.bot) : browserCard ? "This coding session" : "A bot");
+    : botName ?? (card.bot !== undefined ? nameFromId(card.bot) : browserCard || card.session?.startsWith("agent_") === true ? "This coding session" : "A bot");
   const title = textOf(f.title);
   const input = asRecord(textOf(f.detail));
   const command = textOf(f.command);

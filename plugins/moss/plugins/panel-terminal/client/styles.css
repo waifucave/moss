@@ -124,7 +124,17 @@
   vertical-align: text-bottom;
 }
 
-/* How to leave: shown while the terminal has the keyboard, read out with it always. */
+/* A press needs no frame: the cursor says where the keys go. Come to with the keyboard, it has the window's own thin ring. */
+.cl-term__screen:focus-visible {
+  outline: none;
+}
+
+.cl-term__screen[data-keys]:focus {
+  outline: var(--moss-focus-ring-width) solid var(--cl-person-line, var(--moss-focus-ring-color));
+  outline-offset: var(--moss-focus-ring-offset);
+}
+
+/* How to leave: shown to who came with the keyboard, read out always. */
 .cl-term__hint {
   display: none;
   flex: none;
@@ -135,7 +145,8 @@
   font-size: var(--moss-font-size-caption);
 }
 
-.cl-term__screen:focus + .cl-term__hint {
+.cl-term__screen:focus ~ .cl-term__hint[data-about="console"],
+.cl-term__screen[data-keys]:focus ~ .cl-term__hint {
   display: block;
 }
 

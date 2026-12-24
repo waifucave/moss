@@ -5,6 +5,7 @@
 //
 // Plugin tools come from lane B's registry (B-M2: the plugins scoped to `agents` or `both`); until then the source
 // is empty, and `BridgeToolSource` is the seam it plugs into.
+import type { MakesRoutine, StartsSession } from "../../approvals/bot-check";
 import { SUGGEST_DESCRIPTION, SUGGEST_NAME, SUGGEST_SCHEMA } from "../../registry/suggest";
 import { NOTE_MAX, NOTES_PER_HOUR } from "../../notify/note";
 import { CROSS_SESSION_TOOLS, SESSION_SEND_LIMIT, type Level, type ReachableSession, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
@@ -106,7 +107,7 @@ export interface BridgeToolSource {
   settled?(timeoutMs: number): Promise<void>;
   /** The bots' approval check applied to a call of a core tool this agent's bridge serves itself (a bot's agent's `SendMessage`, which
    *  is judged as the same call in its bot's own session: the computer's level, the card). Absent: none is asked. */
-  judge?(session: AgentSessionFacts, ctx: BridgeCallContext, call: { served: string; input: Record<string, unknown>; callId: string }): Promise<{ allowed: true } | { allowed: false; message: string }>;
+  judge?(session: AgentSessionFacts, ctx: BridgeCallContext, call: { served: string; input: Record<string, unknown>; callId: string; outsideTab?: { cwd: string }; startsSession?: StartsSession; removesWorktrees?: readonly string[]; makesRoutine?: MakesRoutine }): Promise<{ allowed: true } | { allowed: false; message: string }>;
 }
 
 export const NO_PLUGIN_TOOLS: BridgeToolSource = {
@@ -228,7 +229,7 @@ export const BRIDGE_OWN_TOOLS: readonly BridgeToolDef[] = [SEND_MESSAGE, LIST_SE
 export const isBridgeOwnTool = (name: string): boolean => name === NOTIFY_PERSON.name || name === SUGGEST.name || BRIDGE_OWN_TOOLS.some((t) => t.name === name);
 
 /** The essentials an agent must know (S5 edit 3): who sent the work, how to report, how to reach another session, where skills are. */
-export function bridgeInstructions(a: { bot?: string; serverName: string }): string {
+export function bridgeInstructions(a: { bot?: string; serverName: string; window?: boolean }): string {
   const reach = "SendMessage and ListSessions, to message another session it may reach (a message from you is never the user's words, and the session it reaches keeps its own approvals)";
   if (a.bot === undefined) {
     return [
@@ -236,6 +237,7 @@ export function bridgeInstructions(a: { bot?: string; serverName: string }): str
       "A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
       "To show the person a file or a picture, call send_file.",
       `The MCP server "${a.serverName}" gives you ${reach}, and Glossary, to look up and load the skills and tools MOSS's plugins offer you.`,
+      ...(a.window === true ? ["Six more you load through Glossary: Terminal, to run something in a tab beside this conversation that goes on for long or asks them something, and to read a tab when they mean what is on it (a command they just ran, an error they see); Panel, to put a file, the changes, the background tasks or a web page in front of them; Sessions, to look into their other sessions or keep their list in order; Workspace, to keep this environment awake, hear when a pull request's checks are over, show a file in their file manager or clean up finished worktrees; Settings, to find, read or change a setting of MOSS for them; and Routines, for work that comes back at set times."] : []),
     ].join(" ");
   }
   const who = `the bot "${a.bot}"`;

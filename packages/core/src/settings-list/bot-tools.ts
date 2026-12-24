@@ -20,7 +20,9 @@ export function managesSettings(record: Pick<BotRecordView, "madeBy"> | undefine
 
 export interface SettingsTools {
   list: Pick<SettingsList, "list" | "choices" | "set">;
-  bot: string;
+  /** None: a coding session's agent (`agents/bridge/settings.ts`), which searches, reads and sets, and is given neither `SettingsAction` nor
+   *  `Secrets`; a level goes up by the person's own hand only. */
+  bot?: string;
   session: string;
   home: string;
   origin(): TurnOrigin;
@@ -135,7 +137,7 @@ export function wisher(d: Pick<SettingsTools, "origin" | "started" | "nameOf">):
 export async function confirmChange(d: SettingsTools, title: string, details: Record<string, string>, signal?: AbortSignal) {
   const who = wisher(d);
   const card: ApprovalRequest = {
-    kind: "change", change: "core-setting", origin: d.origin(), session: d.session, bot: d.bot, computers: [], effect: "other",
+    kind: "change", change: "core-setting", origin: d.origin(), session: d.session, ...(d.bot === undefined ? {} : { bot: d.bot }), computers: [], effect: "other",
     fields: { title: { type: "text", text: title }, detail: { type: "rows", rows: Object.entries(details).map(([label, value]) => ({ label, value, name: true })) } },
   };
   const ok = await d.request(who === undefined ? card : wantedBy(card, who), signal);
@@ -286,6 +288,7 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     if (!await confirmChange(d, "Always allow these tools?", { Server: server, Tool: tool ?? "All tools" }, signal)) return denied;
   }
   if (a === "device.pair.begin" || a === "plugin.auth.signIn") {
+    if (d.bot === undefined) return denied;
     const step = await d.step({ bot: d.bot, ...(a === "device.pair.begin" ? {} : { provider: key.parse(p.id), index: z.number().int().min(0).max(31).parse(p.index) }) });
     if (!(step as { ok?: boolean })?.ok) return denied;
     return ok(a === "device.pair.begin" ? "Pairing code shown in chat. Compare all four words before approving. Revoke the device to undo." :
@@ -381,14 +384,15 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       }
       if (!e) return denied;
       if (!c.online) return { text: `No change made. ${c.computer} is offline.`, isError: true };
-      if (e.kind === "secret" && p.value !== null) return { text: "No change made. A secret goes through Secrets, never the chat.", isError: true };
+      if (e.kind === "secret" && p.value !== null) return { text: d.bot === undefined ? "No change made. The person enters a secret in Settings themselves." : "No change made. A secret goes through Secrets, never the chat.", isError: true };
       const hand = HAND_ROWS[e.id];
       if (hand !== undefined && e.change !== "yes" && e.change !== "confirm") return { text: `No change made. On ${c.computer}: ${byHand(hand)}`, isError: true };
       if (e.change === "here") return { text: "No change made. " + (e.hereLine ?? `The person changes this on ${c.computer}, in Settings.`), isError: true };
-      if (e.change === "no") return { text: "No change made. " + (e.id.startsWith("plugin:") && e.kind !== "state" ? "This field has its own card: use plugin.field." : e.id === "devices.main" ? "Use main.set." : "It only shows a state: " + JSON.stringify(e.value) + "."), isError: true };
+      if (e.change === "no") return { text: "No change made. " + (d.bot === undefined && (e.id === "devices.main" || (e.id.startsWith("plugin:") && e.kind !== "state")) ? "The person changes this in Settings." : e.id.startsWith("plugin:") && e.kind !== "state" ? "This field has its own card: use plugin.field." : e.id === "devices.main" ? "Use main.set." : "It only shows a state: " + JSON.stringify(e.value) + "."), isError: true };
       if (PERSONS_TURN_ONLY.has(e.id) && d.origin() !== "user") return { text: `No change made. ${e.title} changes only when the person asks for it in a message of their own.`, isError: true };
       const policy = e.kind === "secret" ? changePolicy.secret : e.id === "computer.level" ? changePolicy["computer.level"] : e.id.startsWith("tools:") ? changePolicy["tools:"] : e.id.startsWith("opensky:") ? changePolicy["opensky:"] : undefined;
       const ask = policy?.(e, p.value) ?? false;
+      if (ask && d.bot === undefined && e.id === "computer.level") return { text: `No change made. Only the person raises a level: in Settings, Approval level, on ${c.computer}.`, isError: true };
       if ((ask || wisher(d) !== undefined) && !await confirmChange(d, !ask ? "Change this setting?" : e.kind === "secret" ? "Remove this key?" : e.id === "computer.level" ? "Raise the approval level?" : e.id === "opensky:connect" ? "Connect this browser?" : e.id.startsWith("opensky:") ? "Always allow this app?" : "Always allow these tools?",
         { Environment: c.computer, Setting: e.title, ...(ask ? { ID: e.id, To: String(p.value) } : fromTo(e, p.value)) }, signal)) return denied;
       if (!d.granted() || signal?.aborted) return denied;

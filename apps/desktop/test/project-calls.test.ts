@@ -35,6 +35,12 @@ test("a project is made in a picked folder of the environment named, with furthe
   expect(await p.call("projects.create", { computer: "Laptop", root: p.folder("home/Laptop/shop"), backend: "moss-code", name: " " })).toEqual({ refused: { about: "agent", why: "Give the project a short name." } });
 });
 
+test("a project made where it can't be opened from yet: the page gets the sentence, and no tab of it is shown", async () => {
+  const p = page({ "projects.create": () => ({ project: ID, note: "“Shop” was started on Laptop." }) });
+  expect(await p.call("projects.create", { computer: "Laptop", root: p.folder("home/Laptop/shop"), backend: "moss-code", name: "Shop" })).toEqual({ project: ID, note: "“Shop” was started on Laptop." });
+  expect(p.shown).toEqual([]);
+});
+
 test("an edit keeps the folders it had, adds picked ones, and refuses any other path", async () => {
   const p = page({ "projects.get": () => ({ project: { folders: ["home/Studio/art"] } }), "projects.edit": () => ({ ok: true }) });
   expect(await p.call("projects.edit", { id: ID, patch: { name: "Shop", goal: null, folders: ["home/Studio/art", p.folder("home/Laptop/photos")] } })).toEqual({ ok: true });

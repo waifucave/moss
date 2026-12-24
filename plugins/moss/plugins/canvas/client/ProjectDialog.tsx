@@ -40,9 +40,11 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
   const [cloning, setCloning] = useState("");
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
+  // Made where it can't be opened from yet: said, with nothing left to make.
+  const [made, setMade] = useState("");
   const refuse = useCallback((e: unknown) => setWhy(e instanceof Refused ? e.refusal.why : e instanceof Error ? e.message : String(e)), []);
 
-  const ready = name.trim() !== "" && !busy && cloning === "" && (project !== undefined || (root !== undefined && agentOk && pick !== undefined));
+  const ready = name.trim() !== "" && made === "" && !busy && cloning === "" && (project !== undefined || (root !== undefined && agentOk && pick !== undefined));
   const save = () => {
     if (!ready) return;
     setBusy(true);
@@ -54,8 +56,8 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
         ...(name.trim() !== project.name ? { name: name.trim() } : {}), ...(icon !== project.icon ? { icon: icon ?? null } : {}), ...(colour !== project.colour ? { colour: colour ?? null } : {}),
         ...(goal.trim() !== (project.goal ?? "") ? { goal: goal.trim() || null } : {}), ...(told.trim() !== (project.instructions ?? "") ? { instructions: told.trim() || null } : {}),
         ...(tokens.length > 0 || kept.length !== (project.folders?.length ?? 0) ? { folders: [...kept, ...tokens] } : {}),
-      }).then(() => project.id);
-    void going.then(onDone, (err: unknown) => {
+      }).then(() => ({ project: project.id }));
+    void going.then((r: { project: string; note?: string }) => { if (r.note === undefined) return onDone(r.project); setMade(r.note); setBusy(false); }, (err: unknown) => {
       refuse(err);
       setBusy(false);
       // A start spends its tokens, refused or not.
@@ -77,8 +79,8 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
         foot={<>
           {project === undefined && <StartPills at={at} busy={busy} hint={projectLeadHint} />}
           <span className="cv-start__push" />
-          <button type="button" className="cv-project__button" disabled={busy} onClick={onClose}>{S.cancel}</button>
-          <button type="submit" className="cv-project__button" data-main="" disabled={!ready}>{project === undefined ? (busy ? S.creating : S.createProject) : S.save}</button>
+          <button type="button" className="cv-project__button" disabled={busy} onClick={onClose}>{made === "" ? S.cancel : S.close}</button>
+          {made === "" && <button type="submit" className="cv-project__button" data-main="" disabled={!ready}>{project === undefined ? (busy ? S.creating : S.createProject) : S.save}</button>}
         </>}>
         <label className="cv-project__label" htmlFor="cv-project-name">{S.projectNamed}</label>
         <div className="cv-project__name">
@@ -128,6 +130,7 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
             </ul>
           </>}
         </div>
+        {made !== "" && <p className="cv-start__line" role="status">{made}</p>}
         {(why !== "" || cloning !== "") && <p className="cv-start__line" {...(why !== "" ? { "data-bad": "", role: "alert" } : { role: "status" })}>{why || cloning}</p>}
         {project === undefined && choices !== undefined && !choices.some((c) => c.installed) && <p className="cv-start__line" role="status">{S.noLeads}</p>}
       </WindowOver>

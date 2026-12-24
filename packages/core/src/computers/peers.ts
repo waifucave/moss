@@ -72,6 +72,8 @@ export interface ComputerPeersOptions {
   render?: CallCardRenderer;
   /** Shows the user another computer's card for a raise, and gives back their signed answer (R1). */
   ask?: AnswerAsker;
+  /** `KeptThere.carry`, once the sessions are up. */
+  carry?(computer: string, method: string, params: Record<string, unknown>, older: () => Promise<unknown>): Promise<unknown> | undefined;
   log?: (line: string) => void;
 }
 
@@ -103,29 +105,15 @@ export class ComputerPeers {
     this.#off.push(transport.onNotify("computer.hello", (params, from) => this.#hello(params, from)));
     // Levels per computer (J-M2): another computer asks this one to change its own level. A lowering applies; a raise
     // needs the user's answer signed for this computer's own card, which the caller is told to show.
-    this.#off.push(transport.handle("computer.setLevel", async (raw, from) => {
-      if (!(devices.get(from)?.runsCore && devices.get(from)?.revokedAt === undefined)) throw new ContractError("refused", "this environment isn't paired with yours");
-      const p = SetLevelParams.safeParse(raw);
-      if (!p.success) throw new ContractError("invalid", "computer.setLevel takes a level");
-      checkActFence(opts.fence, p.data.fence, "computer.setLevel", from);
-      const self = registry.self();
-      if (levelAbove(p.data.level, self.level) && !p.data.answer) {
-        throw needsAnswer(self.name, "computer.setLevel", { name: self.name, level: p.data.level }, opts.render, `raising ${self.name}'s level takes the user's answer`);
-      }
-      await registry.setLevel(self.name, p.data.level, p.data.answer ? { via: "signed", answer: p.data.answer } : undefined);
-      return { applied: true };
-    }));
+    this.#off.push(transport.handle("computer.setLevel", (raw, from) => this.levelAsked(raw, from)));
     registry.setRemoteLevel((name, level, answer) => {
       const c = registry.get(name);
       if (!c) return Promise.reject(new ContractError("not_found", `no environment ${name}`));
       // A level is the user's to change (the app's computer.setLevel), so the card is the user's own.
       return withAnswer(answer ? undefined : opts.ask, { as: { kind: "user", client: "app" }, origin: "user" }, async (a) => {
-        try {
-          const link = await transport.connect(c.device);
-          await link.request("computer.setLevel", { level, ...fenceParam(opts.fence), ...((a ?? answer) ? { answer: a ?? answer } : {}) });
-        } catch (e) {
-          throw offlineAs(c.name, e);
-        }
+        const params = { level, ...fenceParam(opts.fence), ...((a ?? answer) ? { answer: a ?? answer } : {}) };
+        const older = async (): Promise<unknown> => { try { return await (await transport.connect(c.device)).request("computer.setLevel", params); } catch (e) { throw offlineAs(c.name, e); } };
+        await (opts.carry?.(c.name, "computer.setLevel", params, older) ?? older());
       });
     });
     this.#off.push(transport.watch((view) => {
@@ -152,6 +140,21 @@ export class ComputerPeers {
       if (c) registry.setOnline(c.name, v.up);
       if (v.up) this.#sendHello(v.peer);
     }
+  }
+
+  /** Another of the person's environments changes this one's level: by the one door, or an older one's own request. */
+  async levelAsked(raw: unknown, from: string): Promise<{ applied: true }> {
+    const opts = this.#o, { registry, devices } = opts;
+    if (!(devices.get(from)?.runsCore && devices.get(from)?.revokedAt === undefined)) throw new ContractError("refused", "this environment isn't paired with yours");
+    const p = SetLevelParams.safeParse(raw);
+    if (!p.success) throw new ContractError("invalid", "computer.setLevel takes a level");
+    checkActFence(opts.fence, p.data.fence, "computer.setLevel", from);
+    const self = registry.self();
+    if (levelAbove(p.data.level, self.level) && !p.data.answer) {
+      throw needsAnswer(self.name, "computer.setLevel", { name: self.name, level: p.data.level }, opts.render, `raising ${self.name}'s level takes the user's answer`);
+    }
+    await registry.setLevel(self.name, p.data.level, p.data.answer ? { via: "signed", answer: p.data.answer } : undefined);
+    return { applied: true };
   }
 
   /** Where another computer's part of the tree lives, from its hello. */

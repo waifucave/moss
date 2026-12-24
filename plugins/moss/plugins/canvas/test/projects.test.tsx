@@ -90,6 +90,18 @@ test("a refusal is said in the dialog, and what was written stays", async () => 
   expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Shop");
 });
 
+test("a project made where it can't be opened from yet: said in the dialog, with only Close left", async () => {
+  const note = "“Shop” was started on Laptop, but can't be opened from here yet. It comes into your list by itself.";
+  const h = show({ "projects.create": () => ({ project: "s_new", note }) }, []);
+  fireEvent.click(screen.getByRole("button", { name: "New project" }));
+  await screen.findByRole("button", { name: /^Model/ });
+  fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Shop" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+  await screen.findByText(note);
+  expect([screen.queryByRole("alert"), screen.queryByRole("button", { name: "Create project" }), h.opened]).toEqual([null, null, []]);
+  expect(screen.getAllByRole("button", { name: "Close" }).length).toBeGreaterThan(0);
+});
+
 test("a change sends only what changed; an emptied field is taken out, and a folder can be left out", async () => {
   const h = show({ "projects.edit": () => ({ ok: true }) });
   fireEvent.click(screen.getByRole("button", { name: "More for Storefront" }));

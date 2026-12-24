@@ -82,6 +82,13 @@ export interface WorldOptions {
   trash?: AgentManagerOptions["trash"];
   /** `NotifyPerson` (`AgentManagerOptions.tellPerson`). */
   tellPerson?: AgentManagerOptions["tellPerson"];
+  /** `Terminal` (`AgentManagerOptions.terminals`). */
+  terminals?: AgentManagerOptions["terminals"];
+  panel?: AgentManagerOptions["panel"];
+  sessionCalls?: AgentManagerOptions["sessionCalls"];
+  sessionStart?: AgentManagerOptions["sessionStart"];
+  workspace?: AgentManagerOptions["workspace"];
+  settings?: AgentManagerOptions["settings"];
   /** `Suggest`. */
   suggest?: AgentManagerOptions["suggest"];
   /** The plugins' turn hooks, as the manager reads them (`AgentManagerOptions.hooks`). */
@@ -266,6 +273,12 @@ export class World {
       ...(o.trash ? { trash: o.trash } : {}),
       ...(o.hooks ? { hooks: o.hooks } : {}),
       ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
+      ...(o.terminals ? { terminals: o.terminals } : {}),
+      ...(o.panel ? { panel: o.panel } : {}),
+      ...(o.sessionCalls === undefined ? {} : { sessionCalls: o.sessionCalls }),
+      ...(o.sessionStart === undefined ? {} : { sessionStart: o.sessionStart }),
+      ...(o.workspace === undefined ? {} : { workspace: o.workspace }),
+      ...(o.settings === undefined ? {} : { settings: o.settings }),
       ...(o.suggest ? { suggest: o.suggest } : {}),
       ...(o.childCommandsHeld === undefined ? {} : { childCommandsHeld: o.childCommandsHeld }),
       ...(o.pathFolders === undefined ? {} : { pathFolders: o.pathFolders }),

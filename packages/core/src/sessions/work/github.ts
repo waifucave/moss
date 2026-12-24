@@ -26,7 +26,7 @@ export const makesPr = (command: string): boolean => /\bgh\b[^\n;&|]*\bpr\s+(?:c
 export const madePrs = (output: string): string[] => [...new Set(output.split("\n").map((l) => l.trim()).filter((l) => askOfUrl(l) !== undefined))].slice(-10);
 
 /** A pull request with what decides whose it is. */
-export interface FoundPr extends SessionPullRequest { closedAt?: number; createdAt: number }
+export interface FoundPr extends SessionPullRequest { closedAt?: number; createdAt: number; /** The last commit of its branch that it holds. */ head?: string }
 
 export type AskAnswer =
   | { ok: true; found: Map<string, FoundPr[]>; remaining?: number; resetAt?: number }
@@ -37,7 +37,7 @@ export type AskAnswer =
 export const ASK_MAX = 40;
 const PER_BRANCH = 5;
 
-const FIELDS = "number title url state isDraft createdAt closedAt headRepositoryOwner{login} repository{nameWithOwner} additions deletions commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:1){checkRunCountsByState{state count} statusContextCountsByState{state count}}}}}}";
+const FIELDS = "number title url state isDraft createdAt closedAt headRefOid headRepositoryOwner{login} repository{nameWithOwner} additions deletions commits(last:1){nodes{commit{statusCheckRollup{state contexts(first:1){checkRunCountsByState{state count} statusContextCountsByState{state count}}}}}}";
 
 /** One question for all of `asks`. */
 export function askQuery(asks: readonly PullAsk[]): { query: string; variables: Record<string, string | number> } {
@@ -77,7 +77,7 @@ const lines = (v: unknown): number | undefined => (typeof v === "number" && Numb
 const time = (v: unknown): number | undefined => { const t = typeof v === "string" ? Date.parse(v) : NaN; return Number.isFinite(t) ? t : undefined; };
 
 function prOf(raw: unknown, ask: PullAsk): FoundPr | undefined {
-  const p = raw as { number?: unknown; title?: unknown; url?: unknown; state?: unknown; isDraft?: unknown; createdAt?: unknown; closedAt?: unknown; headRepositoryOwner?: { login?: unknown } | null; repository?: { nameWithOwner?: unknown }; additions?: unknown; deletions?: unknown; commits?: { nodes?: { commit?: { statusCheckRollup?: { state?: unknown; contexts?: unknown } | null } }[] } } | null;
+  const p = raw as { number?: unknown; title?: unknown; url?: unknown; state?: unknown; isDraft?: unknown; createdAt?: unknown; closedAt?: unknown; headRefOid?: unknown; headRepositoryOwner?: { login?: unknown } | null; repository?: { nameWithOwner?: unknown }; additions?: unknown; deletions?: unknown; commits?: { nodes?: { commit?: { statusCheckRollup?: { state?: unknown; contexts?: unknown } | null } }[] } } | null;
   const repo = p?.repository?.nameWithOwner;
   if (p === null || typeof p?.number !== "number" || typeof p.title !== "string" || typeof p.url !== "string" || !p.url.startsWith("https://") || p.url.length > 500 || typeof repo !== "string") return undefined;
   // Another person's fork may have a branch of the same name: its pull requests are theirs.
@@ -92,7 +92,7 @@ function prOf(raw: unknown, ask: PullAsk): FoundPr | undefined {
   const checks = CHECKS[String(rollup?.state)], counts = countsOf(rollup?.contexts);
   const added = lines(p.additions), removed = lines(p.deletions);
   const closedAt = time(p.closedAt);
-  return { number: p.number, repo: repo.slice(0, 200), title: p.title.slice(0, 300), url: p.url, state, ...(checks === undefined ? {} : { checks }), ...(counts === undefined ? {} : { counts }), ...(added === undefined || removed === undefined ? {} : { added, removed }), ...(closedAt === undefined ? {} : { closedAt }), createdAt: time(p.createdAt) ?? 0 };
+  return { number: p.number, repo: repo.slice(0, 200), title: p.title.slice(0, 300), url: p.url, state, ...(checks === undefined ? {} : { checks }), ...(counts === undefined ? {} : { counts }), ...(added === undefined || removed === undefined ? {} : { added, removed }), ...(closedAt === undefined ? {} : { closedAt }), ...(typeof p.headRefOid === "string" && /^[0-9a-f]{40,64}$/.test(p.headRefOid) ? { head: p.headRefOid } : {}), createdAt: time(p.createdAt) ?? 0 };
 }
 
 /** Asks about up to `ASK_MAX` branches and pull requests at once. A repository the person can't see answers none, not a failure. */
