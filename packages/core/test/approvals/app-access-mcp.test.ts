@@ -76,7 +76,7 @@ async function world(o: { confirms: boolean; modules?: boolean; source?: "bundle
   const noticed: unknown[] = [];
   const kept = o.home === undefined ? undefined : KeptListings.open({ home: o.home, macKey: new Uint8Array(32).fill(7) });
   const mcp = new PluginMcp({
-    ...(o.home === undefined ? {} : { kept: () => kept }),
+    ...(o.home === undefined ? {} : { kept: async () => kept }),
     registry: registry as never, host: { openMcp: async () => { throw new Error("no host server here"); } } as never, stdio: { openMcp: sky.open } as never, self: () => "Studio", computers: () => ["Studio"],
     appAccess: {
       meta: ACCESS_META, version: ACCESS_VERSION, takes: { blocked: true }, notice: (said) => noticed.push(said),
