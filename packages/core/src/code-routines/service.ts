@@ -49,6 +49,8 @@ export interface CodeRoutinesOptions {
   open?(computer: string, session: string): Promise<void>;
   watchSleep?: RoutineEngineOptions["watchSleep"];
   watchFiles?: boolean;
+  /** Told of the schedules its routines have, as the bots' engine tells it. */
+  pluginTriggers?: RoutineEngineOptions["pluginTriggers"];
   log?(line: string): void;
 }
 
@@ -90,6 +92,7 @@ export class CodeRoutines {
       ...(o.userTimeZone === undefined ? {} : { userTimeZone: () => o.userTimeZone!() }),
       ...(o.watchSleep === undefined ? {} : { watchSleep: o.watchSleep }),
       ...(o.watchFiles === undefined ? {} : { watchFiles: o.watchFiles }),
+      ...(o.pluginTriggers === undefined ? {} : { pluginTriggers: o.pluginTriggers }),
       warn: (line) => o.log?.(`code routines: ${line}`),
     });
   }

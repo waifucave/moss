@@ -63,6 +63,7 @@ $PinnedPatches = @{
   "0012-stamp-delete-child-deny-with-the-delete-deny.patch" = "d096c2545ffb47f8157c01ab12605dbc700868760e5f7380ea3f51732b47b64c"
   "0011-launch-checks-its-own-sublayers-loopback-mode.patch" = "cab1dfe4eda4a517998dadcc014b556e4c2433d7e4a7daa4cc241f2393dbdd01"
   "0013-a-replaced-file-takes-the-deny-of-its-path.patch" = "f7259fc26eb18b1365e3a97e89727b3f21c31ece7817747461965eb9f47114ad"
+  "0014-a-kept-open-stdin-reaches-the-command.patch" = "1d95b30f752e7ba6297712bf2d8f6defb4a34e35363d5b8e9d306ce81c6e13bc"
 }
 
 # What the pinned patch set must change (per-principal records; session 0's named objects; a network-open principal;
@@ -70,7 +71,7 @@ $PinnedPatches = @{
 # no placeholder folders in the person's profile; a hold record names the sandbox account it stands for;
 # `profile grant --refresh-children`, what is new in the grant's containers; a launch as one account checks the loopback mode
 # recorded for that account's own sublayer; `acl stamp` `denyDelete`, a DELETE deny on the folders above a denied target; a held
-# file replaced at its path takes the deny of its path). After
+# file replaced at its path takes the deny of its path; `exec --forward-stdin`, a stdin kept open for a command reaches it). After
 # applying, the tree must show exactly these files with this shape, or
 # the build stops: a patch that applies cleanly but changes nothing
 # (wrong -p level, already-applied upstream, CRLF damage) must fail
@@ -79,6 +80,7 @@ $ExpectedPatchFiles = @(
   "vendor/srt-win-src/src/cli.rs",
   "vendor/srt-win-src/src/install.rs",
   "vendor/srt-win-src/src/reg.rs",
+  "vendor/srt-win-src/src/runner.rs",
   "vendor/srt-win-src/src/user.rs",
   "vendor/srt-win-src/src/winsta.rs",
   "vendor/srt-win-src/src/wfp.rs",
@@ -89,8 +91,8 @@ $ExpectedPatchFiles = @(
   "vendor/srt-win-src/src/state_db.rs",
   "vendor/srt-win-src/tests/persistent_grant_access_check.rs"
 )
-$ExpectedPatchAdded = 2302
-$ExpectedPatchDeleted = 120
+$ExpectedPatchAdded = 2347
+$ExpectedPatchDeleted = 128
 
 function Check-Tools {
   foreach ($t in @("git", "cargo") ) {

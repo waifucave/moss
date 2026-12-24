@@ -1,0 +1,15 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
+    "noUnusedLocals": true,
+    "isolatedModules": true,
+    "paths": {
+      "@waifucave/moss-plugin-sdk": ["../../../packages/plugin-sdk/src/index.ts"],
+      "@waifucave/moss-plugin-sdk/ui": ["../../../packages/plugin-sdk/src/ui/index.tsx"],
+      "react": ["../../../packages/plugin-sdk/node_modules/@types/react"],
+      "react/*": ["../../../packages/plugin-sdk/node_modules/@types/react/*"]
+    }
+  },
+  "include": ["../client"]
+}

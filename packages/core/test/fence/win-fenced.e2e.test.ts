@@ -32,6 +32,9 @@ import { agentShellTools, answerWindowsTask, stopWindowsBackground, windowsBackg
 import { forgetWindowsRootsAtStart, windowsRootsRecordPath, settleStandingStamps, healPoolAccount, healRemoveArgs, leasePoolAccount, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsDeps, windowsShells } from "../../src/fence/win-fenced";
 import { createWindowsLockStore, installMarkerPath, parseInstallMarker, poolStateDir, poolStateFiles, retryWhileBusy, runResetTaskArgs } from "../../src/fence/win-sandbox";
 import { fencedExecutor } from "../../src/computers/fenced-executor";
+import { fencedLocalStarter } from "../../src/exec-tools/local";
+import { peerFence } from "../../src/fence/peer-floor";
+import type { StdinWriter } from "../../src/fence/spawn";
 import { homeDenyRead } from "../../src/runtime-sdk/turn-loop/home-deny";
 import { resolveEndpoint } from "../../src/platform/transport";
 import { currentUserSid, lockPipeDacl } from "../../src/platform/win-pipe";
@@ -157,6 +160,74 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(p.isError).toBe(false);
     expect(p.text).toContain("moss-sb-");
   }, 1_800_000); // the first command writes the profile read grant, which walks the whole profile once
+
+  // srt-win patch 0014: the input of an agent's terminal, of `write_stdin` and of another environment's `tool.input`.
+  const ASKS = {
+    powershell: "[Environment]::UserName; Write-Output 'Which colour?'; $c = [Console]::In.ReadLine(); Write-Output \"painted it $c\"; $d = [Console]::In.ReadLine(); Write-Output \"then $d\"; Write-Output ('end=' + ($null -eq [Console]::In.ReadLine()))",
+    bash: "whoami; echo 'Which colour?'; read c; echo \"painted it $c\"; read d; echo \"then $d\"; if read e; then echo end=False; else echo end=True; fi",
+  };
+  // (A command that is over says nothing more: where every launch is refused, its row ends then and not after the 300 s.)
+  const said = async (what: string, out: () => string, ended: Promise<unknown>) => {
+    let over = false;
+    void ended.then(() => { over = true; }, () => { over = true; });
+    for (const by = Date.now() + 300_000; !out().includes(what); await Bun.sleep(100)) {
+      if (over && !out().includes(what)) throw new Error(`"${what}" was not said before the command ended: ${out().slice(-600)}`);
+      if (Date.now() > by) throw new Error(`"${what}" was not said within 300 s: ${out().slice(-600)}`);
+    }
+  };
+  // (Two rows by name, not a loop: win-parts.ts reads the rows' names in this file's text.)
+  const keptOpen = (shell: "powershell" | "bash") => async () => {
+    const start = fencedLocalStarter({
+      spawner: fencedSpawner({ fence }), caller: () => CALLER, sandbox: sandboxFor,
+      env: () => ({ PATH: process.env.Path ?? process.env.PATH ?? "", HOME: home, LANG: "en_US.UTF-8", TERM: "dumb", TMPDIR: fence.temp }),
+    });
+    const go = async (command: string) => {
+      let out = "";
+      const h = await start({ session: "e2e-bot", command, cwd: scratch, shell })({ signal: new AbortController().signal, onOutput: (t: string) => { out += t; } } as unknown as Parameters<ReturnType<typeof start>>[0]);
+      return { h, out: () => out };
+    };
+    const asks = await go(ASKS[shell]);
+    await said("Which colour?", asks.out, asks.h.done);
+    await asks.h.input("gr", false);
+    await asks.h.input("een\n", false);
+    await said("painted it green", asks.out, asks.h.done);
+    await asks.h.input("blue\n", true);
+    const end = await asks.h.done;
+    console.log(`[e2e] ${shell} with its input kept open: ${JSON.stringify(asks.out())} -> ${JSON.stringify(end)}`);
+    expect(asks.out()).toContain("moss-sb-");
+    expect(asks.out()).toContain("then blue");
+    expect(asks.out()).toContain("end=True");
+    expect([end.code, end.why]).toEqual([0, "exited"]);
+    const quiet = await go("echo done");
+    expect(await quiet.h.done).toMatchObject({ code: 0, why: "exited" });
+    expect(quiet.out()).toContain("done");
+  };
+  test("PowerShell in the sandbox with its input kept open: what is written is what it reads, the first line first; the input closed, it reads the end; one that reads nothing ends", keptOpen("powershell"), 900_000);
+  test("Bash in the sandbox with its input kept open: what is written is what it reads, the first line first; the input closed, it reads the end; one that reads nothing ends", keptOpen("bash"), 900_000);
+
+  test("another environment's command here with its input kept open reads what that environment sends, the first line first", async () => {
+    const as = { kind: "peer", device: "d_laptop", computer: "Laptop" } as Caller;
+    const node = fencedExecutor({
+      spawner: fencedSpawner({ fence }), home, temp: fence.temp, mossHome: moss, os: "windows",
+      peerSpawner: (root) => fencedSpawner({ fence: peerFence(fence, root, { userHome: home, mossHome: moss, os: "windows" }) }),
+    });
+    let out = "", write: StdinWriter | undefined;
+    const ended = node.run("Bash", { command: ASKS.powershell, shell: "powershell" }, {
+      as, cwd: join(home, "ws-e2e-plain"), signal: new AbortController().signal, output: (t: string) => { out += t; }, stdin: { attach: (w: StdinWriter) => { write = w; } },
+    } as unknown as Parameters<ReturnType<typeof fencedExecutor>["run"]>[2]);
+    void ended.then((r) => { if (r.isError) out += JSON.stringify(r.output); });
+    await said("Which colour?", () => out, ended);
+    await write!.write(new TextEncoder().encode("green\n"));
+    await said("painted it green", () => out, ended);
+    await write!.write(new TextEncoder().encode("blue\n"));
+    write!.end();
+    const r = await ended;
+    console.log(`[e2e] another environment's command with its input kept open: ${JSON.stringify(out)} -> ${r.isError ? "error" : "ok"}`);
+    expect(r.isError).toBe(false);
+    expect(out).toContain("moss-sb-");
+    expect(out).toContain("then blue");
+    expect(out).toContain("end=True");
+  }, 900_000);
 
   test("a write inside the bot's own scratch folder lands; one outside its folders is refused (the user can)", async () => {
     const ok = await call(tools.Bash!, { command: "echo inside > inside.txt && cat inside.txt" });

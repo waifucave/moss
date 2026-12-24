@@ -33,7 +33,7 @@ struct BotRoutines: View {
                     ContentUnavailableView { Label("No routines", moss: .calendar, size: 48) } description: { Text(model.away ?? "Ask \(bot.name) to make one.").foregroundStyle(Theme.subtle) }
                 }
             }
-            .scrollEdgeEffectStyle(.soft, for: .bottom)
+            .fadesUnderTabs()
             .navigationTitle("Routines")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton(rail: true) { controls?.open() } } }

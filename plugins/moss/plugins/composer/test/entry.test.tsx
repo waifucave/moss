@@ -40,10 +40,11 @@ async function mount(s: SessionView = session({}), opts: { onComputers?: (l: () 
   };
   const approvals = fakeApprovals();
   const sends: { to: unknown; message: unknown }[] = [];
+  const watching: ((v: SessionView) => void)[] = [];
   const api = fakeApi({
     ...(opts.settings === undefined ? {} : { settings: opts.settings }),
     // The session as the core holds it (`sessions.get`): its model is what a pick last set.
-    sessions: { list: async () => [s], get: async () => (held === ALPHA && s.kind !== "bot" ? s : { ...s, model: held.model, ...(held.effort !== undefined ? { effort: held.effort } : {}) }), watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
+    sessions: { list: async () => [s], get: async () => (held === ALPHA && s.kind !== "bot" ? s : { ...s, model: held.model, ...(held.effort !== undefined ? { effort: held.effort } : {}) }), watch: (l: (v: SessionView) => void) => { watching.push(l); return () => { watching.splice(watching.indexOf(l), 1); }; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
     computers: { list: async () => opts.computers ?? [STUDIO], watch: (l) => { opts.onComputers?.(l as () => void); return () => undefined; } },
     ...(opts.files ? { files: fakeFiles(opts.files) } : {}),
   });
@@ -61,13 +62,20 @@ async function mount(s: SessionView = session({}), opts: { onComputers?: (l: () 
     component: () => opts.component,
     ...(opts.tokens ? { tokens: () => opts.tokens! } : {}),
   });
-  render(
+  const drawn = (id: string) => (
     <TestLayer runtime={runtime} spot="composer">
-      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id, ...(opts.task ? { task: true as const } : {}), ...(opts.fill ? { fill: opts.fill } : {}), ...(opts.lead ? { lead: true } : {}), ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}), ...(opts.onOpenMemory ? { onOpenMemory: opts.onOpenMemory } : {}), ...(opts.actions ? { actions: opts.actions } : {}), ...(opts.onActions ? { onActions: opts.onActions } : {}), ...(opts.onOpenSession ? { onOpenSession: opts.onOpenSession } : {}), ...(opts.onNewSession ? { onNewSession: opts.onNewSession } : {}), ...(opts.openLevel !== undefined ? { openLevel: opts.openLevel } : {}), ...(opts.onHanded ? { onHanded: opts.onHanded } : {}) }} />
-    </TestLayer>,
+      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: id, ...(opts.task ? { task: true as const } : {}), ...(opts.fill ? { fill: opts.fill } : {}), ...(opts.lead ? { lead: true } : {}), ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}), ...(opts.onOpenMemory ? { onOpenMemory: opts.onOpenMemory } : {}), ...(opts.actions ? { actions: opts.actions } : {}), ...(opts.onActions ? { onActions: opts.onActions } : {}), ...(opts.onOpenSession ? { onOpenSession: opts.onOpenSession } : {}), ...(opts.onNewSession ? { onNewSession: opts.onNewSession } : {}), ...(opts.openLevel !== undefined ? { openLevel: opts.openLevel } : {}), ...(opts.onHanded ? { onHanded: opts.onHanded } : {}) }} />
+    </TestLayer>
   );
+  const { rerender } = render(drawn(s.id));
   await act(() => settle());
-  return { core, approvals, sends, host };
+  return {
+    core, approvals, sends, host,
+    /** The session as the engine says it now. */
+    changed: (v: SessionView) => { for (const l of [...watching]) l(v); },
+    /** The window goes to another session, in the same box. */
+    goTo: (id: string) => rerender(drawn(id)),
+  };
 }
 
 /** The window loads anew: what the parts here hold stands ready in the document that leaves, beside this one. */
@@ -995,6 +1003,34 @@ describe("the composer entry", () => {
       // A name that leads somewhere goes there, and the card with it.
       fireEvent.click(within(card()).getByRole("button", { name: "Memory files" }));
       expect([memory.length, screen.queryByRole("dialog")]).toEqual([1, null]);
+    });
+
+    test("a card opened before the number is there has its parts too, once it is", async () => {
+      const { all, did } = contextCore({ tokens: 650_500, fill: FILL });
+      let answered = false;
+      const read = all!["session.context"]!;
+      const { changed } = await mount({ ...CODING, status: "prompting" }, { commands: [], calls: { ...all, "session.context": (p: unknown) => (answered ? read(p as never) : { reported: false }) } });
+      fireEvent.click(screen.getByRole("button", { name: "Context" }));
+      expect(rows()).toEqual([]);
+      answered = true;
+      await tick(() => changed({ ...CODING, status: "idle" }));
+      expect(did.at(-1)!.params).toEqual({ id: "code-1", parts: true });
+      expect(rows()[0]![0]).toBe("Messages569.9K81.4%");
+      expect(rows()).toHaveLength(3);
+    });
+
+    test("a card opened as the window goes to another session, before that one's number is read, has its parts too", async () => {
+      const { all, did } = contextCore({ tokens: 650_500, fill: FILL });
+      const read = all!["session.context"]!;
+      let answer!: () => void;
+      const busy = new Promise<void>((done) => { answer = done; });
+      const { goTo } = await mount(CODING, { commands: [], calls: { ...all, "session.context": async (p: { id: string; parts?: true }) => { if (p.id === "code-1") return { reported: false }; await busy; return read(p as never); } } });
+      await tick(() => goTo("code-2"));
+      // What stands there is still the last session's: nothing said yet.
+      fireEvent.click(screen.getByRole("button", { name: "Context" }));
+      await tick(answer);
+      expect(did.at(-1)!.params).toEqual({ id: "code-2", parts: true });
+      expect(rows()[0]![0]).toBe("Messages569.9K81.4%");
     });
 
     test("before a session's first answer the size can be chosen, and no number is made up", async () => {

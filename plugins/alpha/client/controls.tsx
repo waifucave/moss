@@ -13,7 +13,6 @@ import { controlsInset, EDGE_PX, WIDE_MIN_PX } from "./room-size";
 
 interface BotRef { id: string; name: string }
 const FONT = 'var(--alpha-display, ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", system-ui, sans-serif)';
-const WORDS: Record<string, string> = { idle: "Here with you", thinking: "Thinking it over", asleep: "Asleep on another computer", paused: "Paused" };
 
 const CSS = `
 html, body { background: transparent !important; margin: 0; overflow: hidden; font-family: var(--moss-font-family, system-ui, sans-serif); color: var(--moss-color-text, #221A33); -webkit-font-smoothing: antialiased; }

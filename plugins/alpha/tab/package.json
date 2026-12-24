@@ -4,9 +4,9 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
-  "description": "Alpha's tab look: its theme on top of MOSS's base theme, its layout, its stage art. Data only; this package holds its tests.",
+  "description": "Alpha's tab look: its theme on top of MOSS's base theme, its layout, its stage art. Data only; this package holds its tests, and the type check of her parts (../client: tsconfig.client.json, beside no part, since a bundler follows a tsconfig's paths).",
   "scripts": {
     "test": "bun test",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.client.json"
   }
 }
