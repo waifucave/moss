@@ -232,8 +232,6 @@ struct ComposerView: View {
         // The resting pill is at least its height and grows with what its field needs (a hint that wraps, a larger text).
         .frame(minHeight: tall ? nil : resting,
                maxHeight: asking != nil || tall || grows || spoken || textSize.isAccessibilitySize ? nil : resting)
-        // A permission card has a width of its own; on an iPhone the box is narrower than that.
-        .frame(maxWidth: asking == nil ? .infinity : 420)
         // While the box folds back, the card that leaves is cut to it.
         .clipShape(.rect(cornerRadius: tall ? 28 : 23, style: .continuous))
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { cardFrame = $0 }

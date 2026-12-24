@@ -287,7 +287,7 @@ To build: the card must come from the start itself, whether or not the bot write
 
 ## Permission cards (all devices, the owner's word, 2026-12-24)
 
-Every permission card takes the message box's place: the box itself grows into the card (0.35 s) and folds back to the message box once it is answered. Blocking or not makes no difference. No card stands in the chat any more; the chat moves up with the box and stays at its end. 420 wide in the middle on the iPad and the Mac (the owner's word), as wide as the box on an iPhone; the box's corners (23), 16 inside; one ground, the box's own glass on every device (the owner's word). More than 62 % of the page high, it scrolls inside. Several waiting: one at a time, the oldest first. What was being written is kept and is there again; the cursor comes back with it where it was.
+Every permission card takes the message box's place: the box itself grows into the card (0.35 s) and folds back to the message box once it is answered. Blocking or not makes no difference. No card stands in the chat any more; the chat moves up with the box and stays at its end. As wide as the box on every device (the owner tried 420 in the middle and took it back), its sides and corners (23), 16 inside; one ground, the box's own glass on every device (the owner's word). More than 62 % of the page high, it scrolls inside. Several waiting: one at a time, the oldest first. What was being written is kept and is there again; the cursor comes back with it where it was.
 
 The sentence of what is asked ("Pip wants to send the moved invitation.") is in the messages' size and the full text colour, not a small grey line; behind the bell too. A bot's command doesn't hold it up and never expires, so its card names no time.
 
