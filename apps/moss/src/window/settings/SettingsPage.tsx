@@ -64,6 +64,8 @@ export interface SettingsPageProps {
   onClose?: () => void;
   /** A card waits in the window: Settings steps aside (kept as it is) so the card is in front, and is back once it is answered. */
   aside?: boolean;
+  /** The line that says a bot waits for the person under it. */
+  waits?: ReactNode;
   onSetupGuide?: () => void;
   onWatchScreen?: (computer: string) => void;
   pairing?: PairingRow | undefined;
@@ -79,12 +81,13 @@ export function SettingsPage(props: SettingsPageProps) {
   const close = props.onClose ?? (() => undefined);
   if (props.bot !== undefined) {
     const b = props.bots.find((x) => x.id === props.bot);
-    return b === undefined ? null : <BotPanel bot={b} onClose={close} rev={props.settingsRev ?? 0} {...(props.aside !== undefined ? { aside: props.aside } : {})} />;
+    return b === undefined ? null : <BotPanel bot={b} onClose={close} rev={props.settingsRev ?? 0} {...(props.aside !== undefined ? { aside: props.aside } : {})} waits={props.waits} />;
   }
   return (
     <div className="settings-layer" hidden={props.aside === true} data-page="settings" data-settings-layer onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       {props.strip}
       <Settings {...props} onClose={close} />
+      {props.waits}
     </div>
   );
 }

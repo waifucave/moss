@@ -85,7 +85,7 @@ export async function buildGallery(outdir = join(here, "dist"), options: { produ
       "plugins/moss/plugins/settings/client/styles.css", "apps/moss/src/window/parts.css"] :
       ["plugins/moss/plugins/shell/gallery/theme.css", "plugins/moss/plugins/shell/client/styles.css",
         "plugins/moss/plugins/settings/client/styles.css", "apps/desktop/src/core/root.css"];
-    styles.push("packages/plugin-sdk/src/ui/daybreak/daybreak.css");
+    styles.push("packages/plugin-sdk/src/ui/daybreak/daybreak.css", "packages/plugin-sdk/src/ui/over-waits.css");
     const css = styles.map(file => readFileSync(join(repo, file), "utf8")).join("\n");
     writeFileSync(join(outdir, `guide-${app}.html`), `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
       <style>${css} body { background:var(--moss-color-surface,Canvas); } * { animation:none!important; transition:none!important }</style>
