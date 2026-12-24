@@ -409,9 +409,9 @@ describe("DurableSessionHost on disk", () => {
     expect(d2.turns.map((t) => t.input)).toMatchObject([{ from: "bot", text: fromBot.text }]);
   });
 
-  test("an agent that keeps its notes gets them with its next turn: one given while it works too, over a restart, and never with a command or a background task's turn", async () => {
+  test("an agent that keeps its notes gets them with its next turn: one given while it works too, and over a restart those of a turn that took none", async () => {
     const { home, clock, host } = durable();
-    const keeper = () => { const d = new FakeSessionDriver({ canFold: false }), got: string[][] = [], turn = d.turn.bind(d); d.turn = (i, c) => { got.push([i.text, ...(c.notes ?? []).map((n) => n.text)]); return turn(i, c); }; return Object.assign(d, { got, keepsNotes: () => true }); };
+    const keeper = () => { const d = new FakeSessionDriver({ canFold: false }), got: string[][] = [], turn = d.turn.bind(d); d.turn = (i, c) => { got.push([i.text, ...(i.text.startsWith("/") ? [] : c.takeNotes?.() ?? []).map((n) => n.text)]); return turn(i, c); }; return Object.assign(d, { got, keepsNotes: () => true }); };
     const note = (text: string): DeliveredInput => ({ from: "note", label: "Project", text, by: { kind: "core" } });
     const spec = { id: "c_lead", kind: "coding" as const, computer: "Studio", backend: "codex", root: "home/Studio/a" };
     const d1 = keeper();
@@ -425,17 +425,13 @@ describe("DurableSessionHost on disk", () => {
     await host.close();
     const d2 = keeper(), again = new DurableSessionHost({ home, clock });
     again.open(spec, d2);
-    await again.deliver("c_lead", { from: "task", task: "t_1", status: "completed", text: "a task" });
-    await flush();
-    d2.end();
-    await flush();
     await again.sendUser("c_lead", user("go on"));
     await flush();
     d2.end();
     await flush();
     await again.sendUser("c_lead", user("and then"));
     await flush();
-    expect([d1.got, d2.got]).toEqual([[["/compact"]], [["a task"], ["go on", "one", "two"], ["and then"]]]);
+    expect([d1.got, d2.got]).toEqual([[["/compact"]], [["go on", "one", "two"], ["and then"]]]);
     d2.end();
     await flush();
     await again.close();

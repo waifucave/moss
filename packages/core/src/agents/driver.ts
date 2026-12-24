@@ -444,10 +444,12 @@ export class AgentDriver implements SessionDriver {
     ctl.signal.addEventListener("abort", onAbort, { once: true });
     try {
       const made = await this.#opts.promptOf(input);
-      const prompt = ctl.notes === undefined ? made : { ...made, text: [...ctl.notes.map(noteText), made.text].join("\n\n") };
       // Stopped while the prompt was made: nothing is sent (the cancel above found no prompt to cancel).
       if (this.#stopping) return { reason: "stopped" };
       if (ctl.signal.aborted) return { reason: "interrupted" };
+      // (A command's words are its own: what waits goes with the next message.)
+      const notes = input.from === "user" && input.text.trimStart().startsWith("/") ? [] : ctl.takeNotes?.() ?? [];
+      const prompt = notes.length === 0 ? made : { ...made, text: [...notes.map(noteText), made.text].join("\n\n") };
       const end = await session.prompt(input.from === "user" ? { ...prompt, byUser: true } : prompt);
       flusher.flush();
       if (this.#stalled) return await this.#failStalled();

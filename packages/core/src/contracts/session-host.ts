@@ -203,8 +203,9 @@ export interface TurnControl {
    *  (before the first `onFold`, or after the driver unsubscribed and before the turn ends) is held and handed to the next
    *  listener, or put back in line when the turn ends; it is never dropped. */
   onFold(fn: (input: TurnInput) => void): Unsubscribe;
-  /** The notes that waited for this turn, for a driver that keeps them (`SessionDriver.keepsNotes`). */
-  readonly notes?: readonly TurnInput[];
+  /** For a driver that keeps its notes (`SessionDriver.keepsNotes`): those that waited for this turn, asked for as its input goes to the
+   *  agent. Those of a turn that never asked wait for the next one. */
+  takeNotes?(): TurnInput[];
   /** Adds the driver's own event to the session's log. */
   record(event: { type: string; [key: string]: unknown }): void;
   /** For a driver with `acksInputs`: how many of this turn's inputs its model has really taken, counted from the turn's
@@ -222,7 +223,7 @@ export interface SessionDriver {
   /** True where input can join a running turn after its next tool call (the embedded runtime); false for ACP agents. */
   readonly canFold: boolean;
   /** For a driver that can't fold: whether a note waits for the session's next turn and goes to the agent with that turn's input
-   *  (`TurnControl.notes`). Without it a note is dropped, recorded so. */
+   *  (`TurnControl.takeNotes`). Without it a note is dropped, recorded so. */
   keepsNotes?(): boolean;
   /** Set when the driver says how many of a turn's inputs its model took (`TurnControl.inputsTaken`). Then the folds a turn
    *  didn't take go back in line however it ends, and its starting input too when the turn was cut off (`interrupted`: a

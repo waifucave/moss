@@ -10,6 +10,8 @@ export const PROJECT_SESSIONS_STEP = "projects: a session on Beta goes into a pr
 export const PROJECT_WORDS = "ACCEPTANCE-TAG-TELL-EVERY-SESSION";
 const IN_PROJECT = "ACCEPTANCE-TAG-PROJECT-ON-ALPHA";
 const ON_BETA = "ACCEPTANCE-TAG-PROJECT-ON-BETA";
+/** What the main agent is told of the person's words, which it quotes: its own requests are no member's. */
+const TOLD_LEAD = "The person wrote to every session of this project themselves";
 const TO_LEAD = "ACCEPTANCE-TAG-PROJECT-LEAD";
 
 type View = { id: string; status: string; computer: string; root?: string; title?: string; model?: string; level?: string; project?: { id: string } };
@@ -51,15 +53,16 @@ export async function projectSessionsStep(d: MoveSessionDeps): Promise<string> {
   if (told.told !== 2 || told.missed.length > 0) d.fail(`told: ${JSON.stringify(told)}`);
   for (const [who, id, begun] of [["Alpha", near, IN_PROJECT], ["Beta", far, ON_BETA]] as const) {
     // The one that carries what this session was first asked: each has its own turn on it, with its own conversation.
-    await d.until(`${who}'s session asked with the person's words`, 120_000, () => d.sent().find((r) => r.job === undefined && r.said.includes(PROJECT_WORDS) && r.whole.includes(begun)));
+    await d.until(`${who}'s session asked with the person's words`, 120_000, () => d.sent().find((r) => r.job === undefined && r.said.includes(PROJECT_WORDS) && !r.said.includes(TOLD_LEAD) && r.whole.includes(begun)));
     await rested(who, id);
     const times = await from(who, id, PROJECT_WORDS);
     if (times < 1) d.fail(`${who}'s session doesn't show the person's words`);
   }
-  // The main agent has it in its next turn, one line for each.
+  // The main agent has it in its next turn, one line for each: the one that starts on a session's report, or this one.
+  await rested("Alpha", project);
   await d.request("Alpha", "session.send", { id: project, message: { text: TO_LEAD, clientMessageId: crypto.randomUUID() } }, 60_000);
   const lead = await d.until("the main agent asked", 120_000, () => d.sent().find((r) => r.job === undefined && r.said.includes(TO_LEAD)));
-  for (const words of [`(${far})`, "The person put a session into this project", "The person wrote to every session of this project themselves (2 got it)"]) if (!lead.whole.includes(words)) d.fail(`the main agent wasn't told "${words}"`);
+  for (const words of [`(${far})`, "The person put a session into this project", `${TOLD_LEAD} (2 got it)`]) if (!lead.whole.includes(words)) d.fail(`the main agent wasn't told "${words}"`);
 
   await into("Alpha", far, null);
   const out = await view("Beta", far);

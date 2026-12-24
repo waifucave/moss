@@ -477,6 +477,8 @@ interface Running {
   origin: TurnOrigin;
   abort: AbortController;
   folds: FoldChannel;
+  /** The notes its driver keeps and hasn't taken yet (`TurnControl.takeNotes`). */
+  notes?: QueueItem[];
   /** The turn's tool calls with no result yet, by call id: a release ends them interrupted before it ends the turn. */
   openCalls: Map<string, string>;
   /** The picture each open call reads, by call id: its preview is made when the call ends well. */
@@ -651,8 +653,7 @@ function enqueue(queue: QueueItem[], item: QueueItem, aheadOfOthers: boolean): v
 type TurnStartedBody = Extract<SessionRecordBody, { type: "turn_started" }> & { inputSeq: number; on?: string; /** Its driver
  *  says what its model took (`acksInputs`): a restart puts back what the turn's `inputs_taken` records don't count. */ acks?: true;
   /** The messages it takes, by the seq each was first recorded at (a message put back in line keeps its first one): the input it
-   *  starts with, then the notes that waited for it. For clients only (the wire's `turn_started.messages`); a replay never reads it. */ takes?: number[];
-  /** The notes that wait go on waiting: this turn is a command. */ leaves?: true };
+   *  starts with, then the notes that waited for it. For clients only (the wire's `turn_started.messages`); a replay never reads it. */ takes?: number[] };
 
 /** An input record of a note that joined the running turn (`joined`): its disposition stays `note`, as a replay reads it; clients
  *  are shown it as joined (the wire's `folded`). */
@@ -825,10 +826,8 @@ class Replay {
         // The notes waiting for it were the first folds handed to it.
         this.turn = (r as Partial<TurnStartedBody>).acks === true ? { start, folds: [...this.pending], taken: 0, back: new Set() } : undefined;
         this.ranStart = start;
-        // (A turn that took none of them leaves them waiting.)
-        const leaves = (r as Partial<TurnStartedBody>).leaves === true;
-        this.ranFolds = leaves ? [] : [...this.pending];
-        if (!leaves) this.pending = [];
+        this.ranFolds = [...this.pending];
+        this.pending = [];
         this.running = true;
         this.runningSeq = r.seq;
         this.runningOn = typeof (r as Partial<TurnStartedBody>).on === "string" ? (r as Partial<TurnStartedBody>).on : undefined;
@@ -1742,6 +1741,7 @@ export class DurableSessionHost implements SessionHost {
       // What the turn held and never handed (or, for an acking driver, never took) goes in line first, so the drop
       // below answers its senders too.
       this.#putBack(s, this.#untaken(s, running, { reason: "stopped" }, { start: true }));
+      this.#putBack(s, running.notes?.splice(0) ?? [], { wait: true });
       running.folds.close();
       this.#closeOpenCalls(s, running.openCalls);
       this.#closeOpenQuestions(s);
@@ -3221,12 +3221,10 @@ export class DurableSessionHost implements SessionHost {
     // The turn's start is recorded before anything changes: if the disk refuses it, the input stays first in line.
     const acks = driver.acksInputs === true;
     // The notes waiting for it are handed to it at its start (below) by a driver that folds.
-    // One that keeps them for its next turn gets them with that turn's input, but not with a command (`/compact`), whose words they would become,
-    // nor with a background task's turn, which may end without asking the agent anything.
+    // One that keeps them takes them as it sends the turn's input to its agent; those it didn't take wait on (`#ended`).
     const keeps = !driver.canFold && driver.keepsNotes?.() === true;
-    const withInput = keeps && input.from !== "task" && !(input.from === "user" && input.text.trimStart().startsWith("/"));
-    const takes = [orderOf(first), ...(driver.canFold || withInput ? s.pending.map(orderOf) : [])];
-    const started: TurnStartedBody = { type: "turn_started", origin, inputSeq, ...(this.#computer === undefined ? {} : { on: this.#computer }), ...(acks ? { acks: true as const } : {}), ...(keeps && !withInput && s.pending.length > 0 ? { leaves: true as const } : {}), takes };
+    const takes = [orderOf(first), ...(driver.canFold || keeps ? s.pending.map(orderOf) : [])];
+    const started: TurnStartedBody = { type: "turn_started", origin, inputSeq, ...(this.#computer === undefined ? {} : { on: this.#computer }), ...(acks ? { acks: true as const } : {}), takes };
     let startedSeq = -1;
     try {
       startedSeq = this.#record(s, started).seq;
@@ -3249,18 +3247,19 @@ export class DurableSessionHost implements SessionHost {
     const running: Running = { origin, abort: new AbortController(), folds: new FoldChannel(), openCalls: new Map(), start: { ...first }, acks, taken: 0, startedSeq, ...(s.reply !== undefined ? { times: new TurnTimes(() => this.#clock.now()) } : {}) };
     s.running = running;
     delete s.mirrored;
-    const pending = driver.canFold ? s.pending : [], notes = withInput ? s.pending.map((n) => structuredClone(n.input)) : [];
+    const pending = driver.canFold ? s.pending : [];
+    if (keeps) running.notes = s.pending;
     // A driver that can't fold is never handed the notes that waited: dropped, recorded so (clients show them not delivered),
     // their senders told.
     if (!driver.canFold && !keeps && s.pending.length > 0) this.#dropItems(s, s.pending, UNFOLDED_NOTE_WHY);
-    if (!keeps || withInput) s.pending = [];
+    s.pending = [];
     for (const note of pending) running.folds.emit(note);
     this.#setStatus(s, "prompting");
     const ctl: TurnControl = {
       origin,
       signal: running.abort.signal,
       onFold: (fn) => running.folds.subscribe(fn),
-      ...(notes.length > 0 ? { notes } : {}),
+      ...(keeps ? { takeNotes: () => (running.notes?.splice(0) ?? []).map((n) => structuredClone(n.input)) } : {}),
       record: (event) => this.#recordDriver(s, running, event),
       written: (tokens) => {
         if (s.running !== running || !Number.isInteger(tokens) || tokens <= 0 || tokens === running.written) return;
@@ -3454,6 +3453,7 @@ export class DurableSessionHost implements SessionHost {
     // What the turn didn't take goes back in line before its end is recorded: a crash between the two leaves the turn
     // running in the log, and the next start puts back only what isn't back yet.
     this.#putBack(s, back, { wait: stopped && s.driver?.canFold === true });
+    this.#putBack(s, running.notes?.splice(0) ?? [], { wait: true });
     // The person's own messages of it the model never took: recorded not run, so the conversation says so.
     if (stopped) this.#dropItems(s, untaken.filter((i) => i.input.from === "user"), STOPPED_BEFORE_RUN_WHY);
     // An agent's report of this turn, owed before the turn's end is recorded (a crash between the two delivers it at the
