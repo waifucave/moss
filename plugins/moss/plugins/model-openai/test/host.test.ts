@@ -48,7 +48,7 @@ test("a talk through it: the person's words go to the session, the agent's answe
   const talking = new Talking({
     provider: {
       open: (name, again) => talk.open(again ? { talk: name, again } : { talk: name, model: "gpt-live-1.2", instructions: "Be short.", history: [{ who: "person", text: "Hello" }] }, c as never),
-      hear: (name, audio) => talk.hear({ talk: name, audio }), answer: (name, p) => talk.answer({ talk: name, ...p }), stop: (name) => talk.tell({ talk: name, stop: true }),
+      hear: (name, audio) => talk.hear({ talk: name, audio }), answer: (name, p) => talk.answer({ talk: name, ...p }), hush: (name) => talk.tell({ talk: name, hush: true }), stop: (name) => talk.tell({ talk: name, stop: true }),
     },
     sound: () => undefined, say: async (w) => said.push(w), follow: (l) => { session = l; return () => undefined; }, state: (s) => states.push(s), over: () => undefined, log: () => undefined,
   });

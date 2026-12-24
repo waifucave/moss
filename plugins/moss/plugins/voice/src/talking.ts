@@ -23,6 +23,8 @@ export interface TalkState {
   words?: Line;
   /** In a sentence for the person: why it ended, or what didn't work while it goes on. */
   why?: string;
+  /** The person switched their microphone off: nothing is heard, and the talk goes on. */
+  muted?: true;
   /** What the conversation itself has cost so far, without the agent's work. */
   costUsd?: number;
 }
@@ -33,6 +35,8 @@ export interface TalkingDeps {
     open(name: string, again: boolean): Promise<Pick<ReadableStream<Uint8Array>, "getReader">>;
     hear(name: string, audio: Uint8Array): Promise<unknown>;
     answer(name: string, piece: AnswerPiece): Promise<unknown>;
+    /** The voice stops speaking now. */
+    hush(name: string): Promise<unknown>;
     stop(name: string): Promise<unknown>;
   };
   /** To the player: frames of sound and cuts. */
@@ -130,11 +134,26 @@ export class Talking {
 
   /** The person's sound. */
   hear(audio: Uint8Array): void {
-    if (this.#over || !this.#ready) return;
+    if (this.#over || !this.#ready || this.#state.muted === true) return;
     this.#held.push(audio);
     this.#heldSize += audio.length;
     while (this.#heldSize > HELD_MAX && this.#held.length > 1) this.#heldSize -= this.#held.shift()!.length;
     if (!this.#hearing) void this.#listen();
+  }
+
+  /** The person's microphone, off or on again. */
+  mute(on: boolean): void {
+    if (this.#over || on === (this.#state.muted === true)) return;
+    const { muted: _, ...rest } = this.#state;
+    this.#state = rest;
+    this.#show(on ? { muted: true } : {});
+  }
+
+  /** The voice stops now; what wasn't heard goes along with the next message, as when the person talks over it. */
+  hush(): void {
+    if (this.#over || !this.#ready) return;
+    this.d.sound(frame(CUT));
+    void this.d.provider.hush(this.#name).catch(() => undefined);
   }
 
   /** The talk is over: the person, the plugin or the engine ended it. */

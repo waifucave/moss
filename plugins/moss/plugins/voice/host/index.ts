@@ -1003,6 +1003,16 @@ export const ui = {
     talkHost.failed(p?.talk, typeof p?.why === "string" ? p.why.slice(0, 300) : "The microphone didn't open.");
     return { ok: true };
   },
+  /** The talk as it is now, for a part that has just come (`talk` is sent each time it changes); null where there was none. */
+  async talkNow(): Promise<Record<string, unknown> | null> { return talkHost.state() ?? null; },
+  /** The person's press: the voice stops speaking now. */
+  talkHush(args: unknown): { ok: true } { talkHost.hush((args as { talk?: unknown } | null)?.talk); return { ok: true }; },
+  /** The person's press: their microphone off (`on: false`) or on again. The talk goes on. */
+  talkMicrophone(args: unknown): { ok: true } {
+    const p = args as { talk?: unknown; on?: unknown } | null;
+    talkHost.mute(p?.talk, p?.on === false);
+    return { ok: true };
+  },
   /** The choices of the `conversation` setting: who holds a talk, with what an hour costs. */
   async conversationChoices(): Promise<Choice[]> {
     return [{ value: "", title: "The first that speaks the agent's own words" }, ...(await talkHost.choices())];

@@ -21,7 +21,7 @@ export interface LiveTalkDeps {
 
 export function liveTalk(d: LiveTalkDeps): { tell(state: unknown): void; close(): void } {
   const { api } = d;
-  let on: { id: string; session: string; mic: LiveMic; voice: LiveVoice; out?: Promise<WritableStreamDefaultWriter<Uint8Array>> } | undefined;
+  let on: { id: string; session: string; mic: LiveMic | undefined; voice: LiveVoice; out?: Promise<WritableStreamDefaultWriter<Uint8Array>> } | undefined;
   let heardBytes = 0, playedBytes = 0, sounding = false;
   const show = (): void => d.changed({ heardBytes, playedBytes: playedBytes + (on?.voice.played ?? 0), sounding });
 
@@ -29,7 +29,7 @@ export function liveTalk(d: LiveTalkDeps): { tell(state: unknown): void; close()
     const was = on;
     on = undefined;
     if (was === undefined) return;
-    was.mic.stop();
+    was.mic?.stop();
     was.voice.close();
     playedBytes += was.voice.played;
     void was.out?.then((w) => w.close()).catch(() => undefined);
@@ -45,19 +45,26 @@ export function liveTalk(d: LiveTalkDeps): { tell(state: unknown): void; close()
       cues: { frames: (f, now) => d.cues.frames(session, f, now), cut: () => d.cues.cut(session) },
       changed: (s) => { sounding = s; show(); },
     });
+    on = { id, session, mic: undefined, voice };
+  };
+
+  /** The device is open only while the person is heard. */
+  const listen = (): void => {
+    if (on === undefined || on.mic !== undefined) return;
+    const { id, session } = on;
     const mic = new LiveMic({
       source: d.source(), take: () => api.turns.take("device/microphone", { limitMs: 600_000, note: session }),
       sound: (pcm) => {
         heardBytes += pcm.length;
         show();
         const me = on;
-        if (me?.id !== id) return;
+        if (me?.id !== id || me.mic !== mic) return;
         me.out ??= api.streams.open("live-mic", { meta: { talk: id } }).then((w) => w.getWriter());
         void me.out.then((w) => w.write(pcm)).catch(() => { if (on === me) delete me.out; });
       },
       failed: (denied) => { void Promise.resolve(api.host.call("talkFailed", { talk: id, why: denied ? S.holdDenied : S.dictationRefused })).catch(() => undefined); },
     });
-    on = { id, session, mic, voice };
+    on.mic = mic;
     void mic.run();
   };
 
@@ -74,10 +81,12 @@ export function liveTalk(d: LiveTalkDeps): { tell(state: unknown): void; close()
 
   return {
     tell(state) {
-      const s = (state ?? {}) as { talk?: unknown; session?: unknown; phase?: unknown };
+      const s = (state ?? {}) as { talk?: unknown; session?: unknown; phase?: unknown; muted?: unknown };
       if (typeof s.talk !== "string" || typeof s.session !== "string") return;
-      if (s.phase === "over") { if (on?.id === s.talk) end(); }
-      else if (on?.id !== s.talk) begin(s.talk, s.session);
+      if (s.phase === "over") { if (on?.id === s.talk) end(); return; }
+      if (on?.id !== s.talk) begin(s.talk, s.session);
+      if (s.muted !== true) listen();
+      else if (on?.mic !== undefined) { on.mic.stop(); on.mic = undefined; }
     },
     close() { accepting(); end(); },
   };

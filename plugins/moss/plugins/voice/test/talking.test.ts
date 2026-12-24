@@ -8,14 +8,14 @@ const until = async (what: () => boolean): Promise<void> => { for (let i = 0; i 
 
 function talk(o: { words?: "agent" | "itself"; say?: (s: Said) => Promise<unknown>; now?: () => number } = {}) {
   const t = {
-    opened: [] as [string, boolean][], pieces: [] as (AnswerPiece & { of: string })[], heard: [] as number[], stopped: [] as string[], said: [] as Said[], states: [] as TalkState[], sound: [] as Uint8Array[], over: [] as (string | undefined)[], log: [] as string[],
+    opened: [] as [string, boolean][], pieces: [] as (AnswerPiece & { of: string })[], heard: [] as number[], stopped: [] as string[], hushed: 0, said: [] as Said[], states: [] as TalkState[], sound: [] as Uint8Array[], over: [] as (string | undefined)[], log: [] as string[],
     out: undefined as unknown as ReadableStreamDefaultController<Uint8Array>, session: (_: Record<string, unknown>): void => {}, hold: undefined as Promise<void> | undefined,
   };
   const event = (e: Record<string, unknown>): void => t.out.enqueue(frame(0, new TextEncoder().encode(JSON.stringify(e))));
   const talking = new Talking({
     provider: {
       open: async (name, again) => { t.opened.push([name, again]); const s = new ReadableStream<Uint8Array>({ start(c) { t.out = c; } }); if (!again) event({ type: "ready", words: o.words ?? "agent" }); return s; },
-      hear: async (_n, audio) => { t.heard.push(audio.length); await t.hold; }, answer: async (of, p) => { t.pieces.push({ ...p, of }); }, stop: async (n) => { t.stopped.push(n); },
+      hear: async (_n, audio) => { t.heard.push(audio.length); await t.hold; }, answer: async (of, p) => { t.pieces.push({ ...p, of }); }, stop: async (n) => { t.stopped.push(n); }, hush: async () => { t.hushed++; },
     },
     sound: (f) => t.sound.push(f), say: async (s) => { t.said.push(s); await o.say?.(s); }, state: (s) => t.states.push(s), over: (why) => t.over.push(why), language: "en", log: (l) => t.log.push(l),
     follow: (l) => { t.session = l; return () => { t.session = () => {}; }; }, ...(o.now !== undefined ? { now: o.now } : {}),
@@ -220,6 +220,23 @@ describe("the conversation", () => {
     expect(t.heard[1]).toBe(96_000);
     t.talking.stop();
   });
+});
+
+test("the person's microphone off: nothing is heard and the talk goes on; hushed, the voice stops at once", async () => {
+  const t = talk();
+  await t.ready();
+  t.talking.mute(true);
+  t.talking.hear(new Uint8Array(100));
+  expect(t.states.at(-1)).toEqual({ phase: "listening", muted: true });
+  t.event({ type: "words", who: "person", turn: "t1", text: "", settled: true });
+  await until(() => t.states.at(-1)!.words !== undefined);
+  expect(t.states.at(-1)!.muted).toBe(true);
+  t.talking.mute(false);
+  t.talking.hear(new Uint8Array(200));
+  t.talking.hush();
+  await until(() => t.heard.length === 1 && t.hushed === 1);
+  expect([t.heard, t.states.at(-1)!.muted, t.sound.at(-1)![0]]).toEqual([[200], undefined, CUT]);
+  t.talking.stop();
 });
 
 test("frames come out as they went in, however they were cut", async () => {

@@ -62,7 +62,11 @@ export class TalkHost {
     return () => { off(); accepting(); this.#stop(); };
   }
 
-  /** For the background part, once it is there: what is on. */
+  /** What the person can do in the window while it is on, beside ending it (the engine's `talk.end`). */
+  hush(talk: unknown): void { if (this.#live?.talk.id === talk) this.#live!.talking.hush(); }
+  mute(talk: unknown, on: boolean): void { if (this.#live?.talk.id === talk) this.#live!.talking.mute(on); }
+
+  /** For a part that has just come: what is on. */
   state(): Record<string, unknown> | undefined { return this.#state; }
 
   /** The background part can't hear. */
@@ -140,6 +144,7 @@ export class TalkHost {
         },
         hear: (name, audio) => call("hear", { talk: name, audio }),
         answer: (name, piece) => call("answer", { talk: name, ...piece }),
+        hush: (name) => call("tell", { talk: name, hush: true }),
         stop: (name) => (holder === undefined ? Promise.resolve() : call("tell", { talk: name, stop: true })),
       },
       sound: (frame) => {
