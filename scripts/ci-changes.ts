@@ -411,6 +411,13 @@ export const OWN_SOURCES: Readonly<Partial<Record<CiArea | "parity" | "windows_s
 /** The sources the `moss` unit presses on: the shell plugin's code and the base theme (not their tests, nor the shell's gallery). */
 const MOSS_UNIT_PATHS: readonly Pattern[] = ["plugins/moss/plugins/shell/", "plugins/moss/plugins/base-theme/", "!plugins/moss/plugins/shell/test/", "!plugins/moss/plugins/shell/gallery/", "!plugins/moss/plugins/base-theme/test/"];
 
+/** What the `browser` unit's row about apps presses on (app-access-step.ts): the OpenSky plugins, with the version they pin, and the engine's cards about apps
+ *  and the person's browser. A new pin and new cards came in together, their own run left this unit out, and row 74 went red on the integration branch. */
+const APP_CARD_PATHS: readonly Pattern[] = [
+  "plugins/moss/plugins/opensky/", "plugins/moss/plugins/opensky-browser/", "!plugins/moss/plugins/opensky/test/", "!plugins/moss/plugins/opensky-browser/test/",
+  "packages/core/src/approvals/app-access.ts", "packages/core/src/approvals/app-access-link.ts", "packages/core/src/approvals/browser-choice.ts", "packages/protocol/src/access-card.ts",
+];
+
 /** The acceptance units an own run starts for a source that is not a step file (rule 4's "the unit's own sources"), beside what
  *  acceptance-scope.ts maps (a step file starts its unit; the harness every unit): MOSS Code's window (the shell plugin's own code, not
  *  its tests or gallery) is what the window units press on, and the cards unit approves in a frame of it. Lane g5-bar-buttons'
@@ -422,11 +429,13 @@ export const OWN_UNITS: ReadonlyArray<{ paths: readonly Pattern[]; units: readon
   // The `moss` unit presses on the shell's bar and the base theme's colours (its glass-bar row reads the bar; lane g5-top-layers changed the shell's bar,
   // its own run left this unit out, and row 121 went red on the integration branch). The unit runs wherever the acceptance matrix does (macOS and Linux).
   { paths: MOSS_UNIT_PATHS, units: ["moss"] },
+  { paths: APP_CARD_PATHS, units: ["browser"] },
 ];
 
 /** The acceptance units a lane's own scope also starts on WINDOWS (`acceptance-windows`, which a run starts only when asked: `scripts/ci/lane start` asks for
- *  these after the own run, `--only acceptance-windows --units <these>`): row 121 went red on `acceptance-windows · moss` as well. */
-export const OWN_WINDOWS_UNITS: ReadonlyArray<{ paths: readonly Pattern[]; units: readonly string[] }> = [{ paths: MOSS_UNIT_PATHS, units: ["moss"] }];
+ *  these after the own run, `--only acceptance-windows --units <these>`): row 121 went red on `acceptance-windows · moss` as well. Apps are found and
+ *  opened by each system's own driver, so the `browser` unit too. */
+export const OWN_WINDOWS_UNITS: ReadonlyArray<{ paths: readonly Pattern[]; units: readonly string[] }> = [{ paths: MOSS_UNIT_PATHS, units: ["moss"] }, { paths: APP_CARD_PATHS, units: ["browser"] }];
 
 /** The units of OWN_WINDOWS_UNITS a diff needs on Windows (test files never count), in ON_GITHUB's order. */
 export function windowsUnitsFor(changed: readonly string[] | undefined): string[] {

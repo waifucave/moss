@@ -76,6 +76,8 @@ export interface ComposerEntryProps {
    *  neither, the command isn't listed. */
   onSideChat?: (question: string) => void;
   sideChatOff?: string;
+  /** The main conversation of a project: asked for work, and its folder and environment are the project's, shown beside it. */
+  lead?: boolean;
   onFork?: () => void;
   forkOff?: string;
   /** What the window can do now, as its search lists it: those with a `name` are commands here. */
@@ -302,6 +304,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // What each button gets: words of a plugin's (a dictation's) land where the cursor is.
   const field = useRef<HTMLTextAreaElement>(null);
   const insert = useWordsAtCursor(field, draft, setDraft);
+  // Words that come while the box is there (a project's suggestion) are gone on with at once.
+  const begun = useRef(props.fill?.n);
+  useEffect(() => { if (props.fill !== undefined && props.fill.n !== begun.current) field.current?.focus(); }, [props.fill?.n]); // eslint-disable-line react-hooks/exhaustive-deps
   // What is attached with +, dropped or pasted: held here (bytes read at attach time, so the send stays inside its
   // own press), shown as chips by the composer, and sent with the words. Outside a coding session anything that is not a
   // PNG, JPEG or WebP picture is refused with a line; what is over the size or count bounds always is.
@@ -428,6 +433,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     : undefined;
   // A side chat only reads, where its session works: the session's composer has the level and the place.
   const beside = session?.sideOf !== undefined;
+  const lead = props.lead === true;
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
   const cardPending = cards.some((c) => c.session === props.session);
   // Where the session can go on: the engine moves a coding session of the person's own that works here (no bot's task, no project's, no chat yet), so only that one's
@@ -888,7 +894,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           }
         : {})}
       {...(attached ? { attached } : {})}
-      {...(place && !beside ? { place } : {})}
+      {...(place && !beside && !lead ? { place } : {})}
       {...(full !== undefined && used !== undefined ? { context: {
         used, tokens: full.tokens, limit, ...(reach !== undefined ? { room: reach.room } : {}), ...(full.measured !== undefined ? { measured: full.measured } : {}), ...(full.at !== undefined ? { at: full.at } : {}),
         running: running && compacting !== "now", ...(full.fill !== undefined ? { fill: full.fill } : {}),
@@ -897,12 +903,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         ...(compacting !== undefined ? { compacting } : {}), ...(full.compactedAt !== undefined ? { compactedAt: full.compactedAt } : {}),
         leads: { ...(props.onOpenMemory !== undefined ? { memoryFiles: props.onOpenMemory } : {}), ...(props.onOpenPlugins !== undefined ? { skills: () => props.onOpenPlugins!(), agents: () => props.onOpenPlugins!() } : {}) },
       }, onContextOpen: () => setFilling((n) => n + 1) } : sizes !== undefined && context && host ? { context: { used: 0, limit, compactAt: { size, sizes: sizes.sizes, later: chosenLate, onChange: choose } } } : kind === "coding" && host ? { contextLater: true } : {})}
-      {...(branches && !beside ? { branches } : {})}
-      {...(folder && !beside ? { folder } : {})}
+      {...(branches && !beside && !lead ? { branches } : {})}
+      {...(folder && !beside && !lead ? { folder } : {})}
       {...(plugins ? { plugins } : {})}
       {...(folders !== undefined && !beside ? { onAddFolder: addFolder } : {})}
-      {...(session?.chat !== undefined ? { placeholder: S.placeholderChat } : slash ? { placeholder: S.placeholderCommands } : {})}
-      {...(kind === "coding" && hint !== undefined && (session?.chat === undefined || hint === "compact") ? { hint } : {})}
+      {...(lead ? { placeholder: S.placeholderLead(props.bot.name) } : session?.chat !== undefined ? { placeholder: S.placeholderChat } : slash ? { placeholder: S.placeholderCommands } : {})}
+      {...(kind === "coding" && !lead && hint !== undefined && (session?.chat === undefined || hint === "compact") ? { hint } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session, insert }} fallback={standard} />
       )}

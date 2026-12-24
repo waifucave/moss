@@ -16,6 +16,7 @@ import { turnRunning } from "@waifucave/moss-plugin-sdk/session-words";
 import { PanelOptions, type PanelOption } from "./PanelOptions";
 import { onMac, panelOfKey, windowKeyOf, writtenKey, writtenWindowKey, type WindowKey } from "./panel-keys";
 import { PanelTabRow } from "./PanelTabRow";
+import { ProjectLead, ProjectTabMark, ProjectTools } from "./ProjectHeader";
 import { IconGlobe } from "./icons";
 import * as T from "./panel-tabs";
 import { SHARED_VIEW_KINDS, type PanelTabs } from "./panel-tabs";
@@ -60,7 +61,9 @@ import { SideChat } from "./SideChat";
 const entryRef = (e: { pluginId: string; id: string }) => `${e.pluginId}#${e.id}`;
 
 /** The panel keys besides the session column, each a `panel` entry's key. */
-const PANEL_KEYS = ["terminal", "diff", "browser", "files", "tasks", "agent"] as const;
+const PANEL_KEYS = ["terminal", "diff", "browser", "files", "tasks", "agent", "members", "project"] as const;
+/** Those a project's sessions alone have. */
+const PROJECT_PANELS: readonly string[] = ["members", "project"];
 
 /** What `main` shows: B's `main` props (`route`, `params`). */
 export interface ShellRoute {
@@ -89,6 +92,8 @@ export interface ShellStart {
   search?: FoundKind | true;
   /** It opens as the box for a new session's first message. */
   composing?: boolean;
+  /** The side of the window a page of neither starts on (`side.ts`); none: coding. */
+  side?: Sides["side"];
   /** Where the person has been, the place shown last. */
   places?: readonly ShellRoute[];
   /** The sessions whose tabs are open in the strip, in order (the session `route` shows is added when it is not among them). */
@@ -513,7 +518,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const barHeight = barMeasured ?? 45;
   const underBar = barOwn !== undefined ? { barHeight } : {};
   // Chats or coding (`side.ts`), and the last place on each.
-  const [sides, setSides] = useKept<Sides>("shell.sides", () => ({ side: "code", last: {} }));
+  const [sides, setSides] = useKept<Sides>("shell.sides", () => ({ side: props.start?.side ?? "code", last: {} }));
   const shownSide = sideOf(shown, session);
   const onSide = shownSide ?? sides.side;
   const shownPlace = shownSide === undefined ? undefined : JSON.stringify(shown);
@@ -527,6 +532,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (shown.route === "agent") return titleOfSession(session);
     if (shown.route === "start" || shown.route === "new") return onSide === "chat" ? S.untitledChat : S.newSession;
     if (shown.route === "plugins") return S.plugins;
+    if (shown.route === "projects") return S.projects;
+    if (shown.route === "routines") return S.routines;
     const app = appButtons.find((e) => e.fields?.opens === shown.route);
     return fieldText(app?.fields?.title) ?? (shown.params.title !== undefined ? fieldText(shown.params.title) : undefined) ?? shown.route;
   })();
@@ -546,8 +553,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
         : undefined;
       const environment = environments.length > 1 && actsOn?.link !== "self" ? actsOn?.name : undefined;
       const label = titleOfSession(x);
-      const title = x?.project ? (x.project.id === id ? `${x.project.name} · Project` : `${label} · ${x.project.name}`) : label;
-      return { id, title, ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
+      const title = x?.project && x.project.id !== id ? `${label} · ${x.project.name}` : label;
+      return { id, title, ...(x?.project?.id === id ? { picture: <ProjectTabMark session={x} /> } : {}), ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
     });
   // Closing a tab only closes the tab: the session stays in the sidebar. The selected tab's neighbour takes over (the right one, else the left),
   // or the start page with none; a panel of the tab shown that holds unsaved work asks first, as the sidebar's close does.
@@ -687,12 +694,21 @@ export function Shell({ props }: EntryProps<ShellProps>) {
 
   // A file the person opened from the changes: the files panel comes forward with it. `n` counts the asks, so the same file opens again.
   const [fileAsk, setFileAsk] = useState<{ session: string; path: string; n: number } | undefined>(undefined);
+  /** Opens a session of a project: one another environment keeps is brought here first, or the refusal says why it can't be. */
+  const openOfProject = (project: string) => async (id: string) => {
+    if (!sessions?.some((x) => x.id === id)) {
+      const r = await core?.call("projects.openSession", { project, session: id }) as { refused?: { why: string } } | undefined;
+      if (r?.refused !== undefined) throw new Error(r.refused.why);
+    }
+    navigate({ route: "agent", params: { session: id } });
+  };
   // The files a step changed, asked for from the transcript: the changes panel comes forward at them. `n` as above.
   const [changesAsk, setChangesAsk] = useState<{ session: string; files: string[]; file?: string; made?: readonly { call: string; path: string }[]; n: number } | undefined>(undefined);
   /** What the stock panels hand each other through the window; never in `panelProps`, which also goes to the core as plain data. */
   const panelLinks = (id: string): Record<string, unknown> =>
     id === "diff" && session?.root !== undefined
       ? { ...(changesAsk !== undefined && changesAsk.session === session.id ? { openChanges: { files: changesAsk.files, ...(changesAsk.file !== undefined ? { file: changesAsk.file } : {}), ...(changesAsk.made !== undefined ? { made: changesAsk.made } : {}), n: changesAsk.n } } : {}), ...(!filled.has("files") ? {} : { onOpenFile: (path: string) => { setFileAsk((a) => ({ session: session.id, path: `${session.root!.replace(/\/+$/, "")}/${path}`, n: (a?.n ?? 0) + 1 })); openPanelTab("files", { person: true }); } }) }
+      : PROJECT_PANELS.includes(id) && session?.project !== undefined ? { project: session.project.id, onOpenSession: openOfProject(session.project.id), onEditProject: () => navigate({ route: "projects", params: { edit: session.project!.id } }) }
       : id === "files" && fileAsk !== undefined && fileAsk.session === tabSession ? { openFile: { path: fileAsk.path, n: fileAsk.n } } : {};
   // The screen each session's panel shows (its part says it), and the one the small window gave back.
   const [screens, setScreens] = useState<Readonly<Record<string, ScreenShown>>>({});
@@ -729,7 +745,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     return { id, title: fieldText(e.fields?.title)!, pluginId: e.pluginId, pluginName: e.pluginName, ...(icon !== undefined ? { icon } : {}) };
   });
   const holdsChats = session?.kind === "coding" && (besideAgent?.sideChats === true || sideChats.length > 0);
-  const filled = new Set<string>([...(filledList[0] ? ["session"] : []), ...(holdsChats ? ["side-chat"] : []), ...PANEL_KEYS.filter((_, i) => filledList[i + 1]), ...ownById.keys()]);
+  const filled = new Set<string>([...(filledList[0] ? ["session"] : []), ...(holdsChats ? ["side-chat"] : []), ...PANEL_KEYS.filter((id, i) => filledList[i + 1] && (session?.project !== undefined || !PROJECT_PANELS.includes(id))), ...ownById.keys()]);
   // Not before the tab's session is known: its kind decides which panels fit it (`when.session`), and until then it is a guess.
   const settled = (shown?.route !== "agent" || session !== undefined) && (agent === undefined || agentSession !== undefined);
   // Nor before every spot has answered once: a window document that loads again (a plugin's layer first served) starts with empty
@@ -744,6 +760,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       setModel((m) => T.keepKinds(m, fits));
     }
   }, [closing.join("|"), key]);
+  // A project's main conversation has its sessions beside it from the first look; put away, they stay away.
+  const leads = kind === "coding" && session !== undefined && session.project?.id === session.id;
+  useEffect(() => {
+    if (!leads || !filled.has("members") || tabStates[key] !== undefined) return;
+    setModel((m) => { const both = T.openTab(T.openTab(m, "members"), "project"); return T.openTab(both, "members"); });
+  }, [leads, filled.has("members"), key]); // eslint-disable-line react-hooks/exhaustive-deps
   // The browser's pages, as this panel's tabs: the one browser view told which page to show and reporting its pages back.
   const pages = usePageHost({ model, setModel, kind });
   // What each view's part says it shows (`useTabTitle`): its tab's title in place of the panel's name. A browser page's comes from the page.
@@ -996,6 +1018,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     />
   ) : undefined;
 
+  const editProject = () => navigate({ route: "projects", params: { edit: session!.project!.id } });
   const statusEntries = useSpotEntries("status").entries;
   const status = statusEntries.length > 0 ? <Spot name="status" /> : undefined;
 
@@ -1241,6 +1264,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       tabs={strip}
       {...(barOwn !== undefined && shown ? { pageBar: <Spot key={`bar:${pageRoute}`} name="page.bar" spotKey={pageRoute} entry={entryRef(barOwn)} props={{ route: pageRoute, params: shown.params, navigate, barHeight }} /> } : {})}
       onBarHeight={setBarMeasured}
+      {...(kind === "coding" && session?.project !== undefined && shownId === session.id ? {
+        afterTabs: <ProjectLead key={session.id} session={session} open={(id) => navigate({ route: "agent", params: { session: id } })} onEdit={editProject} />,
+        ...(leads ? { barTools: <ProjectTools onTellAll={() => putInBox(session.id, S.tellAllWords)} onEdit={editProject} />, wideConversation: true } : {}),
+      } : {})}
       toggles={toggles}
       side={side}
       panelFull={panelFull}

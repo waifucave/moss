@@ -5,7 +5,7 @@ import { dirname, join, relative, sep } from "node:path";
 
 const PLUGINS = join(import.meta.dir, "..", "..", "..", "..");
 /** The panel keys the shell draws itself. */
-export const STOCK_PANEL_KEYS: readonly string[] = ["session", "terminal", "diff", "browser", "files", "tasks", "agent"];
+export const STOCK_PANEL_KEYS: readonly string[] = ["session", "terminal", "diff", "browser", "files", "tasks", "agent", "members", "project"];
 
 export interface BundledPanel {
   /** The id the app gives the plugin: `moss/<folder>` for a plugin under `plugins/moss/plugins`, else the manifest's `id`. */

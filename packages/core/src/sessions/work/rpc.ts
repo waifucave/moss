@@ -181,7 +181,8 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     const out: SessionTask[] = host.tasks.list(v.id).map((t) => ({
       id: t.id.slice(0, 128), kind: t.kind, title: t.title.split("\n")[0]!.slice(0, 300) || "Background command", failed: 0, canStop: t.endedAt === undefined && t.stop !== undefined,
       state: t.endedAt === undefined ? "running" as const : t.failed === true ? "failed" as const : "done" as const,
-      startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), ...(t.kind === "command" ? { output: true } : {}),
+      startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), ...(t.connector === true ? { connector: true as const } : t.kind === "command" ? { output: true } : {}),
+      ...noteOf(t),
       ...(t.endedAt === undefined && servers.has(t.id) ? { server: { url: servers.get(t.id)!, computer: v.computer, ...(t.inside === true ? { inside: true } : {}) } } : {}),
     }));
     for (const s of v.subagents ?? []) {
@@ -199,6 +200,12 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       });
     }
     return inOrder(out.filter((t) => t.state === "running" || (t.endedAt ?? 0) > cleared));
+  }
+
+  /** What a running task says of itself. */
+  function noteOf(t: { endedAt?: number; note?: () => string | undefined }): { note?: string } {
+    const note = t.endedAt === undefined ? t.note?.() : undefined;
+    return note === undefined || note === "" ? {} : { note: note.slice(0, 300) };
   }
 
   /** Stops one task of `v`'s; false when there is none such to stop. */
@@ -336,7 +343,9 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       }
     },
     async "session.stopTask"(v, p: { task?: string }) {
-      if (deps.host === undefined || !codes(v)) throw new ContractError("refused", "There is nothing to stop.");
+      // A bot's commands are its own to stop; what a connector does for it is the person's to stop too.
+      const connector = p.task !== undefined && deps.host?.tasks.ofConnector(v.id, p.task) === true;
+      if (deps.host === undefined || (!codes(v) && !connector)) throw new ContractError("refused", "There is nothing to stop.");
       if (p.task !== undefined) {
         if (!await stopOne(v, p.task)) throw new ContractError("refused", "That task has ended, or can't be stopped on its own.");
         return { stopped: 1 };
@@ -385,7 +394,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       case "session.turnChanges": return here[call](v, p as never, who);
       case "session.stopTask": {
         const task = p["task"] as string | undefined;
-        if (task !== undefined) return started(v.id).some((c) => c.id === task) ? here[call](v, p as never, who) : ask();
+        if (task !== undefined) return started(v.id).some((c) => c.id === task) || deps.host?.tasks.ofConnector(v.id, task) === true ? here[call](v, p as never, who) : ask();
         const own = await here[call](v, p as never, who) as { stopped: number };
         return { stopped: own.stopped + (await ask() as { stopped: number }).stopped };
       }

@@ -7,6 +7,7 @@
 // agent that acts without asking starts read-only when its computer's level is unknown). Their hooks (K's
 // `AgentManager.sessionHooks()`) feed `ListAgents`' agent rows, `session.setModel` for agents and coding sessions,
 // and the reattaching of a restart's dormant sessions; `close` ends their processes when the daemon shuts down.
+import type { ConnectorTasks } from "../runtime-sdk/turn-loop/connector-tasks";
 import type { AgentOffers } from "../agents/manager";
 import { homedir } from "node:os";
 import { composerOffersMethods, type ComposerOffersDeps } from "../sessions/composer-offers";
@@ -158,6 +159,8 @@ export interface BotSideOptions {
   approvals?: DurableSessionHostOptions["approvals"] & Partial<Pick<ApprovalBroker, "request">>;
   /** The engine's titles of code sessions (§9.5 "Titles"): the session host titles one after a turn of it ends. */
   titles?: DurableSessionHostOptions["titles"];
+  /** The connectors' long work (`runtime-sdk/turn-loop/connector-tasks.ts`): its questions' answers, and its go-ahead once the sessions are up. */
+  connectorTasks?: Pick<ConnectorTasks, "answer" | "restore">;
   /** A session's reply-file checks (`sessions/reply-files.ts`), for its pictures and `send_file` entries. */
   replyFiles?: DurableSessionHostOptions["replyFiles"];
   /** The app window can list a local bot folder only with its session fence and personal read rules. */
@@ -166,6 +169,8 @@ export interface BotSideOptions {
   replyRefusal?: (sessionId: string, realPath: string) => Promise<string | undefined>;
   /** The person's session icons, the one store the daemon also gives the settings sync. */
   icons?: DurableSessionHostOptions["icons"];
+  /** What the person says about their projects, the one store the daemon also gives its sync. */
+  projects?: DurableSessionHostOptions["projects"];
   /** The provider check for bots' plugin-chosen models (provider-consent.ts); by default one over this side's grants,
    *  which refuses a plugin's provider when there's no broker to ask. A test's seam. */
   providerConsent?: BotProviderConsent;
@@ -396,6 +401,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.titles === undefined ? {} : { titles: o.titles }),
     ...(o.replyFiles === undefined ? {} : { replyFiles: o.replyFiles }),
     ...(o.icons === undefined ? {} : { icons: o.icons }),
+    ...(o.projects === undefined ? {} : { projects: o.projects }),
     ...(o.log === undefined ? {} : { log: o.log }),
     // An update's restart holds every turn (lane M's gate); what waits starts on its reopen, below.
     // No internet: what waits for the connection isn't started again before it is back, or the local model may answer.
@@ -613,6 +619,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         ...(hooks?.pluginsSwitched === undefined ? {} : { pluginsSwitched: (id: string) => hooks.pluginsSwitched!(id) }),
         ...(hooks === undefined ? {} : { setAgentModel: (id: string, model: string, effort?: string) => hooks.setAgentModel(id, model, effort), ...(hooks.agentOffers === undefined ? {} : { agentOffers: (id: string) => hooks.agentOffers!(id) }), ...(hooks.setAgentFolder === undefined ? {} : { setAgentFolder: (id: string, folder: string, on: boolean) => hooks.setAgentFolder!(id, folder, on) }), ...(hooks.setAgentStyle === undefined ? {} : { setAgentStyle: (id: string, style: string) => hooks.setAgentStyle!(id, style) }), ...(hooks.setAgentCompactAt === undefined ? {} : { setAgentCompactAt: (id: string, at: number | null) => hooks.setAgentCompactAt!(id, at) }), ...(hooks.setAgentOption === undefined ? {} : { setAgentOption: (id: string, option: string, value: string) => hooks.setAgentOption!(id, option, value) }), ...(hooks.setAgentLevel === undefined ? {} : { setAgentLevel: (id: string, level: Level | null) => hooks.setAgentLevel!(id, level) }), ...(hooks.followedLevel === undefined ? {} : { followedLevel: (id: string) => hooks.followedLevel!(id) }) }),
         questions,
+        ...(o.connectorTasks === undefined ? {} : { connectorQuestion: (session: string, callId: string, given: { answers: Record<string, string>; skipped: boolean }) => o.connectorTasks!.answer(session, callId, given) }),
         capabilitiesOf: (pluginId: string) => grantsInForce(o.registry.get(pluginId)),
         ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }),
         ...(deps.stageLimits === undefined ? {} : { stageLimits: deps.stageLimits }),
@@ -658,6 +665,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       await bots.start();
       // An answer the person gave that was recorded but not yet sent when the engine stopped is sent now, once.
       for (const id of bots.botsRunHere()) await questions.replayUnsent(bots.mainSession(id)).catch((err: unknown) => o.warn?.(`${id}: replaying an unsent answer failed: ${err instanceof Error ? err.message : String(err)}`));
+      o.connectorTasks?.restore();
       await routines?.start();
       if (o.routines?.ingress?.poll !== false) ingress?.start();
     },

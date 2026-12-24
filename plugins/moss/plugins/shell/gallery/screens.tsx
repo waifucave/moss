@@ -28,10 +28,14 @@ import browserManifest from "../../browser-view/moss.json";
 import { BrowserPanel } from "../../browser-view/client/BrowserPanel";
 import "../../browser-view/client/styles.css";
 import { NewSessionSample } from "../../canvas/gallery/new-session";
+import { RoutinesSample, SAMPLE_ROUTINES, type RoutinesAt } from "../../canvas/gallery/routines";
+import { ProjectsSample, SAMPLE_PROJECTS, type ProjectsAt } from "../../canvas/gallery/projects";
 import "../../canvas/client/new-session.css";
+import "../../canvas/client/projects.css";
+import "../../canvas/client/routines.css";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { arrivals, NOW, SEARCH_CARD, removalCard, waitingCard, world, type WorldOptions } from "./world";
+import { arrivals, NOW, SEARCH_CARD, removalCard, waitingCard, world, WITH_CHAT_FILES, type WorldOptions } from "./world";
 
 /** A coding session: the user's ask, one run of work folded into a line, and the answer. */
 const CODE_ITEMS: ConversationItem[] = [
@@ -431,7 +435,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "tabs-one": ".cl-tabs__scroll", "tabs-five": ".cl-tabs__scroll", "tabs-many": ".cl-tabs__scroll", "tabs-many-rest": ".cl-tabs__scroll", "tabs-many-middle": ".cl-tabs__scroll", "tabs-many-end": ".cl-tabs__scroll",
   "tabs-canvas": ".cl-new-session",
   "new-session": ".cv-start__box", "new-session-waiting": ".cl-waiting__card", "new-session-folder": ".cv-start__menu", "new-session-where": ".cv-start__menu", "new-session-environment": ".cv-start__menu", "new-session-model": ".cv-start__menu",
-  "chat-folder": ".cv-start__menu", "chat-start": ".cv-start__box", "chat-start-windows": ".cv-start__line", "chat-empty": ".cl-composer", "chat-file": ".cl-conv__viewport", "chat-code": ".cl-conv__viewport", "chat-read-only": ".cl-conv__viewport",
+  "chat-folder": ".cv-start__menu", "chat-start": ".cv-start__box", "chat-start-windows": ".cv-start__line", "chat-empty": ".cl-composer", "chat-file": ".cl-conv__viewport", "chat-code": ".cl-conv__viewport", "chat-read-only": ".cl-conv__viewport", "chat-library": ".cl-library__cell", "chat-library-file": ".cl-conv-file:not([data-small])",
   "session-window": ".cl-tabs", "session-window-main": ".cl-sidebar",
   "panel-edge-rest": ".cl-files", "panel-edge-focused": ".cl-files", "panel-edge-kept": ".cl-files", "panel-edge-narrow-680": ".cl-files",
 };
@@ -773,6 +777,7 @@ const CHAT_CODE: ConversationItem[] = [
 ];
 const inChat = (id: string, items: readonly ConversationItem[], chats = CHATS): ScreenConfig => ({ start: { route: { route: "agent", params: { session: id } }, tabs: [id] }, world: { transcripts: { [id]: { items } }, extraSessions: chats } });
 const chatCode: ScreenConfig = (() => { const c = inChat("chat-trip", CHAT_CODE, MANY_CHATS); return { ...c, world: { ...c.world, beside: { id: "MOSS's coding agent", branches: "answer" } } }; })();
+const chatLibrary = (item?: string): ScreenConfig => ({ start: { side: "chat", route: { route: "library", params: { title: "Library", ...(item === undefined ? {} : { item }) } } }, world: { extraSessions: CHATS, answers: WITH_CHAT_FILES, extra: [LIBRARY_EDITORS] } });
 const CHAT_SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "chat-folder", title: "A chat, in the folder menu", notes: "The first choice, over the folders: a session without a folder of the person's.", config: chatStart("folder", { menu: "folder" }) },
   { id: "chat-start", title: "A chat chosen", notes: "No worktree, environment or agent to choose: a chat is with MOSS's own agent, on this environment.", config: chatStart("start", { chat: true }) },
@@ -781,6 +786,8 @@ const CHAT_SCREENS: { id: string; title: string; notes: string; config: ScreenCo
   { id: "chat-file", title: "A chat with a sent file and a command", notes: "The file lies in the chat's folder; the command ran there without a question.", config: inChat("chat-trip", CHAT_ITEMS) },
   { id: "chat-code", title: "Code in an answer, and many chats", notes: "The block names its language. Recent shows the newest eight, the others behind Show all. The pointer rests on the last message: try again, edit in a new chat, copy.", config: { ...chatCode, act: { kind: "hover", target: ".cl-conv-user__actions:has([data-asked=again])" } } },
   { id: "chat-read-only", title: "A chat at read-only", notes: "Its own level, in the row under the box.", config: inChat("chat-reader", CHAT_READ_ONLY) },
+  { id: "chat-library", title: "The library from the chats' side", notes: "The sidebar stays on the chats; what a chat made stands under the chat's name.", config: chatLibrary() },
+  { id: "chat-library-file", title: "The library from the chats' side, a chat's file shown", notes: "Its first way leads to the chat.", config: chatLibrary("o.chat-reader.lease-notes.md") },
 ];
 const TAB_SIZES = [
   { tag: "1440", width: 1440, height: 900 },
@@ -975,16 +982,53 @@ const projectSessions = ["Storefront", "Checkout", "Inventory", "Design"].map((t
   status: i === 1 || i === 2 ? "prompting" : "idle", ...(i === 2 ? { needsYou: { cards: 1, questions: 0 } } : {}),
   ...(i ? { startedBy: { kind: "session", session: project.id } } : {}),
 }));
+/** A project's own page, and the Projects page (the canvas plugin's, over sample data: ../../canvas/gallery/projects.tsx). */
+const inProject = (panels: string[] | undefined, more: Partial<NonNullable<ScreenConfig["world"]>> = {}): ScreenConfig => ({
+  start: { route: { route: "agent", params: { session: project.id } }, ...(panels === undefined ? {} : { panels }) },
+  world: { extraSessions: projectSessions, projects: SAMPLE_PROJECTS, transcripts: {
+    store: { items: [user(at(0, 15, 2), "Prepare the new checkout and check inventory sync."),
+      ...projectSessions.slice(1).map((s) => tool(at(0, 15, 2), { name: "ProjectCreate", started: { title: s.title!, session: s.id } })), bot(at(0, 15, 3), "Design finished the order summary. Checkout is updating the form. Inventory needs your approval to run the sync check.")] },
+    "store-1": { items: [user(at(0, 15, 2), "Update the checkout form")] },
+    "store-2": { items: [user(at(0, 15, 2), "Check inventory sync")] },
+    "store-3": { items: [bot(at(0, 15, 3), "Order summary ready")] },
+  }, ...more },
+});
+const projectsPage = (is: ProjectsAt): ScreenConfig => ({
+  start: { route: { route: "projects", params: {} }, tabs: ["session-panels", "session-docs"] },
+  world: { projects: SAMPLE_PROJECTS, extra: [{ pluginId: `canvas-projects-${is}`, entries: [{ id: "projects", spot: "main", key: "projects", component: "ProjectsStart" }], components: { ProjectsStart: () => <ProjectsSample at={is} /> } }] },
+});
+const routinesPage = (is: RoutinesAt): ScreenConfig => ({
+  start: { route: { route: "routines", params: {} }, tabs: ["session-panels", "session-docs"] },
+  world: { routines: SAMPLE_ROUTINES, extraSessions: routineRuns, extra: [{ pluginId: `canvas-routines-${is}`, entries: [{ id: "routines", spot: "main", key: "routines", component: "RoutinesStart" }], components: { RoutinesStart: () => <RoutinesSample at={is} /> } }] },
+});
+/** The runs of two routines, as sessions: only the one that waits comes forward in the sidebar. */
+const routineRuns = ([["r_packages1", 0, true], ["r_packages1", 1, false], ["r_packages1", 2, false], ["r_flaky0001", 0, false], ["r_flaky0001", 1, false]] as const).map(([routine, ago, waits]): SessionView => ({
+  id: waits ? "agent_now" : `run-${routine}-${ago}`, kind: "coding", backend: "Codex", computer: "Studio", root: "home/Studio/code/web-app", title: SAMPLE_ROUTINES.find((r) => r.id === routine)!.name, startedBy: { kind: "routine", routine },
+  startedAt: NOW - ago * 86_400_000 - 100 * 60_000, updatedAt: NOW, status: waits ? "prompting" : "stopped", ...(waits ? { needsYou: { cards: 1, questions: 0 } } : {}),
+}));
+const PROJECT: { id: string; title: string; notes: string; subject: string[]; config: ScreenConfig }[] = [
+  { id: "project", title: "Inside a project", notes: "The project in the bar with its menu and tools; in the main conversation the sessions where they were started; beside it all of them with search and filter.", subject: [".cl-project-tools", ".cl-members__row", ".cl-conv-started__row"], config: inProject(undefined) },
+  { id: "project-context", title: "What the person said about it", notes: "The goal, the folders with their environments, and the instructions.", subject: [".cl-members--about"], config: inProject(["members", "project"]) },
+  { id: "project-begin", title: "A project just made", notes: "Nothing said yet: the welcome, and what it could hand over first.", subject: [".cl-opening__card", ".cl-members__none"], config: inProject(undefined, {
+    extraSessions: projectSessions.slice(0, 1), transcripts: { store: { items: [] } }, suggestions: [
+      { title: "Look at the checkout", text: "Have a session read the checkout and list the steps a buyer takes on a phone, with what makes each one slow." },
+      { title: "Write the missing tests", text: "Hand the payment form to a session that writes tests for what it does today, before anything changes." },
+      { title: "Compare three layouts", text: "Start three sessions, each drawing one layout of the order summary, and tell me how they differ." },
+    ] }) },
+  { id: "projects", title: "The Projects page", notes: "Pinned ones first; each card says how the project stands, what needs the person, and where it runs.", subject: [".cv-projects__card[data-needs-you]", ".cv-projects__card[data-off]"], config: projectsPage("page") },
+  { id: "projects-menu", title: "A project's menu", notes: "Edit and pin.", subject: [".cv-start__menu"], config: projectsPage("menu") },
+  { id: "projects-none", title: "No project yet", notes: "What a project is, the button that makes one, and an example.", subject: [".cv-intro__example"], config: projectsPage("none") },
+  { id: "projects-new", title: "A new project", notes: "Its name with icon and colour, its goal, its folders on any environment, and the main agent.", subject: [".cv-project"], config: projectsPage("new") },
+  { id: "routines", title: "The Routines page", notes: "The person's coding routines on every environment, with what comes next and how the last run went. In the sidebar the runs are folded under their routine, and the one that waits comes forward.", subject: [".cv-routine[data-needs-you]", ".cv-routine[data-off]"], config: routinesPage("page") },
+  { id: "routines-runs", title: "A routine's runs", notes: "The newest first; each opens its session.", subject: [".cv-routine__run"], config: routinesPage("runs") },
+  { id: "routines-menu", title: "A routine's menu", notes: "Run now, pause, edit and delete.", subject: [".cv-start__menu"], config: routinesPage("menu") },
+  { id: "routines-none", title: "No routine yet", notes: "What a routine is, and the button that makes one.", subject: [".cv-projects__none"], config: routinesPage("none") },
+  { id: "routines-new", title: "A new routine", notes: "Its name, what it should do, when, the folder on any environment, and the agent.", subject: [".cv-project"], config: routinesPage("new") },
+  { id: "routines-edit", title: "A routine changed", notes: "The same; it stays on its environment.", subject: [".cv-routine__when"], config: routinesPage("edit") },
+  { id: "projects-edit", title: "A project changed", notes: "The same, with the icons and colours open. The main folder and agent stay as they were.", subject: [".cv-project__looks"], config: projectsPage("edit") },
+];
 export const screenStories: Story[] = [
-  { id: "screen/project", title: "Storefront project", width: 1240, height: 800, desktop: true, subject: [".cl-project-member"], render: () => <Screen config={{
-    start: { route: { route: "agent", params: { session: project.id } }, panels: [] },
-    world: { extraSessions: projectSessions, transcripts: {
-      store: { items: [user(at(0, 15, 2), "Prepare the new checkout and check inventory sync."), bot(at(0, 15, 3), "Design finished the order summary. Checkout is updating the form. Inventory needs your approval to run the sync check.")] },
-      "store-1": { items: [user(at(0, 15, 2), "Update the checkout form")] },
-      "store-2": { items: [user(at(0, 15, 2), "Check inventory sync")] },
-      "store-3": { items: [bot(at(0, 15, 3), "Order summary ready")] },
-    } },
-  }} /> },
+  ...PROJECT.map((x) => ({ id: `screen/${x.id}`, title: x.title, notes: x.notes, width: 1440, height: 900, desktop: true, subject: x.subject, render: () => <Screen config={x.config} /> })),
   ...TAB_TITLES.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: [".cl-window__panel .cl-panel-tabs [role=tab]", '.cl-window__panel [data-doc-area="Sheets"]'], render: () => <Screen config={s.config} /> })),
   ...POLISH.flatMap((s) =>
     SIZES.map((size) => ({

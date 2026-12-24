@@ -16,7 +16,14 @@ export const FILES: LibraryItem[] = [
   f(8, "beds.zip", "file", 200, "Export everything", { project: { id: "p1", name: "Garden" } }),
   f(9, "logo-sketch.png", "picture", 400, "A sign for the gate"),
 ];
+/** What chats made, not sessions. */
+export const CHAT_FILES: LibraryItem[] = [
+  { id: "o.chat-trip.trip-costs.csv", name: "trip-costs.csv", kind: "sheet", at: NOW - 0.2 * H, size: 96, session: "chat-trip", title: "Costs of the trip", chat: true, computer: "Studio" },
+  { id: "o.chat-reader.lease-notes.md", name: "lease-notes.md", kind: "document", at: NOW - 0.4 * H, size: 310, session: "chat-reader", title: "Questions about a lease", chat: true, computer: "Studio" },
+];
 const TEXT: Record<string, string> = {
+  "trip-costs.csv": "day,what,amount\n1,food,42.10\n1,train,18.00\n2,food,38.50\n3,food,27.90\n",
+  "lease-notes.md": "# The lease in short\n\nThe rent is fixed for the first year.\n\n- A raise needs three months' notice in writing\n- The deposit is two months' rent\n- Small repairs are the landlord's\n",
   "garden-plan.md": "# Garden plan\n\nFour beds, each 1.2 by 3 metres, running north to south.\n\n- Bed 1: tomatoes, basil\n- Bed 2: beans, sweetcorn, squash\n- Bed 3: carrots, onions\n- Bed 4: left empty this year\n\nWater early, before nine. In August every day, otherwise every third.\n",
   "seed-prices.csv": "seed,shop,price\ntomato,North,2.40\ntomato,Mill,2.10\nbean,North,1.80\nbean,Mill,1.95\ncarrot,North,1.20\n",
   "frost-dates.txt": "Last frost: 18 April\nFirst frost: 27 October\n",

@@ -9,6 +9,7 @@ import { flush } from "../../contracts/fakes/clock";
 import { SessionStore, type SessionRow } from "../../sessions/store";
 import { archiveMethods, HISTORY_EVENT_MAX_BYTES, HISTORY_PAGE_BYTES } from "../../sessions/archive-rpc";
 import { readLogRange } from "../../sessions/log-range";
+import { codingRoutineRun } from "../../contracts/approval-broker";
 import { ASKED_REPLY, botQuestions, questionTimeoutMs, tooManyOpenReply } from "../questions";
 import { MethodError } from "../rpc";
 import { planReadings, usagePlansMethods, type PlanReaders } from "../../usage/rpc";
@@ -240,6 +241,11 @@ describe("session.answer: a bot's AskUserQuestion is an open card, not a wait", 
     for (const origin of ["bot", "routine", "plugin", "agent", "peer", "task-notification", undefined] as const) {
       expect(questionTimeoutMs(origin)).toBe(UNATTENDED_CARD_TIMEOUT_MS);
     }
+    // A run of the person's own coding routine waits for them; a bot's routine doesn't.
+    expect(questionTimeoutMs("routine", undefined, true)).toBeUndefined();
+    expect(codingRoutineRun({ kind: "coding", startedBy: { kind: "routine", routine: "r_1" } })).toBe(true);
+    expect(codingRoutineRun({ kind: "side-thread", bot: "alpha", startedBy: { kind: "routine", routine: "r_1" } })).toBe(false);
+    expect(codingRoutineRun({ kind: "coding", startedBy: { kind: "user" } })).toBe(false);
     expect(UNATTENDED_CARD_TIMEOUT_MS).toBe(10 * 60 * 1000);
     let origin: TurnOrigin | undefined = "routine";
     const recorded: { type: string; by?: string }[] = [];

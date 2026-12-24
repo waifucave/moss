@@ -3,6 +3,26 @@ import { END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 export const S = {
   /** A session with no title yet (the canvas's wording, as the sidebar shows it). */
   untitled: "Untitled session",
+  // A project's line over its sessions.
+  editProject: "Edit project",
+  finishProject: "Finish project",
+  finishProjectWhat: "The main agent stops. Every session stays and goes on by itself.",
+  projectNotDone: "That didn't work. Try again.",
+  projectOff: (computer: string) => `${computer} is off`,
+  backTo: (name: string) => `Back to ${name}`,
+  pinProject: "Pin project",
+  unpinProject: "Unpin project",
+  cancel: "Cancel",
+  handOver: "Suggested sessions",
+  projectMenu: (name: string) => `More for ${name}`,
+  finishNamed: (name: string) => `Finish ${name}`,
+  tellAll: "Tell every session",
+  tellAllWords: "Tell every session of this project: ",
+  projectSettings: "Project settings",
+  // The top of a project's main conversation.
+  welcome: (name: string) => `Welcome to ${name}. Start with one thing or a whole list: each piece goes to a session of its own, and what they find comes back here. You can also give the project instructions or a routine.`,
+  looking: "Your goal and folder are being looked at. Suggestions follow in a moment.",
+  looked: "From your goal and folder, this could come first.",
   untitledChat: "New chat",
   bell: "Notices",
   bellWaiting: (n: number) => `Needs you (${n})`,
@@ -93,6 +113,8 @@ export const S = {
     "side-chat": "Side chat",
     tasks: "Background tasks",
     agent: "Agent",
+    members: "Sessions",
+    project: "Context",
   } as Record<string, string>,
   /** A bot's tab's slim column. */
   botColumn: "Details",
@@ -173,7 +195,6 @@ export const S = {
     folder: { name: "In the same folder", about: "Both sessions work on the same files." },
     worktree: { name: "In a worktree of its own", about: "A folder and a branch of its own, from the last commit." },
   },
-  cancel: "Cancel",
   besideFailed: "That didn't work. Try again.",
   // What other sessions wait for, under the page that starts one.
   waitingSessions: "Sessions that wait for you",
