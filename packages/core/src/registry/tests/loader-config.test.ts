@@ -1,8 +1,11 @@
 // The static outside-reach check `moss plugin validate` errors on (#234's review, F2 (c)): the cheap cases the
 // runtime guard also stops.
 import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { CLIENT_BARE_IMPORTS } from "@waifucave/moss-plugin-sdk";
-import { loaderOutsideIssues, loaderReach, pluginEntries } from "../loader-config";
+import { folderLoaderReach, folderLoaderReachInTurns, loaderOutsideIssues, loaderReach, pluginEntries } from "../loader-config";
 
 const reach = (tree: Record<string, unknown>) => {
   const text = Object.fromEntries(Object.entries(tree).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)]));
@@ -161,4 +164,29 @@ describe("what a client may import without shipping it (the layer's import map)"
   test("with no entries known, nothing is exempt", () => {
     expect(reach({ "client/index.tsx": jsx }).missing.map((m) => m.target)).toEqual(["react", "react/jsx-dev-runtime"]);
   });
+});
+
+test("read in turns, a folder's reach is the same, and what waits has its turn in between", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "moss-reach-"));
+  try {
+    const files: string[] = [];
+    const put = (path: string, text: string) => { mkdirSync(join(folder, path, ".."), { recursive: true }); writeFileSync(join(folder, path), text); files.push(path); };
+    put("moss.json", JSON.stringify({ manifest: 1, name: "many", host: { entry: "host/0.ts" }, client: { entry: "client/0.tsx" } }));
+    put("node_modules/dep/index.js", "module.exports = 1;");
+    put("node_modules/depth/index.js", "module.exports = 1;");
+    for (let i = 0; i < 300; i++) {
+      put(`host/${i}.ts`, `import "./${i + 1}"; import "dep"; import "dep/sub"; import "de"; import "../../out";`);
+      put(`client/${i}.tsx`, `import React from "react"; import "@scope/none"; export const A = () => <b>{${i}}</b>;`);
+    }
+    const once = folderLoaderReach(folder, files);
+    // "dep" is shipped; a name that only begins like a shipped one is not.
+    expect([...new Set(once.missing.filter((m) => m.file.startsWith("host/")).map((m) => m.target))]).toEqual(["de"]);
+    expect(once.outside).toHaveLength(300);
+    // 600 code files at 5 ms each by the test's clock: one turn for every 15 ms of them.
+    let t = 0, turns = 0;
+    expect(await folderLoaderReachInTurns(folder, files, { now: () => (t += 5), turn: async () => { turns++; } })).toEqual(once);
+    expect(turns).toBeGreaterThan(100);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

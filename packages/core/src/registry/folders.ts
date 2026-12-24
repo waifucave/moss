@@ -119,7 +119,7 @@ export function askedByPluginText(asker: string, name: string): string {
 }
 import { TreeProblem, folderReader, treeEntries } from "./tree";
 import { manifestPathIn } from "../old-names";
-import { folderLoaderReach, loaderOutsideIssues } from "./loader-config";
+import { folderLoaderReachInTurns, loaderOutsideIssues } from "./loader-config";
 import { blocking, during } from "../loop-watch";
 import { homesOf, outsideHomeIssues } from "./outside-homes";
 
@@ -194,7 +194,7 @@ export async function readPluginFolder(
   const id = tree.top.id ?? name;
   // Loader configs: what their `extends`, `paths` and package maps reach is code; reaching outside the tree makes the
   // whole plugin invalid (#234's review, F2): a plugin never pulls code or config in from elsewhere.
-  const loader = blocking(`registry: loader reach ${id}`, () => folderLoaderReach(folder, entries.map((e) => e.path)));
+  const loader = await during(`registry: loader reach ${id}`, () => folderLoaderReachInTurns(folder, entries.map((e) => e.path)));
   // Every plugin but a bundled one, which ships with the app and extends the repository's shared tsconfig: a development
   // folder's code runs in plugin processes too (#234's check 5, K3).
   const judged = opts.bundled !== true;
@@ -375,6 +375,8 @@ export class PluginFolders {
     const reads: ReadFolder[] = [];
     for (const s of blocking("registry: scan: the sources", () => this.#sources())) {
       const r = await this.#read(s);
+      // What came meanwhile (the window's first calls, a link) has its turn between two plugins.
+      await new Promise<void>((next) => { setImmediate(next); });
       stopped();
       if (r) reads.push(r);
     }
