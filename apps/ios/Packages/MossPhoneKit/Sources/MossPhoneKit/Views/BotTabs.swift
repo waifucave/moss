@@ -146,7 +146,7 @@ struct BotFiles: View {
             if !model.loaded { DaybreakConnecting(loading: "Opening files", retry: { await model.load() }) }
             else if fetching || paging { ProgressView() }
             else if replies.isEmpty && cursor == nil && (scanned || !model.hasEarlier) {
-                ContentUnavailableView { Label(model.errorText ?? "No files", moss: .library, size: 48) }
+                EmptyLine(model.errorText ?? "What \(model.title) sends you shows up here.")
                     .allowsHitTesting(false)
             }
         }

@@ -272,3 +272,7 @@ Routines are cards (corner 24, the rim): a clock, the name, when it runs, the th
 Cards on black (white on light): corner 25, the rim, 19 from the sides, rows of 54 with a thin line between them that begins where the words do; our sign 24, the name 17, a short grey value where one says something, an arrow. No line of explanation under a name any more; words about a card stand under it in 13. A cross left, "i" right (version and build), the search at the foot (on the iPad at the top, where the system puts it). The cards: this phone or iPad (and the environment); account, keys, devices; appearance, notifications; plugins, tools, OpenSky; private files, approval level; what plugins add. MOSS Code's Settings on the phones are the same page, so they change with it.
 
 Open: the Mac's Settings (one page with MOSS Code's on every desktop) are as they were. To build: tests that look for "Files", "Another computer", "Done" and the old rows; the engine's card for removing a plugin over the Plugins page; Android.
+
+## Pages with nothing on them (all devices, the owner's word, 2026-12-24)
+
+One line in the messages' size (17; 15 on the Mac), grey, centred: what will be there or what to do ("Ask Ember to make one."). No sign and no title that says it is empty. In the middle of a page; in the right sidebar 40 under its top.

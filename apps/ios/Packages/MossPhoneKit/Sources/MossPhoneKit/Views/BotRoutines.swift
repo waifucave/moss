@@ -40,9 +40,9 @@ struct BotRoutines: View {
                     } actions: { Button("Try again") { Task { await model.load() } } }
                 } else if model.routines == nil { DaybreakConnecting(loading: "Opening routines", compact: true, retry: { await model.load() }) }
                 else if model.routines?.isEmpty == true, plain {
-                    SideNone(title: "No routines", more: "Ask \(bot.name) to make one.").frame(maxHeight: .infinity, alignment: .top)
+                    SideNone(more: "Ask \(bot.name) to make one.").frame(maxHeight: .infinity, alignment: .top)
                 } else if model.routines?.isEmpty == true {
-                    ContentUnavailableView { Label("No routines", moss: .calendar, size: 48) } description: { Text("Ask \(bot.name) to make one.").foregroundStyle(Theme.subtle) }
+                    EmptyLine("Ask \(bot.name) to make one.")
                 }
             }
             .scrollEdgeEffectStyle(.soft, for: .bottom)

@@ -163,17 +163,16 @@ struct BotPlacePage: View {
                 if let settings { ComputersPage(model: settings) }
             case .agents: SideAgents(bot: bot, client: client, cards: cards, hostID: hostID).padding(.horizontal, 20).background(Color.cardsPage)
             case .memory:
-                empty("No memory yet", "What \(bot.name) remembers about you and your work is here.")
+                empty("What \(bot.name) remembers about you and your work shows up here.")
             case .screen:
-                empty("Nothing on \(bot.name)’s screen", "When \(bot.name) uses a tool that shows its work, like the browser, you can watch it here.")
+                empty("When \(bot.name) uses a tool that shows its work, like the browser, you can watch it here.")
             }
         }
         .navigationTitle(place.title)
         .navigationBarTitleDisplayMode(.inline)
     }
-    private func empty(_ title: String, _ more: String) -> some View {
-        ContentUnavailableView { Label(title, moss: place.icon, size: 48) } description: { Text(more).foregroundStyle(Theme.subtle) }
-            .background(Color.cardsPage)
+    private func empty(_ more: String) -> some View {
+        EmptyLine(more).frame(maxHeight: .infinity).background(Color.cardsPage)
     }
 }
 

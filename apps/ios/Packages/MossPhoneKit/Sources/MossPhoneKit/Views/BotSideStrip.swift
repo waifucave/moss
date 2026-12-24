@@ -99,13 +99,7 @@ struct BotSideStrip: View {
     @ViewBuilder private func words(_ entry: Entry) -> some View {
         switch entry {
         case .screen:
-            VStack(spacing: 4) {
-                Text("Nothing on \(bot.name)’s screen").font(.subheadline.weight(.semibold))
-                Text("When \(bot.name) uses a tool that shows its work, like the browser, you can watch it here.").font(.footnote).foregroundStyle(Theme.subtle)
-            }
-            .multilineTextAlignment(.center).padding(16)
-            .frame(maxWidth: .infinity, minHeight: 168)
-            .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            SideNone(more: "When \(bot.name) uses a tool that shows its work, like the browser, you can watch it here.")
         case .files:
             if let file { SideFile(file: file, bot: bot, client: client, onEscape: { if full { full = false } else { self.file = nil } }).id(file.id) } else { SideFiles(bot: bot, client: client) { file = $0 } }
         case .agents:
@@ -117,7 +111,7 @@ struct BotSideStrip: View {
         case .plugins:
             SidePlugins(model: settings, onPlugin: onPlugin)
         case .memory:
-            Text("\(bot.name) hasn’t written any memory yet.").font(.footnote).foregroundStyle(Theme.subtle)
+            SideNone(more: "What \(bot.name) remembers about you and your work shows up here.")
         }
     }
 }
@@ -203,15 +197,19 @@ private struct SideMark: View {
     var body: some View { MossGlyph(icon, size: 20).frame(width: 40, height: 40).background(Color(uiColor: .secondarySystemFill), in: .rect(cornerRadius: 10)) }
 }
 
-struct SideNone: View {
-    let title: String, more: String
+/// The one line of a page that holds nothing yet: what will be there, or what to do. That it is empty can be seen.
+struct EmptyLine: View {
+    let words: String
+    init(_ words: String) { self.words = words }
     var body: some View {
-        VStack(spacing: 4) {
-            Text(title).font(.subheadline.weight(.semibold))
-            Text(more).font(.footnote).foregroundStyle(Theme.subtle)
-        }
-        .multilineTextAlignment(.center).padding(.horizontal, 24).padding(.top, 40).frame(maxWidth: .infinity)
+        Text(words).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 32).frame(maxWidth: 420).frame(maxWidth: .infinity)
     }
+}
+/// The same in the strip, near its top.
+struct SideNone: View {
+    let more: String
+    var body: some View { EmptyLine(more).padding(.horizontal, -12).padding(.top, 40) }
 }
 
 /// What the bot sent in its replies, the newest first.
@@ -242,8 +240,8 @@ private struct SideFiles: View {
                     }
                 }
                 .padding(.leading, -8)
-            } else if failed { SideNone(title: "Can’t be reached right now", more: "They show again once your computer answers.") }
-            else if files != nil { SideNone(title: "No files yet", more: "What \(bot.name) sends you is here.") }
+            } else if failed { SideNone(more: "Your computer can’t be reached right now.") }
+            else if files != nil { SideNone(more: "What \(bot.name) sends you shows up here.") }
         }
         .scrollBounceBehavior(.basedOnSize)
         .task(id: bot.id) {
@@ -273,7 +271,7 @@ private struct SideFile: View {
                 FilePage(url: url, onEscape: onEscape).clipShape(.rect(cornerRadius: 14))
                 ShareLink(item: url) { Text("Share or open in…").padding(.horizontal, 16).frame(height: 36).background(Color(uiColor: .secondarySystemFill), in: .capsule) }
                     .buttonStyle(.plain).accessibilityIdentifier("side-share")
-            } else if failed { SideNone(title: "It couldn’t be opened", more: "It may have been moved, or your computer can’t be reached.") }
+            } else if failed { SideNone(more: "It couldn’t be opened. It may have been moved, or your computer can’t be reached.") }
             else { ProgressView().frame(maxWidth: .infinity).padding(.top, 60) }
         }
         .padding(.bottom, 16)
@@ -337,8 +335,8 @@ struct SideAgents: View {
                     }
                 }
                 .padding(.leading, -8)
-            } else if failed { SideNone(title: "Can’t be reached right now", more: "They show again once your computer answers.") }
-            else if agents != nil { SideNone(title: "No agents", more: "When \(bot.name) hands work to a coding agent, you can follow it here.") }
+            } else if failed { SideNone(more: "Your computer can’t be reached right now.") }
+            else if agents != nil { SideNone(more: "When \(bot.name) hands work to a coding agent, you can follow it here.") }
         }
         .scrollBounceBehavior(.basedOnSize)
         .task(id: bot.id) {

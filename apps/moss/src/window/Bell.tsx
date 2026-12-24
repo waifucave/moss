@@ -47,7 +47,7 @@ export function Bell({ notices, cards, bots }: { notices?: MossView["notices"]; 
       {open ? (
         <section className="bell__list" aria-label="Notifications">
           <h2>Notifications</h2>
-          {cards.length + items.length === 0 ? <p>Nothing new.</p> : <ul>
+          {cards.length + items.length === 0 ? <p>When a bot needs your answer, it shows up here.</p> : <ul>
             {cards.map((c) => {
               const bot = bots.find((b) => b.id === c.bot), name = bot?.name ?? "MOSS";
               return row(`card-${c.id}`, name, c.title ?? `${name} needs you`,

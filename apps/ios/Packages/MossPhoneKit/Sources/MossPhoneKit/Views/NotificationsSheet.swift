@@ -44,7 +44,7 @@ struct NotificationsSheet: View {
             .overlay {
                 if !cards.loaded { DaybreakConnecting(loading: "Checking requests", retry: { await cards.load() }) }
                 else if cards.cards.isEmpty, notices.notices.isEmpty, !cards.loadFailed {
-                    ContentUnavailableView { Label("Nothing new", moss: .checkCircle, size: 48) } description: { Text("When a bot needs your answer, it shows here.") }
+                    EmptyLine("When a bot needs your answer, it shows up here.")
                 }
             }
             .navigationTitle("Notifications")

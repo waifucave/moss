@@ -285,7 +285,7 @@ export function Memory(props: { bot: string; name: string }) {
   return (
     <section className="settings-section" data-settings="memory">
       {files === undefined ? <Pending /> : files === "waiting" ? <Waiting what="memory" />
-        : files.length === 0 ? <p className="muted small" data-memory-empty>{props.name} hasn't written any memory yet.</p> : (
+        : files.length === 0 ? <p className="side__none" data-memory-empty>What {props.name} remembers about you and your work shows up here.</p> : (
           <ul className="ma2-memory" data-memory-files>
             {files.map((f) => (
               <li key={f.path} data-memory-file={f.path}>

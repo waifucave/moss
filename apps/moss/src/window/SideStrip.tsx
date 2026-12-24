@@ -83,7 +83,8 @@ export function SideStrip(now: {
   );
 }
 
-const None = ({ children, more }: { children: ReactNode; more: string }) => <p className="side__none"><strong>{children}</strong>{more}</p>;
+/** The one line of a page that holds nothing: what will be there, or what to do. */
+const None = ({ children }: { children: ReactNode }) => <p className="side__none">{children}</p>;
 const kindOf = (name: string): string => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? "file").toUpperCase();
 
 function FileList({ bot, files, onFile, onHomeFile }: { bot: BotRow; files: readonly Attachment[]; onFile: (file: Attachment) => void; onHomeFile?: (path: string) => void }) {
@@ -104,7 +105,7 @@ export function FileView({ bot, file, bare }: { bot: string; file: Attachment; /
   return (
     <div className="side__file">
       <div className="side__sheet" data-kind={file.kind}>
-        {file.preview !== undefined ? <img src={file.preview} alt={file.name} /> : <None more="Open it to see it in its own app."><MossIcon name="file" size={44} />{kindOf(file.name)}</None>}
+        {file.preview !== undefined ? <img src={file.preview} alt={file.name} /> : <p className="side__none"><strong><MossIcon name="file" size={44} />{kindOf(file.name)}</strong>Open it to see it in its own app.</p>}
       </div>
       {file.n === undefined || bare === true ? null : <footer>
         <button type="button" className="side__do" onClick={() => act("open")}>Open</button>
@@ -120,8 +121,8 @@ function Plugins({ onPlugin }: { onPlugin: (id: string) => void }) {
   const [plugins, setPlugins] = useState<readonly PluginRow[] | "unknown">();
   useEffect(() => { let live = true; void bridge().plugins().then((p) => { if (live) setPlugins("waiting" in p ? "unknown" : p); }, () => { if (live) setPlugins("unknown"); }); return () => { live = false; }; }, []);
   if (plugins === undefined) return null;
-  if (plugins === "unknown") return <None more="They show again once your computer answers.">Can’t be reached right now</None>;
-  if (plugins.length === 0) return <None more="What you add in Settings is here.">No plugins yet</None>;
+  if (plugins === "unknown") return <None>Your computer can’t be reached right now.</None>;
+  if (plugins.length === 0) return <None>What you add in Settings shows up here.</None>;
   return <ul className="side__list">{plugins.map((p) => (
     <li key={p.id}><button type="button" onClick={() => onPlugin(p.id)}>
       <span className="found__icon"><MossIcon name="plugin" size={20} /></span>
@@ -146,8 +147,8 @@ function Agents({ bot }: { bot: BotRow }) {
     return () => { live = false; clearInterval(again); };
   }, [bot.id, bot.mood]);
   if (agents === undefined) return null;
-  if (agents === "unknown") return <None more="They show again once your computer answers.">Can’t be reached right now</None>;
-  if (agents.length === 0) return <None more={`When ${bot.name} hands work to a coding agent, you can follow it here.`}>No agents</None>;
+  if (agents === "unknown") return <None>Your computer can’t be reached right now.</None>;
+  if (agents.length === 0) return <None>When {bot.name} hands work to a coding agent, you can follow it here.</None>;
   return <ul className="side__list">{agents.map((a) => (
     <li key={a.id}><button type="button" onClick={() => { setFailed(undefined); void (bridge().openCodingSession?.(a.id) ?? Promise.resolve(false)).then((ok) => { if (!ok) setFailed(a.id); }, () => setFailed(a.id)); }}>
       {a.agent !== undefined ? <AgentMark backend={a.agent} size={28} /> : <span className="found__icon"><MossIcon name="terminal" size={20} /></span>}

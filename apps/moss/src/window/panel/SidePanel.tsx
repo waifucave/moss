@@ -154,7 +154,6 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
               : pictures === undefined ? <span>…</span>
               : (
                 <span className="ma2-none">
-                  <strong>Nothing on {name}'s screen</strong>
                   <span>When {name} uses a tool that shows its work, like the browser, you can watch it here.</span>
                 </span>
               )}
@@ -315,7 +314,7 @@ export function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string
     <section className="routines" aria-label={`${name}'s routines`}>
       <h3>Routines</h3>
       {routines === "waiting" ? <p className="routines__note">Waiting for the engine's routines.</p> : null}
-      {Array.isArray(routines) && routines.length === 0 ? <p className="routines__note">{name} has no routines yet. Ask {name} to make one.</p> : null}
+      {Array.isArray(routines) && routines.length === 0 ? <p className="side__none">Ask {name} to make one.</p> : null}
       <ul>
         {Array.isArray(routines) ? routines.map((r) => (
           <li key={r.id} className={`routine${r.paused ? " is-paused" : ""}`} data-routine={r.id} data-paused={r.paused ? "true" : "false"} data-state={r.state}>
