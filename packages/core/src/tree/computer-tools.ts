@@ -262,6 +262,9 @@ export const BROWSER_FOLLOWS_ATTACH = "MOSS's built-in browser opens a new tab o
 /** What a phone is, where the environments are explained. */
 export const PHONE_ENVIRONMENT = "A phone (kind phone) has the built-in browser only, while its MOSS app is open: attached to one, your shell, your file tools and apps don't work until you attach back.";
 
+/** What `computerTools` makes, by name: the approval check of a bot's calls knows them as MOSS's own (`CORE_TOOL_RULES`). */
+export const COMPUTER_TOOL_NAMES = ["list_environments", "attach_environment", "transfer_files"] as const;
+
 export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
   const self = () => d.directory.self();
   const list = () => environmentsOf({ directory: d.directory, names: d.names, attachedTo: d.router.attachedTo, ...(d.phones === undefined ? {} : { phones: d.phones() }), ...(d.router.attachedPhone === undefined ? {} : { attachedPhone: d.router.attachedPhone.device }) });
