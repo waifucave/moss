@@ -395,7 +395,9 @@ describe("order", () => {
   });
 });
 
-test("two messages of the person's, the second while the first one's turn waits for the drive: they stay in the order they were sent", async () => {
+const ends = (host: DurableSessionHost): string[] => host.history("b_alpha", { written: true }).flatMap((r) => (r.type === "turn_ended" ? [r.end.reason] : []));
+
+test("two messages of the person's, the second while the first one's turn waits for the drive: it waits behind it, and cuts nothing off", async () => {
   const { disk, host, driver } = await opened();
   disk.hold();
   const first = host.sendUser("b_alpha", user("one"));
@@ -404,9 +406,30 @@ test("two messages of the person's, the second while the first one's turn waits 
   await aWhile();
   expect(driver.turns).toHaveLength(0);
   disk.go();
-  await Promise.all([first, second]);
+  expect((await Promise.all([first, second])).map((r) => r.disposition)).toEqual(["turn", "queued"]);
+  await aWhile();
+  expect([driver.turns.length, ends(host)]).toEqual([1, []]);
+  driver.end({ text: "done" });
   await until(() => driver.turns.length === 2);
   expect(driver.turns.map((t) => ("text" in t.input ? t.input.text : ""))).toEqual(["one", "two"]);
-  expect(texts(host, "b_alpha")).toEqual(["one", "two"]);
+  expect(ends(host)).toEqual(["end_turn"]);
+  await host.close();
+});
+
+test("a message while the drive takes the end of a turn whose own message goes back in line: the first one is still first", async () => {
+  const { disk, host, driver } = await opened();
+  await host.sendUser("b_alpha", user("one"));
+  await until(() => driver.turns.length === 1);
+  disk.hold();
+  driver.end({ reason: "interrupted", held: true });
+  await until(() => disk.waiting().length > 0);
+  const second = host.sendUser("b_alpha", user("two"));
+  await aWhile();
+  disk.go();
+  expect((await second).disposition).toBe("queued");
+  await until(() => driver.turns.length === 2);
+  driver.end({ text: "done" });
+  await until(() => driver.turns.length === 3);
+  expect(driver.turns.map((t) => ("text" in t.input ? t.input.text : ""))).toEqual(["one", "one", "two"]);
   await host.close();
 });

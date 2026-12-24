@@ -91,7 +91,7 @@ describe("no internet: ask", () => {
     const c = computer();
     await c.say("luna", "one");
     await until(() => c.open().length === 1, "a card");
-    await flush(); // the turn that asked has ended
+    await Bun.sleep(0); // a person's answer comes after the turn that asked has ended, which is in the same tick
     c.open()[0]!.answer(false);
     await c.say("luna", "two");
     await c.say("wren", "three");
