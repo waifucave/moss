@@ -67,7 +67,9 @@ class KeptFiles(private val client: EngineClient?) {
         return when (kept.state) {
             KeptFile.State.deleted -> "Deleted from the library"
             KeptFile.State.away -> if (kept.id in here) null else kept.on?.let { "On $it, which is off" } ?: "On an environment that is off"
-            KeptFile.State.ready, KeptFile.State.none -> null
+            KeptFile.State.ready -> null
+            // (A reply's is opened from its place, as ever; what the person attached has only the library's copy.)
+            KeptFile.State.none -> if (file.state == "attached") "This file wasn't kept" else null
         }
     }
 

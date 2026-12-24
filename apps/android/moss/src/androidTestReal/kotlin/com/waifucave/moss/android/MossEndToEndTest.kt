@@ -242,6 +242,7 @@ class MossEndToEndTest {
             eventually("both cards") { conv.messages.any { m -> m.role == MessageRole.user && m.files.count { it.file != null } == 2 } }
             val sent = conv.messages.last { it.role == MessageRole.user && it.files.size == 2 }
             assertEquals(listOf(true, false), sent.files.map { it.picture })
+            assertEquals("note.txt", sent.files[1].name)
             eventually("the library has both") { client.keptFiles(sent.files.mapNotNull { it.file }).all { it.state == com.waifucave.moss.phone.model.KeptFile.State.ready && it.on != null } }
             val dir = java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "reply-files")
             val got = conv.fetchReplyFile(sent.files[1], sent, dir)

@@ -75,6 +75,17 @@ class KeptFilesTest {
         assertEquals(false, got?.exists())
     }
 
+    /** The library couldn't take it when it was sent: its card says so, and no press waits for it. A reply's opens from its place. */
+    @Test fun aFileTheLibraryHasNotSaysItWasNotKept() = runTest {
+        val kept = KeptFiles(FakeEngineClient(FakeEngineClient.Scenario.keptFiles)); val id = "file_" + "9".repeat(32)
+        kept.ask(listOf(id))
+        val sent = com.waifucave.moss.phone.model.ChatReplyFile(1, "huge.bin", false, "attached", file = id)
+        assertEquals("This file wasn't kept", kept.word(sent))
+        assertEquals(true, kept.shut(sent))
+        assertNull(kept.word(sent.copy(state = "ok")))
+        assertEquals(false, kept.shut(sent.copy(state = "ok")))
+    }
+
     /** One file has one size, on both phones and on a Mac: counted in thousands. */
     @Test fun aSizeIsWrittenAsOnTheIPhone() {
         assertEquals(listOf("0 bytes", "999 bytes", "18 KB", "2.3 MB", "48 MB", "1 MB", "1.24 GB", "52.4 MB"),
