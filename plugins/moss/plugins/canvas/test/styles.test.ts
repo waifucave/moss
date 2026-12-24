@@ -69,6 +69,13 @@ describe("the canvas stylesheet", () => {
     expect(rules.filter((r) => r.prelude.startsWith(".cv-port[data-port")).length).toBe(4);
   });
 
+  test("the new session page: buttons 8 in from the box's edge, words 16, a choice's arrow of 16 quiet, and a project's state in small words", () => {
+    const of = (prelude: string, property: string) => rules.find((r) => r.context.length === 0 && r.prelude === prelude && r.declarations.some((d) => d.property === property))?.declarations.find((d) => d.property === property)?.value;
+    expect([of(".cv-start__box", "padding"), of(".cv-start__field", "padding"), of(".cv-start__field", "min-height"), of(".cv-start__under", "margin-top")]).toEqual(["7px", "3px 8px 0", "53px", "8px"]);
+    expect([of('.cv-start__pill > svg[data-moss-icon^="chevron"]', "width"), of('.cv-start__pill > svg[data-moss-icon^="chevron"]', "color")]).toEqual(["16px", "var(--moss-color-text-muted)"]);
+    expect([of(".cv-projects__open", "font-size"), of(".cv-projects__state", "font-size")]).toEqual(["var(--moss-font-size-control)", "var(--moss-font-size-label)"]);
+  });
+
   test("the room a block feels the cursor in lies under every block's card, so a press on a block close to another is that block's own", () => {
     const of = (prelude: string, property: string) => rules.find((r) => r.context.length === 0 && r.prelude === prelude)?.declarations.find((d) => d.property === property)?.value;
     // A block is no layer of its own: its card is one, above the "near" area of any other.

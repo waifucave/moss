@@ -56,6 +56,7 @@
   background: transparent;
   color: inherit;
   font: inherit;
+  font-size: var(--moss-font-size-control);
   text-align: start;
   cursor: pointer;
 }
@@ -84,7 +85,7 @@
 
 .cv-projects__state {
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-control);
+  font-size: var(--moss-font-size-label);
 }
 
 

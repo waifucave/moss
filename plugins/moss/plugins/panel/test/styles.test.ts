@@ -73,8 +73,12 @@ describe("side cards give a name the room, then fade it, never an ellipsis (docs
   });
 
   test("the overview's signs are drawn 20, their words 10 after them, and Create PR is a small button of small words", () => {
-    expect([decl(".cl-session__row > .cl-panel-icon", "width"), decl(".cl-session__row", "gap"), decl(".cl-session__tile", "margin")]).toEqual(["20px", "10px", "0 2px"]);
+    expect([decl(".cl-session__pr-icon > .cl-panel-icon", "width"), decl(".cl-session__row", "gap"), decl(".cl-session__tile", "margin")]).toEqual(["20px", "10px", "0 2px"]);
     expect([decl(".cl-session__button", "font-size"), decl(".cl-session__button", "height"), decl(".cl-session__button", "padding")]).toEqual(["var(--moss-font-size-label)", "24px", "0 8px"]);
+  });
+
+  test("a file of the library: a picture with a corner of 16, its name and what is under it 14, 8 in", () => {
+    expect([decl('.cl-library__file[data-look="grid"] > .cl-library__thumb', "border-radius"), decl('.cl-library__file[data-look="grid"] > .cl-library__under', "font-size")]).toEqual(["16px", "var(--moss-font-size-control)"]);
   });
 
   test("a task's steps stand 36 apart in small words, its row's end 10 from the card's", () => {

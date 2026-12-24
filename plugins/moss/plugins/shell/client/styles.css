@@ -2594,8 +2594,8 @@ button.cl-tab--start[data-selected] {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin-bottom: 10px;
-  padding: 0 14px;
+  margin-bottom: 11px;
+  padding: 0 16px;
 }
 
 .cl-recent-files__title,
@@ -2625,12 +2625,13 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-recent-files__card {
+  --cl-recent-line: light-dark(var(--moss-color-hairline), color-mix(in srgb, var(--moss-color-text) 12%, transparent));
   display: flex;
   flex-direction: column;
   min-width: 0;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--moss-color-hairline);
+  border: 1px solid var(--cl-recent-line);
   border-radius: var(--moss-radius-large);
   background: transparent;
   color: var(--moss-color-text);
@@ -2650,8 +2651,8 @@ button.cl-tab--start[data-selected] {
   justify-content: center;
   height: 101px;
   overflow: hidden;
-  border-bottom: 1px solid var(--moss-color-hairline);
-  background: var(--moss-color-control);
+  border-bottom: 1px solid var(--cl-recent-line);
+  background: light-dark(var(--moss-color-control), var(--moss-composer-background));
 }
 
 /* A page that comes up from the foot of its frame. */
@@ -2674,7 +2675,8 @@ button.cl-tab--start[data-selected] {
   align-items: center;
   gap: 8px;
   height: 39px;
-  padding: 0 12px;
+  padding: 0 11px;
+  background: light-dark(transparent, color-mix(in srgb, var(--moss-color-text) 3%, transparent));
 }
 
 /* A long name fades before its ending, as a tab's does. */
@@ -2685,4 +2687,5 @@ button.cl-tab--start[data-selected] {
 .cl-recent-files__when {
   flex: none;
   color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
 }

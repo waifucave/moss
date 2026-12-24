@@ -1049,7 +1049,7 @@ li:first-child > .cl-settings__group {
 }
 
 /* MOSS Code's Settings (`data-code-settings`), measured from the owner's reference of 2026-12-22 (picture 114): a window over the darkened
-   app, its list with a thin line between the groups, one-line rows of 53, headings in semibold, small labels as filled chips, every choice in
+   app, its list with a thin line between the groups, one-line rows of 53, headings in medium, small labels as round filled chips, every choice in
    one filled track. MOSS has its own page and keeps the look above. */
 [data-code-settings] {
   position: relative;
@@ -1142,7 +1142,7 @@ li:first-child > .cl-settings__group {
 /* A choice fills its track, a good step lighter; every one of them in the text's colour. */
 [data-code-settings] .cl-settings__segmented {
   gap: 0;
-  padding: 0;
+  padding: 0 1px;
 }
 
 [data-code-settings] .cl-settings__segment {
@@ -1151,6 +1151,8 @@ li:first-child > .cl-settings__group {
 }
 
 [data-code-settings] .cl-settings__segment[aria-checked="true"] {
+  margin: 0 -1px;
+  padding: 0 13px;
   background: light-dark(var(--moss-color-selected), color-mix(in srgb, var(--moss-color-text) 21.5%, transparent));
 }
 

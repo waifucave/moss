@@ -357,7 +357,7 @@ button.cl-session__row[aria-current="true"] {
   color: var(--cl-quiet-lifted, var(--moss-color-text-muted));
 }
 
-.cl-session__button > svg[data-moss-icon][width] path {
+.cl-session .cl-session__button > svg[data-moss-icon][width] path {
   stroke-width: 2.4;
 }
 
@@ -1194,7 +1194,7 @@ button.cl-session__row[aria-current="true"] {
 
 /* Under the tiles the files stand a little further off. */
 .cl-page__makes + .cl-library__files {
-  margin-top: 40px;
+  margin-top: 41px;
 }
 
 /* A file out of view costs nothing to lay out: the list can hold thousands. */
@@ -1307,9 +1307,17 @@ button.cl-session__row[aria-current="true"] {
   white-space: nowrap;
 }
 
-.cl-library__file[data-look="grid"] > .cl-library__name,
+.cl-library__file[data-look="grid"] > .cl-library__name {
+  padding: 0 8px;
+}
+
 .cl-library__file[data-look="grid"] > .cl-library__under {
-  padding: 0 6px;
+  padding: 0 8px;
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-library__file[data-look="grid"] > .cl-library__thumb {
+  border-radius: 16px;
 }
 
 .cl-library__file[data-look="list"] > .cl-library__name {

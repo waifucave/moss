@@ -69,6 +69,15 @@
   gap: 8px;
 }
 
+/* Beside the title the signs stand 32 apart, the main button 12 after them. */
+.cl-page__head > .cl-page__actions {
+  gap: 4px;
+}
+
+.cl-page__head > .cl-page__actions > :is([data-main], :has(> [data-main])):not(:first-child) {
+  margin-left: 8px;
+}
+
 .cl-page__row {
   display: flex;
   flex-wrap: wrap;
@@ -118,14 +127,29 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   height: 28px;
-  padding: 0 10px;
+  padding: 0 9px;
   border: none;
   border-radius: var(--moss-radius-medium);
   background: none;
   color: var(--moss-color-text);
   white-space: nowrap;
+}
+
+/* The arrow of a button with a menu: 9 by 5, quiet, 12 after the words. */
+.cl-page button.cl-page__button[aria-haspopup="menu"] {
+  padding-right: 6px;
+}
+
+.cl-page__button > svg[data-moss-icon="chevron-down"] {
+  width: 16px;
+  height: 16px;
+  color: color-mix(in srgb, currentColor 61%, transparent);
+}
+
+.cl-page .cl-page__button > svg[data-moss-icon="chevron-down"][width] path {
+  stroke-width: 1.8;
 }
 
 .cl-page button.cl-page__button:hover,
@@ -163,23 +187,30 @@
   color: var(--moss-color-text);
 }
 
+/* Its sign is 14 across. */
+.cl-page__icon-button > svg[data-moss-icon][width="16"] {
+  width: 17px;
+  height: 17px;
+}
+
 .cl-page__search {
   box-sizing: border-box;
   display: flex;
   flex: 0 1 240px;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 240px;
   height: 28px;
   padding: 0 8px;
   border-radius: var(--moss-radius-medium);
-  background: var(--moss-color-control);
-  color: var(--moss-color-text-muted);
+  background: light-dark(var(--moss-color-control), var(--moss-color-selected));
+  color: var(--cl-quiet-lifted, var(--moss-color-text-muted));
 }
 
 .cl-page__search[data-wide] {
   flex: 1 1 auto;
   width: auto;
+  background: light-dark(var(--moss-color-control), var(--moss-color-raised));
 }
 
 .cl-page__search:focus-within {
@@ -197,7 +228,7 @@
 }
 
 .cl-page__field::placeholder {
-  color: var(--moss-color-text-placeholder);
+  color: inherit;
 }
 
 .cl-page__field::-webkit-search-cancel-button {
@@ -207,6 +238,7 @@
 .cl-page__key {
   display: inline-flex;
   flex: none;
+  box-sizing: border-box;
   align-items: center;
   justify-content: center;
   min-width: 18px;
@@ -220,13 +252,13 @@
 
 /* What the person can make new (makes.tsx), as measured on 127: tiles of 120 by 84, 8 apart, their colours in the component. */
 .cl-page__makes {
-  margin-top: 28px;
+  margin-top: 29px;
 }
 
 .cl-page__makes-title {
   margin: 0;
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-label);
+  font-size: var(--moss-font-size-caption);
   font-weight: var(--moss-font-weight-regular);
 }
 
@@ -240,7 +272,7 @@
 .cl-page button.cl-page__make {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   padding: 0;
   border: none;
   background: none;
@@ -290,6 +322,7 @@
 
 .cl-page__make-name {
   padding-left: 2px;
+  font-size: var(--moss-font-size-label);
 }
 
 /* A menu under the button that opens it. */
@@ -310,12 +343,17 @@
 .cl-page__looks {
   display: flex;
   flex: none;
+  margin: 0 4px;
   border-radius: var(--moss-radius-medium);
   background: var(--moss-color-raised);
 }
 
+.cl-page .cl-page__looks button.cl-page__icon-button {
+  width: 27px;
+}
+
 .cl-page__looks button.cl-page__icon-button[aria-pressed="true"] {
-  background: var(--moss-color-selected);
+  background: light-dark(var(--moss-color-selected), color-mix(in srgb, var(--moss-color-text) 21.5%, transparent));
 }
 
 /* A narrow window: the controls go under the title. */

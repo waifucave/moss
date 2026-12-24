@@ -432,7 +432,7 @@
 }
 
 .cl-diff :is(.cl-diff-file__toggle, .cl-diff-unfold) > svg[data-moss-icon][width] path,
-.cl-diff-title__pick > svg[data-moss-icon][width] path {
+.cl-diff-title .cl-diff-title__pick > svg[data-moss-icon][width] path {
   stroke-width: 1.6;
 }
 
