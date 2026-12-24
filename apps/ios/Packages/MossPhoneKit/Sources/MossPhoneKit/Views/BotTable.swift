@@ -168,7 +168,7 @@ struct TableBubble: View {
     var body: some View {
         let limit = BotTable.top(bounds), kept = words.rows.count >= BotTable.long
         BotTable(words: words, edge: ChatRhythm.horizontal, keepsHeads: kept) { heads = $0 }
-            .clipShape(BubbleShape(radius: ChatRhythm.radius))
+            .clipShape(RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
             .modifier(ReplyBubble(style: .bubbles, wide: true, horizontal: 0, vertical: 0, rim: true))
             .modifier(CutAtTop(on: kept, limit: limit, heads: heads))
             .accessibilityElement(children: .contain)
@@ -181,7 +181,7 @@ private struct CutAtTop: ViewModifier {
     func body(content: Content) -> some View {
         if on {
             content.mask {
-                BubbleShape(radius: ChatRhythm.radius).visualEffect { [limit, heads] shape, place in
+                RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous).visualEffect { [limit, heads] shape, place in
                     shape.offset(y: min(max(0, limit - place.frame(in: .global).minY), max(0, place.size.height - heads)))
                 }
             }

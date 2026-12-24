@@ -225,8 +225,8 @@ struct GrowingGround: Shape {
     let grown: Double
     let radius: CGFloat
     func path(in rect: CGRect) -> Path {
-        let w = max(1, from.width + (rect.width - from.width) * grown), h = max(1, from.height + (rect.height - from.height) * grown)
-        return BubbleShape(radius: radius).path(in: CGRect(x: rect.minX, y: rect.maxY - h, width: w, height: h))
+        let w = max(2 * radius, from.width + (rect.width - from.width) * grown), h = max(2 * radius, from.height + (rect.height - from.height) * grown)
+        return RoundedRectangle(cornerRadius: radius, style: .continuous).path(in: CGRect(x: rect.minX, y: rect.maxY - h, width: w, height: h))
     }
 }
 
@@ -235,7 +235,7 @@ struct GivesWay: View {
     let from: Becoming
     @State private var gone = false
     var body: some View {
-        BubbleShape(radius: ChatRhythm.radius).fill(Theme.botBubble)
+        RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous).fill(Theme.botBubble)
             .overlay(alignment: .leading) { Text(from.words).font(.body).foregroundStyle(Theme.subtle).lineLimit(1).padding(.horizontal, ChatRhythm.horizontal) }
             .frame(width: from.size.width, height: from.size.height)
             .animation(.linear(duration: MessageMotion.oldWords)) { $0.opacity(gone ? 0 : 1) }

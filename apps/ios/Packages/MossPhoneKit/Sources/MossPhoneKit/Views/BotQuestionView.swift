@@ -28,7 +28,7 @@ struct BotQuestionView: View {
             .overlay(alignment: .topLeading) { page(run.at, live: true).id(run.at).transition(.opacity) }
         .overlay(alignment: .topTrailing) { if run.all > 1 { turns } }
         .padding(ChoiceStyle.inset)
-        .background(Theme.botBubble, in: BubbleShape(radius: ChatRhythm.radius))
+        .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
         .cardRim(ChatRhythm.radius)
         .frame(maxWidth: 440, alignment: .leading)
         .accessibilityElement(children: .contain).accessibilityLabel("\(asker) asks")

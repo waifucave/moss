@@ -797,6 +797,8 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .conversation[data-floating] { --moss-bubble-radius: 24px; }
 /* A message's corner, on its files, pictures and cards too: 24, in Apple's continuous shape (corners.ts says how far and how square). */
 .conversation[data-floating] :is(.bubble, .attachment, .ask, .basic-session, .basic-reply[data-part="choices"], .reply-files__img, .basic-photos__open, .basic-map__view) { border-radius: var(--corner, 24px); corner-shape: superellipse(var(--square, 1)); }
+/* A message without a rim has Apple's outline itself (corners.ts), where the browser can draw one. */
+.conversation[data-floating] .bubble:not(:has(> .bubble__rim)) { border-shape: var(--outline, none); }
 .conversation[data-floating] .bubble__rim { corner-shape: inherit; }
 /* A bot's lines stand as far apart as the person's, so a message of one line is as high from either. */
 .conversation[data-floating] .bubble.cl-conv-md { line-height: 1.4; }

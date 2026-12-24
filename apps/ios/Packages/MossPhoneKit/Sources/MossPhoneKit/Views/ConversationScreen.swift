@@ -528,7 +528,7 @@ struct TurnBubble: View {
             ThinkingDots()
         }
         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 16)
-        .background(Theme.botBubble, in: BubbleShape(radius: ChatRhythm.radius))
+        .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
     }
 }
 
@@ -641,7 +641,7 @@ struct ReplyBubble: ViewModifier {
                 .frame(maxWidth: wide || bounds.isEmpty ? nil : bounds.width * 0.70, alignment: .leading)
         } else if style.hasBubble {
             content.padding(.horizontal, horizontal).padding(.vertical, vertical)
-                .background(Theme.botBubble, in: BubbleShape(radius: ChatRhythm.radius))
+                .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
                 .bubbleRim(rim)
                 .frame(maxWidth: wide || bounds.isEmpty ? nil : bounds.width * 0.70, alignment: .leading)
         } else {
@@ -900,7 +900,7 @@ struct MessageRow: View, Equatable {
                     // In a bot's conversation the person's bubble wears the bot's face colour, with white words (the neutral one's flip);
                     // a coding session has no face colour and keeps the neutral bubble.
                     .foregroundStyle(visual?.accent.map { CardPalette.bubbleInk($0) } ?? Theme.userBubbleText)
-                    .background(visual?.accent.map { CardPalette.bubble($0) } ?? Theme.userBubble, in: BubbleShape(radius: style.hasBubble ? ChatRhythm.radius : 20))
+                    .background(visual?.accent.map { CardPalette.bubble($0) } ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: style.hasBubble ? ChatRhythm.radius : 20, style: .continuous))
                 if let mark {
                     DeliveryMarkView(mark: mark)
                         .padding(.trailing, mark == .taken ? ChatRhythm.horizontal : 0)
@@ -928,7 +928,7 @@ struct MessageRow: View, Equatable {
                 }
                 .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
                 .frame(maxWidth: .infinity, alignment: .center)
-                .background(Theme.botBubble, in: BubbleShape(radius: ChatRhythm.radius))
+                .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
                 .accessibilityElement(children: .combine)
             } else {
                 Text(message.text).font(.footnote).foregroundStyle(Theme.subtle)
