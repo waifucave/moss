@@ -40,7 +40,7 @@ interface LateResults {
   hasLate(): boolean;
 }
 
-function lateResultsOf(s: AgentSession): LateResults | undefined {
+export function lateResultsOf(s: AgentSession): LateResults | undefined {
   const l = s as Partial<LateResults>;
   return typeof l.onLate === "function" && typeof l.hasLate === "function" ? (l as LateResults) : undefined;
 }

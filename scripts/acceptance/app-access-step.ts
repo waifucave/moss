@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { callTurn, fail, pluginsListing, until, type ExampleCtx } from "./example-steps";
 import { scaled } from "./time-scale";
 
-export const APP_ACCESS_STEP = "OpenSky asks app by app: the person's own browser by its old name is no browser here, and js is told that it is an app, with no card; as an app it is asked for on one small card; refused, js is told, nothing opens, and the next call only offers the browser of MOSS; the list in Settings has the answer, set back to Ask it asks again; a bot isn't held by the question and hears the answer; an ordinary app allowed once is opened and read until the turn ends (Linux and Windows runners)";
+export const APP_ACCESS_STEP = "OpenSky asks app by app: the person's own browser by its old name is no browser here, and js is told that it is an app, with no card; as an app it is asked for on one small card; refused, js is told, nothing opens, and the next call only offers the browser of MOSS; the list in Settings has the answer, set back to Ask it asks again; a bot isn't held by the question and hears the answer; an ordinary app allowed once is opened and read until the turn ends (Linux and Windows runners); on a Mac where MOSS Screen can't look at apps, one card says what can be done instead";
 
 const CHROME = /^opensky:(?:google-chrome|com\.google\.chrome|(?:.*[\\/])?chrome\.exe)$/i;
 
@@ -113,9 +113,17 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
   // On Windows by its program's name: this run has a home of its own, and Windows then lists almost none of the Start menu, where the name is.
   const browse = `await cua.getApp("${process.platform === "win32" ? "chrome" : "Google Chrome"}"); nodeRepl.write("OPENED");`;
   const refused = await answer(browse, "refuse");
-  // A Mac whose helper has none of macOS's permissions: the card for those comes first, and is all that can be shown there.
-  if (process.platform === "darwin" && refused.offered.some((c) => c.options.some((o) => o.id === "setup"))) {
-    lines.push("Google Chrome: macOS's permissions are missing here, and the card offers to set them up; its own question, Settings and the bot's part: not run here");
+  // A Mac where MOSS Screen can't look at apps: it isn't in a run from source, or has none of macOS's permissions. Then the app can't be asked for yet, and the
+  // one card says what the person can do instead. A Mac where it can goes on below.
+  if (process.platform === "darwin" && refused.asked.length === 0) {
+    const card = refused.offered[0], title = card?.fields?.title?.text ?? "";
+    const setup = card?.options.some((o) => o.id === "setup") === true;
+    if (refused.offered.length !== 1 || !(setup ? /^Allow .+ to use Google Chrome\?$/ : /^Use .+'s browser instead\?$/).test(title)) fail(`MOSS Screen can't look at apps here: ${refused.offered.length} card(s) ("${title}"), expected the one that says what can be done; js said: ${refused.text.slice(0, 300)}`);
+    if (!/^SAID:/.test(refused.text)) fail(`MOSS Screen can't look at apps here, yet js said: ${refused.text.slice(0, 300)}`);
+    const chosen = await answer(browse, "refuse", "builtin");
+    if (chosen.offered.length !== 1 || !/The person chose MOSS's own browser instead of "Google Chrome"/.test(chosen.text)) fail(`MOSS's browser chosen, js said: ${chosen.text.slice(0, 300)} (${chosen.offered.length} card(s))`);
+    nothingOpened("MOSS Screen can't look at apps");
+    lines.push(`as an app, where MOSS Screen ${setup ? "has none of macOS's permissions" : "can't run"}: one card, "${title}", nothing opened, and with MOSS's browser chosen js was told to use it; the app's own question, Settings, the bot's part and Allow once: not run here`);
     return lines.join("; ");
   }
   const question = /^Allow .+ to use Google Chrome\?$/;

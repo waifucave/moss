@@ -241,6 +241,13 @@ describe("the search window", () => {
     expect(shows()).toBe('archive:{"session":"o1","title":"Before it all"}');
   });
 
+  test("environments that couldn't be asked are named under what was found", async () => {
+    PACE.typedMs = 1;
+    await mount({ answers: { "session.search": () => ({ hits: [], old: [], reading: false, cut: false, away: ["Laptop", "Studio"] }) } });
+    await key("k", mod()); await type("lantern", 30);
+    expect(screen.getByText("Laptop and Studio can't be reached now, so what was said there may be missing.")).toBeTruthy();
+  });
+
   test("words found in a session open it at that message, each press anew; from anywhere else it opens as ever", async () => {
     PACE.typedMs = 1;
     const at: unknown[] = [];

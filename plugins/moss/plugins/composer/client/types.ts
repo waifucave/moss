@@ -16,6 +16,8 @@ export interface ComposerAttachment {
   path?: string;
   /** An asset URL the host resolved for an image's thumbnail. */
   previewUrl?: string;
+  /** A part of a page the person pointed at: its picture is drawn small with its name and this, the page, beside it. */
+  place?: string;
 }
 
 export interface ComposerMessage {
@@ -230,6 +232,8 @@ export interface ComposerProps {
   /** The bot's main conversation has a turn running: a message sent now interrupts it (spec §6.4). */
   running?: boolean;
   onStop?: () => void;
+  /** Over a background agent's transcript in the tasks, whose head stops it: no stop here, and the arrow stands also while there is nothing to send. */
+  task?: true;
   /** Set while no computer running the bot can be reached: the draft stays, sending waits (spec
    *  §6.4: sending needs a live connection). */
   asleep?: { reason: string };

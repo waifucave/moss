@@ -296,7 +296,7 @@ export interface SessionMeta {
   owes?: true;
   /** Which computer keeps a session that was handed over (agents/moves.ts), by the move that brought it there. Its log says where
    *  it began, never who keeps it now, so this decides here whether the session is a copy. `heard`: its agent waits to be told. */
-  kept?: { by: string; move: string; heard?: { label: string; text: string } };
+  kept?: { by: string; move: string; heard?: { label: string; text: string }; /** This environment's own, which the others list (`toList`): its conversation goes only where it was opened. */ own?: true; /** A copy without its conversation, as its environment lists it (`listAs`). */ listed?: { status: SessionStatus; at: number; needsYou: SessionView["needsYou"] } };
   /** Where it was before and where what went along lies now, oldest first (`named-files.ts`). */
   moved?: Moved[];
   /** It is being handed to another computer, which hasn't said yet that it has it: nothing runs or is written here meanwhile.
@@ -2033,13 +2033,7 @@ export class DurableSessionHost implements SessionHost {
    */
   async remove(id: string): Promise<{ id: string; bot?: string; kind: SessionKind }[]> {
     if (!this.#sessions.has(id)) throw new ContractError("not_found", `no session ${id}`);
-    const order: Hosted[] = [];
-    const walk = (sid: string): void => {
-      for (const child of [...this.#sessions.values()]) if ((child.meta.parent === sid || child.meta.sideOf === sid) && !order.includes(child)) walk(child.meta.id);
-      const s = this.#sessions.get(sid);
-      if (s && !order.includes(s)) order.push(s);
-    };
-    for (const v of [...this.versionsOf(id), id]) walk(v);
+    const order = this.#goesWith(id);
     const out: { id: string; bot?: string; kind: SessionKind }[] = [];
     for (const s of order) {
       const sid = s.meta.id;
@@ -2059,6 +2053,20 @@ export class DurableSessionHost implements SessionHost {
       out.push({ id: sid, ...(s.meta.bot === undefined ? {} : { bot: s.meta.bot }), kind: s.meta.kind });
     }
     return out;
+  }
+
+  /** A session and all that is deleted with it, the ones it started first: its side chats, its agents and threads, a chat's versions. */
+  goesWith(id: string): SessionView[] { return this.#goesWith(id).map((s) => ({ ...s.view })); }
+
+  #goesWith(id: string): Hosted[] {
+    const order: Hosted[] = [];
+    const walk = (sid: string): void => {
+      for (const child of [...this.#sessions.values()]) if ((child.meta.parent === sid || child.meta.sideOf === sid) && !order.includes(child)) walk(child.meta.id);
+      const s = this.#sessions.get(sid);
+      if (s && !order.includes(s)) order.push(s);
+    };
+    for (const v of [...this.versionsOf(id), id]) walk(v);
+    return order;
   }
 
   /** Lane BT's restore: picks up the sessions whose files came back into `transcripts/` (a bot brought back from the
@@ -2716,6 +2724,50 @@ export class DurableSessionHost implements SessionHost {
 
   /** Whether this computer keeps it: its log is the one that goes on. */
   keptHere(id: string): boolean { const s = this.#sessions.get(id); return s !== undefined && !s.copy && s.meta.arriving === undefined; }
+
+  /** Whether this environment has the session from another one's list alone, its conversation not here. */
+  listedOnly(id: string): boolean { return this.#sessions.get(id)?.meta.kept?.listed !== undefined; }
+
+  /** What the person's other environments list a coding session kept here by. From the first time on, what is changed of it anywhere is
+   *  told to the others (`told`). */
+  toList(id: string): { view: SessionView; meta: HandedMeta } {
+    const s = this.#must(id);
+    if (s.meta.kept === undefined && this.#computer !== undefined) this.#writeMeta(s, { kept: { by: this.#computer, move: id, own: true } });
+    return { view: this.#viewOf(s), meta: this.handedMeta(id) };
+  }
+
+  /** A coding session `from` keeps, as it lists it: shown here under it. One whose conversation is here follows by its records. */
+  listAs(view: SessionView, meta: HandedMeta, from: string): void {
+    let s = this.#sessions.get(view.id);
+    if (s !== undefined && (!s.copy || s.meta.kept?.listed === undefined)) return;
+    const listed = { status: view.status, at: view.updatedAt, needsYou: view.needsYou };
+    if (s === undefined) {
+      this.ingest(view, [], { from, late: false, arriving: true });
+      s = this.#must(view.id);
+      this.#writeMeta(s, { ...Object.fromEntries(HANDED_META.map((k) => [k, meta[k]])), arriving: undefined, kept: { by: from, move: view.id, listed }, computer: from });
+    } else {
+      // Its name, pin and archive come with what is told of it, where the last change wins.
+      const { root, backend, model, effort, level, awake } = view;
+      this.#writeMeta(s, { root, backend, model, effort, level, awake, kept: { by: from, move: view.id, listed }, computer: from });
+    }
+    this.#emitView(s);
+  }
+
+  /** The whole conversation of a listed one has come: a copy like any other from now on. */
+  hasWhole(id: string): void {
+    const s = this.#must(id);
+    if (s.meta.kept?.listed === undefined) return;
+    const { listed: _until, ...kept } = s.meta.kept;
+    this.#writeMeta(s, { kept });
+    this.#emitView(s);
+  }
+
+  /** `from` keeps none but these any more: what was only listed of its others goes. */
+  listNoMore(from: string, but: ReadonlySet<string>): string[] {
+    const gone = [...this.#sessions.values()].filter((s) => s.copy && s.meta.kept?.listed !== undefined && s.meta.kept.by.toLowerCase() === from.toLowerCase() && !but.has(s.meta.id));
+    for (const s of gone) { this.forget(s.meta.id); this.#removeFiles(s.meta); }
+    return gone.map((s) => s.meta.id);
+  }
 
   told(id: string): ToldSession {
     const { meta } = this.#must(id);
@@ -4243,7 +4295,9 @@ export class DurableSessionHost implements SessionHost {
   #viewOf(s: Hosted): SessionView {
     const graph = this.graph.has(s.meta.id) ? this.graph.fields(s.meta.id) : {};
     // The icon is the store's, never what a copied view carried: the one place every list, get and `session_changed` is built.
-    const { icon: _copied, turnTokens: _then, ...view } = structuredClone(s.view);
+    const { icon: _copied, turnTokens: _then, ...was } = structuredClone(s.view);
+    const listed = s.meta.kept?.listed;
+    const view = listed === undefined ? was : { ...was, status: listed.status, updatedAt: listed.at, listed: true as const };
     // So are a project's name and its main session's pin; a finished one's sessions stand alone, their copies here too.
     const about = view.project === undefined ? undefined : this.projects.get(view.project.id);
     if (about?.finishedAt !== undefined) delete view.project;
@@ -4253,7 +4307,7 @@ export class DurableSessionHost implements SessionHost {
     }
     const icon = this.icons.get(s.meta.id);
     const waits = s.meta.kind === "coding" ? s.queue.filter((q) => q.input.from === "user").length : 0;
-    return { ...view, ...(waits === 0 ? {} : { queued: waits }), ...structuredClone(this.#work.get(s.meta.id)), needsYou: { cards: s.cards, questions: s.questions.size }, ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...graph, ...(icon === undefined ? {} : { icon }) };
+    return { ...view, ...(waits === 0 ? {} : { queued: waits }), ...structuredClone(this.#work.get(s.meta.id)), needsYou: listed?.needsYou ?? { cards: s.cards, questions: s.questions.size }, ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...graph, ...(icon === undefined ? {} : { icon }) };
   }
 
   #emitView(s: Hosted): void {

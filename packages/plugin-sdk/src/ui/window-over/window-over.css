@@ -25,6 +25,7 @@
   overflow: hidden;
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--cl-over-radius, var(--moss-radius-large));
+  outline: none;
   background: var(--moss-composer-background);
   box-shadow: var(--moss-shadow-float);
   color: var(--moss-color-text);

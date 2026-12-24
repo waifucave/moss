@@ -262,7 +262,7 @@ struct ComposerView: View {
         }
         .sheet(isPresented: $showModelSheet) { ModelEffortSheet(model: model) }
         .sheet(isPresented: $showPermissionSheet) {
-            PermissionSheet(current: permission,
+            PermissionSheet(current: permission, chat: model.isChat,
                             onPick: { level, confirmed in
                                 Task {
                                     await model.setPermission(level, confirmed: confirmed)
@@ -299,7 +299,7 @@ struct ComposerView: View {
                             .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { labelFrame = $0 }
                     }
                     Spacer(minLength: 4)
-                    if !model.isSideChat { PermissionButton(level: permission, computerName: model.computerName) { letGoOfKeyboard(); showPermissionSheet = true } }
+                    if !model.isSideChat { PermissionButton(level: permission, computerName: model.computerName, chat: model.isChat) { letGoOfKeyboard(); showPermissionSheet = true } }
                     codingTrailing
                 }
                 .padding(.leading, hasRows ? 4 : 10)

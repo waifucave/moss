@@ -254,7 +254,7 @@ describe("the Screen tab", () => {
       h(SidePanel, { key: BOTS[props.bot]!.id, bot: BOTS[props.bot]!, kept: props.kept, onClose: () => {}, environment: { ...tab, asked: props.asked ?? 0, host, onChange } }));
   }
   const setup = () => {
-    (window as unknown as { moss: unknown }).moss = new Proxy({ pictures: async () => [], routines: async () => [] }, { get: (t, k: string) => (k in t ? (t as Record<string, unknown>)[k] : undefined) });
+    (window as unknown as { moss: unknown }).moss = new Proxy({ pictures: async () => [], routines: async () => ({ rows: [], away: [] }) }, { get: (t, k: string) => (k in t ? (t as Record<string, unknown>)[k] : undefined) });
     return { f: fakePort(), kept: new Map<string, PanelTabs>() };
   };
   const tabs = (r: { container: HTMLElement }) => [...r.container.querySelectorAll("[data-panel-tab]")].map((e) => e.getAttribute("data-panel-tab"));

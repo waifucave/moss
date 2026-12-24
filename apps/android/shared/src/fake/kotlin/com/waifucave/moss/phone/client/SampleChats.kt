@@ -11,5 +11,5 @@ object SampleChats {
         ChatMessage("chat1#4", MessageRole.agent, "About 640 euros: 180 for the train, 390 for a simple room and 70 for local buses.", ago(60)),
     )
     private fun chat(id: String, title: String?, since: Long) = SessionRow(id, computer = SampleData.computerName, title = title, status = SessionStatus.idle,
-        startedAt = ago(since + 200), updatedAt = ago(since), backend = "moss", model = "claude-opus", root = "home/chats/$id-7f3a", chat = true)
+        startedAt = ago(since + 200), updatedAt = ago(since), backend = "moss-code", model = "claude-opus", root = "home/chats/$id-7f3a", level = "ask-risky", chat = true)
 }

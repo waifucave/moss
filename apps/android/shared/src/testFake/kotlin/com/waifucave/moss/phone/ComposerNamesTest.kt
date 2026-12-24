@@ -90,17 +90,20 @@ class ComposerNamesTest {
         assertTrue("the row stays compact: ${row.bottom - row.top}", (row.bottom - row.top) <= 100.dp)
     }
 
-    // MARK: A short conversation starts at the top
+    // MARK: A short conversation stands at the foot (as on the iPhone)
 
-    @Test fun aTwoMessageConversationStartsAtTheTopUnderTheHeader() {
+    @Test fun aTwoMessageConversationStandsAtTheFootAboveTheBox() {
         show(FakeLaunch.of(Screen.conversation, scenario = Scenario.shortChat))
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Can you check the docs for the same typo?").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
         val list = compose.onNodeWithTag("conversation-list").getBoundsInRoot()
         val first = compose.onNodeWithText("Can you check the docs for the same typo?").getBoundsInRoot()
         println("SHORT CHAT: list $list, first message $first")
-        // Under the header, the time divider and the list's own padding (about 130 dp), not at the bottom of the screen (about 400 dp).
-        assertTrue("the first message is at the top of the list: $first in $list", first.top - list.top < 170.dp)
+        val row = compose.onNodeWithTag("composer-row").getBoundsInRoot()
+        // Its room is over it, and its end is over the box, not under it.
+        assertTrue("the first message leaves its room above it: $first in $list", first.top - list.top > 170.dp)
+        assertTrue("it stands above the box: $first over $row", first.bottom < row.top)
+        assertTrue("near the box: $first over $row", row.top - first.bottom < (list.bottom - list.top) / 2)
     }
 
     @Test fun aLongConversationStillOpensAtItsEnd() {

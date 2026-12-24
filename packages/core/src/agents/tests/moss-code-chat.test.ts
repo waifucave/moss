@@ -36,8 +36,7 @@ const MODEL = "anthropic/claude-opus-5-5";
 interface Asked { tools: string[]; system: string; messages: { role: string; content: unknown }[] }
 let world: World | undefined;
 let server: ReturnType<typeof Bun.serve> | undefined;
-// (A runtime whose agent was cut off gives it up to 5 s to end.)
-afterEach(async () => { await world?.close(); world = undefined; await server?.stop(true); server = undefined; }, 15_000);
+afterEach(async () => { await world?.close(); world = undefined; await server?.stop(true); server = undefined; });
 
 /** `HOLD` in a message: its answer waits for `release`. `afterwards`: what it calls when it hears that a command in the background has ended. */
 function anthropic(): { url: string; asked: Asked[]; release(): void; afterwards?: string } {
@@ -176,6 +175,12 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     try {
       await turn(two.host, w, id, 2, [call("Read", { file_path: join(folder, "plan.md") }), call("Read", { file_path: letter })].join("\n"));
       expect([back(api).includes("a plan"), back(api).includes("dear-aunt"), back(api).includes("outside this chat's folder")]).toEqual([true, false, true]);
+      // Opened again, it goes on by itself too once a command in the background has ended.
+      if (process.platform !== "win32") {
+        await turn(two.host, w, id, 3, call("Bash", { command: "sleep 1; echo one", run_in_background: true, description: "wait" }));
+        await waitFor(() => two.host.history(id).filter((r) => r.type === "turn_ended").length === 5, "the turn that hears of it");
+        expect([JSON.stringify(api.asked.at(-1)!.messages.at(-1)).includes("task-notification"), two.host.get(id)!.status]).toEqual([true, "idle"]);
+      }
     } finally { await two.manager.close(); }
   }, 60_000);
 
@@ -432,6 +437,10 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     try {
       expect(again.get(id)!.subagents!.map((a) => [a.name, a.state])).toEqual([["Write the plan", "failed"]]);
     } finally { await again.close(); }
+    // The session is ended with its agent still at work: nobody waits for that one.
+    const from = Date.now();
+    await w.host.stop(id);
+    expect([Date.now() - from < 10_000, rows(w, id)]).toEqual([true, ["Write the plan failed"]]);
     api.release();
   }, 60_000);
 
