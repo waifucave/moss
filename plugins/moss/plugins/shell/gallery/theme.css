@@ -159,6 +159,9 @@
   --moss-plugin-moss-sidebar-tint: #0000000A; /* The sidebar over the window's material (request: a catalog sidebar tint). */
   --moss-plugin-moss-line: #E0E0E0;
   --moss-plugin-moss-quiet: #636363;
+  --moss-plugin-moss-added: #1A7F37;
+  --moss-plugin-moss-failed: #C93C3C;
+  --moss-plugin-moss-removed: #942E33;
   --moss-plugin-moss-code-keyword: #7D3F98;
   --moss-plugin-moss-code-string: #2F6B3A;
   --moss-plugin-moss-code-number: #0B6B6B;
@@ -257,6 +260,9 @@
   --moss-plugin-moss-sidebar-tint: #00000059;
   --moss-plugin-moss-line: #363636;
   --moss-plugin-moss-quiet: #9E9E9E;
+  --moss-plugin-moss-added: #4CC55C;
+  --moss-plugin-moss-failed: #E5999B;
+  --moss-plugin-moss-removed: #E5999B;
   --moss-plugin-moss-code-keyword: #B68ACD;
   --moss-plugin-moss-code-string: #9CC79B;
   --moss-plugin-moss-code-number: #84D0D0;

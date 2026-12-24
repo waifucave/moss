@@ -90,6 +90,11 @@ describe("the sidebar's places, as measured in the look reference (points)", () 
     expect([decl(".cl-sidebar__agent > .cl-sidebar__close", "margin-right"), decl(".cl-sidebar__close", "width")]).toEqual(["4px", "24px"]);
   });
 
+  test("a row's mark is 6 across, and its dots keep a ground while their menu is open", () => {
+    expect([decl(".cl-sidebar__state", "width"), decl(".cl-sidebar__state", "height")]).toEqual(["6px", "6px"]);
+    expect(decl(".cl-sidebar__agent[data-menu] > .cl-sidebar__close:last-child", "background")).toContain("6%");
+  });
+
   test("both halves of the switch are drawn in the words' colour, and an arrow with nowhere to go at half of it", () => {
     expect(decl(".cl-sidebar__switch-option", "color")).toBe("var(--moss-color-text)");
     expect(decl(".cl-sidebar__places > .cl-sidebar__icon-button:disabled", "color")).toBe("color-mix(in srgb, var(--moss-color-text) 50%, transparent)");

@@ -462,6 +462,10 @@ describe("the sidebar hidden", () => {
     expect(decl('.cl-window[data-sidebar="hidden"][data-panel-full] .cl-window__panel', "grid-column")).toBe("1 / -1");
   });
 
+  test("a button's own class says its size: the window's rule for buttons has no weight", () => {
+    expect(rules.filter((r) => /\.cl-window(\)|) button$/.test(r.prelude)).map((r) => r.prelude)).toEqual([":where(.cl-window) button"]);
+  });
+
   test("a small sign keeps a line of 1.2 points whatever its size", () => {
     for (const [size, pen] of [["12", "2.4"], ["13", "2.2"], ["14", "2"]] as const) expect(decl(`.cl-window svg[data-moss-icon][width="${size}"] path`, "stroke-width")).toBe(pen);
   });

@@ -30,13 +30,18 @@
   --moss-color-hairline: var(--moss-plugin-moss-line);
   /* And its one quiet grey: in light a step darker than the theme's. */
   --moss-color-text-muted: var(--moss-plugin-moss-quiet);
+  /* Lines added and removed, and what failed, as the look reference has them: a fresh green, a soft red in dark, a deep one in light. */
+  --moss-color-diff-added: var(--moss-plugin-moss-added);
+  --moss-color-diff-removed: var(--moss-plugin-moss-removed);
+  --moss-color-danger: var(--moss-plugin-moss-failed);
 }
 
 .cl-window[data-panel="open"] {
   grid-template-columns: auto minmax(360px, 1fr) minmax(0, 1fr);
 }
 
-.cl-window button {
+/* No specificity, so a button's own class says its size: with one, every button that asked for 14 stood at the page's 15. */
+:where(.cl-window) button {
   font: inherit;
 }
 

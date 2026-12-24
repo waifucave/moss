@@ -93,6 +93,11 @@
   margin-bottom: 22px;
 }
 
+/* The transcript's own rule for buttons gives them the page's size; these stand in small words. */
+.cl-conv__column :is(.cl-conv-user__cancel, .cl-conv-user__send, .cl-conv-started__row, .cl-conv-link-button) {
+  font-size: var(--moss-font-size-control);
+}
+
 /* The person's message. */
 .cl-conv__column .cl-conv-user {
   gap: 0;

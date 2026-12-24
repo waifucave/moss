@@ -74,7 +74,7 @@ export function inspectIconControls({ required, art }) {
     if (!r.width || !r.height || r.right <= 0 || r.left >= innerWidth || r.top >= innerHeight || r.bottom <= 0) continue;
     const name = svg.dataset.mossIcon;
     const paths = [...svg.querySelectorAll("path")];
-    const small = !svg.closest(".cl-window") ? undefined : svg.closest(".cl-conv__column .cl-conv-chevron") ? 2.4 : { 12: 2.4, 13: 2.2, 14: 2 }[svg.getAttribute("width")];
+    const small = svg.closest(".cl-menu__icon, .cl-menu__end") ? (svg.closest(".cl-menu__end") && name !== "check" ? 1.8 : 1.5) : !svg.closest(".cl-window") ? undefined : svg.closest(".cl-conv__column .cl-conv-chevron") ? 2.4 : { 12: 2.4, 13: 2.2, 14: 2 }[svg.getAttribute("width")];
     const pen = small ?? (svg.closest(".cl-composer__under") ? 1.9 : svg.closest(".cl-composer__row") ? (name === "microphone" ? 1.55 : 1.7)
       : svg.closest(".cl-sidebar__switch") ? 1.45 : svg.closest(".cl-sidebar__project-toggle") && name === "monitor" ? 1.8 : art.stroke);
     const changed = [...svg.querySelectorAll("path, line")].some(path => {
