@@ -2,7 +2,7 @@
 // (`fake-api.ts`) that never draws a live view, so the frame shows its placeholder: the dashed box is where the
 // browser's live view goes.
 import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BrowserChrome } from "../client/BrowserChrome";
 import { BrowserPanel } from "../client/BrowserPanel";
 import { FIT, deviceViewport, type DeviceChoice, type DeviceKind } from "../client/device";
@@ -34,6 +34,28 @@ function Annotating({ tool: initial = null }: { tool?: AnnotateTool | null }) {
   return (
     <div className="story-browser cl-browser-panel">
       <BrowserChrome tab={TABS[0]} onBack={noop} onReload={noop} onNavigate={noop} annotate={{ tool, onTool: setTool }} />
+    </div>
+  );
+}
+
+/** A page's picture for the stories: a sign-up form, drawn as the browser would hand it over. */
+const PAGE_PICTURE = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="720" height="420" font-family="sans-serif"><rect width="720" height="420" fill="#fff"/><text x="60" y="80" font-size="28" fill="#111">Try it free for a month</text><text x="60" y="116" font-size="15" fill="#555">No card needed. Stop whenever you like.</text><rect x="60" y="150" width="300" height="40" rx="6" fill="#fff" stroke="#bbb"/><text x="74" y="175" font-size="14" fill="#888">Your email address</text><rect x="60" y="206" width="130" height="42" rx="6" fill="#111"/><text x="92" y="232" font-size="15" fill="#fff">Sign up</text></svg>`)}`;
+const PAGE_READ = {
+  title: "Try it free", url: "http://localhost:3000/signup", width: 720, height: 420,
+  parts: [{ x: 60, y: 150, width: 300, height: 40, kind: "field", name: "Your email address" }, { x: 60, y: 206, width: 130, height: 42, kind: "button", name: "Sign up" }],
+};
+
+/** Pointing at a part of the page, the pointer on the button. */
+function Pointing() {
+  const place = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const layer = place.current?.querySelector<HTMLElement>(".cl-browser__point"), r = layer?.getBoundingClientRect();
+    if (!layer || !r) return;
+    layer.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: r.left + (120 / 720) * r.width, clientY: r.top + (226 / 420) * r.height }));
+  }, []);
+  return (
+    <div ref={place} className="story-browser cl-browser-panel">
+      <BrowserChrome tab={TABS[0]} live onBack={noop} onReload={noop} onNavigate={noop} onMore={noop} point={{ onStart: noop, onStop: noop, layer: { picture: PAGE_PICTURE, page: PAGE_READ, onPart: noop, onArea: noop, onCancel: noop } }} />
     </div>
   );
 }
@@ -139,6 +161,14 @@ export const browserStories: Story[] = [
     width: 720,
     height: 480,
     render: () => <Annotating tool="box" />,
+  },
+  {
+    id: "browser-view/pointing",
+    title: "Pointing at a part of the page",
+    notes: "The pointer button is on. The frame holds the page's picture, the part under the pointer is outlined and named; a press puts it into the message, a drag marks an area. The page itself gets no press.",
+    width: 720,
+    height: 480,
+    render: () => <Pointing />,
   },
   {
     id: "browser-view/device-fit",

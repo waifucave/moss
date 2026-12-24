@@ -35,7 +35,8 @@ import { readFile, realpath } from "node:fs/promises";
 import { isAbsolute, join, relative } from "node:path";
 import { topPluginIdOf, type Caller } from "@waifucave/moss-protocol";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
-import { isCrashStop, type McpChannel, type PluginHost } from "../../contracts/plugin-host";
+import { hostProcessFor, isCrashStop, type McpChannel, type PluginHost } from "../../contracts/plugin-host";
+import { START_RANK, type StartLine, type StartRank } from "../../plugin-host/start-line";
 import type { Contribution, PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { NAMESPACE_RE, parseInterpolation } from "@waifucave/moss-plugin-sdk";
 import { handedFile, mcpToolName, parseMcpToolName, placementFields, saveHandedFiles, type McpCaller, type McpFields, type McpResult, type McpServerPlacement, type McpToolDef, type ToolUi } from "../../computers/mcp";
@@ -155,7 +156,7 @@ interface ChannelAsks {
   takes?: Readonly<Record<string, boolean>>;
   answer(question: unknown): Promise<"accept" | "decline" | "cancel">;
   /** A notification that carries something under that name. */
-  notice?(said: unknown): void;
+  notice?(said: unknown, ask: (method: string, params: Record<string, unknown>) => Promise<unknown>): void;
   /** The channel is gone, and what was waited for with it. */
   gone?(): void;
 }
@@ -319,7 +320,7 @@ class ChannelClient {
     if (typeof m.method !== "string") return false;
     const asks = this.asks;
     const question = isObject(m.params) && isObject(m.params._meta) && asks !== undefined ? m.params._meta[asks.meta] : undefined;
-    if (asks !== undefined && question !== undefined && m.id === undefined && m.method.startsWith("notifications/")) { asks.notice?.(question); return true; }
+    if (asks !== undefined && question !== undefined && m.id === undefined && m.method.startsWith("notifications/")) { asks.notice?.(question, (method, params) => this.#send(channel, method, params, undefined, undefined, LIST_TIMEOUT_MS)); return true; }
     if (asks === undefined || m.method !== "elicitation/create" || (typeof m.id !== "number" && typeof m.id !== "string") || question === undefined) return true;
     void asks.answer(question).catch(() => "cancel" as const).then((action) => {
       try { if (!channel.closed) channel.send({ jsonrpc: "2.0", id: m.id, result: { action } }); } catch { /* the server went */ }
@@ -424,6 +425,8 @@ export interface PluginMcpOptions {
   /** The door to the plugins' `stdio` servers (lane J's `StdioMcpLauncher`: each open spawns the server fenced, a close
    *  stops it and releases what it held). Left out, `stdio` entries aren't served here. */
   stdio?: Pick<PluginHost, "openMcp">;
+  /** The line plugins start in by themselves (`plugin-host/start-line.ts`); without it every listing starts at once. */
+  starts?: Pick<StartLine, "run" | "ask">;
   /** The door to the plugins' remote `http` servers (`HttpMcpOpener`: each open is a session with the server, through
    *  the core's pinned fetch, to the url its OK named only). Left out, `http` entries aren't served here. */
   http?: Pick<PluginHost, "openMcp">;
@@ -460,7 +463,7 @@ export interface PluginMcpOptions {
     takes?: Readonly<Record<string, boolean>>;
     answer(question: unknown, call: { as: Caller; session: string; icon(id: string): Promise<string | null> }): Promise<AppAccessReply>;
     /** The server's word about a session that asked before; no call of it runs now. */
-    notice?(said: unknown): void;
+    notice?(said: unknown, ask: (method: string, params: Record<string, unknown>) => Promise<unknown>): void;
     /** The server these sessions asked is gone. */
     gone?(sessions: readonly string[]): void;
   };
@@ -573,6 +576,8 @@ export class PluginMcp {
   readonly #startingSaid = new Set<string>();
   /** Plugins a turn waited the bound for and gave up on, until the host says they left `starting` (or they list). */
   readonly #startingGaveUp = new Set<string>();
+  /** The servers wanted when the first of them was listed: one that comes later was just added, and goes before the rest. */
+  #firstWant: Set<string> | undefined;
   /** The first turn after this start has been held (or not needed holding) for the bundled plugins' listings. */
   #firstTurnHeld = false;
   /** The bundled plugins' ids the first turn's hold ended without, until a session's turn takes them (`takeFirstTurnLeft`). */
@@ -664,7 +669,7 @@ export class PluginMcp {
       const probe = type !== "host" && !(record !== undefined && isBundledMoss(record));
       const asked = new Set<string>();
       const client: ChannelClient = new ChannelClient(() => door.openMcp(plugin, name), this.#o.listTimeoutMs ?? LIST_TIMEOUT_MS, access === undefined ? undefined : {
-        meta: access.meta, version: access.version, ...(access.takes === undefined ? {} : { takes: access.takes }), notice: (said) => access.notice?.(said), gone: () => { access.gone?.([...asked]); asked.clear(); },
+        meta: access.meta, version: access.version, ...(access.takes === undefined ? {} : { takes: access.takes }), notice: (said, ask) => access.notice?.(said, ask), gone: () => { access.gone?.([...asked]); asked.clear(); },
         answer: async (question) => {
           // The session is one the server heard from this side; the caller is this side's own record of the call that runs for it now.
           const session = isObject(question) && typeof question.session === "string" ? question.session : undefined;
@@ -1095,11 +1100,13 @@ export class PluginMcp {
           let listed: Listed | undefined;
           let relisted = false;
           try {
-            listed = await this.#onStartTurn(() => {
+            const list = () => this.#onStartTurn(() => {
               const latest = this.#want.get(key);
               if (latest === undefined || this.#closed || (this.#stoppedOnPurpose(latest.pluginId) && !this.#isCrashStopped(latest.pluginId))) return Promise.resolve(undefined);
               return this.#list(key, latest);
             });
+            const rank = this.#wakes(key, c);
+            listed = await (rank === undefined || this.#o.starts === undefined ? list() : this.#o.starts.run(`mcp:${key}`, rank, list));
           } catch (err) {
             // The channel closed under the listing: its plugin's worker went (a crash, a reload; the host closes its
             // channels then). Once more, on the worker that replaces it; a plugin that keeps failing fails here.
@@ -1227,11 +1234,27 @@ export class PluginMcp {
     return wait;
   }
 
+  /** The place in line of a listing that wakes something (`StartLine`): a plugin's worker that doesn't run yet, or a program of its own.
+   *  Undefined where nothing starts here: a web address, a server listed before, a worker that is up. */
+  #wakes(key: string, c: Contribution): StartRank | undefined {
+    const type = (c.value as HostServerEntry).type;
+    if (type === "http" || this.#listed.has(key)) return undefined;
+    if (type === "host") { try { if (this.#o.host.status?.(c.pluginId)?.state === "running") return undefined; } catch { /* unknown to the host: it starts */ } }
+    this.#firstWant ??= new Set(this.#want.keys());
+    if (!this.#firstWant.has(key)) return START_RANK.added;
+    const record = this.#o.registry.get(c.pluginId);
+    if (type === "stdio" || record === undefined) return START_RANK.own;
+    const { runtime, process } = record.manifest?.host ?? {};
+    return hostProcessFor({ id: record.id, source: record.source, ...(runtime === undefined ? {} : { runtime }), ...(process === undefined ? {} : { process }) }) === "moss" ? START_RANK.moss : START_RANK.own;
+  }
+
   /** Waits, at most `timeoutMs`, for the first listing of every server wanted but not yet listed (one just installed
    *  or enabled), so a turn that starts right after it sees its tools. A server whose last listing failed isn't
    *  waited for. */
   async settled(timeoutMs: number, signal?: AbortSignal): Promise<void> {
     if (signal?.aborted) return;
+    // A turn needs them: what still stands in line is listed now.
+    this.#o.starts?.ask((id) => id.startsWith("mcp:"));
     const began = Date.now();
     await this.#startingSettled(Math.min(timeoutMs, MCP_STARTING_PLUGIN_WAIT_MS), signal);
     if (signal?.aborted) return;

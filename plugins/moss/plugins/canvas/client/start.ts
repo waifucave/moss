@@ -36,6 +36,8 @@ export interface StartEnvironment {
   name: string;
   here: boolean;
   online: boolean;
+  /** Its approval level, which a session started there begins with. */
+  level?: string;
 }
 
 export interface Repository {
@@ -127,8 +129,8 @@ export function startSource(call: Call): StartSource {
     wide: () => wide === true,
     narrow: () => wide === false,
     environments: async () => {
-      const r = await call("computer.list", {}) as { computers?: { name: string; link?: string; state?: string }[] } | undefined;
-      const list = (r?.computers ?? []).map((c) => ({ name: c.name, here: c.link === "self", online: c.link === "self" || c.state === undefined || c.state === "online" }));
+      const r = await call("computer.list", {}) as { computers?: { name: string; link?: string; state?: string; level?: string }[] } | undefined;
+      const list = (r?.computers ?? []).map((c) => ({ name: c.name, ...(c.level !== undefined ? { level: c.level } : {}), here: c.link === "self", online: c.link === "self" || c.state === undefined || c.state === "online" }));
       here = list.find((c) => c.here)?.name;
       return list.sort((a, b) => Number(b.here) - Number(a.here) || a.name.localeCompare(b.name));
     },

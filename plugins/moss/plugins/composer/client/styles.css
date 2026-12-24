@@ -15,7 +15,7 @@
   width: 100%;
   max-width: calc(var(--cl-input-width, 768px) + 64px);
   margin: 0 auto;
-  padding: 0 var(--moss-space-xxl);
+  padding: 0 var(--cl-composer-edge, var(--moss-space-xxl)) var(--cl-composer-foot, 0px);
   color: var(--moss-composer-text);
   font-family: var(--moss-font-sans);
   font-size: var(--moss-font-size-body);
@@ -209,6 +209,11 @@
   cursor: default;
 }
 
+/* A background agent's box in the tasks: an arrow with no ground until there is something to send. */
+.cl-composer__send[data-rest]:disabled {
+  background: transparent;
+}
+
 /* Stop: a plain square, no ground. Never mistaken for Send. */
 .cl-composer__stop {
   display: inline-flex;
@@ -400,10 +405,14 @@
 /* A square of its colour in the bar, its name, its tokens, and its part of the whole. */
 .cl-composer__context-part {
   display: grid;
-  grid-template-columns: 10px 1fr auto 48px;
-  gap: 0 14px;
+  grid-template-columns: 10px 1fr auto 44px;
+  gap: 0 8px;
   align-items: center;
   min-height: 24px;
+}
+
+.cl-composer__context-part > :nth-child(2) {
+  padding-left: 6px;
 }
 
 .cl-composer__context-part > :nth-child(n + 3) {
@@ -1358,6 +1367,34 @@
   height: 63px;
   border-radius: 12px;
   object-fit: cover;
+}
+
+/* A part of a page the person pointed at: its picture small, its name, and under it the page. */
+.cl-composer__attachment[data-kind="part"] {
+  max-width: 280px;
+  padding-left: 6px;
+}
+.cl-composer__part {
+  flex: none;
+  width: 72px;
+  height: 49px;
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-hover);
+  object-fit: contain;
+}
+.cl-composer__part-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cl-composer__part-place {
+  overflow: hidden;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
 }
 
 .cl-composer__attachment-name {

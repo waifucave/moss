@@ -32,6 +32,9 @@ function swatch(a: string, b: string): string {
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
+/** What the browser panel cuts out of a page: a button. */
+const PART_PICTURE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="154" height="66"><rect width="154" height="66" fill="#fff"/><rect x="12" y="12" width="130" height="42" rx="6" fill="#111"/><text x="48" y="38" font-size="15" font-family="sans-serif" fill="#fff">Sign up</text></svg>')}`;
+
 export const ATTACHMENTS: ComposerAttachment[] = [
   { id: "a1", kind: "image", name: "island-a.png", path: "home/Studio/Desktop/island-a.png", previewUrl: swatch("#8ccbf0", "#2b5d7d") },
   { id: "a2", kind: "image", name: "island-b.png", path: "home/Studio/Desktop/island-b.png", previewUrl: swatch("#f3c4d8", "#7d2b55") },
@@ -187,6 +190,7 @@ export const stories: Story[] = [
     ),
   },
   { id: "composer/attachments", title: "Images and a file attached", render: () => <Demo initial="Which of these reads better?" attachments={ATTACHMENTS} /> },
+  { id: "composer/page-part", title: "A part of a page the person pointed at", render: () => <Demo initial="Make this the accent colour" attachments={[{ id: "part", kind: "image", name: "Button \u201cSign up\u201d", place: "localhost:3000", previewUrl: PART_PICTURE }]} /> },
   { id: "composer/too-many", title: "Too many attachments", render: () => <Demo attachments={many} /> },
   { id: "composer/running", title: "While the bot works, nothing typed", notes: "The square stops the turn.", render: () => <Demo running /> },
   {

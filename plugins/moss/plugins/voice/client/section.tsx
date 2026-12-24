@@ -53,13 +53,15 @@ function Listeners({ about, note, choices, now, onPick, onKey, entering }: { abo
           const off = !pickable(c);
           const key = off && c.needs !== undefined && onKey !== undefined;
           const said = off && !key && asked === c.id;
+          // One that can't, and not for want of a key, says why behind its question mark too: there is no sign beside it that would.
+          const more = [...(off && !key ? [whyNot(c)] : []), ...(c.about !== undefined ? [c.about] : [])].join(" ");
           return (
             <Fragment key={c.id}>
               <div className="cl-voice-choice">
                 {off
                   ? <button type="button" data-off className="cl-voice-choice__pick" aria-describedby={c.price !== undefined ? `${id}-${c.id}` : undefined} aria-expanded={key ? undefined : said} onClick={() => { if (key) onKey(c); else setAsked(said ? undefined : c.id); }}>{c.name}{key && <span className="cl-voice-choice__does">{S.listensKey}</span>}</button>
                   : <button type="button" role="radio" aria-checked={c.id === now} aria-describedby={c.price !== undefined ? `${id}-${c.id}` : undefined} className="cl-voice-choice__pick" onClick={() => onPick(c.id)}>{c.name}</button>}
-                {c.about !== undefined && <span className="cl-voice-choice__help"><HelpMark text={c.about} label={S.listensAbout(c.name)} /></span>}
+                {more !== "" && <span className="cl-voice-choice__help"><HelpMark text={more} label={S.listensAbout(c.name)} /></span>}
                 <span className="cl-voice-choice__price cl-settings__detail" id={`${id}-${c.id}`}>{c.price}</span>
                 <span className="cl-voice-choice__check">{c.id === now ? <MossIcon name="check" size={16} /> : key ? <MossIcon name="key" size={16} /> : null}</span>
               </div>

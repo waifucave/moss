@@ -414,6 +414,7 @@
       "browser.hide",
       "browser.navigate",
       "browser.open",
+      "browser.point",
       "browser.screenshot",
       "browser.show",
       "browser.tabs",

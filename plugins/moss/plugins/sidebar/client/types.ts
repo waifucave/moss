@@ -82,6 +82,10 @@ export interface SidebarSession {
   moveTo?: readonly string[];
   /** Its agent can go on from an answer in a session of its own. */
   branches?: true;
+  /** A coding session: its conversation can be written to a file. */
+  exports?: true;
+  /** Whether its environment stays awake for it; absent: there is no such switch (a bot's task, one in the archive). */
+  awake?: boolean;
   /** Archived: why, in the engine's words, when it wasn't the person's own press. */
   why?: string;
   /** Its pull requests, the newest first. */
@@ -239,6 +243,8 @@ export interface SidebarProps {
     onLevel?: (id: string) => void;
     /** Goes on from its last answer in a session of its own. */
     onBranchOff?: (id: string) => void;
+    onExport?: (id: string) => void;
+    onAwake?: (id: string, on: boolean) => void;
   };
   /** The sessions the person archived, folded at the list's end: each can be put back. */
   archived?: readonly SidebarSession[];

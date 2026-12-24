@@ -247,6 +247,8 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
           {...(does.onWindow && !session.archived ? { onWindow: () => does.onWindow!(session.id) } : {})}
           {...(does.onFolder && session.here ? { onFolder: () => does.onFolder!(session.id), onProgram: (program: string) => does.onFolder!(session.id, program), ...(does.programs ? { programs: does.programs } : {}) } : {})}
           {...(does.onLevel && !session.archived ? { onLevel: () => does.onLevel!(session.id) } : {})}
+          {...(does.onExport && session.exports ? { onExport: () => does.onExport!(session.id) } : {})}
+          {...(does.onAwake && session.awake !== undefined ? { awake: { on: session.awake, onSwitch: (on: boolean) => does.onAwake!(session.id, on) } } : {})}
           {...(does.onBranchOff && session.branches ? { onBranchOff: () => does.onBranchOff!(session.id) } : {})}
           {...(does.onMove && session.moveTo?.length ? { moveTo: session.moveTo, onMove: (to: string) => does.onMove!(session.id, session.title, to) } : {})}
           {...(does.onOrganize ? {

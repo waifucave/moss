@@ -21,8 +21,9 @@
 //   message after a quiet spell finds a computer off only by trying, so it waits the whole window; a message after it is
 //   refused at its first try. A try that may have landed (its answer lost, the link cut while it was out) is never said
 //   "not delivered": past the window it is "Not confirmed: <computer> went off while it was sent; it may or may not have
-//   arrived". A stop's refusal says the session may still be running there. Such a message found on the drive at a start
-//   goes on as any other (one that may have landed then), refused only if its computer is off past the window, its
+//   arrived". A stop's refusal says the session may still be running there. A stop is tried once however long it took to be
+//   written or to have its turn; only one from before a start, asked too long ago, is refused untried. Such a message found on
+//   the drive at a start goes on as any other (one that may have landed then), refused only if its computer is off past the window, its
 //   sender told once the bot side is in; one held on a busy or lease lane for a computer that is on stays queued.
 //   The person's own message to such a session (`sendUser`) uses the same window and answers but is never an entry: nothing of it is
 //   written, held or sent again after a restart.
@@ -309,6 +310,8 @@ export class LinkOutbox {
   /** Each entry's last failed try's error (it says why that entry is refused), and the entries with a try out now. */
   readonly #lastErr = new Map<Entry, unknown>();
   readonly #trying = new Set<Entry>();
+  /** Stops whose answer wait is over: answered as soon as it is known that their computer is out of reach. */
+  readonly #overdue = new Set<Entry>();
   /** When the backoff's timer fires. */
   #timerAt = 0;
   /** The person's messages waiting out a computer's window (`sendUser`): woken when that computer's link comes up. */
@@ -491,7 +494,20 @@ export class LinkOutbox {
       // A message or a stop waits for its answer through the offline window (and a try still out at its end): its sender
       // hears the answer or the refusal. This is only the bound.
       const answerWait = this.#o.answerWaitMs ?? OUTBOX_ANSWER_WAIT_MS;
-      const timer = setTimeout(() => finish({ waiting: e.computer }), e.hold === true ? answerWait : answerWait + 2 * this.#window());
+      const timer = setTimeout(() => {
+        // A stop for a computer out of reach is refused as that, now. One not tried yet, or out just now, hears what comes of that try.
+        if (e.kind === "stop" && this.#queue.includes(e) && !("here" in this.#route(e))) {
+          const key = this.#routeKey(e);
+          const out = this.#trying.has(e);
+          if (out || e.tries === 0 || this.#offSince.has(key)) {
+            this.#overdue.add(e);
+            // (One not tried itself: its computer was found out of reach by another's try.)
+            if (!out) this.#expire(key, this.#lastErr.get(e) ?? new ContractError("offline", `${e.computer} is out of reach`), this.#o.now(), e);
+            return;
+          }
+        }
+        finish({ waiting: e.computer });
+      }, e.hold === true ? answerWait : answerWait + 2 * this.#window());
       const finish = (a: Answer) => {
         if (done) return;
         done = true;
@@ -626,6 +642,7 @@ export class LinkOutbox {
     this.#bytes.delete(e.id);
     this.#fromBefore.delete(e);
     this.#lastErr.delete(e);
+    this.#overdue.delete(e);
     try {
       removeFileDurably(this.#path(e));
     } catch (err) {
@@ -662,9 +679,10 @@ export class LinkOutbox {
       tried.add(e);
       const route = this.#route(e);
       // A stop is never left to go later, whatever held it (a stop long after it was asked could end a session the person
-      // went on using): one not taken within the window is refused. One whose computer is out of reach is refused as
-      // that, at its try (`#expire`).
-      if (e.kind === "stop" && !this.#offSince.has(key) && this.#o.now() - e.at > this.#window()) {
+      // went on using): one not taken within the window is refused, but never untried: a slow drive or a long turn before it
+      // may have used the window up. (The receiver refuses one the person wrote after, `seenSeq`.) One from before the start
+      // isn't tried so late. One whose computer is out of reach is refused as that, at its try (`#expire`).
+      if (e.kind === "stop" && !this.#offSince.has(key) && (e.tries > 0 || this.#fromBefore.has(e)) && this.#o.now() - e.at > this.#window()) {
         const computer = "here" in route ? e.computer : route.computer;
         const why = `${computer} didn't take the stop in time`;
         this.#settle(e, { refused: new ContractError("timeout", `Not confirmed: ${why}, so ${e.session} may still be running there`, { computer, why, notDelivered: true }) });
@@ -726,11 +744,12 @@ export class LinkOutbox {
   }
 
   /** Refuses each message and stop for `key` whose window has run out (that computer has been out of reach since before
-   *  it), "Not delivered: <computer> is off"; held reports stay. */
-  #expire(key: string, err: unknown, now: number): void {
+   *  it) or whose answer is overdue, "Not delivered: <computer> is off"; held reports stay. `only`: that one alone. */
+  #expire(key: string, err: unknown, now: number, only?: Entry): void {
     const deadline = this.#deadline(key);
-    if (deadline === undefined || now < deadline) return;
-    for (const e of [...this.#queue]) {
+    if (deadline === undefined) return;
+    for (const e of only === undefined ? [...this.#queue] : [only]) {
+      if (now < deadline && !this.#overdue.has(e)) continue;
       // One from before the start is refused only once its sender can be told.
       if (e.hold === true || (this.#fromBefore.has(e) && !this.#attached) || this.#routeKey(e) !== key) continue;
       const route = this.#route(e);

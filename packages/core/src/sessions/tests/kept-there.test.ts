@@ -1,0 +1,60 @@
+// Which of the person's environments keeps a session, and what they do with it there (`KeptThere`): every door of theirs asks this one part.
+import { expect, test } from "bun:test";
+import { ContractError } from "../../contracts/common";
+import { actHere, KeptThere, type KeptThereOptions } from "../kept-there";
+
+const SESSIONS: Record<string, { kind: string; computer: string }> = {
+  c_here: { kind: "coding", computer: "Studio" }, c_there: { kind: "coding", computer: "Laptop" }, a_there: { kind: "agent", computer: "Laptop" },
+};
+const host = { get: (id: string) => SESSIONS[id], runsElsewhere: (id: string) => SESSIONS[id]?.computer === "Laptop" } as unknown as KeptThereOptions["host"];
+const sent: unknown[] = [];
+const part = (ask?: KeptThereOptions["ask"]) => new KeptThere({ host, send: async (...m) => { sent.push(m); return { seq: 3 }; }, ...(ask === undefined ? {} : { ask }) });
+const why = (p: Promise<unknown>) => p.then(() => "ok", (e: Error) => e.message);
+
+test("a session kept here is nobody else's; one kept there is that environment's, and only a coding session's acts are done there", () => {
+  const p = part(async () => ({}));
+  expect(["c_here", "c_there", "a_there", "c_none"].map((id) => [p.keeper(id), p.acts(id)])).toEqual([[undefined, undefined], ["Laptop", "Laptop"], ["Laptop", undefined], [undefined, undefined]]);
+});
+
+test("where no environment can be asked only a message goes there", async () => {
+  const p = part();
+  expect([p.asks, p.keeper("c_there"), p.acts("c_there")]).toEqual([false, "Laptop", undefined]);
+  expect(await p.send("Laptop", "c_there", { text: "Hello" } as never, { text: "Hello" } as never)).toEqual({ seq: 3 });
+  expect(sent.at(-1)).toEqual(["Laptop", "c_there", { text: "Hello" }, { text: "Hello" }]);
+  expect(await why(p.act("Laptop", { method: "session.setModel", params: { id: "c_there" } }))).toBe("This environment has no way to ask Laptop.");
+});
+
+test("each thing goes by its own call; an environment that is away is said in a sentence, and its own refusal stays as it says it", async () => {
+  const asked: unknown[] = [];
+  const p = part(async (computer, call, params) => { asked.push([computer, call, params]); return { path: "/laptop/one.png" }; });
+  await p.act("Laptop", { method: "session.setModel", params: { id: "c_there" }, phone: true });
+  expect(await p.picture("Laptop", { id: "c_there", mediaType: "image/png", dataBase64: "AA==" })).toBe("/laptop/one.png");
+  await p.askFile("Laptop", { id: "c_there", name: "notes.md" } as never);
+  expect(asked).toEqual([
+    ["Laptop", "session.act", { method: "session.setModel", params: { id: "c_there" }, phone: true }],
+    ["Laptop", "picture.put", { id: "c_there", mediaType: "image/png", dataBase64: "AA==" }],
+    ["Laptop", "session.file", { id: "c_there", name: "notes.md" }],
+  ]);
+  const act = { method: "session.setModel", params: { id: "c_there" } };
+  expect(await why(part(async () => { throw new ContractError("computer_offline", "Laptop can't be reached now."); }).act("Laptop", act))).toBe("Laptop can't be reached now, and this session is there. Try again when it is back.");
+  expect(await why(part(async () => { throw new ContractError("refused", "The model isn't there."); }).act("Laptop", act))).toBe("The model isn't there.");
+});
+
+test("a phone's call carried here is the phone's own where this environment knows it, refused once it isn't the person's any more, and as before where it isn't known yet", async () => {
+  const phone = "phone00000000000000a", laptop = "laptop0000000000000a", callers: unknown[] = [];
+  const records: Record<string, { kind: string; revokedAt?: number }> = { [phone]: { kind: "phone" }, gone0000000000000000: { kind: "phone", revokedAt: 5 }, tower000000000000000: { kind: "desktop" } };
+  const here = { get: () => ({ kind: "coding" }), keptHere: () => true } as never;
+  const act = (method: string, by?: object) => actHere({
+    host: here, method: () => async (_p, ctx) => { callers.push([ctx.caller, ctx.from]); return { ok: true }; }, self: () => ({ name: "Studio", level: "ask" }), record: (id) => records[id] as never,
+  }, { method, params: { id: "c_here0000", session: "c_here0000", model: "m" }, phone: true, ...(by === undefined ? {} : { by }) }, laptop);
+  expect(await act("session.setModel", { device: phone, client: "android" })).toEqual({ ok: true });
+  expect(callers.pop()).toEqual([{ kind: "user", client: "android", device: phone }, { device: laptop, phone: true }]);
+  // (A mode is the phone's to choose as its own composer offers it here: the handler's rule, not a second one.)
+  expect(await act("session.setConfig", { device: phone, client: "ios" })).toEqual({ ok: true });
+  for (const device of ["gone0000000000000000", "tower000000000000000"]) expect(await why(act("session.setModel", { device, client: "ios" }))).toBe("This phone isn't one of your devices any more, so Studio takes nothing from it.");
+  // What a phone can't press at all it can't press through another environment, known or not.
+  expect(await why(act("session.resend", { device: phone, client: "ios" }))).toBe("This is done on a computer.");
+  callers.length = 0;
+  for (const by of [undefined, { device: "nobody00000000000000", client: "ios" }]) expect(await act("session.setModel", by)).toEqual({ ok: true });
+  expect(callers).toEqual([[{ kind: "user", client: "app" }, { device: laptop, phone: true }], [{ kind: "user", client: "app" }, { device: laptop, phone: true }]]);
+});

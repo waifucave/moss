@@ -166,7 +166,8 @@ whole thing; plugin-host, "Tools that drive a page", says what the tools may do.
 
 A frame away from the screen for 60 seconds sleeps: its document is dropped and built again when it comes back, so what
 the page kept only in memory is gone. A part that holds unsaved work says so for as long as it does, and its frame is not
-put to sleep (a scrolled-away part, a hidden tab, a minimized window):
+put to sleep (a scrolled-away part, a hidden tab, a minimized window). The window isn't loaded again under it either, as it
+is to show a plugin that was just installed or turned on: that plugin's parts come once nothing is held:
 
 ```tsx
 import { useHoldAwake } from "@waifucave/moss-plugin-sdk/ui";

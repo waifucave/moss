@@ -486,7 +486,7 @@ button.cl-tab--start[data-selected] {
 }
 
 /* All of them fit where each gives up a little more (SessionTabs.tsx measures it): narrower together, down to a width that still shows how a name
-   begins, and none is cut at the row's end. Each gives its cross's room to the name until the pointer or the keyboard is on it. */
+   begins, and none is cut at the row's end. Each gives its cross's room to the name until the pointer or the keyboard is on it (only the open one ever shows a cross). */
 .cl-tabs__scroll[data-tight] > .cl-tab {
   min-width: 88px;
 }
@@ -1060,7 +1060,11 @@ button.cl-tab--start[data-selected] {
   overflow-y: auto;
 }
 
+/* (measured, 159: its words begin 28 from the panel's edge, its box 15, and the box ends level with the conversation's, whose row of choices it hasn't) */
 .cl-tasks-one {
+  --cl-conv-edge: 28px;
+  --cl-composer-edge: 15px;
+  --cl-composer-foot: 38px;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;

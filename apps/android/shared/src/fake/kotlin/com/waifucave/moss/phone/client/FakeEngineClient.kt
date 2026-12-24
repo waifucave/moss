@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone.client
 
+import com.waifucave.moss.phone.vm.NewSessionModel
 import com.waifucave.moss.phone.model.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
@@ -1190,16 +1191,18 @@ class FakeEngineClient(
     val started = mutableListOf<StartRequest>()
     override suspend fun startSession(request: StartRequest): String {
         maybeFail()
-        val root = request.root.trim()
-        if (root.isEmpty() || root.contains("..") || root.startsWith("home/.moss") || root == ".moss") throw StartException(StartError.folderRefused)
+        val root = if (request.chat) "home/chats/c${101 + started.size}-7f3a" else request.root.trim()
+        if (if (request.chat) request.root.isNotEmpty() || request.backend != NewSessionModel.MOSS_CODE else root.isEmpty() || root.contains("..") || root.startsWith("home/.moss") || root == ".moss") throw StartException(StartError.folderRefused)
         started.add(request)
         val id = "c${100 + started.size}"
         val project = request.projectName?.let { CodingProject(id, it) }
-        val row = SessionRow(id, computer = request.computer, title = project?.name ?: "New session",
+        val row = SessionRow(id, computer = request.computer, title = if (request.chat) null else project?.name ?: "New session",
             status = if (project == null) SessionStatus.starting else SessionStatus.ready, startedAt = clock(), updatedAt = clock(),
-            backend = request.backend, model = request.model, root = root, codingProject = project)
+            backend = request.backend, model = request.model, root = root, codingProject = project, chat = request.chat)
         sessionList.add(row)
         conversations[id] = mutableListOf()
+        // A chat's start is not kept, as on an environment.
+        if (request.chat) { emit(EngineEvent.SessionChanged(row)); return id }
         val last = RecentStart.Choice(request.backend, request.model, request.effort)
         recent = RecentStart(last = last, byBackend = listOf(last) + recent.byBackend.filter { it.backend != request.backend },
             roots = listOf(root) + recent.roots.filter { it != root })

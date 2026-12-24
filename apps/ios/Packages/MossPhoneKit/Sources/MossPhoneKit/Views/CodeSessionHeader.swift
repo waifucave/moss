@@ -54,7 +54,7 @@ struct CodeSessionHeader: View {
             }
             Menu {
                 Section {
-                    Button("New thread", moss: .edit, action: session.create)
+                    Button(row.chat ? "New chat" : "New thread", moss: .edit, action: session.create)
                 }
                 Section(name) {
                     Button(row.pinned == true ? "Unpin" : "Pin", moss: row.pinned == true ? .unpin : .pin) {

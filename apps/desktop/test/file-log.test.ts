@@ -185,6 +185,7 @@ const KEPT: string[] = [
   "layers: m3 (moss/shell): refused a load of an address it replaced (its frame has the newer one)",
   "layers: m3 (core) reported a height of 480",
   "layers: m3 (office): its client changed, but it holds unsaved work; it keeps its document until it lets go",
+  "layers: m2 holds unsaved work or an open dialog: acc-mic is placed once it lets go",
   "test: quit seam asks for a Quit (cancel)",
   "test: main asked Set this session to Fully automatic?",
   "quit (menu): unsaved work in 2 panel(s), kept open",
@@ -485,7 +486,7 @@ describe("what MOSS Code writes to its log file", () => {
     expect(counts).toEqual({
       "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 210, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
-      "ui/runtime.ts": 14, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
+      "ui/runtime.ts": 15, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
     // Built elsewhere, each shaped by code that is in the lists above or reduced to its source word: the ternaries of answer-key.ts and the
     // audio line, `placeLine` and a refused press's `pressRefusal` (card-place.ts), the ipc counter's `ipcLine`, the xvfb line (`visibleXvfb.line`, classed in file-log.ts), and the pass-throughs of one `log` into another module.

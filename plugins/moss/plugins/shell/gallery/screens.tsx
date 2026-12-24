@@ -600,6 +600,8 @@ const busy = (more: Partial<ScreenConfig> = {}, panels: string[] = ["diff", "bro
   bell: [{ id: "session-hub", title: "Hub migrations", minutes: 24 }],
   ...more,
 });
+/** The same with an agent that takes another folder. */
+const busyAgent = (opens: string[]): ScreenConfig => busy({ opens, world: { ...busy().world, answers: { "session.offers": () => ({ joins: true, compacts: true, commands: [], waiting: [], folders: [] }) } } }, []);
 /** One command with a long line and a long answer, and an agent's long message: what a press opens. */
 const STEP_ITEMS: ConversationItem[] = [
   user(at(0, 15, 2), "Are the two small branches ready?"),
@@ -659,9 +661,9 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "branch-place", title: "Going on from an answer in a new session", notes: "1512 × 950. Where the new session works: in the same folder, or in a worktree of its own from the last commit.", config: beside({}, { act: { kind: "press", target: '[data-beside="branch"]' } }) },
   { id: "menu-effort", title: "The model's menu, its effort open", notes: "1512 × 950. The second menu stands beside the first: what a higher effort costs, then the levels.", config: busy({ opens: [MODEL_PILL, "=Effort"] }, []) },
   { id: "menu-models", title: "The model's menu, its other models open", notes: "1512 × 950. The older ones and the other providers'.", config: busy({ opens: [MODEL_PILL, "=More models"] }, []) },
-  { id: "menu-add-level", title: "The + menu, its permissions open", notes: "1512 × 950. The five levels, what each does under its name.", config: busy({ opens: [ADD, "=Permission mode"] }, []) },
-  { id: "menu-add-plugins", title: "The + menu, its plugins open", notes: "1512 × 950. A field to search them, a switch on each, and the way to their page.", config: busy({ opens: [ADD, "=Plugins"] }, []) },
-  { id: "menu-folder", title: "The folder's menu under the box", notes: "1512 × 950.", config: busy({ opens: ['.cl-composer [data-place="folder"]'] }, []) },
+  { id: "menu-add-level", title: "The + menu, its permissions open", notes: "1512 × 950. The five levels, what each does under its name.", config: busyAgent([ADD, "=Permission mode"]) },
+  { id: "menu-add-plugins", title: "The + menu, its plugins open", notes: "1512 × 950. A field to search them, a switch on each, and the way to their page.", config: busyAgent([ADD, "=Plugins"]) },
+  { id: "menu-folder", title: "The folder's menu under the box", notes: "1512 × 950.", config: busyAgent(['.cl-composer [data-place="folder"]']) },
   { id: "menu-branch", title: "The branch's menu under the box", notes: "1512 × 950.", config: busy({ opens: ['.cl-composer [data-place="branch"]'] }, []) },
   { id: "menu-session-move", title: "A session's menu, Move open", notes: "1512 × 950. The environments it can go on in.", config: busy({ opens: [DOTS, "=Move"] }, []) },
   { id: "menu-session-more", title: "A session's menu, More open", notes: "1512 × 950.", config: busy({ opens: [DOTS, "=More"] }, []) },
@@ -954,7 +956,7 @@ const POLISH: { id: string; title: string; notes: string; config: ScreenConfig }
   { id: "polish-long-names", title: "Long names everywhere", notes: "A long title, environment and model, with the session column open: the footer drops the effort word, then the environment's name, before the mode or the model fades; the side cards (Where it runs) wrap a name to two lines first; 'on <environment>' in a tool line drops whole before the run's words fade; the sidebar's account row keeps the person's name and fades the environment's before the gear; nothing shows an ellipsis.", config: longRoom(["session"]) },
   { id: "polish-long-names-files", title: "Long names: the files panel", notes: "The same long names with the files panel open: its header drops 'on <environment>' whole before the folder's name fades.", config: longRoom(["files"]) },
   { id: "polish-sidebar-kept", title: "The sidebar at a width the person kept", notes: "The sidebar at the 340 px kept in the shell's sidebarWidth setting.", config: { ...code([]), world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, settings: { sidebarWidth: 340 } } } },
-  { id: "polish-sidebar-least", title: "The sidebar at its narrowest", notes: "200 px: the first row keeps a clear stretch to take the window by. The arrows are gone and the switch shows the side to go to, before the bell's place.", config: { ...code([]), bell: [{ id: "session-panels", title: "Panel host split", minutes: 0 }], world: { transcripts: { "session-panels": { items: [...CODE_ITEMS, ...APPROVAL_PENDING], running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels")], settings: { sidebarWidth: 200 } } } },
+  { id: "polish-sidebar-least", title: "The sidebar at its narrowest", notes: "Kept at 200 px, drawn at the least there is, 208: the first row keeps a clear stretch to take the window by. The arrows are gone and the switch shows the side to go to, before the bell's place.", config: { ...code([]), bell: [{ id: "session-panels", title: "Panel host split", minutes: 0 }], world: { transcripts: { "session-panels": { items: [...CODE_ITEMS, ...APPROVAL_PENDING], running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels")], settings: { sidebarWidth: 200 } } } },
 ];
 
 // Panel tabs titled with what they show (lane g5-tab-titles): a sheet, a design and the editor (each its plugin's real panel entry and
@@ -1163,6 +1165,7 @@ export const screenStories: Story[] = [
   ),
   ...OWNER.map((s) => ({ id: `screen/${s.id}-1512`, title: `${s.title} (1512 × 950)`, notes: s.notes, width: 1512, height: 950, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
   ...WHOLE.flatMap((s) => WHOLE_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> }))),
+  { id: "screen/whole-tab-1024", title: "The pointer on a narrow tab (1024 × 700)", notes: "Three tabs that share a short row show how their names begin; under the pointer a tab shows its whole name.", width: 1024, height: 700, desktop: true, subject: ".cl-tab", render: () => <Screen config={{ ...busy(), act: { kind: "hover", target: ".cl-tabs__scroll[data-tight] > .cl-tab:not([data-selected]) .cl-tab__main", y: 0.5 } }} /> },
   ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: s.id.startsWith("own-panels") ? subjectOf(s.id) : s.id.startsWith("panel-options") ? ".cl-window__panel [data-panel-options] [data-panel-option]" : s.id.startsWith("files-long") ? ".cl-window__panel .cl-files-title" : ".cl-window__panel .cl-panel-tabs [role=tab]", render: () => <Screen config={s.config} /> })),
   ...[...NEW_SESSION, ...CHAT_SCREENS].map((s) => ({ id: `screen/${s.id}-1440`, title: s.title, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
   ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> }))),

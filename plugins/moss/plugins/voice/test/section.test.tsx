@@ -124,7 +124,7 @@ describe("Settings › Voice", () => {
   const offered = [
     { id: "moss/mac#s", name: "This Mac", ready: true, used: true, price: "Free" },
     { id: "moss/x#x", name: "xAI", ready: false, needs: "key", why: "add your xAI key in Settings first", price: "$0.10 an hour" },
-    { id: "moss/o#o", name: "OpenAI", ready: false, why: "set to an address of your own, which MOSS doesn't use for speech", price: "$0.27 an hour" },
+    { id: "moss/o#o", name: "OpenAI", ready: false, why: "set to an address of your own, which MOSS doesn't use for speech", price: "$0.27 an hour", about: "It costs money." },
   ];
 
   test("a press on one that waits for the person's key goes to where it is entered, and tells the host half which one he wants", async () => {
@@ -154,6 +154,10 @@ describe("Settings › Voice", () => {
     expect(screen.getByRole("note").textContent).toBe("OpenAI is set to an address of your own, which MOSS doesn't use for speech.");
     await act(async () => { fireEvent.click(openai); await settle(4); });
     expect(screen.queryByRole("note")).toBeNull();
+    // The question mark says it too, and one that only waits for the key doesn't need it there: its key sign says so.
+    fireEvent.click(screen.getByRole("button", { name: "More about OpenAI" }));
+    expect(screen.getByRole("tooltip").textContent).toBe("OpenAI is set to an address of your own, which MOSS doesn't use for speech. It costs money.");
+    expect(screen.queryByRole("button", { name: "More about xAI" })).toBeNull();
     expect(opened()).toEqual([]);
     expect(a.stored.get("listener")).toBeUndefined();
   });
