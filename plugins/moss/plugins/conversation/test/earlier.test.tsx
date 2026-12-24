@@ -78,7 +78,7 @@ async function open(turns: number, props: Record<string, unknown> = {}, o: { all
     <ConversationEntry props={{ bot: { id: "moss", name: "MOSS" }, session: "agent_1", now: 2_000, ...props, ...more } as never} /></TestLayer>;
   const r = render(draw());
   await beat(); await beat();
-  return { r, asked, hold: () => { hold = true; }, come: async (fail?: boolean) => { await act(async () => { waiting.shift()!(fail); }); await beat(); }, waits: () => waiting.length,
+  return { r, asked, hold: () => { hold = true; }, come: async (fail?: boolean) => { await act(async () => { waiting.shift()!(fail); }); await beat(); }, waits: () => waiting.length, next: () => waiting.shift()!(),
     push: async (e: CoreEvent) => { await act(async () => push(e)); await beat(); }, again: async (more: Record<string, unknown>) => { r.rerender(draw(more)); await beat(); await beat(); } };
 }
 
@@ -106,6 +106,28 @@ test("near the top the page before comes by itself, and what is being read stays
   expect(parts().length).toBeGreaterThan(rows);
   expect(seen.filter((el) => el.isConnected).map((el) => el.getBoundingClientRect().top)).toEqual(before.filter((_, i) => seen[i]!.isConnected));
   expect(seen.at(-1)!.isConnected).toBe(true);
+});
+
+test("a page that has come and isn't drawn yet isn't asked for again, however the reader scrolls meanwhile", async () => {
+  for (let steps = 0; steps < 16; steps++) {
+    const s = await open(300);
+    s.hold();
+    await scrollTo(400);
+    expect(s.waits()).toBe(1);
+    await act(async () => {
+      s.next();
+      for (let i = 0; i < steps; i++) await undefined;
+      fireEvent.scroll(viewportOf());
+      fireEvent.scroll(viewportOf());
+    });
+    await beat();
+    const questions = parts().map((el) => /question (\d+)\./.exec(el.textContent ?? "")?.[1]).filter((n) => n !== undefined);
+    expect([steps, s.asked.length, s.waits(), new Set(questions).size === questions.length]).toEqual([steps, 2, 0, true]);
+    // The next one is, once the reader is near the top again.
+    await scrollTo(0);
+    expect([steps, s.waits()]).toEqual([steps, 1]);
+    cleanup();
+  }
 });
 
 test("scrolled up again and again, the reader comes to the first message, each event once and in its order", async () => {

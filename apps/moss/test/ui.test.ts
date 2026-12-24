@@ -226,7 +226,7 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       expect(existsSync(out), output.slice(-6000)).toBe(true);
       interface Phase { seconds: number; frames: number; framesPerSec: number; draws: number; drawsPerSec: number; faces?: number; byFace?: Record<string, number> }
       interface HiddenPhase extends Phase { mainFrames: number; docFrames: number }
-      interface IdleResult { ok: boolean; platform: string; visibleWindows: number; start: { seconds: number; framesPerSec: number; cpuByType: Record<string, number>; reduced: boolean; shownLightMs: number; hiddenLightMs: number; light: number }; idle: Phase & { faces: number; cpuSeconds20s: number; cpuByType20s: Record<string, number> }; hidden: HiddenPhase; thinking: Phase & { visible: boolean; thinkingDraws: Record<string, number>; cpuByType20s: Record<string, number> }; working: Phase }
+      interface IdleResult { ok: boolean; platform: string; visibleWindows: number; start: { seconds: number; framesPerSec: number; cpuByType: Record<string, number>; reduced: boolean; shownLightMs: number; hiddenLightMs: number; light: number }; idle: Phase & { faces: number; cpuSeconds20s: number; cpuByType20s: Record<string, number> }; hidden: HiddenPhase; thinking: Phase & { visible: boolean; thinkingDraws: Record<string, number>; cpuByType20s: Record<string, number> }; reference: { drawn: number; gpuSeconds: number }; working: Phase }
       const m = JSON.parse(readFileSync(out, "utf8")) as IdleResult;
       console.log(`IDLE-MEASURE [${m.platform}] faces=${m.idle.faces} | idle: ${m.idle.framesPerSec} fps (${m.idle.drawsPerSec} draws/s, 20s CPU=${m.idle.cpuSeconds20s}s ${JSON.stringify(m.idle.cpuByType20s)}) | hidden: ${m.hidden.framesPerSec} fps (main=${m.hidden.mainFrames}, doc=${m.hidden.docFrames}, draws=${m.hidden.draws}) | working: ${m.working.framesPerSec} fps (${m.working.drawsPerSec} draws/s)`);
       expect(m.ok, output.slice(-6000)).toBe(true);
@@ -241,6 +241,8 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       expect((m.idle.cpuByType20s.GPU ?? 0) / m.idle.seconds).toBeLessThanOrEqual(0.25);
       expect(m.idle.faces).toBe(11);
       console.log(`THINKING-MEASURE [${m.platform}] ${m.thinking.framesPerSec} fps, paints ${JSON.stringify(m.thinking.thinkingDraws)}, CPU seconds ${JSON.stringify(m.thinking.cpuByType20s)}`);
+      console.log(`REFERENCE-MEASURE [${m.platform}] a fixed drawing cost the graphics process ${(1000 * m.reference.gpuSeconds / m.reference.drawn).toFixed(2)} ms a picture, ${JSON.stringify(m.reference)}`);
+      expect(m.reference.drawn).toBeGreaterThan(0);
       expect(m.thinking.visible).toBe(true);
       for (const surface of ["face face--list", "face face--header"]) {
         expect((m.thinking.thinkingDraws[surface] ?? 0) / m.thinking.seconds).toBeGreaterThanOrEqual(10);

@@ -21,6 +21,17 @@
   margin-top: -4px;
 }
 
+/* Under an answered card, and over the line that says it waits for the person, stands a little more room (38 and 48 to the row's middle). */
+.cl-conv__unit[data-unit="question"]:has(.cl-conv-ask) + .cl-conv__unit:is([data-unit="tools"], [data-unit="thinking"], [data-unit="agent-report"], [data-unit="task-notification"]) {
+  margin-top: 10px;
+}
+
+.cl-conv-working[data-phase="asks"] {
+  /* Amber in dark too, where the theme's own is a pale yellow. */
+  --cl-needs: light-dark(var(--moss-color-attention-text), color-mix(in oklch, var(--moss-color-attention-text) 64%, var(--moss-color-danger)));
+  margin-top: 8px;
+}
+
 /* A reply's row of small buttons keeps its own room, most of it out of the gap that follows. */
 .cl-conv__unit[data-final] {
   margin-bottom: -11px;
@@ -153,8 +164,15 @@
 }
 
 .cl-conv__column .cl-conv-user:not(:hover, :focus-within) .cl-conv-user__meta:not([data-always]) :is(time, .cl-conv-copy, .cl-conv-action),
-.cl-conv__column .cl-conv-bot:not(:hover, :focus-within) .cl-conv-bot__actions :is(time, .cl-conv-copy, .cl-conv-action) {
+.cl-conv__column .cl-conv-bot:not(:hover, :focus-within) .cl-conv-bot__actions :is(time, .cl-conv-copy, .cl-conv-action:not([data-pin][aria-pressed="true"], .cl-conv-send-on)) {
   color: transparent;
+}
+
+/* At rest a pinned answer's pin stands alone, so it stands where the words start; the others' room is after it. */
+@media (hover: hover) {
+  .cl-conv__column .cl-conv-bot:not(:hover, :focus-within) .cl-conv-action[data-pin][aria-pressed="true"] {
+    order: -1;
+  }
 }
 
 .cl-conv__column .cl-conv-user:not(:hover, :focus-within) .cl-conv-action__icon,
@@ -263,6 +281,19 @@
   display: none;
 }
 
+/* What a step of no kind of its own gave back stands in the opened run's frame as it is: no box of its own, a failed one's neither. */
+.cl-conv__column .cl-conv-call__body .cl-conv-output {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+
+.cl-conv__column .cl-conv-call__body .cl-conv-output > * {
+  padding: 0;
+  color: var(--moss-color-text-muted);
+}
+
 /* A failed call says so in a word, in the warning colour; the cross is for what waits or was stopped. */
 .cl-conv__column .cl-conv-tools__summary > .cl-conv-status[data-status="failed"] {
   display: none;
@@ -356,28 +387,34 @@ button.cl-conv-working__beside:hover {
 .cl-conv-needs__dot {
   box-sizing: border-box;
   flex: none;
-  width: 14px;
-  height: 14px;
-  border: 1.5px solid var(--moss-color-attention-text);
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid var(--cl-needs);
   border-radius: 50%;
-  background: radial-gradient(circle, var(--moss-color-attention-text) 0 4px, transparent 4.5px);
+  background: radial-gradient(circle, var(--cl-needs) 0 4.5px, transparent 5px);
 }
 
 .cl-conv-needs {
+  margin-right: 6px;
   padding: 1px 8px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--moss-color-attention-text) 14%, transparent);
-  color: var(--moss-color-attention-text);
+  background: light-dark(color-mix(in srgb, var(--cl-needs) 14%, transparent), color-mix(in srgb, var(--cl-needs) 8%, transparent));
+  color: var(--cl-needs);
   font-size: var(--moss-font-size-control);
 }
 
-/* An opened run: one quiet frame, a line for each step, and each step opens in its place. */
+/* An opened run: one quiet frame, a line for each step, and each step opens in its place. Its lines are hardly there, as in the owner's pictures
+   (33 on a page of 24 in dark, #EBEBEB on white). */
+.cl-conv__column .cl-conv-tools {
+  --cl-step-line: light-dark(color-mix(in srgb, var(--moss-color-text) 9%, var(--moss-color-surface)), color-mix(in srgb, var(--moss-color-text) 4%, var(--moss-color-surface)));
+}
+
 .cl-conv__column .cl-conv-tools__summary + .cl-conv-tools__calls {
   gap: 0;
   margin: 10px 0 0;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--moss-color-hairline);
+  border: 1px solid var(--cl-step-line);
   border-radius: var(--moss-radius-large);
 }
 
@@ -390,7 +427,7 @@ button.cl-conv-working__beside:hover {
 
 .cl-conv__column .cl-conv-call + .cl-conv-call,
 .cl-conv__column .cl-conv-call__children {
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: 1px solid var(--cl-step-line);
 }
 
 .cl-conv__column .cl-conv-call__head {
@@ -478,7 +515,7 @@ button.cl-conv-working__beside:hover {
 
 .cl-conv-command {
   padding: 6px 13px 6px 13px;
-  border: 1px solid var(--moss-color-hairline);
+  border: 1px solid var(--cl-step-line, var(--moss-color-hairline));
   border-radius: var(--moss-radius-medium);
 }
 
@@ -584,19 +621,55 @@ button.cl-conv-working__beside:hover {
   font-size: var(--moss-font-size-body);
 }
 
-/* A message from another session, folded to its row. */
-.cl-conv-folded__title {
+/* A message from another session, folded to its row. The whole row folds, through a button under its words; the name alone goes where it says. */
+.cl-conv__column .cl-conv-folded__row {
+  position: relative;
+}
+
+.cl-conv-folded__toggle {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: none;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+.cl-conv-folded__title,
+.cl-conv-folded__after,
+.cl-conv-folded__row > .cl-conv-chevron,
+.cl-conv-folded__name:not([data-link]) {
+  pointer-events: none;
+}
+
+.cl-conv-folded__title,
+.cl-conv-folded__after {
+  flex: none;
+  white-space: nowrap;
+}
+
+.cl-conv-folded__name {
+  position: relative;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--moss-color-text);
+  font: inherit;
   text-overflow: clip;
   animation: cl-fade-end linear both;
   animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
-.cl-conv-folded__name {
-  color: var(--moss-color-text);
-  font-weight: 600;
+.cl-conv-folded__name[data-link] {
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
 }
 
 .cl-conv-folded__body {
@@ -655,7 +728,7 @@ button.cl-conv-working__beside:hover {
 /* A code block: hardly lifted from the page, its language in grey, no line under it. */
 .cl-conv__column .cl-conv-code {
   margin: 0 calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
-  border-color: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
+  border: none;
   border-radius: var(--moss-radius-medium);
   background: color-mix(in srgb, var(--moss-color-text) 2%, var(--moss-color-surface));
 }
@@ -668,7 +741,7 @@ button.cl-conv-working__beside:hover {
 
 .cl-conv__column .cl-conv-code__pre {
   padding: 6px 15px 14px;
-  font-size: calc(var(--moss-font-size-code) + 0.5px);
+  font-size: calc(var(--moss-font-size-code) + 1px);
   line-height: 1.68;
 }
 
@@ -690,16 +763,114 @@ button.cl-conv-working__beside:hover {
   align-items: flex-end;
 }
 
+/* The turns' marks at the left edge: nothing at rest; there while the person scrolls, the pointer is near that edge, or the keyboard is on them. */
+.cl-turns:not([data-awake], :focus-within) .cl-turns__tick {
+  color: transparent;
+}
+
 .cl-conv__footer .cl-conv__jump {
   flex: none;
   box-sizing: border-box;
-  width: 35px;
+  gap: 0;
+  width: auto;
+  min-width: 35px;
   height: 35px;
   margin: 6px 0 21px;
+  background: color-mix(in srgb, var(--moss-color-control) 45%, var(--moss-color-surface));
+  font-size: 13px;
+  transition: opacity 200ms ease, transform 200ms ease, border-color 200ms ease, background-color 200ms ease;
+}
+
+.cl-conv__footer .cl-conv__jump:is(:hover, [data-wide]:not([data-running])) {
+  background: var(--moss-color-control);
+}
+
+.cl-conv__footer .cl-conv__jump[data-running] {
+  border-color: color-mix(in srgb, var(--cl-person-line, var(--moss-color-hairline-raised)) 26%, transparent);
+}
+
+@starting-style {
+  .cl-conv__footer .cl-conv__jump {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+.cl-conv__footer .cl-conv__jump[data-going] {
+  opacity: 0;
+  transform: scale(0.8);
+  pointer-events: none;
+}
+
+.cl-conv__jump-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 33px;
+}
+
+/* No width of its own while there is nothing to count; it opens to its words and closes over them. */
+.cl-conv__jump-words {
+  display: grid;
+  grid-template-columns: 0fr;
+  opacity: 0;
+  transition: grid-template-columns 260ms cubic-bezier(0.3, 0.8, 0.3, 1), opacity 160ms ease;
+}
+
+.cl-conv__jump-words > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.cl-conv__jump[data-wide] .cl-conv__jump-words {
+  grid-template-columns: 1fr;
+  margin-right: 13px;
+  margin-left: 3px;
+  opacity: 1;
+}
+
+/* Before the first thing that came since the person last saw the end: the word between two waves, the width of the column. */
+.cl-conv-new {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin: 12px 0;
+  color: var(--cl-person-line, var(--moss-color-text));
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.cl-conv-new__wave {
+  flex: 1;
+  min-width: 0;
+  height: 4px;
+  overflow: hidden;
+  opacity: 0.6;
+}
+
+/* One wave wider than its place, so it can run by one as it comes; then it lies still. */
+.cl-conv-new__wave > svg {
+  display: block;
+  width: calc(100% + 36px);
+  animation: cl-conv-wave 2.4s ease-out both;
+}
+
+@keyframes cl-conv-wave {
+  from { transform: none; }
+  to { transform: translateX(-36px); }
 }
 
 .cl-conv__jump .cl-conv-dots {
+  gap: 3px;
   margin: 0;
+}
+
+.cl-conv__jump .cl-conv-dots__dot {
+  width: 4px;
+  height: 4px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -710,9 +881,18 @@ button.cl-conv-working__beside:hover {
   }
 
   .cl-conv .cl-conv-call__file,
-  .cl-conv .cl-conv-folded__title {
+  .cl-conv .cl-conv-folded__name {
     animation: cl-fade-end linear both !important;
     animation-timeline: scroll(self inline) !important;
+  }
+
+  .cl-conv__footer .cl-conv__jump,
+  .cl-conv__jump-words {
+    transition: none;
+  }
+
+  .cl-conv-new__wave > svg {
+    animation: none;
   }
 
   .cl-conv .cl-conv-dots__dot {

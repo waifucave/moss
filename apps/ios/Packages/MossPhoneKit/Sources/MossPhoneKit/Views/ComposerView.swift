@@ -122,7 +122,10 @@ struct ComposerView: View {
     private var hasContent: Bool { !text.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty }
     /// The field's hint: in a coding session, where its work happens (a side chat only reads).
     private var hint: String { twoRow && !model.isSideChat ? ComposerControls.workHint(computer: model.computerName) ?? placeholder : placeholder }
-    private var shownHint: String { DictationButton.hint(dictation, else: hint) }
+    /// What can be done just now takes that place once the environment says it (`BoxHint`).
+    private var shownHint: String { DictationButton.hint(dictation, else: model.hint?.words ?? hint) }
+    /// The agent works and what is typed can go to it.
+    private var sendsWhileWorking: Bool { twoRow && isStreaming && model.box != nil && hasContent }
     private var canSend: Bool { model.canSend }
 
     var body: some View {
@@ -132,8 +135,24 @@ struct ComposerView: View {
                     .padding(.horizontal, 16)
                     .accessibilityIdentifier("reply-preview")
             }
+            if let box = model.box, !box.waiting.isEmpty {
+                WaitingMessages(messages: box.waiting, joins: box.joins, sendNow: { m in Task { await model.sendNow(m) } }, takeBack: { m in Task { await model.takeBack(m) } })
+            }
             if !model.staged.isEmpty || !model.stagedFiles.isEmpty { stagedStrip }
+            if case let rows = model.commandRows, !rows.isEmpty {
+                CommandList(rows: rows) { c in
+                    let line = "/\(c.name) "
+                    model.draft = line
+                    if focused { FieldCursor.move(to: line.utf16.count, in: line) }
+                }
+            }
             composerBody
+        }
+        .onChange(of: model.opens) { _, opens in
+            guard opens == .model || opens == .permissions else { return }
+            model.opens = nil
+            letGoOfKeyboard()
+            if opens == .model { showModelSheet = true } else { showPermissionSheet = true }
         }
         .onChange(of: model.reply?.token, initial: true) { _, token in
             if token != nil { focused = true }
@@ -321,6 +340,7 @@ struct ComposerView: View {
                 // The bots' keyboard names its key Send; a coding session's keeps the plain return key (a new line).
                 .submitLabel(twoRow ? .return : .send)
                 .accessibilityLabel(hint)
+                .accessibilityHint(model.hint?.words ?? "")
         }
         .dynamicTypeSize(...ComposerMetrics.fieldCap)
     }
@@ -480,30 +500,58 @@ struct ComposerView: View {
     /// Stop and Send share the same 44 pt target.
     @ViewBuilder
     private var primarySlot: some View {
-        if isStreaming {
-            Button { Task { await model.stop() } } label: {
-                darkCircle {
-                    if model.isInterrupting { ProgressView().tint(Color(uiColor: .systemBackground)) }
-                    else { MossGlyph(.stop, size: ComposerMetrics.actionSize).foregroundStyle(Color(uiColor: .systemBackground)) }
-                }
-                .dynamicTypeSize(...ComposerMetrics.iconCap)
-                .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Stop")
+        if sendsWhileWorking {
+            stopButton(quiet: true)
+            sendWhileWorking
+        } else if isStreaming {
+            stopButton(quiet: false)
         } else if !text.isEmpty || (twoRow && hasContent) {
-            Button(action: send) {
-                darkCircle { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize).foregroundStyle(Color(uiColor: .systemBackground)) }
-                    .dynamicTypeSize(...ComposerMetrics.iconCap)
-                    .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
-            }
-            .buttonStyle(.plain)
-            .disabled(!canSend).opacity(canSend ? 1 : 0.5)
-            .accessibilityLabel("Send")
+            Button(action: { send() }) { sendGlyph }
+                .buttonStyle(.plain)
+                .disabled(!canSend).opacity(canSend ? 1 : 0.5)
+                .accessibilityLabel("Send")
         } else {
             // Nothing while the field is empty: the picture-only voice orb is gone (the owner, 2026-12-19); the microphone stays.
             EmptyView()
         }
+    }
+
+    private var sendGlyph: some View {
+        darkCircle { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize).foregroundStyle(Color(uiColor: .systemBackground)) }
+            .dynamicTypeSize(...ComposerMetrics.iconCap)
+            .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
+    }
+
+    /// Where the agent takes a message inside its turn a press sends it in at once, and holding lets it wait; elsewhere it waits by itself.
+    @ViewBuilder private var sendWhileWorking: some View {
+        let joins = model.box?.joins == true
+        Group {
+            if joins {
+                Menu { Button("Queue", moss: .clock) { send(queue: true) } } label: { sendGlyph } primaryAction: { send() }
+                    .accessibilityAction(named: "Queue") { send(queue: true) }
+            } else {
+                Button(action: { send() }) { sendGlyph }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSend).opacity(canSend ? 1 : 0.5)
+        .accessibilityLabel(joins ? "Send" : "Queue")
+        .accessibilityIdentifier("send-while-working")
+    }
+
+    private func stopButton(quiet: Bool) -> some View {
+        Button { Task { await model.stop() } } label: {
+            let ink = quiet ? Color.primary : Color(uiColor: .systemBackground)
+            Circle().fill(quiet ? Theme.softButton : Theme.inverse).frame(width: 36, height: 36)
+                .overlay {
+                    if model.isInterrupting { ProgressView().tint(ink) }
+                    else { MossGlyph(.stop, size: ComposerMetrics.actionSize).foregroundStyle(ink) }
+                }
+                .dynamicTypeSize(...ComposerMetrics.iconCap)
+                .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Stop")
     }
 
     private func darkCircle<Content: View>(diameter: CGFloat = 36, @ViewBuilder content: () -> Content) -> some View {
@@ -513,12 +561,12 @@ struct ComposerView: View {
     /// Sending leaves the keyboard and the field's focus as they are (the owner, 2026-12-22: "sending a message shouldnt close the
     /// keyboard"): up, the composer stays open and empty for the next message; down, nothing opens. The swipe down, a tap on the
     /// conversation, or a sheet closes it.
-    private func send() {
+    private func send(queue: Bool = false) {
         guard canSend else { return }
         // What is in the box goes, as it stands: no late word lands in the emptied one.
         dictation?.letGo()
         dictation?.end()
-        Task { await model.send() }
+        Task { await model.send(queue: queue) }
     }
 
     // MARK: Pictures

@@ -2,7 +2,7 @@
 import { bridgeCalls, card, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { EntryComponent } from "../client/local";
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { PluginApi } from "@waifucave/moss-plugin-sdk";
 import { ConversationEntry, followedFrom } from "../client/entry";
@@ -193,20 +193,21 @@ describe("project", () => {
 describe("the conversation entry", () => {
   const HISTORY = [ev("user_message", { text: "Hello there" }), ev("assistant_message", { text: "Hi! What can I do?" })];
 
-  function mount(extra: { file?: (p: { action: string }) => unknown; follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
+  function mount(extra: { calls?: Record<string, (p: never) => unknown>; file?: (p: { action: string }) => unknown; follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; seen?: number; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
     let listener: ((e: CoreEvent) => void) | undefined;
     const core = fakeCore({
       "archive.history": extra.history ?? (() => ({ events: [ev("user_message", { text: "From the old app" }), ev("approval_requested", { toolName: "Bash" })] })),
       ...(extra.file ? { "session.replyFileOpen": extra.file } : {}),
       ...(extra.action ? { "conversation.messageAction": extra.action } : {}),
       "session.organize": () => ({ ok: true }),
+      ...extra.calls,
     } as never);
     const api = fakeApi({
       // Code sessions (`sessions.*`), as MOSS Code's window reads them.
       sessions: {
         list: async () => [],
         watch: () => () => undefined,
-        get: async (session: string) => ({ id: session, kind: await (extra.kind ?? "bot") }) as never,
+        get: async (session: string) => ({ id: session, kind: await (extra.kind ?? "bot"), ...(extra.seen === undefined ? {} : { seen: extra.seen }) }) as never,
         history: extra.liveHistory ?? (async () => ({ events: HISTORY, hasMore: false })),
         follow: extra.follow ?? ((_s, l) => {
           listener = l;
@@ -234,6 +235,73 @@ describe("the conversation entry", () => {
     );
     return { core, push: (e: CoreEvent) => listener?.(e) };
   }
+
+  test("an answer is pinned and taken off in the engine's keeping, read again when another window changed it; a bot's conversation and a side chat have none", async () => {
+    let pins: number[] = [];
+    const calls = { "session.pins": () => ({ pins: pins.map((seq) => ({ seq, at: 1, text: "x" })) }), "session.pin": ({ seq, on }: { seq: number; on: boolean }) => { pins = on ? [...pins, seq] : pins.filter((p) => p !== seq); return { ok: true }; } } as never;
+    const { core } = mount({ kind: "coding", calls });
+    await act(() => settle());
+    const button = () => document.querySelector<HTMLButtonElement>("[data-pin]");
+    const press = async () => { await act(async () => { button()!.click(); await settle(); }); };
+    expect(button()!.getAttribute("aria-pressed")).toBe("false");
+    await press();
+    expect([pins.length, button()!.getAttribute("aria-pressed")]).toEqual([1, "true"]);
+    pins = [];
+    await act(async () => { core.emit("session_changed", { session: { id: "s_alpha", kind: "coding", status: "idle", pins: 5 } }); await settle(); });
+    expect(button()!.getAttribute("aria-pressed")).toBe("false");
+    for (const other of [{ kind: "bot" }, { kind: "coding", props: { sendOnTo: "s_main" } }]) {
+      cleanup();
+      mount({ ...other, calls });
+      await act(() => settle());
+      expect(button()).toBeNull();
+    }
+  });
+
+  test("how far a session was seen is the engine's to keep: the line stands after it, the end is said once it was looked at, and another device's reading takes the line away; a bot's has none", async () => {
+    const focus = spyOn(document, "hasFocus").mockReturnValue(false);
+    try {
+      const history = [ev("user_message", { text: "go" }), ev("assistant_message", { text: "One." }), ev("user_message", { text: "on" }), ev("assistant_message", { text: "Two." })];
+      const seqs = history.map((e) => e.seq as number);
+      const calls = { "session.read": () => ({ ok: true }) } as never;
+      const liveHistory = async () => ({ events: history, hasMore: false });
+      const line = () => document.querySelector(".cl-conv-new")?.nextElementSibling?.textContent ?? null;
+      const { core } = mount({ kind: "coding", seen: seqs[1]!, liveHistory, calls });
+      await act(() => settle());
+      expect(line()).toContain("Two.");
+      const read = () => core.calls.filter((c) => (c.method as string) === "session.read").map((c) => c.params);
+      expect(read()).toEqual([]);
+      focus.mockReturnValue(true);
+      await act(async () => { fireEvent.focus(window); await settle(); });
+      expect([read(), line()]).toEqual([[{ id: "s_alpha", upTo: seqs[3] }], expect.stringContaining("Two.")]);
+      cleanup();
+      focus.mockReturnValue(false);
+      const other = mount({ kind: "coding", seen: seqs[1]!, liveHistory, calls }).core;
+      await act(() => settle());
+      expect(line()).toContain("Two.");
+      await act(async () => { other.emit("session_changed", { session: { id: "s_alpha", kind: "coding", status: "idle", seen: seqs[3] } }); await settle(); });
+      expect(line()).toBeNull();
+      cleanup();
+      mount({ kind: "bot", seen: seqs[1]!, liveHistory, calls });
+      await act(() => settle());
+      expect([line(), document.querySelector(".cl-conv") !== null]).toEqual([null, true]);
+    } finally { focus.mockRestore(); }
+  });
+
+  test("a chat shows a turn's work as one line and its answer; Ctrl+O shows every step, and the short view again", async () => {
+    const history = [ev("user_message", { text: "go" }), ev("tool_call", { callId: "a1", name: "Bash", argsJson: JSON.stringify({ command: "bun test" }) }), ev("tool_result", { callId: "a1", output: "3 pass" }), ev("assistant_message", { text: "Now the sum." }), ev("tool_call", { callId: "a2", name: "Bash", argsJson: JSON.stringify({ command: "bun sum" }) }), ev("tool_result", { callId: "a2", output: "108" }), ev("assistant_message", { text: "It is 108." })];
+    const { core } = mount({ kind: "coding", liveHistory: async () => ({ events: history, hasMore: false }) });
+    await act(() => settle());
+    await act(async () => core.emit("session_changed", { session: { id: "s_alpha", kind: "coding", status: "idle", chat: {} } }));
+    await act(() => settle());
+    const says = () => ["3 pass", "Now the sum.", "It is 108."].map((t) => document.querySelector(".cl-conv__column")!.textContent!.includes(t));
+    const press = async () => { fireEvent.keyDown(document.body, { key: "o", ctrlKey: true }); await act(() => settle()); };
+    expect(says()).toEqual([false, false, true]);
+    await press();
+    expect(says()).toEqual([true, true, true]);
+    await press();
+    expect(says()).toEqual([false, false, true]);
+    expect(core.calls.filter((c) => c.method === "session.organize").map((c) => (c.params as { edit: unknown }).edit)).toEqual([{ transcript: "all" }, { transcript: "short" }]);
+  });
 
   test("how much of its work it shows is the session's own: read with it, changed by Ctrl+O and kept, and followed when it is changed elsewhere; a bot's has no such key", async () => {
     const history = [ev("user_message", { text: "go" }), ev("tool_call", { callId: "a1", name: "Bash", argsJson: JSON.stringify({ command: "bun test" }) }), ev("tool_result", { callId: "a1", output: "3 pass" }), ev("assistant_message", { text: "Now the docs." }), ev("tool_call", { callId: "a2", name: "Bash", argsJson: "{}" }), ev("tool_result", { callId: "a2", output: "" }), ev("assistant_message", { text: "Done." })];

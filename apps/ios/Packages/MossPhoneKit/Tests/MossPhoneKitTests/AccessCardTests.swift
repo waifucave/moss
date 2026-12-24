@@ -25,7 +25,8 @@ final class AccessCardTests: XCTestCase {
 
     func testTheMouseAndTheOwnBrowserHaveTheirMarks() {
         XCTAssertEqual(SampleData.accessCards.compactMap(\.about).map(\.mark), [.app, .app, .pointer])
-        XCTAssertEqual(AccessAbout.mark(row: "opensky:browser-extension"), .globe)
+        XCTAssertEqual(AccessAbout.mark(row: "opensky:browser-extension"), .browser)
+        XCTAssertEqual(SampleData.browserCards.map { $0.about?.letter }, ["G", "", "G"])
         XCTAssertEqual(AccessAbout.letter(of: "  9 to 5"), "9"); XCTAssertEqual(AccessAbout.letter(of: "…"), "?")
     }
 

@@ -580,7 +580,9 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .messages [data-gives]::before { border-radius: 18px 18px 18px 6px; }
 .messages :is([data-becomes], [data-gives])::after { content: attr(data-was); position: absolute; left: var(--bubble-x, 13px); bottom: var(--bubble-y, 9px); font-size: var(--moss-font-size-body, 15px); line-height: 1.4; color: var(--muted); white-space: pre; pointer-events: none; }
 
-.status-line { position: relative; align-self: flex-start; max-width: min(620px, 78%); margin: 6px 0 2px; user-select: none; pointer-events: none; cursor: default; }
+/* As tall as a thinking bubble of one line, whatever it holds (a bot that asks shows its face there): what stands above it, a question's
+   choices, stays where it is when the one takes the other's place. */
+.status-line { box-sizing: border-box; min-height: calc(var(--moss-font-size-body, 15px) * 1.4 + 18px); position: relative; align-self: flex-start; max-width: min(620px, 78%); margin: 6px 0 2px; user-select: none; pointer-events: none; cursor: default; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 [data-pair-checking] { overflow-wrap: break-word; }
 

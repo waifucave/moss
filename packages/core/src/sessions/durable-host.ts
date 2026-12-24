@@ -68,7 +68,7 @@ export { EARLIER_SHOWN_BASE, isShownEarlierSeq } from "./earlier-shown";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
-  clampSentAt, pluginIdToSegment, SessionView as SessionViewSchema, STOPPED_BEFORE_RUN_WHY, TRANSIENT_EVENT_TYPES,
+  clampSentAt, pluginIdToSegment, SessionChat, SessionView as SessionViewSchema, STOPPED_BEFORE_RUN_WHY, TRANSIENT_EVENT_TYPES,
   FILE_EDIT_PATH_MAX, FILE_EDITS_MAX, PICTURE_PREVIEW_B64_MAX_LENGTH,
   type Caller, type ReplyFile, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type SessionWork, type TurnOrigin,
 } from "@waifucave/moss-protocol";
@@ -252,6 +252,8 @@ export interface SessionMeta {
   /** `SessionView.level`: an agent's or coding session's own approval level, written when the person picks it. A plain string, kept
    *  as it is when the meta is saved again (a value a later release wrote stays). Absent: it follows its computer's level. */
   level?: string;
+  /** `SessionView.chat`: it is a chat, for its whole life. */
+  chat?: SessionView["chat"];
   startedAt: number;
   /** Who started it (§9.5), set at the start and never changed; a meta from before revision 20 has none, and reads as
    *  its kind, bot, parent and routine say (`derivedStarter`). */
@@ -267,15 +269,19 @@ export interface SessionMeta {
   pinned?: boolean;
   /** How much its conversation shows (`SessionView.transcript`); absent: the usual. */
   transcript?: "short" | "all";
+  /** The answers the person pinned, by their records' numbers, the oldest pin first. */
+  pins?: number[];
   /** Not read since its last turn ended (`unread.ts`); this environment stays awake for it; the plugins turned off for it. */
   unread?: true;
+  /** `SessionView.seen`: the last of its records the person has seen. */
+  seen?: number;
   awake?: true;
   pluginsOff?: string[];
   archived?: boolean;
   /** Why MOSS put it in the archive itself, for the person. */
   archivedWhy?: string;
   /** When its name, pin, archive and view were last changed: of a session on two computers, the last change wins (`hearTold`). */
-  organizedAt?: { title?: number; pinned?: number; archived?: number; transcript?: number };
+  organizedAt?: { title?: number; pinned?: number; archived?: number; transcript?: number; pins?: number };
   /** This computer's records set aside when its copy forked from the computer running the session (`setAside`). */
   earlier?: EarlierLog[];
   /** Set when the session ends, so a start needn't read its log. */
@@ -294,13 +300,17 @@ export interface SessionMeta {
   arriving?: true;
 }
 
+/** The most answers of one session pinned at once, and how much of each its overview shows. */
+export const PINS_MAX = 50;
+const PIN_TEXT = 160;
+
 export interface SessionHanding { to: string; move: string; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
 /** What of a session's settings goes with it when it is handed over; the rest is its computer's own. */
-export const HANDED_META = ["title", "titleBy", "pinned", "transcript", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "pluginsOff", "workBranches", "tasksClearedAt", "startedBy", "branchOf", "wroteBy", "moved"] as const;
+export const HANDED_META = ["title", "titleBy", "pinned", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "chat", "pluginsOff", "workBranches", "tasksClearedAt", "startedBy", "branchOf", "wroteBy", "moved"] as const;
 export type HandedMeta = Partial<Pick<SessionMeta, (typeof HANDED_META)[number]>>;
 /** What the computers that have a handed-over session tell each other of it (`kept-there.ts`); `settings` only from its keeper. */
 export interface ToldSession {
-  id: string; title?: string; titleBy?: TitleSource; pinned?: boolean; transcript?: "short" | "all"; archived?: boolean; archivedWhy?: string;
+  id: string; title?: string; titleBy?: TitleSource; pinned?: boolean; transcript?: "short" | "all"; pins?: number[]; seen?: number; archived?: boolean; archivedWhy?: string;
   at: NonNullable<SessionMeta["organizedAt"]>;
   settings?: { model?: string; effort?: string; level?: string; awake?: true };
 }
@@ -1033,6 +1043,8 @@ function readMeta(path: string): SessionMeta | undefined {
   if (meta.shellMode !== undefined && (typeof meta.shellMode !== "string" || meta.shellMode.length === 0 || meta.shellMode.length > 32)) delete meta.shellMode;
   if (meta.attachedComputer !== undefined && (typeof meta.attachedComputer !== "string" || meta.attachedComputer.length === 0 || meta.attachedComputer.length > 200)) delete meta.attachedComputer;
   if (meta.level !== undefined && (typeof meta.level !== "string" || meta.level.length === 0 || meta.level.length > 32)) delete meta.level;
+  // (A mark that can't be read is a chat still: never more than its own folder.)
+  if (meta.chat !== undefined && !SessionChat.safeParse(meta.chat).success) meta.chat = {};
   if (meta.workBranches !== undefined && !(Array.isArray(meta.workBranches) && meta.workBranches.length <= 50 && meta.workBranches.every((b) => typeof b === "string" && b.length > 0 && b.length <= 256))) delete meta.workBranches;
   if (meta.tasksClearedAt !== undefined && !Number.isFinite(meta.tasksClearedAt)) delete meta.tasksClearedAt;
   if (meta.attachedVisited !== undefined) {
@@ -1200,6 +1212,7 @@ export class DurableSessionHost implements SessionHost {
     if (spec.attachedComputer !== undefined) meta.attachedComputer = spec.attachedComputer;
     // A coding session's own approval level is recorded here too, once; `update` is what changes it. A bot, its side threads and its agents have none.
     if (spec.level !== undefined && spec.kind === "coding") meta.level = spec.level;
+    if (spec.chat !== undefined && spec.kind === "coding") meta.chat = { ...spec.chat };
     // A title it opens with is its starter's (a spawn's, a definition's: often a model's words): plain, one line, or none;
     // the engine never replaces it.
     if (meta.title !== undefined) {
@@ -1322,15 +1335,20 @@ export class DurableSessionHost implements SessionHost {
     if (wait !== true && s.running && (s.meta.kind === "coding" || s.meta.kind === "agent") && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
       const steered = this.#steer(s, s.driver, full);
       this.#previewSent(s, full, steered.seq);
+      this.#wrote(s, steered.seq);
       this.#link(undefined, id, "message");
       return steered;
     }
     const accepted = this.#accept(s, full);
     this.#previewSent(s, full, accepted.seq);
+    this.#wrote(s, accepted.seq);
     if (accepted.disposition === "queued") this.#emitView(s);
     this.#link(undefined, id, "message");
     return accepted;
   }
+
+  /** Who writes in a coding session has seen it up to their words, on whichever device they wrote. */
+  #wrote(s: Hosted, seq: number): void { if (s.meta.kind === "coding" || s.meta.kind === "agent") this.setOwn(s.meta.id, { seen: seq }); }
 
   /** The person's own messages waiting for the session's next turn, in the order they go. */
   waitingMessages(id: string): { seq: number; text: string; images: number; files: number }[] {
@@ -1574,6 +1592,11 @@ export class DurableSessionHost implements SessionHost {
   taskEnded(id: string, task: string, failed = false): void {
     this.tasks.ended(id, task, failed);
     if (this.graph.has(id)) this.graph.taskEnded(id, task);
+  }
+
+  /** The session waits for the person to stop using this app, or no longer. */
+  waitsForApp(id: string, app: string | undefined): void {
+    if (this.graph.has(id)) this.graph.waitsForApp(id, app);
   }
 
   /** The session's agent went away with its tasks (its process ended): none of them will wake it. */
@@ -2102,17 +2125,49 @@ export class DurableSessionHost implements SessionHost {
     if ("archived" in edit) for (const side of this.sideChats(id)) if ((side.archived ?? false) !== edit.archived) this.organize(side.id, edit);
   }
 
+  /** Pins an answer of a coding session, or takes it off: found again in the session's overview. Past `PINS_MAX` a press is refused; no pin goes by itself. */
+  pin(id: string, seq: number, on: boolean): void {
+    const s = this.#must(id);
+    if (s.meta.kind !== "coding") throw new ContractError("refused", "Choose a coding session");
+    if (s.meta.sideOf !== undefined) throw new ContractError("refused", "A side chat has no pins.");
+    const pins = s.meta.pins ?? [];
+    if (pins.includes(seq) === on) return;
+    if (on && this.#answerAt(s, seq) === undefined) throw new ContractError("refused", "Only an answer of this session can be pinned.");
+    if (on && pins.length >= PINS_MAX) throw new ContractError("refused", `This session has ${PINS_MAX} pinned answers already. Take one off first.`);
+    const next = on ? [...pins, seq] : pins.filter((p) => p !== seq);
+    this.#writeMeta(s, { pins: next.length === 0 ? undefined : next, organizedAt: { ...s.meta.organizedAt, pins: this.#clock.now() } });
+    this.#emitView(s);
+  }
+
+  /** The pinned answers, the oldest pin first, each with its first line. One whose record isn't here (a copy still on its way) is left out. */
+  pins(id: string): { seq: number; at: number; text: string }[] {
+    const s = this.#must(id);
+    return (s.meta.pins ?? []).flatMap((seq) => { const a = this.#answerAt(s, seq); return a === undefined ? [] : [{ seq, ...a }]; });
+  }
+
+  #answerAt(s: Hosted, seq: number): { at: number; text: string } | undefined {
+    const r = seq < this.#logOf(s).length ? this.#logOf(s).read(seq, seq + 1)[0] : undefined;
+    // What shows as an answer (`wire.ts`): a piece of one still being said doesn't.
+    const e = r?.type === "driver" && (r.event.type === "assistant_message" || r.event.type === "agent_text_end" || (r.event.type === "agent_text" && !r.event["reply"])) ? r.event["text"] : undefined;
+    if (r === undefined || typeof e !== "string") return undefined;
+    // Its first line with words, without the marks of a heading, a list or bold.
+    const line = e.split("\n").map((l) => titleText(l.replace(/^[\s#>*+-]+|\*\*|`/g, ""), PIN_TEXT)).find((l) => l !== "");
+    return line === undefined ? undefined : { at: r.ts, text: line };
+  }
+
   /** The side chats of a session here, the oldest first. */
   sideChats(id: string): SessionView[] {
     return [...this.#sessions.values()].filter((s) => s.meta.sideOf === id && s.meta.arriving === undefined).map((s) => this.#viewOf(s)).sort((a, b) => a.startedAt - b.startedAt);
   }
 
   /** What the person set of one session on this environment alone. */
-  setOwn(id: string, o: { unread?: boolean; awake?: boolean; plugin?: { id: string; on: boolean } }): void {
+  setOwn(id: string, o: { unread?: boolean; seen?: number; awake?: boolean; plugin?: { id: string; on: boolean } }): void {
     const s = this.#must(id);
     if (s.meta.kind !== "coding" && s.meta.kind !== "agent") throw new ContractError("refused", "Choose a coding session");
     const next: SessionMeta = { ...s.meta };
     for (const k of ["unread", "awake"] as const) { if (o[k] === true) next[k] = true; else if (o[k] === false) delete next[k]; }
+    // Never past its last record, and never back: of two devices the one that read further says it.
+    if (o.seen !== undefined) { const seen = Math.min(o.seen, this.#logOf(s).length - 1); if (seen > (next.seen ?? -1)) next.seen = seen; }
     if (o.plugin !== undefined) {
       const { id: plugin, on } = o.plugin;
       const off = (next.pluginsOff ?? []).filter((p) => p !== plugin);
@@ -2504,6 +2559,7 @@ export class DurableSessionHost implements SessionHost {
       };
       for (const k of ["backend", "model", "effort", "root", "routine", "definition", "shellMode", "attachedComputer"] as const) if (view[k] !== undefined) meta[k] = view[k];
       if (view.kind === "coding" && view.level !== undefined) meta.level = view.level;
+      if (view.kind === "coding" && view.chat !== undefined) meta.chat = view.chat;
       // Another computer's title is words it sent: one plain line, or none, as every title here.
       const title = view.title === undefined ? "" : titleText(view.title, 200);
       if (title !== "") meta.title = title;
@@ -2579,9 +2635,9 @@ export class DurableSessionHost implements SessionHost {
 
   told(id: string): ToldSession {
     const { meta } = this.#must(id);
-    const { title, titleBy, pinned, transcript, archived, archivedWhy, model, effort, level, awake } = meta;
+    const { title, titleBy, pinned, transcript, pins, seen, archived, archivedWhy, model, effort, level, awake } = meta;
     const plain = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
-    return { id, ...plain({ title, titleBy, pinned, transcript, archived, archivedWhy }), at: { ...meta.organizedAt }, ...(this.keptHere(id) ? { settings: plain({ model, effort, level, awake }) } : {}) };
+    return { id, ...plain({ title, titleBy, pinned, transcript, pins, seen, archived, archivedWhy }), at: { ...meta.organizedAt }, ...(this.keptHere(id) ? { settings: plain({ model, effort, level, awake }) } : {}) };
   }
 
   /** What `from` told of a session both have: the keeper's settings on its copy, and each of name, pin and archive that was changed
@@ -2593,17 +2649,19 @@ export class DurableSessionHost implements SessionHost {
     const keeper = s.copy && by.toLowerCase() === from.toLowerCase();
     if (!keeper && !this.keptHere(t.id)) return;
     const now = s.meta.organizedAt ?? {};
-    const later = (k: "title" | "pinned" | "transcript" | "archived"): boolean => { const a = t.at[k] ?? 0, b = now[k] ?? 0; return keeper ? a >= b : a > b; };
+    const later = (k: "title" | "pinned" | "transcript" | "pins" | "archived"): boolean => { const a = t.at[k] ?? 0, b = now[k] ?? 0; return keeper ? a >= b : a > b; };
     const patch: Partial<SessionMeta> = {};
     const at = { ...now };
-    const take = (k: "title" | "pinned" | "transcript" | "archived", p: Partial<SessionMeta>) => { if (!later(k)) return; Object.assign(patch, p); if (t.at[k] !== undefined) at[k] = t.at[k]; };
+    const take = (k: "title" | "pinned" | "transcript" | "pins" | "archived", p: Partial<SessionMeta>) => { if (!later(k)) return; Object.assign(patch, p); if (t.at[k] !== undefined) at[k] = t.at[k]; };
     const title = t.title === undefined ? undefined : titleText(t.title, 200) || undefined;
     if (title !== undefined) take("title", { title, titleBy: t.titleBy });
     take("pinned", { pinned: t.pinned });
     // Only from a computer that says when it was chosen: one of an older version knows no such choice.
     if (t.at.transcript !== undefined) take("transcript", { transcript: t.transcript });
+    if (t.at.pins !== undefined) take("pins", { pins: t.pins });
     take("archived", { archived: t.archived, archivedWhy: t.archivedWhy });
     if (Object.keys(at).length > 0) patch.organizedAt = at;
+    if (t.seen !== undefined && t.seen > (s.meta.seen ?? -1)) patch.seen = t.seen;
     if (keeper && t.settings !== undefined) Object.assign(patch, { model: t.settings.model, effort: t.settings.effort, level: t.settings.level, awake: t.settings.awake });
     if (Object.entries(patch).every(([k, v]) => Bun.deepEquals(s.meta[k as keyof SessionMeta], v))) return;
     this.#writeMeta(s, patch);
@@ -2708,7 +2766,7 @@ export class DurableSessionHost implements SessionHost {
   duplicate(id: string, as: string, title: string | undefined, o: { upTo?: number; root?: string; side?: true } = {}): void {
     const s = this.#must(id);
     if (this.#computer === undefined || this.#sessions.has(as)) throw new ContractError("conflict", `session ${as} is there already`);
-    const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, title: _t, titleBy: _b, awake: _w, unread: _u, ...rest } = structuredClone(s.meta);
+    const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, title: _t, titleBy: _b, awake: _w, unread: _u, seen: _s, ...rest } = structuredClone(s.meta);
     const at = this.#clock.now();
     const apart = o.upTo !== undefined || o.side === true;
     if (apart) {
@@ -2724,6 +2782,8 @@ export class DurableSessionHost implements SessionHost {
     file.load();
     const from = this.#logOf(s);
     const end = o.side === true ? 0 : Math.min(o.upTo ?? from.length, from.length);
+    const pins = meta.pins?.filter((p) => p < end);
+    if (pins === undefined || pins.length === 0) delete meta.pins; else meta.pins = pins;
     const read = function* () { for (let n = 0; n < end; n += RESTATE_PAGE) yield* from.read(n, Math.min(n + RESTATE_PAGE, end)); };
     const waited = new Set<number>();
     const replay = new Replay();
@@ -3293,7 +3353,7 @@ export class DurableSessionHost implements SessionHost {
     // A turn that ended by itself while a stop was on its way (it finished first) still reports, before the stop's own.
     const finishedFirst = s.stopping === true && (end.reason === "end_turn" || end.reason === "refusal");
     if (end.held !== true && reportsTurns(s.meta) && (!s.stopping || finishedFirst) && !isEnded(s.view.status)) {
-      this.#owe(s, this.#report(s, stopReasonOf(end), { ...end, text: this.#reportText(s, end) }, `${ENGINE_DELIVERY_PREFIX}report:${s.meta.id}:${running.startedSeq}`));
+      this.#owe(s, this.#report(s, stopReasonOf(end), { ...end, text: this.#reportText(s, end) }, `${ENGINE_DELIVERY_PREFIX}report:${s.meta.id}:${running.startedSeq}`, this.#logOf(s).read(running.startedSeq, running.startedSeq + 1)[0]?.ts));
     }
     // An answer cut off (the person's Stop or next message, a failure): the bubbles there were stay in the conversation. Where
     // the engine goes away instead, the turn may run again and answer anew.
@@ -3361,7 +3421,7 @@ export class DurableSessionHost implements SessionHost {
 
   /** A background agent's report to its bot (§9.3, S5 §8): to the session that started it, or its bot's main conversation
    *  when that one has ended. */
-  #report(s: Hosted, stopReason: AgentStopReason, end: Partial<TurnEnd>, deliveryId: string): Owed {
+  #report(s: Hosted, stopReason: AgentStopReason, end: Partial<TurnEnd>, deliveryId: string, began?: number): Owed {
     const parent = s.meta.parent === undefined ? undefined : this.#sessions.get(s.meta.parent);
     const bot = s.meta.bot ?? parent?.meta.bot;
     return {
@@ -3376,6 +3436,7 @@ export class DurableSessionHost implements SessionHost {
         text: agentReportText(end.text ?? ""),
         transcript: s.meta.project ? `agents/${s.meta.id}/acp.ndjson` : `bots/${pluginIdToSegment(bot ?? "bot")}/agents/${s.meta.id}/acp.ndjson`,
         ...(end.usage === undefined ? {} : { usage: { inputTokens: end.usage.inputTokens, outputTokens: end.usage.outputTokens } }),
+        ...(began === undefined ? {} : { tookMs: Math.max(0, Math.round(this.#clock.now() - began)) }),
         deliveryId: deliveryId.slice(0, DELIVERY_ID_MAX),
       },
     };
@@ -4103,7 +4164,9 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.title === undefined ? {} : { title: meta.title }),
     ...(meta.pinned === undefined ? {} : { pinned: meta.pinned }),
     ...(meta.transcript === undefined ? {} : { transcript: meta.transcript }),
+    ...(meta.pins === undefined ? {} : { pins: meta.organizedAt?.pins ?? 0 }),
     ...(meta.unread === undefined ? {} : { unread: meta.unread }),
+    ...(meta.seen === undefined ? {} : { seen: meta.seen }),
     ...(meta.awake === undefined ? {} : { awake: meta.awake }),
     ...(meta.archived === undefined ? {} : { archived: meta.archived }),
     ...(meta.archivedWhy === undefined ? {} : { archivedWhy: meta.archivedWhy }),
@@ -4113,6 +4176,7 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.shellMode === undefined ? {} : { shellMode: meta.shellMode }),
     ...(meta.attachedComputer === undefined ? {} : { attachedComputer: meta.attachedComputer }),
     ...(meta.level === undefined ? {} : { level: meta.level }),
+    ...(meta.chat === undefined ? {} : { chat: meta.chat }),
     ...(meta.sideOf === undefined ? {} : { sideOf: meta.sideOf }),
     ...(meta.branchOf === undefined ? {} : { branchOf: meta.branchOf }),
     ...(meta.root === undefined ? {} : { root: meta.root }),

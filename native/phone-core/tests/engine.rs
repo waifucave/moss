@@ -410,6 +410,44 @@ async fn two_apps_have_independent_links_and_one_removal_on_each_computer() {
     second.stop().await;
 }
 
+/// The two presses that change what an agent gets: a message that waits taken back, and one sent now.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_that_waits_is_taken_back_and_another_is_sent_now() {
+    if !enabled() {
+        return;
+    }
+    let mut engine = Engine::start().await;
+    let core = phone(Arc::new(MemStorage::default()));
+    let (paired, _) = pair(&mut engine, &core, None, true).await;
+    let computer = paired.expect("the pairing completed");
+    let conn = core.clone().connect(computer.id.clone(), ConnectOptions { client_name: "phone-core test".into(), areas: vec![], call_timeout_ms: 30_000 }).await.unwrap();
+    until_event(&conn, "up", |e| matches!(e, ConnEvent::Up)).await;
+    let session = engine.ok(json!({ "cmd": "openCoding" })).await["id"].as_str().unwrap().to_string();
+    let waiting = || async {
+        let offers: Value = serde_json::from_str(&conn.call("session.offers".into(), json!({ "id": session }).to_string()).await.expect("session.offers")).unwrap();
+        offers["waiting"].as_array().unwrap().iter().map(|w| (w["seq"].as_u64().unwrap(), w["text"].as_str().unwrap().to_string())).collect::<Vec<_>>()
+    };
+
+    conn.send_message(session.clone(), "Start on the parser".into(), "m-start".into(), vec![], vec![]).await.expect("the first message");
+    engine.ok(json!({ "cmd": "agentGot", "session": session, "turns": 1 })).await;
+    let first = conn.send_waiting_message(session.clone(), "Drop the old tests".into(), "m-first".into(), vec![], vec![]).await.expect("a waiting message");
+    let second = conn.send_waiting_message(session.clone(), "Then write the notes".into(), "m-second".into(), vec![], vec![]).await.expect("another");
+    assert_eq!(waiting().await, vec![(first, "Drop the old tests".to_string()), (second, "Then write the notes".to_string())]);
+
+    let back: Value = serde_json::from_str(&conn.call("session.takeBack".into(), json!({ "id": session, "seq": first }).to_string()).await.expect("session.takeBack")).unwrap();
+    assert_eq!(back["text"], "Drop the old tests");
+    assert_eq!(waiting().await, vec![(second, "Then write the notes".to_string())]);
+    conn.call("session.sendWaiting".into(), json!({ "id": session, "seq": second }).to_string()).await.expect("session.sendWaiting");
+
+    // The agent's next turn is the one sent now; what was taken back never reaches it.
+    let got = engine.ok(json!({ "cmd": "agentGot", "session": session, "turns": 2 })).await;
+    assert_eq!(got, json!(["Start on the parser", "Then write the notes"]));
+    assert!(waiting().await.is_empty());
+    assert!(matches!(conn.call("session.takeBack".into(), json!({ "id": session, "seq": second }).to_string()).await, Err(CoreError::Rpc { .. })), "it isn't waiting any more");
+    conn.disconnect();
+    engine.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn refusals_at_pairing() {
     if !enabled() {

@@ -178,6 +178,14 @@ class CodeTabsTest {
         assertEquals(changed, zoom())
     }
 
+    @Test fun theFirstTabIsThePersonsShardAndStaysSoOnTheOthers() {
+        open()
+        for (tab in listOf("Home", "Canvas", "Environments")) {
+            compose.onNodeWithTag("tab-$tab").performClick().assertIsSelected()
+            compose.onNodeWithTag("tab-shard", useUnmergedTree = true).assertIsDisplayed()
+        }
+    }
+
     @Test fun canvasAndProjectsKeepTheirOwnState() {
         val c = open()
         compose.onNodeWithTag("tab-Canvas").performClick()

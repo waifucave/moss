@@ -180,6 +180,9 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
         }
       }
       if (m.from === "bot" && m.stood !== true) { moved.current = true; think.current((line, now) => line.said(now)); }
+      // A failed turn's note takes the thinking bubble's place in the same drawing. With the bubble still under it for a moment, the
+      // note would slide down once the bubble goes, and a press on its Try again would land where the button had just been.
+      else if (m.failed === true) think.current((line, now) => line.said(now));
       const sent = m.from === "user" && m.answers === undefined && leaving.current > 0;
       if (sent) leaving.current--;
       // A question comes again with the same id when it is answered (here or elsewhere), runs out or is withdrawn, and a message when a
@@ -282,8 +285,8 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   const [replied, setReplied] = useState<string | undefined>(undefined);
   useEffect(() => {
     setReplied(undefined);
-    // Only a message the conversation did not hold yet is a reply (a replayed one is not).
-    return bridge().onMessage((b, m) => { if (b === id && m.from === "bot" && m.coming !== true && !known.current.has(m.id)) setReplied(runKeyRef.current); });
+    // Only a message the conversation did not hold yet is a reply (a replayed one is not). The note of a failed turn ends it as well.
+    return bridge().onMessage((b, m) => { if (b === id && (m.from === "bot" || m.failed === true) && m.coming !== true && !known.current.has(m.id)) setReplied(runKeyRef.current); });
   }, [id]);
   // A reply hides the line only for the state it came in: once the feed moves on, the next turn shows its line again.
   useEffect(() => { if (replied !== undefined && replied !== runKey) setReplied(undefined); }, [runKey, replied]);

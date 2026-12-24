@@ -35,6 +35,7 @@ import { liveKindOfSecret } from "../src/live";
 import type { MessageSpotProps } from "./context";
 import { firstOf, keptAtEnd, readBack, reaches } from "./earlier";
 import { project, type CoreEvent } from "./project";
+import type { Fresh } from "./fresh";
 import type { ActionOutcome, ConversationItem, MadeEdit, MessageAction, QuestionAnswer, SharedTime, TranscriptView } from "./types";
 
 export interface ConversationEntryProps {
@@ -50,6 +51,8 @@ export interface ConversationEntryProps {
   onSideChat?: (about: string) => void;
   onBranch?: (seq: number) => void;
   branchFrom?: "answer" | "end";
+  /** Goes back to before a message of a chat, with its words in the box of a chat of its own (the shell's). */
+  onEditMessage?: (at: { text: string; after?: number }) => void;
   /** This is a side chat: the session it stands beside, which the person may send words of it to. */
   sendOnTo?: string;
   onOpenFile?: (path: string) => void;
@@ -130,6 +133,9 @@ const RENDERERS = spotRenderers();
 
 /** The view a press of the key goes on to. */
 const NEXT_VIEW: Record<TranscriptView, TranscriptView> = { standard: "all", all: "short", short: "standard" };
+/** A chat is short unless every step was asked for: one line for a turn's work, then the answer. (The engine keeps the usual view as none.) */
+const viewOf = (v: Pick<SessionView, "transcript" | "chat">): TranscriptView => v.transcript ?? (v.chat !== undefined ? "short" : "standard");
+const nextView = (view: TranscriptView, chat: boolean): TranscriptView => (chat && view === "short" ? "all" : NEXT_VIEW[view]);
 
 /** An agent session's statuses while it works. */
 const AGENT_AT_WORK: ReadonlySet<string> = new Set(["starting", "prompting", "working", "cancelling"]);
@@ -159,6 +165,13 @@ export function sendOnRefusal(err: unknown): string {
   const at = text.indexOf(ENGINE_SAID);
   const said = at < 0 ? "" : text.slice(at + ENGINE_SAID.length).trim();
   return said !== "" ? said : "It wasn't sent. Press again.";
+}
+
+/** Why an answer wasn't pinned: the engine's own sentence. */
+function pinRefusal(err: unknown): string {
+  const text = err instanceof Error ? err.message : "";
+  const at = text.indexOf(ENGINE_SAID);
+  return (at < 0 ? text.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:Error|LayerError|ContractError):\s*/, "") : text.slice(at + ENGINE_SAID.length)).trim() || S.actionFailed;
 }
 
 interface NamedFile { exists?: boolean; size?: number; why?: string }
@@ -201,18 +214,19 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   /** An archived session's next page: the cursor `archive.history` gave, while there is more. */
   const [later, setLater] = useState<string | undefined>(undefined);
   /** Which read is current (a new session starts another), and whether a next page is on its way. */
-  const reading = useRef({ session: "", loading: false });
+  const reading = useRef<{ session: string; loading: boolean; /** The cursor read last: not drawn yet, it isn't read again. */ last?: string }>({ session: "", loading: false });
   const archived = props.archived === true;
   // The kind of the session shown, from the session itself (never from what the placing part says): a live session's own
   // view says it; an archived one's can't be told, so its spots need both reads.
-  const [kindOf, setKindOf] = useState<{ session: string; kind: string } | undefined>(undefined);
+  const [kindOf, setKindOf] = useState<{ session: string; kind: string; computer?: string } | undefined>(undefined);
   useEffect(() => {
     if (archived) return;
     let live = true;
     conv?.get?.(props.session).then((v) => {
       if (!live) return;
-      setKindOf({ session: props.session, kind: String(v.kind) });
-      setChosen({ session: props.session, view: v.transcript ?? "standard" });
+      setKindOf({ session: props.session, kind: String(v.kind), ...(v.computer === undefined ? {} : { computer: v.computer }) });
+      setChosen({ session: props.session, view: viewOf(v), ...(v.chat !== undefined ? { chat: true } : {}) });
+      setSeen({ session: props.session, upTo: v.seen });
     }, () => undefined);
     return () => {
       live = false;
@@ -300,22 +314,27 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   // The pages before (earlier.tsx): one at a time, each put in above what is there.
   const held = useRef({ events, hasEarlier });
   held.current = { events, hasEarlier };
-  const back = useRef<{ session: string } | undefined>(undefined);
+  /** The page read last, by the event it stands before. It has come a moment before it is drawn, and a reader who scrolls in that moment still stands over the
+   *  old first event: the same page isn't asked for again, or it would be there twice. */
+  const back = useRef<{ session: string; before: number; reading: boolean } | undefined>(undefined);
   const loadEarlier = useCallback(async (until?: number): Promise<void> => {
     const before = firstOf(held.current.events);
-    if (archived || !conv?.history || !held.current.hasEarlier || before === undefined || back.current?.session === props.session) return;
-    const read = { session: props.session };
+    if (archived || !conv?.history || !held.current.hasEarlier || before === undefined) return;
+    if (back.current?.session === props.session && (back.current.reading || back.current.before === before)) return;
+    const read = { session: props.session, before, reading: true };
     back.current = read;
     try {
       const got = await readBack((page) => conv.history(props.session, page), before, until);
       if (back.current !== read) return;
+      // Read before it is drawn: the drawing may ask for the page before it at once.
+      read.reading = false;
       setEvents((list) => [...got.events, ...list]);
       setHasEarlier(got.hasMore);
       setEarlierFailed(false);
     } catch {
-      if (back.current === read) setEarlierFailed(true);
-    } finally {
-      if (back.current === read) back.current = undefined;
+      if (back.current !== read) return;
+      back.current = undefined;
+      setEarlierFailed(true);
     }
   }, [archived, conv, props.session]);
   useEffect(() => () => { back.current = undefined; }, [conv, props.session]);
@@ -330,7 +349,8 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   }, [ready, goTo, events, hasEarlier, earlierFailed, loadEarlier]);
   const backAtEnd = useCallback(() => {
     const kept = archived ? undefined : keptAtEnd(held.current.events);
-    if (kept === undefined || back.current !== undefined) return;
+    if (kept === undefined || back.current?.reading === true) return;
+    back.current = undefined;
     // From the same event on, whatever has come since.
     setEvents((list) => list.slice(Math.max(0, list.indexOf(kept[0]!))));
     setHasEarlier(true);
@@ -338,13 +358,14 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
 
   const loadLater = useCallback(() => {
     const read = reading.current;
-    if (!archived || !core || later === undefined || read.loading) return;
+    if (!archived || !core || later === undefined || read.loading || read.last === later) return;
     read.loading = true;
     const session = props.session;
     core.call("archive.history", { id: session, cursor: later, limit: HISTORY_PAGE }).then(
       (page) => {
         if (reading.current !== read) return;
         read.loading = false;
+        read.last = later;
         setEvents((list) => [...list, ...(page.events as CoreEvent[])]);
         setLater(page.cursor);
       },
@@ -352,8 +373,27 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     );
   }, [archived, core, later, props.session]);
 
+  // The answers the person pinned here (`session.pins`), read again when the session's view says they changed, in whichever window or environment. A
+  // side chat has none, and an engine that doesn't know the call leaves the pins out.
+  const [pins, setPins] = useState<{ session: string; seqs: ReadonlySet<number> } | undefined>(undefined);
+  const pinnable = core !== undefined && !archived && props.sendOnTo === undefined && kindOf?.session === props.session && kindOf.kind === "coding";
+  useEffect(() => {
+    if (!pinnable) return;
+    let live = true;
+    let told: number | undefined, first = true;
+    const read = () => void core.call("session.pins", { id: props.session }).then((r) => { if (live) setPins({ session: props.session, seqs: new Set(r.pins.map((p: { seq: number }) => p.seq)) }); }, () => undefined);
+    read();
+    const stop = core.on("session_changed", (e) => {
+      const me = (e as { session?: SessionView }).session;
+      if (me?.id !== props.session) return;
+      if (first ? me.pins !== undefined : me.pins !== told) read();
+      told = me.pins; first = false;
+    });
+    return () => { live = false; stop?.(); };
+  }, [pinnable, core, props.session]);
+
   // What this session waits on, as its own view counts it: its commands in the background, and the agents its agent reported itself.
-  const [own, setOwn] = useState<{ session: string; commands: number; agents: number; tokens?: number } | undefined>(undefined);
+  const [own, setOwn] = useState<{ session: string; commands: number; agents: number; app?: string; tokens?: number } | undefined>(undefined);
   // Agents this session started: the sessions area's `session_changed`, kept by session id (the agent cards' live status).
   const [agentStatus, setAgentStatus] = useState<Record<string, AgentStatus>>({});
   useEffect(() => {
@@ -361,14 +401,14 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     if (!core || archived) return;
     let live = true;
     const count = (s: Pick<SessionView, "waiting" | "subagents" | "turnTokens">) => setOwn((was) => {
-      const next = { session: props.session, commands: s.waiting?.tasks ?? 0, agents: (s.subagents ?? []).filter((a) => a.state === "running").length, ...(s.turnTokens === undefined ? {} : { tokens: s.turnTokens }) };
-      return was?.session === next.session && was.commands === next.commands && was.agents === next.agents && was.tokens === next.tokens ? was : next;
+      const next = { session: props.session, commands: s.waiting?.tasks ?? 0, agents: (s.subagents ?? []).filter((a) => a.state === "running").length, ...(s.waiting?.app === undefined ? {} : { app: s.waiting.app }), ...(s.turnTokens === undefined ? {} : { tokens: s.turnTokens }) };
+      return was?.session === next.session && was.commands === next.commands && was.agents === next.agents && was.app === next.app && was.tokens === next.tokens ? was : next;
     });
     // Those already at work when the tab opens: listed once, then followed. What was heard meanwhile is newer, so it stays.
     void Promise.resolve(conv?.list?.()).then((list) => {
       if (!live || !Array.isArray(list)) return;
       const self = list.find((s) => s.id === props.session);
-      if (self) setOwn((was) => was?.session === props.session ? was : { session: props.session, commands: self.waiting?.tasks ?? 0, agents: (self.subagents ?? []).filter((a) => a.state === "running").length });
+      if (self) setOwn((was) => was?.session === props.session ? was : { session: props.session, commands: self.waiting?.tasks ?? 0, agents: (self.subagents ?? []).filter((a) => a.state === "running").length, ...(self.waiting?.app === undefined ? {} : { app: self.waiting.app }) });
       const mine = list.filter((s) => s.kind === "agent" && s.parent === props.session);
       if (mine.length > 0) setAgentStatus((m) => ({ ...Object.fromEntries(mine.map((s) => [s.id, { status: failureEndWhenIdle({ status: s.status, failure: s.failure }) ?? s.status, ...(s.backend ? { backend: s.backend } : {}), ...(s.definition ? { definition: s.definition } : {}) }])), ...m }));
     }, () => undefined);
@@ -385,20 +425,25 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   const background = useMemo(() => ({
     agents: Object.values(agentStatus).filter((a) => AGENT_AT_WORK.has(a.status)).length + (own?.session === props.session ? own.agents : 0),
     commands: own?.session === props.session ? own.commands : 0,
+    ...(own?.session === props.session && own.app !== undefined ? { app: own.app } : {}),
   }), [agentStatus, own, props.session]);
 
   // How much of the work it shows: the person's choice for this session, kept with it (`session.organize`); the archive's is this look's own.
-  const [chosen, setChosen] = useState<{ session: string; view: TranscriptView } | undefined>(undefined);
+  const [chosen, setChosen] = useState<{ session: string; view: TranscriptView; chat?: boolean } | undefined>(undefined);
   const code = shownKind === "coding" || shownKind === "agent" || archived;
   // A press shows at once and stands until the engine has answered: what a working session says of itself meanwhile still has the old view.
+  const [seen, setSeen] = useState<{ session: string; upTo: number | undefined } | undefined>(undefined);
   const [asked, setAsked] = useState<{ session: string; view: TranscriptView } | undefined>(undefined);
   const said = asked?.session === props.session ? asked : chosen?.session === props.session ? chosen : undefined;
+  const isChat = chosen?.session === props.session && chosen.chat === true;
   const show: TranscriptView = code && said !== undefined ? said.view : "standard";
   useEffect(() => {
     if (!core || archived) return;
     return core.on("session_changed", (e) => {
       const me = (e as { session?: SessionView }).session;
-      if (me?.id === props.session) setChosen({ session: me.id, view: me.transcript ?? "standard" });
+      if (me?.id !== props.session) return;
+      setChosen({ session: me.id, view: viewOf(me), ...(me.chat !== undefined ? { chat: true } : {}) });
+      setSeen({ session: me.id, upTo: me.seen });
     });
   }, [core, archived, props.session]);
   const frame = useRef<HTMLDivElement>(null);
@@ -412,7 +457,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       if (at?.closest('[data-view="terminal"]') || frame.current?.checkVisibility?.() === false || (mine?.getAttribute("data-place") === "panel" && !mine.contains(at))) return;
       if (mine?.getAttribute("data-place") !== "panel" && at?.closest('.cl-agent-tab[data-place="panel"]')) return;
       e.preventDefault();
-      const next = { session: props.session, view: NEXT_VIEW[show] };
+      const next = { session: props.session, view: nextView(show, isChat), ...(isChat ? { chat: true } : {}) };
       if (archived || !core) return setChosen(next);
       setAsked(next);
       // Of several presses only the last one's answer counts; a refused one leaves the view the session has.
@@ -421,10 +466,10 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [code, show, core, archived, props.session]);
+  }, [code, show, isChat, core, archived, props.session]);
 
   const nameOf = useBackendNames();
-  const { names, here } = useNames(api, nameOf);
+  const { names, here } = useNames(api, nameOf, props.session);
   const shownStatus = useMemo(() => Object.fromEntries(Object.entries(agentStatus).map(([id, s]) => [id, s.backend === undefined ? s : { ...s, backend: nameOf(s.backend) ?? s.backend }])), [agentStatus, nameOf]);
   // This session's pending cards, as the card door says (never in the followed stream): drawn in place, after what the
   // session's own records project. Kept while the list says the same, so the transcript isn't projected again per render.
@@ -434,7 +479,13 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     () => (cardsKey === "" ? [] : (JSON.parse(cardsKey) as { issuedAt?: number }[]).map((card) => ({ type: "card_pending", card, ...(typeof card.issuedAt === "number" ? { ts: card.issuedAt } : {}) }))),
     [cardsKey],
   );
-  const { items, turn } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), waitingAbove: props.sessionKind === "coding" }), [events, cardEvents, names, nameOf, props.sessionKind]);
+  const { items, turn, came } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session, waitingAbove: props.sessionKind === "coding" }), [events, cardEvents, names, nameOf, props.sessionKind]);
+  // How far the person has seen this session, on any device (`SessionView.seen`): once both it and the session's end are here. The bots' conversations have a look of their own.
+  const onSeen = useCallback((upTo: number) => void core?.call("session.read", { id: props.session, upTo }).catch(() => undefined), [core, props.session]);
+  const fresh = useMemo<Fresh | undefined>(
+    () => (archived || !code || core === undefined || loadedFor !== props.session || seen?.session !== props.session ? undefined : { came, seen: seen.upTo, onSeen }),
+    [archived, code, core, loadedFor, seen, came, onSeen, props.session],
+  );
   // The view's clock (day labels, deadlines): read again when the transcript changed or the shared clock moved, never at every
   // render of this entry. A `Date.now()` in the props would be new each render, and the view would build its timeline and
   // draw every message again for it (the cost grows with the conversation: an owner's has hundreds).
@@ -505,12 +556,14 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         items={items as ConversationItem[]}
         turn={turn}
         {...(own?.session === props.session && own.tokens !== undefined ? { turnTokens: own.tokens } : {})}
+        {...(fresh !== undefined ? { fresh } : {})}
         now={now}
         hasEarlier={hasEarlier}
         earlierFailed={earlierFailed}
         onLoadEarlier={() => void loadEarlier()}
         onBackAtEnd={backAtEnd}
         {...(goTo !== undefined ? { goTo } : {})}
+        {...(kindOf?.session === props.session && kindOf.computer !== undefined ? { environment: kindOf.computer } : {})}
         loaded={loadedFor === props.session}
         onOpenLink={(url) => void openLink(url)}
         {...(archived ? { initialFollow: false, hasLater: later !== undefined, onLoadLater: loadLater } : {})}
@@ -530,6 +583,19 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         {...(mic === undefined ? {} : { mic })}
         {...(archived || props.onSideChat === undefined ? {} : { onSideChat: props.onSideChat })}
         {...(archived || props.onBranch === undefined ? {} : { onBranch: props.onBranch, ...(props.branchFrom === undefined ? {} : { branchFrom: props.branchFrom }) })}
+        {...(pinnable && pins?.session === props.session ? {
+          pinned: pins.seqs,
+          onPin: (seq: number, on: boolean) => core.call("session.pin", { id: props.session, seq, on }).then(() => setPins((was) => {
+            if (was?.session !== props.session) return was;
+            const seqs = new Set(was.seqs);
+            if (on) seqs.add(seq); else seqs.delete(seq);
+            return { session: was.session, seqs };
+          }), (err: unknown) => { throw new Error(pinRefusal(err)); }),
+        } : {})}
+        {...(archived || !isChat || props.onEditMessage === undefined || send === undefined || core === undefined ? {} : {
+          onEditMessage: props.onEditMessage,
+          onAgain: (text: string, failed: boolean) => (failed ? core.call("session.resend", { session: props.session }) : send({ session: props.session }, { text })),
+        })}
         {...(archived || props.sendOnTo === undefined || send === undefined ? {} : {
           // The person's own words now: their press, through the one door for them.
           onSendOn: (text: string) => send({ session: props.sendOnTo! }, { text }).catch((err: unknown) => { throw new Error(sendOnRefusal(err)); }),
@@ -575,8 +641,11 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   );
 }
 
+/** Whether `session` started this one. */
+const startedBy = (s: SessionView, session: string): boolean => s.parent === session || (s.startedBy?.kind === "session" && s.startedBy.session === session);
+
 /** Display names for the agents and devices a transcript mentions, by `<kind>:<id>` (a bot's is its id: bots are MOSS's to show). */
-function useNames(api: ReturnType<typeof usePluginApi>, backendName: (backend: string | undefined) => string | undefined): { names: Record<string, string>; here?: { id: string; name: string } } {
+function useNames(api: ReturnType<typeof usePluginApi>, backendName: (backend: string | undefined) => string | undefined, session: string): { names: Record<string, string>; here?: { id: string; name: string } } {
   const [names, setNames] = useState<{ names: Record<string, string>; here?: { id: string; name: string } }>({ names: {} });
   useEffect(() => {
     let live = true;
@@ -590,6 +659,7 @@ function useNames(api: ReturnType<typeof usePluginApi>, backendName: (backend: s
         out[`agent:${s.id}`] = backendName(s.backend) ?? s.title ?? s.id;
         // A sending session reads by its title, its agent's name when it has none.
         out[`session:${s.id}`] = s.title ?? backendName(s.backend) ?? s.id;
+        if (startedBy(s, session)) out[`nested:${s.id}`] = session;
       }
       for (const d of devices) out[`device:${d.id}`] = d.name;
       const here = devices.find((d) => d.isThis);
@@ -599,12 +669,12 @@ function useNames(api: ReturnType<typeof usePluginApi>, backendName: (backend: s
     const stop = api.sessions?.watch?.((s) => {
       if (!live || !s.title) return;
       const key = `session:${s.id}`;
-      setNames((was) => (was.names[key] === s.title ? was : { ...was, names: { ...was.names, [key]: s.title! } }));
+      setNames((was) => (was.names[key] === s.title ? was : { ...was, names: { ...was.names, [key]: s.title!, ...(startedBy(s, session) ? { [`nested:${s.id}`]: session } : {}) } }));
     });
     return () => {
       live = false;
       stop?.();
     };
-  }, [api, backendName]);
+  }, [api, backendName, session]);
   return names;
 }

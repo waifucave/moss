@@ -1,7 +1,7 @@
 # What a paired phone can do, and what a lost one can
 
 Owner: lane PH. Written with PH3's follow-up (2026-11-24). The facts here come from the remote role's list
-(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 115 calls, among them `routine.get`, `routine.edit` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
+(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 126 calls, among them `routine.get`, `routine.edit` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
@@ -71,13 +71,21 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
   session another computer runs can carry one too; every `SessionView` has it as `icon`, and `session_changed` follows a change. The phone owns
   its drawings: a name it doesn't have draws as its default. Changes nothing but that one record.
 
-- Say a coding session is read (`session.read {id}`), as opening it on a computer does.
+- Say a coding session is read (`session.read {id}`), as opening it on a computer does. With `upTo` (the last event's
+  `seq` the person has seen) the session's `seen` moves there, never back, on every device; what came after `seen` is new.
 - Keep a coding session's environment awake for it (`session.keepAwake {id, on}`), and turn a plugin off for one coding session or on again (`session.setPlugin {id, plugin, on}`): the person's own calls, done on the environment that keeps the session.
 - Read a coding session's side chats and write in them, with the calls it has for any session (`session.history`, `session.attach`,
   `session.send`). They are told (`session.list`, `session_changed`, each with `sideOf`) only to an app whose hello names the feature
   `side-chats`: the app shows them under their session, and that session's row says when one needs the person. An app that doesn't name it is told
   of none; a card one raises reaches it as any card does, a question does not. A side chat only reads, so it has no level and no mode to
-  choose. Beginning, renaming and deleting one, and sending an answer on to the session, stay on the person's computers.
+  choose. Beginning one is a phone's too
+  (`session.sideChat {id}`), held to what `agent.start` holds a phone to (the registry's record of it at the call); renaming and deleting one, and
+  sending an answer on to the session, stay on the person's computers.
+- What a coding session's message box does on the desktop, by the same calls: read what its agent takes after a `/`, whether a message joins the
+  running turn, and the person's own messages still waiting (`session.offers {id}`, which changes nothing); take one of those back
+  (`session.takeBack {id, seq}`) or send it now (`session.sendWaiting {id, seq}`); and make the conversation short (`session.compact {id}`). Each is done
+  on the environment that keeps the session. A message told to wait is `session.send` with `wait`. An engine that doesn't offer `session.offers` to a
+  phone gets none of it: the app shows no commands and no hint of them.
 - Choose a coding session's approval level (`session.setLevel {id, level, confirmed?}`), or `level: null` to follow its environment's again: the person's own call; a bot, its side threads and its agents keep
   their computer's level from Settings and are refused. `automatic` needs `confirmed: true`, and so does following an environment that is at `automatic`. Lowering applies at once, raising when the running turn ends (the
   answer's `applies` says which). The session's view carries `level`; absent, it follows its computer's level, and a later change of that reaches it.

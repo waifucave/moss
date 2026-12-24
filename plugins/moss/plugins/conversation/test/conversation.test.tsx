@@ -588,12 +588,24 @@ describe("thinking", () => {
     expect(opened).toBe(1);
     // Said once in words for a screen reader, never the count of seconds.
     expect(screen.getByRole("status").textContent).toBe("Alpha is working");
+    // Between two counts it goes on by what is being written, four letters to a token, and never back when the next one comes.
+    const said = (text: string, turnTokens?: number) => {
+      rerenderWith({ items: [...items, { id: "now", kind: "bot", at: NOW, text, streaming: true }], now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, ...(turnTokens === undefined ? {} : { turnTokens }) });
+      return line()?.querySelector(".cl-conv-working__tokens")?.textContent;
+    };
+    expect([said("a".repeat(400), 5_300), said("a".repeat(2_400), 5_300), said("a".repeat(2_400), 5_600), said("a".repeat(2_800), 5_600), said("a".repeat(8_000), 5_600)])
+      .toEqual(["5.3k tokens", "5.8k tokens", "5.8k tokens", "5.8k tokens", "7k tokens"]);
+    // An agent that tells no count gets none, and no line under an answer that is being written.
+    expect([said("a".repeat(9_000)), line()]).toEqual([undefined, null]);
     // At rest it says what still goes on, with no dots; with nothing going on there is no line.
     rerenderWith({ items, now: NOW, background: { agents: 2, commands: 1 } });
     expect(line()!.textContent).toBe("2 agents working, 1 background command running");
     expect(line()!.querySelector(".cl-conv-dots")).toBeNull();
     rerenderWith({ items, now: NOW, background: { agents: 0, commands: 0 } });
     expect(line()).toBeNull();
+    // It waits for the person to stop using an app: that is said, and nothing "runs".
+    rerenderWith({ items, now: NOW, background: { agents: 0, commands: 0, app: "Chrome" } });
+    expect(line()!.textContent).toBe("Waiting until you stop using Chrome");
   });
 
   test("a step that runs carries the dots and the seconds itself, and there is no second running line", () => {
@@ -606,6 +618,15 @@ describe("thinking", () => {
 });
 
 describe("tool runs", () => {
+  test("where a step ran is said only of another environment than the session's own", () => {
+    const { container } = renderView({ items: TOOLS.slice(0, 6), environment: "studio" });
+    fireEvent.click(screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ }));
+    expect(container.textContent).not.toContain("on Studio");
+    cleanup();
+    renderView({ items: TOOLS.slice(0, 6), environment: "Laptop" });
+    expect(screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ }).textContent).toContain("on Studio");
+  });
+
   test("a run reads as one sentence with its environment, and opens to each call", () => {
     renderView({ items: TOOLS.slice(0, 6) });
     const summary = screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ });
@@ -655,6 +676,14 @@ describe("tool runs", () => {
     for (const row of container.querySelectorAll(".cl-conv-call__toggle")) fireEvent.click(row);
     expect(container.querySelector(".cl-conv-call__body .cl-conv-call__detail")?.textContent).toBe("/a/b/shop/src/cart.ts");
     expect(container.querySelector(".cl-conv-shell__status")?.textContent).toBe("Exited with code 1");
+    // One that failed with no code of its own says so once, in its line.
+    rerenderWith({ items: project([
+      ev({ type: "tool_call", callId: "d", name: "bun test", argsJson: JSON.stringify({ command: "bun test", description: "Run them again" }) }),
+      ev({ type: "tool_result", callId: "d", output: "no such script", isError: true }),
+    ]).items });
+    if (container.querySelector(".cl-conv-shell") === null) fireEvent.click(summary());
+    expect(container.querySelector(".cl-conv-shell__stream")?.textContent).toBe("no such script");
+    expect(container.textContent!.match(/Failed/g)).toHaveLength(1);
   });
 
   test("a picture shows once its preview is there, whichever came first: the person's in their message, an agent's at its step", () => {
@@ -717,7 +746,7 @@ describe("tool runs", () => {
   test("another plugin's tool is named as the plugin serves it with its plugin after, never as the bare `mcp__plugin__Tool` (backlog 360, checked at the tip)", () => {
     const { container } = renderView({ items: [tool(at(0, 1, 0), { name: "mcp__reel-reel__Export", detail: "scene 3" }), tool(at(0, 1, 1), { name: "mcp__reel-reel__Export", detail: "scene 4" })] });
     const rows = [...container.querySelectorAll(".cl-conv-tools")].map((t) => t.textContent ?? "").join("\n");
-    expect(rows).toContain("Export (reel-reel)");
+    expect(rows).toContain("Used Reel reel's Export 2 times");
     expect(rows).not.toContain("mcp__");
     // Collapsed or open: the words, never the id.
     expect(container.textContent).not.toContain("mcp__reel-reel__Export");
@@ -1185,15 +1214,16 @@ describe("events and notes", () => {
     renderView({ items: EVENTS, onOpenThread, onOpenAgent, onOpenFile });
     expect(screen.getByText("Morning brief")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Message from agent OpenCode" })).toBeTruthy();
-    for (const row of document.querySelectorAll(".cl-conv-folded__row")) fireEvent.click(row);
+    for (const row of document.querySelectorAll(".cl-conv-folded__toggle")) fireEvent.click(row);
     expect(screen.getByText("Every weekday at 9:00")).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Open run" })[0]!);
     expect(onOpenThread).toHaveBeenCalledWith("side-1");
-    expect(screen.getByRole("button", { name: "OpenCode finished" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Codex stopped making progress" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Agent finished OpenCode took \d+ (min|h)/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Agent stopped making progress Codex" })).toBeTruthy();
     expect(screen.getByText("Background command finished")).toBeTruthy();
     expect(screen.getByText("Background command failed")).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("button", { name: "Open tab" })[0]!);
+    // The name alone leads to the agent; the row folds.
+    fireEvent.click(screen.getAllByRole("button", { name: "Open OpenCode" })[0]!);
     expect(onOpenAgent).toHaveBeenCalledWith("agent-island");
     fireEvent.click(screen.getAllByRole("button", { name: "Open transcript" })[0]!);
     expect(onOpenFile).toHaveBeenCalledWith("bots/alpha/agents/agent-island.jsonl");
@@ -1212,6 +1242,19 @@ describe("events and notes", () => {
     expect(onOpenThread).toHaveBeenCalledWith("side-9");
   });
 
+  test("a session this one started says it is nested; its name goes there, the row unfolds what it said", () => {
+    const onOpenAgent = mock((_id: string) => undefined);
+    const from = { kind: "session" as const, id: "s_design", name: "Design session" };
+    const { container, rerenderWith } = renderView({ items: [{ id: "r1", kind: "agent-report", at: NOW, from: { ...from, nested: true }, text: "The mockup is ready.", folded: false }], onOpenAgent });
+    fireEvent.click(screen.getByRole("button", { name: "Open Design session" }));
+    expect([onOpenAgent.mock.calls, container.textContent!.includes("The mockup is ready.")]).toEqual([[["s_design"]], false]);
+    fireEvent.click(screen.getByRole("button", { name: "Message from nested session Design session" }));
+    expect(container.textContent).toContain("The mockup is ready.");
+    rerenderWith({ items: [{ id: "r2", kind: "agent-report", at: NOW, from, text: "x", folded: false }] });
+    expect(screen.getByRole("button", { name: "Message from session Design session" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open Design session" })).toBeNull();
+  });
+
   test("a report is one folded row; opened, a long one shows its first part and Show more", () => {
     const { container } = renderView({ items: EVENTS });
     const long = [...EVENTS].find((e) => e.kind === "task-notification" && e.status === "completed" && e.report !== undefined)!;
@@ -1219,7 +1262,7 @@ describe("events and notes", () => {
     // happy-dom lays nothing out: the opened body is 600 tall.
     Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 600 });
     try {
-      fireEvent.click(container.querySelector(`[data-key="${long.id}"] .cl-conv-folded__row`)!);
+      fireEvent.click(container.querySelector(`[data-key="${long.id}"] .cl-conv-folded__toggle`)!);
     } finally {
       delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
     }
@@ -1231,9 +1274,9 @@ describe("events and notes", () => {
 
   test("messages from other sessions and plugins name their sender, never the user", () => {
     const { container } = renderView({ items: EVENTS });
-    const titles = [...container.querySelectorAll(".cl-conv-folded__title")].map((t) => t.textContent);
+    const titles = [...container.querySelectorAll(".cl-conv-folded__toggle")].map((t) => t.getAttribute("aria-label"));
     expect(titles).toEqual(expect.arrayContaining(["Message from agent OpenCode", "Message from bot Luna", "Message from plugin Tarot panel"]));
-    for (const row of container.querySelectorAll(".cl-conv-folded__row")) fireEvent.click(row);
+    for (const row of container.querySelectorAll(".cl-conv-folded__toggle")) fireEvent.click(row);
     expect(screen.getByText(/joined the turn/)).toBeTruthy();
     // A plugin's message (conversation.post, an MCP Apps page's ui/message) says it is a plugin's and
     // is never a user bubble.
@@ -1600,7 +1643,11 @@ describe("reply files", () => {
 });
 
 test("turns follow the log, preview without moving, jump by row and leave pending cards clear", () => {
-  const props = { items: longConversation(4), session: "turn-test", navigateTurns: true };
+  const onPin = mock(async (_seq: number, _on: boolean) => undefined);
+  const items = longConversation(4).map((item, i) => (item.kind === "bot" ? { ...item, seq: i } : item));
+  const first = items.findIndex((i) => i.kind === "bot"), second = items.findIndex((i, n) => n > first && i.kind === "user");
+  const last = items.findLastIndex((i, n) => n < second && i.kind === "bot");
+  const props = { items, session: "turn-test", navigateTurns: true, onPin };
   const { container, rerenderWith } = renderView(props);
   const log = screen.getByRole("log");
   expect(container.querySelector(".cl-turns")).toBeNull();
@@ -1616,11 +1663,29 @@ test("turns follow the log, preview without moving, jump by row and leave pendin
   const ticks = [...container.querySelectorAll<HTMLButtonElement>(".cl-turns__tick")];
   expect(ticks.length).toBe(4);
   expect(ticks[1]!.getAttribute("aria-current")).toBe("location");
+  // They show near their edge, and while the person scrolls: not at rest, nor as an answer grows.
+  const shown = () => container.querySelector(".cl-turns")!.hasAttribute("data-awake");
+  const box = container.querySelector<HTMLElement>(".cl-conv")!;
+  expect(shown()).toBe(false);
+  fireEvent.pointerMove(box, { clientX: 300 });
+  expect(shown()).toBe(false);
+  fireEvent.pointerMove(box, { clientX: 20 });
+  expect(shown()).toBe(true);
+  fireEvent.pointerLeave(box);
+  expect(shown()).toBe(false);
+  fireEvent.wheel(log);
+  fireEvent.scroll(log);
+  expect(shown()).toBe(true);
   fireEvent.mouseEnter(ticks[0]!);
   expect(container.querySelector(".cl-turns__answer")?.textContent).toContain("Step 1 is done");
   expect(log.scrollTop).toBe(410);
-  fireEvent.click(screen.getByRole("button", { name: "Bookmark turn" }));
-  expect(ticks[0]!.getAttribute("aria-label")).toContain("bookmarked");
+  // A turn's mark is its answer's pin.
+  fireEvent.click(container.querySelector(".cl-turns__mark")!);
+  expect(onPin.mock.calls).toEqual([[last, true]]);
+  rerenderWith({ ...props, pinned: new Set([last]) });
+  expect(ticks[0]!.getAttribute("aria-label")).toContain("pinned");
+  fireEvent.click(container.querySelector(".cl-turns__mark")!);
+  expect(onPin.mock.calls.at(-1)).toEqual([last, false]);
   rows[0]!.scrollIntoView = mock(() => {});
   fireEvent.click(ticks[0]!);
   expect(rows[0]!.scrollIntoView).toHaveBeenCalledTimes(1);
@@ -1632,4 +1697,18 @@ test("turns follow the log, preview without moving, jump by row and leave pendin
   expect(container.querySelector(".cl-turns__preview")).toBeNull();
   rerenderWith({ ...props, items: [...props.items, ...APPROVAL_PENDING] });
   expect(container.querySelector(".cl-turns")).toBeNull();
+});
+
+test("a finished answer has a pin: pressed it says so by itself, and a refusal stands under the answer in the engine's words", async () => {
+  const items = [{ id: "u1", kind: "user", at: NOW, text: "Which?" }, { id: "b1", kind: "bot", at: NOW, text: "Oak.", seq: 7 }] as never;
+  const onPin = mock(async (_seq: number, _on: boolean): Promise<unknown> => { throw new Error("This session has 50 pinned answers already. Take one off first."); });
+  const { rerenderWith } = renderView({ items, onPin });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Pin" })); });
+  expect(onPin.mock.calls).toEqual([[7, true]]);
+  expect(document.querySelector(".cl-conv-bot__note")?.textContent).toContain("Take one off first.");
+  rerenderWith({ items, onPin, pinned: new Set([7]) });
+  expect(screen.getByRole("button", { name: "Unpin" }).getAttribute("aria-pressed")).toBe("true");
+  cleanup();
+  renderView({ items });
+  expect(screen.queryByRole("button", { name: "Pin" })).toBeNull();
 });

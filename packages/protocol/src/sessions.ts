@@ -16,6 +16,7 @@ import { canonicalJson } from "./approvals";
 import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES, STAGE_IMAGE_MEDIA_TYPES } from "./methods";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
+import { TabView } from "./browser";
 import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
 import { PICTURE_PREVIEW_B64_MAX_LENGTH, ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
 
@@ -212,6 +213,11 @@ export const PUT_FILES_MAX = 8;
 /** The branches of a session's work the engine keeps with it. */
 export const SESSION_WORK_BRANCHES_MAX = 10;
 
+/** A chat (`agent.start` with `chat`): a coding session of MOSS's own agent in an empty folder of its own, which sees that folder and
+ *  nothing else of the person's files. `folders`: the ones they added to it (none yet: this version adds none). */
+export const SessionChat = z.object({});
+export type SessionChat = z.infer<typeof SessionChat>;
+
 export const SessionView = z.object({
   /** A coding project's id is its lead session's id. Members are independent coding sessions. */
   project: z.object({ id: SessionId, name: utf16(120, 1) }).optional(),
@@ -247,6 +253,8 @@ export const SessionView = z.object({
    *  takeover. Absent: the computer running the session. A plain string: an id no computer here has (it is no longer paired)
    *  still parses, and the session starts on its own computer and says so. */
   attachedComputer: utf16(200).optional(),
+  /** It is a chat. Absent: a session in a folder of the person's. */
+  chat: SessionChat.optional(),
   /** A coding session's own approval level: its environment's when it began, or the one the person chose since (`session.setLevel`); its
    *  value is one of `LEVELS`. Absent: it follows its computer's level (a session saved before this field, an older engine, and
    *  every bot, side thread and bot's agent, which keep their computer's level from Settings). A plain string and not an enum on purpose: a value
@@ -272,8 +280,12 @@ export const SessionView = z.object({
   /** How much of its work its conversation shows, as the person chose it for this session: `short` (its answers, and one line for the
    *  work before each) or `all` (every step open). Absent: the usual (each run of steps on a line that opens). */
   transcript: z.enum(["short", "all"]).optional(),
+  /** When its pinned answers last changed (`session.pins`); absent: it has none. */
+  pins: z.number().int().nonnegative().optional(),
   /** It ended a turn and the person hasn't had it open since (`session.read`), or they marked it so. Absent: read. */
   unread: z.literal(true).optional(),
+  /** The last of its events (`seq`) the person has seen, on whichever device: what came after it is new. Absent: never opened. */
+  seen: z.number().int().nonnegative().optional(),
   /** Its environment stays awake for it (`session.keepAwake`). */
   awake: z.literal(true).optional(),
   /** The tokens the running turn's model has written so far, where its agent says so. Gone when the turn ends. */
@@ -530,7 +542,7 @@ export type SessionPointLook = z.infer<typeof SessionPointLook>;
 export const SESSION_WORK_CALLS = [
   "session.diff", "session.diffLines", "session.turnChanges", "session.changes", "session.branches", "session.switchBranch", "session.createPr",
   "session.markSeen", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.servers",
-  "session.points", "session.pointLook", "session.goBack",
+  "session.points", "session.pointLook", "session.goBack", "session.openPage",
 ] as const;
 export type SessionWorkCall = (typeof SESSION_WORK_CALLS)[number];
 /** The most lines one `session.diffLines` call reads. */
@@ -827,6 +839,13 @@ export const SESSIONS_METHODS = {
     result: z.object({ servers: z.array(SessionServer).max(SESSION_SERVERS_MAX), /** Why none could be looked for. */ notice: Text.optional() }),
     doc: "The web servers of a coding session on the computer that runs it, looked for now: what its running commands said they serve, and the programs that work in its folder, listen on a port and answer as a web server does.",
   }),
+  sessionOpenPage: defineMethod({
+    name: "session.openPage", owner: "L", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.looking,
+    params: z.object({ id: SessionId, /** A web page's address: http or https. */ url: utf16(8192, 1), /** The session's tab that goes there; left out, a new one. */ tab: utf16(128, 1).optional() }),
+    result: z.object({ tab: TabView }),
+    doc: "The person opens an address in a coding session's browser, on the computer that runs it: in a new tab of the session's, or in the one named. Only http and https. The session is told, so its agent reads the page again; the person sees it as a live picture.",
+  }),
   sessionStopTask: defineMethod({
     name: "session.stopTask", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
@@ -898,7 +917,7 @@ export const SESSIONS_METHODS = {
     doc: "How full a session's context is: its last turn's measured prompt (`turn_completed.contextTokens`, for an agent the context it reported) against its model's context window; `{ reported: false }` for a coding session or an agent whose agent has reported none; null when neither is known. With `kinds`, about how much of it each kind takes: the messages, the answers, what the tools read and wrote, and the rest.",
   }),
   sessionOffers: defineMethod({
-    name: "session.offers", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.offers", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: SessionParams,
     result: z.object({
@@ -906,6 +925,8 @@ export const SESSIONS_METHODS = {
       joins: z.boolean(),
       /** `session.compact` works on it. */
       compacts: z.boolean(),
+      /** `session.sideChat` begins one beside it. */
+      sideChats: z.literal(true).optional(),
       /** The folders it works in beside its own, as tree paths; absent: it can't be given any. */
       folders: z.array(TreePath).max(20).optional(),
       /** The answer style it has, and those there are; absent: none can be chosen. */
@@ -945,14 +966,14 @@ export const SESSIONS_METHODS = {
     doc: "Where a coding session's agent makes its conversation short by itself, as a part of the context's window, from its next turn on. Only for an agent whose `session.offers` names `compactAt`.",
   }),
   sessionTakeBack: defineMethod({
-    name: "session.takeBack", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.takeBack", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.talk,
     params: z.object({ id: SessionId, seq: z.number().int().nonnegative() }),
     result: z.object({ text: utf16(1_000_000) }),
     doc: "Takes back a message of the person's that still waits for a coding session's next turn, by the seq it was first shown as: it leaves the line and the conversation, and its words come back. `not_found` once the agent has it.",
   }),
   sessionSendWaiting: defineMethod({
-    name: "session.sendWaiting", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.sendWaiting", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.talk,
     params: z.object({ id: SessionId, seq: z.number().int().nonnegative() }), result: Ok,
     doc: "Sends a waiting message of the person's now: into the running turn where the agent takes one mid-turn; otherwise the running step stops and the next turn starts with it.",
@@ -1035,8 +1056,8 @@ export const SESSIONS_METHODS = {
   sessionRead: defineMethod({
     name: "session.read", owner: "D", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
-    params: z.object({ id: SessionId }), result: Ok,
-    doc: "The person has this coding session open: it is no longer unread.",
+    params: z.object({ id: SessionId, upTo: z.number().int().nonnegative().optional() }), result: Ok,
+    doc: "The person has this coding session open: it is no longer unread. `upTo`: the last event (`seq`) they have seen of it, kept as `seen` in its view, never back; without it `seen` stays as it is.",
   }),
   sessionKeepAwake: defineMethod({
     name: "session.keepAwake", owner: "D", roles: ["app", "remote"], userOnly: true,
@@ -1062,6 +1083,20 @@ export const SESSIONS_METHODS = {
     ]) }),
     result: Ok,
     doc: "Rename, pin, archive or mark as unread a coding session in the person's list, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
+  }),
+  sessionPin: defineMethod({
+    name: "session.pin", owner: "D", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: SessionParams.extend({ seq: z.number().int().nonnegative(), on: z.boolean() }),
+    result: Ok,
+    doc: "Pins an answer of a coding session, by its event's number, or takes the pin off. A session keeps at most 50; one more is refused.",
+  }),
+  sessionPins: defineMethod({
+    name: "session.pins", owner: "D", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: SessionParams,
+    result: z.object({ pins: z.array(z.object({ seq: z.number().int().nonnegative(), at: z.number(), text: utf16(200) })).max(50) }),
+    doc: "A coding session's pinned answers, the oldest pin first, each with its first line and when it was said.",
   }),
   sessionSetIcon: defineMethod({
     name: "session.setIcon", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
@@ -1120,7 +1155,7 @@ export const SESSIONS_METHODS = {
     doc: "While a moved session waits for an environment that can't be reached (`moveStatus` says `waiting`): a session of its own here, from everything this environment holds of it. The other one may have gone on with it.",
   }),
   sessionSideChat: defineMethod({
-    name: "session.sideChat", owner: "K", roles: ["app", "cli"], userOnly: true,
+    name: "session.sideChat", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: SessionParams, result: z.object({ id: SessionId }),
     doc: "Opens a side chat beside a coding session, where that session runs: a session with `sideOf`, whose agent knows the conversation so far, reads what the session may read and changes nothing (`read-only`). Nothing of it reaches the session unless the person sends it. The first question comes after, as `session.send`.",
@@ -1336,7 +1371,7 @@ export const SESSIONS_METHODS = {
     doc: "The person's switch: on links `<home>/bin/moss` to the engine and adds one marked line to their shell's startup file (Windows: `<home>\\bin` on the user's `Path`, no admin); off removes exactly that line and the link. Only new terminal windows see it.",
   }),
   sessionCompact: defineMethod({
-    name: "session.compact", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.compact", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.noControl,
     params: SessionParams, result: Ok,
     doc: "Compacts now: the conversation becomes a summary and the prompt's harness blocks are rebuilt (a cache miss). A conversation inside the compaction's retention window is refused as having nothing to compact; an instructions edit doesn't need it, since it reaches the next turn (§5.6).",
@@ -1555,6 +1590,8 @@ export const AgentFinishedEvent = sessionEvent("agent_finished", {
   /** Its full transcript in the tree (`bots/<bot>/agents/…`). */
   transcript: TreePath,
   usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative() }).optional(),
+  /** How long the turn it reports took, in ms; absent where that isn't known (an agent of another environment, an older MOSS). */
+  tookMs: z.number().int().nonnegative().optional(),
   ...delivered,
 });
 /** A routine run's short result, posted into the bot's main conversation (§7) when its bot could not write it up

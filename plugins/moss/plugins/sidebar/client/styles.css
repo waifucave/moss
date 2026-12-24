@@ -32,20 +32,23 @@
   list-style: none;
 }
 
-/* The first row: the window's controls draw over its start (the traffic lights on macOS, 80 px with
-   their margin; the host sets `--cl-window-controls` where they differ), and the window drags by it. */
+/* The first row: the window's own controls draw over its start (`--cl-safe-left`, their reach: the traffic lights on macOS, nothing on
+   Windows and Linux), and the window is taken hold of by it wherever no button stands. At least 40 px between its buttons stay free at every
+   width of the sidebar (the reference has 76 at 320): under it the buttons go closer, then the two arrows go (their keys stay), then
+   the switch shows only the side to go to. */
 .cl-sidebar__top {
   display: flex;
   flex: none;
   align-items: center;
   align-self: stretch;
   height: var(--moss-plugin-moss-bar-height);
+  container: cl-sidebar-top / inline-size;
   -webkit-app-region: drag;
 }
 
 .cl-sidebar__controls {
   flex: none;
-  width: calc(var(--cl-window-controls, 80px) - var(--moss-space-s));
+  width: max(0px, calc(var(--cl-safe-left, 80px) - var(--moss-space-s)));
 }
 
 .cl-sidebar__brand {
@@ -56,37 +59,46 @@
   color: var(--moss-color-text);
 }
 
-/* Bots or code: two halves on a track. */
+/* Chats or code: two halves on a track, at the top row's end. */
 .cl-sidebar__switch {
   display: flex;
   flex: none;
-  gap: 2px;
-  height: 30px;
-  padding: 2px;
   box-sizing: border-box;
+  height: 28px;
+  margin-left: auto;
   border-radius: var(--moss-radius-medium);
-  background: var(--moss-color-control);
+  background: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
 }
 
 .cl-sidebar__switch-option {
   display: inline-flex;
-  flex: 1 1 0;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: 26px;
-  padding: 0 var(--moss-space-s);
+  width: 35px;
+  padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--moss-radius-medium);
   background: transparent;
   color: var(--moss-color-text-muted);
   cursor: pointer;
 }
 
-.cl-sidebar__switch-option[aria-checked="true"] {
-  background: var(--moss-color-selected);
+.cl-sidebar__switch-option:hover {
   color: var(--moss-color-text);
+}
+
+.cl-sidebar__switch-option[aria-pressed="true"] {
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 11%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
+  color: var(--moss-color-text);
+}
+
+/* The other side has something that waits for the person: a dot at the icon's corner. */
+.cl-sidebar__switch-option[data-waits] {
+  background: radial-gradient(circle at calc(100% - 9px) 8px, var(--moss-color-attention) 2.5px, transparent 3px);
+}
+
+.cl-sidebar__row.cl-sidebar__view-all:not(:hover) {
+  color: var(--moss-color-text-muted);
 }
 
 .cl-sidebar__actions {
@@ -166,13 +178,34 @@
   display: inline-flex;
   flex: none;
   margin-left: 2px;
-  -webkit-app-region: no-drag;
 }
 
 .cl-sidebar__places > .cl-sidebar__icon-button:disabled {
   background: transparent;
   color: color-mix(in srgb, var(--moss-color-text) 26%, transparent);
   cursor: default;
+}
+
+@container cl-sidebar-top (max-width: 274px) {
+  .cl-sidebar__places > .cl-sidebar__icon-button {
+    width: 24px;
+  }
+
+  .cl-sidebar__switch-option {
+    width: 28px;
+  }
+}
+
+@container cl-sidebar-top (max-width: 245px) {
+  .cl-sidebar__places {
+    display: none;
+  }
+}
+
+@container cl-sidebar-top (max-width: 195px) {
+  .cl-sidebar__switch-option[aria-pressed="true"] {
+    display: none;
+  }
 }
 
 /* The bots, or the projects, and the apps: the part that scrolls. */
@@ -462,7 +495,7 @@
    person stays beside them. */
 .cl-sidebar__agent:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) { --cl-row-end: 32px; }
 .cl-sidebar__agent:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close + .cl-sidebar__close) { --cl-row-end: 58px; }
-.cl-sidebar__agent:not([data-attention]):is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) .cl-sidebar__end { display: none; }
+.cl-sidebar__agent:not([data-attention], [data-waits]):is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) .cl-sidebar__end { display: none; }
 
 .cl-sidebar__agents .cl-sidebar__row--nested {
   padding-left: 30px;
@@ -488,7 +521,8 @@
   min-height: 0;
 }
 
-/* Its environment can't be reached: a quiet mark in the state's place. */
+/* Its environment can't be reached, or it waits for the person to stop using an app: a quiet mark in the state's place. */
+.cl-sidebar__waits,
 .cl-sidebar__offline {
   display: inline-flex;
   flex: none;

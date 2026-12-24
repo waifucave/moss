@@ -99,6 +99,12 @@ export function serveBrowserPeers(o: { service: BrowserService; peers: BrowserPe
     if (set === undefined) followers.set(id, (set = new Set()));
     set.add(device);
   };
+  /** The tabs the person opened here from a computer of theirs: it hears of them again once it is back. */
+  const opened = new Map<string, Set<string>>();
+  o.service.serveFollow((device, id) => {
+    opened.set(id, (opened.get(id) ?? new Set()).add(device));
+    follow(device, id);
+  });
   const tell = (device: string, method: string, params: unknown) => {
     void t.connect(device).then((l: Link) => l.notify(method, params, { priority: "tokens" }), () => undefined);
   };
@@ -203,6 +209,7 @@ export function serveBrowserPeers(o: { service: BrowserService; peers: BrowserPe
     for (const device of devices) tell(device, event.type, event.type === "tab_changed" ? { tab: event.tab } : { id: event.id, computer: event.computer });
     if (event.type === "tab_closed") {
       followers.delete(id);
+      opened.delete(id);
       for (const [key, off] of cdpWatches) {
         if (key.endsWith(`\u0000${id}`)) {
           off();
@@ -213,7 +220,10 @@ export function serveBrowserPeers(o: { service: BrowserService; peers: BrowserPe
   }));
   // A device whose link went down hears nothing more; its DevTools subscriptions end.
   offs.push(t.watch((view) => {
-    if (view.up) return;
+    if (view.up) {
+      for (const [id, devices] of opened) if (devices.has(view.peer)) follow(view.peer, id);
+      return;
+    }
     for (const set of followers.values()) set.delete(view.peer);
     for (const [key, off] of cdpWatches) {
       if (key.startsWith(`${view.peer}\u0000`)) {
