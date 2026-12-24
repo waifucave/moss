@@ -5673,7 +5673,10 @@
                   "type": "string",
                   "maxLength": 65536
                 }
-              ]
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
             }
           },
           "body": {},
@@ -5727,7 +5730,10 @@
                   "type": "string",
                   "maxLength": 65536
                 }
-              ]
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
             }
           },
           "body": {
@@ -6037,7 +6043,10 @@
                   "type": "string",
                   "maxLength": 65536
                 }
-              ]
+              ],
+              "items": false,
+              "minItems": 2,
+              "maxItems": 2
             }
           },
           "protocols": {
