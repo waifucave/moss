@@ -48,7 +48,7 @@ import type { LinkTransport } from "../contracts/link-transport";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { oauthKeptRef } from "../runtime-sdk/model-plugins/oauth-renewal";
 import type { KeyItemId, KeyRenewsOn } from "./key-origin";
-import { LeftCopies } from "./left-copies";
+import { LeftCopies, UNRECORDED } from "./left-copies";
 import { isSyncComputer, RecordStream, type RecordLimits, type RecordStreamOptions } from "./record-stream";
 import { keyItemOf } from "./key-items";
 import { NAMED_SIGN_INS, recordedRefresherOf, SIGN_IN_FILE, SIGN_IN_PREFIX, SignInRoles, SignInSource, signInIdOf, signInRecordId, signInRefOf, type SignInRef, type SignInStores, type SignInValue } from "./sign-ins";
@@ -864,7 +864,7 @@ export async function startSignInSync(deps: SignInSyncDeps): Promise<SignInSync>
       const [parts, refresher] = [await source.peek(id), source.refresherOf(id)];
       if (parts === undefined) return undefined;
       // With no refresher recorded it is no copy the stream wrote.
-      return refresher === undefined ? "" : stream.digest(source.encode({ refresher, ...parts }));
+      return refresher === undefined ? UNRECORDED : stream.digest(source.encode({ refresher, ...parts }));
     },
     remove: (id) => source.removeAll(id),
     nameOf: (id) => `a ${signInRefOf(id)?.kind ?? "sign-in"} sign-in`,

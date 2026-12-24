@@ -7,11 +7,15 @@ import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 /** One copy, with the stream's keyed digest of its value: an item the person changed here since is his own and stays. */
 export interface LeftCopy { id: string; mac?: string }
 
+/** `digest`'s answer for an item that is there with no record of where it came from. */
+export const UNRECORDED = "unrecorded";
+
 export interface LeftCopiesOptions {
   file: string;
   /** When this computer's record of `peer` was made: a later one is a new pairing, and its copies are wanted again. */
   pairingOf(peer: string): number | undefined;
-  /** The digest of what is stored now; undefined when there is nothing. Throws while it can't be read. */
+  /** The digest of what is stored now; undefined when there is nothing, "" when the place holds something else, `UNRECORDED` for an item no
+   *  record speaks of. Throws while it can't be read. */
   digest(id: string): Promise<string | undefined>;
   remove(id: string): Promise<void>;
   /** What the log calls an item (its id when not given). */
@@ -51,7 +55,7 @@ export class LeftCopies {
     this.#save();
   }
 
-  /** Removes what can be removed now; the ids removed. What fails stays for the next call. */
+  /** Removes what can be removed now; the ids removed. What fails, or is still there after it, stays for the next call. */
   remove(): Promise<string[]> {
     return this.#running ??= this.#remove().finally(() => { this.#running = undefined; });
   }
@@ -64,6 +68,14 @@ export class LeftCopies {
         const now = await this.#o.digest(c.id);
         if (now === undefined || c.mac === undefined || now === c.mac) {
           await this.#o.remove(c.id);
+          // Gone is what a read says, not what the store answered.
+          const after = await this.#o.digest(c.id);
+          if (after !== undefined && after !== "" && (c.mac === undefined || after === c.mac || after === UNRECORDED)) {
+            // Its record went with the removal: what is there is still the copy.
+            if (after === UNRECORDED) this.#items.set(c.id, { id: c.id });
+            this.#o.log?.(`${this.#o.nameOf?.(c.id) ?? c.id} is still here after it was removed; it is tried again`);
+            continue;
+          }
           removed.push(c.id);
         }
         this.#items.delete(c.id);
