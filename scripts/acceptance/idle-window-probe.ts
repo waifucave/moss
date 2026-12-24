@@ -74,6 +74,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
       const g = String(await cdp.evaluate(d.session, glass).catch(() => "[]"));
       if (g !== "[]" && !d.url.startsWith("moss-core://")) out(`${what}: glass in ${d.url.replace(/mount=[0-9a-f]+/, "")}: ${g.slice(0, 700)}`);
     }
+    for (const d of await treeDocs(cdp)) out(`${what}: ${String(await cdp.evaluate(d.session, `JSON.stringify({ sees: document.visibilityState, held: document.documentElement.hasAttribute("data-moss-paused"), calm: matchMedia("(prefers-reduced-motion: reduce)").matches, solid: matchMedia("(prefers-reduced-transparency: reduce)").matches, front: document.hasFocus(), size: [innerWidth, innerHeight, devicePixelRatio], shards: [...document.querySelectorAll("[data-shard]")].map((e) => (e.parentElement?.className?.baseVal ?? e.parentElement?.className) + ":" + e.dataset.mood + (e.hasAttribute("data-still") ? ":still" : ":moves") + ":" + e.style.width) })`).catch((e) => e))}`);
     await sample(`${what}, as it is`, 40);
     await everywhere(css("idle-still", "*, *::before, *::after { animation-play-state: paused !important; }"));
     await sleep(3_000);

@@ -171,7 +171,8 @@ jobs:
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
           mkdir -p "$TMPDIR"
           echo "TMPDIR $TMPDIR"
-          export PROBE_NO_CAPTURE=1 PROBE_APP_ENV='{"MOSS_TEST_INVISIBLE":"1","MOSS_IPC_STATS":"1"}'
+          export PROBE_REAL_WINDOW=1 PROBE_APP_ENV='{"MOSS_IPC_STATS":"1"}'
+          for k in reduceMotion reduceTransparency; do echo "$k was $(defaults read com.apple.universalaccess $k 2>/dev/null || echo unset)"; defaults write com.apple.universalaccess $k -bool false || echo "$k can't be set here"; done
           bun scripts/acceptance/ui-probe.ts scripts/acceptance/idle-window-probe.ts
 
       - name: The engine's and the app's last log lines
