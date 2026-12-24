@@ -715,7 +715,7 @@
   padding: 2px;
   border: none;
   border-radius: var(--moss-radius-round);
-  background: var(--moss-color-hairline-raised);
+  background: var(--cl-track-off, var(--moss-color-hairline-raised));
   cursor: pointer;
 }
 
@@ -741,7 +741,7 @@
   width: 16px;
   height: 16px;
   border-radius: var(--moss-radius-round);
-  background: var(--moss-color-accent-contrast);
+  background: var(--cl-knob-off, var(--moss-color-accent-contrast));
 }
 
 /* The fade (docs/brand.md): a text that does not fit fades out over its last --cl-fade (24 px), never an "…". The mask is an animation on

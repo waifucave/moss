@@ -733,7 +733,7 @@ async function checkTitleRow(page, id, theme) {
     const scale = area.width / (row.offsetWidth || 1);
     let from = row.closest(".cl-sidebar").getBoundingClientRect().left + start * scale, free = 0;
     // The bell's place (`.cl-bell__button`, the app's `#moss-notices`): it stands there at every width of the sidebar, waiting or not.
-    const bell = { left: from + 90 * scale, right: from + 118 * scale };
+    const bell = { left: from + 88 * scale, right: from + 116 * scale };
     const under = buttons.filter((b) => b.right > bell.left && b.left < bell.right).length;
     const near = Math.min(Infinity, ...buttons.filter((b) => b.left >= bell.right).map((b) => b.left - bell.right));
     // What is free lies before a button, or between the last one and the bell's place (else the row's end).

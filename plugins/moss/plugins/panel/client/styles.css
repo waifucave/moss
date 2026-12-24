@@ -178,7 +178,7 @@ button.cl-session__row[aria-current="true"] {
   padding: 2px;
   border: none;
   border-radius: var(--moss-radius-round);
-  background: var(--moss-color-hairline-raised);
+  background: var(--cl-track-off, var(--moss-color-hairline-raised));
   cursor: pointer;
 }
 
@@ -191,7 +191,7 @@ button.cl-session__row[aria-current="true"] {
   width: 12px;
   height: 12px;
   border-radius: var(--moss-radius-round);
-  background: var(--moss-color-accent-contrast);
+  background: var(--cl-knob-off, var(--moss-color-accent-contrast));
 }
 
 .cl-session__switch[aria-checked="true"] .cl-session__knob {

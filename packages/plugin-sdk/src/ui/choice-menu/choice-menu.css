@@ -292,7 +292,7 @@
   height: 16px;
   padding: 2px;
   border-radius: var(--moss-radius-round);
-  background: color-mix(in srgb, var(--moss-color-text) 24%, transparent);
+  background: var(--cl-track-off, color-mix(in srgb, var(--moss-color-text) 24%, transparent));
 }
 
 .cl-menu__switch[data-on] {
@@ -304,7 +304,7 @@
   width: 12px;
   height: 12px;
   border-radius: var(--moss-radius-round);
-  background: var(--moss-color-accent-contrast);
+  background: var(--cl-knob-off, var(--moss-color-accent-contrast));
 }
 
 .cl-menu__switch[data-on] > span {

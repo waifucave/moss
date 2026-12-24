@@ -666,6 +666,9 @@ button.cl-tab--start[data-selected] {
   --moss-composer-radius: calc(var(--moss-radius-large) + 2px);
   --cl-menu-radius: calc(var(--moss-radius-large) + 2px);
   --cl-option-radius: calc(var(--moss-radius-large) - 1px);
+  /* A switch that is off: a white knob on a track a fifth of the words' strength. */
+  --cl-knob-off: light-dark(var(--moss-color-surface), var(--moss-color-text));
+  --cl-track-off: light-dark(var(--moss-color-hairline-raised), color-mix(in srgb, var(--moss-color-text) 21%, transparent));
   /* Quiet words on a lifted ground (a card, a menu): the text's colour let through, as the look reference has it on every ground. */
   --cl-quiet-lifted: light-dark(color-mix(in srgb, var(--moss-color-text) 67%, transparent), color-mix(in srgb, var(--moss-color-text) 61%, transparent));
   /* Under the box in light: soft all round, strongest below. In dark there is none. */
@@ -1940,7 +1943,8 @@ button.cl-tab--start[data-selected] {
   background: var(--moss-color-hover);
 }
 
-/* The shell's own drawing of the bell: the app's (root.css .moss-notices__pill), at its very place and size. */
+/* The shell's own drawing of the bell: the app's (root.css .moss-notices__pill), at its very place and size: 28 after the arrow before it, as
+   the buttons of this row stand. */
 .cl-bell {
   display: contents;
 }
@@ -1948,7 +1952,7 @@ button.cl-tab--start[data-selected] {
 .cl-bell__button {
   position: absolute;
   top: 8px;
-  left: calc(var(--cl-safe-left, 0px) + 90px);
+  left: calc(var(--cl-safe-left, 0px) + 88px);
   z-index: 3;
   display: grid;
   place-items: center;
@@ -1965,7 +1969,7 @@ button.cl-tab--start[data-selected] {
 
 /* A session's own window has no back and forward before it. */
 .cl-window:not([data-places]) .cl-bell__button {
-  left: calc(var(--cl-safe-left, 0px) + 40px);
+  left: calc(var(--cl-safe-left, 0px) + 32px);
 }
 
 .cl-bell__button:hover,

@@ -69,8 +69,8 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 #moss-notices[hidden], #moss-notices[data-in-shell] { display: none; }
 /* The bell's place: the shell's first row (`--moss-stage-top`: under a banner), after the window's own controls, the sidebar's button and the two
    to the place before and after (which a session's own window hasn't); the shell leaves it that room. Over the drag strip, so it takes its press with one of the core's pages open too. */
-#moss-notices[data-floating] { position: fixed; top: calc(var(--moss-stage-top, 0px) + 8px); left: calc(var(--moss-frame-window-controls, 80px) + 90px); z-index: 21; flex-direction: column-reverse; align-items: flex-start; padding: 0; pointer-events: none; }
-:root[data-one-session] #moss-notices[data-floating] { left: calc(var(--moss-frame-window-controls, 80px) + 40px); }
+#moss-notices[data-floating] { position: fixed; top: calc(var(--moss-stage-top, 0px) + 8px); left: calc(var(--moss-frame-window-controls, 80px) + 88px); z-index: 21; flex-direction: column-reverse; align-items: flex-start; padding: 0; pointer-events: none; }
+:root[data-one-session] #moss-notices[data-floating] { left: calc(var(--moss-frame-window-controls, 80px) + 32px); }
 .moss-notices__pill, .moss-notices__panel { pointer-events: auto; box-sizing: border-box; color: var(--moss-color-text, CanvasText); }
 .moss-notices__panel {
   background: var(--moss-color-float, Canvas);

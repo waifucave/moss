@@ -1141,6 +1141,15 @@ li:first-child > .cl-settings__group {
   }
 }
 
+/* A switch that is off, as everywhere in this window: a white knob, a track a fifth of the words' strength. */
+[data-code-settings] .cl-settings__switch:not([aria-checked="true"]) {
+  background: light-dark(var(--moss-color-hairline-raised), color-mix(in srgb, var(--moss-color-text) 21%, transparent));
+}
+
+[data-code-settings] .cl-settings__switch:not([aria-checked="true"]) > .cl-settings__knob {
+  background: light-dark(var(--moss-color-surface), var(--moss-color-text));
+}
+
 [data-code-settings] .cl-settings__app {
   width: 28px;
   height: 28px;
