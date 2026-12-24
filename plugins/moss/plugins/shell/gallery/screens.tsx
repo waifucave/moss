@@ -411,6 +411,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "polish-long-names": ".cl-session",
   "polish-long-names-files": ".cl-files",
   "polish-sidebar-kept": ".cl-sidebar",
+  "polish-sidebar-least": ".cl-sidebar",
   "polish-frames": ".cl-window__panel",
   code: ".cl-session__section:first-child", "agent-ends": ".cl-session__section:last-child", tasks: ".cl-tasks", "session-menu": ".cl-sidebar__scroll", "session-environment": ".cl-composer", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
   settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
@@ -855,6 +856,7 @@ const POLISH: { id: string; title: string; notes: string; config: ScreenConfig }
   { id: "polish-long-names", title: "Long names everywhere", notes: "A long title, environment and model, with the session column open: the footer drops the effort word, then the environment's name, before the mode or the model fades; the side cards (Where it runs) wrap a name to two lines first; 'on <environment>' in a tool line drops whole before the run's words fade; the sidebar's account row keeps the person's name and fades the environment's before the gear; nothing shows an ellipsis.", config: longRoom(["session"]) },
   { id: "polish-long-names-files", title: "Long names: the files panel", notes: "The same long names with the files panel open: its header drops 'on <environment>' whole before the folder's name fades.", config: longRoom(["files"]) },
   { id: "polish-sidebar-kept", title: "The sidebar at a width the person kept", notes: "The sidebar at the 340 px kept in the shell's sidebarWidth setting.", config: { ...code([]), world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, settings: { sidebarWidth: 340 } } } },
+  { id: "polish-sidebar-least", title: "The sidebar at its narrowest", notes: "200 px: the first row keeps a clear stretch to take the window by. The arrows are gone and the switch shows the side to go to.", config: { ...code([]), world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, settings: { sidebarWidth: 200 } } } },
 ];
 
 // Panel tabs titled with what they show (lane g5-tab-titles): a sheet, a design and the editor (each its plugin's real panel entry and

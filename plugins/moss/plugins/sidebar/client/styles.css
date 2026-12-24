@@ -32,20 +32,23 @@
   list-style: none;
 }
 
-/* The first row: the window's controls draw over its start (the traffic lights on macOS, 80 px with
-   their margin; the host sets `--cl-window-controls` where they differ), and the window drags by it. */
+/* The first row: the window's own controls draw over its start (`--cl-safe-left`, their reach: the traffic lights on macOS, nothing on
+   Windows and Linux), and the window is taken hold of by it wherever no button stands. At least 40 px between its buttons stay free at every
+   width of the sidebar (the reference has 76 at 320): under it the buttons go closer, then the two arrows go (their keys stay), then
+   the switch shows only the side to go to. */
 .cl-sidebar__top {
   display: flex;
   flex: none;
   align-items: center;
   align-self: stretch;
   height: var(--moss-plugin-moss-bar-height);
+  container: cl-sidebar-top / inline-size;
   -webkit-app-region: drag;
 }
 
 .cl-sidebar__controls {
   flex: none;
-  width: calc(var(--cl-window-controls, 80px) - var(--moss-space-s));
+  width: max(0px, calc(var(--cl-safe-left, 80px) - var(--moss-space-s)));
 }
 
 .cl-sidebar__brand {
@@ -91,7 +94,7 @@
 
 /* The other side has something that waits for the person: a dot at the icon's corner. */
 .cl-sidebar__switch-option[data-waits] {
-  background: radial-gradient(circle at 26px 8px, var(--moss-color-attention) 2.5px, transparent 3px);
+  background: radial-gradient(circle at calc(100% - 9px) 8px, var(--moss-color-attention) 2.5px, transparent 3px);
 }
 
 .cl-sidebar__row.cl-sidebar__view-all:not(:hover) {
@@ -175,13 +178,34 @@
   display: inline-flex;
   flex: none;
   margin-left: 2px;
-  -webkit-app-region: no-drag;
 }
 
 .cl-sidebar__places > .cl-sidebar__icon-button:disabled {
   background: transparent;
   color: color-mix(in srgb, var(--moss-color-text) 26%, transparent);
   cursor: default;
+}
+
+@container cl-sidebar-top (max-width: 274px) {
+  .cl-sidebar__places > .cl-sidebar__icon-button {
+    width: 24px;
+  }
+
+  .cl-sidebar__switch-option {
+    width: 28px;
+  }
+}
+
+@container cl-sidebar-top (max-width: 245px) {
+  .cl-sidebar__places {
+    display: none;
+  }
+}
+
+@container cl-sidebar-top (max-width: 195px) {
+  .cl-sidebar__switch-option[aria-pressed="true"] {
+    display: none;
+  }
 }
 
 /* The bots, or the projects, and the apps: the part that scrolls. */
