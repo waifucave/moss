@@ -204,7 +204,9 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     var sent = false
     /// The message it answers, when it is a reply to one; the other side's reaction to it; whether it was corrected, or taken back.
     /// The design only: no engine says these yet.
-    var replyTo: String?
+/// Something only the bot is told (an agent's end or message, another session's or bot's words): its chat doesn't show it.
+    var forBot = false
+        var replyTo: String?
     var reaction: String?
     var edited = false
     var takenBack = false
@@ -212,13 +214,16 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
         var message = ChatMessage(id: id, role: .agent, text: text, at: at, title: title)
         message.markdownOnly = true
+        message.forBot = true
         return message
     }
 
     public static func routine(id: String, name: String?, text: String, failed: Bool, at: Int64) -> ChatMessage {
         let label = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let title = (label.isEmpty ? "Routine" : label) + (failed ? " failed" : "")
-        return report(id: id, title: title, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No result was returned." : text, at: at)
+        var result = report(id: id, title: title, text: text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No result was returned." : text, at: at)
+        result.forBot = false
+        return result
     }
 
     public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
@@ -844,14 +849,16 @@ public enum AgentReport {
     /// A background agent's end (`agent_finished`).
     public static func finished(id: String, backend: String?, end: AgentEnd, text: String, at: Int64, agent: String? = nil) -> ChatMessage {
         let title = title(backend: backend, end: end)
-        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ChatMessage(id: id, role: .note, text: title, at: at, agent: agent, backend: backend) }
-        return ChatMessage(id: id, role: .agent, text: text, at: at, title: title, agent: agent, backend: backend)
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return forBot(ChatMessage(id: id, role: .note, text: title, at: at, agent: agent, backend: backend)) }
+        return forBot(ChatMessage(id: id, role: .agent, text: text, at: at, title: title, agent: agent, backend: backend))
     }
 
     /// A background agent's message while it works (`agent_message`): its words with its name and no end; none, nothing to draw.
     public static func message(id: String, backend: String?, text: String, at: Int64, agent: String? = nil) -> ChatMessage? {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : ChatMessage(id: id, role: .agent, text: text, at: at, title: title(backend: backend, end: nil), agent: agent, backend: backend)
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : forBot(ChatMessage(id: id, role: .agent, text: text, at: at, title: title(backend: backend, end: nil), agent: agent, backend: backend))
     }
+
+    private static func forBot(_ m: ChatMessage) -> ChatMessage { var m = m; m.forBot = true; return m }
 
     /// An agent's message names no backend; one of the same agent's other items on the page (its end) may. Such a message
     /// takes that backend's name; with none, it stays "Agent".

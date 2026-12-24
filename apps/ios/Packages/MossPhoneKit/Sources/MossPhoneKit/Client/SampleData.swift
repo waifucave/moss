@@ -58,13 +58,13 @@ public enum SampleData {
             return [
                 ChatMessage(id: "m1", role: .user, text: "Can you ship the docs fix tonight?", at: ago(3900), device: nil),
                 ChatMessage(id: "m2", role: .bot, text: "Yes. I will run the checks first and tell you when it is out.", at: ago(3880)),
-                ChatMessage(id: "m3", role: .note, text: "Ran the checks on Studio", at: ago(3000)),
                 ChatMessage(id: "m4", role: .bot, text: "The deploy finished. Nothing needed a retry.", at: ago(240)),
                 ChatMessage(id: "m5", role: .user, text: "Great. Anything waiting on me?", at: ago(200), device: "Laptop"),
                 ChatMessage(id: "m6", role: .bot, text: "One approval is waiting: I would like to clear the old build folder.", at: ago(150)),
                 ChatMessage(id: "m7", role: .bot, text: "The release notes are written up at https://example.com/notes", at: ago(140)),
                 ChatMessage(id: "m8", role: .bot, text: "", at: ago(130), file: ChatFile(name: "Release notes.pdf", detail: "12 pages · 1.2 MB")),
-                // A background agent's message while it works, then each way an agent's end is told.
+                ChatMessage(id: "m8b", role: .bot, text: "I put Claude Code on the settings page.\n\n```moss-bot\n{\"type\":\"session\",\"id\":\"c2\",\"title\":\"Settings page\"}\n```", at: ago(128)),
+                // What the bot alone is told: an agent's message while it works, then each way it ends. Not in the chat.
                 AgentReport.message(id: "m9", backend: nil, text: "Tests pass; opening the PR next.", at: ago(125), agent: "s_agent_1")!,
                 AgentReport.finished(id: "m10", backend: "codex", end: .finished, text: "Fixed the login bug; PR #12.\n\n- 3 files changed\n- the tests pass", at: ago(120), agent: "s_agent_1"),
                 AgentReport.finished(id: "m11", backend: "claude-code", end: .finished, text: "", at: ago(115)),

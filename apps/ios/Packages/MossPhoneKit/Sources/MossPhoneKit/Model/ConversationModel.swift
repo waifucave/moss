@@ -180,7 +180,7 @@ public final class ConversationModel {
             case .session(let s): page = try await client.history(session: s.id, before: nil, limit: 60)
             }
             sessionID = page.session
-            messages = AgentReport.named(withHeard(page.messages))
+            messages = shown(withHeard(page.messages))
             hasEarlier = page.hasMore
             errorText = nil
         } catch {
@@ -214,7 +214,7 @@ public final class ConversationModel {
             case .bot(let b): page = try await client.conversation(bot: b.id, before: first.at, limit: 60)
             case .session(let s): page = try await client.history(session: s.id, before: first.at, limit: 60)
             }
-            messages = AgentReport.named(page.messages + messages)
+            messages = shown(page.messages + messages)
             hasEarlier = page.hasMore
         } catch { errorText = Self.unreachable }
     }
@@ -396,6 +396,9 @@ public final class ConversationModel {
     @ObservationIgnored private var comingEnded = false
     private static func uptime() -> Double { ProcessInfo.processInfo.systemUptime }
 
+    /// What the conversation shows. A bot's chat leaves out what only the bot is told; a started agent is there as its session's card.
+    private func shown(_ all: [ChatMessage]) -> [ChatMessage] { kind == .bot ? all.filter { !$0.forBot } : AgentReport.named(all) }
+
     /// A message that comes while the person is here: where its first bubbles stand already, it takes their place.
     private func hear(_ message: ChatMessage) {
         var m = message
@@ -405,7 +408,7 @@ public final class ConversationModel {
             if m.role == .bot { came(&m, after: i.map { messages[$0] }) } else { m.cameAt = Self.uptime(); movedAt = Self.uptime() }
         }
         if let i { m.row = messages[i].rowID; messages[i] = m } else { messages.append(m) }
-        messages = AgentReport.named(messages)
+        messages = shown(messages)
         // The answer never waits for the bubble's words.
         if m.role == .bot, isRunning { think { $0.step(nil, at: $1) } }
     }
@@ -489,7 +492,7 @@ public final class ConversationModel {
                 case .session(let s): page = try await client.history(session: s.id, before: nil, limit: 60)
                 }
                 sessionID = page.session
-                messages = AgentReport.named(withComing(withHeard(page.messages)))
+                messages = shown(withComing(withHeard(page.messages)))
                 hasEarlier = page.hasMore
             } catch {
                 // Kept as it is; the next sign reads it again.

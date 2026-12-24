@@ -65,6 +65,8 @@ const JUMP_AT = 24;
 /** A message as this window shows it. `key`: the row it keeps when the answer takes the place of its first bubbles; `live`: it came
  *  while the person was here, so it moves in (motion.ts), and only then; `sent`: out of this window's text field. */
 type Shown = Message & { key?: string; live?: boolean; sent?: boolean; /** The message it answers, in a line, over its first bubble. */ quotes?: string };
+/** What only the bot is told (an agent's end or message, another bot's, session's or plugin's words) isn't in its chat; a started agent is there as its session's card. */
+const isShown = (m: Message): boolean => m.from !== "report";
 
 /** Takes what the page looks like right before it changes. */
 class Before extends Component<{ take: () => void; children: ReactNode }> {
@@ -193,7 +195,8 @@ export function Conversation(props: { /** Opens the page with the bot's look and
       }
       more.current = { ...(page.before !== undefined ? { before: page.before } : {}), hasMore: page.hasMore && page.before !== undefined, loading: false, gen };
       setOlder(more.current.hasMore ? "idle" : "start");
-      setMessages((now) => (again ? page.messages : merge(page.messages, now)));
+      const got = page.messages.filter(isShown);
+      setMessages((now) => (again ? got : merge(got, now)));
       setState("ready");
       settled.current = performance.now() + 400;
     };
@@ -207,7 +210,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
           following.current = true;
         }
       }
-      if ((m.from === "bot" || m.from === "report") && !following.current) setUnseen(true);
+      if (m.from === "bot" && !following.current) setUnseen(true);
       if (m.from === "bot" && m.stood !== true) { moved.current = true; think.current((line, now) => line.said(now)); }
       const sent = m.from === "user" && m.answers === undefined && leaving.current > 0;
       if (sent) leaving.current--;
@@ -233,7 +236,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
     };
     showAll.current = () => { clearTimeout(next); for (const m of pace.all()) take(m); };
     const off = bridge().onMessage((bot, m) => {
-      if (bot !== id) return;
+      if (bot !== id || !isShown(m)) return;
       const text = m.from === "bot" && m.stood !== true ? m.text.trim() : "", more = text !== said;
       pace.come(m, text === "" || !more ? 0 : Math.max(1, text.startsWith(said) ? text.length - said.length : text.length), performance.now());
       if (text !== "") said = text;
@@ -270,7 +273,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
       const page = await bridge().conversation(id, before);
       if (more.current.gen !== gen) return;
       if ("waiting" in page) break;
-      got = [...page.messages, ...got];
+      got = [...page.messages.filter(isShown), ...got];
       hasMore = page.hasMore && page.before !== undefined && page.before < before;
       before = page.before;
     }
