@@ -134,7 +134,7 @@ describe("the service behind the button", () => {
       ...(before !== undefined ? { beforeElevated: before } : {}),
       startElevated: async (plan) => { plans.push(plan.args); await gate; after?.(); if (code === "throws") throw new Error("x"); return code; },
     };
-    return { svc: new FirstRunService(deps), release, plans, log, setFacts: (n: FirstRunFactsDeps) => { facts = n; } };
+    return { svc: new FirstRunService(deps), deps, release, plans, log, setFacts: (n: FirstRunFactsDeps) => { facts = n; } };
   }
 
   test("Saying no leaves the sentence and the button, and everything else is untouched", async () => {
@@ -214,6 +214,27 @@ describe("the service behind the button", () => {
       expect(s.svc.state().working).toBe(false);
       expect(s.svc.state().last?.say).toBe(answer === "running" ? FIRST_RUN_SAY.busy : FIRST_RUN_SAY.failed);
     }
+  });
+  test("bots' commands are held from the press of a Repair to its end, however it ends; the first setup holds none", async () => {
+    const ready = { copy: true, markerText: marker(true) };
+    const run = async (code: number | "throws", o: Parameters<typeof service>[1], before?: () => Promise<"done" | "running" | "refused">) => {
+      const s = service(code, o, undefined, before);
+      const holds: string[] = [];
+      s.deps.holdCommands = () => { holds.push("held"); return { release: () => { holds.push("let go"); } }; };
+      const started = s.svc.start();
+      const during = [...holds];
+      s.release(); await Bun.sleep(5);
+      return { during, holds, say: started.say };
+    };
+    const bothWays = { during: ["held"], holds: ["held", "let go"], say: FIRST_RUN_SAY.workingAgain };
+    expect(await run(0, ready)).toEqual(bothWays);
+    expect(await run(1, ready)).toEqual(bothWays);
+    expect(await run(ELEVATION_DECLINED, ready)).toEqual(bothWays);
+    expect(await run("throws", ready)).toEqual(bothWays);
+    expect(await run(0, ready, async () => "running")).toEqual(bothWays);
+    expect(await run(0, ready, async () => "refused")).toEqual(bothWays);
+    expect(await run(0, ready, async () => { throw new Error("x"); })).toEqual(bothWays);
+    expect(await run(0, {})).toEqual({ during: [], holds: [], say: FIRST_RUN_SAY.working });
   });
   test("another system: nothing to show, nothing to start", () => {
     const s = service(0, { platform: "linux" });

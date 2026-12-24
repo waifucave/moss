@@ -15,6 +15,7 @@ import {
 import { formatInstallMarker, poolStateFiles, type LeaseStore } from "../../src/fence/win-sandbox";
 import { parseInstallMarker } from "../../src/fence/win-sandbox";
 import { profileHomeForGrant, personRunEnv, dropStandingStamps, expectStartDuties, forgetWindowsRootsAtStart, resetStartDuties, stopStandingStamps, aceNaming, daclEntries, healPoolAccount, leasePoolAccount, linkFreeUnder, poolJournalDir, startupGuarded } from "../../src/fence/win-fenced";
+import { SETUP_WAIT_LINE, holdCommandsForSetup, setupWaitedLine } from "../../src/fence/win-fenced";
 import { ordinaryTopFolders } from "../../src/fence/sandbox-settings";
 import type { FencedRun, FencedSpawner } from "../../src/fence/spawn";
 
@@ -2210,6 +2211,68 @@ describe("the exclusions follow the fenced set (rule 8b, lane WS7)", () => {
     });
     expect(got.sort()).toEqual(["C:\\m\\projects\\p1\\s.provider-state.jsonl", "C:\\m\\secret.txt"]);
     expect(listed.some((d) => d.startsWith("C:\\m\\deep"))).toBe(false);
+  });
+});
+
+describe("a bot's command that comes while the sandbox is set up again (Repair)", () => {
+  const settledIn = async (p: Promise<unknown>, ms: number) => Promise.race([p.then(() => true), Bun.sleep(ms).then(() => false)]);
+  test("it waits, says so in one line, and goes on by itself when the setup is over; nothing of it touches the sandbox before", async () => {
+    const m = machine();
+    const s = winFencedSpawner({ fence: m.fence, deps: m.deps, grantAhead: false });
+    const told: boolean[] = [];
+    const streamed: string[] = [];
+    const hold = holdCommandsForSetup({ waiting: (now) => told.push(now) });
+    try {
+      const pending = s.run({ ...runOf(m.home), onOutput: (t) => streamed.push(t) });
+      const second = s.run(runOf(m.home));
+      expect(await settledIn(pending, 60)).toBe(false);
+      expect(m.execs).toHaveLength(0);
+      expect(streamed).toEqual([`${SETUP_WAIT_LINE}\n`]);
+      expect(told).toEqual([true]);
+      hold.release();
+      const r = await pending;
+      await second;
+      expect(m.execs.length).toBeGreaterThan(0);
+      expect(told).toEqual([true, false]);
+      if (r.kind !== "refused") expect(r.stderr).toContain("for the sandbox's Repair to finish");
+    } finally { hold.release(); }
+  });
+  test("stopped while it waits: cancelled before it started, and the sandbox was never touched", async () => {
+    const m = machine();
+    const ac = new AbortController();
+    const hold = holdCommandsForSetup();
+    try {
+      const pending = winFencedSpawner({ fence: m.fence, deps: m.deps, grantAhead: false }).run({ ...runOf(m.home), signal: ac.signal });
+      setTimeout(() => ac.abort(), 20);
+      expect(await pending).toEqual({ kind: "refused", reason: "cancelled before it started" });
+      expect(m.execs).toHaveLength(0);
+    } finally { hold.release(); }
+  });
+  test("a setup that takes longer than the longest hold lets the commands go", async () => {
+    const m = machine();
+    const said: string[] = [];
+    const hold = holdCommandsForSetup({ maxMs: 40, log: (l) => said.push(l) });
+    try {
+      await winFencedSpawner({ fence: m.fence, deps: m.deps, grantAhead: false }).run(runOf(m.home));
+      expect(m.execs.length).toBeGreaterThan(0);
+      expect(said).toHaveLength(1);
+    } finally { hold.release(); }
+  });
+  test("no command waited: the person is told nothing, and a command after the setup says nothing of it", async () => {
+    const told: boolean[] = [];
+    const hold = holdCommandsForSetup({ waiting: (now) => told.push(now) });
+    hold.release();
+    const m = machine();
+    const streamed: string[] = [];
+    const r = await winFencedSpawner({ fence: m.fence, deps: m.deps, grantAhead: false }).run({ ...runOf(m.home), onOutput: (t) => streamed.push(t) });
+    expect(told).toEqual([]);
+    expect(streamed.join("")).not.toContain("Repair");
+    if (r.kind !== "refused") expect(r.stderr).not.toContain("Repair");
+  });
+  test("the wait is said in seconds, then in minutes", () => {
+    expect(setupWaitedLine(200)).toBe("moss: waited 1 s for the sandbox's Repair to finish\n");
+    expect(setupWaitedLine(45_000)).toBe("moss: waited 45 s for the sandbox's Repair to finish\n");
+    expect(setupWaitedLine(150_000)).toBe("moss: waited 3 min for the sandbox's Repair to finish\n");
   });
 });
 

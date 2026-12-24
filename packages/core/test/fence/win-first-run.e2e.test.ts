@@ -15,7 +15,7 @@ import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-sdk/turn-loop/driver";
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import { ELEVATION_DECLINED, FIRST_RUN_SAY, FirstRunService, realFirstRunFacts, startElevatedForReal } from "../../src/fence/win-first-run";
-import { forgetKeptWriteGrants, windowsDeps } from "../../src/fence/win-fenced";
+import { forgetKeptWriteGrants, holdCommandsForSetup, windowsDeps } from "../../src/fence/win-fenced";
 import { installMarkerPath, launcherProblem, parseInstallMarker, srtWinArch } from "../../src/fence/win-sandbox";
 import { currentUserSid } from "../../src/platform/win-pipe";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
@@ -34,7 +34,7 @@ describe.skipIf(!run)("the Windows sandbox's first-run setup, from the installed
   let tools: Record<string, CoreToolDef>;
   let sid: string;
   const facts = () => realFirstRunFacts({ ownerSid: sid, execPath: join(install, "moss-core.exe") });
-  const service = (startElevated: (plan: { file: string; args: string[] }) => Promise<number>) => new FirstRunService({ ...facts(), execPath: join(install, "moss-core.exe"), logFile, startElevated, beforeElevated: () => forgetKeptWriteGrants(windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), (l) => console.log(`[first-run] ${l}`)), log: (l) => console.log(`[first-run] ${l}`) });
+  const service = (startElevated: (plan: { file: string; args: string[] }) => Promise<number>) => new FirstRunService({ ...facts(), execPath: join(install, "moss-core.exe"), logFile, startElevated, beforeElevated: () => forgetKeptWriteGrants(windowsDeps(moss, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), (l) => console.log(`[first-run] ${l}`)), holdCommands: () => holdCommandsForSetup(), log: (l) => console.log(`[first-run] ${l}`) });
   const settled = async (s: FirstRunService, minutes: number) => {
     const until = Date.now() + minutes * 60_000;
     while (s.state().working && Date.now() < until) await Bun.sleep(2_000);
@@ -141,8 +141,14 @@ describe.skipIf(!run)("the Windows sandbox's first-run setup, from the installed
     const s = service(startElevatedForReal);
     clearLog();
     s.start();
+    // A bot starts a command in the middle: it waits, runs once Repair is over, and says how long it waited; its two minutes are its own.
+    await Bun.sleep(40_000);
+    expect(s.state()).toMatchObject({ working: true, say: FIRST_RUN_SAY.workingAgain });
+    const beside = await call(tools.Bash!, { command: "echo meanwhile", timeout: 60_000 });
+    expect(s.state().working).toBe(false);
     const after = await settled(s, 25);
     showLog("Repair beside a reset");
+    expect([beside.isError, beside.text.includes("meanwhile"), /moss: waited \d+ (s|min) for the sandbox's Repair to finish/.test(beside.text)]).toEqual([false, true, true]);
     expect(after).toMatchObject({ kind: "ready", working: false });
     expect(after.last === undefined || after.last.result === "done").toBe(true);
     for (const m of accounts) {

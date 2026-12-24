@@ -106,7 +106,12 @@ export const FIRST_RUN_SAY = {
   busy: "A bot's command is running. Try again when it has finished.",
   repairFailed: "The repair didn't finish. Bots can still run commands as before. Press the button again when no bot's command is running.",
   working: "Setting up. Windows may be asking for your permission now; this takes a few minutes.",
+  workingAgain: "Setting up again. Windows may be asking for your permission now; this takes a few minutes. Bots' commands wait and then go on by themselves.",
 } as const;
+
+/** The person's line while a bot's command waits for the setup to end; it goes when they are let go. */
+export const REPAIR_WAITING_KIND = "sandbox-repair-waiting";
+export const REPAIR_WAITING_TEXT = "A bot's command is waiting for the Repair to finish. It goes on by itself.";
 
 /** What a bot's command, and the person, are told when it isn't set up: the button, not a command. */
 export const SETUP_BUTTON_SENTENCE = "Open MOSS's Settings and press the setup button under Bash for bots; Windows asks for your permission once.";
@@ -166,11 +171,14 @@ export interface FirstRunServiceDeps extends FirstRunFactsDeps {
    *  used (srt-win's install refuses to run again while any are kept). The next command grants again what it needs. "running": a bot's command of
    *  this engine is running, so nothing is started and the person is told so in one sentence. */
   beforeElevated?(): Promise<"done" | "running" | "refused">;
+  /** From the press of a setup AGAIN to its end, however it ends: bots' commands that come meanwhile wait instead of ending it. */
+  holdCommands?(): { release(): void };
   log(line: string): void;
 }
 
 export class FirstRunService {
   #working = false;
+  #again = false;
   #last: FirstRunView["last"];
   constructor(private readonly d: FirstRunServiceDeps) {}
 
@@ -185,7 +193,7 @@ export class FirstRunService {
   private view(f: ReturnType<typeof firstRunKind>): FirstRunView {
     if (f.kind === "unsupported") return { supported: false, kind: "unsupported", say: "", working: false };
     // A run that finished means the state is read afresh: done is then simply "ready".
-    const say = this.#working ? FIRST_RUN_SAY.working
+    const say = this.#working ? (this.#again ? FIRST_RUN_SAY.workingAgain : FIRST_RUN_SAY.working)
       : f.kind === "ready" ? FIRST_RUN_SAY.ready
         : f.kind === "unavailable" ? FIRST_RUN_SAY.unavailable
           : f.kind === "missing" ? FIRST_RUN_SAY.missing : FIRST_RUN_SAY[f.why ?? "launcher"];
@@ -203,9 +211,11 @@ export class FirstRunService {
     const f = firstRunKind(this.d);
     if (this.#working || f.kind === "unsupported" || f.kind === "unavailable" || this.d.ownerSid === null) return this.state();
     this.#working = true;
+    this.#again = f.kind !== "missing";
     this.#last = undefined;
     const plan = firstRunPlan({ execPath: this.d.execPath, ownerSid: this.d.ownerSid, ...(this.d.logFile !== undefined ? { logFile: this.d.logFile } : {}), force: f.kind !== "missing" });
     this.d.log(`[sandbox] first-run setup asked for (${f.kind})`);
+    const held = this.#again ? this.d.holdCommands?.() : undefined;
     const ready: Promise<string> = f.kind !== "missing" && this.d.beforeElevated !== undefined ? Promise.resolve(this.d.beforeElevated()).catch(() => "refused") : Promise.resolve("done");
     void ready.then(async (before) => {
       // A let-go that did not happen is never followed by the elevated step: it would end "didn't finish", and a bot's command may be running.
@@ -222,7 +232,7 @@ export class FirstRunService {
       else if (code === ELEVATION_DECLINED) this.#last = { result: "declined", say: FIRST_RUN_SAY.declined };
       else this.#last = { result: "failed", say: f.kind === "ready" && now.kind === "ready" ? FIRST_RUN_SAY.repairFailed : FIRST_RUN_SAY.failed };
       this.d.log(`[sandbox] first-run setup ended: exit ${code}, now ${now.kind}`);
-    });
+    }).finally(() => held?.release());
     return this.state();
   }
 }

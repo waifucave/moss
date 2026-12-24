@@ -121,7 +121,7 @@ import { noticeAudience, noticeMethods } from "./engine-notices/rpc";
 import { noticeLineEntry } from "./engine-notices/island";
 import { homeItemsNoticesWin } from "./fence/win-home-registry";
 import { windowsPortsNotice } from "./fence/win-ports-notice";
-import { FirstRunService, promptStart, realFirstRunFacts } from "./fence/win-first-run";
+import { FirstRunService, REPAIR_WAITING_KIND, REPAIR_WAITING_TEXT, promptStart, realFirstRunFacts } from "./fence/win-first-run";
 import { firstRunMethods } from "./fence/win-first-run-methods";
 import { cliPathHandler, passwdShell, powershellUserPath } from "./cli-path";
 import { cliPathMethods } from "./cli-path/methods";
@@ -241,7 +241,7 @@ import { livePersonReads, watchPersonReads } from "./fence/person-reads-live";
 import { personReadDeniedForGrant, type PersonReadRules } from "./fence/person-reads";
 import { fencedSpawner } from "./fence/fenced-process";
 import { WIN_SHELL_BACKGROUND_ENGINE, WIN_SHELL_BACKGROUND_PER_SESSION, answerWindowsTask, endWindowsBackgroundOf, endWindowsBackgroundOn, windowsBackgroundCount, windowsBackgroundOf, windowsShellTools } from "./fence/win-shell-tools";
-import { forgetKeptWriteGrants, onUndeniedCredential, setSharedPersonReads, windowsDeps, windowsSessionEnded } from "./fence/win-fenced";
+import { forgetKeptWriteGrants, holdCommandsForSetup, onUndeniedCredential, setSharedPersonReads, windowsDeps, windowsSessionEnded } from "./fence/win-fenced";
 import { undeniedCredentialNotice } from "./fence/win-credential-notice";
 import { botCoreTools } from "./runtime-sdk/turn-loop/wiring";
 import { defaultTreeRoot } from "./tree/root";
@@ -4082,6 +4082,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     execPath: process.execPath, logFile: join(mossHome, "logs", "sandbox-setup.log"), startElevated: promptStart(), log: (line) => console.error(line),
     // Setting up again needs the write grants kept for the bots' folders let go (srt-win's install refuses while any are kept).
     beforeElevated: () => forgetKeptWriteGrants(windowsDeps(mossHome, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), (line) => console.error(line)),
+    // Bots' commands that come meanwhile wait and go on by themselves; one line tells the person while any does.
+    holdCommands: () => holdCommandsForSetup({ log: (line) => console.error(line), waiting: (now) => { if (now) engineNotices.add({ kind: REPAIR_WAITING_KIND, text: REPAIR_WAITING_TEXT }); else dropRepairWaiting(); } }),
   }))));
   // "Use moss in the terminal" (`cli.path.get`, `cli.path.set`, cli-path/): `<home>/bin/moss` linked to the engine and one marked line in the
   // person's shell startup file (Windows: the user's Path), only for the release profile on its default home. At this start an existing link
@@ -4296,6 +4298,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // notice left by an earlier run goes at once if this run's tokens were read).
   const dropSecretsWaiting = () => { for (const n of engineNotices.list().notices) if (n.kind === "secrets-waiting") engineNotices.dismiss(n.id); };
   if (!tokenWait.waiting()) dropSecretsWaiting();
+  // A bot's command waiting for the sandbox's Repair (Windows): one an engine left behind when it ended goes at the next start.
+  const dropRepairWaiting = () => { for (const n of engineNotices.list().notices) if (n.kind === REPAIR_WAITING_KIND) engineNotices.dismiss(n.id); };
+  dropRepairWaiting();
   tokenWait.attach({ say: (text) => void engineNotices.add({ kind: "secrets-waiting", text }), ended: dropSecretsWaiting });
   // Windows (rule 8d's layer 1): an item of the home no bot may read that is a link (MOSS never follows it, so can't protect it), or
   // one its start couldn't make the person's alone, is told to the person.

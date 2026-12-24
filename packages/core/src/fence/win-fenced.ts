@@ -1211,11 +1211,52 @@ export async function forgetWindowsRoots(why: "stop" | "lowered", o: { log?: (li
   if (still.length > 0) o.log?.(`[win-fence] ${still.length} write grant(s) of this engine's commands left in place at its stop: ${still.slice(0, 5).join(", ")}${still.length > 5 ? ", …" : ""}`);
   return still;
 }
+/** Sandboxed commands of this process past the gate below and not yet ended, every spawner counted. */
+let commandsInside = 0;
+/** The setups under way that hold new commands back (`holdCommandsForSetup`). */
+const setupHolds = new Set<{ readonly over: Promise<void>; waits(): void }>();
+/** The most a setup holds commands back: one that takes longer than this lets them go, and they run as they did before there was a hold. */
+export const SETUP_HOLD_MAX_MS = 20 * 60_000;
+/** What a command's live output says while it waits for a Repair, and what its result says after. */
+export const SETUP_WAIT_LINE = "moss: waiting for the sandbox's Repair to finish; the command then runs by itself";
+export const setupWaitedLine = (ms: number): string => `moss: waited ${ms < 90_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`} for the sandbox's Repair to finish\n`;
+
+/** While the sandbox is set up again, a command that comes waits at its start instead of ending the setup: its grants (kept between commands)
+ *  would make srt-win refuse the setup's own launches. Held until `release` (always called: however the setup ends), at most
+ *  `maxMs`, and never past this process. A command approved to run outside the sandbox has no part in it and isn't held.
+ *  `waiting` hears true when the first command waits, and false once they are let go (only when one had waited). */
+export function holdCommandsForSetup(o: { maxMs?: number; log?: (line: string) => void; waiting?: (now: boolean) => void } = {}): { release(): void } {
+  let open!: () => void;
+  let told = false;
+  const tell = (now: boolean): void => { try { o.waiting?.(now); } catch { /* a listener never fails a command */ } };
+  const hold = { over: new Promise<void>((done) => { open = done; }), waits: () => { if (!told) { told = true; tell(true); } } };
+  setupHolds.add(hold);
+  const release = (): void => {
+    clearTimeout(timer);
+    if (!setupHolds.delete(hold)) return;
+    open();
+    if (told) tell(false);
+  };
+  const timer = setTimeout(() => { o.log?.("[win-fence] the sandbox's setup is still under way: the commands that waited for it go on"); release(); }, o.maxMs ?? SETUP_HOLD_MAX_MS);
+  (timer as { unref?: () => void }).unref?.();
+  return { release };
+}
+
+/** Waits until no setup holds commands back, or `signal` is aborted. */
+async function setupsOver(signal?: AbortSignal): Promise<void> {
+  for (let hold = [...setupHolds][0]; hold !== undefined && signal?.aborted !== true; hold = [...setupHolds][0]) {
+    let stopped!: () => void;
+    const stop = new Promise<void>((done) => { stopped = done; });
+    signal?.addEventListener("abort", stopped, { once: true });
+    try { await Promise.race([hold.over, stop]); } finally { signal?.removeEventListener("abort", stopped); }
+  }
+}
+
 /** Before the sandbox is set up AGAIN (Repair, an update): srt-win refuses to run a command (setup's own first logon and COM probe are two) while any write grant is
  *  kept between sessions, and the ones kept for a bot's own folders (under the MOSS home, the temp folder) stay across engine runs, and so does the read grant
  *  on the person's profile. They are all let go (`acl forget --all`, `profile forget`, both with this engine's own pid as the one holder that doesn't count),
  *  and this process's record of them with them: every command's own grant puts back what it needs (a root's first grant walks its tree again).
- *  - "running": a command of this engine runs now (its roots are in use), or another engine's (the other app's) holds a kept grant past the wait below. Nothing
+ *  - "running": a command of this engine still runs after a minute (its roots are in use; new ones are held back, `holdCommandsForSetup`), or another engine's (the other app's) holds a kept grant past the wait below. Nothing
  *    was let go that mattered and the setup isn't started: the person is told in one sentence to try again when it has finished.
  *  - srt-win answers 22 while a live holder is on a grant (a command that ended a moment ago keeps its stamps until its account's reset has run: a minute or two):
  *    it is asked again for up to `budgetMs` (default five minutes, the same wait and sentence as `retryWhileBusy`'s), each try in turn with the other grants
@@ -1224,8 +1265,10 @@ export async function forgetWindowsRoots(why: "stop" | "lowered", o: { log?: (li
 export async function forgetKeptWriteGrants(
   deps: Pick<WinFencedDeps, "launcher" | "exec">,
   log?: (line: string) => void,
-  o: { budgetMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+  o: { budgetMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void>; runningMs?: number } = {},
 ): Promise<"done" | "running" | "refused"> {
+  for (const until = Date.now() + (o.runningMs ?? 60_000); commandsInside > 0 && Date.now() < until; ) await Bun.sleep(250);
+  if (commandsInside > 0) { log?.("[win-fence] a command is running: the kept write grants stay for now"); return "running"; }
   await forgetWindowsRoots("stop", { ...(log !== undefined ? { log } : {}), waitMs: 60_000 });
   if (plansInFlight.size > 0) { log?.("[win-fence] a command is running: the kept write grants stay for now"); return "running"; }
   const me = String(process.pid);
@@ -1243,7 +1286,7 @@ export async function forgetKeptWriteGrants(
   const { result } = await retryWhileBusy(attempt, { ...(log !== undefined ? { say: log } : {}), ...(o.budgetMs !== undefined ? { budgetMs: o.budgetMs } : {}), ...(o.pollMs !== undefined ? { pollMs: o.pollMs } : {}), ...(o.sleep !== undefined ? { sleep: o.sleep } : {}) });
   if (result.code === 22 || result.code === 24) { log?.(`[win-fence] ${result.what} still held after the wait: a command of another engine is running`); return "running"; }
   if (result.code !== 0) { log?.(`[win-fence] ${result.what} couldn't be let go (exit ${result.code})`); return "refused"; }
-  if (plansInFlight.size > 0) { log?.("[win-fence] a command started while the grants were let go"); return "running"; }
+  if (plansInFlight.size > 0 || commandsInside > 0) { log?.("[win-fence] a command started while the grants were let go"); return "running"; }
   // This process's record that the profile grant is made goes with it: its next command makes it again.
   profileGrants.clear();
   grantedExcludes.clear();
@@ -1645,6 +1688,7 @@ export function winFencedSpawner(o: {
       try {
         while (Date.now() < until && !grantedExcludes.has(grantKey)) {
           await Bun.sleep(deps.profileHeldPollMs ?? 5_000);
+          await setupsOver(); // no grant is made again under a setup that has just let them go
           const ex = profileExcludes();
           const r = await runProfileGrant(ex);
           if (r.code === 0) { grantedExcludes.set(grantKey, ex); profileLookedAt.set(grantKey, Date.now()); profileGrants.set(grantKey, Promise.resolve(null)); newFolderWatches.get(grantKey)?.watch.reset(); profileGrantLog(`background retry: made after ${secs()}`); return; }
@@ -1946,7 +1990,7 @@ export function winFencedSpawner(o: {
   };
   // The read grant is made when the spawner is, off any command's path (its first run walks the profile: ~18 s on the
   // runner); a command that comes before it ends waits for it, as before.
-  if (o.grantAhead !== false) setTimeout(() => { void installLater().then((got) => { if (!("why" in got)) void grantProfile(); }); }, 0);
+  if (o.grantAhead !== false) setTimeout(() => { void installLater().then((got) => { if (!("why" in got)) void setupsOver().then(grantProfile); }); }, 0);
   // The engine's start duties, once, BEFORE its first command (every command awaits them): (1) the reap: what an earlier engine's command left running
   // outside its job is ended by the SYSTEM task (on demand only; nothing runs it while no engine does), every account asked at once; (2) the stamps a
   // DEAD engine left on an account (its journal names the holder pid) are taken off here, also for an account this process never leases. Until
@@ -2420,9 +2464,27 @@ export function winFencedSpawner(o: {
   }
 
   async function runOne(r: FencedRun): Promise<FencedRunResult> {
-    {
+    if (r.signal?.aborted) return { kind: "refused", reason: "cancelled before it started" };
+    if (r.network === true) return runAsPerson(r);
+    // The command's own time limit starts with its process (`runCommand`), so this wait is no part of it.
+    let waited = 0;
+    if (setupHolds.size > 0) {
+      const from = Date.now();
+      try { r.onOutput?.(`${SETUP_WAIT_LINE}\n`, "stderr"); } catch { /* a listener never fails the command */ }
+      for (const hold of setupHolds) hold.waits();
+      await setupsOver(r.signal);
       if (r.signal?.aborted) return { kind: "refused", reason: "cancelled before it started" };
-      if (r.network === true) return runAsPerson(r);
+      waited = Math.max(1, Date.now() - from);
+    }
+    commandsInside++; // nothing is awaited between the look at the holds and this: a setup that starts now sees the command
+    try {
+      const res = await runInSandbox(r);
+      return waited === 0 || res.kind === "refused" ? res : { ...res, stderr: `${setupWaitedLine(waited)}${res.stderr}` };
+    } finally { commandsInside--; }
+  }
+
+  async function runInSandbox(r: FencedRun): Promise<FencedRunResult> {
+    {
       point("win fence: command start");
       // The launcher's digest and the install marker, read off the event loop (the launcher is several MB; its read took seconds on a busy machine).
       const got = await installLater();
