@@ -12,6 +12,7 @@
 
 import { closeSync, openSync, readSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { childrenByProc, endedByProc, endOnTheSpot, endsSoon } from "./system-end";
 
 export const GPU_FLAG_FILE = "gpu-guard.json";
 /** Unexpected GPU exits in one run before the next start draws in software. */
@@ -98,9 +99,12 @@ export interface GpuGuardFiles {
 
 /** Called once, before `ready`: reads the flag and turns acceleration off for this run when it says so, and watches this run's GPU exits. Never throws: a guard that
  *  can't read or write its file changes nothing. */
-export function installGpuGuard(app: GpuGuardApp, files: GpuGuardFiles, log: (line: string) => void): GpuGuard {
+export function installGpuGuard(app: GpuGuardApp, files: GpuGuardFiles, log: (line: string) => void, starts: HelperStarters = linuxStarters): GpuGuard {
   let own: () => void = () => {};
   let leaving = false;
+  let word: () => void = () => {};
+  // Chromium's starters of helpers run before any script of the app and are never started again.
+  let starters = starts.running();
   try {
     const file = files.join(app.getPath("userData"), GPU_FLAG_FILE);
     const version = app.getVersion();
@@ -114,19 +118,41 @@ export function installGpuGuard(app: GpuGuardApp, files: GpuGuardFiles, log: (li
     const count = new GpuCrashCount();
     app.on("child-process-gone", (_e, details) => {
       try {
-        if (leaving || !count.note(details)) return;
+        if (leaving) return;
+        // Not started, and what starts it has ended: the system ends the app with its helpers, and the signal's own turn hasn't come yet. Chromium crashes the
+        // app at its third try, so it leaves here (system-end.ts). A drawing process that fails while its starter runs is a broken one, counted as ever.
+        if (details.type === "GPU" && details.reason === "launch-failed" && starters.length > 0 && starts.endSoon(starters)) {
+          leaving = true;
+          log("gpu: what starts the drawing process has ended: the app leaves with it");
+          try { word(); } finally { starts.end(); }
+          return;
+        }
+        if (!count.note(details)) return;
         files.write(file, flagText(version));
         log(`gpu: the GPU process died ${count.crashes} times in this run: the next start draws in software`);
       } catch { /* nothing to do about it here */ }
     });
   } catch { /* an app that can't say where its data is runs as it always did */ }
   let done = false;
-  return { ownStart: () => { if (done) return; done = true; try { own(); } catch { /* nothing to do about it here */ } }, leaves: () => { leaving = true; } };
+  return {
+    ownStart: () => { if (done) return; done = true; starters = starts.running().filter((pid) => starters.includes(pid)); try { own(); } catch { /* nothing to do about it here */ } },
+    leaves: () => { leaving = true; },
+    beforeSystemEnd: (say) => { word = say; },
+  };
 }
 
 /** What the guard hands back: the app calls `ownStart` once it holds the single-instance lock (a start that is going on), and `leaves` when the system told it to
- *  end: a logout ends the GPU process with the app, and that is no sign of a GPU that keeps dying. */
-export interface GpuGuard { ownStart(): void; leaves(): void }
+ *  end: a logout ends the GPU process with the app, and that is no sign of a GPU that keeps dying. `beforeSystemEnd` names what the app still says and lets go of
+ *  when the guard is the first to see that end (Linux); then the app ends on the spot. */
+export interface GpuGuard { ownStart(): void; leaves(): void; beforeSystemEnd(say: () => void): void }
+
+/** Chromium's processes that start its helpers (a seam for a test). */
+export interface HelperStarters { running(): number[]; endSoon(pids: readonly number[]): boolean; end(): void }
+export const linuxStarters: HelperStarters = {
+  running: () => (process.platform === "linux" ? childrenByProc().filter((pid) => !endedByProc(pid)) : []),
+  endSoon: (pids) => endsSoon(() => pids),
+  end: endOnTheSpot,
+};
 
 /** The real file system for the guard: a read takes at most GPU_FLAG_MAX_CHARS + 1 bytes (a larger file is returned too long to parse, never read whole). */
 export const nodeGpuFiles: GpuGuardFiles = {

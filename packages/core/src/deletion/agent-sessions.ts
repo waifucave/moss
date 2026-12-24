@@ -19,6 +19,7 @@ import { storeHomeFor } from "../agent/paths";
 import { buildCoreBrand } from "../runtime-sdk/brand";
 import { runtimeSessionTemp } from "../fence/runtime-sockets";
 import { removeOwnFolder } from "../fence/live-folder";
+import { heldSteps, runHeldAsync, type HeldSteps } from "../platform/rename-retry";
 import { botSegment, sessionFileStem, sessionLogPath, transcriptsDir } from "../sessions/ids";
 import { deletedHere } from "./tombstones";
 
@@ -117,8 +118,9 @@ export async function forgetPlaced(home: string, id: string, saved: readonly str
   return whole;
 }
 
-/** Removes a saved session whole: every `<id>.*` and `<id>/` beside it in the store, and its temp folder. Throws when any of it is still there. */
-export async function removeSavedSession(home: string, id: string): Promise<void> {
+/** Removes a saved session whole: every `<id>.*` and `<id>/` beside it in the store, and its temp folder. What Windows still holds is waited for
+ *  (`held`). Throws when any of it is still there. */
+export async function removeSavedSession(home: string, id: string, held: HeldSteps = heldSteps()): Promise<void> {
   if (!SAVED_ID.test(id)) return;
   const projects = join(storeHomeFor(home), "projects");
   const temp = runtimeSessionTemp({ cwd: home, sessionId: id, brand: buildCoreBrand(undefined, home) });
@@ -128,7 +130,7 @@ export async function removeSavedSession(home: string, id: string): Promise<void
       const dir = join(top, key);
       const its = (await names(dir)).filter((n) => n === id || n.startsWith(`${id}.`)).map((n) => join(dir, n));
       if (its.length === 0) continue;
-      for (const p of its) { try { removeOwnFolder(p); } catch { /* seen below */ } }
+      for (const p of its) await runHeldAsync(held(p, () => { const code = removeOwnFolder(p); if (code !== undefined) throw Object.assign(new Error("still there"), { code }); })).catch(() => { /* seen below */ });
       for (const p of its) if (await there(p)) left.push(p);
       // The folder itself, once nothing is kept in it any more: its name is the path of the session's folder.
       await rmdir(dir).catch(() => { /* others' sessions, or a project's memory */ });

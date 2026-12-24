@@ -12,13 +12,27 @@ export const KEEP_ONLY_NOTE = "not run: only the upgrade pair's old half (--keep
 export const KEEP_MEMORY_STEP = "for the upgrade: the default bot writes a note into its memory (home/memory) with Write, and the note is in its memory folder on disk";
 export const KEEP_ROUTINE_STEP = "for the upgrade: MOSS's Routine tool makes a routine on a schedule, and routine.list shows it active with its next run";
 export const KEEP_PAIR_STEP = "for the upgrade: the engine pairs with a second engine (its own throwaway home and keychain, on the same build), both list each other, and the bot reads a file of the other's through the link";
-export const KEEP_STEPS = [KEEP_MEMORY_STEP, KEEP_ROUTINE_STEP, KEEP_PAIR_STEP] as const;
+export const KEEP_CHAT_STEP = "for the upgrade: a chat of the person's own in MOSS Code gets a reply";
+export const KEEP_OPENSKY_STEP = "for the upgrade: computer use is there: OpenSky's server lists its tools";
+export const KEEP_STEPS = [KEEP_MEMORY_STEP, KEEP_ROUTINE_STEP, KEEP_PAIR_STEP, KEEP_CHAT_STEP, KEEP_OPENSKY_STEP] as const;
 
 // ── the new half (UPGRADE_STEPS) ──────────────────────────────────────────────────────────────────────────────────
 export const UPGRADE_MEMORY_STEP = "a bot's memory the old build wrote is kept: its note is in the bot's memory folder byte for byte, and the bot reads it back through home/memory in a turn";
 export const UPGRADE_ROUTINE_STEP = "a routine the old build scheduled is kept: routine.list lists it unchanged (its name, its schedule, active), and its schedule fires it on this build within its window";
 export const UPGRADE_PAIR_STEP = "a pairing the old build made is kept: the peer (still on the old build) is listed as paired with no new pairing card on either side, a call over the link answers, and neither engine distrusts the device key the old build signed";
-export const UPGRADE_KEPT_STEPS = [UPGRADE_MEMORY_STEP, UPGRADE_ROUTINE_STEP, UPGRADE_PAIR_STEP] as const;
+export const UPGRADE_CHAT_STEP = "a chat the old build held is kept: it is listed as a chat with its old turn, and answers a new message";
+export const UPGRADE_OPENSKY_STEP = "computer use comes through the update: OpenSky's server lists its tools on this build";
+export const UPGRADE_KEPT_STEPS = [UPGRADE_MEMORY_STEP, UPGRADE_ROUTINE_STEP, UPGRADE_PAIR_STEP, UPGRADE_CHAT_STEP, UPGRADE_OPENSKY_STEP] as const;
+
+/** The chat rows on an old build from before chats: judged from that build's own protocol, never from a call that failed. */
+export const CHAT_NO_SEAM = "not run: the old build has no chats in MOSS Code (its agent.start takes no chat)";
+
+/** The tools OpenSky's server listed last, from an engine's log; undefined until it has listed any. */
+export function openSkyListed(log: string): string[] | undefined {
+  const last = [...log.matchAll(/\[plugins\] plugin MCP moss\/opensky\/opensky: listed \d+ tool\(s\): ([^\n(]+)/g)].at(-1)?.[1];
+  const tools = last?.split(",").map((t) => t.trim()).filter((t) => t !== "") ?? [];
+  return tools.length > 0 ? tools : undefined;
+}
 
 /** The memory note's file in the bot's memory folder (`home/memory/<file>` in its tree, `<home>/bots/<bot>/memory/<file>` on disk). */
 export const MEMORY_NOTE_FILE = "upgrade-kept.md";
