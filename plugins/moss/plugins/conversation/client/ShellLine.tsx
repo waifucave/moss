@@ -85,7 +85,7 @@ export function ShellLine({ at, line, language, onCopy, children }: { at: number
       {tab !== undefined && (
         <div className="cl-conv-shell__said" data-state={running ? (waits ? "waits" : "runs") : tab.code === 0 ? "ended" : "failed"}>
           <div className="cl-conv-shell__lines">
-            {chunks.length > 0 && <pre className="cl-conv-shell__screen" role="group" aria-label={S.lineSays}>{chunks.map((c, i) => <span key={i} data-style={c.style}>{c.text}</span>)}</pre>}
+            {chunks.length > 0 && <pre className="cl-conv-shell__screen" role="group" aria-label={S.lineSays}><code>{chunks.map((c, i) => <span key={i} data-style={c.style}>{c.text}</span>)}</code></pre>}
             <div className="cl-conv-shell__end" role="status">{end}</div>
           </div>
           {onOpenTerminal !== undefined && <button type="button" className="cl-conv-action" aria-label={S.openTerminal} title={S.openTerminal} onClick={() => onOpenTerminal(tab.id)}><IconTerminal /></button>}

@@ -836,7 +836,7 @@ button.cl-conv-working__beside:hover {
   line-height: 1.68;
 }
 
-.cl-conv__column .cl-conv-code:not(:hover, :focus-within) .cl-conv-copy:not([data-copied]) {
+.cl-conv__column .cl-conv-code:not(:hover, :focus-within, [data-runs]) .cl-conv-copy:not([data-copied]) {
   color: transparent;
 }
 
@@ -919,6 +919,10 @@ button.cl-conv-working__beside:hover {
   line-height: 1.68;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.cl-conv-shell__screen code {
+  font: inherit;
 }
 
 .cl-conv-shell__screen [data-style="error"] { color: var(--moss-color-danger); }

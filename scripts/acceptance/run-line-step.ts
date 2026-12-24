@@ -95,7 +95,7 @@ export async function runLineStep(ctx: ExampleCtx): Promise<string> {
     await key("Return", { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
     await until("its end under the block, and Run there again", 30_000, async () => ((await under(0)).includes("Failed with code 3") && (await page<string>("b[0].querySelector('[data-run]').dataset.run")) === "rest" ? true : undefined), () => under(0));
     if (readFileSync(file, "utf8").trim() !== "y") fail(`the session's folder has ${JSON.stringify(readFileSync(file, "utf8"))}`);
-    if ((await page<number>("b[0].parentElement.querySelectorAll('.cl-conv-shell__said [data-style=error]').length")) !== 1) fail("its red line isn't red under the block");
+    await until("its red line, red under the block", 10_000, async () => ((await page<number>("b[0].parentElement.querySelectorAll('.cl-conv-shell__said [data-style=error]').length")) === 1 ? true : undefined), () => under(0));
     await picture(ctx, "run-line-failed");
     done.push("Type in terminal put the cursor there, the answer reached it in the session's folder, and the block says it failed");
 
