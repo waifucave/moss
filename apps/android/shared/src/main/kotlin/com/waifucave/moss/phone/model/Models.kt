@@ -575,7 +575,9 @@ data class RecentStart(val last: Choice? = null, val byBackend: List<Choice> = e
 }
 
 /** What `agent.start` takes (`backend`, `computer`, `root`, `model`, `effort`). */
-data class StartRequest(val backend: String, val computer: String, val root: String, val model: String? = null, val effort: String? = null, val projectName: String? = null)
+data class StartRequest(val backend: String, val computer: String, val root: String, val model: String? = null, val effort: String? = null, val projectName: String? = null,
+    /** A chat: it gets a folder of its own, so `root` is empty. */
+    val chat: Boolean = false)
 
 enum class StartError {
     /** The engine refused the folder (outside the fence, or it holds the MOSS home). */

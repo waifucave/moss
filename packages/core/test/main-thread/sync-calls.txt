@@ -440,6 +440,8 @@ browser/headless/winpipe.ts | ffi CreateProcessW | 1 | NOT YET JUDGED (LS)
 browser/headless/winpipe.ts | ffi TerminateJobObject | 1 | NOT YET JUDGED (LS)
 browser/headless/winpipe.ts | ffi TerminateProcess | 1 | NOT YET JUDGED (LS)
 browser/headless/winpipe.ts | ffi WriteFile | 1 | NOT YET JUDGED (LS)
+browser/own-browser.ts | existsSync | 2 | kept sync: what was kept of the connection, once at start, and one folder a browser when the person opens Settings or presses Connect
+browser/own-browser.ts | readFileSync | 1 | kept sync: what was kept of the connection (three short values), once at start
 build-kind.ts | existsSync | 1 | NOT YET JUDGED (LS)
 bundled-plugins-dir.ts | closeSync | 1 | NOT YET JUDGED (LS)
 bundled-plugins-dir.ts | fstatSync | 1 | NOT YET JUDGED (LS)

@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { programAnswerKeyStatement, programCardAnswerSigningInput, type Program, type SignedCardAnswer } from "@waifucave/moss-protocol";
+import { programAnswerKeyStatement, programCardAnswerSigningInput, type Card, type Program, type SignedCardAnswer } from "@waifucave/moss-protocol";
 import { MossApprovalBroker } from "../../approvals/broker";
 import { brokerAsker } from "../../computers/ask-user";
 import { callCardRenderer } from "../../computers/call-cards";
@@ -64,6 +64,29 @@ function registration(device: string, program: Program, k: Ed25519Key, signer: E
   const publicKey = toBase64(k.publicKey);
   return { program, publicKey, held: "none" as const, registration: toBase64(signer.sign(enc(programAnswerKeyStatement({ device: named.device ?? device, program: named.program ?? program, publicKey, held: "none" })))) };
 }
+
+describe("a card kept here, answered in a paired environment's MOSS (the bots' cards on every environment)", () => {
+  /** Whether Beta takes the answer to a card of its own, signed on Alpha by `signer` in the name of `program`. */
+  const taken = async (p: Awaited<ReturnType<typeof pair>>, signer: Ed25519Key, program: Program) => {
+    const card = { id: "card_aaaaaa", hash: "a".repeat(64) } as Card;
+    const signature = toBase64(signer.sign(enc(programCardAnswerSigningInput({ program, id: card.id, hash: card.hash, option: "allow_once", at: 1, children: [] }))));
+    return deviceProofVerifier(p.b.registry, new ProgramKeyTable())(card, { optionId: "allow_once", hash: card.hash, proof: { via: "device", device: p.a.key.id, program, at: 1, signature } }, { role: "app" });
+  };
+
+  test("each program's own key answers it, once that environment's keys came over its link", async () => {
+    const p = await pair();
+    expect(await taken(p, p.keys.moss!, "moss")).toBe(false);
+    const { msg, sig } = message(p, 1);
+    await p.b.registry.applyPeerProgramKeys(p.a.key.id, msg, sig);
+    expect(await taken(p, p.keys.moss!, "moss")).toBe(true);
+    expect(await taken(p, p.keys.host!, "host")).toBe(true);
+    // In another program's name, with a key nobody sent, or once the environment was removed: not taken.
+    expect(await taken(p, p.keys.moss!, "host")).toBe(false);
+    expect(await taken(p, generateEd25519(), "moss")).toBe(false);
+    await p.b.registry.revoke(p.a.key.id);
+    expect(await taken(p, p.keys.moss!, "moss")).toBe(false);
+  });
+});
 
 describe("a paired environment's program keys, as the holder takes them (lane XC)", () => {
   test("from that environment's own link, each with its own registration: taken, and each program's key verifies only its own program", async () => {

@@ -17,7 +17,7 @@ impl Caller for Calls {
 async fn projects_add_only_the_name_to_a_start_and_finish_by_lead_id() {
     let calls = Calls::default();
     let start = StartRequest { backend: "codex".into(), computer: "Studio".into(), root: "home/Studio/store".into(),
-        model: Some("example".into()), effort: None, prompt: None };
+        model: Some("example".into()), effort: None, prompt: None, chat: false };
     assert!(engine::start_project(&calls, start.clone(), " ").await.is_err());
     assert_eq!(engine::start_project(&calls, start.clone(), " Store ").await.unwrap(), "lead");
     engine::finish_project(&calls, "lead").await.unwrap();
@@ -26,4 +26,12 @@ async fn projects_add_only_the_name_to_a_start_and_finish_by_lead_id() {
     let mut project = normal.clone();
     project["projectName"] = json!("Store");
     assert_eq!(*calls.0.lock().unwrap(), vec![("agent.start", project), ("agent.finishProject", json!({"session":"lead"})), ("agent.start", normal)]);
+}
+
+#[tokio::test]
+async fn a_chat_starts_without_a_folder() {
+    let calls = Calls::default();
+    let start = StartRequest { backend: "moss-code".into(), computer: "Studio".into(), root: String::new(), model: None, effort: None, prompt: None, chat: true };
+    engine::start_session(&calls, start).await.unwrap();
+    assert_eq!(*calls.0.lock().unwrap(), vec![("agent.start", json!({"backend":"moss-code","computer":"Studio","chat":true}))]);
 }
