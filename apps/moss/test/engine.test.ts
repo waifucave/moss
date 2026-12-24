@@ -12,7 +12,7 @@ import { messageOf, MossEngine } from "../src/main/engine";
 import { PresenceReporter } from "../src/main/presence";
 import { SealedFrames } from "../src/main/sealed";
 import { mossHello } from "../src/main/connection";
-import { startFakeEngine, type FakeEngine, type FakePiece } from "./fake-engine/engine";
+import { HARBOUR, startFakeEngine, type FakeEngine, type FakePiece } from "./fake-engine/engine";
 import { sealedCard } from "./fake-engine/fixtures";
 
 const homes: string[] = [];
@@ -818,7 +818,7 @@ describe("the library, from the engine", () => {
 
   test("a picture's preview, and a file's opening with the reason when it can't be got", async () => {
     const { engine } = await setup();
-    expect([await engine.libraryPreview("k.file_2"), await engine.libraryPreview("k.file_1")]).toEqual([{ picture: "data:image/jpeg;base64,AAAA" }, {}]);
+    expect([await engine.libraryPreview("k.file_2"), await engine.libraryPreview("k.file_1")]).toEqual([{ picture: `data:image/jpeg;base64,${HARBOUR}` }, {}]);
     expect(await engine.openShown("juniper", { library: "k.file_1" }, "open")).toEqual({ ok: true });
     expect(await engine.openShown("juniper", { library: "o.c1.Budget.xlsx" }, "open")).toEqual({ ok: false, why: "Laptop can't be reached." });
   });

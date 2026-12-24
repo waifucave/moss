@@ -40,7 +40,8 @@ export function usePreview(file: Pick<Attachment, "library" | "preview">, want =
 
 function Preview({ row, size }: { row: LibraryRow; size: number }) {
   const picture = usePreview({ library: row.id }, row.kind === "picture" && row.away === undefined)?.picture;
-  return <span className="library__preview" data-kind={row.kind === "picture" ? "image" : "file"}>{picture !== undefined ? <img src={picture} alt="" draggable={false} />
+  const [broken, setBroken] = useState(false);
+  return <span className="library__preview" data-kind={row.kind === "picture" ? "image" : "file"}>{picture !== undefined && !broken ? <img src={picture} alt="" draggable={false} onError={() => setBroken(true)} />
     : <span style={{ width: size, height: size }}>{documentIcon(row.name)}</span>}</span>;
 }
 
@@ -126,7 +127,7 @@ export function Library({ bots, bot, onFile, onHomeFile }: { bots: readonly BotR
           {kind !== undefined ? <button type="button" aria-label={`${kind}, remove`} onClick={() => setKind(undefined)}>{kind}<MossIcon name="close" size={14} /></button> : null}
           {from !== undefined ? <button type="button" aria-label={`${from}, remove`} onClick={() => setFrom(undefined)}>{from}<MossIcon name="close" size={14} /></button> : null}
         </p> : null}
-        {tiles.length > 0 ? <ul className="library__grid">{tiles.map((i) => <li key={i.id}><button {...press(i)}><Preview row={i} size={28} /><b>{shortName(i.name)}</b><small>{i.away === undefined ? whose(i) : line(i)}</small></button></li>)}</ul> : null}
+        {tiles.length > 0 ? <ul className="library__grid">{tiles.map((i) => <li key={i.id}><button {...press(i)}><Preview row={i} size={28} /><b>{shortName(i.name)}</b><small>{i.away === undefined ? whose(i) : `${i.away} is off`}</small></button></li>)}</ul> : null}
         {rows.length > 0 ? <>{tiles.length > 0 ? <h3>Earlier</h3> : null}<ul className="library__rows">{rows.map((i) => <li key={i.id}><button {...press(i)}><Preview row={i} size={20} />
           <span className="side__words"><span>{shortName(i.name)}</span><small>{line(i)}</small></span></button></li>)}</ul></> : null}
         {items !== undefined && found.length === 0 && next === undefined ? <p className="side__none">{why !== undefined ? "Your environment can’t be reached right now." : narrowed ? "Nothing found." : "What your bots send you shows up here."}</p> : null}
