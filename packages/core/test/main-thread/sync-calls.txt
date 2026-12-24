@@ -1120,6 +1120,7 @@ login-shell-path.ts | lstatSync | 1 | NOT YET JUDGED (LS)
 login-shell-path.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 login-shell-path.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 login-shell-path.ts | statSync | 1 | NOT YET JUDGED (LS)
+loop-witness.ts | readFileSync | 1 | Linux, and only where a test unit runs the witness: one look at its own /proc status file as it starts
 migration/builtin-skills.ts | lstatSync | 2 | NOT YET JUDGED (LS)
 migration/builtin-skills.ts | readFileSync | 2 | NOT YET JUDGED (LS)
 migration/builtin-skills.ts | rmdirSync | 1 | NOT YET JUDGED (LS)
