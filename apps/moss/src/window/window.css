@@ -1129,3 +1129,9 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .box-card iframe { display: block; width: 100%; border: 0; background: transparent; color-scheme: normal; transition: height 0.35s cubic-bezier(0.2, 0, 0, 1); }
 .box-card .card__said { padding: 12px 0 0; }
 @media (prefers-reduced-motion: reduce) { .box-card iframe { transition: none; } }
+
+/* More contrast, or less to see through: what is glass elsewhere is the plain surface with a line. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .conversation[data-floating]:not(:has(.card)) .conversation__capsule, .round-button, .jump, .conversation[data-floating] .composer__box { background: var(--surface); backdrop-filter: none; box-shadow: none; outline: 1px solid var(--muted); }
+  .composer__box[data-asking]::before { background: var(--surface); backdrop-filter: none; }
+}
