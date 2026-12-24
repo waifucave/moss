@@ -16,7 +16,7 @@
 // panel on Alpha, which finds the server, opens its page in Beta's browser and shows its live picture; a press and typing in the picture reach the page itself.
 // With --sessions they carry sessions: one begun on Beta stands in the list of MOSS Code's window on Alpha, its conversation comes when it is opened, a message
 // typed there is answered on Beta, and the cards of its steps are shown in that window: pressed there the step runs on Beta, answered on Beta they go, and with
-// Beta away the card says so. Before that, a bot: it runs on the main environment of the two, and its card is shown and pressed in MOSS's window on the other one.
+// Beta away the card says so. The person talks with it aloud from there too, and with Beta away the talk says so and ends. Before that, a bot: it runs on the main environment of the two, and its card is shown and pressed in MOSS's window on the other one.
 // With --relay the two links have only the product's default relay between them (a few megabytes go through it): the smaller video.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -134,6 +134,15 @@ async function engine(name: "Alpha" | "Beta", extra: Record<string, string>, set
 
 type Card = { id: string; hash: string; kind: string; change?: string; options: { id: string; kind: string }[] };
 
+/** A card's yes, as its sealed frame gives it. */
+async function yes(e: Engine, card: Card): Promise<void> {
+  await e.app.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
+  const frame = await e.app.request<{ channel: string }>("card.frame", { id: card.id });
+  const said = await e.app.request<{ accepted: boolean; reason?: string }>("card.answer", { id: card.id, hash: card.hash, option: card.options.find((o) => o.kind === "approve")!.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
+  await e.app.request("presence.report", { windows: [] });
+  if (!said.accepted) throw new Error(`the yes to a ${card.kind} card was refused: ${said.reason ?? "no reason"}`);
+}
+
 /** As a person pairs in the apps: Alpha shows its code, Beta joins, the one card on Alpha is answered as its sealed frame answers it. */
 async function pair(a: Engine, b: Engine): Promise<void> {
   const begun = await a.app.request<{ qr: string }>("device.pair.begin", {});
@@ -142,11 +151,7 @@ async function pair(a: Engine, b: Engine): Promise<void> {
   const words = await until("the four words on Alpha's terminal", 60_000, () => a.words[0]);
   secrets.add(words.join(" "));
   const card = await until("Alpha's add card", 60_000, async () => (await a.app.request<{ cards: Card[] }>("card.list")).cards.find((k) => k.change === "device-add" && JSON.stringify(k).includes(words.join(" "))));
-  await a.app.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
-  const frame = await a.app.request<{ channel: string }>("card.frame", { id: card.id });
-  const said = await a.app.request<{ accepted: boolean; reason?: string }>("card.answer", { id: card.id, hash: card.hash, option: card.options.find((o) => o.kind === "approve")!.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
-  await a.app.request("presence.report", { windows: [] });
-  if (!said.accepted) throw new Error(`the pairing's yes was refused: ${said.reason ?? "no reason"}`);
+  await yes(a, card);
   await until("Beta online on Alpha", 60_000, async () => (await a.app.request<{ computer: { state?: string } }>("computer.get", { name: "Beta" })).computer.state === "online");
 }
 
@@ -408,6 +413,31 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     await say("ACCEPTANCE-TAG-SAIDONALPHA");
     check("a_message_typed_here_is_answered_from_beta", await until("the answer", 60_000, () => says("ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-SAIDONALPHA")).then(() => true, () => held().then(() => false)));
 
+    // Talked with from here: the microphone, the voice and the talk are Alpha's, what is said goes to Beta as typed words do, and its answer sounds here. The
+    // stand-in of the talk's own row (fixtures/acceptance-voice) hears a test build's generated clip; nothing opens a device.
+    const VOICE = "acceptance-voice", WAVE = ".cl-composer .cl-voice-wave", HEARD = "Say hello to the talk";
+    const line = async (): Promise<string> => { let all = ""; for (const d of await cdp.documents()) all += String(await cdp.evaluate(d.session, `[...document.querySelectorAll(".cl-talk")].map((e) => e.innerText.replace(/\\s+/g, " ")).join(" / ")`).catch(() => "")); return all; };
+    const talks = async (e: Engine): Promise<{ session: string; environment: string }[]> => (await e.app.request<{ talks: { session: string; environment: string }[] }>("talk.list", {})).talks;
+    const spoken = async (): Promise<unknown[]> => (await beta.app.request<{ events: { type: string; text?: string; spoken?: unknown }[] }>("session.history", { id: session, limit: 100 })).events.filter((x) => x.type === "user_message" && x.text === HEARD && x.spoken !== undefined);
+    const played = async (): Promise<number> => { let n = 0; for (const d of await cdp.documents()) n = Math.max(n, Number(await cdp.evaluate(d.session, "document.documentElement.dataset.voiceTalkPlayed ?? 0").catch(() => 0))); return n; };
+    const talkRed = async (): Promise<false> => { row("talk_line", await line()); await held(); for (const e of ["Alpha", "Beta", "app"]) for (const l of logOf(e).split("\n").filter((x) => /talk/i.test(x)).slice(-12)) row(`log_${e}`, l.slice(0, 300)); return false; };
+    const installed = await alpha.app.request<{ id: string }>("plugin.install", { source: { from: "folder", path: join(REPO, "scripts", "acceptance", "fixtures", VOICE) } }, 60_000);
+    await yes(alpha, await until("the voice's OK card", 60_000, async () => (await alpha.app.request<{ cards: (Card & { pluginId?: string })[] }>("card.list")).cards.find((c) => c.kind === "plugin-ok" && c.pluginId === installed.id)));
+    await until("the voice running", 60_000, async () => (await alpha.app.request<{ plugin: { state: string } }>("plugin.get", { id: VOICE })).plugin.state === "running");
+    await alpha.app.request("plugin.settings.set", { id: "moss/voice", key: "conversation", value: `${VOICE}#stand-in#stand-in` });
+    await alpha.app.request("talk.allow", { on: true });
+    await rests();
+    await press("the wave", WAVE);
+    check("a_talk_opens_here_with_the_session_on_beta", await until("the talk listening", 30_000, async () => (await line()).includes("Listening") && (await talks(alpha)).some((t) => t.session === session && t.environment === "Beta")).then(() => true, talkRed), J(await talks(alpha)));
+    check("beta_holds_no_talk_of_its_own", (await talks(beta)).length === 0);
+    await press("Microphone off", '.cl-talk [aria-label="Microphone off"]');
+    await sleep(700);
+    await press("Microphone on", '.cl-talk [aria-label="Microphone on"]');
+    check("what_is_said_here_reaches_the_session_on_beta", await until("the spoken message on Beta", 60_000, async () => (await spoken()).length > 0).then(() => true, talkRed));
+    check("its_answer_sounds_here", await until("the answer's sound", 60_000, async () => (await played()) > 0).then(() => true, talkRed));
+    await press("End", ".cl-talk .cl-talk__press");
+    check("end_ends_it", await until("no talk open", 10_000, async () => (await talks(alpha)).length === 0).then(() => true, talkRed));
+
     // Pressed here: Beta takes the answer, its step runs there, and the card goes on both.
     const first = await ask("first.txt");
     check("its_card_is_shown_here", await until("the card's buttons in the window", 45_000, () => allow(first)).then(() => true, () => false), J((await cardsOf(alpha)).map((c) => c.id === first)));
@@ -491,7 +521,10 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     const third = await ask("third.txt");
     await until("the third card's buttons in the window", 45_000, () => allow(third));
     check("reachable_the_card_says_nothing_of_it", !(await says("can't be reached now. You can answer once it is back.")));
+    await press("the wave", WAVE);
+    await until("a talk open again", 30_000, async () => (await talks(alpha)).length === 1);
     process.kill(-children.find((c) => c.name === "Beta")!.proc.pid!, "SIGTERM");
+    check("beta_away_the_talk_says_so_and_ends", await until("why it ended", 90_000, async () => (await line()).includes("Beta can't be reached any more, so the talk ended.") && (await talks(alpha)).length === 0).then(() => true, talkRed));
     check("beta_away_the_card_says_so", await until("the line on the card", 90_000, () => says("Beta can't be reached now. You can answer once it is back.")).then(() => true, () => false));
     check("and_it_stays", (await cardsOf(alpha)).some((c) => c.id === third));
   } catch (e) {

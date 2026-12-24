@@ -112,7 +112,8 @@ export async function contextCardStep(ctx: ExampleCtx): Promise<string> {
       seen.push((await engine()).tokens);
     }
     const most = Math.max(...seen);
-    if (seen.at(-1)! > most / 1.4) fail(`it was never made short by itself: ${seen.join(", ")}`);
+    // (Each message adds about 8,000: made short is well more than one of them less.)
+    if (most - seen.at(-1)! < 12_000) fail(`it was never made short by itself: ${seen.join(", ")}`);
     if (most < limit - room || most > limit || seen.at(-3)! >= limit - room) fail(`made short by itself at another size than the picked one (${limit}, ${room} kept free): ${seen.join(", ")}`);
     await both("the last number in the open card", (c) => c.tokens === seen.at(-1));
     done.push(`by itself at 80K: ${seen.slice(-3).join(", ")}`);

@@ -40,6 +40,44 @@
         "price": "$0.27 an hour",
         "about": "It costs $0.27 an hour on your own OpenAI account, and what you say goes to OpenAI."
       }
+    ],
+    "moss.voice.conversations": [
+      {
+        "id": "openai",
+        "name": "OpenAI",
+        "talk": "talk",
+        "ready": "ready",
+        "models": [
+          {
+            "id": "gpt-live-1.2",
+            "title": "GPT Live 1.2",
+            "words": "itself",
+            "detail": "$3 an hour",
+            "help": "It talks by itself and hands work to the agent. $3 an hour on your own OpenAI account (as of 23 December 2026), beside what the agent costs."
+          },
+          {
+            "id": "gpt-live-1.1",
+            "title": "GPT Live 1.1",
+            "words": "itself",
+            "detail": "$3 an hour",
+            "help": "It talks by itself and hands work to the agent. $3 an hour (as of 23 December 2026), beside what the agent costs."
+          },
+          {
+            "id": "gpt-realtime-2.1",
+            "title": "GPT Realtime 2.1",
+            "words": "itself",
+            "detail": "$32 per million tokens heard, $64 spoken",
+            "help": "It talks by itself and hands work to the agent. Billed by tokens: what an hour comes to depends on who speaks how much. Prices as of 23 December 2026, beside what the agent costs."
+          },
+          {
+            "id": "gpt-realtime-2.1-mini",
+            "title": "GPT Realtime 2.1 mini",
+            "words": "itself",
+            "detail": "$10 per million tokens heard, $20 spoken",
+            "help": "It talks by itself and hands work to the agent. Billed by tokens: what an hour comes to depends on who speaks how much. Prices as of 23 December 2026, beside what the agent costs."
+          }
+        ]
+      }
     ]
   }
 }

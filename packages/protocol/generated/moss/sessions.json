@@ -2,6 +2,263 @@
   "area": "sessions",
   "owner": "D (with A)",
   "methods": {
+    "talk.open": {
+      "doc": "Opens a talk to one session, on whichever of the person's environments it runs: while it is open, this plugin sends that session what it hears the person say, as their messages. It ends the talk that was open.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "environment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "plugin": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "session",
+          "plugin",
+          "window"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "talk": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "session": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              },
+              "environment": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 63,
+                "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+              },
+              "plugin": {
+                "type": "string",
+                "maxLength": 81,
+                "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+              },
+              "since": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "until": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "id",
+              "session",
+              "environment",
+              "plugin",
+              "since",
+              "until"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "talk"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "talk.end": {
+      "doc": "Ends a talk, whatever the plugin does. One that is over already is no error.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "window": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "sleep": {
+            "type": "boolean",
+            "const": true
+          }
+        }
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "talk.list": {
+      "doc": "The talks that are open now, and whether one can be opened at all (`on`, the person's switch).",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "talks": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "session": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "environment": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "plugin": {
+                  "type": "string",
+                  "maxLength": 81,
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                },
+                "since": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "until": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "id",
+                "session",
+                "environment",
+                "plugin",
+                "since",
+                "until"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "talks",
+          "on"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "talk.allow": {
+      "doc": "Turns talks on or off on this environment. Off, none can be opened and the one that is open ends.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
     "library.list": {
       "doc": "What the person's coding sessions made, newest first unless `sort` says otherwise: the files in a session's outputs folder those shown in its conversation, and those the person made in the library itself, never their content. Answered from memory; `asking` while the list is still being brought up to date.",
       "owner": "D",
@@ -10995,6 +11252,116 @@
     }
   },
   "events": {
+    "talks_changed": {
+      "doc": "A talk began or ended, or the switch was turned: all that are open now, and whether one can be opened. `ended`: one ended by itself just now, and why, in a sentence for the person. The window shows on the session that it listens, and a press there ends it.",
+      "owner": "D",
+      "scope": "core",
+      "roles": [
+        "app",
+        "cli",
+        "layer"
+      ],
+      "capability": "sessions.read",
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "talks_changed"
+          },
+          "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "talks": {
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "session": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "environment": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "plugin": {
+                  "type": "string",
+                  "maxLength": 81,
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                },
+                "since": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "until": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "id",
+                "session",
+                "environment",
+                "plugin",
+                "since",
+                "until"
+              ]
+            }
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "ended": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "session": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              },
+              "why": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "id",
+              "session",
+              "why"
+            ]
+          }
+        },
+        "required": [
+          "type",
+          "ts",
+          "talks",
+          "on"
+        ]
+      }
+    },
     "setup_changed": {
       "doc": "What the home's setup needs changed: a provider was added or removed, or the default model or the guide's dismissal changed.",
       "owner": "A",
@@ -13471,6 +13838,40 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
+        },
+        "spoken": {
+          "type": "object",
+          "properties": {
+            "cut": {
+              "type": "object",
+              "properties": {
+                "heard": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "unheard": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              }
+            },
+            "through": {
+              "type": "object",
+              "properties": {
+                "asks": {
+                  "type": "string",
+                  "maxLength": 2000
+                },
+                "said": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "asks"
+              ]
+            }
+          }
         },
         "disposition": {
           "type": "string",

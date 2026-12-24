@@ -328,3 +328,16 @@ describe("the sidebar across a reload of the window's document (a plugin with it
     }
   });
 });
+
+test("the session the person talks with has the wave as its mark, and a press on it ends the talk; what asks for them comes first", () => {
+  const onEndTalk = mock(() => undefined);
+  const withTalk = (needsYou: boolean) => PROJECTS.map((p) => ({ ...p, sessions: p.sessions.map((s) => (s.id === "session-panels" ? { ...s, talks: true as const, ...(needsYou ? { needsYou: { cards: 1, questions: 0 } } : { needsYou: undefined }) } : s)) })) as SidebarProject[];
+  const h = setup({ projects: withTalk(false), onEndTalk });
+  expect(screen.getByRole("img", { name: "You are talking with it" })).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "End the talk" }));
+  expect(onEndTalk).toHaveBeenCalledTimes(1);
+  expect(h.onNavigate).not.toHaveBeenCalled();
+  cleanup();
+  setup({ projects: withTalk(true), onEndTalk });
+  expect(screen.queryByRole("img", { name: "You are talking with it" })).toBeNull();
+});

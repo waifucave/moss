@@ -872,7 +872,7 @@ export class ModelPlugins {
           return describeModelAdapter(this.#o.host, { pluginId: a.pluginId, handler: a.handler }, { timeoutMs: limit });
         };
         const up = this.#o.starts === undefined || this.#o.host.status?.(a.pluginId)?.state === "running";
-        const description = await (up ? ask() : this.#o.starts!.run(`model:${a.pluginId}`, START_RANK.adapter, ask));
+        const description = await (up ? ask() : this.#o.starts!.run(`model:${a.pluginId}`, START_RANK.adapter, ask, a.pluginId));
         if (description.id !== a.adapterId) throw new IdentityMismatch(`its adapter says it is ${description.id}, and its catalog file names ${a.adapterId}`);
         const took = Math.round(now() - began);
         if (took >= 2000) this.#o.log?.(`model plugins: ${a.pluginId} described its adapter in ${took} ms`);

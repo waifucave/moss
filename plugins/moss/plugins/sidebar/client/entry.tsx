@@ -172,6 +172,16 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     const again = setInterval(read, PLAN_MS);
     return () => { live = false; clearInterval(again); };
   }, [core]);
+  // The session they talk with aloud: its row says so and ends it, whatever the voice plugin does.
+  const [talk, setTalk] = useState<{ id: string; session: string } | undefined>(undefined);
+  useEffect(() => {
+    if (!core) return;
+    let live = true, heard = false;
+    const take = (e: { talks?: unknown }) => { if (live) setTalk((Array.isArray(e?.talks) ? (e.talks as { id: string; session: string }[]) : []).at(-1)); };
+    const off = core.on("talks_changed", (e) => { heard = true; take(e); });
+    void core.call("talk.list", {}).then((r) => { if (!heard) take(r); }, () => undefined);
+    return () => { live = false; off(); };
+  }, [core]);
   // The session the person has open is read: as it opens, as its turn ends before their eyes, and as they come back to the window.
   const open = props.route.route === "agent" && typeof props.route.params.session === "string" ? props.route.params.session : undefined;
   const openStatus = sessions.find((s) => s.id === open)?.status;
@@ -313,7 +323,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       ...(s.prs?.length ? { prs: s.prs } : {}),
       ...(s.needsYou ? { needsYou: s.needsYou } : {}), ...(s !== own ? { asksIn: chat!.id } : {}),
       ...(s.backend ? { backend: s.backend, look: looks.get(s.backend) } : {}),
-      computer: s.computer,
+      computer: s.computer, ...(talk?.session === s.id ? { talks: true as const } : {}),
       ...(offlineComputers.has(s.computer) ? { offline: true } : {}),
       ...(s.waiting?.app !== undefined && (s.status === "idle" || s.status === "ready") ? { waitsFor: s.waiting.app } : {}),
       ...(s.transcript !== undefined ? { transcript: s.transcript } : {}),
@@ -512,6 +522,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
           }, () => setNote("Could not open this session. Refresh the list and try again.")).finally(() => setDiscovering(false));
         },
       } } : {})}
+      {...(core && talk !== undefined ? { onEndTalk: () => ask("talk.end", { id: talk.id }) } : {})}
       apps={apps}
       projectsPage
       renderAppBadge={(app) => (app.badgeRef !== undefined ? <Spot name="sidebar.app" only={app.badgeRef} props={{}} /> : null)}

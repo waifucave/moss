@@ -111,6 +111,28 @@ describe("MOSS's coding agent's background tasks", () => {
     }
   }, 30_000);
 
+  test("the person's session has agents of its own, a bot's coding agent has none", async () => {
+    const seen: unknown[] = [];
+    const quiet = (args: { prompt: AsyncIterable<string>; options: Options }) => {
+      seen.push(args.options.tools);
+      async function* run() { yield { type: "system", subtype: "init", model: MODEL, permissionMode: "default" }; for await (const _ of args.prompt) { /* idle */ } }
+      return Object.assign(run(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] });
+    };
+    const fence = new FakeFence({ home: root, mossHome: join(root, ".moss") });
+    const backend = new MossCodeBackend({
+      clock: { now: () => Date.now() } as never, defaultModel: () => MODEL, sandboxReady: () => true, pause: { mayAct: () => true },
+      baseOptions: (o) => ({ model: o.model, cwd: o.cwd, env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin" }, settingSources: [] }) as Options,
+      query: quiet as never,
+      botChild: { sandbox: () => ({ filesystem: { allowWrite: [root] } }) } as never,
+    });
+    const start = (sessionId: string, more: object) => backend.start({ sessionId, root, bridge: { name: "moss_testbridge", command: "x", args: [], env: {}, tools: [] }, fence: fence.policy(), inProcessBridge: { type: "sdk", name: "moss_testbridge", instance: {} } as never, ...more } as never);
+    const sessions = [await start("s_person", {})];
+    try {
+      sessions.push(await start("s_bot", { bot: "alpha" }));
+      expect(seen.map((t) => (t as string[]).includes("Agent"))).toEqual([true, false]);
+    } finally { for (const s of sessions) await s.stop(); }
+  }, 30_000);
+
   test("Windows shell tools: a session's own start says it is not served and names its bot; the one-off served query says served (no wake, no task report)", async () => {
     const seen: { sessionId: string; served: boolean; bot?: string }[] = [];
     const fence = new FakeFence({ home: root, mossHome: join(root, ".moss") });

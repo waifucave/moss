@@ -167,6 +167,73 @@
         "fills": {
           "ok": "it is told when your bots speak aloud, which bot and how loud, moment by moment, never their words"
         }
+      },
+      "moss.voice.conversations": {
+        "shape": "list",
+        "fields": {
+          "type": "object",
+          "required": [
+            "id",
+            "name",
+            "talk",
+            "models"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "talk": {
+              "type": "string",
+              "format": "handler"
+            },
+            "ready": {
+              "type": "string",
+              "format": "handler"
+            },
+            "models": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "title",
+                  "words"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "words": {
+                    "type": "string",
+                    "enum": [
+                      "agent",
+                      "itself"
+                    ]
+                  },
+                  "detail": {
+                    "type": "string"
+                  },
+                  "help": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "doc": "A provider that holds a live spoken conversation, for a talk the person opens with one session. `talk` names an object of handlers: `open({ talk, model, voice?, language?, instructions?, history?, sampleRate, playbackDelayMs })` answers what comes out as one stream of frames (a byte for the kind, four for the length, little-endian, then the frame: 1 is 16-bit mono sound at 24 kHz, 0 an event as JSON), and `open({ talk, again: true })` takes the same conversation up when that stream ended before it; `hear({ talk, audio })` takes the microphone's sound, `answer({ talk, answer, ask?, text?, flush?, end?, drop? })` the agent's text as it is written, `tell({ talk, stop: true })` ends it. The runtime package's `speechConversationHandlers` is all of it, with the events it sends. `ready` answers `{ ready }`, with `why` when it isn't. A model's `words`: `agent` speaks the agent's own words, `itself` talks by itself and hands work over; its `detail` is its price.",
+        "title": "Spoken conversations",
+        "fills": {
+          "ok": "when you open a talk with a bot or a session and it is the one you talk through, it is sent what your microphone hears for as long as the talk lasts, what the agent answers, and with a voice that talks by itself what was said there before",
+          "warns": true
+        }
       }
     }
   },
@@ -251,6 +318,14 @@
       "description": "The voice a coding session answers in when you talk to it (a voice provider's plugin and entry). Empty: MOSS's own voice, else this environment's.",
       "default": "",
       "scope": "account"
+    },
+    "conversation": {
+      "type": "string",
+      "title": "Who you talk through",
+      "description": "Who hears you and speaks while you talk with a bot or a session aloud, on your own account there. Empty: the first that is set up and speaks the agent's own words.",
+      "choices": "conversationChoices",
+      "default": "",
+      "scope": "account"
     }
   },
   "contributes": {
@@ -308,6 +383,12 @@
         "key": "voice",
         "id": "talk",
         "component": "TalkButton"
+      },
+      {
+        "spot": "composer.action",
+        "key": "conversation",
+        "id": "wave",
+        "component": "WaveButton"
       }
     ]
   }

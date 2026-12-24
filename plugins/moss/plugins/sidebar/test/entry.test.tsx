@@ -948,3 +948,15 @@ test("a press discovers sessions grouped by local folder and another opens the s
   expect(screen.queryByText("Budget")).toBeNull();
   expect(core.calls.find(c => c.method === "agent.adoptOutside")?.params).toEqual({ token: "row1" });
 });
+
+test("the session the person talks with is marked from the engine's word, and a press on the mark ends the talk", async () => {
+  const talk = { id: "talk_1", session: "code-1", environment: "Studio", plugin: "moss/voice", since: 0, until: 1 };
+  const { core, routes } = await mount(undefined, { calls: { "talk.list": () => ({ talks: [], on: true }), "talk.end": () => ({ ok: true }) } });
+  expect(screen.queryByRole("img", { name: "You are talking with it" })).toBeNull();
+  await act(async () => { core.emit("talks_changed", { talks: [talk], on: true }); await settle(); });
+  fireEvent.click(screen.getByRole("button", { name: "End the talk" }));
+  await act(() => settle());
+  expect([core.calls.filter((c) => c.method === "talk.end").map((c) => c.params), routes]).toEqual([[{ id: "talk_1" }], []]);
+  await act(async () => { core.emit("talks_changed", { talks: [], on: true }); await settle(); });
+  expect(screen.queryByRole("img", { name: "You are talking with it" })).toBeNull();
+});

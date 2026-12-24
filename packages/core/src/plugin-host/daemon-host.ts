@@ -909,7 +909,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     if (host.status(pluginId).state !== "idle") return;
     log(`[plugin-host] ${pluginId}: its host.start says it starts here at once`);
     const start = () => host.ensureStarted(pluginId);
-    void (o.starts === undefined ? start() : o.starts.run(`service:${pluginId}`, START_RANK.service, start)).catch((err: unknown) => log(`[plugin-host] ${pluginId}: ${(err as Error).message}`));
+    void (o.starts === undefined ? start() : o.starts.run(`service:${pluginId}`, START_RANK.service, start, pluginId)).catch((err: unknown) => log(`[plugin-host] ${pluginId}: ${(err as Error).message}`));
   };
   /** This computer stopped being the main: a `main` host half started here is let go (its calls fail), and starts again
    *  only on its next use here. */

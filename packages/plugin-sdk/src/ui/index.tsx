@@ -17,7 +17,7 @@ import type { TokenValue } from "../catalogs/tokens";
 import { cssProperty } from "../catalogs/tokens";
 import { COMPONENT_CALLS, fromLayerWire, listenerArgOf, toLayerWire } from "../catalogs/layer-calls";
 import { fetchUntilReady, importFromDownload } from "../api/downloads";
-import type { HostMessageCall, PluginApi, ShellAccount, ShellApp, ShellState, Unsubscribe } from "../api/plugin-api";
+import type { HostMessageCall, OpenTalk, PluginApi, ShellAccount, ShellApp, ShellState, Unsubscribe } from "../api/plugin-api";
 import type { StreamMeta, StreamOpenEvent, StreamOpenOptions, StreamReadEvent } from "../api/plugin-api";
 import { acceptStreams, openFromEngine, openIntoEngine, openPicture, openStream, pointStream, type StreamsTransport } from "../api/streams";
 import type { SealedLook, UserSendMessage,
@@ -1769,6 +1769,18 @@ export function useUserSend(): ((to: UserSendTarget, message: UserSendMessage) =
     await rt().bridge.userSend(part.mount, to, m);
   }, [part.mount]);
   return send;
+}
+
+/** Opens a talk to one session, for a part whose plugin holds `user.send`, inside the person's own key press or click: while it is open the plugin's host half
+ *  sends that session what it hears them say (`talks` in its API), as their messages. The engine keeps it and the app shows it; the person ends it there. Any
+ *  other call is refused, and so is one for a session that can't be talked with, with a sentence for the person. */
+export function useTalk(): (session: string, environment?: string) => Promise<OpenTalk> {
+  const part = usePart();
+  return useCallback(async (session: string, environment?: string) => {
+    const { bridge } = rt();
+    if (bridge.talk === undefined) throw new Error("This app can't hold a talk yet.");
+    return (await bridge.talk(part.mount, session, environment)).talk;
+  }, [part.mount]);
 }
 
 /** What the `composer` spot hands the entry the core mounted there (spec §5.5, lane E): the models its session can
