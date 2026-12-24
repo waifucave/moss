@@ -309,6 +309,9 @@ export const SessionView = z.object({
   pinned: z.boolean().optional(),
   /** The person's own word for it: the sidebar gathers the sessions that share one. */
   label: utf16(SESSION_LABEL_MAX, 1).optional(),
+  /** Where the person put it in their list: the session it stands under, or null, at the top level. Absent: under the one it came from
+   *  (`standsUnder`). Only where it stands: who started it and what an agent hears of it stay as they are. */
+  under: SessionId.nullable().optional(),
   /** How much of its work its conversation shows, as the person chose it for this session: `short` (its answers, and one line for the
    *  work before each) or `all` (every step open). Absent: the usual (each run of steps on a line that opens). */
   transcript: z.enum(["short", "all"]).optional(),
@@ -1202,11 +1205,13 @@ export const SESSIONS_METHODS = {
       z.object({ archived: z.boolean() }).strict(),
       /** `null` takes it off. */
       z.object({ label: utf16(SESSION_LABEL_MAX, 1).nullable() }).strict(),
+      /** Under another session in the list; `null` puts it at the top level. */
+      z.object({ under: SessionId.nullable() }).strict(),
       z.object({ transcript: z.enum(["short", "standard", "all"]) }).strict(),
       z.object({ unread: z.literal(true) }).strict(),
     ]) }),
     result: Ok,
-    doc: "Rename, pin, label, archive or mark as unread a coding session in the person's list, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
+    doc: "Rename, pin, label, archive or mark as unread a coding session in the person's list, put it under another one or back at the top level, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
   }),
   sessionPin: defineMethod({
     name: "session.pin", owner: "D", roles: ["app", "remote"], userOnly: true,

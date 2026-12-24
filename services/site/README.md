@@ -50,6 +50,12 @@ app isn't there ([`src/pairing.ts`](src/pairing.ts); the built files are in `dis
 * After a deploy: `curl -sI https://moss.waifucave.com/.well-known/apple-app-site-association` must answer 200 with
   `content-type: application/json` (the same for `assetlinks.json`): Cloudflare serves a file with no extension as it is told.
 
+## What MOSS says of itself when it signs in
+
+`/oauth-client.json` ([`public/oauth-client.json`](public/oauth-client.json)) is MOSS's description for services that read who asks at an address: they show its
+name to the person and send the sign-in back only where it says. The engine names this address in every such sign-in
+(`packages/core/src/agent/mcp/client-document.ts`; a row holds the two equal), so it must stay served, and its address never changes.
+
 ## Sentences that wait on other work
 
 A docs sentence that describes work not merged yet ends with a mark in its Markdown, `<!-- pending: <what> -->`, where

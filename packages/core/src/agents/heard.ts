@@ -2,8 +2,10 @@
 // session in its place would leave the person talking to an agent that remembers nothing. One whose agent never said a word has
 // nothing to open (many agents save it only then), so it begins afresh.
 import { isContractError } from "../contracts/common";
-import type { SessionRecord } from "../contracts/session-host";
+import type { SessionRecord, TurnInput } from "../contracts/session-host";
 import { earlierMessages } from "../local-model/profile";
+import { NOT_OPENED_AGAIN, NOT_STARTED } from "../projector/errors";
+import { LATE_RESULT_TASK } from "./driver";
 
 const SAID: ReadonlySet<string> = new Set(["agent_text", "agent_text_end", "agent_thought", "agent_tool_call"]);
 
@@ -78,6 +80,44 @@ export function keptConversation(records: readonly SessionRecord[], after?: stri
   }
   if (last.length === 0) return undefined;
   return [`${after === undefined ? "You are going on with an earlier conversation. Your own record of it is gone; this is what was said in it" : "Your record of this conversation ends before the conversation does; this is what was said since"}${last.length < all.length ? `, its last ${last.length} messages` : ""}, without the tools you used:`, ...last, "The user's new message:"].join("\n\n");
+}
+
+/** A turn whose words are its own: nothing goes with them (an agent's command, an answer it began by itself). */
+export const goesAlone = (input: TurnInput): boolean => input.from === "user" ? input.text.trimStart().startsWith("/") : input.from === "task" && input.task === LATE_RESULT_TASK;
+/** Sent again by "Try again" (`resendFailedTurn`): the same message as the one before it. */
+const sentAgain = (input: TurnInput): boolean => input.from === "user" && input.clientMessageId.startsWith("resend:");
+
+/** What was sent while the agent couldn't be started, or its saved session not opened: those turns ended with that said, and no agent has read
+ *  them since. `next` is the message about to go. */
+export function unreadInputs(records: readonly SessionRecord[], next?: TurnInput): TurnInput[] {
+  const waiting = new Map<number, TurnInput>();
+  let out: TurnInput[] = [];
+  let turn: TurnInput | undefined, missed = false, answered = false;
+  for (const r of records) {
+    if (r.type === "input") {
+      if (r.requeues !== undefined) waiting.delete(r.requeues);
+      if (r.disposition === "turn" || r.disposition === "queued" || r.disposition === "interrupted") waiting.set(r.seq, r.input);
+    } else if (r.type === "turn_started") {
+      const seq = (r as { inputSeq?: number }).inputSeq ?? waiting.keys().next().value;
+      turn = seq === undefined ? undefined : waiting.get(seq);
+      if (seq !== undefined) waiting.delete(seq);
+      missed = answered = false;
+    } else if (r.type === "driver") {
+      // (As an engine before `TurnEnd.unread` says it.)
+      const e = r.event as { type: string; text?: unknown };
+      if (e.type === "agent_notice" && (e.text === NOT_STARTED || e.text === NOT_OPENED_AGAIN)) missed = true;
+      if (SAID.has(e.type)) answered = true;
+    } else if (r.type === "turn_ended") {
+      missed ||= r.end.unread === true;
+      if (missed && turn !== undefined) {
+        if (sentAgain(turn)) out.pop();
+        out.push(turn);
+      } else if ((answered || r.end.reason === "end_turn") && (turn === undefined || !goesAlone(turn))) out = []; // it read them with this one
+      turn = undefined;
+    }
+  }
+  if (next !== undefined && sentAgain(next)) out.pop();
+  return out;
 }
 
 /** What the person reads when the agent goes on without its own record of the conversation. */

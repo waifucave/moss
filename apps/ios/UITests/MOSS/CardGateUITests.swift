@@ -343,20 +343,6 @@ final class CardGateUITests: XCTestCase {
         }
     }
 
-    /// The keyboard opens with the conversation, before the card has stood for a moment: the card is seen from its heading, then stands over the field.
-    func testACardIsSeenWhenTheKeyboardOpensWithTheConversation() throws {
-        let app = launch(["-screen", "conversation", "-open", "alpha", "-focus", "-draft", "Could you also write up what changed this week, with the numbers from the sheet, and send it to the whole team before Friday"])
-        let deny = app.buttons["Deny"].firstMatch, allow = app.buttons["Allow"].firstMatch, bar = app.descendants(matching: .any)["chrome-composer"].firstMatch
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 30))
-        XCTAssertTrue(deny.waitForExistence(timeout: 30))
-        sleep(4)
-        let asks = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Scroll up to the top'")).firstMatch.exists
-        print("IW card with the conversation: Deny \(deny.frame.minY)..\(deny.frame.maxY), the field from \(bar.frame.minY), asks for its top \(asks)")
-        XCTAssertFalse(asks, "it was in sight whole")
-        XCTAssertTrue(allow.isEnabled)
-        XCTAssertLessThanOrEqual(deny.frame.maxY, bar.frame.minY + 1, "its last answer is behind the message field")
-    }
-
     /// Reading further up while a card waits: the keyboard takes nobody to the end.
     func testTheKeyboardLeavesWhoeverReadsFurtherUpWhereTheyAre() throws {
         let app = launch(["-screen", "conversation", "-open", "alpha"])

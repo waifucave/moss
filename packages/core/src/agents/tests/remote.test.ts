@@ -125,6 +125,38 @@ describe("an agent on another environment", () => {
     expect(then).toContain("[Image #2 couldn't be read, so it isn't with this message.]");
   });
 
+  test("an agent there that couldn't be started gets what was sent meanwhile at the next message, pictures too, and once, as one here does", async () => {
+    for (const computer of ["Laptop", "Studio"]) {
+      const script = [[{ say: "Hi." }], [{ say: "Again." }]];
+      const p = make({ a: { durableHost: true, script }, b: { script } });
+      const at = computer === "Laptop" ? p.b : p.a;
+      const config = JSON.parse(readFileSync(at.agent.config, "utf8")) as Record<string, unknown>;
+      writeFileSync(at.agent.config, JSON.stringify({ ...config, cantBegin: true }));
+      const { sessionId } = await p.a.manager.start({ caller: { kind: "user", device: STUDIO, clientMessageId: "c1" }, backend: "fake", computer, root: `home/${computer}/project1`, prompt: "Draw a cat." });
+      const host = p.a.host as unknown as DurableSessionHost;
+      const ends = () => host.history(sessionId).flatMap((r) => (r.type === "turn_ended" ? [r.end.reason] : []));
+      const idle = (n: number) => waitFor(() => ends().length === n && host.get(sessionId)?.status !== "prompting", `turn ${n}`);
+      await idle(1);
+      const picture = (colour: string) => stageSessionImage({ sessionId, mediaType: "image/png", dataBase64: colour }, { folder: join(receivedRootOf(p.a.mossHome), sessionId) });
+      const one = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", two = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+      await host.sendUser(sessionId, { text: "Like [Image #1].", device: STUDIO, clientMessageId: "c2", sentAt: p.a.clock.now(), images: [{ n: 1, path: picture(one) }] });
+      await idle(2);
+      expect(ends()).toEqual(["failed", "failed"]);
+      expect(at.report("prompt")).toEqual([]);
+      writeFileSync(at.agent.config, JSON.stringify(config));
+      await host.sendUser(sessionId, { text: "Not like [Image #1].", device: STUDIO, clientMessageId: "c3", sentAt: p.a.clock.now(), images: [{ n: 1, path: picture(two) }] });
+      await idle(3);
+      const read = at.report("prompt")[0]!;
+      expect(String(read["text"])).toContain("Draw a cat.\n\nLike [Image #2].\n\nAnd now:");
+      expect(String(read["text"])).toEndWith("Not like [Image #1].");
+      expect(read["pictures"]).toEqual([one, two]);
+      await host.sendUser(sessionId, { text: "Thanks.", device: STUDIO, clientMessageId: "c4", sentAt: p.a.clock.now() });
+      await idle(4);
+      expect(String(at.report("prompt")[1]!["text"])).not.toContain("cat");
+      await closePair();
+    }
+  });
+
   test("a bot's start of an agent on another environment raises no card there: the start is judged on the bot's environment", async () => {
     // Laptop asks before acts (`ask`): what the agent does there is its own to judge, but opening the agent isn't.
     const p = make({ b: { level: "ask", script: [[{ say: "Done." }]] } });
