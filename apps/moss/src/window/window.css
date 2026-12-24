@@ -920,6 +920,8 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .side__files [data-bot-home] button:hover { background: var(--hover); }
 .side__files [data-bot-home] > p { margin: 0; padding: 4px 8px; color: var(--muted); font-size: 14px; }
 .side__files [data-bot-home] > pre { margin: 0; padding: 4px 8px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.side__files h3.side__bot { display: flex; align-items: center; gap: 8px; padding: 14px 8px 4px 18px; font-size: 15px; font-weight: 400; } .side__files > section:first-child > .side__bot { padding-top: 4px; }
+.side__files > section > .side__list { padding-bottom: 0; overflow: visible; }
 .side__list button:hover { background: var(--hover); }
 .side__list button > svg:last-child { flex: none; color: var(--muted); }
 .side__list .found__icon { overflow: hidden; }

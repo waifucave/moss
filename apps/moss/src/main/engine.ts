@@ -1911,8 +1911,8 @@ export class MossEngine {
   private agentLooks: { client: EngineClient; looks: Promise<Map<string, CodingSessionNow["agent"]>> } | undefined;
   /** Those of these coding sessions the engine lists, as they are now (`session.list`); undefined when it doesn't answer. */
   codingSessions(ids: readonly string[]): Promise<CodingSessionNow[] | undefined> { return this.sessionsNow((s) => ids.includes(s.id)); }
-  /** The coding agents a bot started that are still kept, the one that moved last first; undefined when the engine doesn't answer. */
-  botAgents(bot: string): Promise<CodingSessionNow[] | undefined> { return this.sessionsNow((s) => s.bot === bot); }
+  /** The coding agents a bot started (every bot, without one) that are still kept, the one that moved last first; undefined when the engine doesn't answer. */
+  botAgents(bot?: string): Promise<CodingSessionNow[] | undefined> { return this.sessionsNow((s) => (bot === undefined ? s.bot !== undefined : s.bot === bot)); }
   private async sessionsNow(wanted: (s: SessionView) => boolean): Promise<CodingSessionNow[] | undefined> {
     const client = this.client;
     if (client === undefined) return undefined;
@@ -1930,7 +1930,7 @@ export class MossEngine {
       const looks = await this.agentLooks?.looks.catch(() => undefined);
       return found.map((s) => {
         const state = sessionWord(s), agent = s.backend === undefined ? undefined : looks?.get(s.backend) ?? { id: s.backend, name: s.backend };
-        return { id: s.id, computer: s.computer, ...(s.title !== undefined ? { title: s.title } : {}), ...(state !== undefined ? { state } : {}), ...(agent !== undefined ? { agent } : {}) };
+        return { id: s.id, computer: s.computer, ...(s.bot !== undefined ? { bot: s.bot } : {}), ...(s.title !== undefined ? { title: s.title } : {}), ...(state !== undefined ? { state } : {}), ...(agent !== undefined ? { agent } : {}) };
       });
     } catch { return undefined; }
   }

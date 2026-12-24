@@ -103,7 +103,7 @@ struct BotSideStrip: View {
         case .files:
             if let file { SideFile(file: file, bot: bot, client: client, onEscape: { if full { full = false } else { self.file = nil } }).id(file.id) } else { SideFiles(bot: bot, client: client) { file = $0 } }
         case .agents:
-            SideAgents(bot: bot, client: client, cards: cards, hostID: hostID)
+            SideAgents(client: client, cards: cards, hostID: hostID)
         case .routines:
             BotRoutines(bot: bot, client: client, plain: true, onChat: { full = false }).id(bot.id).padding(.leading, -20)
         case .environment:
@@ -308,41 +308,51 @@ private struct FilePage: UIViewControllerRepresentable {
     func updateUIViewController(_ page: Page, context: Context) { page.onEscape = onEscape }
 }
 
-/// The coding agents the bot started, with what each is doing now; one opens over the page.
+/// The coding agents every bot started, under the bot each belongs to, with what each is doing now; one opens over the page. The bot whose
+/// agent moved last stands first.
 struct SideAgents: View {
-    let bot: Bot
     let client: any EngineClient
     let cards: CardsModel
     let hostID: String
     private struct Opened: Identifiable { let id: String; let model: ConversationModel }
-    @State private var agents: [SessionRow]?
+    private struct Group: Identifiable { let bot: Bot; let agents: [SessionRow]; var id: String { bot.id } }
+    @State private var groups: [Group]?
     @State private var failed = false
     @State private var opened: Opened?
 
     var body: some View {
         ScrollView {
-            if let agents, !agents.isEmpty {
-                LazyVStack(spacing: 0) {
-                    ForEach(agents) { row in
-                        Button { opened = Opened(id: row.id, model: ConversationModel(source: .session(row), client: client, hostID: hostID)) } label: {
-                            SideListRow(name: row.title ?? AgentLook.of(row.backend).name, line: [row.word ?? "", row.computer].filter { !$0.isEmpty }.joined(separator: " · ")) {
-                                AgentMarkView(backend: row.backend, size: 28)
-                            }
+            if let groups, !groups.isEmpty {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(groups) { group in
+                        HStack(spacing: 8) {
+                            BotFaceView(name: group.bot.name, face: group.bot.face, mood: (group.bot.state ?? .idle).faceMood, size: 24)
+                            Text(group.bot.name).font(.subheadline).foregroundStyle(Theme.subtle).lineLimit(1)
                         }
-                        .buttonStyle(.plain).accessibilityIdentifier("side-agent")
+                        .padding(.leading, 8).padding(.top, group.id == groups.first?.id ? 4 : 20).padding(.bottom, 4)
+                        .accessibilityElement(children: .ignore).accessibilityLabel(group.bot.name).accessibilityAddTraits(.isHeader)
+                        ForEach(group.agents) { row in
+                            Button { opened = Opened(id: row.id, model: ConversationModel(source: .session(row), client: client, hostID: hostID)) } label: {
+                                SideListRow(name: row.title ?? AgentLook.of(row.backend).name, line: [row.word ?? "", row.computer].filter { !$0.isEmpty }.joined(separator: " · ")) {
+                                    AgentMarkView(backend: row.backend, size: 28)
+                                }
+                            }
+                            .buttonStyle(.plain).accessibilityIdentifier("side-agent")
+                        }
                     }
                 }
-                .padding(.leading, -8)
+                .padding(.leading, -8).padding(.bottom, 16)
             } else if failed { SideNone(more: "Your computer can’t be reached right now.") }
-            else if agents != nil { SideNone(more: "When \(bot.name) hands work to a coding agent, you can follow it here.") }
+            else if groups != nil { SideNone(more: "When a bot hands work to a coding agent, you can follow it here.") }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .task(id: bot.id) {
+        .task {
             while !Task.isCancelled {
-                if let all = try? await client.sessions() {
-                    agents = all.filter { $0.bot == bot.id && $0.kind == "coding" && $0.archived != true }.sorted { $0.updatedAt > $1.updatedAt }
+                if let all = try? await client.sessions(), let bots = try? await client.bots() {
+                    let agents = Dictionary(grouping: all.filter { $0.bot != nil && $0.kind == "coding" && $0.archived != true }.sorted { $0.updatedAt > $1.updatedAt }) { $0.bot ?? "" }
+                    groups = bots.compactMap { bot in agents[bot.id].map { Group(bot: bot, agents: $0) } }.sorted { ($0.agents.first?.updatedAt ?? 0) > ($1.agents.first?.updatedAt ?? 0) }
                     failed = false
-                } else { failed = agents == nil }
+                } else { failed = groups == nil }
                 try? await Task.sleep(for: .seconds(5))
             }
         }

@@ -315,6 +315,14 @@ Memory is no block and no entry of the sidebar any more (the owner, 2026-12-24: 
 
 Routines are cards (corner 24, the rim): a clock, the name, when it runs, the three dots; over them Active, Paused, Completed; the plus goes to the chat, where the bot is asked for one.
 
+## Agents (all devices, the owner's word, 2026-12-24)
+
+"agents will show all agents spawned by each bot": the page is no longer the open bot's. Every bot that started coding agents is a heading (its face 24, 22 on the Mac, and its name, grey, in the messages' size on the Mac, 15 on the iPad and the iPhone), its agents under it as before: the agent's mark, the title, what it does now and the environment. The bot whose agent moved last stands first, and its agents likewise. With none: "When a bot hands work to a coding agent, you can follow it here."
+
+No sign of the right sidebar has a colour, Screen's neither (the owner: "in the sidebar nothing gets color").
+
+Built with the engine's session list as it is: `botAgents` without a bot gives everyone's, each with its `bot`. To build: tests of the old page; agents whose bot was archived are not shown.
+
 ## Settings on iPhone and iPad (the owner's word and pictures, 2026-12-24)
 
 Cards on black (white on light): corner 25, the rim, 19 from the sides, rows of 54 with a thin line between them that begins where the words do; our sign 24, the name 17, a short grey value where one says something, an arrow. No line of explanation under a name any more; words about a card stand under it in 13. A cross left, "i" right (version and build), the search at the foot (on the iPad at the top, where the system puts it). The cards: this phone or iPad (and the environment); account, keys, devices; appearance, notifications; plugins, tools, OpenSky; private files, approval level; what plugins add. MOSS Code's Settings on the phones are the same page, so they change with it.

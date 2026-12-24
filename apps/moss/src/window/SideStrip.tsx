@@ -8,6 +8,7 @@ import * as T from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { dragOf } from "./drags";
 import { shortName } from "./fileName";
 import { bridge } from "./bridge";
+import { Face } from "./faces/Face";
 import { BotHome, ENVIRONMENT_SCREEN, Routines, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
 import type { Attachment, BotRow, CodingSessionNow, PluginRow } from "../shared/view";
 
@@ -28,7 +29,7 @@ export const FilePreview = createContext<((file: Attachment) => void) | undefine
 const AWAY_MS = 320;
 
 export function SideStrip(now: {
-  open: boolean; at?: SideEntry; bot: BotRow; environment: EnvironmentTab;
+  open: boolean; at?: SideEntry; bot: BotRow; /** Every bot: the agents are of all of them. */ bots: readonly BotRow[]; environment: EnvironmentTab;
   /** What the bot sent in its replies, and the one that is looked at. */
   files: readonly Attachment[]; file?: Attachment; wide: boolean; cardsKey?: string;
   onAt: (to: SideEntry | undefined) => void; onFile: (file: Attachment | undefined) => void; onWide: (wide: boolean) => void; onSettings: () => void;
@@ -66,7 +67,7 @@ export function SideStrip(now: {
           {file !== undefined ? <FileView key={`${file.seq}-${file.n}`} bot={bot.id} file={file} />
             : shown.id === "files" ? <FileList bot={bot} files={props.files} onFile={props.onFile} {...(props.onHomeFile !== undefined ? { onHomeFile: props.onHomeFile } : {})} />
             : shown.id === "plugins" ? <Plugins onPlugin={props.onPlugin} />
-            : shown.id === "agents" ? <Agents key={bot.id} bot={bot} />
+            : shown.id === "agents" ? <Agents bots={props.bots} />
             : shown.id === "routines" ? <Routines front bot={bot} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} />
             : panel(shown.id === "environment" ? ENVIRONMENT_SCREEN : shown.id)}
         </section>
@@ -132,29 +133,33 @@ function Plugins({ onPlugin }: { onPlugin: (id: string) => void }) {
 
 /** How often the list is read again while it is looked at. */
 const AGAIN_MS = 5_000;
-/** The coding agents the bot started, with what each is doing now; one opens in MOSS Code. */
-function Agents({ bot }: { bot: BotRow }) {
+/** The coding agents every bot started, under the bot each belongs to, with what each is doing now; one opens in MOSS Code. The bot whose
+ *  agent moved last stands first. */
+function Agents({ bots }: { bots: readonly BotRow[] }) {
   const [agents, setAgents] = useState<readonly CodingSessionNow[] | "unknown">();
   const [failed, setFailed] = useState<string>();
   useEffect(() => {
     let live = true;
     const read = (): void => {
       if (document.visibilityState === "hidden") return;
-      void (bridge().botAgents?.(bot.id) ?? Promise.resolve(undefined)).then((all) => { if (live) setAgents(all ?? "unknown"); }, () => { if (live) setAgents("unknown"); });
+      void (bridge().botAgents?.() ?? Promise.resolve(undefined)).then((all) => { if (live) setAgents(all ?? "unknown"); }, () => { if (live) setAgents("unknown"); });
     };
     read();
     const again = setInterval(read, AGAIN_MS);
     return () => { live = false; clearInterval(again); };
-  }, [bot.id, bot.mood]);
+  }, []);
   if (agents === undefined) return null;
   if (agents === "unknown") return <None>Your computer can’t be reached right now.</None>;
-  if (agents.length === 0) return <None>When {bot.name} hands work to a coding agent, you can follow it here.</None>;
-  return <ul className="side__list">{agents.map((a) => (
+  // The list has the last to move first, so the groups stand in that order too.
+  const by = Map.groupBy(agents, (a) => a.bot);
+  const groups = [...by].flatMap(([id, own]) => { const bot = bots.find((b) => b.id === id); return bot === undefined ? [] : [{ bot, own }]; });
+  if (groups.length === 0) return <None>When a bot hands work to a coding agent, you can follow it here.</None>;
+  return <div className="side__files">{groups.map(({ bot, own }) => <section key={bot.id}><h3 className="side__bot"><Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={22} surface="page" />{bot.name}</h3><ul className="side__list">{own.map((a) => (
     <li key={a.id}><button type="button" onClick={() => { setFailed(undefined); void (bridge().openCodingSession?.(a.id) ?? Promise.resolve(false)).then((ok) => { if (!ok) setFailed(a.id); }, () => setFailed(a.id)); }}>
       {a.agent !== undefined ? <AgentMark backend={a.agent} size={28} /> : <span className="found__icon"><MossIcon name="terminal" size={20} /></span>}
       <span className="side__words">{a.title ?? (typeof a.agent?.name === "string" ? a.agent.name : "Agent")}<small {...(failed === a.id ? { role: "alert" } : {})}>{failed === a.id ? "Couldn’t open MOSS Code." : [a.state, a.computer].filter(Boolean).join(" · ")}</small></span>
       <MossIcon name="open" size={16} />
-    </button></li>))}</ul>;
+    </button></li>))}</ul></section>)}</div>;
 }
 
 /** The button at the very corner that opens it. */

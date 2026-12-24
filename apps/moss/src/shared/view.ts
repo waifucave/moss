@@ -483,6 +483,8 @@ export interface CodingSessionNow {
   /** The environment it runs in, and what it is doing in a word; none when there is nothing to say. */
   computer: string;
   state?: string;
+  /** The bot that started it. */
+  bot?: string;
   /** The coding agent it runs on, as its mark is drawn. */
   agent?: AgentMarkProps["backend"];
 }
@@ -643,8 +645,8 @@ export interface MossBridge {
   openCodingSession?(id: string): Promise<boolean>;
   /** Those of these coding sessions the engine knows, as they are now; undefined when it doesn't answer. */
   codingSessions?(ids: readonly string[]): Promise<CodingSessionNow[] | undefined>;
-  /** The coding agents a bot started, as they are now, the last to move first; undefined when the engine doesn't answer. */
-  botAgents?(bot: string): Promise<CodingSessionNow[] | undefined>;
+  /** The coding agents a bot started (of every bot without one), as they are now, the last to move first; undefined when the engine doesn't answer. */
+  botAgents?(bot?: string): Promise<CodingSessionNow[] | undefined>;
   showPlaces?(places: { title: string; lat: number; lon: number }[]): Promise<boolean>;
   streetTiles?(z: number, x: number, y: number): Promise<Record<string, string>>;
   /** A file a reply listed, by its entry (`seq` + `n` in this bot's conversation): open it, show it in its folder

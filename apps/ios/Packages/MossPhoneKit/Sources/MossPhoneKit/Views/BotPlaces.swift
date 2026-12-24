@@ -160,7 +160,7 @@ struct BotPlacePage: View {
             case .library: BotFiles(model: conversation, client: client, botID: bot.id)
             case .computer:
                 if let settings { ComputersPage(model: settings) }
-            case .agents: SideAgents(bot: bot, client: client, cards: cards, hostID: hostID).padding(.horizontal, 20).background(Color.cardsPage)
+            case .agents: SideAgents(client: client, cards: cards, hostID: hostID).padding(.horizontal, 20).background(Color.cardsPage)
             case .screen:
                 empty("When \(bot.name) uses a tool that shows its work, like the browser, you can watch it here.")
             }
