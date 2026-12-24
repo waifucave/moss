@@ -105,11 +105,15 @@ public protocol EngineClient: AnyObject, Sendable {
     /// A file for the next message, up to the engine's limit (`FileTooLarge` when over it). The shape follows the engine's door.
     func stageFile(session: String, name: String, data: Data) async throws -> StagedFile
     /// A file a reply listed (`session.replyFile`): only one an entry in this conversation lists, fetched whole.
-    func replyFile(session: String, seq: Int64, n: Int) async throws -> Data
+    func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece
     /// Whether files of a conversation can be opened now (`library.files`), by the ids their entries carry.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile]
-    /// `session.replyFile` for what the person attached to their message at `seq`, by its id in the library.
-    func attachedFile(session: String, seq: Int64, file: String) async throws -> Data
+    /// The library's list, newest first (`library.list`): `query`, words of a name; `cursor`: where the last page ended.
+    func library(_ query: String, cursor: String?) async throws -> LibraryPage
+    /// What the kept files take, and where.
+    func librarySpace() async throws -> LibrarySpace
+    /// Deletes files the library keeps, on every environment.
+    func removeFromLibrary(_ files: [String]) async throws
     /// Making a bot from the phone: the models on offer, and the new bot (its conversation opens next).
     func newBotOptions() async throws -> NewBotOptions
     /// `instructions`: what the bot should do, in the person's words; nil when they left it empty.
@@ -312,7 +316,9 @@ public extension EngineClient {
     func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }
     /// Single-host fallback for clients that do not track multiple hosts.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
-    func attachedFile(session: String, seq: Int64, file: String) async throws -> Data { throw NoEngineClient.NoEngine() }
+    func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw NoEngineClient.NoEngine() }
+    func librarySpace() async throws -> LibrarySpace { throw NoEngineClient.NoEngine() }
+    func removeFromLibrary(_ files: [String]) async throws { throw NoEngineClient.NoEngine() }
     func hosts() async -> [PairedHost] {
         guard let c = await pairedComputer else { return [] }
         return [PairedHost(id: c.id, name: c.name, deviceName: c.deviceName, lastSeen: c.lastSeen, isActive: true)]

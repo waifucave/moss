@@ -250,6 +250,17 @@ class MossEndToEndTest {
             assertEquals(got, conv.fetchReplyFile(sent.files[1], sent, dir))
             assertArrayEquals(png, conv.fetchReplyFile(sent.files[0], sent, dir)?.readBytes())
             Log.i(TAG, "both came back from the library")
+            // Every file of the person's in one list: found by its name, opened from there, deleted once for every device.
+            eventually("the library lists it") { client.library("note", null).items.any { sent.files[1].file in it.kept } }
+            val listed = client.library("note", null).items.first { sent.files[1].file in it.kept }
+            assertEquals("note.txt", listed.name)
+            assertTrue(client.librarySpace().bytes > 0)
+            val piece = client.filePiece(com.waifucave.moss.phone.model.FileAt.Library(listed.id), 6)
+            assertEquals("from the phone\n", piece.bytes.decodeToString())
+            assertEquals(null, piece.next)
+            client.removeFromLibrary(listed.kept)
+            eventually("deleted") { client.keptFiles(listed.kept).all { it.state == com.waifucave.moss.phone.model.KeptFile.State.deleted } }
+            Log.i(TAG, "the library listed it, gave a piece of it and deleted it")
 
             // A new bot from the phone (`bot.create`), then in the list.
             val newBot = NewBotModel(client)

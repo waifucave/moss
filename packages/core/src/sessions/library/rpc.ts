@@ -41,7 +41,7 @@ export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps
         return picture === undefined ? {} : { picture };
       } catch (err) { said(err); return {}; }
     }),
-    [M.libraryRead.name]: handler(M.libraryRead, async ({ id, offset = 0, whole }, ctx) => {
+    [M.libraryRead.name]: handler(M.libraryRead, async ({ id, offset = 0, whole, piece: most }, ctx) => {
       requireUser(ctx, "look at the library");
       const f = one(id), name = deps.library.nameOf(id) ?? ("output" in f.name ? f.name.output : "own" in f.name ? f.name.own : "file");
       try {
@@ -49,9 +49,9 @@ export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps
         const found = await findFile(deps.files(), f.session, f.name);
         if (found === undefined) return { name, why: `${name} isn't there any more.` };
         if (text) { const got = (await read(f, TEXT_MAX))!; return { name, size: got.size, text: new TextDecoder().decode(got.bytes), ...(got.size > TEXT_MAX ? { cut: true as const } : {}) }; }
-        if (whole === true && found.size > LIBRARY_VIEW_MAX) return { name, size: found.size, why: `${name} is too large to show here. Open it instead.` };
+        if (whole === true && most === undefined && found.size > LIBRARY_VIEW_MAX) return { name, size: found.size, why: `${name} is too large to show here. Open it instead.` };
         if (whole !== true && (mediaType === undefined || found.size > LIBRARY_READ_MAX)) return { name, size: found.size };
-        const piece = await pieceOf(deps.files(), f.session, f.name, found, offset, LIBRARY_PIECE), next = offset + piece.length;
+        const piece = await pieceOf(deps.files(), f.session, f.name, found, offset, whole === true ? most ?? LIBRARY_PIECE : LIBRARY_PIECE), next = offset + piece.length;
         return { name, size: found.size, ...(mediaType === undefined ? {} : { mediaType }), dataBase64: piece.toString("base64"), ...(piece.length > 0 && next < found.size ? { next } : {}) };
       } catch (err) { return { name, why: said(err) }; }
     }),

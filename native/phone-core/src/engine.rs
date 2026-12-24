@@ -82,6 +82,11 @@ fn other(s: &str) -> String {
     sealed_escape(&s.chars().take(64).collect::<String>(), false)
 }
 
+/// An environment's sentence for the person, whole.
+pub(crate) fn said(s: &str) -> String {
+    sealed_escape(&s.chars().take(500).collect::<String>(), false)
+}
+
 fn answer_of(r: &Value, what: &str) -> Result<(), CoreError> {
     if r.is_object() {
         Ok(())
@@ -580,6 +585,84 @@ pub async fn library_files(c: &impl Caller, ids: Vec<String>) -> Result<Vec<Kept
             Some(KeptFile { id, state, on: text(f, "on", 64).filter(|t| !t.is_empty()), size: int(f, "size").and_then(|n| u64::try_from(n).ok()) })
         })
         .collect())
+}
+
+/// One file of the library's list (`library.list`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LibraryItem {
+    pub id: String,
+    pub name: String,
+    /// `page`, `document`, `sheet`, `slides`, `picture`, `video`, `sound` or `file`.
+    pub kind: String,
+    pub at: i64,
+    pub size: Option<u64>,
+    /// The environment it lies on; `off`: that one can't be reached now, and it is nowhere else.
+    pub on: String,
+    pub off: bool,
+    /// What it is of: a session's title or a bot's name.
+    pub of: Option<String>,
+    /// The person sent it; the person made it in the library.
+    pub attached: bool,
+    pub own: bool,
+    /// Its ids among the files the library keeps: only such a one can be deleted there.
+    pub kept: Vec<String>,
+}
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LibraryPage {
+    pub items: Vec<LibraryItem>,
+    pub next: Option<String>,
+    /// The list is brought up to date meanwhile: asked again in a moment, it may have more.
+    pub asking: bool,
+}
+/// `library.space`: what the kept files take on `on`. `waiting`: how many lie only on another environment and are still being copied.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LibrarySpace {
+    pub on: String,
+    pub bytes: u64,
+    pub waiting: u32,
+}
+
+pub async fn library_list(c: &impl Caller, query: &str, cursor: Option<&str>) -> Result<LibraryPage, CoreError> {
+    let mut p = json!({ "limit": 60 });
+    let words: String = query.trim().chars().take(100).collect();
+    if !words.is_empty() { p["query"] = json!(words); }
+    if let Some(at) = cursor { p["cursor"] = json!(at); }
+    let r = c.call_json("library.list", p).await?;
+    answer_of(&r, "library.list")?;
+    let items = arr(&r, "items").iter().take(100).filter_map(|i| {
+        let kept = get(i, "kept");
+        Some(LibraryItem {
+            id: raw_str(i, "id").filter(|x| !x.is_empty() && x.len() <= 2_800)?.to_string(),
+            name: text(i, "name", 255).filter(|t| !t.trim().is_empty())?,
+            kind: value(i, "kind", 16).unwrap_or_else(|| "file".into()),
+            at: int(i, "at")?,
+            size: int(i, "size").and_then(|n| u64::try_from(n).ok()),
+            on: text(i, "computer", 64)?,
+            off: boolean(i, "off") == Some(true),
+            of: kept.and_then(|k| text(k, "bot", 200)).or_else(|| text(i, "title", 400)).filter(|t| !t.trim().is_empty()),
+            attached: kept.is_some_and(|k| boolean(k, "attached") == Some(true)),
+            own: get(i, "own").is_some(),
+            kept: kept.map(|k| arr(k, "files").iter().take(200).filter_map(Value::as_str).filter(|f| kept_file_id(f)).map(str::to_string).collect()).unwrap_or_default(),
+        })
+    }).collect();
+    let next = raw_str(&r, "cursor").filter(|_| boolean(&r, "more") == Some(true)).map(str::to_string);
+    Ok(LibraryPage { items, next, asking: boolean(&r, "asking") == Some(true) })
+}
+
+pub async fn library_space(c: &impl Caller) -> Result<LibrarySpace, CoreError> {
+    let r = c.call_json("library.space", json!({})).await?;
+    answer_of(&r, "library.space")?;
+    let count = |v: &Value, k: &str| get(v, k).and_then(Value::as_f64).filter(|n| *n >= 0.0).unwrap_or(0.0) as u64;
+    let on = text(&r, "on", 64).ok_or_else(|| CoreError::protocol("library.space named no environment"))?;
+    Ok(LibrarySpace { on, bytes: count(&r, "bytes"), waiting: arr(&r, "waiting").iter().map(|w| count(w, "files")).sum::<u64>().min(u32::MAX as u64) as u32 })
+}
+
+pub async fn library_remove(c: &impl Caller, files: Vec<String>) -> Result<(), CoreError> {
+    let files: Vec<String> = files.into_iter().filter(|f| kept_file_id(f)).take(200).collect();
+    if files.is_empty() { return Err(CoreError::invalid("no kept file is named")); }
+    let r = c.call_json("library.remove", json!({ "files": files })).await?;
+    if boolean(&r, "ok") != Some(true) { return Err(CoreError::protocol("The environment did not confirm deleting the file.")); }
+    Ok(())
 }
 
 /// A sent file's name: the last part of its path. (A Windows path is told by its drive or its share; elsewhere a backslash may be part of a name.)

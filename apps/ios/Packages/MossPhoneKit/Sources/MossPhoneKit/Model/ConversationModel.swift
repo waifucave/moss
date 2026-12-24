@@ -172,26 +172,12 @@ public final class ConversationModel {
     /// (by its id in the library); the computer checks it again. One the library keeps is got once.
     public func fetchReplyFile(_ file: ChatReplyFile, in message: ChatMessage) async -> URL? {
         guard let seq = message.id.split(separator: "#").last.flatMap(String.init).flatMap(Int64.init) else { return nil }
-        guard !keptFiles.isGetting(file, in: message) else { return nil }
-        if let copy = keptFiles.copy(file) { return copy }
-        keptFiles.gets(file, in: message, true)
-        defer { keptFiles.gets(file, in: message, false) }
-        do {
-            let data: Data
-            if file.state == "attached" {
-                guard let id = file.file else { return nil }
-                data = try await client.attachedFile(session: sessionID, seq: seq, file: id)
-            } else { data = try await client.replyFile(session: sessionID, seq: seq, n: file.n) }
-            if let kept = try keptFiles.keep(data, file) { return kept }
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(FetchedFiles.safe(file.name))
-            try data.write(to: url, options: .atomic)
-            return url
-        } catch {
-            keptFiles.refuse(file, in: message, (error as? EnvironmentRefused)?.words ?? "Couldn't get it. Press to try again.")
-            // Its card says why, when the library knows: its environment went off, or the person deleted it.
-            await keptFiles.ask([file.file].compactMap { $0 })
-            return nil
-        }
+        let at: FileAt
+        if file.state == "attached" {
+            guard let id = file.file else { return nil }
+            at = .attached(session: sessionID, seq: seq, file: id)
+        } else { at = .reply(session: sessionID, seq: seq, n: file.n) }
+        return await keptFiles.fetch(KeptFiles.key(file, message), kept: file.file != nil, name: file.name, at: at)
     }
 
     /// `arriving` is said right before the page goes in above what is shown: the screen keeps the reader where they are.

@@ -186,10 +186,12 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String)
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String
     /// A file a reply listed (`session.replyFile`): the full bytes, fetched in chunks by the core.
-    func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data
+    func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece
     /// Whether files of a conversation can be opened now (`library.files`).
     func libraryFiles(_ ids: [String]) async throws -> [KeptFile]
-    func attachedFile(session: String, seq: UInt64, file: String) async throws -> Data
+    func library(_ query: String, cursor: String?) async throws -> LibraryPage
+    func librarySpace() async throws -> LibrarySpace
+    func removeFromLibrary(_ files: [String]) async throws
 
     func activities(kind: String) async throws -> [PhoneActivity]
     func routines(bot: String) async throws -> RoutineListing
@@ -335,7 +337,9 @@ public protocol CoreLink: AnyObject, Sendable {
 
 public extension ConnectionLink {
     func libraryFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
-    func attachedFile(session: String, seq: UInt64, file: String) async throws -> Data { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+    func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+    func librarySpace() async throws -> LibrarySpace { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+    func removeFromLibrary(_ files: [String]) async throws { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func readEnvironments() async throws -> LinkGroup { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func saySamePhone(_ other: LinkSamePhone) async throws -> Bool { false }
     func sayReplaced() async throws {}

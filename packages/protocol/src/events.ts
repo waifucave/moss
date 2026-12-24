@@ -181,6 +181,8 @@ export const PICTURE_PREVIEW_B64_MAX_LENGTH = Math.ceil(PICTURE_PREVIEW_MAX_BYTE
  *  `kind` is the rendering the entry asks for: `picture` draws inline, `file` draws as a card (a picture sent with
  *  `display: "attach"` is a `file`). */
 export const REPLY_FILE_SEND_MAX = 64 * 1024 * 1024;
+/** The largest file the library keeps, and so the largest a phone fetches of them: in pieces, onto its disk. */
+export const KEPT_FILE_MAX = 1024 * 1024 * 1024;
 export const ReplyFile = z.object({
   n: z.number().int().min(1).max(REPLY_FILES_MAX),
   written: utf16(1024, 1).optional(),
