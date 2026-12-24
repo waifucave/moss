@@ -36,7 +36,8 @@ const MODEL = "anthropic/claude-opus-5-5";
 interface Asked { tools: string[]; system: string; messages: { role: string; content: unknown }[] }
 let world: World | undefined;
 let server: ReturnType<typeof Bun.serve> | undefined;
-afterEach(async () => { await world?.close(); world = undefined; await server?.stop(true); server = undefined; });
+// (A runtime whose agent was cut off gives it up to 5 s to end.)
+afterEach(async () => { await world?.close(); world = undefined; await server?.stop(true); server = undefined; }, 15_000);
 
 /** `HOLD` in a message: its answer waits for `release`. `afterwards`: what it calls when it hears that a command in the background has ended. */
 function anthropic(): { url: string; asked: Asked[]; release(): void; afterwards?: string } {
