@@ -31,7 +31,7 @@ public struct OwnWorkLook: Decodable, Sendable, Equatable, Identifiable {
     public var line: String { found.map(Sealed.visible) ?? end ?? "Nothing to do" }
     /// Under the line: how it ended, or what it wrote.
     public var under: String? {
-        if outcome == "did" { return said.map { "Wrote: " + Sealed.visible($0) } ?? "Wrote you nothing" }
+        if outcome == "did" { return said.map { "Wrote: " + Sealed.visible($0) } ?? "Done, without a message to you" }
         return found == nil ? nil : end
     }
 }

@@ -128,7 +128,9 @@
 .ma2-memory__file { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; width: 100%; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
 .ma2-memory__file:hover { background: var(--hover); }
 .ma2-memory__path { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
-.ma2-look { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 2px 12px; align-items: baseline; padding: 6px 8px; overflow-wrap: anywhere; }
+.ma2-look { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 2px 12px; align-items: baseline; padding: 6px 0; overflow-wrap: anywhere; }
+.ma2-looks__title { margin: 0 0 10px; }
+.ma2-looks__all { margin-top: 10px; }
 .ma2-look__said { grid-column: 2; }
 .ma2-memory__text { margin: 4px 0 8px; padding: 10px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 360px; overflow: auto; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 

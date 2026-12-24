@@ -35,19 +35,20 @@ export function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said:
         </div>
       </section>
       <section className="settings-section" data-settings="looks" aria-label="Last looks">
+        <p className="muted small ma2-looks__title">Last looks</p>
         {seen === undefined ? <Pending /> : seen === "waiting" ? <Waiting what="last looks" />
           : seen.looks.length === 0 ? <p className="muted small" data-looks-empty>{rec.name} hasn't looked for anything yet.</p> : (
             <ul className="ma2-memory" data-looks>
               {(all ? seen.looks : seen.looks.slice(0, 10)).map((l) => (
                 <li key={l.at} className="ma2-look" data-look={l.outcome}>
                   <span className="muted small">{shortTime(l.at)}</span>
-                  <span>{l.found ?? LOOK_WORDS[l.outcome]}{l.found !== undefined && LOOK_WORDS[l.outcome] !== "" ? <span className="muted"> · {LOOK_WORDS[l.outcome]}</span> : null}</span>
-                  {l.outcome === "did" ? <span className="muted small ma2-look__said">{l.said === undefined ? "Wrote you nothing" : `Wrote: ${l.said}`}</span> : null}
+                  <span className={l.found === undefined ? "muted" : undefined}>{l.found ?? LOOK_WORDS[l.outcome]}{l.found !== undefined && LOOK_WORDS[l.outcome] !== "" ? <span className="muted"> · {LOOK_WORDS[l.outcome]}</span> : null}</span>
+                  {l.outcome === "did" ? <span className="muted small ma2-look__said">{l.said === undefined ? "Done, without a message to you" : `Wrote: ${l.said}`}</span> : null}
                 </li>
               ))}
             </ul>
           )}
-        {seen !== undefined && seen !== "waiting" && !all && seen.looks.length > 10 ? <button type="button" className="text-button" data-all-looks onClick={() => setAll(true)}>Show all {seen.looks.length}</button> : null}
+        {seen !== undefined && seen !== "waiting" && !all && seen.looks.length > 10 ? <button type="button" className="text-button ma2-looks__all" data-all-looks onClick={() => setAll(true)}>Show all {seen.looks.length}</button> : null}
       </section>
     </>
   );

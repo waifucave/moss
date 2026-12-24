@@ -79,7 +79,7 @@ final class SettingsTabsTests: XCTestCase {
         XCTAssertEqual(looks[0].line, "Looking now"); XCTAssertNil(looks[0].under)
         XCTAssertEqual(looks[1].line, "Three routes to Lisbon for March"); XCTAssertEqual(looks[1].under, "Wrote: I looked at March: three ways to Lisbon.")
         XCTAssertEqual(looks[2].line, "Nothing to do"); XCTAssertNil(looks[2].under)
-        XCTAssertEqual(OwnWorkLook(at: 1, outcome: "did", found: "Tidy the notes").under, "Wrote you nothing")
+        XCTAssertEqual(OwnWorkLook(at: 1, outcome: "did", found: "Tidy the notes").under, "Done, without a message to you")
         XCTAssertEqual(OwnWorkLook(at: 1, outcome: "failed", found: "Tidy the notes").under, "Didn't finish")
         XCTAssertEqual(OwnWorkLook(at: 1, outcome: "later").line, "Nothing to do")
         let other = await model.looks(of: SampleData.bots.first { $0.id != "alpha" }!)

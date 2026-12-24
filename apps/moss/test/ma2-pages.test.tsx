@@ -1163,7 +1163,7 @@ describe("Settings", () => {
     expect(looks[1]!.textContent).toContain("Three routes to Lisbon for March");
     expect(looks[1]!.textContent).toContain("Wrote: I looked at March");
     expect(looks[2]!.textContent).toContain("Nothing to do");
-    expect(looks[3]!.textContent).toContain("Wrote you nothing");
+    expect(looks[3]!.textContent).toContain("Done, without a message to you");
     await act(async () => { fireEvent.click(r.container.querySelector("[data-all-looks]")!); });
     expect(r.container.querySelectorAll("[data-look]").length).toBe(16);
     expect(callsOf(e, "bot.looks")[0]).toEqual({ id: "bot:juniper" });

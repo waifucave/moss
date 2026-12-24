@@ -16,7 +16,7 @@ data class OwnWorkLook(val at: Long, val outcome: String, val found: String? = n
     val line: String get() = found ?: end ?: "Nothing to do"
     /** Under the line: how it ended, or what it wrote. */
     val under: String? get() = when {
-        outcome == "did" -> said?.let { "Wrote: $it" } ?: "Wrote you nothing"
+        outcome == "did" -> said?.let { "Wrote: $it" } ?: "Done, without a message to you"
         found == null -> null
         else -> end
     }

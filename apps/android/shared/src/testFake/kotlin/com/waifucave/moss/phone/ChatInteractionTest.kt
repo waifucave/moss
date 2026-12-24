@@ -66,7 +66,7 @@ class QuoteModelTest {
         assertEquals("Looking now" to null, looks[0].line to looks[0].under)
         assertEquals("Three routes to Lisbon for March" to "Wrote: I looked at March: three ways to Lisbon.", looks[1].line to looks[1].under)
         assertEquals("Nothing to do" to null, looks[2].line to looks[2].under)
-        assertEquals("Wrote you nothing", OwnWorkLook(1, "did", "Tidy the notes").under)
+        assertEquals("Done, without a message to you", OwnWorkLook(1, "did", "Tidy the notes").under)
         assertEquals("Didn’t finish", OwnWorkLook(1, "failed", "Tidy the notes").under)
         assertEquals("Nothing to do", OwnWorkLook(1, "later").line)
         assertEquals(emptyList<OwnWorkLook>(), model.looks(SampleData.bots.first { it.id != "alpha" })?.looks)
