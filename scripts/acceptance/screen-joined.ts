@@ -737,6 +737,7 @@ async function pageRows(alpha: Engine, beta: Engine): Promise<void> {
 
 /** From the press on the computer's name to a screen that moves: when the stream was there, when the decoder had its first packet, when the first picture
  *  stood, and from when on two seconds went by with no more than a fifth of a second between two pictures and none half a second in the decoder. */
+let seenLines = 0;
 async function look(name: string, page: string): Promise<void> {
   await cdp.evaluate(page, "Object.assign(window.__joined, { unread: true, presses: [], given: [], drawn: [], configured: [] }); true");
   await press("Beta in the picker", "[data-computer=Beta]");
@@ -749,6 +750,7 @@ async function look(name: string, page: string): Promise<void> {
   row(`look_${name}_first_pictures`, drawn.slice(0, 14).map((d) => `${d.at - from} (${d.late} in the decoder)`).join(", ") || "none");
   row(`look_${name}_first_packets`, s.given.slice(0, 14).map((g) => `${g[0] - from}${g[3] === "key" ? ` key ${g[2]} bytes` : ""}`).join(", ") || "none");
   row(`look_${name}_each_second`, `given ${[...Array(9).keys()].map((k) => s.given.filter((g) => Math.floor((g[0] - from) / 1000) === k).length).join(" ")}, drawn ${[...Array(9).keys()].map((k) => drawn.filter((d) => Math.floor((d.at - from) / 1000) === k).length).join(" ")}`);
+  for (const l of logOf("Beta").split("\n").filter((x) => /\[screen\] (displays listed|watch \S+ of display|capture started)/.test(x)).slice(seenLines)) { seenLines++; row(`look_${name}_there`, l.replace(/^.*\[screen\] /, "").slice(0, 300)); }
   await press("Stop watching", "[data-screen-stop]");
   await until("the picker again", 15_000, () => docWith("[data-computer=Beta]:not([disabled])"));
   await sleep(2_000);
@@ -803,6 +805,9 @@ async function main(): Promise<void> {
 
     if (LOOKS) {
       for (const name of ["first", "second", "third"]) await look(name, page);
+      // The watched Mac's capture program goes to rest half a minute after the last use: how somebody who looks now and then finds it.
+      await sleep(40_000);
+      await look("after_a_rest", page);
       // The app begun anew: its own processes start again, what the system keeps of them is still there.
       const app = children.find((c) => c.name === "app")!;
       cdp.close();
