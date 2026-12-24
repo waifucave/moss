@@ -3,7 +3,7 @@
 // at which who keeps it changes; asked again later, `kept` says whether it did.
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { ProjectDetails, ProjectName, SessionChat, SessionIcon, SessionId, SessionView, utf16 } from "@waifucave/moss-protocol";
+import { LEVELS, ProjectDetails, ProjectName, SessionChat, SessionIcon, SessionId, SessionView, utf16 } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import type { SessionRecord } from "../contracts/session-host";
 import type { DurableSessionHost, HandedMeta } from "../sessions/durable-host";
@@ -33,6 +33,8 @@ export const Begin = z.object({
   backend: z.string().min(1).max(128), /** None for a chat: that gets a folder of its own there. */ root: z.string().min(1).max(4096).optional(), chat: z.literal(true).optional(), model: upTo(200), effort: upTo(32), title: upTo(120),
   definition: z.object({ pluginId: z.string().max(128), id: z.string().max(128) }).optional(), visual: z.literal(true).optional(),
   /** It is a project's main agent (`projects.begin`, which an older MOSS doesn't know: there it would start as a plain session). */
+  /** Another session's agent starts it (`StartedFor`). */
+  by: z.object({ session: z.string().min(1).max(200), atMost: z.enum(LEVELS) }).optional(),
   projectName: ProjectName.optional(), project: ProjectDetails.extend({ icon: SessionIcon.optional() }).optional(),
 });
 export const Began = z.object({ view: SessionView, meta: Meta, records: z.array(z.record(z.string(), z.unknown())).max(1_000) });

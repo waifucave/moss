@@ -39,7 +39,7 @@ import type { DurableSessionHost } from "../sessions/durable-host";
 import { keptContext, windowOf } from "../sessions/context-kept";
 import { HarnessGroup } from "./bridge/group";
 import { PANEL, panelCall, type PanelShow } from "./bridge/panel";
-import { SESSIONS, sessionsCall, type SessionsCall } from "./bridge/sessions";
+import { SESSIONS, STARTED_AT_ONCE, sessionsCall, type SessionStart, type SessionsCall } from "./bridge/sessions";
 import { TERMINAL, terminalCall } from "./bridge/terminal";
 import type { AgentTerminals } from "../computers/agent-terminals";
 import type { TerminalTabs } from "../computers/terminal-tabs";
@@ -90,7 +90,8 @@ import { ADAPTER_DECLINED, adapterDeclinedLine, adapterFailedLine, isAdapterBack
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
 import { inProcessBridgeServer } from "./bridge/in-process";
 import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, deliveryOutcome, sendSlots, type SendSlots } from "./bridge/messenger";
-import type { ExchangeDepths } from "../sessions/exchange-depth";
+import { brakeRefusal, type ExchangeDepths } from "../sessions/exchange-depth";
+import type { StartsSession } from "../approvals/bot-check";
 import { formatSessionMessage, PAGE_MESSAGE_FRAME } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, namesUnlistedPaths } from "./paths";
 import { chatChangedSince, chatCopyWords, chatDeletes, chatFoldersLine, chatInstructions, chatPolicy, chatVersionWords, copyChatFolder, freeInChat, makeChatFolder, programPlaces, type ChatPlaces } from "./chat";
@@ -183,6 +184,8 @@ export interface AgentManagerOptions {
   };
   /** `Sessions`: one of its calls, done as the person's own (through the one door between their environments). Without it none is offered it. */
   sessionCalls?(call: SessionsCall, params: Record<string, unknown>): Promise<unknown>;
+  /** `Sessions` starting one: the person's own `agent.start`, for that session (`by`), without its first message. */
+  sessionStart?(params: SessionStart, by: StartedFor): Promise<{ session: string }>;
   terminals?: {
     tabs: Pick<TerminalTabs, "list" | "read">; folder(treePath: string): Promise<string | undefined>;
     /** The tabs an agent opens itself (`computers/agent-terminals.ts`), and a folder of this disk as the tree names it. */
@@ -315,6 +318,9 @@ export type AgentCaller =
   /** A run of the person's own coding routine (`code-routines/`): the folder is the one the person chose. */
   | { kind: "routine"; routine: string; name: string };
 
+/** The session whose agent starts one (`Sessions`), and the level it works at: the new one is never above it. */
+export interface StartedFor { session: string; atMost: Level }
+
 /** Whether a bot's new agent came up. `theirs`: it didn't by the person's own act (stopped, a download they declined). */
 export type AgentCameUp = { up: true } | { up: false; why: string; theirs: boolean };
 export interface StartedAgent { sessionId: string; transcript: string; /** A bot's start only. */ up?: Promise<AgentCameUp> }
@@ -340,6 +346,8 @@ export interface AgentRequest {
   /** The plugin agent definition it starts from, as the core read it from the registry (never the bot's words): its
    *  start record and its session row name it (`SessionView.definition`, `<plugin>:<id>`). */
   definition?: { pluginId: string; id: string };
+  /** Another session's agent starts it, by the person's own call: it counts as that one's (`startedBy`). */
+  by?: StartedFor;
   /** A person started a coding session from a desktop or phone that draws OpenUI Lang.
    *  Bot agents and terminal starts omit this section. */
   visual?: boolean;
@@ -720,10 +728,10 @@ export class AgentManager {
 
   /** Refuses a root a bot (or a project's main agent) named that no agent of its may have (`botRootRefusal`): the folder as named
    *  against the home as written, and where it really is against the home as it really is. */
-  async #checkNamedRoot(root: string, rootPath: string, caller: "bot" | "project", bot: string | undefined): Promise<void> {
+  async #checkNamedRoot(root: string, rootPath: string, caller: "bot" | "project" | "session", bot: string | undefined): Promise<void> {
     if (this.#ownRoot(rootPath, bot) !== undefined) return;
     const why = await botRootRefusalOnDiskAsync(this.#rootAsAsked(root), this.#o.userHome, hostOsOf());
-    if (why !== undefined) throw new ContractError("refused", `${caller === "bot" ? "an agent a bot starts" : "a project member"} works in a folder of your own inside your home; ${root.slice(0, 200)} ${why}`);
+    if (why !== undefined) throw new ContractError("refused", `${caller === "bot" ? "an agent a bot starts" : caller === "session" ? "a session an agent starts" : "a project member"} works in a folder of your own inside your home; ${root.slice(0, 200)} ${why}`);
   }
 
   /** What an agent may reach, from this computer's fence: the MOSS home (but its root, when that is its bot's own work folder),
@@ -1081,7 +1089,7 @@ export class AgentManager {
       throw new ContractError("refused", "The agent or its folder changed.");
     }
     // A root a bot names (model text) holds to `botRootRefusal`: a folder of the user's own, never their whole home.
-    if (req.caller.kind === "bot" || req.caller.kind === "project") await this.#checkNamedRoot(req.root, rootPath, req.caller.kind, req.caller.kind === "bot" ? req.caller.bot : undefined);
+    if (req.caller.kind === "bot" || req.caller.kind === "project" || req.by !== undefined) await this.#checkNamedRoot(req.root, rootPath, req.caller.kind === "user" || req.caller.kind === "routine" ? "session" : req.caller.kind, req.caller.kind === "bot" ? req.caller.bot : undefined);
 
     const id = named ?? this.newSessionId();
     const chat = req.chat === true ? { chat: true as const } : {};
@@ -1116,11 +1124,12 @@ export class AgentManager {
     const shellMode = req.chat === true ? undefined : backend.id === MOSS_CODE_ID || this.#o.group !== undefined ? (this.#o.shellMode === undefined ? undefined : newSessionShellMode(this.#o.shellMode())) : undefined;
     const attachedComputer = shellMode === "attached" && parent !== undefined ? this.#o.attachedOf?.(parent) : undefined;
     // Only a coding session has its own level; a bot's agent follows its bot and its computer, as ever.
-    const startLevel = bot === undefined ? this.#o.levelOf?.(computer) : undefined;
+    const startLevel = bot === undefined ? startsAt(this.#o.levelOf?.(computer), req.by) : undefined;
     const spec: SessionSpec = {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: backend.id, root: req.root,
       ...(project ? { project } : {}),
       ...(lead ? { startedBy: { kind: "session" as const, session: lead.id } } : {}),
+      ...(req.by === undefined ? {} : { startedBy: { kind: "session" as const, session: req.by.session } }),
       ...(req.caller.kind === "routine" ? { startedBy: { kind: "routine" as const, routine: req.caller.routine } } : {}),
       ...(bot === undefined ? {} : { bot }), ...(parent === undefined ? {} : { parent }),
       ...(req.title === undefined ? {} : { title: req.title }),
@@ -1195,7 +1204,7 @@ export class AgentManager {
     const visual = req.visual === true && req.caller.kind === "user" ? { visual: true as const } : {};
     // A coding session's own approval level starts as its computer's now; that computer, which judges the agent's requests, is told.
     // A bot's agent has none.
-    const startLevel = bot === undefined ? this.#o.levelOf?.(computer) : undefined;
+    const startLevel = bot === undefined ? startsAt(this.#o.levelOf?.(computer), req.by) : undefined;
     const chosen = startLevel !== undefined && (LEVELS as readonly string[]).includes(startLevel) ? (startLevel as Level) : undefined;
     const daemon: DaemonAgentRecord = { v: 1, sessionId: id, backend: req.backend, computer, root: req.root, startedAt, ...who, ...(lead ? { projectMember: true } : {}), ...(level === undefined ? {} : { level }), ...(chosen === undefined ? {} : { chosen }), ...definition, ...visual };
     const record: AgentRecordFile = {
@@ -1219,6 +1228,7 @@ export class AgentManager {
     const spec: SessionSpec = {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: req.backend, root: req.root, ...who,
       ...(lead?.project ? { project: lead.project, startedBy: { kind: "session" as const, session: lead.id } } : {}),
+      ...(req.by === undefined ? {} : { startedBy: { kind: "session" as const, session: req.by.session } }),
       ...(req.title === undefined ? {} : { title: req.title }),
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
       ...(startLevel === undefined ? {} : { level: startLevel }),
@@ -3240,7 +3250,7 @@ export class AgentManager {
         }
         const signal = e.driver.currentSignal();
         if (this.#windowTools(e).some((t) => t.name === c.tool)) {
-          const judged = async (call: { served: string; input: Record<string, unknown>; outsideTab?: { cwd: string } }) => {
+          const judged = async (call: { served: string; input: Record<string, unknown>; outsideTab?: { cwd: string }; startsSession?: StartsSession }) => {
             const level = this.#routineLevelOf(e);
             return source.judge?.(this.#facts(e), {
               computer: e.computer, origin: e.driver.currentOrigin() ?? "agent", ...(level === undefined ? {} : { level }), ...(signal ? { signal } : {}), session: this.#facts(e),
@@ -3251,7 +3261,32 @@ export class AgentManager {
           const agentTabs = this.#o.terminals?.agent;
           const folder = this.#o.terminals?.treePath?.(e.rootPath);
           const r: { text: string; isError: boolean; display?: ToolDisplay } = c.tool === SESSIONS.name
-            ? await sessionsCall(c.input, { self: e.id, readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", ask: (call, params) => this.#o.sessionCalls!(call, params) })
+            ? await sessionsCall(c.input, {
+              self: e.id, readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", ask: (call, params) => this.#o.sessionCalls!(call, params),
+              ...(this.#o.sessionStart === undefined ? {} : {
+                begin: async (p, task) => {
+                  const mine = this.#o.host.get(e.id);
+                  const full = this.#messenger.depthOf(e.id) + 1 > EXCHANGE_DEPTH_LIMIT ? brakeRefusal(this.#messenger.depthOf(e.id))
+                    : (mine?.waiting?.children ?? 0) >= STARTED_AT_ONCE ? `${STARTED_AT_ONCE} sessions you started are still at work. Start another once one is done.` : undefined;
+                  if (full !== undefined) return { refused: full };
+                  const root = p.folder === undefined ? e.root : p.folder.startsWith("home/") ? p.folder : isAbsolute(p.folder) ? this.#o.panel?.treePath(p.folder) : undefined;
+                  const computer = /^home\/([^/]+)(?:\/|$)/.exec(root ?? "")?.[1];
+                  if (root === undefined || computer === undefined) return { refused: "Name the folder by its whole path, or as home/<environment>/… for one of another environment." };
+                  // By the level, as its own acts; with nothing to judge it, none begins.
+                  const agent = p.agent ?? e.backend.id;
+                  const v = (await judged({ served: `mcp__moss__${SESSIONS.name}`, input: { task }, startsSession: { folder: root, agent, ...(p.model === undefined ? {} : { model: p.model }) } }))
+                    ?? { allowed: false as const, message: "The start was refused: this environment has no approvals to judge it." };
+                  if (!v.allowed) return { refused: v.message };
+                  const model = p.model ?? (agent === e.backend.id ? mine?.model : undefined), effort = p.effort ?? (p.model === undefined && agent === e.backend.id ? mine?.effort : undefined);
+                  const { session } = await this.#o.sessionStart!({
+                    backend: agent, computer, root, ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }), ...(p.worktree ? { worktree: {} } : {}), ...(p.title === undefined ? {} : { title: p.title }),
+                  }, { session: e.id, atMost: this.#levelOf(e) });
+                  // The task is this session's own message, never the person's.
+                  const said = await this.#send(e.id, task, session).then(() => undefined, (err: unknown) => (err instanceof Error ? err.message : String(err)));
+                  return { session, ...(said === undefined ? {} : { unsaid: said }) };
+                },
+              }),
+            })
             : c.tool === PANEL.name
             ? await panelCall(c.input, {
               root: e.rootPath, mayRead, show: (what) => this.#o.panel!.show(e.id, what), treePath: (real) => this.#o.panel!.treePath(real),
@@ -3676,6 +3711,11 @@ export class AgentManager {
     if ("refused" in r) throw new ContractError("refused", r.refused);
     return { said: `Sent to ${r.delivered}: ${deliveryOutcome(r.disposition, r.waitingFor, r.waitingForBackend)}.` };
   }
+}
+
+/** The level a coding session begins at: its environment's, and never above that of the session whose agent starts it. */
+function startsAt(own: Level | undefined, by: StartedFor | undefined): Level | undefined {
+  return by === undefined ? own : peerLevel(by.atMost, own ?? "read-only");
 }
 
 const EFFECTS: Record<string, ActionEffect> = {

@@ -5,6 +5,7 @@
 //
 // Plugin tools come from lane B's registry (B-M2: the plugins scoped to `agents` or `both`); until then the source
 // is empty, and `BridgeToolSource` is the seam it plugs into.
+import type { StartsSession } from "../../approvals/bot-check";
 import { NOTE_MAX, NOTES_PER_HOUR } from "../../notify/note";
 import { CROSS_SESSION_TOOLS, SESSION_SEND_LIMIT, type Level, type ReachableSession, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
 
@@ -105,7 +106,7 @@ export interface BridgeToolSource {
   settled?(timeoutMs: number): Promise<void>;
   /** The bots' approval check applied to a call of a core tool this agent's bridge serves itself (a bot's agent's `SendMessage`, which
    *  is judged as the same call in its bot's own session: the computer's level, the card). Absent: none is asked. */
-  judge?(session: AgentSessionFacts, ctx: BridgeCallContext, call: { served: string; input: Record<string, unknown>; callId: string; outsideTab?: { cwd: string } }): Promise<{ allowed: true } | { allowed: false; message: string }>;
+  judge?(session: AgentSessionFacts, ctx: BridgeCallContext, call: { served: string; input: Record<string, unknown>; callId: string; outsideTab?: { cwd: string }; startsSession?: StartsSession }): Promise<{ allowed: true } | { allowed: false; message: string }>;
 }
 
 export const NO_PLUGIN_TOOLS: BridgeToolSource = {

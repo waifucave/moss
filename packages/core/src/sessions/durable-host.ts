@@ -758,6 +758,8 @@ class Replay {
   readonly owed = new Map<string, Owed>();
   /** The running turn's `turn_started` seq. */
   runningSeq = -1;
+  /** What started it. */
+  runningOrigin: TurnOrigin | undefined;
   /** Whether the log's first record is a copy from another computer. */
   copy: boolean | undefined;
   readonly questions = new Map<string, OpenQuestion>();
@@ -832,6 +834,7 @@ class Replay {
         this.pending = [];
         this.running = true;
         this.runningSeq = r.seq;
+        this.runningOrigin = (r as Partial<TurnStartedBody>).origin;
         this.runningOn = typeof (r as Partial<TurnStartedBody>).on === "string" ? (r as Partial<TurnStartedBody>).on : undefined;
         this.openCalls.clear();
         break;
@@ -1776,7 +1779,7 @@ export class DurableSessionHost implements SessionHost {
     } else this.#dropWaiting(s, `${s.meta.title ?? id} was stopped (${reason})`);
     // A bot that let go of its conversation (archived or removed: its sessions are stopped after) is told nothing: nothing may
     // start a turn in a conversation that is leaving.
-    if (reportsTurns(s.meta) && !deleting && !this.#botLetGo(this.#botOf(s))) this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `${ENGINE_DELIVERY_PREFIX}report:${id}:stop${(s.meta as { resumed?: boolean }).resumed === true ? `:${this.#logOf(s).length}` : ""}`));
+    if (reportsTurns(s.meta, running?.origin) && !deleting && !this.#botLetGo(this.#botOf(s))) this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `${ENGINE_DELIVERY_PREFIX}report:${id}:stop${(s.meta as { resumed?: boolean }).resumed === true ? `:${this.#logOf(s).length}` : ""}`));
     this.#setStatus(s, "stopped");
     this.#settleOwed(s);
   }
@@ -2684,8 +2687,8 @@ export class DurableSessionHost implements SessionHost {
       };
       for (const k of ["backend", "model", "effort", "root", "routine", "definition", "shellMode", "attachedComputer"] as const) if (view[k] !== undefined) meta[k] = view[k];
       if (view.kind === "coding" && view.level !== undefined) meta.level = view.level;
-      // A run of a routine there stands under its routine here too.
-      if (view.kind === "coding" && view.startedBy?.kind === "routine") meta.startedBy = { ...view.startedBy };
+      // A run of a routine there stands under its routine here too, and one a session's agent started under that session.
+      if (view.kind === "coding" && (view.startedBy?.kind === "routine" || view.startedBy?.kind === "session")) meta.startedBy = { ...view.startedBy };
       if (view.kind === "coding" && view.chat !== undefined) meta.chat = view.chat;
       // Another computer's title is words it sent: one plain line, or none, as every title here.
       const title = view.title === undefined ? "" : titleText(view.title, 200);
@@ -3546,7 +3549,7 @@ export class DurableSessionHost implements SessionHost {
     // next start): one per turn end, named by the turn's start, so a retry is taken once. A stop reports on its own.
     // A turn that ended by itself while a stop was on its way (it finished first) still reports, before the stop's own.
     const finishedFirst = s.stopping === true && (end.reason === "end_turn" || end.reason === "refusal");
-    if (end.held !== true && reportsTurns(s.meta) && (!s.stopping || finishedFirst) && !isEnded(s.view.status)) {
+    if (end.held !== true && reportsTurns(s.meta, running.origin) && (!s.stopping || finishedFirst) && !isEnded(s.view.status)) {
       this.#owe(s, this.#report(s, stopReasonOf(end), { ...end, text: this.#reportText(s, end) }, `${ENGINE_DELIVERY_PREFIX}report:${s.meta.id}:${running.startedSeq}`, this.#logOf(s).read(running.startedSeq, running.startedSeq + 1)[0]?.ts));
     }
     // An answer cut off (the person's Stop or next message, a failure): the bubbles there were stay in the conversation. Where
@@ -3619,7 +3622,7 @@ export class DurableSessionHost implements SessionHost {
     const parent = s.meta.parent === undefined ? undefined : this.#sessions.get(s.meta.parent);
     const bot = s.meta.bot ?? parent?.meta.bot;
     return {
-      to: s.meta.project?.id ?? s.meta.parent ?? (bot === undefined ? "" : mainSessionIdFor(bot)),
+      to: s.meta.project?.id ?? s.meta.parent ?? (bot !== undefined ? mainSessionIdFor(bot) : s.meta.startedBy?.kind === "session" ? s.meta.startedBy.session : ""),
       ...(bot === undefined ? {} : { bot }),
       input: {
         from: "task-notification",
@@ -3628,7 +3631,7 @@ export class DurableSessionHost implements SessionHost {
         stopReason: stopReason === "end_turn" && end.reason === "interrupted" ? "cancelled" : stopReason,
         // Capped: an agent's report is data its bot reads, never a way to fill its context; the whole is in its transcript.
         text: agentReportText(end.text ?? ""),
-        transcript: s.meta.project ? `agents/${s.meta.id}/acp.ndjson` : `bots/${pluginIdToSegment(bot ?? "bot")}/agents/${s.meta.id}/acp.ndjson`,
+        transcript: s.meta.kind === "coding" ? `agents/${s.meta.id}/acp.ndjson` : `bots/${pluginIdToSegment(bot ?? "bot")}/agents/${s.meta.id}/acp.ndjson`,
         ...(end.usage === undefined ? {} : { usage: { inputTokens: end.usage.inputTokens, outputTokens: end.usage.outputTokens } }),
         ...(began === undefined ? {} : { tookMs: Math.max(0, Math.round(this.#clock.now() - began)) }),
         deliveryId: deliveryId.slice(0, DELIVERY_ID_MAX),
@@ -3987,7 +3990,7 @@ export class DurableSessionHost implements SessionHost {
       this.#putBack(s, wentBack);
       if (meta.kind === "agent" || meta.kind === "coding") this.#oweCutOff(s, replay, wentBack);
       // An agent cut off by a crash: its bot is told, once (the same report a clean stop would have owed is not owed twice).
-      if (reportsTurns(meta) && replay.runningSeq >= 0) {
+      if (reportsTurns(meta, replay.runningOrigin) && replay.runningSeq >= 0) {
         this.#owe(s, this.#report(s, "cancelled", { reason: "interrupted", text: `Cut off: MOSS stopped unexpectedly while it worked (a crash). ${s.queue.length > 0 || s.pending.length > 0 ? "The cut turn was not resumed; a message waiting for it starts its next turn." : "It was not resumed; message it to go on."}` }, `${ENGINE_DELIVERY_PREFIX}report:${meta.id}:${replay.runningSeq}`));
       }
       this.#tryRecord(s, { type: "turn_ended", end: { reason: "interrupted" } });
@@ -4359,8 +4362,13 @@ function specPatchOf(spec: SessionSpec): Pick<SessionMeta, "computer"> & Partial
 }
 
 // Project membership never makes a coding session a disposable child. Only the report destination changes.
-function reportsTurns(meta: SessionMeta): boolean {
-  return meta.kind === "agent" || (meta.kind === "coding" && meta.project !== undefined && meta.project.id !== meta.id);
+/** Whether a turn's end is told to the session it belongs to. `origin`: what started that turn (none: no turn ran). A coding session that another's
+ *  agent started tells that one what came of the turns nobody typed: one the person started there is between them. */
+function reportsTurns(meta: SessionMeta, origin: TurnOrigin | undefined): boolean {
+  if (meta.kind === "agent") return true;
+  if (meta.kind !== "coding") return false;
+  if (meta.project !== undefined) return meta.project.id !== meta.id;
+  return meta.startedBy?.kind === "session" && origin !== undefined && origin !== "user";
 }
 
 function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number, failure?: SessionFailure): SessionView {

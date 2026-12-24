@@ -75,6 +75,39 @@ function durable(home = tempHome(), clock = new FakeClock(), approvals?: FakeApp
   return { home, clock, host, warnings };
 }
 
+describe("a coding session another's agent started", () => {
+  test("tells that one what came of its own turns, a stop of one among them; never of a turn the person started, a stop at rest, or one the person started themselves", async () => {
+    const { host } = durable();
+    const mine = new FakeSessionDriver(), one = new FakeSessionDriver(), theirs = new FakeSessionDriver();
+    host.open({ id: "s_mine", kind: "coding", computer: "Studio", backend: "fake" }, mine);
+    host.open({ id: "s_one", kind: "coding", computer: "Studio", backend: "fake", startedBy: { kind: "session", session: "s_mine" } }, one);
+    host.open({ id: "s_theirs", kind: "coding", computer: "Studio", backend: "fake" }, theirs);
+    const told = () => host.history("s_mine").flatMap((r) => (r.type === "input" && r.input.from === "task-notification" ? [[r.input.agent, r.input.text]] : []));
+    const from: DeliveredInput = { from: "session", session: "s_mine", text: "Write the tests.", depth: 1 } as DeliveredInput;
+    for (const [id, driver] of [["s_one", one], ["s_theirs", theirs]] as const) {
+      await host.deliver(id, from);
+      await flush();
+      driver.end({ text: `Done in ${id}.` });
+      await flush();
+    }
+    expect(told()).toEqual([["s_one", "Done in s_one."]]);
+    await host.sendUser("s_one", user("and for me"));
+    await flush();
+    one.end({ text: "For you." });
+    await flush();
+    expect(told()).toHaveLength(1);
+    await host.deliver("s_one", from);
+    await flush();
+    await host.stop("s_one");
+    await flush();
+    expect(told().slice(1)).toEqual([["s_one", "Stopped."]]);
+    await host.stop("s_theirs");
+    await flush();
+    expect(told()).toHaveLength(2);
+    await host.close();
+  });
+});
+
 describe("DurableSessionHost on disk", () => {
   test("a bot's conversation survives a restart: the same id, the same history, and the next seq after it", async () => {
     const { home, clock, host } = durable();

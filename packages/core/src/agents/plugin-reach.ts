@@ -17,6 +17,7 @@
 //   same scope (`partsServe`), for the backends that read their own folders (Claude Code's session
 //   plugin, claude-code/placement.ts); `Glossary` on the bridge serves them to every agent. Command hooks are never
 //   given: an outside agent can't run one under its plugin's fence.
+import type { StartsSession } from "../approvals/bot-check";
 import { createHash } from "node:crypto";
 import { skillItem } from "@waifucave/moss-plugin-sdk";
 import { readFileSync, realpathSync, statSync } from "node:fs";
@@ -64,6 +65,8 @@ export type AgentToolJudge = (session: AgentSessionFacts, ctx: BridgeCallContext
 export interface AgentToolJudged {
   /** A command for a terminal tab in the person's own shell, outside the sandbox (`Terminal`): a coding session of theirs alone. */
   outsideTab?: { cwd: string };
+  /** The call starts a session of the person's (`Sessions`): what its card says of it. */
+  startsSession?: StartsSession;
   served: string; input: Record<string, unknown>; callId: string;
   /** A plugin's `tool.before` hook said ask (its words): the check is told, as the runtime tells it for a bot's call. */
   ask?: string;
@@ -163,7 +166,7 @@ export function agentToolJudge(check: ((ctx: BotSessionContext, origin: () => Tu
   return async (session, call, c) => {
     if (check === undefined) return { allowed: false, message: `${c.served} was refused: this environment has no approvals to judge it.` };
     if (c.outsideTab !== undefined && (session.kind !== "coding" || session.bot !== undefined)) return { allowed: false, message: "The terminal was refused: only a coding session of the person's opens one in their own shell." };
-    const base = { ...agentCheckContext(session, call.level), ...(c.outsideTab === undefined ? {} : { outsideTab: c.outsideTab }) };
+    const base = { ...agentCheckContext(session, call.level), ...(c.outsideTab === undefined ? {} : { outsideTab: c.outsideTab }), ...(c.startsSession === undefined ? {} : { startsSession: c.startsSession }) };
     const decide = check(c.page === undefined ? base : ({ ...base, pageAsking: c.page } as BotSessionContext), () => call.origin);
     const r = await decide(c.served, c.input, {
       signal: c.signal ?? call.signal ?? new AbortController().signal, toolUseID: c.callId,

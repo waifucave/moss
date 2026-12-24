@@ -223,6 +223,36 @@ test.skipIf(process.platform === "win32")("a coding session finds Terminal and r
   expect(w.results("and-now")[9]).toContain("No terminal tab is open");
 });
 
+test("a coding session's agent starts another: it works under this one at no higher level, and its answer comes back", async () => {
+  const w = await engine();
+  const view = async (id: string) => (await app!.request("session.get", { id })).session;
+  const list = async (): Promise<{ id: string; level?: string; startedBy?: { kind: string; session?: string } }[]> => (await app!.request("session.list", { kinds: ["coding"] })).sessions;
+  w.api.answer("open-the-session", { call: "Glossary", input: { load: "Sessions" } }, { say: "Here." });
+  const { session: id } = await app!.request("agent.start", { backend: "moss-code", computer: "Studio", root: "home/Studio/work", prompt: "open-the-session", clientMessageId: crypto.randomUUID() });
+  await w.until("the turn's end", async () => (await view(id)).status === "idle");
+  const env = (await view(id)).level;
+  await app!.request("session.setLevel", { id, level: "automatic", confirmed: true });
+  const first = w.api.asked.find((a) => a.text.includes("open-the-session") && a.body.tools !== undefined)!;
+  const tool = `mcp__${/mcp__(moss_[0-9a-f]+)__ListSessions/.exec(first.text)![1]}__Sessions`;
+  mkdirSync(join(w.work, "lamps"));
+  w.api.answer("have-it-done", { call: tool, input: { do: "start", task: "count-the-lamps", title: "Lamps", folder: join(w.work, "lamps") } });
+  // (Both conversations carry the task from here on.)
+  w.api.answer("count-the-lamps", ...Array.from({ length: 4 }, () => ({ say: "Three lamps." })));
+  await w.ask(id, "have-it-done");
+  const begun = async () => (await list()).find((s) => s.startedBy?.session === id);
+  await w.until("the session it started", async () => (await begun()) !== undefined);
+  const child = (await begun())!;
+  expect(await view(child.id)).toMatchObject({ title: "Lamps", level: env, root: "home/Studio/work/lamps", backend: "moss-code" });
+  await w.until("its answer here", async () => (await w.events(id)).some((e) => e.type === "agent_finished" && e.agent === child.id && e.text === "Three lamps."));
+  // The task is that session's message there, never the person's.
+  const there = await w.events(child.id);
+  expect(there.filter((e) => e.type === "user_message")).toEqual([]);
+  expect(there.find((e) => e.type === "session_message")).toMatchObject({ fromSession: id, text: expect.stringMatching(/^count-the-lamps\n/) });
+  // The person's last choice on the start page is their own.
+  expect(JSON.stringify(await app!.request("agent.recent", {}))).toContain("home/Studio/work");
+  expect(JSON.stringify(await app!.request("agent.recent", {}))).not.toContain("lamps");
+});
+
 test.skipIf(process.platform === "win32")("a coding session's agent opens a terminal: the person answers its program there, and it reads what came out; outside the sandbox by the session's level", async () => {
   const w = await engine();
   const said = (m: string) => (w.api.asked.some((a) => a.text.includes(m)) ? w.results(m) : []);

@@ -42,6 +42,7 @@ import { composerOffersMethods } from "../../sessions/composer-offers";
 import { sessionSearch } from "../../sessions/search-rpc";
 import { wireSessionWork } from "../../sessions/work/rpc";
 import { doored } from "../../links/tests/doored";
+import { sessionDeliveryCheck } from "../../links/bot-relay";
 import { closePair, LAPTOP, make, STUDIO, type Pair } from "./pair";
 import { waitFor, type World, type WorldOptions } from "./world";
 
@@ -64,8 +65,8 @@ type Break = (call: AgentPlaceCall, computer: string, params: Record<string, unk
 /** A paired phone, by an id as a device has one. */
 const PHONE = "phonepaired00000000";
 
-function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldOptions, "noPictures" | "extraOption" | "quirks" | "extraBackends" | "backendId"> = {}) {
-  const p = make({ a: { durableHost: true, namedHost: true, ...(more.quirks === undefined ? {} : { quirks: more.quirks }), ...(more.backendId === undefined ? {} : { backendId: more.backendId }), script: (scripts.a ?? [[{ say: "Done." }]]) as never }, b: { durableHost: true, namedHost: true, ...more, script: (scripts.b ?? [[{ say: "All here." }]]) as never } });
+function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldOptions, "noPictures" | "extraOption" | "quirks" | "extraBackends" | "backendId" | "sessionCalls" | "sessionStart" | "panel" | "pluginTools" | "forward"> = {}) {
+  const p = make({ a: { durableHost: true, namedHost: true, ...(more.quirks === undefined ? {} : { quirks: more.quirks }), ...(more.backendId === undefined ? {} : { backendId: more.backendId }), ...(more.sessionStart === undefined ? {} : { sessionCalls: more.sessionCalls, sessionStart: more.sessionStart, panel: more.panel, pluginTools: more.pluginTools, forward: more.forward }), script: (scripts.a ?? [[{ say: "Done." }]]) as never }, b: { durableHost: true, namedHost: true, ...more, script: (scripts.b ?? [[{ say: "All here." }]]) as never } });
   const root = p.a.project;
   git(root, "init", "-q", "-b", "main");
   put(root, { "a.txt": "one\n", ".gitignore": ".env\nnode_modules/\n" });
@@ -711,6 +712,71 @@ describe("a session on another environment", () => {
     expect(await agent({ do: "archive", session: id })).toMatchObject({ isError: false });
     await back(w);
     await waitFor(() => w.there.host.get(id)?.archived === true, "archived on Laptop too");
+  });
+
+  /** Two environments where an agent may start sessions, as the engine hands it on: the person's own start, `by` its session. */
+  const starting = (a: unknown[], b: unknown[] = []) => {
+    const judged: unknown[] = [], shelf: { w?: W; no?: string } = {};
+    const w = shelf.w = world({ a, b }, {
+      // (As the outbox and the other environment's door do it: judged there, and tried again until that one has the sender's copy.)
+      forward: async (view, input, o) => {
+        const [to, from] = view.computer === "Laptop" ? [shelf.w!.there.host, "Studio"] : [shelf.w!.host, "Laptop"];
+        const check = sessionDeliveryCheck({ host: to, bots: { has: () => false, computerFor: () => undefined }, computer: () => view.computer });
+        await waitFor(() => { try { check(view.id, input, { device: "", computer: from! }); return true; } catch (err) { if (err instanceof ContractError && err.code === "busy") return false; throw err; } }, "the sender's copy");
+        return to.deliver(view.id, { ...input, ...(o.deliveryId === undefined ? {} : { deliveryId: o.deliveryId }) } as never, { ...(o.engine === undefined ? {} : { engine: o.engine }) });
+      },
+      sessionCalls: async () => ({ sessions: [] }), panel: { show: () => {}, treePath: () => undefined },
+      sessionStart: ({ title, ...p }, by) => shelf.w!.starts["agent.start"]!(p, { caller: { kind: "user", client: "app" }, by: { ...by, ...(title === undefined ? {} : { title }) } }) as Promise<{ session: string }>,
+      pluginTools: { watch: () => () => {}, tools: async () => [], call: async () => ({ content: [], isError: true }), judge: async (_s: unknown, _c: unknown, c: { served: string; startsSession?: unknown }) => { judged.push([c.served, c.startsSession]); return shelf.no === undefined ? { allowed: true } : { allowed: false, message: shelf.no }; } } as never,
+    });
+    return { w, judged, shelf };
+  };
+  const starts = (input: object) => [{ mcp: { server: "$bridge", tool: "Sessions", input: { do: "start", ...input }, ask: false } }, { say: "Begun." }];
+  const answers = (w: W) => w.p.a.report("mcp-result").map((r) => JSON.stringify(r));
+  const inputs = (host: DurableSessionHost, id: string) => host.history(id).flatMap((r) => (r.type === "input" ? [r.input as { from: string; text: string; session?: string; agent?: string }] : []));
+  const startedBy = (w: W, id: string) => w.host.list().find((v) => v.startedBy?.kind === "session" && v.startedBy.session === id);
+
+  for (const where of ["Studio", "Laptop"] as const) {
+    test(`an agent on Studio starts one on ${where}: under its own, at its level at most, the task as its own words; the answer comes back to it, what the person does there doesn't`, async () => {
+      const folder = `home/${where}/project1`;
+      // (Each scripted agent begins the script at its first turn, one on Studio that was started too.)
+      const { w, judged } = starting([[{ say: "Ready." }], starts({ task: "Write the tests.", title: "Tests", ...(where === "Studio" ? {} : { folder }) }), [{ say: "Good." }]], [[{ say: "Ready." }], [{ say: "For you." }]]);
+      w.p.a.level = "ask";
+      const id = await session(w);
+      w.p.a.level = "automatic";
+      await say(w, id, "Have the tests written");
+      const child = (await waitFor(() => startedBy(w, id), "the session it started").catch((err: unknown) => { throw new Error(`${String(err)}: ${answers(w).join()}`); })).id;
+      expect(judged).toEqual([["mcp__moss__Sessions", { folder, agent: "fake" }]]);
+      const host = where === "Studio" ? w.host : w.there.host;
+      expect(w.host.get(child)).toMatchObject({ startedBy: { kind: "session", session: id }, title: "Tests", level: "ask", computer: where, root: folder });
+      oneKeeper(w, child, where);
+      await idle(w, child, 1, host);
+      expect(inputs(host, child).map((i) => [i.from, i.session, i.text.split("\n")[0]])).toEqual([["session", id, "Write the tests."]]);
+      // Its answer, once, as a finished agent's.
+      await waitFor(() => inputs(w.host, id).length === 3, "its answer back");
+      expect(inputs(w.host, id).slice(2).map((i) => [i.from, i.agent, i.text])).toEqual([["task-notification", child, "Ready."]]);
+      if (where === "Studio") return;
+      // The person writes there themselves: between the two of them.
+      await say(w, child, "And for me?", host);
+      await idle(w, child, 2, host);
+      await new Promise((done) => setTimeout(done, 300));
+      expect(inputs(w.host, id)).toHaveLength(3);
+    });
+  }
+
+  test("an agent's start is not made where it is judged no, in the whole home, in no folder of the tree, and on a MOSS too old to keep one; it is told why", async () => {
+    for (const [input, why, no] of [
+      [{ folder: "home/Studio" }, "may not hold MOSS's own folders", undefined], [{ folder: "home/Studio/.notes" }, "a session an agent starts works in a folder of your own", undefined], [{ folder: "somewhere" }, "whole path", undefined],
+      [{}, "the person declined it", "Sessions was refused: the person declined it."], [{ folder: "home/Laptop/project1" }, "Laptop's MOSS is older", undefined],
+    ] as const) {
+      const { w, shelf } = starting([starts({ task: "Go.", ...input })]);
+      w.box.broken = (c) => { if (c === "session.begin") throw new OlderPlace("refused", "Laptop's MOSS is older"); };
+      if (no !== undefined) shelf.no = no;
+      mkdirSync(join(w.p.a.userHome, ".notes"), { recursive: true });
+      const id = await session(w);
+      expect([startedBy(w, id), answers(w).join()]).toEqual([undefined, expect.stringContaining(why)]);
+      await closePair();
+    }
   });
 
   test("a file from the phone on Studio, in the running conversation: Laptop's agent opens it there", async () => {

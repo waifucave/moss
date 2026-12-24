@@ -549,6 +549,13 @@ export function outsideSandboxInputError(tool: string, input: Record<string, unk
  *  the core's own door for it (`agentToolJudge`), never by a model's call. */
 export interface OutsideTabContext { outsideTab?: { cwd: string } }
 
+/** A coding session's agent starts another session of the person's (`Sessions`), said by the core's own door for it as `outsideTab` is: the folder in
+ *  the tree, the agent, and the model where one was named. */
+export interface StartsSession { folder: string; agent: string; model?: string }
+export interface StartsSessionContext { startsSession?: StartsSession }
+export const SESSION_START_TITLE = "Start a session";
+export const SESSION_START_SENTENCE = "It works by itself at this session's level or below, and shows in your list.";
+
 /** The card's sentence for a command that leaves the sandbox, the same on macOS, Windows and Linux (on each the command runs as the person): MOSS's own words, so a `text` field. */
 export const OUTSIDE_SANDBOX_SENTENCE = "It runs as you, with the network and everything your account can reach.";
 
@@ -841,6 +848,23 @@ export function botApprovalCheck(
     // doors): the card says a page asks, never the model, and it is a card EVERY time with no "always": a saved "always allow"
     // for a model's call of the tool never covers a page's calls (no rule key to match), and a page's answer can never be saved
     // to cover the model's. Read-only and the tool setting's block still refuse before any card, as for a model's call.
+    const starts = (ctx as StartsSessionContext).startsSession;
+    if (starts !== undefined) {
+      // The level decides, as for any act of the session's: read only refuses, automatic starts it, the reviewer judges it where it judges, and a
+      // card has the whole task and where it works. Each time: a kept rule would be for a task nobody read.
+      const said = (s: string) => plainOf(s.toWellFormed()).slice(0, 4000);
+      const task = typeof input.task === "string" ? input.task : "";
+      req.fields.title = { type: "text", text: SESSION_START_TITLE };
+      req.fields.what = { type: "text", text: SESSION_START_SENTENCE };
+      req.fields.detail = { type: "code", code: shownCode(task), language: "text" };
+      // (`host`: what the reviewer reads of where, beside the task.)
+      req.fields.host = { type: "code", code: said(starts.folder) };
+      req.fields.source = { type: "rows", rows: [{ label: "Agent", value: said(starts.agent) }, ...(starts.model === undefined ? [] : [{ label: "Model", value: said(starts.model) }])] };
+      req.words = { ...req.words, act: "start a session", labels: { ...req.words?.labels, what: "Good to know", detail: "What it is asked to do", host: "Folder", source: "Works with" }, said: ["title"] };
+      startsOn(req, /^home\/([^/]+)/.exec(starts.folder)?.[1], ctx, opts.levelOf);
+      req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+      delete req.ruleKey;
+    }
     const page = (ctx as { pageAsking?: { plugin: string } }).pageAsking;
     if (page !== undefined) {
       const said = (x: string) => plainOf(x.toWellFormed()).slice(0, 300);

@@ -425,6 +425,7 @@ export interface DaemonAgentsInput {
   deviceLine?: AgentsOptions["deviceLine"];
   tellPerson?: AgentsOptions["tellPerson"];
   sessionCalls?: AgentsOptions["sessionCalls"];
+  sessionStart?: AgentsOptions["sessionStart"];
   /** The site of a page kept closed to an agent's web reading (the manager's `panel.closedSite`). */
   closedSite?: NonNullable<AgentsOptions["panel"]>["closedSite"];
   memoryFolder?: AgentsOptions["memoryFolder"];
@@ -909,6 +910,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.deviceLine ? { deviceLine: a.deviceLine } : {}),
             ...(a.tellPerson ? { tellPerson: a.tellPerson } : {}),
             ...(a.sessionCalls ? { sessionCalls: a.sessionCalls } : {}),
+            ...(a.sessionStart ? { sessionStart: a.sessionStart } : {}),
             panel: { show: (id, what) => d.host.setShows(id, what), treePath: (real) => n.tree.toTreePath(here, real) ?? undefined, ...(a.closedSite ? { closedSite: a.closedSite } : {}) },
             terminals: {
               agent: agentTabs, treePath: (real) => n.tree.toTreePath(here, real) ?? undefined,
