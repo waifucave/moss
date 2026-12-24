@@ -14,6 +14,9 @@
 //   bun scripts/acceptance/screen-joined.ts --helper <moss-screen> --harness <screen-harness> --link <moss-link> [--relay]
 // With --page the same two engines and links carry a page instead of a screen: a coding session that runs on Beta, a dev server it has there, and MOSS Code's browser
 // panel on Alpha, which finds the server, opens its page in Beta's browser and shows its live picture; a press and typing in the picture reach the page itself.
+// With --sessions they carry sessions: one begun on Beta stands in the list of MOSS Code's window on Alpha, its conversation comes when it is opened, a message
+// typed there is answered on Beta, and the cards of its steps are shown in that window: pressed there the step runs on Beta, answered on Beta they go, and with
+// Beta away the card says so.
 // With --relay the two links have only the product's default relay between them (a few megabytes go through it): the smaller video.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -40,7 +43,7 @@ const arg = (name: string): string => {
   if (v === undefined || !existsSync(v)) { console.error(`screen-joined: --${name} <path> is missing or names no file`); process.exit(2); }
   return resolve(v);
 };
-const RELAY = process.argv.includes("--relay"), PAGE = process.argv.includes("--page");
+const RELAY = process.argv.includes("--relay"), PAGE = process.argv.includes("--page"), SESSIONS = process.argv.includes("--sessions");
 if (RELAY && process.env.GITHUB_ACTIONS !== "true") throw new Error("--relay sends pictures through a public relay: a runner only");
 const HELPER = arg("helper"), HARNESS = arg("harness"), LINK = arg("link");
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -269,12 +272,104 @@ async function listed(e: Engine): Promise<string> {
   return J({ sessions, computers });
 }
 
+/** The run's model on an engine. */
+async function signIn(e: Engine): Promise<void> {
+  const auth = await until("plugin.auth.list served", 90_000, () => e.app.request<{ auth: { index: number; method: string }[] }>("plugin.auth.list", { id: "moss/model-anthropic" }));
+  await e.app.request("plugin.auth.signIn", { id: "moss/model-anthropic", index: auth.auth.find((a) => a.method === "api-key")!.index, key: dummyKey });
+}
+
+/** Beta's sessions and their cards in the window on Alpha (`--sessions`). */
+async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
+  await signIn(beta);
+  const work = join(beta.user, "work", "app");
+  mkdirSync(work, { recursive: true });
+  // Begun on Beta itself: nobody on Alpha asked for it.
+  const session = (await beta.app.request<{ session: string }>("agent.start", { backend: "moss-code", computer: "Beta", root: "home/Beta/work/app", model: "anthropic/claude-opus-5-5", prompt: "ACCEPTANCE-TAG-BEGUNONBETA" }, 60_000)).session;
+  await beta.app.request("session.setLevel", { id: session, level: "ask" });
+  row("session", session);
+  const cardsOf = async (e: Engine): Promise<Card[]> => (await e.app.request<{ cards: (Card & { session?: string })[] }>("card.list")).cards.filter((c) => c.session === session);
+  /** The sealed buttons of a card in the window, and the middle of the one that allows this once. */
+  const allow = async (card: string): Promise<{ doc: string; x: number; y: number } | undefined> => {
+    for (const d of await cdp.documents()) {
+      if (!d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card)}/`)) continue;
+      const at = await cdp.centerOf(d.session, ".seal-button[data-kind=approve]:not([data-remember])").catch(() => undefined);
+      if (at !== undefined) return { doc: d.session, ...at };
+    }
+    return undefined;
+  };
+  const says = async (words: string): Promise<boolean> => {
+    for (const d of await cdp.documents()) if ((await cdp.evaluate(d.session, `(document.body?.innerText ?? "").includes(${J(words)})`).catch(() => false)) === true) return true;
+    return false;
+  };
+  const say = async (text: string): Promise<void> => {
+    await press("the message box", ".cl-composer textarea");
+    const box = await until("the message box's page", 10_000, () => docWith(".cl-composer textarea"));
+    await cdp.send("Input.insertText", { text }, box);
+    for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, box);
+  };
+  const rests = (): Promise<unknown> => until("the session to rest on Beta", 60_000, async () => (await beta.app.request<{ session: { status?: string } }>("session.get", { id: session })).session.status === "idle");
+  /** Asks, in the window on Alpha, for one command on Beta; its card as Beta raised it. */
+  const ask = async (file: string): Promise<string> => {
+    await rests();
+    await say(`ACCEPTANCE-CALLS ${J([{ tool: "Bash", input: { command: `touch ${file}`, description: `Create ${file}` } }])}`);
+    return (await until(`Beta's card for ${file}`, 90_000, async () => (await cardsOf(beta))[0])).id;
+  };
+
+  const port = startApp("app", alpha);
+  cdp = await until("the app's devtools", 90_000, () => Cdp.connect(port).catch(() => undefined), 500);
+  try {
+    await until("the window's shell", 120_000, () => docWith(".cl-window, .cl-sidebar, [data-moss-welcome-step]"));
+    await signIn(alpha);
+    if ((await until("the setup guide", 30_000, () => docWith("[data-moss-welcome=skip]")).catch(() => undefined)) !== undefined) await press("Skip for now", "[data-moss-welcome=skip]").catch(() => undefined);
+    const there = await until("the session on Alpha", 60_000, async () => (await alpha.app.request<{ session: { computer: string } }>("session.get", { id: session })).session);
+    check("begun_on_beta_it_is_listed_on_alpha", there.computer === "Beta", there.computer);
+    for (const d of await cdp.documents()) await cdp.sessionRowCenter(d.session, session).catch(() => undefined);
+    await press("the session's row", sessionRowSelector(session), 60_000);
+    check("its_conversation_comes_when_it_is_opened", await until("the words from Beta", 30_000, () => says("ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-BEGUNONBETA")).then(() => true, () => false));
+    await rests();
+    await say("ACCEPTANCE-TAG-SAIDONALPHA");
+    check("a_message_typed_here_is_answered_from_beta", await until("the answer", 60_000, () => says("ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-SAIDONALPHA")).then(() => true, () => false));
+
+    // Pressed here: Beta takes the answer, its step runs there, and the card goes on both.
+    const first = await ask("first.txt");
+    check("its_card_is_shown_here", await until("the card's buttons in the window", 45_000, () => allow(first)).then(() => true, () => false), J((await cardsOf(alpha)).map((c) => c.id === first)));
+    // (Drawn for a moment first, as it is when a person has read it.)
+    await sleep(1_500);
+    const at = await until("Allow once", 20_000, () => allow(first));
+    await cdp.click(at.doc, at.x, at.y);
+    check("pressed_here_the_step_runs_on_beta", await until("the file on Beta", 60_000, () => existsSync(join(work, "first.txt"))).then(() => true, () => false), (/sealed: (?:answer|core)[^\n]*/g.exec(logOf("app"))?.[0] ?? "no press").slice(0, 160));
+    check("it_is_closed_on_both", await until("no card left", 20_000, async () => (await cardsOf(alpha)).length + (await cardsOf(beta)).length === 0).then(() => true, () => false));
+
+    // Answered on Beta: it goes here too, and nothing ran.
+    const second = await ask("second.txt");
+    await until("the second card's buttons in the window", 45_000, () => allow(second));
+    const card = (await cardsOf(beta)).find((c) => c.id === second)!;
+    await beta.app.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
+    const frame = await beta.app.request<{ channel: string }>("card.frame", { id: second });
+    const said = await beta.app.request<{ accepted: boolean; reason?: string }>("card.answer", { id: second, hash: card.hash, option: card.options.find((o) => o.kind === "deny")!.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
+    await beta.app.request("presence.report", { windows: [] });
+    check("answered_on_beta_it_goes_here_too", said.accepted && await until("the card gone here", 20_000, async () => (await cardsOf(alpha)).length === 0 && (await allow(second)) === undefined).then(() => true, () => false), said.reason ?? "");
+    check("denied_there_nothing_ran", !existsSync(join(work, "second.txt")));
+
+    // Beta away: the card stays, and says so before anyone presses.
+    const third = await ask("third.txt");
+    await until("the third card's buttons in the window", 45_000, () => allow(third));
+    check("reachable_the_card_says_nothing_of_it", !(await says("can't be reached now. You can answer once it is back.")));
+    process.kill(-children.find((c) => c.name === "Beta")!.proc.pid!, "SIGTERM");
+    check("beta_away_the_card_says_so", await until("the line on the card", 90_000, () => says("Beta can't be reached now. You can answer once it is back.")).then(() => true, () => false));
+    check("and_it_stays", (await cardsOf(alpha)).some((c) => c.id === third));
+  } catch (e) {
+    row("window_text", (await windowText().catch(() => "(unread)")).slice(0, 4000));
+    for (const e of [alpha, beta]) row(`listed_on_${e.name}`, await listed(e));
+    for (const [name, about] of [["Alpha", /cards: |sessions: |\[approvals\]/], ["Beta", /cards: |sessions: |\[approvals\]/], ["app", /sealed: |card: /]] as const) for (const l of logOf(name).split("\n").filter((x) => about.test(x)).slice(-15)) row(`log_${name}`, l.slice(0, 300));
+    throw e;
+  } finally {
+    cdp.close();
+  }
+}
+
 /** A page of Beta's in Alpha's browser panel (`--page`). */
 async function pageRows(alpha: Engine, beta: Engine): Promise<void> {
-  const signIn = async (e: Engine): Promise<void> => {
-    const auth = await until("plugin.auth.list served", 90_000, () => e.app.request<{ auth: { index: number; method: string }[] }>("plugin.auth.list", { id: "moss/model-anthropic" }));
-    await e.app.request("plugin.auth.signIn", { id: "moss/model-anthropic", index: auth.auth.find((a) => a.method === "api-key")!.index, key: dummyKey });
-  };
   // Beta's own app runs Beta's pages, as on a person's computer.
   startApp("app-beta", beta);
   await signIn(beta);
@@ -307,7 +402,7 @@ async function pageRows(alpha: Engine, beta: Engine): Promise<void> {
     await until("the window's shell", 120_000, () => docWith(".cl-window, .cl-sidebar, [data-moss-welcome-step]"));
     await signIn(alpha);
     if ((await until("the setup guide", 30_000, () => docWith("[data-moss-welcome=skip]")).catch(() => undefined)) !== undefined) await press("Skip for now", "[data-moss-welcome=skip]").catch(() => undefined);
-    // Started from here, on Beta, as a person does: Beta keeps it and it is listed here too. One begun on Beta itself is not (session-records.ts).
+    // Started from here, on Beta, as a person does: Beta keeps it and it is listed here too.
     const session = (await alpha.app.request<{ session: string }>("agent.start", { backend: "moss-code", computer: "Beta", root: "home/Beta/work/app", model: "anthropic/claude-opus-5-5", prompt: "Hello" }, 60_000)).session;
     row("session", session);
     const there = await until("the session on Alpha", 60_000, async () => (await alpha.app.request<{ session: { computer: string } }>("session.get", { id: session })).session);
@@ -356,12 +451,12 @@ async function main(): Promise<void> {
   const [alpha, beta] = await Promise.all([
     // Alpha has the helper too, as every installed Mac does: it puts on the clipboard there what is copied on Beta.
     engine("Alpha", { MOSS_ACCEPTANCE_SCREEN_HELPER: HELPER }, { providers: { anthropic: { baseUrl: fake.url } } }),
-    engine("Beta", { MOSS_ACCEPTANCE_SCREEN_HELPER: HELPER }, PAGE ? { providers: { anthropic: { baseUrl: fake.url } } } : {}),
+    engine("Beta", { MOSS_ACCEPTANCE_SCREEN_HELPER: HELPER }, PAGE || SESSIONS ? { providers: { anthropic: { baseUrl: fake.url } } } : {}),
   ]);
   row("engines_up", true);
   await pair(alpha, beta);
   check("paired_over_two_link_sidecars", true);
-  if (PAGE) { try { return await pageRows(alpha, beta); } finally { fake.close(); } }
+  if (PAGE || SESSIONS) { try { return await (PAGE ? pageRows : sessionRows)(alpha, beta); } finally { fake.close(); } }
   const listed = await alpha.app.request<{ displays: { id: number; width: number; height: number; scale: number; main: boolean }[]; reason?: string; os?: string }>("screen.remote.displays", { computer: "Beta" });
   const display = listed.displays.find((d) => d.main) ?? listed.displays[0];
   check("beta_lists_a_display", display !== undefined, listed.reason ?? `${listed.os} ${display?.width}x${display?.height}@${display?.scale}`);
