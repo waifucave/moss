@@ -15,6 +15,7 @@ import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "../.
 import { AGENT_MESSAGE_LABEL, AGENT_REPORT_LABEL, OUTBOUND_DELIVERY_EVENT, outboxHooks, placedAgentMessage } from "../../bots/wiring";
 import { linkBotRelay, linkDeliverySender, mountSessionDelivery, mountSessionDoors, outboxRelay, sessionDeliveryCheck } from "../bot-relay";
 import { LinkOutbox } from "../outbox";
+import { MainLease } from "../../lease/lease";
 import { relayUserMessage } from "../relay";
 import { mountPeerUserMessageDoor, peerSessionMethods, sessionsMethods } from "../../bots/rpc";
 import { allowedMethods, SESSIONS_METHODS, type Caller } from "@waifucave/moss-protocol";
@@ -50,7 +51,7 @@ async function twoComputers() {
 }
 
 /** `windowMs`: how long a message or a stop is tried for a computer out of reach (short here; 30 s in MOSS). */
-async function computers<N extends Name>(names: readonly N[], o: { runner?: Name; doors?: Partial<Record<N, Doors>>; peerAgents?: Partial<Record<N, Map<string, { device: string; bot?: string }>>>; windowMs?: number; pairOnly?: readonly (readonly [N, N])[] } = {}) {
+async function computers<N extends Name>(names: readonly N[], o: { runner?: Name; doors?: Partial<Record<N, Doors>>; peerAgents?: Partial<Record<N, Map<string, { device: string; bot?: string }>>>; windowMs?: number; lease?: Record<N, Pick<MainLease, "fence" | "isStale">>; pairOnly?: readonly (readonly [N, N])[] } = {}) {
   const c = await makeLinkCluster(names, { clock: wall, pairAll: o.pairOnly === undefined, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
   for (const [a, b] of o.pairOnly ?? []) await c.pair(a, b);
   stops.push(() => c.close());
@@ -62,6 +63,7 @@ async function computers<N extends Name>(names: readonly N[], o: { runner?: Name
     const home = tempDir();
     const outbox = new LinkOutbox({
       dir: join(home, "run", "outbox"), now: () => wall.now(), retryFirstMs: 30, retryMaxMs: 100, answerWaitMs: 2_000, offlineWindowMs: o.windowMs ?? 300,
+      ...(o.lease === undefined ? {} : { fence: () => o.lease![name].fence() }),
       send: linkDeliverySender({ transport: dev.transport, registry: dev.registry, self: () => name }),
       watchLinks: (fn) => dev.transport.watch((v) => { if (v.up) { const n = dev.registry.get(v.peer)?.computer; if (n) fn(n); } }),
     });
@@ -72,7 +74,7 @@ async function computers<N extends Name>(names: readonly N[], o: { runner?: Name
     const doors = o.doors?.[name] ?? "both";
     const peerAgents = o.peerAgents?.[name];
     if (doors === "both") {
-      stops.push(mountSessionDoors({ transport: dev.transport, registry: dev.registry, host: b.host, bots: b.bots, computer: () => name, outbox, ...(peerAgents ? { peerAgents } : {}) }));
+      stops.push(mountSessionDoors({ transport: dev.transport, registry: dev.registry, host: b.host, bots: b.bots, computer: () => name, outbox, ...(peerAgents ? { peerAgents } : {}), ...(o.lease === undefined ? {} : { isStale: (epoch: number, scope?: string) => o.lease![name].isStale(epoch, scope) }) }));
     } else if (doors === "deliver") {
       // An older MOSS: the delivery door as it was before the stop's.
       stops.push(mountSessionDelivery(dev.transport, dev.registry, (session, input, _from, meta) => b.host.deliver(session, meta.deliveryId === undefined ? input : { ...input, deliveryId: meta.deliveryId }), {
@@ -121,6 +123,38 @@ describe("a session's message to a session another environment runs", () => {
     // Laptop's copy took nothing: the delivery is Studio's record, and nothing waits on Laptop.
     expect(w.laptop.outbox.waiting).toBe(0);
     expect(w.laptop.host.history("c_project1").filter((x) => x.type === "input")).toEqual([]);
+  });
+
+  test("without an account each environment counts a lease of its own: what a coding session is told and reported from the one that never ran the bots arrives at once, and so does its stop", async () => {
+    const lone = (self: string) => new MainLease({ self, clock: wall, scope: () => undefined });
+    const lease = { Studio: lone("Studio"), Laptop: lone("Laptop") };
+    await lease.Studio.acquire({ byUser: true });
+    expect([lease.Studio.fence(), lease.Laptop.fence()]).toEqual([{ scope: "local", epoch: 1 }, { scope: "local", epoch: 0 }]);
+    const w = await computers(["Studio", "Laptop"], { runner: "Studio", lease });
+    const member = { id: "c_member01", kind: "coding" as const, computer: "Laptop", title: "Member" };
+    w.laptop.host.open(member, new FakeSessionDriver());
+    w.studio.host.ingest(w.laptop.host.get(member.id)!, w.laptop.host.history(member.id), { from: w.laptop.dev.id, late: false });
+    const told = await w.laptop.host.deliver("c_project1", { from: "note", label: "Project", text: "The person put a session into this project.", by: { kind: "core" } });
+    expect("waitingFor" in told).toBe(false);
+    const report = await w.laptop.host.deliver("c_project1", { from: "task-notification", agent: member.id, backend: "fake", stopReason: "end_turn", text: "The harbour is drawn.", transcript: "agents/c_member01/acp.ndjson" });
+    expect("waitingFor" in report).toBe(false);
+    expect(w.studio.host.history("c_project1").flatMap((x) => (x.type === "input" ? [(x.input as { text: string }).text] : []))).toEqual(["The person put a session into this project.", "The harbour is drawn."]);
+    expect(w.laptop.outbox.waiting).toBe(0);
+    await w.laptop.host.stop("c_project1", "stopped");
+    expect(w.studio.host.get("c_project1")?.status).toBe("stopped");
+  });
+
+  test("a bot's message from an earlier lease still waits for its environment to catch up, to a coding session too", async () => {
+    let epoch = 1;
+    const at = (e: () => number) => ({ fence: () => ({ scope: "account", epoch: e() }), isStale: (n: number) => n < 2 });
+    const w = await computers(["Studio", "Laptop"], { lease: { Studio: at(() => 2), Laptop: at(() => epoch) } });
+    const sent = w.laptop.host.deliver("c_project1", fromAlpha("please run the tests"));
+    await Bun.sleep(150);
+    expect(w.studio.host.history("c_project1").filter((x) => x.type === "input")).toEqual([]);
+    epoch = 2;
+    await sent;
+    await until(() => w.laptop.outbox.waiting === 0);
+    expect(w.studio.host.history("c_project1").filter((x) => x.type === "input")).toHaveLength(1);
   });
 
   test("the coding session answers the bot back once the bot messaged it first", async () => {

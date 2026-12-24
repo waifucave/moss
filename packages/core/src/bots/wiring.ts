@@ -30,7 +30,7 @@ import { BotGate } from "./gate";
 import { soleComputer, type MainComputer } from "./main-computer";
 import { sessionsMethods, type MethodHandler, type SessionsMethodsDeps } from "./rpc";
 import { BotService, type BotRelay, type BotServiceOptions, type DriverFactory } from "./service";
-import { AGENT_REPORT_LABEL, type OutboxHooks } from "../links/outbox";
+import { AGENT_REPORT_LABEL, senderOfInput, type OutboxHooks } from "../links/outbox";
 import { botToolDefs, SendLimiter, type AgentRows, type CoreToolDef } from "./tools";
 import { turnMayStart, type UpdateGateLike } from "./update-gate";
 import { RoutineEngine, type RoutineEngineOptions } from "../routines/engine";
@@ -268,20 +268,6 @@ export function triggerOwnersFrom(registry: Pick<PluginRegistry, "entries">): (t
   return (type) => registry.entries("triggers")
     .filter((c) => c.state === "active" && (c.entryId === type || (c.value as { type?: unknown }).type === type))
     .map((c) => c.pluginId);
-}
-
-/** The session that sent a delivered input, when one did. */
-function senderOfInput(input: DeliveredInput): string | undefined {
-  switch (input.from) {
-    case "bot":
-    case "session":
-      return input.session;
-    case "agent":
-    case "task-notification":
-      return input.agent;
-    default:
-      return undefined;
-  }
 }
 
 /** The core record in a sending session's own log of a message it sent that waits for another computer (the outbox's
