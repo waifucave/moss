@@ -35,13 +35,14 @@ export interface SessionStart { backend: string; computer: string; root: string;
 /** What the model may say of one. */
 export interface SessionBegin { folder?: string; agent?: string; model?: string; effort?: string; worktree: boolean; title?: string }
 
-const DOING = ["start", "propose", "list", "read", "search", "rename", "pin", "unpin", "group", "archive", "unarchive", "model"] as const;
+const DOING = ["start", "propose", "list", "read", "search", "rename", "pin", "unpin", "group", "archive", "unarchive", "model", "watch", "unwatch"] as const;
 
 export const SESSIONS: BridgeToolDef = {
   name: "Sessions",
   description: [
     "The user's coding sessions, on every environment of theirs: `list` them (`archived` for the ones in the archive), `read` what was said in one, `search` all of them by words;",
     "`rename`, `pin`, `unpin`, `group` (a label; an empty one takes it off), `archive` or `unarchive` one, or set its `model` and effort.",
+    "`watch` one that works, whoever started it: you get one message when it is done, so don't wait or ask meanwhile; `unwatch` ends that. One you started yourself tells you anyway.",
     "`start` a session of its own for a `task` that stands apart from yours: it begins at once, the user sees it under yours in their list, and its answer comes back to you when it is done. Write the task whole: it knows nothing of this conversation.",
     "`propose` one instead when it is work the user may want and didn't ask for: a card with your `title` and `task` stays in this conversation, they start it or set it aside, and you go on without waiting. One at a time, and not again once it was set aside; `list` says what became of it.",
     "Change one when the user asked for it or plainly wants it, and say what you changed. Deleting a session, its approval level and its cards are the user's alone.",
@@ -95,6 +96,8 @@ export async function sessionsCall(raw: unknown, o: {
   begin?(p: SessionBegin, task: string): Promise<{ session: string; unsaid?: string; silent?: true } | { refused: string }>;
   /** Leaves a card for the person in the conversation. Without it none is proposed here. */
   propose?(p: SessionBegin, task: string): Promise<{ refused: string } | undefined>;
+  /** Hears once when that session is done; false: it is at rest already, or (`off`) wasn't watched. Without it none is watched here. */
+  watch?(session: string, off?: true): boolean;
   /** What this session proposed, and what became of each. */
   proposed?(): readonly { title: string; state: "open" | "started" | "dismissed"; session?: string }[];
 }): Promise<{ text: string; isError: boolean }> {
@@ -169,8 +172,14 @@ export async function sessionsCall(raw: unknown, o: {
         ...(older ? [`(There is more before it: read again with before ${String(first ?? page.events[0]?.seq ?? 0)}.)`] : []),
       ].join("\n\n"));
     }
-    if (o.readOnly) return no("This session is set to read only, so it changes no session.");
     const named = id === o.self ? "This session" : s.title === undefined ? id : quoted(s.title);
+    if (doing === "watch" || doing === "unwatch") {
+      if (id === o.self) return no("That is your own session.");
+      if (o.watch === undefined) return no("Sessions can't be watched here.");
+      if (doing === "unwatch") return o.watch(id, true) ? yes(`${named} isn't watched any more.`) : no(`You don't watch ${named}.`);
+      return o.watch(id) ? yes(`You get a message when ${named} is done. Don't wait for it.`) : no(`${named} is at rest already: read it.`);
+    }
+    if (o.readOnly) return no("This session is set to read only, so it changes no session.");
     const organize = async (edit: Record<string, unknown>, said: string) => { await o.ask("session.organize", { id, edit }); return yes(said); };
     if (doing === "rename") { const title = words("title").replace(/\s+/g, " ").slice(0, 200); return title === "" ? no("Name the title.") : await organize({ title }, `${named} is called ${quoted(title)} now.`); }
     if (doing === "pin" || doing === "unpin") return await organize({ pinned: doing === "pin" }, `${named} is ${doing === "pin" ? "pinned" : "not pinned any more"}.`);

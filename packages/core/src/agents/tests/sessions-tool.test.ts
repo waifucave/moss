@@ -119,3 +119,13 @@ test("a coding session of the person's has it, loaded when needed; a bot's agent
   expect((await ask(bots)).isError).toBe(true);
   expect((await h.tools(bots)).tools.map((t) => t.name)).not.toContain(SESSIONS.name);
 });
+
+test("watch: a message when another session is done; its own, one at rest and one unknown are refused, at read only it may", async () => {
+  const asked: unknown[] = [];
+  const watching = (input: object, answer = true) => sessionsCall(input, { self: "s_me", readOnly: true, ask: async () => ({ sessions: VIEWS }), watch: (id, off) => { asked.push([id, off === true]); return answer; } });
+  expect((await watching({ do: "watch", session: "s_two" })).text).toContain("You get a message when");
+  expect((await watching({ do: "unwatch", session: "s_two" })).isError).toBe(false);
+  expect((await watching({ do: "watch", session: "s_two" }, false)).text).toContain("at rest already");
+  for (const session of ["this", "s_none"]) expect((await watching({ do: "watch", session })).isError).toBe(true);
+  expect(asked).toEqual([["s_two", false], ["s_two", true], ["s_two", false]]);
+});

@@ -40,6 +40,7 @@ import { keptContext, windowOf } from "../sessions/context-kept";
 import { HarnessGroup } from "./bridge/group";
 import { PANEL, panelCall, type PanelShow } from "./bridge/panel";
 import { SETTINGS, settingsCall } from "./bridge/settings";
+import type { SessionWatches } from "../sessions/session-watches";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import { WORKSPACE, workspaceCall, type WorkspaceHere } from "./bridge/workspace";
 import { REPORTS, SESSIONS, STARTED_AT_ONCE, sessionsCall, type SessionBegin, type SessionStart, type SessionsCall } from "./bridge/sessions";
@@ -195,6 +196,8 @@ export interface AgentManagerOptions {
   proposals?(): Pick<SessionProposals, "of" | "propose"> | undefined;
   /** `Workspace`: what this environment gives it of what stands around the code. Without it none is offered it. */
   workspace?(): WorkspaceHere;
+  /** `Sessions`, watch: once those the engine keeps them with are up (`sessions/session-watches.ts`). */
+  sessionWatches?(): Pick<SessionWatches, "watch" | "unwatch"> | undefined;
   /** `Settings`: the default bot's own tools for them, for this session and what started its turn. Without it none is offered it. */
   settings?(session: string, turn: { origin(): TurnOrigin; started?: TurnInput }): readonly CoreToolDef[];
   terminals?: {
@@ -3280,6 +3283,7 @@ export class AgentManager {
             ? await sessionsCall(c.input, {
               self: e.id, readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", ask: (call, params) => this.#o.sessionCalls!(call, params),
               proposed: () => this.#o.proposals?.()?.of(e.id) ?? [],
+              ...((w) => (w === undefined ? {} : { watch: (session: string, off?: true) => (off === true ? w.unwatch(e.id, session) : w.watch(e.id, session)) }))(this.#o.sessionWatches?.()),
               propose: async (p, task) => {
                 const start = this.#startOf(e, p), at = this.#o.proposals?.();
                 if ("refused" in start) return start;

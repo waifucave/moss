@@ -143,6 +143,7 @@ import { awakeWhileWorking, keepAwakeForSessions } from "./lease/awake";
 import type { WorkspaceHere } from "./agents/bridge/workspace";
 import { openWith, programsHere } from "./sessions/open-with";
 import { osOpen } from "./sessions/reply-file-door";
+import { SessionWatches } from "./sessions/session-watches";
 import { PullWatches } from "./sessions/work/watches";
 import { madeByMoss, SessionWorktrees } from "./sessions/work/worktrees";
 import { osPowerKeeper } from "./lease/power";
@@ -524,6 +525,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
   let phoneEnvironments: () => readonly PhoneEnvironment[] = () => [];
   /** What an agent's `Workspace` reaches: each part is here once what it stands on is up. */
   const workspace: WorkspaceHere = {};
+  let sessionWatches: SessionWatches | undefined;
   let openPage: ((session: string, page: { url: string; tab?: string }) => Promise<TabView>) | undefined;
   const phones = (): readonly PhoneEnvironment[] => phoneEnvironments();
   // What goes to a session another environment runs, once the bot side is made.
@@ -922,6 +924,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.sessionStart ? { sessionStart: a.sessionStart } : {}),
             ...(a.proposals ? { proposals: a.proposals } : {}),
             workspace: () => workspace,
+            sessionWatches: () => sessionWatches,
             ...(a.settings ? { settings: a.settings } : {}),
             panel: { show: (id, what) => d.host.setShows(id, what), treePath: (real) => n.tree.toTreePath(here, real) ?? undefined, ...(a.closedSite ? { closedSite: a.closedSite } : {}) },
             terminals: {
@@ -1219,6 +1222,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           drop: async (w) => { if (place === undefined) throw new ContractError("refused", "worktrees can't be removed here."); await place.ask(runner.self, "worktree.drop", { ...w }); },
         });
         wired.start();
+        const heard = sessionWatches = new SessionWatches({ host: s.host, log: (line) => log(`[sessions] ${line}`) });
+        closers.push(() => heard.close());
         const search = sessionSearch({ home: input.mossHome, list: () => s.host.list(), log: (line) => log(`[sessions] ${line}`), ...(input.oldSessions === undefined ? {} : { old: (q) => input.oldSessions!(q) }) });
         Object.assign(input.handlers, laneMethodHandlers(search.handlers));
         closers.push(() => search.close());
@@ -1400,6 +1405,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(bots?.projectSuggest === undefined ? {} : { suggest: bots.projectSuggest }),
       });
       made.start();
+      // (With the agents up: what they are told may start a turn.)
+      sessionWatches?.start();
       if (input.coreEvent) { const send = input.coreEvent; closers.push(made.watch((c) => { send({ type: "projects_changed", ts: Date.now() }); if (c.offers) tellOthers({ type: "projects_changed" }); })); }
       closers.push(() => made.close());
     }
