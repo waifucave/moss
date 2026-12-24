@@ -695,8 +695,10 @@ function useNames(api: ReturnType<typeof usePluginApi>, backendName: (backend: s
     ]).then(([sessions, devices]) => {
       if (!live) return;
       const out: Record<string, string> = {};
+      // A bot's agent reads by what it is; a coding session's by what it works on, as in the sidebar (many of one kind work at once).
+      const own = sessions.find((s) => s.id === session), ofBot = own?.kind === "bot" || own?.bot !== undefined;
       for (const s of sessions) {
-        out[`agent:${s.id}`] = backendName(s.backend) ?? s.title ?? s.id;
+        out[`agent:${s.id}`] = (ofBot ? backendName(s.backend) ?? s.title : s.title ?? backendName(s.backend)) ?? s.id;
         // A sending session reads by its title, its agent's name when it has none.
         out[`session:${s.id}`] = s.title ?? backendName(s.backend) ?? s.id;
         if (startedBy(s, session)) out[`nested:${s.id}`] = session;

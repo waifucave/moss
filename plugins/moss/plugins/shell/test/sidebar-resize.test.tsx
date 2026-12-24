@@ -94,9 +94,13 @@ describe("the sidebar's width", () => {
     expect(drawn()).toBe("312px");
   });
 
-  test("the limits: 200 to 480 px and never more than 40% of the window; a stored value counts only in range", () => {
-    expect(sidebarLimits(1440)).toEqual({ min: 200, max: 480 });
-    expect(sidebarLimits(1024)).toEqual({ min: 200, max: 409 });
+  test("the limits: 208 to 480 px, so that the bell stands inside it, and never more than 40% of the window; a stored value counts only in range", () => {
+    expect(sidebarLimits(1440)).toEqual({ min: 208, max: 480 });
+    expect(sidebarLimits(1024)).toEqual({ min: 208, max: 409 });
     expect([keptSidebarWidthOf(300), keptSidebarWidthOf(199), keptSidebarWidthOf(481), keptSidebarWidthOf("300"), keptSidebarWidthOf(undefined)]).toEqual([300, undefined, undefined, undefined, undefined]);
+    // One kept from before, when it could be 200, counts and is drawn at the least there is now.
+    winWidth = 1440;
+    render(frame({ sidebarKept: 200 }));
+    expect([keptSidebarWidthOf(200), drawn()]).toEqual([200, "208px"]);
   });
 });
