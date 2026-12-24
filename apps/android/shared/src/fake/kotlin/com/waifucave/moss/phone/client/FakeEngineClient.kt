@@ -220,7 +220,7 @@ class FakeEngineClient(
             Scenario.heldCard, Scenario.cardAway, Scenario.answerThere -> {
                 cardList = if (scenario == Scenario.answerThere) mutableListOf() else mutableListOf(SampleHeldCard.card(away = scenario == Scenario.cardAway))
                 sessionList.clear()
-                sessionList.addAll(SampleHeldCard.sessions(there = scenario == Scenario.answerThere))
+                sessionList.addAll(SampleHeldCard.sessions(there = scenario != Scenario.heldCard))
                 conversations["c1"] = SampleNewReplies.messages.toMutableList()
             }
             Scenario.chats -> {

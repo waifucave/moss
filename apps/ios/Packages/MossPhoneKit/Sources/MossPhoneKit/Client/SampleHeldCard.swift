@@ -17,7 +17,7 @@ extension SampleData {
     static func heldCard(away: Bool) -> Card {
         var card = cards.first { $0.id == "card_9f8e7d6c" }!
         card.session = "c1"
-        if away { card.computer = "Laptop"; card.away = "Laptop" }
+        if away { card.computer = "Laptop"; card.away = "Laptop"; card.fields["computer"] = .text("Laptop") }
         return card
     }
 }

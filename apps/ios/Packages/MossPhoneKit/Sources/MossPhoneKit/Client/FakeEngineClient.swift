@@ -463,7 +463,7 @@ public actor FakeEngineClient: EngineClient {
             for chat in SampleData.sideChats { conversations[chat.id] = SampleData.sideChatMessages(for: chat.id) }
         case .heldCard, .cardAway, .answerThere:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
-            sessionList = SampleData.heldSessions(there: scenario == .answerThere)
+            sessionList = SampleData.heldSessions(there: scenario != .heldCard)
             cardList = scenario == .answerThere ? [] : [SampleData.heldCard(away: scenario == .cardAway)]
             conversations["c1"] = SampleData.newReplies
             if scenario == .heldCard {
