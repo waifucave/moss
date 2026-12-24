@@ -73,7 +73,7 @@ import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
 import { ContractError, isContractError } from "../contracts/common";
 import { secretReadPlaces, type Fence, type SandboxPolicy } from "../contracts/fence";
-import { prepareMemberFiles, projectRootsOffLoop } from "../runtime-sdk/project-keys";
+import { prepareMemberFiles, ProjectKeysRefusal, projectRootsOffLoop } from "../runtime-sdk/project-keys";
 import { RESUMABLE_STOP_REASONS, type SessionSpec, type SessionDriver, type SessionHost, type TurnInput } from "../contracts/session-host";
 import type { Tree } from "../contracts/tree";
 import type { AcpStartSpec, AgentWire } from "./backend";
@@ -115,7 +115,7 @@ import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remot
 import type { StallWatchdog } from "./watchdog";
 import { StepTimer } from "./start-timing";
 import { sessionKept } from "../runtime-sdk/session-kept";
-import { failedToOpen, heardInLog, keptConversation, MEMORY_BACK, MEMORY_GONE, MEMORY_GONE_EMPTY, NOT_OPENED_AGAIN, NOT_STARTED, placeTaken } from "./heard";
+import { failedToOpen, heardInLog, keptConversation, MEMORY_BACK, MEMORY_GONE, MEMORY_GONE_EMPTY, NOT_OPENED_AGAIN, NOT_STARTED, placeTaken, unheardMessages } from "./heard";
 import { RESERVED_BACKEND_IDS } from "./plugin-backends";
 import { secretPlaceOf } from "../fence/secret-reads";
 import { homeTreePath, sessionScratchDir } from "../bots/paths";
@@ -832,6 +832,7 @@ export class AgentManager {
       else await mkdir(folder, { recursive: true, mode: 0o700 });
       return await realpath(folder);
     } catch (err) {
+      if (err instanceof ProjectKeysRefusal) throw err; // The start would only wait for the same again.
       this.#o.log?.(`[agents] ${e.id}: no memory folder: ${err instanceof Error ? err.message : String(err)}`);
       return undefined;
     }
@@ -2355,6 +2356,8 @@ export class AgentManager {
     } catch (err) {
       this.#o.log?.(`[agents] ${e.id}: ${e.backend.id} ${reattach === undefined ? "didn't start" : "couldn't open its saved session"}: ${(err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").slice(0, 500)}`);
       const own = (e.backend as { inProcess?: boolean }).inProcess === true;
+      // Its folder's roots, that no thread answered for in time (the reason is in the log): the saved session, if there is one, wasn't touched.
+      if (err instanceof ProjectKeysRefusal) throw new ContractError("failed", reattach === undefined ? NOT_STARTED : NOT_OPENED_AGAIN, { waited: true });
       if (!failedToOpen(err)) throw err;
       // MOSS's own agent: a plain sentence, the runtime's reason is in the log. Another maker's says itself what is wrong with it.
       if (reattach === undefined || this.#reattachOf(e, reattach.agentSessionId) === undefined) throw own && reattach === undefined ? new ContractError("failed", NOT_STARTED) : err;
@@ -2470,6 +2473,14 @@ export class AgentManager {
     e.record = { ...e.record, agentSessionId: session.agentSessionId };
     e.transcript.writeRecord(e.record);
     session.onPermission((ask, childSignal?: AbortSignal) => this.#permission(e, ask, e.background ? childSignal : undefined));
+    // What the person sent while it couldn't be started goes before its first prompt.
+    if (reattach === undefined && fork === undefined && !e.peer && e.daemon.first === undefined) {
+      const kept = unheardMessages(this.#o.host.history(e.id));
+      if (kept !== undefined) {
+        e.daemon = { ...e.daemon, first: kept };
+        writeAgentRecord(this.#o.home, e.daemon);
+      }
+    }
     // A fresh session has no history until the agent says something; a reattached one has kept the one it had.
     e.heard = reattach !== undefined || fork !== undefined;
     session.onEvent((ev) => {

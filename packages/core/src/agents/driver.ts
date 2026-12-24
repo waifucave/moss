@@ -417,7 +417,8 @@ export class AgentDriver implements SessionDriver {
     let session: AgentSession;
     try {
       // The agent that cannot be started is tried once more before the turn says so.
-      session = await this.#ensure().catch((err: unknown) => (isContractError(err, "refused") ? Promise.reject(err) : this.#ensure()));
+      // (Not one that was waited for to its limit: the person's next message tries that again.)
+      session = await this.#ensure().catch((err: unknown) => (isContractError(err, "refused") || (isContractError(err) && err.detail?.waited === true) ? Promise.reject(err) : this.#ensure()));
       // Said once per process, by the first turn on it (the process may have been started before that turn, by `warm`).
       if (!this.#announced) {
         this.#announced = true;

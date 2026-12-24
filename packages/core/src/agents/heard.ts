@@ -4,6 +4,7 @@
 import { isContractError } from "../contracts/common";
 import type { SessionRecord } from "../contracts/session-host";
 import { earlierMessages } from "../local-model/profile";
+import { NOT_STARTED } from "../projector/errors";
 
 const SAID: ReadonlySet<string> = new Set(["agent_text", "agent_text_end", "agent_thought", "agent_tool_call"]);
 
@@ -78,6 +79,14 @@ export function keptConversation(records: readonly SessionRecord[], after?: stri
   }
   if (last.length === 0) return undefined;
   return [`${after === undefined ? "You are going on with an earlier conversation. Your own record of it is gone; this is what was said in it" : "Your record of this conversation ends before the conversation does; this is what was said since"}${last.length < all.length ? `, its last ${last.length} messages` : ""}, without the tools you used:`, ...last, "The user's new message:"].join("\n\n");
+}
+
+/** What the person sent while the agent couldn't be started: those turns ended with `NOT_STARTED`, and no agent has been there since. Given to it
+ *  before its first prompt. */
+export function unheardMessages(records: readonly SessionRecord[]): string | undefined {
+  if (records.some((r) => startOf(r) !== undefined) || !records.some((r) => r.type === "driver" && r.event.type === "agent_notice" && (r.event as { text?: unknown }).text === NOT_STARTED)) return undefined;
+  const sent = earlierMessages(records as never).filter((m) => m.from === "user").slice(-20).map((m) => m.text.trim().slice(0, MESSAGE_CHARS));
+  return sent.length === 0 ? undefined : ["You couldn't be started when these messages came, so nobody has read them yet:", ...sent.map((t) => `User: ${t}`)].join("\n\n");
 }
 
 /** What the person reads when the agent goes on without its own record of the conversation. */
