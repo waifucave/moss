@@ -3,12 +3,13 @@
   "owner": "D",
   "methods": {
     "usage.rows": {
-      "doc": "Usage rows from every computer, oldest first.",
+      "doc": "Usage rows of one environment (`computer`; this one's without it), oldest first.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
         "app",
         "cli",
+        "remote",
         "layer"
       ],
       "capability": "usage.read",
@@ -171,19 +172,27 @@
       }
     },
     "usage.plans": {
-      "doc": "The latest plan reading of each of the user's apps on each computer.",
+      "doc": "The latest plan reading of each of the user's apps on one environment.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
         "app",
         "cli",
+        "remote",
         "layer"
       ],
       "capability": "usage.read",
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
-        "properties": {}
+        "properties": {
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          }
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -272,6 +281,12 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
           "groupBy": {
             "type": "string",
             "enum": [
@@ -353,6 +368,7 @@
       "roles": [
         "app",
         "cli",
+        "remote",
         "layer"
       ],
       "capability": "usage.read",

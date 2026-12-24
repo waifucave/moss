@@ -8,13 +8,13 @@ import { LIVES } from "./lives";
 
 export const PHONE_LACKS = {
   terminal: { why: "It shows no terminal.", calls: "terminal.join terminal.open terminal.write terminal.resize terminal.close" },
-  screen: { why: "It opens something on the screen of the environment it is pressed at.", calls: "session.folderOpen session.outputOpen library.open session.replyFileOpen session.connectorSignIn" },
+  screen: { why: "It opens something on the screen of the environment it is pressed at.", calls: "session.outputOpen library.open session.replyFileOpen" },
   disk: { why: "It takes a file by its place on the disk of the environment it is pressed at. A phone sends the bytes (session.stageFile).", calls: "session.putFile library.place library.own" },
-  picture: { why: "It moves a view in a window of that environment's own app. A phone watches and takes over the same page or screen as a live picture (browser.stream, screen.watch).", calls: "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp computer.acting" },
+  picture: { why: "It moves a view in a window of that environment's own app. A phone watches and takes over the same page or screen as a live picture (browser.stream, screen.watch).", calls: "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp" },
   key: { why: "It shows a key, once, to paste at that computer. No key is ever sent to a phone.", calls: "routine.webhookKey" },
-  program: { why: "It is a program's own word, not a press of the person's.", calls: "plugin.logs" },
+  program: { why: "It is what a plugin wrote for whoever mends it, read at a computer.", calls: "plugin.logs" },
   /** Nothing about a phone stands against these. This list only gets shorter. */
-  later: { why: "It comes with the step that takes it through the one door.", calls: "session.delete library.list library.preview library.read usage.rows usage.plans bot.edit bot.remove bot.delete bot.restore bot.pluginSettings bot.setUserLayer bot.archived bot.home bot.move.status memory.list memory.read plugin.get plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.install plugin.update plugin.pin plugin.auth.signOut plugin.connector.list signins.renewHere models.setDefault main.handOver" },
+  later: { why: "It comes with the step that takes it through the one door.", calls: "session.delete library.list library.preview library.read bot.edit bot.remove bot.delete bot.restore bot.pluginSettings bot.setUserLayer bot.archived bot.home bot.move.status memory.list memory.read plugin.get plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.install plugin.update plugin.pin plugin.auth.signOut plugin.connector.list signins.renewHere models.setDefault main.handOver" },
 } as const;
 export type PhoneLack = keyof typeof PHONE_LACKS;
 

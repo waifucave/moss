@@ -45,7 +45,7 @@ const MESSAGE_BOX = ["session.offers", "session.takeBack", "session.sendWaiting"
 
 /** What else a paired phone does as the apps at a computer do (2026-12-24, src/abilities.ts has what it can't and why): where a session starts, projects,
  *  coding routines, a session's folders, its points, its web servers, its pins, words searched for. */
-const AS_AT_A_COMPUTER = [
+const AS_AT_A_COMPUTER = ["usage.rows", "usage.plans", 
   "agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop",
   "projects.list", "projects.get", "projects.create", "projects.edit", "projects.tell", "projects.moveSession", "projects.openSession",
   "coderoutines.list", "coderoutines.get", "coderoutines.create", "coderoutines.edit", "coderoutines.delete", "coderoutines.runNow", "coderoutines.stop", "coderoutines.openRun",

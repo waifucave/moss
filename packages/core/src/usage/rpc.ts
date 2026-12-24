@@ -3,14 +3,15 @@
 // service's readers). Owner: lane D.
 import { USAGE_METHODS } from "@waifucave/moss-protocol";
 import { handler, type MethodHandler } from "../bots/rpc";
+import { namedHere } from "../links/away";
 import type { UsageLedger } from "./ledger";
 import { planWindowKey, staleness, type PlanReading as ServicePlanReading } from "./plan";
 import type { PlanReading as WirePlanReading } from "@waifucave/moss-protocol";
 
-export function usageMethods(deps: { ledger: UsageLedger }): Record<string, MethodHandler> {
+export function usageMethods(deps: { ledger: UsageLedger; /** This environment's name. */ computer?(): string }): Record<string, MethodHandler> {
   const M = USAGE_METHODS;
   return {
-    [M.usageRows.name]: handler(M.usageRows, async (q) => deps.ledger.rows({
+    [M.usageRows.name]: handler(M.usageRows, async (q) => (namedHere(q.computer, deps.computer), deps.ledger.rows({
       since: q.since,
       ...(q.until === undefined ? {} : { until: q.until }),
       ...(q.computer === undefined ? {} : { computer: q.computer }),
@@ -19,8 +20,8 @@ export function usageMethods(deps: { ledger: UsageLedger }): Record<string, Meth
       ...(q.session === undefined ? {} : { session: q.session }),
       ...(q.cursor === undefined ? {} : { cursor: q.cursor }),
       ...(q.limit === undefined ? {} : { limit: q.limit }),
-    })),
-    [M.usageSummary.name]: handler(M.usageSummary, async (q) => ({
+    }))),
+    [M.usageSummary.name]: handler(M.usageSummary, async (q) => (namedHere(q.computer, deps.computer), {
       groups: deps.ledger.summary({
         from: q.from, to: q.to, groupBy: q.groupBy,
         ...(q.bot === undefined ? {} : { bot: q.bot }),
@@ -43,12 +44,12 @@ const NO_READING = new Set(["none", "disabled", "not-installed"]);
 /** `usage.plans` (§12 "Usage"): the latest reading of each of the user's apps' plan windows on this computer, as the
  *  Usage tab shows them. A source that can't answer is left out, never an error.
  *
- *  It covers THIS computer only: the readers read the apps installed here, and `computer` names this one. Another
- *  computer's plans are that computer's own `usage.plans`; nothing here asks a peer or merges its readings. */
+ *  It covers THIS environment only: the readers read the apps installed here. Another's are its own `usage.plans`, asked for by its
+ *  name (`computer`) through the one door; nothing here merges readings. */
 export function usagePlansMethods(deps: { readers: PlanReaders; computer(): string; now?(): number }): Record<string, MethodHandler> {
   const M = USAGE_METHODS;
   return {
-    [M.usagePlans.name]: handler(M.usagePlans, async () => ({ readings: await planReadings(deps) })),
+    [M.usagePlans.name]: handler(M.usagePlans, async ({ computer }) => (namedHere(computer, deps.computer), { readings: await planReadings(deps) })),
   };
 }
 
