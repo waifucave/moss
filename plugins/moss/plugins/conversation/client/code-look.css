@@ -1287,6 +1287,8 @@ button.cl-conv-working__beside:hover {
 }
 
 .cl-conv-proposal__where {
+  /* (The foot stands 2 further out than the text over it.) */
+  padding-inline-start: 2px;
   overflow-wrap: anywhere;
 }
 
