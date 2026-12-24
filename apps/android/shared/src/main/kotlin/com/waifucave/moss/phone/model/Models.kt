@@ -356,6 +356,8 @@ data class SessionRow(
     val standsUnder: String? get() = if (placed) under else parent
     /** Whether the lists show it: one an agent started is that session's (the canvas joins them) until the person gives it a place. */
     val isListed: Boolean get() = bot == null && (parent == null || placed)
+    /** The person can put it under another one: a session in no project, and no chat. */
+    val nests: Boolean get() = (kind == "coding" || kind == "agent") && bot == null && sideOf == null && codingProject == null && !chat && archived != true
     val motion: SessionMotion get() = sessionMotion(status, waiting)
     /** The working folder's last component, independent of membership in a named project. A chat has none. */
     val project: String get() = root.takeUnless { chat }?.split("/")?.lastOrNull { it.isNotEmpty() } ?: ""

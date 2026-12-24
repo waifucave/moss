@@ -276,6 +276,11 @@ object SampleData {
     /** The approval level each sample coding session keeps (`SessionView.level`). */
     val levels: Map<String, String> = mapOf("c1" to "accept-edits", "c2" to "ask-risky", "c3" to "ask", "c4" to "read-only")
     val sessions: List<SessionRow> get() = baseSessions.map { it.copy(level = levels[it.id]) }
+    /** The sessions with two of them put under another: "c3" under "c2", and "c4" under "c3". */
+    val nested: List<SessionRow> get() = sessions.map { row ->
+        val over = mapOf("c3" to "c2", "c4" to "c3")[row.id]
+        row.copy(needsYou = null, placed = over != null, under = over)
+    }
     private val baseSessions: List<SessionRow> = listOf(
         SessionRow("c1", computer = computerName, title = "Fix the flaky pairing test", status = SessionStatus.prompting, startedAt = ago(1800), updatedAt = ago(20),
             backend = "claude-code", model = "claude-opus", root = "home/Studio/moss", branch = "lane/pairing", changes = 4),

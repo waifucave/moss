@@ -131,6 +131,21 @@ final class CodeLayoutPictures: XCTestCase {
         try ready(identified("session-title"))
     }
 
+    /// A session is put under another one from its menu, and stands there in the list.
+    func testNest() throws {
+        try launch("session", session: "c4", scenario: "nested")
+        app.buttons["session-more"].tap()
+        try capture("nest-menu", when: item("Move to top level"))
+        item("Nest under").tap()
+        try capture("nest-under", when: identified("nest-under-c1"))
+        XCTAssertTrue(identified("nest-under-c3").isSelected)
+        XCTAssertFalse(identified("nest-under-c4").exists)
+        identified("nest-under-c1").tap()
+        try ready(identified("sidebar-open"))
+        identified("sidebar-open").tap()
+        try capture("nest-put", when: identified("list-row"))
+    }
+
     /// The folders a chat works in beside its own.
     func testFolders() throws {
         try launch("session", session: "chat1b", scenario: "chatVersions")

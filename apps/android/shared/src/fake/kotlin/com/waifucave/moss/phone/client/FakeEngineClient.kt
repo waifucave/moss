@@ -29,6 +29,8 @@ class FakeEngineClient(
         newReplies, newRepliesDone,
         /** Paired; two chats among the sessions, one still without a title. */
         chats,
+        /** Paired; two sessions stand under another one, one of them a step further in. */
+        nested,
         /** The same, the first chat with two versions. */
         chatVersions,
         /** Paired; a session waits with a card. Its environment is away. It can be answered only there. */
@@ -230,6 +232,11 @@ class FakeEngineClient(
                 sessionList.clear()
                 sessionList.addAll(SampleHeldCard.sessions(there = scenario != Scenario.heldCard))
                 conversations["c1"] = SampleNewReplies.messages.toMutableList()
+            }
+            Scenario.nested -> {
+                cardList = mutableListOf()
+                sessionList.clear()
+                sessionList.addAll(SampleData.nested)
             }
             Scenario.chats -> {
                 cardList = mutableListOf()

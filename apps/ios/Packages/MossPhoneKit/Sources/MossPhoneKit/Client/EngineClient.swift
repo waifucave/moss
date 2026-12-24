@@ -207,6 +207,8 @@ public struct SessionEditUnavailable: Error, Sendable { public init() {} }
 
 public enum SessionEdit: Sendable, Encodable {
     case title(String), pinned(Bool), archived(Bool)
+    /// Under another session in the list, or at the top level.
+    case under(String?)
 
     public func encode(to encoder: Encoder) throws {
         var value = encoder.singleValueContainer()
@@ -214,6 +216,7 @@ public enum SessionEdit: Sendable, Encodable {
         case .title(let title): try value.encode(["title": title])
         case .pinned(let pinned): try value.encode(["pinned": pinned])
         case .archived(let archived): try value.encode(["archived": archived])
+        case .under(let session): try value.encode(["under": session])
         }
     }
 }

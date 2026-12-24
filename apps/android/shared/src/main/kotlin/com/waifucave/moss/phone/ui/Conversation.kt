@@ -775,6 +775,12 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                 }
                 if (sessions != null && com.waifucave.moss.phone.vm.MoveModel.can(session)) DropdownMenuItem({ Text("Move") }, leadingIcon = { Icon(MossIcon.Monitor.vector, null) },
                     onClick = { menu = false; moving = true })
+                if (sessions != null) {
+                    if (SessionNest.upper(session, sessions.rows) != null) DropdownMenuItem({ Text("Move to top level") }, leadingIcon = { Icon(MossIcon.Outdent.vector, null) },
+                        onClick = { menu = false; action = CodeAction.TopLevel })
+                    if (SessionNest.places(session, sessions.rows).isNotEmpty()) DropdownMenuItem({ Text("Nest under") }, leadingIcon = { Icon(MossIcon.Indent.vector, null) },
+                        onClick = { menu = false; action = CodeAction.NestUnder })
+                }
                 DropdownMenuItem({ Text("Copy session ID") }, leadingIcon = { Icon(MossIcon.Copy.vector, null) }, onClick = {
                     menu = false
                     context.getSystemService(android.content.ClipboardManager::class.java)

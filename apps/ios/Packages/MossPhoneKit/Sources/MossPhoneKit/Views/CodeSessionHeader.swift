@@ -13,6 +13,7 @@ struct CodeSessionHeader: View {
     @State private var side: Side?
     @State private var moving = false
     @State private var foldering = false
+    @State private var nesting = false
     let session: SessionControls
 
     private func change(_ edit: SessionEdit) {
@@ -67,6 +68,8 @@ struct CodeSessionHeader: View {
                         renaming = true
                     }
                     if session.client != nil, MoveModel.can(row) { Button("Move", moss: .monitor) { moving = true } }
+                    if SessionNest.upper(of: row, in: sessions.rows) != nil { Button("Move to top level", moss: .outdent) { change(.under(nil)) } }
+                    if !SessionNest.places(for: row, in: sessions.rows).isEmpty { Button("Nest under", moss: .indent) { nesting = true } }
                     Button("Copy session ID", moss: .copy) { UIPasteboard.general.string = row.id }
                     if row.isProjectLead {
                         Button("Finish project", moss: .checkCircle) { finish = true }
@@ -93,6 +96,9 @@ struct CodeSessionHeader: View {
         if session.cards != nil { SideChatWaits(session: row.id) { side = Side(chat: $0) } }
         }
         .sheet(isPresented: $foldering) { if let client = session.client { FoldersSheet(row: row, client: client) } }
+        .sheet(isPresented: $nesting) {
+            NestSheet(places: SessionNest.places(for: row, in: sessions.rows), under: SessionNest.upper(of: row, in: sessions.rows)?.id) { change(.under($0)) }
+        }
         .sheet(isPresented: $moving) {
             if let client = session.client { MoveSheet(row: row, client: client) { session.opens(.version($0, at: nil, unsent: nil)) } }
         }
