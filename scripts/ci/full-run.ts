@@ -11,6 +11,7 @@
 // The workflow lets one of these ask at a time, and this ends only when GitHub lists what it started, so two pushes close together start one set.
 // A manual run of the workflow asks only whether the tip has its run; `force` asks nothing.
 import { execFileSync } from "node:child_process";
+import { appendFileSync } from "node:fs";
 
 export const BRANCH = "lane-int/moss";
 export const EVERY_HOURS = 11;
@@ -90,8 +91,10 @@ if (import.meta.main) {
   const argv = process.argv.slice(2);
   const flag = (n: string): string => { const i = argv.indexOf(n); return i === -1 ? "" : (argv[i + 1] ?? ""); };
   if (flag("--repo") === "" || flag("--event") === "") { console.error("usage: full-run.ts --repo owner/name --event push|schedule|workflow_dispatch [--force]"); process.exit(2); }
-  const { failed } = startDue({
+  const { started, failed } = startDue({
     gh: (args) => execFileSync("gh", args, { encoding: "utf8", maxBuffer: 1 << 26, stdio: ["ignore", "pipe", "pipe"] }), now: () => new Date(), sleep: (ms) => Bun.sleepSync(ms), say: (l) => console.log(l),
   }, { repo: flag("--repo"), event: flag("--event"), force: argv.includes("--force") });
+  // Whether the workflow's job `last results` reads the runs before these.
+  if (process.env["GITHUB_OUTPUT"]) appendFileSync(process.env["GITHUB_OUTPUT"], `started=${started.length}\n`);
   process.exit(failed.length > 0 ? 1 : 0);
 }
