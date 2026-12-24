@@ -377,7 +377,7 @@ export interface DurableSessionHostOptions {
    *  in the local copy: `deliver` hands it to `forward` (the computer running it), and `sendUser` refuses it
    *  (review S1). Every session is run here when left out. */
   runsHere?: (view: SessionView) => boolean;
-  /** Delivers to the computer running a bot's main conversation (lane H's link, `peer.session.deliver`); without it,
+  /** Delivers to the computer running a bot's main conversation (lane H's link, `link.session.deliver`); without it,
    *  such an input is refused `bot_asleep`. */
   /** `opts.deliveryId`: the delivery's id, beside the input (never inside it), for the computer running it to remember;
    *  `opts.engine`: the engine's own delivery, whose id that computer takes as the engine's. */

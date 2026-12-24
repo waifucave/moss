@@ -523,7 +523,12 @@ export const DEVICES_METHODS = {
         /** The engine's own note, which starts no turn (the person took over the session's browser tab): never a plugin's or a
          *  hook's. An older receiver refuses it, and the session hears the notice that follows. */
         z.strictObject({ from: z.literal("note"), label: utf16(120, 1), text: utf16(1_000_000), by: z.strictObject({ kind: z.literal("core") }) }),
-        z.strictObject({ from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200), sideThread: SessionId, text: utf16(1_000_000), failed: z.boolean().optional() }),
+        /** `notify`: the bot writes the result up itself; `at`: when the run ended; `note`: a plain line about its model. An older receiver
+         *  refuses them, and the result is shown as it is instead (`#postRoutineResult`). */
+        z.strictObject({
+          from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200), sideThread: SessionId, text: utf16(1_000_000), failed: z.boolean().optional(),
+          notify: z.boolean().optional(), at: Timestamp.optional(), note: utf16(2_000).optional(),
+        }),
         /** An agent's final report reaching its bot. */
         z.strictObject({
           from: z.literal("task-notification"), agent: utf16(128, 1), backend: utf16(128, 1),
