@@ -982,7 +982,7 @@ struct FileCard: View {
             MossGlyph(.downCircle, size: 23).foregroundStyle(.secondary).accessibilityHidden(true)
         }
         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
-        .background(Color(uiColor: .systemBackground), in: BubbleRim.shape)
+        .background(Theme.cardGround, in: BubbleRim.shape)
         .bubbleRim()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("File: \(file.name), \(file.detail)")
@@ -1026,7 +1026,7 @@ struct ReplyFilesRow: View {
                             MossGlyph(.downCircle, size: 23).foregroundStyle(.secondary)
                         }
                         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
-                        .background(Color(uiColor: .systemBackground), in: BubbleRim.shape)
+                        .background(Theme.cardGround, in: BubbleRim.shape)
                         .bubbleRim()
                     }
                     .disabled(f.state == "too_large")
