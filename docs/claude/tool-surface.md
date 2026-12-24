@@ -1,17 +1,38 @@
 # Tool surface
 
-*Read this before changing what a session's model can call: capability servers, plain names, deferral, allowed lists, web tools, hooks, write/read fences, sandbox escapes, saved allow rules, skills.*
+*Read this before you change what a model can call, a hook, what a tool may read or write, or skills.*
+
+## Bots, side threads and MOSS's own coding agent
+
+| Part | Where |
+|---|---|
+| The tools a session gets, and the order they are offered in | `runtime-sdk/turn-loop/servers.ts` |
+| Plugins' tools, and `Glossary`, which loads the ones held back | `runtime-sdk/turn-loop/plugin-mcp.ts`, `runtime-sdk/turn-loop/glossary.ts` |
+| Read, Write, Edit, Bash and the like, on whichever computer the path names | `tree/tools.ts`, `tree/run-tool.ts` |
+| What an agent of another maker gets, through its bridge | `agents/bridge/tools.ts` |
+| Hooks around each call | `runtime-sdk/turn-loop/hooks.ts` |
+| The names a model sees for a tool | `runtime-sdk/turn-loop/model-tool-names.ts` |
+| What may be read, written and run: the fence | `fence/fence.ts`, `fence/layout.ts`, and a file for each system beside them |
+
+- **The order of a call** is always the same: the pause, the plugins' `tool.before` hooks, the approval check, the call, the `tool.after` hooks. A new check goes into that order, not beside it.
+- **Tool definitions cost every turn**, and a changed list empties the model's cache. Hold back what is rarely used (`on-demand`), and don't let the list change while a conversation goes on.
+- **A tool's identity never changes with its spelling.** Rules, hooks and the transcript use the engine's name, whatever a model is shown.
+- **The sandbox holds commands, the fence holds file tools.** On macOS that is Seatbelt, on Linux bubblewrap, on Windows an account of its own. A place that must stay closed needs both. `fence/layout.ts` is the one list for the MOSS home.
+- The person's own Read rules bind bots and agents too (`fence/person-reads.ts`).
+- A path a file would later be run from (`RUN_LATER_KINDS`) is refused at every level ([permission-cards.md](permission-cards.md)).
+
+**The rest of this page is about the older kinds of session** ([runtime-and-sessions.md](runtime-and-sessions.md)). The skills at the end serve both. Paths are under `packages/core/src` unless stated.
 
 ## Capability servers (`packages/core/src/capabilities/`)
 
-- Tool design tracks Claude Code's (`moss-vs-cc-tools.md`, repo root). The child brings file/shell/search/web tools; the daemon adds in-process MCP servers `moss__<key>` (`CAPABILITY_SERVER_KEYS`, `names.ts`): `sessions`, `computer` / `computer_v2` (exactly one built — [computer-use.md](./computer-use.md)), `browser`, `office`, `lsp`, `external`.
+- Tool design tracks Claude Code's (`moss-vs-cc-tools.md`, repo root). The child brings file/shell/search/web tools; the daemon adds in-process MCP servers `moss__<key>` (`CAPABILITY_SERVER_KEYS`, `names.ts`): `sessions`, `computer` / `computer_v2` (at most one, and neither in MOSS: [computer-use.md](./computer-use.md)), `office`, `lsp`, `external`.
 - `external` (plugin tools): a tool keeps its bare name unless another plugin registers the same one; then each is qualified `<tool>__<name>_<marketplace>`, or a digest form ≤ 64 chars (`externalToolNames`) — a saved rule on the bare name stops matching.
 - `research`/`web` are retired but RESERVED (`RETIRED_CAPABILITY_SERVER_KEYS`): their old spellings still strip to host names on REPLAY (`packages/core/src/runtime-sdk/tool-names.ts`).
 - Three fences hold every `moss__<key>` name, retired/unbuilt included: `mcp.add` refuses one (`agent/mcp/mcp-write.ts`); every incarnation states them as `Options.reservedMcpServerNames`, which the SDK enforces for every origin (`assertNoCapabilityCollision` covers non-run-home spawns only); on a LIVE call `mcp__moss__<key>__*` is the daemon's own only when THIS incarnation built `<key>` (`hostToolNameFor`'s `liveKeys`) — else an ordinary MCP name under connector permissions ([mcp.md](./mcp.md)). Only replay strips every key; `moss__foo` is a plain connector.
 
 ## Plain names, deferral, allowed lists (`runtime-sdk/mode-options.ts`)
 
-- `MOSS_CAPABILITY_TOOLS` (`names.ts`, keyed by MCP spelling; `CapabilityToolFacts`) gives five tools ORDINARY names via `McpSdkServerConfig.toolNames` (`server.ts`): `SpawnSession`, `ListSessions` (dispatch), `Computer`/`ComputerV2` (code+dispatch), `Browser` (all). The plain name is the call's ONE identity downstream; the daemon still gets `sdk_mcp_call` under the server's tool name. The old `mcp__moss__<key>__<tool>` spelling stays an EQUIVALENT identity — a rule, `disallowedTools` entry or hook matcher on it binds, strictest-of, and the call is then evaluated UNDER that spelling — so every Winter reader accepts both; the pair table maps each plain name onto the host name its old spelling strips to (`ComputerV2`→`computer_v2`). `ManageSession` keeps a pair and gate entry only for old transcripts.
+- `MOSS_CAPABILITY_TOOLS` (`names.ts`, keyed by MCP spelling; `CapabilityToolFacts`) gives four tools ORDINARY names via `McpSdkServerConfig.toolNames` (`server.ts`): `SpawnSession`, `ListSessions` (dispatch), `Computer`/`ComputerV2` (code and dispatch). The plain name is the call's ONE identity downstream; the daemon still gets `sdk_mcp_call` under the server's tool name. The old `mcp__moss__<key>__<tool>` spelling stays an EQUIVALENT identity — a rule, `disallowedTools` entry or hook matcher on it binds, strictest-of, and the call is then evaluated UNDER that spelling — so every reader accepts both; the pair table maps each plain name onto the host name its old spelling strips to (`ComputerV2`→`computer_v2`). `ManageSession` keeps a pair and gate entry only for old transcripts.
 - Every MCP tool starts DEFERRED, loaded via `ToolSearch` (`toolSearchEnabled: true`, every mode), except the `sessions` pair (`eager` → `_meta["anthropic/alwaysLoad"]`); `deferToolsFor` defers `CronList` (code, dispatch). The runtime lists deferred tools in a persisted `deferred_tools_delta` attachment (once per pool change); a provider that cannot search gets full injection.
 - Allowed lists (claude's `Options.tools`, `toolsFor(mode, exposure)`; never filters MCP tools; code: absent):
   - chat `CHAT_BUILTIN_TOOLS`: `AskUserQuestion`, `ToolSearch`, `WebFetch`, `advisor` + the search tool (below); NOT `SendMessage`/`ListAgents`/`ReadNotifications` ([dispatch-and-messaging.md](./dispatch-and-messaging.md)).
@@ -25,7 +46,6 @@
 - The web surface is the child's `WebFetch`/`WebSearch`. `webOptionsFor` → `Options.web`: the Exa key as a Keychain LOCATOR (`search.authRef`, resolved over `credential_resolve`), `pins.research` as `fetch.digestModel` (dropped when unresolvable), the dangerous-domain floor as `blockedDomains`; `fetch.privateAddressPolicy` is `ask` in code and dispatch (a dispatch child included — its card relayed), `deny` in chat.
 - `Search` (Exa ANSWER mode, `POST https://api.exa.ai/answer`, `x-api-key`) is the SDK's opt-in built-in: offered only when `Options.tools` names it AND `search.authRef` names a key. `/answer` has no anonymous tier, so chat and dispatch get EXACTLY ONE of `Search`/`WebSearch`: `exaKeyPresent(store)` (`runtime-sdk/credentials.ts`; secret `EXA_API_KEY_SECRET`, `agent/exa-key.ts`), read once per incarnation, drives `toolsFor`, `webOptionsFor` and `chatSystemPrompt`/`dispatchSystemPrompt`. UNDEFINED reads as stored at every door; a store that THROWS reads as absent (→ `WebSearch`).
 - Two hooks: the LIVE floor (shipped ∪ `dangerousDomainsAdded`, per call) injected as `blocked_domains`, which `Search` reads only to ADD to its spawn-time floor (never advertised, never sent to Exa); and one `{kind:"network", tool:"Search", query, outcome}` line per call in `<home>/audit.jsonl` (`searchAuditHook`; never the key or answer).
-- That is the DAEMON's chat. The phone's `apple/WinterChatKit` engine is a second producer — `Search` (Exa `/answer`, key only) + its own `WebFetch` port + `AskQuestion`, no `WebSearch`. Say which engine you mean.
 
 ## Hooks (`runtime-sdk/hooks.ts`, `sessionHooksFor` → `Options.hooks`)
 
@@ -33,7 +53,7 @@ PreToolUse order: plugin pre-tool; bash safety reviewer (`Bash`, `auto` only —
 
 ## `tool_result.siteIcons`
 
-Optional `[{url, iconUrl}]` (schema and caps `SITE_ICONS_MAX`/`SITE_ICON_URL_MAX_LENGTH` in `packages/protocol/src/events.ts` — [protocol-and-remote.md](./protocol-and-remote.md)); never model-visible. ONE producer, read statelessly at the projector's `tool_result` emission (`runtime-sdk/site-icons.ts`): the runtime's host-facing block field `winter_site_icons: [{url, icon_url}]`. `sync.push` STRIPS that one key from a pushed `tool_result` (`ipc/sync.ts`): a phone list is never stored, a re-pushed daemon-born fork still lands. The Mac pill's `FaviconCache` draws from it (in-memory only).
+Optional `[{url, iconUrl}]` (schema and caps `SITE_ICONS_MAX`/`SITE_ICON_URL_MAX_LENGTH` in `packages/protocol/src/events.ts` — [protocol-and-remote.md](./protocol-and-remote.md)); never model-visible. ONE producer, read statelessly at the projector's `tool_result` emission (`runtime-sdk/site-icons.ts`): the runtime's host-facing block field `winter_site_icons: [{url, icon_url}]`. `sync.push` STRIPS that one key from a pushed `tool_result` (`ipc/sync.ts`): a phone list is never stored, a re-pushed daemon-born fork still lands.
 
 ## Reads, writes, fences
 
@@ -45,7 +65,7 @@ Optional `[{url, iconUrl}]` (schema and caps `SITE_ICONS_MAX`/`SITE_ICON_URL_MAX
 
 ## Saved allow rules
 
-`Options.permissions.allow`, code only (dispatch's own child gets only the fixed `Read` + `WebFetch`/`WebSearch` rules, so its `dont-ask` keeps them as code's does — no saved rule reaches its runtime, which is why every dispatch card is a plain Allow/Deny, `approval-bridge.ts`'s `plainCard`; chat gets none). What DOES reach dispatch: the daemon-side checks that read saved rules themselves — a saved `WebFetch(domain:X)` approves dangerous domain X in Dispatch's own browser under `ask`/`accept-edits` exactly as in code (`computer-use/browser/site-policy.ts`) — and dispatch's code children receive them all. Read live per incarnation: `persistedAllowRulesFor` → `sdkAllowRulesFor`, the one translation into claude's grammar, never wider than saved (deny wins). Sources: `sdk/settings.json` `permissions.allow` (verbatim; Winter's gate reads its inverse, `mossGateRulesFromSdk`); the read-only record `<home>/permissions/projects.json` (`agent/approved-project-rules.ts`: keyed by `repoRootFor(cwd)`, never read through a link, applied regardless of trust); a TRUSTED project's `.moss/settings.json`/`settings.local.json`/`permissions.local.json` at `projectScopeRootFor(cwd)` (a worktree's own top). `repoRootFor` (`agent/memory-dir.ts`) ignores a `.git` file whose git dir does not own the cwd. On a run-home build the child reads these from its run folder and the daemon states none ([runtime-home.md](./runtime-home.md)). Dispatch's code children receive them; under `plan` the SDK still holds writes back.
+`Options.permissions.allow`, code only (dispatch's own child gets only the fixed `Read` + `WebFetch`/`WebSearch` rules, so its `dont-ask` keeps them as code's does — no saved rule reaches its runtime, which is why every dispatch card is a plain Allow/Deny, `approval-bridge.ts`'s `plainCard`; chat gets none). What DOES reach dispatch: the daemon-side checks that read saved rules themselves — a saved `WebFetch(domain:X)` approves dangerous domain X in Dispatch's own browser under `ask`/`accept-edits` exactly as in code (`computer-use/browser/site-policy.ts`) — and dispatch's code children receive them all. Read live per incarnation: `persistedAllowRulesFor` → `sdkAllowRulesFor`, the one translation into claude's grammar, never wider than saved (deny wins). Sources: `sdk/settings.json` `permissions.allow` (verbatim; the engine's gate reads its inverse, `mossGateRulesFromSdk`); the read-only record `<home>/permissions/projects.json` (`agent/approved-project-rules.ts`: keyed by `repoRootFor(cwd)`, never read through a link, applied regardless of trust); a TRUSTED project's `.moss/settings.json`/`settings.local.json`/`permissions.local.json` at `projectScopeRootFor(cwd)` (a worktree's own top). `repoRootFor` (`agent/memory-dir.ts`) ignores a `.git` file whose git dir does not own the cwd. On a run-home build the child reads these from its run folder and the daemon states none ([runtime-home.md](./runtime-home.md)). Dispatch's code children receive them; under `plan` the SDK still holds writes back.
 
 ## Skills
 

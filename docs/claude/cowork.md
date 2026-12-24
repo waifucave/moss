@@ -1,6 +1,6 @@
 # Cowork
 
-> **Reference: Winter's code.** This file describes Winter's code as it stood at the `winter-before-moss` tag, before the MOSS rename (C0). Where it describes code that C0 renamed, read `winter-core` as `moss-core`, `WINTER_*` as `MOSS_*` and `~/.winter` as `~/.moss`. For MOSS itself, [the spec](../moss-spec.md) is the source of truth, then [the plan](../archive/moss-plan.md).
+> **Paused.** Nothing here runs in MOSS, and nothing in MOSS depends on it. The code stays because the stored formats, the protocol and tests still name it. Where a name below says Winter, the code still has that name.
 
 *Read this before touching `packages/core/src/cowork/**`, `packages/protocol/src/cowork.ts`, `apple/Cowork/**`, the host-storage fence or `home-fence`'s Cowork roots, `refreshForStorage`, or the `workspace.*` / `project.*` methods and events.*
 
@@ -21,9 +21,9 @@ Cowork is not an implemented session mode: no Cowork session can be created or r
 ### Not done
 
 - `session.create {mode: "cowork"}` still answers `unsupported_topology` for every role; nothing creates or runs a Cowork session.
-- The native egress broker and the provider bridge (mux class 3) are held, owner's work; they are not described here.
-- Live gates G0-G9 have not run. Nothing has booted; G1 is the first boot, and every gate needs a review of the exact commit and the owner's approval.
-- The cold-resume port, the activation seam and the session door's switch stay off until the owner flips them.
+- The native egress broker and the provider bridge (mux class 3) are not built; they are not described here.
+- Live gates G0-G9 have not run. Nothing has booted; G1 is the first boot, and every gate needs a review of the exact commit and a person's approval.
+- The cold-resume port, the activation seam and the session door's switch stay off.
 
 ## Ordinary host execution policy
 
@@ -67,3 +67,15 @@ None of this makes Cowork runnable; there is still no creation door. Sentences f
 - **Owner decisions 2026-10-16** (detail in [cowork-storage-security.md](../cowork-storage-security.md#owner-decisions-2026-10-16); the slices are not built): workspace delete removes the VM disks plus the workspace's shared guidance, memory and outputs, only after a confirmation that lists them and offers an export first, never touches connected Mac folders or GitHub remotes, and warns when a GitHub-backed clone on `data.ext4` has unpushed commits or uncommitted changes; an export is a `.winterworkspace` folder bundle (the intended implementation, not part of the decision: the closed manifest plus sparse-copied images, cloned with APFS `clonefile` where possible); VM disks stay excluded from Time Machine and export is the backup path.
 - **Still open (technical)**: the confirmed workspace delete; the `workspace.archive`/`restore`/`delete` operations and `workspace.export.*` RPCs that would reach the writer and restore above; wiring the image pin into admission with the native controller slice; and a Cowork-aware Migration B (until then it keeps refusing).
 
+## The native pair in the retired app's release
+
+`scripts/release.ts` made the retired Mac app and refuses to run in this repository. What it did with Cowork's native programs:
+
+`release.ts` refuses to start a build until it knows whether the release ships the Cowork native pair (`coworkNativeReleasePlan` in `scripts/cowork-native-lib.ts`, read from `process.env` right after the output folder is cleared and before xcodegen or any build; `--dry-run` included). The pair is the signed launcher (`winter-cowork-launcher`) and VM worker (`winter-cowork-worker`) the daemon would spawn; shipping it activates nothing (the daemon still refuses Cowork sessions).
+
+| Environment | Mode | What the release gets |
+|---|---|---|
+| `COWORK_LIBKRUN_INCLUDE` (the directory holding `libkrun.h`) AND `COWORK_LIBKRUN_ARCHIVE` (the stripped production archive) | build | `buildCoworkNative` builds the launcher (`swift build`) and the worker (`apple/Cowork/WinterCoworkHVFWorker/build.py`, which refuses unless the header and archive hash to that folder's `pins.json`) into `dist/cowork-native`; project.yml's "Embed Cowork native" phase (`scripts/embed-cowork-native.sh`) signs them into `Winter.app/Contents/Helpers/WinterCowork/` and writes `Contents/Resources/cowork-native-pins.json`. The release then verifies identifiers, team, hardened runtime, the stated designated requirement, entitlements (worker: the hypervisor key alone; launcher: none), platform dylibs only, no test hooks, and that the pin manifest's CDHashes and libkrun/worker/guest-artifact pins are the ones in this checkout. |
+| `COWORK_NATIVE=omit` (and neither libkrun variable) | omit | Nothing is built or embedded: no `WinterCowork` helpers, no pins file. The release fails if a leftover from an earlier build is in the bundle (`checkCoworkNativeOmitted`). |
+
+Anything else exits before any build with a message naming both ways out: neither given; only one of the two libkrun variables; `COWORK_NATIVE=omit` together with either libkrun variable; or any other value of `COWORK_NATIVE`. `omit` is never the default. `release.ts` does not build or fetch the libkrun archive; the patch queue and its reproducible build are in the libkrun patch-queue package under `apple/Cowork/` (its `scripts/build_archive.py`; deliberately not named by path outside CI, which its anti-wiring guard enforces), and its stripped archive is what `COWORK_LIBKRUN_ARCHIVE` points at. A release that must not wait on one uses `COWORK_NATIVE=omit`. `scripts/build-cowork-native.ts` reads the same two variables (or `--libkrun-include` / `--libkrun-archive`; `--launcher-only` skips the worker), and `embed-cowork-native.sh` itself also honours `COWORK_NATIVE=omit` and rejects any other value.

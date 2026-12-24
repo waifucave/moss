@@ -19,6 +19,7 @@ What these describe is still in the tree (`apple/ComputerUse`, `packages/core/sr
 - [computer-use](old-app/computer-use.md): its script tool, its helper and its rules for each app
 - [computer-use-browsers](old-app/computer-use-browsers.md): the same for browsers, and its extension
 - [headless](old-app/headless.md): its windowless Chromium
+- [live-computer-use-suite](old-app/live-computer-use-suite.md): its suite on a real screen
 - [clover-plugin-cli](release-notes/clover-plugin-cli.md) and [sp3-os-floor](release-notes/sp3-os-floor.md): notes for releases of the older apps
 
 ## Cowork

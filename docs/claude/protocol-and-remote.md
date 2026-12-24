@@ -1,48 +1,49 @@
-# Protocol and remote
+# The protocol, and what a phone sees
 
-*Read this before changing a `SessionEvent` variant or field, adding an RPC method, or touching what a remote (phone) client sees.*
+*Read this before you add or change a method, an event or one of its fields, or what a phone or another computer may call or hear.*
 
-## Protocol change checklist
+There are two protocols on the same socket ([architecture.md](architecture.md)). A hello that names protocol version 1 or later speaks MOSS's own; one that names none speaks the older one.
 
-A new or changed **`SessionEvent` variant**, in order:
+## MOSS's own
 
-1. `packages/protocol/src/events.ts` — the zod schema.
-2. `packages/protocol/scripts/generate.ts` — a canonical fixture.
-3. `pnpm protocol:generate` — schema + fixtures (`packages/protocol/generated/`).
-4. `packages/core/src/projector/event-coverage.ts` — BOTH `satisfies` maps (`SUBAGENT_TRANSCRIPT_INCLUDE`, `PROJECTED_EVENT_COVERAGE`); core's `tsc` fails until updated.
+Each area is one file in `packages/protocol/src` (`sessions.ts`, `devices.ts`, `approvals.ts` and so on), and `moss.ts` gathers them. A method is a `defineMethod`, an event a `defineEvent` (`rpc.ts` explains every field).
 
-- A new **RPC method** skips 2–3 (`generate.ts` reads only `events.ts`): schema in `methods.ts`, handler in `packages/core/src/ipc/server.ts`, the four remote mirrors below if remote-reachable.
-- **A new FIELD trips no compile-time trap**: sweep its PRODUCERS by meaning and ask whether a consumer's fallback silently accepts the old shape.
-- The hello's client `capabilities` and `tty` are local-only: no event changed, nothing remote. (The old island's `island.*` methods and `CLIENT_CAPABILITY_ISLAND` were removed with the old Mac app.) So are `usage.summary`/`usage.series`/`usage.subscriptions.*`/`usage.setTracking`/`usage.alarms.*` ([usage](./usage.md)).
-- A new **transient** goes in `TRANSIENT_EVENT_TYPES`, which `REMOTE_STREAM_EVENT_TYPES` spreads. Left out, remote clients never see it; the parity tests pin "exactly the current set" and cannot catch that.
+**To add a method:**
 
-## Remote allowlists
+1. Define it in its area's file: `params`, `result`, `doc`, and `roles`, the roles that may call it. Nothing else opens it: the allow lists are derived from `roles`.
+2. Say whose call it is. `userOnly` refuses a bot, an agent and a plugin. `windowOnly` takes it from the person's window alone. `change` makes it a card where the person didn't make it themselves. `chat` says how MOSS's own agent does the same when asked, or why it can't.
+3. Say where the thing it is about lives, in `lives.ts`. That makes it work from every environment ([devices-and-environments.md](devices-and-environments.md)).
+4. Serve it: a handler of its area in `packages/core/src` (`ipc/moss.ts` mounts them).
+5. Run `pnpm protocol:generate` and commit `packages/protocol/generated/`.
 
-- FOUR lists in lockstep: `REMOTE_ALLOWED_METHODS` (`packages/core/src/ipc/server.ts`, 40 entries) + `packages/core/test/ipc/remote-allowlist-parity.test.ts` + Swift `Gateway.remoteAllowedMethods` (`apple/WinterKit/Sources/WinterKit/Gateway/Gateway.swift`) + `GatewayGateTests`' count.
-- `REMOTE_ELIGIBLE_SESSION_MODES` (`code`/`dispatch`/`chat`): `assertRemoteMayUseSession` gates every bare-`sessionId` method, daemon-side. `cowork` is a recognised wire mode (`SESSION_MODES`) but stays OUT of this set until its per-record and parameter gates exist ([cowork-host-protocol](../cowork-host-protocol.md#producerconsumer-and-release-checklist)); `session.create {mode: "cowork"}` is refused for the remote role like every other (`unsupported_topology`), and `sync.push` already requires a chat `session_created`.
+**To add an event:** `defineEvent` with its `roles`, a `fixture`, and `transient: true` if it must never be stored. Then the same step 5.
 
-## History and the remote stream
+**A plugin** calls a method only with the capability the method names (`capability`). Its own API is another list: `packages/plugin-sdk/src/catalogs/api-calls.ts`.
 
-- `session.history` → `HISTORY_EVENT_TYPES` (`packages/core/src/sessions/history.ts`, 20 types): an ALLOWLIST, never a denylist; `reasoning_item` never passes (`test/sessions/history.test.ts` pins it); `thinking_block` and the wake pair (`wake_armed`/`wake_ended`; an old phone decodes them opaquely and skips them) are in. So are the five Cowork workspace notifications (`workspace_sources_changed`, `workspace_policy_changed`, `workspace_operation_changed`, `workspace_metadata_changed`, `workspace_instructions_changed`; durable host metadata, every field a bounded id/enum/int/digest — see [cowork-workspace-events](../cowork-workspace-events.md)). On both phone paths `phoneViewOf` replaces a `computer-wake` message's text with one daemon line built from that pair on the log (`sessions/wake-phone-line.ts`): the model's note and the fence never reach the phone. A new type needs `capEvent` to bound its strings at every depth (64 KiB/string, 160 KiB/event): the phone transport dies SILENTLY past 1 MiB.
-- The remote live/replay stream is a SECOND allowlist, same obligation: `REMOTE_STREAM_EVENT_TYPES` = history ∪ `TRANSIENT_EVENT_TYPES` ∪ {`harness_attached`, `harness_detached`, `session_created`} + `capEvent` (`packages/core/src/sessions/remote-stream.ts`), one `createRemoteStreamFilter()` per remote `HubClient` (`ipc/server.ts`, `authedRole === "remote"`). History's set alone kills streaming. The three controls stay: the harness pair terminates the Gateway's replay (`awaitReplayBatch`; else a 5 s watchdog per attach), `session_created` is a fresh session's only replay (`IrohE2ETests`). The guard is the daemon's, not the Gateway's.
+**What goes wrong:**
 
-## Thinking pill
+- **A new field fails no check.** Look for everyone who writes the event or answers the method, and ask what a reader does when the field is missing. Older phones and computers will send and get messages without it.
+- `roleParams` gives a role a narrower form of the parameters. Use it instead of checking the role in a handler.
+- What a phone may call is pinned: `packages/protocol/test/remote-start.test.ts`, and in words in [phone-doors.md](../phone-doors.md).
+- A phone's link ends a frame over 1 MiB. Bound every string and list an answer can hold.
+- `reasoning_item`, a model's raw reasoning, goes into the session's log and to the person's other computers, and to nobody else. `sessions/history.test.ts` pins that.
 
-- `packages/core/src/projector/thinking.ts`: `system/reasoning_progress` frames → a transient `thinking_delta` (start/delta, the CURRENT title on each text-carrying delta) + one persisted `thinking_block` per block.
-- Titles are derived ONCE, in the daemon, by fixed rules, no model call (`projector/thinking-title.ts`'s `decideTitle`): `summary`/`exposed` weigh standalone `**bold**` headings against an activity read from the prose; `update` is its own text; else "Thinking". Ported to `apple/WinterChatKit`'s `ThinkingTitleRule.swift`; `packages/core/test/projector/fixtures/thinking-titles.json` pins both — change all three. A streaming block is titled only from CLOSED text; `end` persists the whole-text derivation.
-- Both phone paths withhold the text (`sessions/history.ts`'s `phoneViewOf`); the per-client filter forwards a title only when first seen or changed; log and Mac keep it all. `sync.push` refuses a `thinking_delta` (never in a log), accepts a `thinking_block` as sent.
+## The older protocol
 
-## Phone mirror
+`methods.ts` (requests) and `events.ts` (`SessionEvent`), served by `packages/core/src/ipc/server.ts`. The CLI's terminal interface, `moss -p` and the sessions they make use it. `SessionEvent` is also the shape in which a session's log is stored and replayed, so a change there touches old logs.
 
-A phone attached to a session sees Winter.app's own computer-use mirror of it, live. Frames never touch the daemon, the log, `session.history` or the event stream.
+**To change a `SessionEvent`, in this order:**
 
-- **Gate** (`session.mirror {sessionId, watch}`, `packages/core/src/ipc/server.ts`): `watch: false` is never refused; else `assertRemoteMayUseSession`, caller attached to THAT session, chat → off, `{mirror}` = `computerUse.enabled && computerUse.mirror`, unreadable settings fail CLOSED. Renewed every 10 s; a refused renewal ends the watch; 30 s unrenewed drops it (`MirrorWire.renewEvery`/`lease`).
-- **Wire**: the Gateway special-cases it like `session.attach` onto `WireKind.mirror` (no `seq`/`streamID`; payload `MirrorUpdate`, `WinterSessionKit`'s `MirrorWire.swift`) → `WinterSessionClient.mirror`. View-only (acks ride the session stream).
-- **Source** (`apple/Winter/Sources/Mirror/`): `MirrorCoordinator` tees each session's sink to `RemoteMirrorHub`. A watch is a viewer in its own right (`addRemoteViewer`): subscribed over the one helper connection whether or not a Mac window shows the session, at the phone's caps (5 fps, 640 px) unless a visible window wants more, ref-counted beside windows, kept `remoteViewerGrace` (5 s) after the last phone leaves; an unseen panel decodes no pictures. Helper rules unchanged ([computer-use](./computer-use.md)).
-- **Sizing** (`MirrorWire`): `RemoteMirrorRelay` (one per watch, off the Gateway and main actors) fits pictures to 640 px / ≤ 96 KB (else dropped), refuses envelopes over 256 KB, 5 fps while the agent acts, 1 fps after 3 s idle. Pictures ride their OWN low-priority uni stream (`RemoteConn.sendSide`; fallback the session stream), each acked by the phone (`WireKind.mirrorAck`), ≤ `maxUnackedPictures` (2) unacked, only the newest held back — a buffered QUIC write says nothing about the phone. `MirrorMailbox` never drops a control update; pictures collapse to the newest, cursors are bounded.
-- A watch ends on `watch: false`, lease expiry, connection close, an attach elsewhere, revocation or eviction; scope: the attached session's own mirror only.
+1. The schema in `packages/protocol/src/events.ts`.
+2. A fixture in `packages/protocol/scripts/generate.ts`.
+3. `pnpm protocol:generate`.
+4. Both maps in `packages/core/src/projector/event-coverage.ts`. Core's type check fails until they name it.
 
-## Transient events
+- A transient event (one that is never stored) also goes in `TRANSIENT_EVENT_TYPES`. Forgotten there, no remote client ever sees it, and no test says so. It carries the log's last `seq`, so a client must not count it as progress.
+- `session.history` and the live stream to a remote client are two allow lists (`HISTORY_EVENT_TYPES` in `sessions/history.ts`, `REMOTE_STREAM_EVENT_TYPES` in `sessions/remote-stream.ts`). A new type needs its strings bounded (`capEvent`).
+- `REMOTE_ALLOWED_METHODS` (`ipc/server.ts`) and its test, `packages/core/test/ipc/remote-allowlist-parity.test.ts`, change together.
+- `cowork` is a kind of session the protocol knows and the engine refuses ([cowork.md](cowork.md)).
 
-- ONE constant: `TRANSIENT_EVENT_TYPES` (`packages/protocol/src/events.ts`, 14 types) ↔ Swift `SessionEvent.transientTypes`/`.isTransient`, pinned by literal parity tests both sides (`remote-live-stream.test.ts`, `SessionEventTransientTests`). `MossClient`, `WinterSessionClient` and the remote-stream filter DERIVE from it — never hand-copy.
-- The daemon stamps a transient with the store's CURRENT `lastSeq` (`packages/core/src/sessions/hub.ts`): a client that dedupes by seq or advances its cursor on one drops them all, forever, silently.
+## Thinking, as people see it
+
+`packages/core/src/projector/thinking.ts` turns a runtime's reasoning frames into a live `thinking_delta` and one stored `thinking_block`. Its title is derived once, in the engine, by fixed rules (`projector/thinking-title.ts`), and never by a model. `packages/core/test/projector/fixtures/thinking-titles.json` pins the rules. In the older protocol, a remote client gets the titles and not the text.

@@ -1,6 +1,6 @@
 # Runtime home
 
-*Read before touching `<home>/sdk`, run folders, MCP/settings scopes, saved answers, plugins or Migration C. Paths are under `packages/core/src/` unless stated.*
+*Read this before you touch `<home>/sdk`, a session's run folder, where MCP servers and settings are read from, saved answers, or plugins in Claude Code's format. Paths are under `packages/core/src/` unless stated. The run folders and saved answers are the older kinds of session's ([runtime-and-sessions.md](./runtime-and-sessions.md)); bots and MOSS Code's sessions get their settings from the engine itself.*
 
 ## `<home>/sdk`
 - The one durable claude-format config dir and the runtimes' store (`storeHomeFor`, `agent/paths.ts`); `<home>/cache/runs/<id>` is a disposable per-run VIEW of it, never a second copy of record.
@@ -10,7 +10,7 @@
 - The settings split (`migration/settings-split.ts` `SPLIT_KEYS`) copies each key once (per-key marker AND sdk-key-absent) at every boot on every home, never writing `settings.json`; the plugin pair (`plugins.enabled/disabled` to `enabledPlugins`) is the plugin conversion's.
 
 ## Run homes
-- The pinned router (0.0.16) exports `buildRunHome`, so run homes always apply; `runtime-sdk/run-home-support.ts` `linkedRouterSupportsRunHome` is feature detection (its test seam `setRunHomeSupportForTests` must be restored in `finally`).
+- Run folders always apply. They are built by `runtime-sdk/host/run-home`; what the text below calls the router is that code.
 - Each incarnation awaits `<home>/cache/runs/<id>` (`runHomeInputFor`), built LAST in `session-driver.ts` `optionsFor` so a refusal leaves none behind. The daemon states NOTHING the folder carries: no `agents`/`plugins`/`skills`/`outputStyle`/`brand`, no saved allow rules, no project instructions/rules/output style, none of `mode-options.ts` `MOSS_ROUTER_OWNED_ENV`, and `settingSources: ["user"]`; the router refuses each typed, its `RunHomeError` code forwarded as `data.code`.
 - The child's `$MOSS_HOME` is THAT run folder (torn down with it); `$MOSS_STORE_HOME` is the durable `<home>/sdk`; a hook or fence on `$MOSS_HOME` reads only the disposable copy.
 - Dispose only when the router says `safe` (`settleRunHome`); a quarantined folder is kept and recorded in `run_root_quarantine` (`runtime-state/db.ts`, schema v7); a failed open disposes at once.
@@ -27,6 +27,6 @@
 - `<home>/permissions/projects.json` and `.moss/permissions.local.json` are READ-ONLY; `moss migrate-project` moves their entries into the project.
 - `moss doctor` (`migration/sdk-home-doctor.ts`) reports Migration C, the split, untranslated rules, leftover approved-rules entries, quarantined roots and the last run-folder sweep.
 
-## Plugins (claude's format)
-- `skills/`, `.mcp.json`, `agents/`, `hooks/hooks.json` in the plugin dir, installed from a marketplace and keyed EVERYWHERE as `"<name>@<marketplace>"` (`installed_plugins.json`, consent records, `plugins/plugin-manager.ts` `setPluginEnabled`).
-- `winter-plugin.json` is an optional Winter-only EXTRAS tier (`agent/plugin-manifest.ts`); absent or invalid, the plugin loads via the legacy `plugin.json`-only path with no manifest. A `contributes.{skills,mcpServers,agents,hooks}` key logs one notice and is ignored (claude's loader owns those); only declared extras gate on consent.
+## Plugins in Claude Code's format
+- `skills/`, `.mcp.json`, `agents/`, `hooks/hooks.json` in the plugin dir, installed from a marketplace and keyed EVERYWHERE as `"<name>@<marketplace>"` (`installed_plugins.json`, consent records, `packages/core/src/plugins/plugin-manager.ts` `setPluginEnabled`).
+- `moss-plugin.json` is an optional EXTRAS tier of MOSS's own (`agent/plugin-manifest.ts`); absent or invalid, the plugin loads via the legacy `plugin.json`-only path with no manifest. A `contributes.{skills,mcpServers,agents,hooks}` key logs one notice and is ignored (claude's loader owns those); only declared extras gate on consent.

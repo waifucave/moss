@@ -2,7 +2,7 @@
 
 Scripts make every file of a release and check it; nothing in the repo signs with a key it does not hold, publishes, tags, or submits anywhere
 on its own. This page lists what only the owner can supply, and the order of the steps. The files of a release are the artifact table's
-(`scripts/release/artifacts.ts`); how the two apps are built from one stage is in [claude/release.md](claude/release.md#moss-one-release-two-apps-lane-pk).
+(`scripts/release/artifacts.ts`); how the two apps are built from one stage is in [claude/release.md](claude/release.md#one-release-two-apps).
 
 ## What a release holds (one version, both apps)
 
