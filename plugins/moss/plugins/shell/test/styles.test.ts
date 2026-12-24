@@ -39,7 +39,7 @@ const POSITIONED: string[] = [
   // A session tab's top corner (the `session.corner` spot, spec revision 20): small controls over the tab's own top right, inside the tab.
   ".cl-agent-tab__corner",
   // A divider's handle (the panel's and the sidebar's edges): a strip inside the area it resizes, its highlight and its circle.
-  ".cl-divider", ".cl-divider::before", ".cl-divider__knob",
+  ".cl-divider", ".cl-divider::before", ".cl-divider__knob", ".cl-panel-toggle__news",
   // The line between two tab pills, at the pill's own left edge; and a hovered pill's copy over its neighbours (placed by the pill, inside the window).
   ".cl-tab + .cl-tab::before", ".cl-tab-float",
 ];

@@ -200,10 +200,17 @@ test.skipIf(process.platform === "win32")("a coding session finds Terminal and r
   expect(read).toContain("sum=42");
   expect(read).toContain("No such file or directory");
   expect(read).not.toContain("\u001b");
+  // `Panel` beside it: a file of the folder goes on the session's view, which every window hears.
+  writeFileSync(join(w.work, "plan.md"), "# Plan");
+  w.api.answer("show-it-to-me", { call: "Glossary", input: { load: "Panel" } }, { call: name.replace("Terminal", "Panel"), input: { do: "show", what: "file", path: "plan.md" } });
+  await w.ask(sessionId, "show-it-to-me");
+  await w.until("the file on the view", async () => (await app!.request("session.get", { id: sessionId })).session?.shows !== undefined);
+  expect((await app!.request("session.get", { id: sessionId })).session.shows).toMatchObject({ what: "file", path: "home/Studio/work/plan.md" });
+  await w.until("its answer", () => said("show-it-to-me").length === 5);
   // Closed by the person: no longer there for the agent.
   await app!.request("terminal.close", { terminalId });
   w.api.answer("and-now", { call: name, input: { do: "list" } });
   await w.ask(sessionId, "and-now");
-  await w.until("the second list", () => said("and-now").length === 4);
-  expect(w.results("and-now")[3]).toContain("No terminal tab is open");
+  await w.until("the second list", () => said("and-now").length === 6);
+  expect(w.results("and-now")[5]).toContain("No terminal tab is open");
 });

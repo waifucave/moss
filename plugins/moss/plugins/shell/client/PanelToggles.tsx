@@ -78,15 +78,16 @@ export const offeredShortcuts = (kind: SessionKind, shortcuts: readonly PanelVie
 const Slot = ({ what }: { what: string }) => <span className="cl-panel-toggle cl-panel-toggle--slot" data-slot={what} aria-hidden="true" />;
 
 /** The one sign that shows and hides the side panel: at the bar's end while the panel is closed, at the end of the panel's row while it is open. */
-export function PanelButton({ shown, onPress }: { shown: boolean; onPress: () => void }) {
+export function PanelButton({ shown, news = false, onPress }: { shown: boolean; news?: boolean; onPress: () => void }) {
   return (
-    <button type="button" className="cl-panel-toggle" data-panel-button="" aria-pressed={shown} aria-label={S.panel} title={S.panelButton(shown)} onClick={onPress}>
+    <button type="button" className="cl-panel-toggle" data-panel-button="" aria-pressed={shown} aria-label={news ? S.panelNews : S.panel} title={news ? S.panelNews : S.panelButton(shown)} {...(news ? { "data-news": "" } : {})} onClick={onPress}>
       <IconPanel />
+      {news && <span className="cl-panel-toggle__news" aria-hidden="true" />}
     </button>
   );
 }
 
-export function PanelToggles({ kind, shortcuts, shown, onShortcut, onPanel, column, loading = false, roomKey = "", quiet = false }: PanelTogglesProps) {
+export function PanelToggles({ kind, shortcuts, shown, onShortcut, onPanel, column, loading = false, roomKey = "", quiet = false, news = false }: PanelTogglesProps) {
   const have = offeredShortcuts(kind, shortcuts);
   const bar = SHORTCUTS.filter((id) => VIEWS_BY_KIND[kind].includes(id) && !(quiet && NOT_FOR_CHATS.includes(id)));
   // The room held while loading stays held for a button that never comes, until the session changes: a gap closing later would move every button to its right.
@@ -100,7 +101,7 @@ export function PanelToggles({ kind, shortcuts, shown, onShortcut, onPanel, colu
       {column !== undefined ? <PanelToggleButton id="session" kind={kind} open={column.open ? ["session"] : []} onToggle={column.onToggle} /> : (loading || held.current.ids.has("session")) && VIEWS_BY_KIND[kind].includes("session") ? <Slot what="session" /> : null}
       {/* With the panel closed the shortcuts show in full; open, they are not drawn (the panel's + offers every tab type). */}
       {!shown && bar.map((id) => (have.includes(id) ? <ShortcutButton key={id} id={id} pressed={false} onPress={onShortcut} /> : loading || held.current.ids.has(id) ? <Slot key={id} what={id} /> : null))}
-      {!shown && <PanelButton shown={false} onPress={onPanel} />}
+      {!shown && <PanelButton shown={false} news={news} onPress={onPanel} />}
     </div>
   );
 }

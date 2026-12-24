@@ -38,6 +38,7 @@ import type { PromptPicture } from "./acp/session";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { keptContext, windowOf } from "../sessions/context-kept";
 import { HarnessGroup } from "./bridge/group";
+import { PANEL, panelCall, type PanelShow } from "./bridge/panel";
 import { TERMINAL, terminalCall } from "./bridge/terminal";
 import type { TerminalTabs } from "../computers/terminal-tabs";
 import type { MossExecTools } from "../contracts/exec-tools";
@@ -166,6 +167,8 @@ export interface AgentManagerOptions {
   /** `NotifyPerson`: which sessions may tell the person something, and the way it goes (`notify/core-updates.ts`). Without it none is offered it. */
   tellPerson?: { may(view: Told): boolean; say(sessionId: string, text: string): string };
   /** `Terminal`: the terminal tabs beside a session, and a tab's folder as a path of this disk (undefined: not here, or not to be named). Without it none is offered it. */
+  /** `Panel`: what a session's agent asks to have shown beside its conversation, and a path of this disk as the window names it. Without it none is offered it. */
+  panel?: { show(session: string, what: PanelShow): void; treePath(real: string): string | undefined };
   terminals?: { tabs: Pick<TerminalTabs, "list" | "read">; folder(treePath: string): Promise<string | undefined> };
   /** The user's OKs for agents with no admitted sandbox (sandbox/oks.ts): `FileAgentOks` in the daemon. */
   oks?: AgentOks;
@@ -2233,7 +2236,7 @@ export class AgentManager {
       // same text on every start, so the agent's cached prefix holds (a system-prompt append, or the first message's preamble).
       // The essentials, with (for a harness whose door is the system prompt) what an attached session does; Codex's goes in its own
       // session config (`attachedInstruction`), and a harness with no door has it in the group's description (`#bridgeView`).
-      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(this.#withStyle(e, door)(withCodeAnswers(coordinating ? view.instructions : e.chat === true ? chatInstructions({ serverName: e.serverName, folder: e.rootPath, os: hostOsOf(), added: this.#foldersOf(e) }) : bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName, terminal: this.#seesTerminals(e) }), e.bot === undefined && e.daemon.visual === true))),
+      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(this.#withStyle(e, door)(withCodeAnswers(coordinating ? view.instructions : e.chat === true ? chatInstructions({ serverName: e.serverName, folder: e.rootPath, os: hostOsOf(), added: this.#foldersOf(e) }) : bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName, window: this.#windowTools(e).length > 0 }), e.bot === undefined && e.daemon.visual === true))),
       ...(attachedText !== undefined && door === "codex-config" ? { attachedInstruction: attachedText } : {}),
       bridge: {
         name: e.serverName,
@@ -3079,19 +3082,26 @@ export class AgentManager {
           }
         }
         const signal = e.driver.currentSignal();
-        if (c.tool === TERMINAL.name && this.#seesTerminals(e)) {
-          const r = await terminalCall(this.#o.terminals!.tabs, e.id, c.input, {
-            signal: signal ?? e.gone.signal,
-            // As the session's own Read of that folder: the same check, the same rules.
-            mayRead: async (folder) => {
-              const at = folder === undefined ? e.rootPath : await this.#o.terminals!.folder(folder);
-              if (at === undefined) return { allowed: false, message: "That tab was opened in another environment's folder; its rules can't be checked here, so it wasn't read." };
-              const level = this.#routineLevelOf(e);
-              return (await source.judge?.(this.#facts(e), {
-                computer: e.computer, origin: e.driver.currentOrigin() ?? "agent", ...(level === undefined ? {} : { level }), ...(signal ? { signal } : {}), session: this.#facts(e),
-              }, { served: "Read", input: { file_path: at }, callId: c.callId })) ?? { allowed: true as const };
-            },
-          });
+        if (this.#windowTools(e).some((t) => t.name === c.tool)) {
+          // As the session's own Read of that place: the same check, the same rules.
+          const mayRead = async (at: string) => {
+            const level = this.#routineLevelOf(e);
+            return (await source.judge?.(this.#facts(e), {
+              computer: e.computer, origin: e.driver.currentOrigin() ?? "agent", ...(level === undefined ? {} : { level }), ...(signal ? { signal } : {}), session: this.#facts(e),
+            }, { served: "Read", input: { file_path: at }, callId: c.callId })) ?? { allowed: true as const };
+          };
+          const r = c.tool === PANEL.name
+            ? await panelCall(c.input, {
+              root: e.rootPath, mayRead, show: (what) => this.#o.panel!.show(e.id, what), treePath: (real) => this.#o.panel!.treePath(real),
+              look: async (real) => { try { return (await stat(real)).isFile() ? "file" : "folder"; } catch { return "gone"; } },
+            })
+            : await terminalCall(this.#o.terminals!.tabs, e.id, c.input, {
+              signal: signal ?? e.gone.signal,
+              mayRead: async (folder) => {
+                const at = folder === undefined ? e.rootPath : await this.#o.terminals!.folder(folder);
+                return at === undefined ? { allowed: false, message: "That tab was opened in another environment's folder; its rules can't be checked here, so it wasn't read." } : mayRead(at);
+              },
+            });
           return { content: [{ type: "text", text: r.text }], isError: r.isError };
         }
         const group = this.#groupFor(e);
@@ -3129,7 +3139,7 @@ export class AgentManager {
       glossary: async (id, q) => {
         const e = this.#entries.get(id);
         if (!this.#o.glossary || e === undefined || (!e.background && projectLead(this.#o.host.get(id)))) return { results: [], loaded: [] };
-        const r = await this.#o.glossary(id, q, this.#facts(e), this.#seesTerminals(e) ? [TERMINAL] : []);
+        const r = await this.#o.glossary(id, q, this.#facts(e), this.#windowTools(e));
         // An agent whose list can change holds an on-demand tool back until it is loaded: the load puts it on the list, which
         // the agent then takes (live, or at its next turn). Every other agent's loads are the runtime's (`load`) or nothing.
         if (exposureOf(e.backend.quirks) === "list" && r.load !== undefined && r.load.length > 0) {
@@ -3149,9 +3159,11 @@ export class AgentManager {
     return this.#o.tellPerson !== undefined && e.bot === undefined && e.peer === undefined && view !== undefined && this.#o.tellPerson.may(view);
   }
 
-  /** Whether this session is offered `Terminal`: one of the person's coding sessions, here, with its folder. (A bot has no terminal beside it.) */
-  #seesTerminals(e: Entry): boolean {
-    return this.#o.terminals !== undefined && e.bot === undefined && e.peer === undefined && e.chat !== true && !projectLead(this.#o.host.get(e.id));
+  /** The tools for the window beside the conversation, each loaded when it is needed: for one of the person's coding sessions, here, with its
+   *  folder. (A bot has no such window.) */
+  #windowTools(e: Entry): readonly BridgeToolDef[] {
+    if (e.bot !== undefined || e.peer !== undefined || e.chat === true || projectLead(this.#o.host.get(e.id))) return [];
+    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL])];
   }
 
   /** What the bridge offers a session now: its own tools, the plugins' tools in its scope as they are this moment, and
@@ -3172,10 +3184,10 @@ export class AgentManager {
     const plugin = await source.tools(id, facts).catch(() => []);
     e?.shows.listed(plugin);
     const own = await source.instructions?.(id, facts).catch(() => "");
-    const essentials = bridgeInstructions({ ...(e?.bot === undefined ? {} : { bot: e.bot }), serverName: e?.serverName ?? BRIDGE_SERVER_PREFIX, terminal: e !== undefined && this.#seesTerminals(e) });
+    const essentials = bridgeInstructions({ ...(e?.bot === undefined ? {} : { bot: e.bot }), serverName: e?.serverName ?? BRIDGE_SERVER_PREFIX, window: e !== undefined && this.#windowTools(e).length > 0 });
     // A harness session recorded as attached is fed the one group beside the bridge's own tools (`bridge/group.ts`).
     const group = e === undefined ? undefined : this.#groupFor(e);
-    let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(e !== undefined && this.#seesTerminals(e) && (exposureOf(e.backend.quirks) !== "list" || e.loaded?.has(TERMINAL.name) === true) ? [TERMINAL] : []), ...(group?.defs() ?? []), ...plugin];
+    let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(e === undefined ? [] : this.#windowTools(e).filter((t) => exposureOf(e.backend.quirks) !== "list" || e.loaded?.has(t.name) === true)), ...(group?.defs() ?? []), ...plugin];
     let instructions = own ? `${essentials}\n\n${own}` : essentials;
     // A harness with no instruction door of its own is told what an attached session does in the group's own description: its
     // tools' descriptions and the server's instructions (`bridge/attached.ts`).

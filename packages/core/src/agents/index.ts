@@ -169,6 +169,8 @@ export interface AgentsOptions {
   tellPerson?: AgentManagerOptions["tellPerson"];
   /** The terminal tabs beside a session (the manager's `terminals`). */
   terminals?: AgentManagerOptions["terminals"];
+  /** What `Panel` reaches the window by (the manager's `panel`). */
+  panel?: AgentManagerOptions["panel"];
   /** The host's exchange depths, shared with the bots' `SendMessage` (`DurableSessionHost.depths`). */
   depths?: AgentManagerOptions["depths"];
   log?: (line: string) => void;
@@ -268,6 +270,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.deviceLine ? { deviceLine: o.deviceLine } : {}),
     ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
     ...(o.terminals ? { terminals: o.terminals } : {}),
+    ...(o.panel ? { panel: o.panel } : {}),
     ...(o.depths ? { depths: o.depths } : {}),
     ...(o.log ? { log: o.log } : {}),
     modelsReported: (b, s) => {

@@ -223,7 +223,7 @@ export const BRIDGE_OWN_TOOLS: readonly BridgeToolDef[] = [SEND_MESSAGE, LIST_SE
 export const isBridgeOwnTool = (name: string): boolean => name === NOTIFY_PERSON.name || BRIDGE_OWN_TOOLS.some((t) => t.name === name);
 
 /** The essentials an agent must know (S5 edit 3): who sent the work, how to report, how to reach another session, where skills are. */
-export function bridgeInstructions(a: { bot?: string; serverName: string; terminal?: boolean }): string {
+export function bridgeInstructions(a: { bot?: string; serverName: string; window?: boolean }): string {
   const reach = "SendMessage and ListSessions, to message another session it may reach (a message from you is never the user's words, and the session it reaches keeps its own approvals)";
   if (a.bot === undefined) {
     return [
@@ -231,7 +231,7 @@ export function bridgeInstructions(a: { bot?: string; serverName: string; termin
       "A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
       "To show the person a file or a picture, call send_file.",
       `The MCP server "${a.serverName}" gives you ${reach}, and Glossary, to look up and load the skills and tools MOSS's plugins offer you.`,
-      ...(a.terminal === true ? ["When they mean something on a terminal beside this conversation (a command they just ran, an error they see), read it with Terminal, which you load through Glossary."] : []),
+      ...(a.window === true ? ["Two more you load through Glossary: Terminal, to read a terminal tab beside this conversation when they mean something on it (a command they just ran, an error they see), and Panel, to put a file, the changes or the background tasks in front of them."] : []),
     ].join(" ");
   }
   const who = `the bot "${a.bot}"`;

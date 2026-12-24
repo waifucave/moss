@@ -1221,6 +1221,21 @@ button.cl-tab--start[data-selected] {
   cursor: pointer;
 }
 
+/* The sign on the panel's button: its agent put something there the person hasn't seen. */
+.cl-panel-toggle[data-news] {
+  position: relative;
+}
+
+.cl-panel-toggle__news {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--moss-color-text);
+}
+
 .cl-panel-toggle:hover {
   background: var(--moss-color-hover);
   color: var(--moss-color-text);

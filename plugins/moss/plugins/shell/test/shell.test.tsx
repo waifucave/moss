@@ -897,6 +897,58 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(document.querySelector('.cl-agent-tab[data-place="main"]')).not.toBeNull();
   });
 
+  test("what the session's agent shows: a closed panel stays closed and wears a sign; opened, it is there; an open one takes it at once, the focus where it was", async () => {
+    let tell: ((v: SessionView) => void) | undefined;
+    const files = entry("moss/panel-files", "panel", "Files", { key: "files", when: { session: "coding" }, enabledAt: 5, source: "installed" });
+    const diff = entry("moss/panel-diff", "panel", "ChangesAsked", { key: "diff", when: { session: "coding" }, enabledAt: 5, source: "installed" });
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [files, diff], SESSIONS, (l) => { tell = l; });
+    const mine = SESSIONS.find((x) => x.id === "code-1")!;
+    const shows = async (n: number, what: string, path?: string) => { act(() => tell!({ ...mine, shows: { n, what, ...(path === undefined ? {} : { path }) } })); await act(() => settle(20)); };
+    const sign = () => document.querySelector("[data-panel-button][data-news]");
+    await shows(1, "file", `${mine.root}/src/a.ts`);
+    expect(document.querySelector(".cl-window__panel")).toBeNull();
+    expect(sign()).not.toBeNull();
+    fireEvent.click(sign()!);
+    await act(() => settle(20));
+    expect(frontView()).toBe("files");
+    expect(stubText("panel:files")).toContain(`"openFile":{"path":"${mine.root}/src/a.ts"`);
+    expect(sign()).toBeNull();
+    // Open now, and the person writes elsewhere: it changes at once, and their focus doesn't move.
+    const box = document.body.appendChild(document.createElement("textarea"));
+    box.focus();
+    await shows(2, "changes");
+    expect(frontView()).toBe("diff");
+    expect(document.activeElement).toBe(box);
+    // The same view told again shows nothing twice.
+    fireEvent.click([...document.querySelectorAll<HTMLElement>(".cl-panel-tabs [role=tab]")][0]!);
+    await shows(2, "changes");
+    expect(frontView()).toBe("files");
+    // The person works in the panel: it waits until they leave it.
+    const inside = document.querySelector(".cl-panel")!.appendChild(document.createElement("input"));
+    inside.focus();
+    await shows(3, "changes");
+    expect(frontView()).toBe("files");
+    box.focus();
+    await act(() => settle(20));
+    expect(frontView()).toBe("diff");
+    // Taken back: the tab it made goes, the person's others stay.
+    await shows(4, "nothing");
+    expect(tabRow()).toEqual(["Files"]);
+    box.remove();
+  });
+
+  test("a shortcut pressed while the sign is on opens what was pressed, the agent's behind it", async () => {
+    let tell: ((v: SessionView) => void) | undefined;
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/panel-files", "panel", "Files", { key: "files", when: { session: "coding" }, enabledAt: 5, source: "installed" })], SESSIONS, (l) => { tell = l; });
+    const mine = SESSIONS.find((x) => x.id === "code-1")!;
+    act(() => tell!({ ...mine, shows: { n: 1, what: "file", path: `${mine.root}/a.ts` } }));
+    await act(() => settle(20));
+    fireEvent.click(document.querySelector('[data-shortcut="terminal"]')!);
+    await act(() => settle(20));
+    expect(frontView()).toBe("terminal");
+    expect(tabRow().sort()).toEqual(["Files", "Terminal"]);
+  });
+
   test("the files the steps changed open in the changes panel, all of them or the one pressed", async () => {
     const own = entry("moss/edits", "conversation", "EditsConversation", { enabledAt: 5, source: "installed" });
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [own, entry("moss/panel-diff", "panel", "ChangesAsked", { key: "diff", when: { session: "coding" }, enabledAt: 5, source: "installed" })]);

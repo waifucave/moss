@@ -696,6 +696,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [tabKeyAct]);
 
   // A file the person opened from the changes: the files panel comes forward with it. `n` counts the asks, so the same file opens again.
+  const showAskNow = useRef<() => void>(() => undefined);
   const [fileAsk, setFileAsk] = useState<{ session: string; path: string; n: number } | undefined>(undefined);
   /** Opens a session of a project: one another environment keeps is brought here first, or the refusal says why it can't be. */
   const openOfProject = (project: string) => async (id: string) => {
@@ -921,7 +922,44 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (besideAgent.branches !== undefined) branchFrom();
   }, [wishes?.n, besideAgent]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Opens or fronts a panel's tab. */
-  const openPanelTab = (id: string, o: T.OpenOptions = {}) => setModel((m) => T.openTab(m, id, o));
+  const openPanelTab = (id: string, o: T.OpenOptions = {}) => {
+    // What the person presses stands in front; what the agent asked for meanwhile, behind it.
+    if (o.person === true) showAskNow.current();
+    setModel((m) => T.openTab(m, id, o));
+  };
+  // What the session's agent asked to have shown beside it (`SessionView.shows`): each ask once. A closed panel stays closed, its button wearing a
+  // sign until the person opens it; one they are working in changes once they have left it. The focus stays where it is.
+  const [shownAsks, setShownAsks] = useKept<Record<string, { n: number; tab?: string }>>("shell.agentShows", {});
+  const askOf = (s: SessionView | undefined) => {
+    const a = s?.kind === "coding" ? s.shows : undefined;
+    if (a === undefined || s === undefined || (shownAsks[s.id]?.n ?? 0) >= a.n) return undefined;
+    const view = a.what === "file" ? "files" : a.what === "changes" ? "diff" : a.what === "tasks" ? "tasks" : undefined;
+    return a.what === "nothing" ? { ...a, view: undefined } : view !== undefined && filled.has(view) ? { ...a, view } : undefined;
+  };
+  const agentAsk = askOf(session);
+  /** Shows it now. The tab it made, if it made one, is the one it may take back. */
+  const showAsk = () => {
+    if (agentAsk === undefined || session === undefined) return;
+    const was = shownAsks[session.id]?.tab;
+    const { view, path, n } = agentAsk;
+    setShownAsks((all) => ({ ...all, [session.id]: { n, ...(view !== undefined && (was === view || !model.tabs.some((t) => t.id === view)) ? { tab: view } : {}) } }));
+    if (view === undefined) {
+      if (was !== undefined && model.tabs.some((t) => t.id === was)) { const left = T.closeTab(model, was); setModel(() => (left.tabs.length === 0 ? T.setShown(left, false) : left)); }
+      return;
+    }
+    if (view === "files" && path !== undefined) setFileAsk((a) => ({ session: session.id, path, n: (a?.n ?? 0) + 1 }));
+    if (view === "diff" && path !== undefined) setChangesAsk((a) => ({ session: session.id, files: [path], file: path, n: (a?.n ?? 0) + 1 }));
+    openPanelTab(view);
+  };
+  showAskNow.current = showAsk;
+  useEffect(() => {
+    if (agentAsk === undefined || (!model.shown && agentAsk.view !== undefined)) return;
+    const busy = () => (document.activeElement?.closest(".cl-panel") ?? null) !== null;
+    if (!busy()) { showAskNow.current(); return; }
+    const left = () => setTimeout(() => { if (!busy()) showAskNow.current(); }, 0);
+    document.addEventListener("focusout", left);
+    return () => document.removeEventListener("focusout", left);
+  }, [agentAsk?.n, session?.id, model.shown, agentAsk?.view]); // eslint-disable-line react-hooks/exhaustive-deps
   const openChanges = (files: readonly string[], file?: string, made?: readonly { call: string; path: string }[]) => {
     if (session === undefined) return;
     setChangesAsk((a) => ({ session: session.id, files: [...files], ...(file !== undefined ? { file } : {}), ...(made !== undefined ? { made } : {}), n: (a?.n ?? 0) + 1 }));
@@ -1028,6 +1066,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       quiet={session?.chat !== undefined}
       {...(VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})}
       onPanel={pressPanel}
+      news={!model.shown && agentAsk?.view !== undefined}
     />
   ) : undefined;
 

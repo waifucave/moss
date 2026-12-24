@@ -324,6 +324,10 @@ export const SessionView = z.object({
   /** A side chat: the coding session it stands beside (`session.sideChat`). It is that session's, never one of its own: a list of
    *  sessions, a count of them and what needs the person leave it out, and it is archived and deleted with it. */
   sideOf: SessionId.optional(),
+  /** What its agent asked last to have shown beside the conversation: `what` is `file` (`path`, a tree path), `changes` (all, or the one
+   *  file at `path` in its folder), `tasks`, or `nothing` (taken back). `n` tells one ask from the next: a window shows each once. A plain
+   *  string on purpose: a window that doesn't know a later release's word shows nothing. Not kept: gone when the engine starts again. */
+  shows: z.object({ n: Timestamp, what: utf16(32, 1), path: TreePath.or(utf16(4096, 1)).optional() }).optional(),
   /** The session it goes on from (`session.branch`): a session of its own, which a list draws under that one. Absent: from none, or it was
    *  made before this was kept. */
   branchOf: SessionId.optional(),
