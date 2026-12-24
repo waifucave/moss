@@ -1,0 +1,14 @@
+{
+  "type": "session_proposal",
+  "seq": 23,
+  "sessionId": "s_code_1",
+  "ts": 1781270011000,
+  "threadId": "s_code_1",
+  "proposal": "p1",
+  "state": "open",
+  "title": "Tests for the checkout",
+  "task": "Write the tests for the checkout.",
+  "backend": "moss-code",
+  "root": "home/Studio/shop",
+  "worktree": true
+}

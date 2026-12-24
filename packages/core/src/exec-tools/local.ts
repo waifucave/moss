@@ -34,7 +34,7 @@ export interface RuntimeStarterDeps {
   /** The runtime's sandbox settings the session's commands run under (the same a MOSS Code session in that folder gets); undefined: the
    *  session isn't here (it ended), and no command is run for it. */
   settings(session: string): HostInputs["settings"] | undefined;
-  /** More folders a command may write besides the settings' own: its scratch folder (`TMPDIR`). */
+  /** More folders a command may write besides the settings' own: its scratch folder (`TMPDIR`), and the ones its session works in. */
   writable?(session: string): readonly string[];
   /** The command's whole environment. */
   env(session: string): Record<string, string>;

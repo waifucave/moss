@@ -1,6 +1,8 @@
 // Every string the settings window shows, for the move to `moss.` keys (plan, F-M3).
 import type { PluginState, SettingsSection } from "./types";
 
+const sentFiles = (n: number): string => (n === 1 ? "1 sent file" : `${n} sent files`);
+
 export const S = {
   title: "Settings",
   close: "Close settings",
@@ -185,6 +187,15 @@ export const S = {
   transferMain: "Transfer main",
   transferMainTo: "Which environment becomes the main one?",
   makeMain: (name: string) => `Make ${name} the main environment`,
+  copying: ({ files, to, noRoom, damaged }: { files: number; to: string; noRoom?: true; damaged?: number }) => [
+    files === 0 ? "" : noRoom ? `${sentFiles(files)} can't be copied to ${to}: no room there` : `${sentFiles(files)} ${files === 1 ? "is" : "are"} still being copied to ${to}`,
+    damaged === undefined ? "" : `${sentFiles(damaged)} ${damaged === 1 ? "is" : "are"} damaged and can't be opened`,
+  ].filter(Boolean).join(" · "),
+  filesHandedOn: (n: number | "off", main: string) => n === "off" ? `${main} is off: sent files that lie only there can't be opened until it's back.` : `${sentFiles(n)} that ${n === 1 ? "lies" : "lie"} only on ${main} ${n === 1 ? "is" : "are"} copied there: leave ${main} on until then.`,
+  filesLeaveMain: (n: number) => `${sentFiles(n)} ${n === 1 ? "lies" : "lie"} only here. Once this environment leaves, your other devices can't open ${n === 1 ? "it" : "them"}.`,
+  filesLeave: (n: number, main: string) => `${sentFiles(n)} ${n === 1 ? "isn't" : "aren't"} copied to ${main} yet. Once this environment leaves, your other devices can't open ${n === 1 ? "it" : "them"}.`,
+  filesRemoved: (n: number, name: string, main: string) => `${sentFiles(n)} on ${name} ${n === 1 ? "isn't" : "aren't"} copied to ${main} yet. Once ${name} is removed, ${n === 1 ? "it" : "they"} can't be opened from your other devices.`,
+  filesRemovedOff: (name: string, main: string) => `${name} is off. Sent files it hasn't copied to ${main} yet can't be opened from your other devices once it is removed.`,
   leave: "Leave",
   leaveLabel: "Leave your devices",
   removedHere: "Removed here",

@@ -10,7 +10,7 @@ import { z } from "zod";
 import { LIBRARY_METHODS } from "./library";
 import { utf16 } from "./strings";
 import {
-  AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeletionResult, DeviceId, Empty, Level, Ok, SessionId, SessionKind, Text,
+  AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeletionResult, DeviceId, Empty, KeptFileId, Level, Ok, SessionId, SessionKind, Text,
   Timestamp, TreePath,
 } from "./common";
 import { canonicalJson } from "./approvals";
@@ -340,6 +340,13 @@ export const SessionView = z.object({
   /** A side chat: the coding session it stands beside (`session.sideChat`). It is that session's, never one of its own: a list of
    *  sessions, a count of them and what needs the person leave it out, and it is archived and deleted with it. */
   sideOf: SessionId.optional(),
+  /** What its agent asked last to have shown beside the conversation: `what` is `file` (`path`, a tree path), `changes` (all, or the one
+   *  file at `path` in its folder), `tasks`, `page` (the web page at `url`, in the built-in browser), `terminal` (the one at `tab`), or `nothing` (taken back). `n` tells one ask from the next: a window shows each once. A plain
+   *  string on purpose: a window that doesn't know a later release's word shows nothing. Not kept: gone when the engine starts again. */
+  shows: z.object({ n: Timestamp, what: utf16(32, 1), path: TreePath.or(utf16(4096, 1)).optional(), /** `page`: its address. */ url: utf16(4096, 1).optional(), /** `terminal`: which of `terminals`. */ tab: utf16(128, 1).optional() }).optional(),
+  /** The terminal tabs its agent opened beside it, each with the name it gave it and whether its command still runs; a window joins one with
+   *  `terminal.join`. The person's own tabs are their window's and aren't here. */
+  terminals: z.array(z.object({ id: utf16(128, 1), title: utf16(120, 1), running: z.boolean() })).max(32).optional(),
   /** The session it goes on from (`session.branch`): a session of its own, which a list draws under that one. Absent: from none, or it was
    *  made before this was kept. */
   branchOf: SessionId.optional(),
@@ -352,8 +359,9 @@ export type SessionView = z.infer<typeof SessionView>;
 export const UserMessageInput = z.object({
   text: utf16(1_000_000),
   /** Images the client staged, by the path the daemon gave it. */
-  images: z.array(z.object({ n: z.number().int().positive(), path: utf16(4096, 1) })).max(32).optional(),
-  files: z.array(z.object({ n: z.number().int().positive(), path: TreePath })).max(64).optional(),
+  images: z.array(z.object({ n: z.number().int().positive(), path: utf16(4096, 1), file: KeptFileId.optional() })).max(32).optional(),
+  /** `file`: the library's copy, which the engine that takes the message adds; what a client says there doesn't count. */
+  files: z.array(z.object({ n: z.number().int().positive(), path: TreePath, file: KeptFileId.optional() })).max(64).optional(),
   /** To a coding session: it waits for the running turn's end, even where the agent would take it now (`session.offers`' `joins`). */
   wait: z.literal(true).optional(),
   /** The client's id for this message, so a resend is not a second message. */
@@ -777,7 +785,7 @@ export const SESSIONS_METHODS = {
     doc: "One session, with its state.",
   }),
   sessionSearch: defineMethod({
-    name: "session.search", owner: "D", roles: ["app"], userOnly: true,
+    name: "session.search", owner: "D", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ query: utf16(200, 1), limit: z.number().int().min(1).max(100).optional() }),
     result: z.object({
@@ -826,7 +834,7 @@ export const SESSIONS_METHODS = {
     doc: "Unchanged lines of one file `session.diff` listed, by their numbers on the new side (`from` to `to`, at most 1000 a call), with how many lines the file has: what unfolds between a diff's hunks. Same access as `session.diff`, a layer's `files` capability included.",
   }),
   sessionTurnChanges: defineMethod({
-    name: "session.turnChanges", owner: "D", roles: ["app", "cli", "layer"], capability: "conversation.*",
+    name: "session.turnChanges", owner: "D", roles: ["app", "cli", "layer", "remote"], capability: "conversation.*",
     params: z.object({ id: SessionId, calls: z.array(utf16(256, 1)).min(1).max(TURN_CALLS_MAX) }),
     result: SessionTurnChanges,
     doc: "The lines the named calls of a coding session or an agent changed, with three unchanged ones around them, as each edit was made: what one turn did, whatever the files are now. Kept with the session (at most 64 KB an edit and 20 MB a session, the oldest dropped first), never for a file its read rules keep closed. Same access as `session.diff`, a layer's `files` capability included.",
@@ -856,20 +864,20 @@ export const SESSIONS_METHODS = {
     doc: "Switches a coding session's folder to another branch (`create`: to a new one, from here), on the computer that runs it. What isn't committed comes along; where git can't carry it, nothing changes and the refusal says why. Refused while an agent works in that folder.",
   }),
   sessionPoints: defineMethod({
-    name: "session.points", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.points", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: SessionParams,
     result: z.object({ /** Its folder is under git: only then are any kept. */ git: z.boolean(), points: z.array(SessionPoint).max(50) }),
     doc: "The messages of a coding session whose files can be gone back to, the newest first: before each message of the person's the files in the folder are kept (what git ignores is not). Changes nothing.",
   }),
   sessionPointLook: defineMethod({
-    name: "session.pointLook", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.pointLook", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, point: utf16(32, 1) }), result: SessionPointLook,
     doc: "What going back to a point of `session.points` would do to the files as they are now, so the person sees what they would lose. Changes nothing.",
   }),
   sessionGoBack: defineMethod({
-    name: "session.goBack", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.goBack", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, point: utf16(32, 1), now: utf16(64, 1) }), result: z.object({ files: z.number().int().nonnegative() }),
     doc: "The files of a coding session's folder as they were before one message (`now`: what `session.pointLook` answered; refused once a file has changed since). The conversation, the branch, the commits and what git ignores stay. The files as they are now are kept as a point first. Refused while an agent works in the folder.",
@@ -900,13 +908,13 @@ export const SESSIONS_METHODS = {
     doc: "What one of a session's background commands printed so far, its last 200,000 characters (`cut`: there is more before them).",
   }),
   sessionServers: defineMethod({
-    name: "session.servers", owner: "D", roles: ["app", "cli", "layer"], capability: "conversation.*",
+    name: "session.servers", owner: "D", roles: ["app", "cli", "layer", "remote"], capability: "conversation.*",
     params: SessionParams,
     result: z.object({ servers: z.array(SessionServer).max(SESSION_SERVERS_MAX), /** Why none could be looked for. */ notice: Text.optional() }),
     doc: "The web servers of a coding session on the computer that runs it, looked for now: what its running commands said they serve, and the programs that work in its folder, listen on a port and answer as a web server does.",
   }),
   sessionOpenPage: defineMethod({
-    name: "session.openPage", owner: "L", roles: ["app"], userOnly: true,
+    name: "session.openPage", owner: "L", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.looking,
     params: z.object({ id: SessionId, /** A web page's address: http or https. */ url: utf16(8192, 1), /** The session's tab that goes there; left out, a new one. */ tab: utf16(128, 1).optional() }),
     result: z.object({ tab: TabView }),
@@ -970,7 +978,7 @@ export const SESSIONS_METHODS = {
     doc: "The person's own app opens one of the files `session.outputs` lists (`output`: its id there) in its usual app, or shows it in its folder, on this computer. Only a file that stands in that session's outputs folder itself; one of a session kept on another environment is copied here at the press.",
   }),
   sessionNextMessages: defineMethod({
-    name: "session.nextMessages", owner: "D", roles: ["app"], userOnly: true,
+    name: "session.nextMessages", owner: "D", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: SessionParams,
     result: z.object({ messages: z.array(utf16(80, 1)).max(3) }),
@@ -1036,22 +1044,29 @@ export const SESSIONS_METHODS = {
     doc: "Takes back a folder `session.addFolder` gave a coding session, from its next turn on. The folder itself is left as it is. A paired phone's too.",
   }),
   sessionChangeFolder: defineMethod({
-    name: "session.changeFolder", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.changeFolder", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, folder: TreePath }), result: Ok,
     doc: "A coding session goes on in another folder of its environment's home (`home/<Environment>/…`), from its next turn on, with its conversation: only while it rests, and only where `session.offers` says `changesFolder`. The old folder is left as it is.",
   }),
   sessionSetStyle: defineMethod({
-    name: "session.setStyle", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.setStyle", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, style: utf16(128, 1) }), result: Ok,
     doc: "How a coding session's agent answers from its next turn on: one of the styles `session.offers` lists, `default` for its own way.",
   }),
   sessionSetCompactAt: defineMethod({
-    name: "session.setCompactAt", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.setCompactAt", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, /** One of `session.offers`' sizes, in tokens; null: its own place. */ size: z.number().int().min(1_000).max(100_000_000).nullable() }), result: Ok,
     doc: "The size a coding session's conversation may reach before its agent makes it short by itself, from its next turn on; with a smaller model it is that one's whole window. Only for an agent whose `session.offers` names `compactAt`.",
+  }),
+  sessionAnswerProposal: defineMethod({
+    name: "session.answerProposal", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, proposal: utf16(64, 1), /** False: set aside. */ start: z.boolean() }),
+    result: z.object({ session: SessionId.optional() }),
+    doc: "Starts a session an agent proposed (`session_proposal`), as the person's own, or sets it aside. Answered once: a second press gets the session the first one started.",
   }),
   sessionTakeBack: defineMethod({
     name: "session.takeBack", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
@@ -1103,7 +1118,7 @@ export const SESSIONS_METHODS = {
     doc: "The user's message: it interrupts a bot's main conversation at once; it needs a live connection to the computer running the bot (`BOT_ASLEEP`).",
   }),
   sessionResend: defineMethod({
-    name: "session.resend", owner: "D", roles: ["app"], userOnly: true,
+    name: "session.resend", owner: "D", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.talk,
     params: z.object({ session: SessionId }),
     result: z.object({ seq: z.number().int().nonnegative() }),
@@ -1194,14 +1209,14 @@ export const SESSIONS_METHODS = {
     doc: "Rename, pin, label, archive or mark as unread a coding session in the person's list, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
   }),
   sessionPin: defineMethod({
-    name: "session.pin", owner: "D", roles: ["app"], userOnly: true,
+    name: "session.pin", owner: "D", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: SessionParams.extend({ seq: z.number().int().nonnegative(), on: z.boolean() }),
     result: Ok,
     doc: "Pins an answer of a coding session, by its event's number, or takes the pin off. A session keeps at most 50; one more is refused.",
   }),
   sessionPins: defineMethod({
-    name: "session.pins", owner: "D", roles: ["app"], userOnly: true,
+    name: "session.pins", owner: "D", roles: ["app", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: SessionParams,
     result: z.object({ pins: z.array(z.object({ seq: z.number().int().nonnegative(), at: z.number(), text: utf16(200) })).max(50) }),
@@ -1384,8 +1399,11 @@ export const SESSIONS_METHODS = {
       /** For `stat`: whether the file is still there, and how big it is now. */
       exists: z.boolean().optional(),
       size: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
-      /** Of a coding session's file: why it couldn't be opened or looked at, a sentence for the person (the environment that has it is off). */
+      /** Why it couldn't be opened or looked at, a sentence for the person (the environment that has it is off). */
       why: utf16(500, 1).optional(),
+      /** The environment it is on, when that isn't this one: opening it gets it from there. With `state` `away` that one can't be reached
+       *  now; `deleted`: the person deleted it from the library. */
+      on: ComputerName.optional(), state: z.enum(["away", "deleted"]).optional(),
     }),
     doc: "The person's own app opens (or shows in its folder) a file a reply listed (`files` on its `assistant_message`, or a `reply_files` event), on this computer, or asks whether it is still there (`stat`). Only a file such an entry lists, checked against the person's read rules and the engine's guarded files again; a file on another computer is refused in plain words. In a coding session the file may lie on another of the person's environments (it moved from there, or runs there): then that one is asked, judges it by its own read rules, and only a press to open brings a read-only copy here.",
   }),
@@ -1660,7 +1678,7 @@ export const TurnStartedStamp = z.object({ messages: z.array(MessageSeq).min(1).
 
 /** A bot's `Agent` call MOSS refused before any agent started (lane M4, `approvals/bot-check.ts`): the backend as the call
  *  named it, and MOSS's own refusal, the words the model was given. Recorded in the bot's conversation for the person. */
-export const AgentEnvironmentRefusedEvent = sessionEvent("agent_start_refused", { backend: utf16(128), reason: utf16(4_000) });
+export const AgentStartRefusedEvent = sessionEvent("agent_start_refused", { backend: utf16(128), reason: utf16(4_000) });
 
 /** The files one `send_file` call showed the person, at the call's place in the conversation, mid-turn too.
  *  `caption` is the call's one short line, when it gave one; `threadId` is the thread the call ran on. Only
@@ -1670,6 +1688,26 @@ export const ReplyFilesEvent = sessionEvent("reply_files", {
   threadId: z.string().min(1),
   files: z.array(ReplyFile).min(1).max(REPLY_FILE_SEND_TOOL_MAX),
   caption: utf16(500).optional(),
+});
+
+/** A session an agent proposed to the person, at the place it did (`Sessions`, do propose), and later what became of it, under the same
+ *  `proposal`. `open`: the task whole, and what it would start with; the person starts it or sets it aside (`session.answerProposal`).
+ *  `started`: `session` is the one it became. Durable, so it stands in the conversation on every environment and phone. */
+export const SESSION_PROPOSAL_EVENT = "session_proposal";
+export const SessionProposalEvent = sessionEvent(SESSION_PROPOSAL_EVENT, {
+  threadId: z.string().min(1),
+  proposal: utf16(64, 1),
+  state: z.enum(["open", "started", "dismissed"]),
+  title: utf16(120, 1),
+  task: utf16(20_000, 1).optional(),
+  backend: utf16(128, 1).optional(),
+  /** The folder it works in, in the tree. */
+  root: TreePath.optional(),
+  model: utf16(200, 1).optional(),
+  effort: utf16(32, 1).optional(),
+  /** In a git worktree of its own, made at the start. */
+  worktree: z.literal(true).optional(),
+  session: SessionId.optional(),
 });
 
 /** A small preview of one picture of a code session (longest side 480, base64 JPEG), made by the engine after the picture was shown:
@@ -1798,7 +1836,7 @@ export const SetupChangedEvent = coreEvent("setup_changed", { setup: SetupState 
 
 export const MossSessionEvent = z.discriminatedUnion("type", [
   BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, RoutineNotificationEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
-  MessageDeliveryEvent, AgentEnvironmentRefusedEvent, ReplyFilesEvent, PicturePreviewEvent, TurnStepEvent, ReplyBubbleEvent,
+  MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent, SessionProposalEvent, PicturePreviewEvent, TurnStepEvent, ReplyBubbleEvent,
 ]);
 export type MossSessionEvent = z.infer<typeof MossSessionEvent>;
 
@@ -1901,8 +1939,8 @@ export const SESSIONS_EVENTS = {
     fixture: { type: "message_delivery", seq: 19, sessionId: "s_alpha", ts: 1781270007000, messages: [12, 15], state: "not_delivered", why: "its turn failed" },
     doc: "Messages already shown changed how they stand: taken by the model, waiting again for the next turn, or not delivered and why.",
   }),
-  agentEnvironmentRefused: defineEvent({
-    type: "agent_start_refused", owner: "K", roles: READERS, capability: "conversation.read", scope: "session", schema: AgentEnvironmentRefusedEvent,
+  agentStartRefused: defineEvent({
+    type: "agent_start_refused", owner: "K", roles: READERS, capability: "conversation.read", scope: "session", schema: AgentStartRefusedEvent,
     fixture: { type: "agent_start_refused", seq: 20, sessionId: "s_alpha", ts: 1781270008000, backend: "codex", reason: "The tool was refused: the person declined it." },
     doc: "A bot's agent start that MOSS refused before anything started, and why.",
   }),
@@ -1910,6 +1948,11 @@ export const SESSIONS_EVENTS = {
     type: "reply_files", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: ReplyFilesEvent,
     fixture: { type: "reply_files", seq: 21, sessionId: "s_alpha", ts: 1781270009000, threadId: "main", caption: "the build", files: [{ n: 1, written: "~/build/app.dmg", treePath: "home/Studio/build/app.dmg", name: "app.dmg", size: 5600000, kind: "file", state: "ok" }] },
     doc: "The files one `send_file` call showed the person, at the call's place.",
+  }),
+  sessionProposal: defineEvent({
+    type: SESSION_PROPOSAL_EVENT, owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: SessionProposalEvent,
+    fixture: { type: "session_proposal", seq: 23, sessionId: "s_code_1", ts: 1781270011000, threadId: "s_code_1", proposal: "p1", state: "open", title: "Tests for the checkout", task: "Write the tests for the checkout.", backend: "moss-code", root: "home/Studio/shop", worktree: true },
+    doc: "A session an agent proposed to the person, at its place in the conversation, and what became of it.",
   }),
   picturePreview: defineEvent({
     type: "picture_preview", owner: "D", roles: ["app", "layer"], capability: "conversation.read", scope: "session", schema: PicturePreviewEvent,

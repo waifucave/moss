@@ -9,6 +9,10 @@ import { REPLY_FILE_SEND_TOOL_MAX, type ReplyFile } from "@waifucave/moss-protoc
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import { sendFileEntries, type ReplyCheck, type ReplyFilesDeps } from "./reply-files";
 
+/** Why the library didn't take a file that was shown, for the agent. */
+export const notKeptLine = (given: string, why: "large" | "full"): string =>
+  `${given} is shown from where it lies, ${why === "large" ? "too large for the library (1 GB at most)" : "as the disk has no room for the library's copy"}: use transfer_files to bring it to another environment.`;
+
 export interface SendFileToolDeps {
   /** One given path as the session's file tools would read it: where it is (a real path here, or a folder-tree
    *  place on whichever computer holds it), or why it names no place. */
@@ -23,7 +27,7 @@ const SHOW_HINT = "Use send_file for anything the person would want to see or ke
 
 /** Checks the named files and shows those that pass, at this place of the conversation: which were shown, and each other one with why. The one way for
  *  this tool and for the files a bot names in its message (`bots/file-forms.ts`). `unrecorded`: nothing could be recorded (the files' names). */
-export async function showFiles(d: SendFileToolDeps, givens: readonly string[], caption?: string, display?: "show" | "attach"): Promise<{ shown: string[]; notShown: string[]; unrecorded?: string[] }> {
+export async function showFiles(d: SendFileToolDeps, givens: readonly string[], caption?: string, display?: "show" | "attach"): Promise<{ shown: string[]; notShown: string[]; unrecorded?: string[]; /** The library's ids, by the path given. */ ids?: Map<string, string>; /** A line for each the library couldn't take. */ notKept?: string[] }> {
   const resolved: { given: string; check: Omit<ReplyCheck, "written"> }[] = [];
   const refusedEarly = new Map<string, string>();
   for (const given of givens) {
@@ -36,12 +40,15 @@ export async function showFiles(d: SendFileToolDeps, givens: readonly string[], 
   if (entries.length > 0 && !d.record(entries, caption)) return { shown: [], notShown: [], unrecorded: entries.map((e) => e.name) };
   const shown: string[] = [];
   const notShown: string[] = [];
-  for (const o of outcomes as { given: string; entry?: ReplyFile; refused?: string }[]) {
+  const ids = new Map<string, string>(), notKept: string[] = [];
+  for (const o of outcomes) {
+    if (o.entry?.file !== undefined) ids.set(o.given, o.entry.file);
+    if (o.notKept !== undefined) notKept.push(notKeptLine(o.given, o.notKept));
     if (o.entry !== undefined) shown.push(o.given);
     else notShown.push(`${o.given}: ${o.refused ?? "not shown"}`);
   }
   for (const [given, why] of refusedEarly) notShown.push(`${given}: ${why}`);
-  return { shown, notShown };
+  return { shown, notShown, ...(ids.size === 0 ? {} : { ids }), ...(notKept.length === 0 ? {} : { notKept }) };
 }
 
 export function sendFileTool(d: SendFileToolDeps): CoreToolDef {
@@ -72,10 +79,11 @@ export function sendFileTool(d: SendFileToolDeps): CoreToolDef {
         return { text: "send_file's display is \"show\" or \"attach\".", isError: true };
       }
       const caption = typeof i.caption === "string" && i.caption.trim() !== "" ? i.caption.trim().slice(0, 500) : undefined;
-      const { shown, notShown, unrecorded } = await showFiles(d, givens, caption, display);
+      const { shown, notShown, unrecorded, ids, notKept } = await showFiles(d, givens, caption, display);
       if (unrecorded !== undefined) return { text: `The files could not be shown right now (${unrecorded.join(", ")}). Try again in a moment.`, isError: true };
       const lines: string[] = [];
-      if (shown.length > 0) lines.push(`Shown to the person: ${shown.join(", ")}.`);
+      if (shown.length > 0) lines.push(`Shown to the person: ${shown.map((g) => (ids?.has(g) === true ? `${g} (${ids.get(g)!})` : g)).join(", ")}.`);
+      if (notKept !== undefined) lines.push(...notKept);
       if (notShown.length > 0) lines.push(`Not shown: ${notShown.join("; ")}.`);
       if (shown.length === 0) lines.push("Nothing was shown.");
       return { text: lines.join("\n"), isError: shown.length === 0 };

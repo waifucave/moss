@@ -68,6 +68,10 @@ export interface BotItem extends ItemBase {
   files?: ReplyFileView[];
 }
 
+/** What the host says of such a file. `on`: the other environment it lies on; `state`: that one is off, or the person deleted the file from the
+ *  library. */
+export interface ReplyFileSaid { exists?: boolean; size?: number; on?: string; state?: "away" | "deleted" }
+
 /** One file a reply showed the person (`send_file`, or a reply's Markdown picture): the engine checked it as
  *  that session, and made a small preview for a picture drawn inline. `path` is where a host that knows file
  *  opens takes it (a folder-tree path); a host with `onReplyFile` names the entry by `seq` and `n` instead. */
@@ -94,6 +98,20 @@ export interface FilesItem extends ItemBase {
   caption?: string;
   /** The `seq` of its `reply_files` event. */
   seq?: number;
+}
+
+/** A session the agent proposed to the person, and what became of it. */
+export interface ProposalItem extends ItemBase {
+  kind: "proposal";
+  proposal: string;
+  state: "open" | "started" | "dismissed";
+  title: string;
+  task: string;
+  /** The folder it works in, in the tree. */
+  root?: string;
+  worktree?: boolean;
+  /** The one it became. */
+  session?: string;
 }
 
 /** `summary | update | exposed | hidden`: what kind of reasoning the block carried. */
@@ -175,8 +193,10 @@ export interface ToolCall {
   diff?: ToolDiff;
   /** The files it changed (a coding agent's call). */
   edits?: FileEdit[];
-  /** The project session it started: what that one is for, and its id once it is there. */
+  /** The session it started: what that one is for, and its id once it is there. */
   started?: { title: string; session?: string };
+  /** The terminal it opened beside the conversation: its name, and which tab it is. */
+  opened?: { title: string; tab: string };
   /** Sites a web tool's result named, with the icon the tool reported. */
   /** The sites a web tool named. `icon` is an asset the host resolved (never a web URL): see `links.ts`. */
   sites?: { url: string; icon?: string }[];
@@ -359,6 +379,7 @@ export type ConversationItem =
   | UserItem
   | BotItem
   | FilesItem
+  | ProposalItem
   | ThinkingItem
   | ToolItem
   | ApprovalItem
@@ -372,7 +393,7 @@ export type ConversationItemKind = ConversationItem["kind"];
 
 /** The `conversation.message` spot's keys (spec §5.5): every kind but `thinking` and `files` (the view draws
  *  a `send_file` row itself, like `thinking`). */
-export type MessageKind = Exclude<ConversationItemKind, "thinking" | "files">;
+export type MessageKind = Exclude<ConversationItemKind, "thinking" | "files" | "proposal">;
 
 export const MESSAGE_KINDS: readonly MessageKind[] = [
   "user", "bot", "tool", "approval", "question", "routine-result", "task-notification", "agent-report", "note",
@@ -420,18 +441,22 @@ export interface ConversationActions {
   onAnswerQuestion?: (callId: string, answer: QuestionAnswer) => void | Promise<unknown>;
   /** The person skips a question that does not wait for them (a bot's): the card shows a Skip button only where a host gives this. */
   onSkipQuestion?: (callId: string) => void | Promise<unknown>;
+  /** Starts a session the agent proposed, or sets it aside. Without it the card only shows. */
+  onAnswerProposal?: (proposal: string, start: boolean) => Promise<unknown>;
   /** Open a link in the user's browser; the view never navigates itself. */
   onOpenLink?: (url: string) => void;
   onOpenFile?: (path: string) => void;
   /** A file a reply listed, by the `seq` of its event and the entry's `n`: open it, show it in its folder, or ask
    *  whether it is still there (`stat` answers `exists`). The engine checks the entry again; a host without this
    *  falls back to `onOpenFile(path)`. Resolves false-ish (undefined) when the file is gone or cannot be opened. */
-  onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<{ exists?: boolean; size?: number } | void> | { exists?: boolean; size?: number } | void;
+  onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<ReplyFileSaid | void> | ReplyFileSaid | void;
   onOpenDiff?: (diffId: string) => void;
   /** Open the session's changes at these files, or at one of them. */
   /** Pins an answer, or takes the pin off; refused with a sentence. */
   onPin?: (seq: number, on: boolean) => Promise<unknown>;
   onOpenChanges?: (files: readonly string[], file?: string, made?: readonly MadeEdit[]) => void;
+  /** Brings a terminal the agent opened to the front. */
+  onOpenTerminal?: (tab: string) => void;
   /** Open a routine run's side thread. */
   onOpenThread?: (threadId: string) => void;
   /** Open a background agent's live tab (spec §9.3). */

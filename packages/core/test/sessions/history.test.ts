@@ -58,6 +58,8 @@ describe("readHistoryPage", () => {
         "wake_armed", "wake_ended",
         // Reply files (2026-12): a `send_file` call's files at the call's place (20 -> 21).
         "reply_files",
+        // A session an agent proposed, and what became of it (21 -> 22).
+        "session_proposal",
       ].sort(),
     );
     expect(HISTORY_EVENT_TYPES.has("thinking_delta" as SessionEvent["type"])).toBe(false);

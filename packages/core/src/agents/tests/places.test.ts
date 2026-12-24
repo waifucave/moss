@@ -4,12 +4,12 @@
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { CloneState } from "@waifucave/moss-protocol";
 import { personGit } from "../../sessions/work/git";
 import type { GhRunner } from "../../sessions/work/github";
 import type { DurableSessionHost } from "../../sessions/durable-host";
-import { AnyPlace, cloneRefusal, cloneStep, StartPlaces } from "../places";
+import { AnyPlace, cloneRefusal, cloneStep, StartPlaces, worktreesBegun } from "../places";
 import { agentMethods } from "../rpc";
 import { sessionsMethods } from "../../bots/rpc";
 import { repoOf } from "../../sessions/work/repo";
@@ -168,6 +168,36 @@ describe("a worktree of its own", () => {
     expect(existsSync(join(home, ...inside.root.split("/").slice(2), "..", "b.txt"))).toBe(false);
   });
 
+  test("one start has one worktree: asked for again after the engine ended, the same; one that was only half made is made again under its name", async () => {
+    const home = temp(), dir = repository(join(home, "app")), mossHome = join(home, ".moss"), trees = () => readdirSync(join(home, "MOSS", "worktrees", "app"));
+    // (Each a new engine: what is known is what was kept.)
+    const engine = (git?: typeof personGit) => new StartPlaces({ self: () => "Studio", userHome: home, startRoot: async (root) => join(home, ...root.split("/").slice(2)), begun: worktreesBegun(mossHome), ...(git ? { git } : {}) });
+    const w = await engine().makeWorktree("home/Studio/app", undefined, "one");
+    expect(await engine().makeWorktree("home/Studio/app", undefined, "one")).toEqual(w);
+    // Ended before git began, and while git made it (it holds a worktree with `locked` until it is whole).
+    const ends = async (halfway: boolean, start: string): Promise<void> => {
+      await expect(engine(async (at, args, ms, more) => {
+        if (args[0] !== "worktree") return personGit(at, args, ms, more);
+        if (halfway) { await personGit(at, args, ms, more); const name = basename(args.at(-2)!); writeFileSync(join(dir, ".git", "worktrees", name, "locked"), "initializing"); rmSync(join(args.at(-2)!, "src", "a.txt")); }
+        throw new Error("the engine ended");
+      }).makeWorktree("home/Studio/app", undefined, start)).rejects.toThrow("the engine ended");
+    };
+    for (const [halfway, start] of [[false, "two"], [true, "three"]] as const) {
+      await ends(halfway, start);
+      const kept = (JSON.parse(readFileSync(join(mossHome, "devices", "worktrees-begun.json"), "utf8")) as Record<string, { name: string }>)[start]!.name;
+      const again = await engine().makeWorktree("home/Studio/app", undefined, start), at = join(home, ...again.root.split("/").slice(2));
+      expect([basename(at), again.branch, existsSync(join(at, "src", "a.txt")), existsSync(join(dir, ".git", "worktrees", kept, "locked"))]).toEqual([kept, `moss/${kept}`, true, false]);
+    }
+    expect(trees()).toHaveLength(3);
+    // git goes on by itself when only the engine ended: it is waited for, and what it made is taken.
+    const slow = Bun.spawn(["sleep", "1"]), name = trees()[0]!, begun = worktreesBegun(mossHome), locked = join(dir, ".git", "worktrees", name, "locked");
+    begun.write({ four: { name, git: slow.pid } });
+    writeFileSync(locked, "initializing");
+    setTimeout(() => rmSync(locked), 400);
+    expect((await engine().makeWorktree("home/Studio/app", undefined, "four")).root).toEndWith(`/${name}`);
+    expect(trees()).toHaveLength(3);
+  });
+
   test("a session's row says it works in one: the worktree and a folder in it, never the repository's own folder", async () => {
     const home = temp();
     const dir = repository(join(home, "app"));
@@ -299,12 +329,12 @@ describe("on another environment", () => {
     expect(existsSync(join(p.b.userHome, "MOSS"))).toBe(false);
   });
 
-  test("only the person at one of their computers sets a session up: not a phone's call, a session's or an unpaired computer's", async () => {
+  test("only the person sets a session up: not a session's call, an unpaired phone's or an unpaired computer's", async () => {
     const { p, studio } = two();
     void studio;
     const methods = agentMethods({ manager: p.a.manager, backends: () => [p.a.backend], computer: "Studio", localDevice: () => STUDIO, place: () => studio.place });
     for (const caller of [{ kind: "session", sessionId: "s", sessionKind: "coding" }, { kind: "user", client: "ios", device: "d" }]) {
-      for (const [m, x] of [["agent.folders", {}], ["agent.clone", { repo: "acme/app" }]] as const) await expect(methods[m]!({ computer: "Studio", ...x }, { caller: caller as never })).rejects.toThrow("only the person");
+      for (const [m, x] of [["agent.folders", {}], ["agent.clone", { repo: "acme/app" }]] as const) await expect(methods[m]!({ computer: "Studio", ...x }, { caller: caller as never })).rejects.toThrow(caller.kind === "session" ? "only the person" : "this phone isn't paired");
     }
     const link = await p.net.endpoint("dev-stranger").connect(LAPTOP);
     await expect(link.request("link.agent.place", { computer: "Studio", call: "agent.folders", params: {} })).rejects.toThrow();

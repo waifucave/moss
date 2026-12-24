@@ -730,6 +730,8 @@ async function ready(): Promise<void> {
         return { ...settings, botsRun: { heldBy, paused: state === "unreachable" } };
       }
       // A local agent can wait for its normal start card, then replay a long conversation.
+      // A file that lies on another environment is got from there first.
+      if (method === "session.replyFileOpen" || method === "library.open") return client.request(method, params ?? {}, 30 * 60_000);
       if (method === "agent.listOutside" || method === "agent.adoptOutside") return client.request(method, params ?? {}, 5 * 60_000);
       // An install or an update downloads (up to 30 minutes for a large one).
       return client.request(method, params ?? {}, method === "plugin.install" || method === "plugin.update" ? 30 * 60_000 : 30_000);

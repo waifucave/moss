@@ -13,6 +13,7 @@ import type { MenuPreferences } from "../../shared/view";
 import { PairDevice } from "./PairDevice";
 import { bridge } from "../bridge";
 import { ScreenCard } from "./ScreenCard";
+import { filesOf, watchCopying, type LibrarySpace } from "../../../../../plugins/moss/plugins/settings/client/copying";
 import { KeyField, SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
 import { type ListedEnvironment, pluginRow, settingsDoor, type SettingsCall } from "../../../../../plugins/moss/plugins/settings/client/door";
 import { OwnRow, ownEntry, ownEnvironment } from "../../../../../plugins/moss/plugins/settings/client/list";
@@ -121,6 +122,8 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const listed = useListed(props.settingsRev ?? 0, props.devicesRev ?? 0, section, props.bots);
   const { door, call } = listed;
+  const [space, setSpace] = useState<LibrarySpace | undefined>(undefined);
+  useEffect(() => (section !== "devices" || call === undefined ? undefined : watchCopying(call, setSpace)), [section, call]);
   const act = (method: string, params: unknown, then: () => void, failed: string): void => {
     setFailure(undefined);
     void call?.(method, params).then(then, () => { setFailure(failed); then(); });
@@ -196,7 +199,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     ...EMPTY_VALUES,
     levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), level: c.level, ...(c.screenUnavailable ? { screenUnavailable: c.screenUnavailable } : {}) })),
     devices: s === undefined || s.devices === "waiting" ? [] : [...s.devices.map((d) => ({
-      id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : d.kind === "browser" ? "web" as const : "computer" as const, ...(d.apps ? { apps: d.apps } : {}), ...(d.here ? { here: true } : {}), ...(d.main ? { main: true } : {}),
+      ...filesOf(space, d.name), id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : d.kind === "browser" ? "web" as const : "computer" as const, ...(d.apps ? { apps: d.apps } : {}), ...(d.here ? { here: true } : {}), ...(d.main ? { main: true } : {}),
       ...(d.online ? { online: true } : {}), ...(d.lastSeen !== undefined ? { lastSeen: d.lastSeen } : {}), ...(d.since !== undefined ? { since: d.since } : {}),
     })), ...(s.removedHere ?? []).map((d) => ({ id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : "computer" as const, removedHere: true }))],
     plugins: listed.plugins,

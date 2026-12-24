@@ -196,6 +196,8 @@ export const S = {
   delete: "Delete",
   deleteRoutine: "Delete this routine? The sessions of its runs stay.",
   routineName: "Routine name",
+  /** An agent made it, in the session with this name. */
+  routineMadeBy: (session: string | undefined) => (session === undefined ? "Made by an agent" : `Made by the agent of ${session}`),
   routineTold: "What it should do",
   routineToldHelp: "Every run starts a new session with these words, and is told how the last run went. When it needs an answer it waits for you; the times that pass meanwhile are passed over.",
   routineToldHint: "Update the packages, run the tests, and say what broke",

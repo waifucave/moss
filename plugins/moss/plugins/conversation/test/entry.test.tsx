@@ -194,7 +194,7 @@ describe("project", () => {
 describe("the conversation entry", () => {
   const HISTORY = [ev("user_message", { text: "Hello there" }), ev("assistant_message", { text: "Hi! What can I do?" })];
 
-  function mount(extra: { calls?: Record<string, (p: never) => unknown>; file?: (p: { action: string }) => unknown; follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; seen?: number; sessions?: { id: string; kind: string; bot?: string; backend?: string; title?: string }[]; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
+  function mount(extra: { calls?: Record<string, (p: never) => unknown>; file?: (p: { action: string; n?: number }) => unknown; follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; seen?: number; sessions?: { id: string; kind: string; bot?: string; backend?: string; title?: string }[]; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
     let listener: ((e: CoreEvent) => void) | undefined;
     const core = fakeCore({
       "archive.history": extra.history ?? (() => ({ events: [ev("user_message", { text: "From the old app" }), ev("approval_requested", { toolName: "Bash" })] })),
@@ -419,6 +419,22 @@ describe("the conversation entry", () => {
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "conversation.messageAction").map((c) => c.params)).toEqual([{ entry: "alpha#pin", session: "s_alpha", seq: reply }]);
     expect(screen.getByText("Pinned.")).toBeTruthy();
+  });
+
+  test("a file on another environment: nothing is got until it is pressed; one that is off says so and changes when it is back, one deleted from the library greys", async () => {
+    const shown = ev("reply_files", { files: [{ n: 1, name: "plan.pdf", kind: "file", state: "ok" }, { n: 2, name: "soil.csv", kind: "file", state: "ok" }, { n: 3, name: "old.md", kind: "file", state: "ok" }] });
+    const events = [ev("user_message", { text: "go" }), ev("turn_started"), shown, ev("turn_completed", { stopReason: "end_turn" })];
+    let got!: (r: object) => void;
+    const { core } = mount({ kind: "coding", liveHistory: async () => ({ events, hasMore: false }), file: (p) => (p.action !== "stat" ? new Promise((r) => { got = r as never; }) : p.n === 1 ? { name: "plan.pdf", exists: true, on: "Studio" } : p.n === 2 ? { name: "soil.csv", why: "off", on: "Laptop", state: "away" } : { name: "old.md", why: "deleted", state: "deleted" }) });
+    await act(() => settle());
+    const chips = () => [...document.querySelectorAll<HTMLButtonElement>(".cl-conv-reply__chip")];
+    expect(chips().map((c) => [c.textContent, c.disabled])).toEqual([["plan.pdf", false], ["soil.csvon Laptop, which is off", false], ["old.mddeleted from the library", true]]);
+    expect(core.calls.filter((c) => c.method === "session.replyFileOpen" && (c.params as { action: string }).action !== "stat")).toEqual([]);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Get plan.pdf from Studio and open it" })));
+    expect(chips()[0]!.textContent).toBe("plan.pdfgetting it");
+    await act(async () => got({ name: "plan.pdf", exists: true, on: "Studio" }));
+    await act(() => settle());
+    expect(chips()[0]!.textContent).toBe("plan.pdf");
   });
 
   test("a file a coding session's conversation names: opened by its entry or its path; why it can't be now is said, one that is gone greys", async () => {

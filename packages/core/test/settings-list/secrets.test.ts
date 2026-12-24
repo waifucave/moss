@@ -22,7 +22,7 @@ test("the value is not in the log, tool results or command output", async () => 
   log.load();
   const value = randomUUID();
   let provider = false, command = false, web = false, approve = true;
-  const deps: SettingsTools = {
+  const deps: SettingsTools & { bot: string } = {
     home, session, bot: "alpha", origin: () => "user", granted: () => true,
     list: { list: async () => [], choices: async () => [], set: async () => { throw Error(); } },
     step: async () => ({}), routines: () => undefined,

@@ -23,7 +23,7 @@ import type { SealedFrames } from "./sealed";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { type AnswerBubble, QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
-import { asName } from "../shared/view";
+import { asName, type OpenedReplyFile } from "../shared/view";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type {
   Attachment, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
@@ -1944,13 +1944,14 @@ export class MossEngine {
   }
 
   /** A file a reply listed (`session.replyFileOpen`): open it here, show it in its folder, or ask (`stat`) whether it is still there. */
-  async openReplyFile(bot: string, seq: number, n: number, action: "open" | "reveal" | "stat"): Promise<{ ok: boolean; exists?: boolean; size?: number }> {
+  async openReplyFile(bot: string, seq: number, n: number, action: "open" | "reveal" | "stat"): Promise<OpenedReplyFile> {
     const client = this.client;
     const session = this.records.get(bot)?.mainSession;
     if (client === undefined || session === undefined) return { ok: false };
     try {
-      const r = await client.request<{ exists?: boolean; size?: number }>("session.replyFileOpen", { id: session, seq, n, action }, 15_000);
-      return { ok: true, ...(r.exists === undefined ? {} : { exists: r.exists }), ...(r.size === undefined ? {} : { size: r.size }) };
+      // One that lies on another environment is got from there first.
+      const r = await client.request<Omit<OpenedReplyFile, "ok">>("session.replyFileOpen", { id: session, seq, n, action }, action === "stat" ? 15_000 : 30 * 60_000);
+      return { ok: action === "stat" || r.why === undefined, ...(r.exists === undefined ? {} : { exists: r.exists }), ...(r.size === undefined ? {} : { size: r.size }), ...(r.on === undefined ? {} : { on: r.on }), ...(r.state === undefined ? {} : { state: r.state }), ...(r.why === undefined ? {} : { why: r.why }) };
     } catch {
       return { ok: false };
     }

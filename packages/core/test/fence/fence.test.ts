@@ -88,6 +88,27 @@ describe("what the engine put away and its record (fence/quarantine-log.ts)", ()
   });
 });
 
+describe("the library of sent files (sessions/kept-files/)", () => {
+  test("a bot reads <home>/library/ as the rest of the home; no session, plugin or peer writes there", () => {
+    const fence = new MossFence({ os: "macos", home: "/Users/me", mossHome: "/Users/me/.moss", temp: "/tmp", canonical: (p) => p });
+    const callers: [Caller, boolean][] = [
+      [{ kind: "session", sessionId: "b1", sessionKind: "bot", bot: "luna" }, true],
+      [{ kind: "session", sessionId: "t1", sessionKind: "side-thread", bot: "luna" }, true],
+      [{ kind: "session", sessionId: "c1", sessionKind: "coding" }, false],
+      [{ kind: "plugin", pluginId: "tarot" } as Caller, false],
+      [{ kind: "peer", device: "laptop000000000000" }, false],
+    ];
+    for (const [c, reads] of callers) {
+      const f = fence.forCaller(c), policy = f.policy();
+      for (const path of ["/Users/me/.moss/library/files/ab/abcd", "/Users/me/.moss/library/kept.jsonl"]) {
+        expect([c, path, f.check({ op: "read", path }).allowed]).toEqual([c, path, reads]);
+        for (const op of [{ op: "write", path }, { op: "delete", path }, { op: "move", path: "/Users/me/x", to: path }] as const) expect([c, op, f.check(op).allowed]).toEqual([c, op, false]);
+        expect([c, path, policyAllows(policy, "write", path, "macos"), policyAllows(policy, "unlink", path, "macos")]).toEqual([c, path, false, false]);
+      }
+    }
+  });
+});
+
 describe("the load-time client builds' folder (registry/client-builds.ts)", () => {
   test("<home>/cache/plugin-builds/ is neither read nor written by any runner: bots, agents, coding sessions, plugins, peers", () => {
     const fence = new MossFence({ os: "macos", home: "/Users/me", mossHome: "/Users/me/.moss", temp: "/tmp", canonical: (p) => p });

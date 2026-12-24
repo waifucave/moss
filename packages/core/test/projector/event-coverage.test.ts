@@ -62,6 +62,7 @@ describe("projector/event-coverage: the relocated exhaustiveness maps", () => {
       wake_armed: "computer-use/wakes/registry.ts (ComputerV2 wake triggers)",
       wake_ended: "computer-use/wakes/registry.ts (ComputerV2 wake triggers)",
       reply_files: "sessions/durable-host.ts recordReplyFiles (the send_file door)",
+      session_proposal: "sessions/proposals.ts (an agent's Sessions tool, and the person's answer)",
     };
     for (const type of HISTORY_EVENT_TYPES) {
       const accounted = PROJECTED_EVENT_COVERAGE[type] === true || NON_PROJECTOR_PRODUCERS[type] !== undefined;

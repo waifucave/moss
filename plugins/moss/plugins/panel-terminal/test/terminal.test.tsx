@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { keyToData } from "../client/keys";
 import { TerminalPanel, TerminalTabs } from "../client/TerminalPanel";
 import { FEED, TABS } from "../gallery/fixtures";
@@ -68,6 +68,22 @@ describe("the terminal panel", () => {
     fireEvent.keyDown(log, { key: "F6", shiftKey: true });
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Before" }));
     expect(document.getElementById(log.getAttribute("aria-describedby")!)?.textContent).toBe("The terminal keeps Tab. F6 leaves it.");
+  });
+
+  test("the ring and the line about F6 are for who came with the keyboard: a press shows neither, whatever is typed then; leaving and the window's own coming and going keep to that", () => {
+    render(<div><TerminalPanel tabs={TABS} active="t1" chunks={FEED} onInput={() => undefined} /><button type="button">After</button></div>);
+    const log = screen.getByRole("log"), marked = () => log.hasAttribute("data-keys");
+    fireEvent.pointerDown(log); act(() => log.focus());
+    fireEvent.keyDown(log, { key: "g" });
+    expect(marked()).toBe(false);
+    // The window goes to the back and comes to the front again.
+    fireEvent.blur(log); fireEvent.focus(log);
+    expect(marked()).toBe(false);
+    act(() => screen.getByRole("button", { name: "After" }).focus());
+    act(() => log.focus());
+    expect(marked()).toBe(true);
+    fireEvent.pointerDown(log);
+    expect(marked()).toBe(false);
   });
 
   test("tabs switch, close and open", () => {

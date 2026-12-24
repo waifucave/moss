@@ -3,13 +3,15 @@
 // `terminal` (lane J's PTY; B's `TerminalApi`), shows each terminal's output, and hands each key press and paste to
 // `input` as the trusted event itself: the app's runtime derives the bytes, brackets a paste and asks before one of
 // several lines runs. Its tabs sit in the panel's header row.
+// A tab the session's agent opened (`agentTab`) is joined instead of opened: what it said so far, then the same as any other.
 import type { TerminalInputEvent } from "@waifucave/moss-plugin-sdk";
 import { usePluginApi, useTabTitle } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { TerminalPanel, TerminalTabs } from "./TerminalPanel";
 import { folderName, oscTitle } from "./title";
-import type { TerminalChunk, TerminalTab } from "./types";
+import { kept, screenOf } from "./screen";
+import type { TerminalTab } from "./types";
 
 export interface TerminalEntryProps {
   session?: string;
@@ -18,6 +20,8 @@ export interface TerminalEntryProps {
   /** The host draws each terminal as a tab of its own (the shell's side panel): this view then holds ONE terminal and draws no strip of its own.
    *  The host's handle for closing it (its shell ends) is set while this view is mounted. */
   single?: { control: { current: { close(): void } | null } };
+  /** The terminal the session's agent opened that this view shows, by the name the agent gave it. */
+  agentTab?: { id: string; title: string };
 }
 
 /** The terminal's size on open; the view resizes it once it is laid out. */
@@ -33,7 +37,8 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
   const term = api.terminal;
   const [tabs, setTabs] = useState<TerminalTab[]>([]);
   const [active, setActive] = useState<string | undefined>(undefined);
-  const [chunks, setChunks] = useState<Record<string, TerminalChunk[]>>({});
+  /** Each terminal's output as it came, its end kept. */
+  const [said, setSaid] = useState<Record<string, string>>({});
   const stops = useRef(new Map<string, () => void>());
   const counter = useRef(0);
   /** What each terminal shows, for the host's tab: the title its program set, else its folder's name. */
@@ -48,27 +53,63 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
     setShows((w) => ({ ...w, [terminalId]: where }));
     setTabs((t) => [...t, { id: terminalId, title: `${session.computer} ${counter.current}` }]);
     setActive(terminalId);
+    follow(terminalId, where);
+  };
+
+  const follow = (terminalId: string, where: string, fixed = false) => {
+    if (!term) return;
     stops.current.set(
       terminalId,
       term.onData(terminalId, (data, exited, pipes) => {
         if (pipes) setTabs((t) => t.map((x) => (x.id === terminalId ? { ...x, pipes: true } : x)));
-        if (data) setChunks((c) => ({ ...c, [terminalId]: [...(c[terminalId] ?? []), { text: data }] }));
-        const titled = data ? oscTitle(data) : undefined;
+        if (data) setSaid((c) => ({ ...c, [terminalId]: kept(c[terminalId] ?? "", data) }));
+        // An ended tab of the agent's that speaks again runs its next command.
+        if (data && !exited) setTabs((t) => (t.some((x) => x.id === terminalId && x.exited) ? t.map((x) => { if (x.id !== terminalId) return x; const { exited: _e, ...rest } = x; return rest; }) : t));
+        const titled = data && !fixed ? oscTitle(data) : undefined;
         if (titled !== undefined) setShows((w) => ({ ...w, [terminalId]: titled.trim() !== "" ? titled : where }));
         if (exited) setTabs((t) => t.map((x) => (x.id === terminalId ? { ...x, exited: { code: exited.code ?? 0 } } : x)));
       }),
     );
   };
 
+  /** The agent's tab: heard first, so nothing it says while it is asked for is missed or shown twice. */
+  const join = async ({ id, title }: { id: string; title: string }) => {
+    if (!term?.join || !props.session) return;
+    const early: string[] = [];
+    let over: { code: number | null } | undefined;
+    const stop = term.onData(id, (data, exited) => { early.push(data); if (exited) over = exited; });
+    const was = await term.join(props.session, id).catch(() => undefined);
+    stop();
+    if (was === undefined) return;
+    const rest = early.join("");
+    // What came while it answered may stand in the answer already.
+    const data = rest !== "" && !was.data.endsWith(rest) ? kept(was.data, rest) : was.data;
+    const exited = over ?? was.exited;
+    setSaid((c) => ({ ...c, [id]: data }));
+    setShows((w) => ({ ...w, [id]: title }));
+    setTabs([{ id, title, ...(exited !== undefined ? { exited: { code: exited.code ?? 0 } } : {}) }]);
+    setActive(id);
+    follow(id, title, true);
+  };
+
   useEffect(() => {
-    void open();
+    void (props.agentTab === undefined ? open() : join(props.agentTab));
     const current = stops.current;
     return () => {
       for (const stop of current.values()) stop();
       current.clear();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [term, props.session]);
+  }, [term, props.session, props.agentTab?.id]);
+
+  // The name the agent gives it with its next command.
+  const agentTitle = props.agentTab?.title;
+  useEffect(() => {
+    if (agentTitle !== undefined && active !== undefined) setShows((w) => (w[active] === agentTitle ? w : { ...w, [active]: agentTitle }));
+  }, [agentTitle, active]);
+
+  const output = active === undefined ? "" : said[active] ?? "";
+  const chunks = useMemo(() => screenOf(output), [output]);
 
   // As a host's tab: closing the tab ends this view's shell.
   const control = props.single?.control;
@@ -111,7 +152,7 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
       <TerminalPanel
         tabs={tabs}
         active={active}
-        chunks={chunks[active] ?? []}
+        chunks={chunks}
         onEvent={(event) => void term?.input(active, event as unknown as TerminalInputEvent)}
       />
     </>
