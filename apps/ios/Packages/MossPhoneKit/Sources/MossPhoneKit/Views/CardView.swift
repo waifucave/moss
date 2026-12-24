@@ -38,6 +38,8 @@ public struct CardView: View {
     func inTheBox() -> Self { var copy = self; copy.boxed = true; return copy }
     /// "Show everything": the fields the sentence already says, and a title it stands for.
     @State private var everything = false
+    /// The buttons still wait after the moment every new card has: then it says why (`AccessCard` does the same).
+    @State private var sayWhy = false
     @Environment(\.nowMs) private var nowOverride
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -79,6 +81,14 @@ public struct CardView: View {
     }
 
     private var whole: some View {
+        parts.task(id: waitReason != nil) {
+            sayWhy = false
+            guard waitReason != nil, (try? await Task.sleep(for: .milliseconds(1200))) != nil else { return }
+            sayWhy = true
+        }
+    }
+
+    private var parts: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 // The heading counts as seen by its first line, wholly inside what the bars leave visible: what follows
@@ -113,7 +123,7 @@ public struct CardView: View {
                     // Broken data: what is wrong, and a no, so nobody keeps waiting on it.
                     Label("This card can’t be approved. \(broken)", moss: .alert)
                         .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
-                } else if let why = waitReason ?? (unopened > 0 ? (unopened == 1 ? "Open the part cut short above first." : "Open the \(unopened) parts cut short above first.") : nil) {
+                } else if let why = (sayWhy ? waitReason : nil) ?? (unopened > 0 ? (unopened == 1 ? "Open the part cut short above first." : "Open the \(unopened) parts cut short above first.") : nil) {
                     // Why the buttons wait, in one line, never silently: what is approved is what was on screen.
                     Label(why, moss: .hand).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                 }
