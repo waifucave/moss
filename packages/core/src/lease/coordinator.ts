@@ -153,6 +153,10 @@ export class LeaseCoordinator {
   readonly #upSince = new Map<string, number>();
   /** The computer whose `take` nudge is pending. */
   #takeFrom: string | undefined;
+  /** How many times it was asked to take the lease. */
+  #takes = 0;
+  /** Ends the wait a takeover makes for others (`#waitTaken`): this computer was asked to take it. */
+  #askedNow: (() => void) | undefined;
   /** The (scope, epoch) pairs already passed on, oldest first. */
   readonly #passed = new Set<string>();
   /** Per peer, how many of its claims this computer may still pass on now. */
@@ -252,8 +256,10 @@ export class LeaseCoordinator {
       if (!this.#isComputer(from)) return;
       this.#log(`${from} asks this environment to take the lease`);
       this.#takeNow = true;
+      this.#takes++;
       this.#takeFrom = from;
       this.#kick();
+      this.#askedNow?.();
     }));
     this.#offs.push(t.onNotify(LEASE_LINK.epoch, (p, from) => {
       if (!this.#isComputer(from)) return;
@@ -262,11 +268,12 @@ export class LeaseCoordinator {
       if (!this.lease.hasScope() && scope !== "local") this.#peerScopes.set(from, scope);
       this.peerEpoch(epoch, scope, from);
     }));
-    this.#offs.push(t.handle(LEASE_LINK.handBack, (p, from) => {
+    this.#offs.push(t.handle(LEASE_LINK.handBack, async (p, from) => {
       const at = (p as { at?: unknown } | undefined)?.at;
       // A claim sets the choice only: the claimant is the runner once it really holds or announces the bots, never on its word.
       if (typeof at === "number" && this.#isComputer(from)) this.choice.acceptClaim(from, at);
       if (!this.#isComputer(from) || from !== this.choice.current()) throw new ContractError("refused", "only the main environment asks for the bots back");
+      await this.choice.kept();
       if (!this.lease.holds()) return { ok: false };
       void this.#handBackTo(from);
       return { ok: true };
@@ -441,11 +448,11 @@ export class LeaseCoordinator {
    *  (`checkChooseSelf`), and nothing changes: not the lease, and not the main computer the others know. */
   async chooseSelf(): Promise<LeaseState> {
     await this.checkChooseSelf();
-    // The person's choice is no automatic start: it beats one, and is never settled by one.
-    this.#autoSince = undefined;
     // The computer that was the person's choice until now: if it is linked, it is taken to be running the bots.
     const before = this.choice.chosen() ? this.choice.current() : null;
-    const rec = this.choice.chooseSelf(this.#o.clock.now());
+    const rec = await this.choice.chooseSelf(this.#o.clock.now());
+    // The person's choice is no automatic start: it beats one, and is never settled by one.
+    this.#autoSince = undefined;
     for (const l of this.#o.transport.links()) if (l.up) this.#announceTo(l.peer, rec.at);
     // A hand-back to the main this computer had before (one chosen automatically, or by another computer) may be on its
     // way: it stops at once if it hasn't released yet (#handBackTo), and if it has, the lease is taken back below.
@@ -865,6 +872,7 @@ export class LeaseCoordinator {
     }
 
     // Not the holder.
+    const takes = this.#takes;
     if (mono - this.#lastRead >= (this.#o.readEveryMs ?? 15_000) || this.#takeNow || this.#due()) {
       try {
         await lease.refresh();
@@ -877,6 +885,8 @@ export class LeaseCoordinator {
     const now = this.#o.clock.now();
     const live = k.holderRaw !== null && k.expiresAt !== null && now < k.expiresAt;
     if (live) {
+      // Asked to take it while the record was being read: the answer may be from before the other one let go. Read again, the word kept.
+      if (this.#takes !== takes) return 0;
       this.#takeNow = false;
       this.#takeFrom = undefined;
       if (this.choice.isSelf() && k.holder !== null && k.holder !== this.#o.self) await this.#askBack(k.holder, k.epoch);
@@ -968,10 +978,16 @@ export class LeaseCoordinator {
     }
   }
 
-  /** Waits up to `ms`, reading the record at the end; true when someone holds it by then. */
+  /** Waits up to `ms`, reading the record at the end; true when someone holds it by then. True at once when this computer is asked to take it: the step
+   *  ends, and the next one does as asked, without waiting for anybody. */
   async #waitTaken(ms: number): Promise<boolean> {
-    await new Promise<void>((resolve) => this.#o.clock.setTimeout(resolve, ms));
-    if (this.#closed) return true;
+    const takes = this.#takes;
+    await new Promise<void>((resolve) => {
+      const timer = this.#o.clock.setTimeout(resolve, ms);
+      this.#askedNow = () => { this.#o.clock.clearTimeout(timer); resolve(); };
+    });
+    this.#askedNow = undefined;
+    if (this.#closed || this.#takes !== takes) return true;
     try {
       await this.lease.refresh();
     } catch {
@@ -997,6 +1013,7 @@ export class LeaseCoordinator {
         const link = await this.#o.transport.connect(main);
         const r = await link.request<{ ready?: boolean }>(LEASE_LINK.ready, { scope: this.lease.scopeId() }, { timeoutMs: 10_000 });
         if (!r?.ready) return;
+        await this.choice.made();
         // While it asked, the user may have made this computer the main (chooseSelf), or another computer: the bots
         // stay here unless `main` is still the main, so a choice made meanwhile never sends them away.
         if (this.choice.current() !== main || !this.lease.holds()) {

@@ -176,7 +176,7 @@ describe("devices methods", () => {
     // The user approves it in the app's sealed frame.
     const channel = a.broker.frameChannel(card.id)!;
     expect(await a.broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: channel, input: "click", at: Date.now() } }, { role: "app" })).toBe("accepted");
-    await waitFor(() => a.registry.get(b.key.id)?.addedBy === "code" && b.registry.get(a.key.id) !== undefined);
+    await waitFor(() => a.registry.get(b.key.id)?.addedBy === "code" && b.registry.get(a.key.id) !== undefined && a.events.some((e) => e.type === "device_changed"));
     expect(a.events.map((e) => e.type)).toContain("pairing_changed");
     expect(a.events.map((e) => e.type)).toContain("device_changed");
     const list = (await a.call("device.list", {}, app)) as { devices: { id: string; isThis: boolean }[] };
@@ -241,7 +241,8 @@ describe("the card that removes a device is never the removed device's", () => {
     // The person's own yes at the computer: revoked at once (the links' transport shuts a revoked device's link on this change, `links/tests/transport.test.ts`).
     expect(await answer(a, card.id, "approve")).toBe("accepted");
     await waitFor(() => a.registry.get(b.key.id)?.revokedAt !== undefined);
-    expect(a.events.some((e) => e.type === "device_removed")).toBe(true);
+    await a.registry.kept();
+    await waitFor(() => a.events.some((e) => e.type === "device_removed"));
   });
 
   /** One phone with both its apps paired is two devices of kind phone (the owner's design), A (`code`) and B (`moss`); C is another phone. */

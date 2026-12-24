@@ -3,6 +3,7 @@
 // computer is the user's terminal at once, or a sealed card from the app; choosing another one of the person's group is
 // one card, where they press; an older MOSS shows its own. And the methods of the devices' one group: leave, add back, and
 // what a paired phone reads to link with each environment.
+import { fsWriteIo } from "../../file-writes";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -410,6 +411,7 @@ describe("the methods of the devices' one group", () => {
     // MOSS Code on it, let in by the first app's keys.
     const code = { link: generateEd25519(), answer: generateEd25519() };
     const codeId = deviceIdOf(toBase64(code.link.publicKey));
+    await until("the phone's pairing written down", async () => a.links.registry.pairWith(old.key.id) !== undefined);
     await a.links.registry.add({ id: codeId, name: "iPhone", kind: "phone", runsCore: false, app: "code", publicKey: toBase64(code.link.publicKey), answerKey: { publicKey: toBase64(code.answer.publicKey), held: "none" } }, { via: "code", phoneParent: old.key.id });
     await a.links.oneGroup!.paired(codeId);
     const both = async (d: D) => { const l = await iphones(d); return l.length === 1 && JSON.stringify((l[0] as { apps?: string[] }).apps) === '["moss","code"]' ? l[0]!.id : undefined; };
@@ -436,6 +438,22 @@ describe("the methods of the devices' one group", () => {
     await press(a, r.card!);
     for (const d of [a, b, back]) await until("the phone off every list", async () => (await iphones(d)).length === 0);
   }, 90_000);
+
+  test("a device removed while the drive takes its time: its link is cut here at once, and the press and the other environments hear it once it is kept", async () => {
+    const { a, b, c } = await three();
+    const real = fsWriteIo.flush!, drive = Promise.withResolvers<void>();
+    fsWriteIo.flush = async (path, kind) => { if (path.startsWith(a.kept.home)) await drive.promise; return real(path, kind); };
+    try {
+      const out = (d: D): boolean => d.links.registry.get(c.links.key.id)?.revokedAt !== undefined;
+      const r = (await a.call("device.revoke", { id: c.links.key.id }, app)) as { card?: string };
+      await press(a, r.card!);
+      await until("out here, its link cut", async () => out(a) && !a.links.transport.links().some((l) => l.peer === c.links.key.id && l.up));
+      await Bun.sleep(150);
+      expect([out(b), a.events.some((e) => e.type === "device_removed")]).toEqual([false, false]);
+      drive.resolve();
+      await until("out for the other one, and on the person's screens", async () => out(b) && a.events.some((e) => e.type === "device_removed"));
+    } finally { drive.resolve(); fsWriteIo.flush = real; }
+  }, 60_000);
 
   test("a phone paired once more by the key it has is the same entry on every member, in the same statements", async () => {
     const { a, b, c, net } = await three();

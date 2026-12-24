@@ -389,6 +389,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     // `settings-icon-1`: `settings.icon` beside them.
     // `app-access-1`: a question about an app is asked where the conversation is (approvals/app-access-link.ts).
     features: [LINK_FEATURE_APPROVAL_NOTE, LINK_FEATURE_SETTINGS, LINK_FEATURE_SETTINGS_ICON, LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE, ...(o.oneGroup === false ? [] : [LINK_FEATURE_ONE_GROUP])],
+    pairing: (peer) => pairing.confirmedWith(peer),
     ...(o.oneGroup === false ? {} : {
       group: {
         feature: LINK_FEATURE_ONE_GROUP,
