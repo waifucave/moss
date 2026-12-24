@@ -16,10 +16,14 @@ import XCTest
         await m.pick("Laptop")
         var moved = await c.moved
         XCTAssertEqual(moved, [.begin(to: "Laptop", asks: false)])
+        XCTAssertEqual(m.stand?.state, .packing)
+        await m.read()
         XCTAssertEqual(m.stand?.state, .ready)
         await m.go()
         moved = await c.moved
         XCTAssertEqual(moved.last, .go(take: []))
+        XCTAssertEqual(m.stand?.state, .moving)
+        await m.read()
         XCTAssertEqual(m.stand?.state, .done)
         let there = try await c.sessions().first { $0.id == "chat1" }
         XCTAssertEqual(there?.computer, "Laptop")
@@ -32,6 +36,7 @@ import XCTest
         var moved = await c.moved
         XCTAssertEqual(moved, [], "nothing is asked of it before the person says how")
         await m.begin(asks: true)
+        await m.read()
         XCTAssertEqual(m.taken, ["home/Studio/Downloads/brand"])
         XCTAssertEqual(m.stand?.things?.map(\.folded), [false, true])
         m.taken.insert("home/Studio/Desktop/notes.md")
