@@ -1230,7 +1230,7 @@ async function buildBundledPlugins(): Promise<void> {
     }
     const built = await buildDevBundledPlugins({ sources, ids, mossHome: ${JSON.stringify(home)}, staged: stagedFolders });
     console.log("built " + built.built.join(","));
-  `], { cwd: REPO, env: baseEnv(), encoding: "utf8", timeout: 600_000 });
+  `], { cwd: REPO, env: { ...baseEnv(), ...USAGE_INERT_ENV }, encoding: "utf8", timeout: 600_000 });
   writeFileSync(join(logs, "bundled-build.log"), `${r.stdout ?? ""}${r.stderr ?? ""}`);
   if (r.status !== 0) throw new Error(`building the dev bundled plugins failed (logs/bundled-build.log): ${(r.stderr ?? "").trim().split("\n").filter((l) => /error|refus|isn't|symlink|staged/i.test(l) && !/^\s*(at |\d+ \|)/.test(l)).slice(0, 4).join(" | ").slice(0, 700)}`);
 }
