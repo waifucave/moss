@@ -138,6 +138,9 @@ struct LibraryScreen: View {
                 else { ContentUnavailableView { Label("What your bots and agents make shows here", moss: .library, size: 48) }.allowsHitTesting(false) }
             }
         }
+        #if DEBUG
+        .launchScroll()
+        #endif
         .safeAreaBar(edge: .top) { LibrarySearch(text: $model.query) }
         .fadesUnderTabs()
         .task(id: model.query) {

@@ -274,6 +274,23 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(budget.exists)
     }
 
+    /// A list longer than the screen: its last line comes to rest above the tab row.
+    func testTheLibrarysEndScrollsFreeOfTheTabs() {
+        let app = launch(["-scenario", "keptFiles", "-libraryMany"])
+        let tabs = app.otherElements["phone-tabs"]
+        XCTAssertTrue(tabs.buttons["Files"].waitForExistence(timeout: 30))
+        tabs.buttons["Files"].tap()
+        XCTAssertTrue(app.buttons["all-files"].waitForExistence(timeout: 10))
+        app.buttons["all-files"].tap()
+        XCTAssertTrue(app.buttons["library-Trip plan.pdf"].waitForExistence(timeout: 10))
+        let last = app.buttons["library-Report 30.pdf"], foot = app.staticTexts["library-space"]
+        for _ in 0..<10 where !foot.exists { app.swipeUp() }
+        app.swipeUp()
+        XCTAssertTrue(last.exists && foot.exists)
+        XCTAssertLessThanOrEqual(foot.frame.maxY, tabs.buttons["Files"].frame.minY)
+        XCTAssertTrue(last.isHittable)
+    }
+
     /// The line of a turn that runs is spoken whole, never as letters; while a card waits it isn't there (the card is).
     func testTheTurnsLineIsSpokenWhole() {
         XCTAssertFalse(element(launch(["-scenario", "midTurn"]), "bot-turn-dots").waitForExistence(timeout: 10))
