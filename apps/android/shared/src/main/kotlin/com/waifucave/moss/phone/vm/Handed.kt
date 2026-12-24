@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
 
 /**
  * What another app handed over with "Share": words, a link, pictures, files. It is data for the message box and nothing else: it
@@ -72,8 +73,11 @@ class HandedReader(private val resolver: ContentResolver) {
         About(clean(name) ?: clean(uri.lastPathSegment) ?: "File", size, resolver.getType(uri)?.startsWith("image/") == true)
     } ?: About("File", -1, false)
 
-    /** Drawn no larger than a message needs, the right way up. */
-    suspend fun picture(uri: Uri): BoxPicture? = off { decoded(uri)?.let(BoxPicture::of) }
+    /** Drawn no larger than a message needs, the right way up. `null` too when it is over [limit]. */
+    suspend fun picture(uri: Uri, limit: Long): BoxPicture? {
+        val data = bytes(uri, limit)?.takeIf { it.size <= limit } ?: return null
+        return off { decoded(data)?.let(BoxPicture::of) }
+    }
 
     /** At most one byte more than [limit]: then it is too big, whatever that app said of its size. */
     suspend fun bytes(uri: Uri, limit: Long): ByteArray? = off {
@@ -89,16 +93,15 @@ class HandedReader(private val resolver: ContentResolver) {
         }
     }
 
-    private fun decoded(uri: Uri): Bitmap? {
-        if (Build.VERSION.SDK_INT >= 28) return ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { d, info, _ ->
+    private fun decoded(data: ByteArray): Bitmap? {
+        if (Build.VERSION.SDK_INT >= 28) return ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data))) { d, info, _ ->
             d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             d.setTargetSampleSize(sample(info.size.width, info.size.height))
         }
         val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, size) }
+        BitmapFactory.decodeByteArray(data, 0, data.size, size)
         if (size.outWidth <= 0) return null
-        val options = BitmapFactory.Options().apply { inSampleSize = sample(size.outWidth, size.outHeight) }
-        return resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        return BitmapFactory.decodeByteArray(data, 0, data.size, BitmapFactory.Options().apply { inSampleSize = sample(size.outWidth, size.outHeight) })
     }
 
     private suspend fun <T> off(read: () -> T): T? = withContext(Dispatchers.IO) {

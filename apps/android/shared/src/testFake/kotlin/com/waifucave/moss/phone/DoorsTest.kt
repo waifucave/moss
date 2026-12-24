@@ -116,7 +116,7 @@ class HandedTest {
         val put = ConversationModel.TakenIn()
         m.takeIn(Handed("https://example.org/a", listOf(other("sized/sunset.png"), other("unsized/notes.txt"))), reader, put)
         assertEquals("Look at this:\nhttps://example.org/a", m.draft)
-        assertEquals(1, m.staged.size)
+        assertEquals("${m.stagedFiles.map { it.name }} ${m.errorText}", 1, m.staged.size)
         assertEquals(listOf("notes.txt"), m.stagedFiles.map { it.name })
         assertNull(m.errorText)
         assertTrue(m.holds(put))
@@ -155,6 +155,15 @@ class HandedTest {
         assertEquals("My words", m.draft)
         assertEquals(listOf("mine.txt"), m.stagedFiles.map { it.name })
         assertFalse(m.holds(put))
+    }
+
+    @Test fun aSharedPictureIsReadAsOneAndNotOverTheLimit() = runTest {
+        val sunset = other("sized/sunset.png")
+        assertTrue(reader.about(sunset).picture)
+        assertTrue(reader.bytes(sunset, 100_000)!!.isNotEmpty())
+        assertTrue(reader.picture(sunset, 100_000)!!.full.isNotEmpty())
+        assertNull(reader.picture(sunset, 10))
+        assertNull(reader.picture(other("sized/notes.txt"), 100_000))
     }
 
     @Test fun aBigPictureIsReadSmaller() {

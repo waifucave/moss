@@ -893,7 +893,7 @@ class ConversationModel(
         for (uri in what.files) {
             errorText = null
             val about = from.about(uri)
-            val picture = if (about.picture && takes.pictures && staged.size < PICTURES_MOST) from.picture(uri) else null
+            val picture = if (about.picture && takes.pictures && staged.size < PICTURES_MOST) from.picture(uri, limit) else null
             if (picture != null) {
                 val had = staged.size
                 stage(picture.full, picture.small)
