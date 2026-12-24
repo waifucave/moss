@@ -995,7 +995,7 @@ function isInterruptedClose(event: { type: string; [key: string]: unknown }): bo
 /** The session graph's record of links between sessions, in the transcripts folder (a file, which the restore's scan of
  *  bots' folders passes over). */
 export const SESSION_LINKS_FILE = "links.json";
-/** How many of a log's first records `#titleAfterTurn` reads for the session's first message. */
+/** How many of a log's first records `#titleFromFirst` reads for the session's first message. */
 const FIRST_MESSAGE_SCAN = 200;
 /** How many subagent events a replay keeps (the newest). */
 const SUBAGENT_EVENTS_KEPT = 1_024;
@@ -3528,6 +3528,7 @@ export class DurableSessionHost implements SessionHost {
     s.interruptAfterCompaction = false;
     const running: Running = { origin, abort: new AbortController(), folds: new FoldChannel(), openCalls: new Map(), start: { ...first }, acks, taken: 0, startedSeq, ...(s.reply !== undefined ? { times: new TurnTimes(() => this.#clock.now()) } : {}) };
     s.running = running;
+    this.#titleFromFirst(s);
     delete s.mirrored;
     const pending = driver.canFold ? s.pending : [];
     if (keeps) running.notes = s.pending;
@@ -3663,8 +3664,9 @@ export class DurableSessionHost implements SessionHost {
     };
   }
 
-  /** A turn of a code session ended: one with no title is titled from its first message (fire and forget). */
-  #titleAfterTurn(s: Hosted): void {
+  /** A turn of a code session began, or ended with no title made meanwhile: one with no title is titled from its first message (fire and
+   *  forget). At its beginning, so a session has its name while its first turn works, however long that is or whatever it waits for. */
+  #titleFromFirst(s: Hosted): void {
     const titles = this.titles;
     if (titles === undefined || (s.meta.kind !== "coding" && s.meta.kind !== "agent") || s.meta.title !== undefined) return;
     let first: string | undefined;
@@ -3683,7 +3685,7 @@ export class DurableSessionHost implements SessionHost {
       return;
     }
     if (first === undefined) return;
-    void titles.turnEnded({ session: s.meta.id, kind: s.meta.kind, ...(s.meta.model === undefined ? {} : { model: s.meta.model }), ...(s.meta.backend === undefined ? {} : { backend: s.meta.backend }), firstMessage: first }).catch(() => {});
+    void titles.wanted({ session: s.meta.id, kind: s.meta.kind, ...(s.meta.model === undefined ? {} : { model: s.meta.model }), ...(s.meta.backend === undefined ? {} : { backend: s.meta.backend }), firstMessage: first }).catch(() => {});
   }
 
   /** The inputs of a turn that ends now that go back in line, in order: what no listener was handed, and, for a driver that
@@ -3776,7 +3778,7 @@ export class DurableSessionHost implements SessionHost {
     delete s.running;
     // A release's or an engine stop's late acks may still take what went back out of line.
     s.lastEnded = running.acks && s.releasing ? running : undefined;
-    if (!s.stopping && !isEnded(s.view.status)) this.#titleAfterTurn(s);
+    if (!s.stopping && !isEnded(s.view.status)) this.#titleFromFirst(s);
     s.turnCompaction = false;
     s.interruptAfterCompaction = false;
     if (s.stopping || isEnded(s.view.status)) return;
