@@ -31,6 +31,7 @@ const sheets: Record<string, () => string> = {
   "packages/plugin-sdk/src/ui/ultra-thin-material.css": () => file("packages/plugin-sdk/src/ui/ultra-thin-material.css"),
   "apps/moss/src/window/pages.css": () => file("apps/moss/src/window/pages.css"),
   "plugins/moss/plugins/settings/client/styles.css": () => file("plugins/moss/plugins/settings/client/styles.css"),
+  "plugins/moss/plugins/voice/client/styles.css": () => file("plugins/moss/plugins/voice/client/styles.css"),
   "plugins/moss/plugins/screen-view/client/styles.css": () => file("plugins/moss/plugins/screen-view/client/styles.css"),
   "apps/moss/src/window/parts.css": () => file("apps/moss/src/window/parts.css"),
   "packages/plugin-sdk/src/ui/daybreak/daybreak.css": () => file("packages/plugin-sdk/src/ui/daybreak/daybreak.css"),

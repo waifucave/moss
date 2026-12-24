@@ -1102,8 +1102,9 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .sent-files .reply-files__img { box-sizing: border-box; width: 120px; height: 120px; object-fit: cover; }
 
 /* A permission card in the message box: the box grows into it and keeps its own glass. */
-.conversation[data-floating] .composer__box[data-asking] { display: block; min-height: 46px; padding: 0; overflow: hidden; }
+.conversation[data-floating] .composer__box { width: 100%; margin-inline: auto; transition: width 0.35s cubic-bezier(0.2, 0, 0, 1); }
+.conversation[data-floating] .composer__box[data-asking] { display: block; width: min(100%, 420px); min-height: 46px; padding: 0; overflow: hidden; }
 .box-card { padding: 16px; }
 .box-card iframe { display: block; width: 100%; border: 0; background: transparent; color-scheme: normal; transition: height 0.35s cubic-bezier(0.2, 0, 0, 1); }
 .box-card .card__said { padding: 12px 0 0; }
-@media (prefers-reduced-motion: reduce) { .box-card iframe { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .box-card iframe, .conversation[data-floating] .composer__box { transition: none; } }

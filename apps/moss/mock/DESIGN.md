@@ -271,7 +271,9 @@ Routines are cards (corner 24, the rim): a clock, the name, when it runs, the th
 
 Cards on black (white on light): corner 25, the rim, 19 from the sides, rows of 54 with a thin line between them that begins where the words do; our sign 24, the name 17, a short grey value where one says something, an arrow. No line of explanation under a name any more; words about a card stand under it in 13. A cross left, "i" right (version and build), the search at the foot (on the iPad at the top, where the system puts it). The cards: this phone or iPad (and the environment); account, keys, devices; appearance, notifications; plugins, tools, OpenSky; private files, approval level; what plugins add. MOSS Code's Settings on the phones are the same page, so they change with it.
 
-Open: the Mac's Settings (one page with MOSS Code's on every desktop) are as they were. To build: tests that look for "Files", "Another computer", "Done" and the old rows; the engine's card for removing a plugin over the Plugins page; Android.
+The Mac (the owner, 2026-12-24: "moss code is to look just like claudes app. moss bot apps yes"): MOSS's Settings stand in the same cards, corner 25, rows of at least 54, the thin line from where the words begin, what a row opens inside its card a step in; the title 20, a card's heading grey over it. The page lies on the sidebar's grey with the conversation's ground and corner. It is MOSS's own sheet over the shared page (`pages.css`, `[data-app-settings]`), so MOSS Code's Settings on the desktop keep their lines and their own reference pictures; Windows and Linux get the cards with MOSS. A bot's own settings are not in cards yet, not decided.
+
+To build: tests that look for "Files", "Another computer", "Done" and the old rows; the engine's card for removing a plugin over the Plugins page; Android.
 
 ## Pages with nothing on them (all devices, the owner's word, 2026-12-24)
 
@@ -285,7 +287,7 @@ To build: the card must come from the start itself, whether or not the bot write
 
 ## Permission cards (all devices, the owner's word, 2026-12-24)
 
-Every permission card takes the message box's place: the box itself grows into the card (0.35 s) and folds back to the message box once it is answered. Blocking or not makes no difference. No card stands in the chat any more; the chat moves up with the box and stays at its end. The same width, sides and corners (23) as the box, 16 inside; one ground, the box's own glass on every device (the owner's word). More than 62 % of the page high, it scrolls inside. Several waiting: one at a time, the oldest first. What was being written is kept and is there again; the cursor comes back with it where it was.
+Every permission card takes the message box's place: the box itself grows into the card (0.35 s) and folds back to the message box once it is answered. Blocking or not makes no difference. No card stands in the chat any more; the chat moves up with the box and stays at its end. 420 wide in the middle on the iPad and the Mac (the owner's word), as wide as the box on an iPhone; the box's corners (23), 16 inside; one ground, the box's own glass on every device (the owner's word). More than 62 % of the page high, it scrolls inside. Several waiting: one at a time, the oldest first. What was being written is kept and is there again; the cursor comes back with it where it was.
 
 The sentence of what is asked ("Pip wants to send the moved invitation.") is in the messages' size and the full text colour, not a small grey line; behind the bell too. A bot's command doesn't hold it up and never expires, so its card names no time.
 
