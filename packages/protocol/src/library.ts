@@ -23,7 +23,7 @@ export const LIBRARY_LINK = "link.library";
 export const LIBRARY_LINK_CALLS = ["offer", "look", "read", "list", "waiting", "again", "preview"] as const;
 export type LibraryLinkCall = (typeof LIBRARY_LINK_CALLS)[number];
 
-/** Whether a file of a message can be opened now: `ready`; `away`, only on `on`, which is off; `deleted` from the library by the person;
+/** Whether a file of a message can be opened now: `ready`, and `on` which environment it lies; `away`, only on `on`, which is off; `deleted` from the library by the person;
  *  `none`, not kept (it was sent before the library kept any, or couldn't be taken): it is opened from its path, as ever. */
 export const KEPT_FILE_STATES = ["ready", "away", "deleted", "none"] as const;
 export const KeptFileState = z.object({ id: KeptFileId, state: z.enum(KEPT_FILE_STATES), on: ComputerName.optional(), name: utf16(255, 1).optional(), size: z.number().int().nonnegative().optional() });

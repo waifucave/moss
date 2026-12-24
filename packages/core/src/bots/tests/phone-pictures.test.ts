@@ -78,8 +78,8 @@ describe("a picture for a session another environment keeps", () => {
     const sent: { computer: string; id: string; images?: unknown }[] = [];
     const s = await setup({
       ask: async (computer, call, params) => {
-        expect(call).toBe("picture.put");
-        const p = params as { id: string; mediaType: string; dataBase64: string };
+        expect([call, params["method"]]).toEqual(["session.act", "session.stageImage"]);
+        const p = params["params"] as { id: string; mediaType: string; dataBase64: string };
         there.push({ computer, id: p.id, mediaType: p.mediaType, bytes: Buffer.from(p.dataBase64, "base64").length });
         return { path: `/laptop/received/${p.id}/images/image_${there.length}.jpg` };
       },
@@ -119,8 +119,8 @@ describe("a phone's file for a session another environment keeps", () => {
     const there: { computer: string; id: string; name?: string; upload?: string; dataBase64: string; last: boolean }[] = [], sent: unknown[] = [];
     const s = await setup({
       ask: async (computer, call, params) => {
-        expect(call).toBe("file.put");
-        const p = params as Omit<(typeof there)[number], "computer">;
+        expect([call, params["method"]]).toEqual(["session.act", "session.putFile"]);
+        const p = params["params"] as Omit<(typeof there)[number], "computer">;
         there.push({ computer, ...p });
         return { upload: "u1", ...(p.last ? { path: `home/Laptop/.moss-received/${p.id}/sent-1/${there[0]!.name}` } : {}) };
       },
@@ -145,7 +145,7 @@ describe("a phone's file for a session another environment keeps", () => {
   test("that one away: said in its sentence, and nothing is left here", async () => {
     const s = await setup({ ask: async () => { throw new ContractError("computer_offline", "Laptop can't be reached now."); } });
     far(s);
-    expect(await fail(file(s, "plan.txt", new Uint8Array([65])))).toBe("Laptop can't be reached now.");
+    expect(await fail(file(s, "plan.txt", new Uint8Array([65])))).toBe("Laptop can't be reached now, and this session is there. Try again when it is back.");
     expect(left(s)).toEqual([]);
     await s.b.shutdown();
   });

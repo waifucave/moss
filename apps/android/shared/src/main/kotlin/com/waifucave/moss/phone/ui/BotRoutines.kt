@@ -57,6 +57,7 @@ internal fun BotRoutines(bot: Bot, client: EngineClient, openPanel: () -> Unit, 
                 rows.isEmpty() -> item { Text("No routines. Ask ${bot.name} to make one.", color = c.secondary) }
                 else -> items(rows, key = { it.id }) { r -> RoutineRow(r, model, { editing = RoutineEditModel(r, model) }, onChat) }
             }
+            model.away?.takeIf { rows != null && !model.failed }?.let { item { Text(it, style = MossType.footnote, color = c.secondary) } }
         }
     }
     editing?.let { e -> RoutineEditor(e, bot) { editing = null } }

@@ -234,7 +234,7 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(jump.waitForNonExistence(timeout: 10))
     }
 
-    func testFilesShowNewestFirstAndOpenTheShareSheet() {
+    func testFilesShowNewestFirstAndOpen() {
         let app = launch(["-scenario", "replyFiles"])
         XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Files"].waitForExistence(timeout: 30))
         app.otherElements["phone-tabs"].buttons["Files"].tap()
@@ -244,7 +244,8 @@ final class BotTopUITests: XCTestCase {
         XCTAssertFalse(newest.isEnabled)
         XCTAssertLessThan(newest.frame.midY, older.frame.midY)
         older.tap()
-        XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 10) || app.buttons["Copy"].exists)
+        // The system's preview, with the file's name.
+        XCTAssertTrue(app.navigationBars.matching(NSPredicate(format: "identifier CONTAINS 'Notes' OR label CONTAINS 'Notes'")).firstMatch.waitForExistence(timeout: 15) || app.otherElements["QLPreviewControllerView"].exists)
     }
 
     /// The line of a turn that runs is spoken whole, never as letters; while a card waits it isn't there (the card is).

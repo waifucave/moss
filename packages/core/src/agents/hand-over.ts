@@ -3,7 +3,7 @@
 // at which who keeps it changes; asked again later, `kept` says whether it did.
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { LEVELS, ProjectDetails, ProjectName, SessionChat, SessionIcon, SessionId, SessionView, utf16 } from "@waifucave/moss-protocol";
+import { BotId, LEVELS, ProjectDetails, ProjectName, SessionChat, SessionIcon, SessionId, SessionView, utf16 } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import type { SessionRecord } from "../contracts/session-host";
 import type { DurableSessionHost, HandedMeta } from "../sessions/durable-host";
@@ -40,9 +40,18 @@ export const Begin = z.object({
   by: z.object({ session: z.string().min(1).max(200), atMost: z.enum(LEVELS) }).optional(),
   projectName: ProjectName.optional(), project: ProjectDetails.extend({ icon: SessionIcon.optional() }).optional(),
 });
+/** What starts an agent here for a bot, or a member for a project, whose own session runs on another computer (`AgentRequest`'s), with its task: it
+ *  is there and at work, or it isn't there. An environment whose MOSS is older knows no such call. */
+export const BeginAgent = Begin.pick({ start: true, backend: true, model: true, effort: true, title: true, definition: true }).extend({
+  root: z.string().min(1).max(4096), session: SessionId, task: z.string().max(4_000_000), depth: z.number().int().nonnegative().optional(),
+  /** `level`: what the bot asked it to work at most at. */
+  bot: BotId.optional(), level: z.enum(LEVELS).optional(), project: z.object({ id: SessionId, name: z.string().max(400) }).optional(),
+}).refine((p) => (p.bot === undefined) !== (p.project === undefined), "a bot's or a project's");
 export const Began = z.object({ view: SessionView, meta: Meta, records: z.array(z.record(z.string(), z.unknown())).max(1_000) });
 /** Starts a session on another computer, which keeps it: its id. Undefined where that computer's MOSS is too old to. */
 export type StartThere = (computer: string, p: Omit<z.input<typeof Begin>, "start">) => Promise<string | undefined>;
+/** The same for a bot's agent and a project's member. */
+export type StartAgentThere = (computer: string, p: Omit<z.input<typeof BeginAgent>, "start">) => Promise<string | undefined>;
 type Begun = { view: SessionView; meta: HandedMeta; records: SessionRecord[] };
 
 export interface HandOverOptions {
@@ -85,17 +94,37 @@ export class HandOver {
     const { start, ...p } = Begin.parse(raw);
     const { host } = this.o;
     if (this.o.startable?.(p.backend) === false) throw new ContractError("refused", `${p.backend.slice(0, 64)} is not an agent a person opens a session with`);
+    return this.#once(start, async () => {
+      const { root, chat, backend, ...rest } = p, caller = { kind: "user" as const, device: "", clientMessageId: "" };
+      if (chat !== true && root === undefined) throw new ContractError("invalid", "Choose a folder for the session.", { about: "folder" });
+      const { sessionId } = chat === true ? await this.o.manager.startChat({ caller, prompt: "", ...(rest.model === undefined ? {} : { model: rest.model }), ...(rest.effort === undefined ? {} : { effort: rest.effort }), ...(rest.visual === undefined ? {} : { visual: true }) })
+        : await this.o.manager.start({ ...rest, backend, root: root!, computer: this.o.self(), prompt: "", caller });
+      return sessionId;
+    });
+  }
+
+  /** A bot, or a project's main agent, that runs on another computer starts an agent here: this one keeps it, as any session begun here, and it reports as
+   *  any session does. The start was judged where it was asked for; what the agent does is judged here, never above this computer's own level. */
+  async beginAgent(raw: unknown): Promise<Begun> {
+    const { start, bot, project, session, level, task, ...p } = BeginAgent.parse(raw);
+    return this.#once(start, async () => (await this.o.manager.start({
+      ...p, computer: this.o.self(), prompt: task,
+      // (Whoever's turn it was there, here it is never the person's own.)
+      caller: bot !== undefined ? { kind: "bot", bot, session, origin: "peer", ...(level === undefined ? {} : { level }) } : { kind: "project", session, there: project! },
+    })).sessionId);
+  }
+
+  /** What a start makes here, once for its id, also while it is being made; and what the other computer needs for its copy. */
+  async #once(start: string, make: () => Promise<string>): Promise<Begun> {
+    const { host } = this.o;
     let going = this.#begun.get(start);
     if (going === undefined) {
       going = (async () => {
         const had = host.list().find((v) => host.handed(v.id)?.move === start)?.id;
         if (had !== undefined) return had;
-        const { root, chat, backend, ...rest } = p, caller = { kind: "user" as const, device: "", clientMessageId: "" };
-        if (chat !== true && root === undefined) throw new ContractError("invalid", "Choose a folder for the session.", { about: "folder" });
-        const { sessionId } = chat === true ? await this.o.manager.startChat({ caller, prompt: "", ...(rest.model === undefined ? {} : { model: rest.model }), ...(rest.effort === undefined ? {} : { effort: rest.effort }), ...(rest.visual === undefined ? {} : { visual: true }) })
-          : await this.o.manager.start({ ...rest, backend, root: root!, computer: this.o.self(), prompt: "", caller });
-        host.keepHere(sessionId, start);
-        return sessionId;
+        const id = await make();
+        host.keepHere(id, start);
+        return id;
       })().finally(() => this.#begun.delete(start));
       this.#begun.set(start, going);
     }
@@ -108,13 +137,17 @@ export class HandOver {
   startThere(ask: (computer: string, params: Record<string, unknown>) => Promise<unknown>): StartThere {
     return (computer, p) => this.#beginThere(computer, { ...p, start: randomBytes(12).toString("hex") }, (params) => ask(computer, params)).catch((err: unknown) => { if (err instanceof OlderPlace) return undefined; throw err; });
   }
+  /** An agent of a bot or a project started on `computer`, which keeps it: its id. Undefined where that computer's MOSS knows no such start. */
+  startAgentThere(ask: (computer: string, params: Record<string, unknown>) => Promise<unknown>): StartAgentThere {
+    return (computer, p) => this.#beginThere(computer, { ...p, start: randomBytes(12).toString("hex") }, (params) => ask(computer, params)).catch((err: unknown) => { if (err instanceof OlderPlace) return undefined; throw err; });
+  }
   /** A session another computer made beside one it keeps (beside.ts), as this one's copy. */
   followed(raw: unknown, computer: string): string {
     const { view, meta } = Began.pick({ view: true, meta: true }).parse(raw);
     this.o.host.follow(view, meta as HandedMeta, [], { from: computer, by: view.computer, start: view.id });
     return view.id;
   }
-  async #beginThere(computer: string, p: z.input<typeof Begin>, ask: (params: Record<string, unknown>) => Promise<unknown>): Promise<string> {
+  async #beginThere(computer: string, p: z.input<typeof Begin> | z.input<typeof BeginAgent>, ask: (params: Record<string, unknown>) => Promise<unknown>): Promise<string> {
     // An answer that was lost is asked for once more: the session may have started.
     const got = Began.parse(await ask(p).catch((err: unknown) => { if (err instanceof ContractError && err.code === "computer_offline") return ask(p); throw err; }));
     this.o.host.follow(got.view, got.meta as HandedMeta, got.records as unknown as SessionRecord[], { from: computer, by: got.view.computer, start: p.start });

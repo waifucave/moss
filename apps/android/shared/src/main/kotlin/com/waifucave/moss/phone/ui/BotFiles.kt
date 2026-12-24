@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.vm.ConversationModel
+import com.waifucave.moss.phone.vm.LocalKeptFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -42,7 +43,9 @@ internal fun BotFiles(model: ConversationModel, open: () -> Unit) {
             items(rows, key = { it.id }) { message ->
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(TimeText.divider(message.at, nowMs()), style = MossType.footnote, color = c.secondary)
-                    ReplyFilesRow(message) { file -> scope.launch { openAttachment(context, model, message, file) } }
+                    CompositionLocalProvider(LocalKeptFiles provides model.keptFiles) {
+                        ReplyFilesRow(message) { file -> scope.launch { openAttachment(context, model, message, file) } }
+                    }
                 }
             }
         }

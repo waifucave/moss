@@ -894,7 +894,7 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
     await main("Alpha").coordinator.chooseSelf();
     const first = await send("Beta", "first.md", "# The first");
     await kept("the first file on the main one", "Alpha", { on: "Alpha", files: 1 });
-    expect(await states("Beta", [first])).toEqual(["ready"]);
+    expect(await states("Beta", [first])).toEqual(["ready Alpha"]);
     await w.stop("Beta");
     const listed = await w.wait("it in the list", async () => (await ok<{ items: { id: string; name: string; off?: true }[] }>(w.engines.get("Alpha")!.app, "library.list", {})).items.find((i) => i.name === "first.md"));
     expect([listed.off, (await ok<{ text?: string }>(w.engines.get("Alpha")!.app, "library.read", { id: listed.id })).text]).toEqual([undefined, "# The first"]);
@@ -905,16 +905,16 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
     const second = await send("Beta", "second.md", "# The second");
     await w.stop("Beta");
     await w.start("Beta");
-    await w.wait("one here, one away", async () => { const is = (await states("Beta", [first, second])).join(", "); lastSeenText = is; return is === "away Alpha, ready" ? true : undefined; });
+    await w.wait("one here, one away", async () => { const is = (await states("Beta", [first, second])).join(", "); lastSeenText = is; return is === "away Alpha, ready Beta" ? true : undefined; });
     await w.start("Alpha");
     await kept("both files on the main one", "Alpha", { on: "Alpha", files: 2 });
 
     // Another one becomes the main: everything goes there.
     await main("Beta").coordinator.chooseSelf();
     await kept("both files on the new main one", "Alpha", { on: "Beta", files: 2 });
-    expect(await states("Alpha", [first, second])).toEqual(["ready", "ready"]);
+    expect(await states("Alpha", [first, second])).toEqual(["ready Beta", "ready Beta"]);
     await ok(w.engines.get("Alpha")!.app, "library.remove", { files: [first] });
-    expect([await states("Alpha", [first, second]), await states("Beta", [first, second]), (await space("Beta")).files]).toEqual([["deleted", "ready"], ["deleted", "ready"], 1]);
+    expect([await states("Alpha", [first, second]), await states("Beta", [first, second]), (await space("Beta")).files]).toEqual([["deleted", "ready Beta"], ["deleted", "ready Beta"], 1]);
   }, 600_000);
 
   test("row 2: the peer is off for longer than one lease: the main's bot still answers, in the middle of a turn too", async () => {

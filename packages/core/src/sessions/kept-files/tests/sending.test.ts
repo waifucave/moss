@@ -11,7 +11,7 @@ import { FILE_IDS, filesNamedLine, getFileTool, givenTo } from "../../get-file-t
 import { phoneViewOf } from "../../history";
 import { sessionLogPath } from "../../ids";
 import { Library } from "../../library";
-import { findFile, openNamed, pieceOf, type NamedFilesDeps } from "../../named-files";
+import { findAttached, findFile, openNamed, pieceOf, type NamedFilesDeps } from "../../named-files";
 import type { ReplyFilesDeps } from "../../reply-files";
 import { sendFileTool } from "../../send-file-tool";
 import { KeptFiles } from "../index";
@@ -146,6 +146,21 @@ test("what the person attached opens by its path in the message, from the librar
   rmSync(path);
   const f = (await findFile(laptop.files(), "s1", { path }))!;
   expect((await pieceOf(laptop.files(), "s1", { path }, f, 0, 100)).toString()).toBe("mine");
+});
+
+test("a phone fetches what the person attached by the id its message carries: the library's copy, else the file at its path; no other message's", async () => {
+  const { laptop } = world(), path = laptop.file("notes.txt", "as attached"), d = laptop.files();
+  const got = await laptop.kept.take({ name: "notes.txt", by: "session", session: "s1", from: { path } }) as { id: string };
+  const m = laptop.say("s1", { type: "input", input: { from: "user", text: "Read [File #1]", files: [{ n: 1, path, file: got.id }] } });
+  const later = laptop.say("s1", { type: "input", input: { from: "user", text: "Thanks" } });
+  const text = async (seq: number, id: string) => { const f = await findAttached(d, "s1", seq, id); return f === undefined ? undefined : (await pieceOf(d, "s1", f.name, f.file, 0, 1 << 20)).toString(); };
+  writeFileSync(path, "written over since");
+  expect([await text(m.seq, got.id), await text(later.seq, got.id), await text(m.seq, `file_${"0".repeat(32)}`)]).toEqual(["as attached", undefined, undefined]);
+  // The library couldn't take this one.
+  const id = `file_${"1".repeat(32)}`, one = laptop.say("s1", { type: "input", input: { from: "user", text: "And [File #1]", files: [{ n: 1, path, file: id }] } });
+  expect(await text(one.seq, id)).toBe("written over since");
+  await laptop.kept.remove([got.id]);
+  await expect(text(m.seq, got.id)).rejects.toThrow("deleted from the library");
 });
 
 test("a phone sees the id on the entry, and never where the file lies", () => {

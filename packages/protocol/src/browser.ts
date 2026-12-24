@@ -9,7 +9,7 @@
 // allowlisted DevTools domains; while the user holds a tab, an agent's commands on it are refused.
 import { z } from "zod";
 import { utf16 } from "./strings";
-import { AnyPluginId, BotId, ComputerName, Ok, SessionId, Timestamp } from "./common";
+import { AnyPluginId, BotId, ComputerName, Ok, SessionId, Timestamp, ViewerRelayed, Whose } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 
@@ -300,7 +300,7 @@ export const BROWSER_METHODS = {
      *  back (`browser.giveBack`), when its watch stream ends, its link drops or the device is revoked, and when the tab
      *  closes or leaves the view. */
     name: "browser.take", owner: "L", roles: ["remote", "peer"], capability: "browser", noSessions: true,
-    params: z.object({ id: utf16(128, 1), stream: utf16(128, 1) }),
+    params: z.object({ id: utf16(128, 1), stream: utf16(128, 1), ...Whose }),
     result: Ok,
     doc: "The person takes over a tab they are watching from another device (`id`, as the other browser verbs name it); their input follows on a `browser.input` link stream.",
   }),
@@ -311,7 +311,7 @@ export const BROWSER_METHODS = {
      *  person had taken (`held: false`): giving back can never take a tab, and taking stays `browser.hold`'s (the app) and
      *  `browser.take`'s (another device). A device can give back only a tab it took itself. */
     name: "browser.giveBack", owner: "L", roles: ["layer", "remote", "peer"], capability: "browser",
-    params: Tab, result: Ok,
+    params: Tab.extend(Whose), result: Ok,
     doc: "Gives a held tab back to the agents: the hold ends; it never takes a tab.",
   }),
   browserPoint: defineMethod({
@@ -344,9 +344,10 @@ export const BROWSER_METHODS = {
      *  a tab's `id`. A call made for another computer's session lists only that session's own tabs (the browser's own rule
      *  for a session). It changes nothing, and `browser.tabs` (the app's and layers') is not touched by it. */
     name: "browser.watchable", owner: "L", roles: ["remote", "peer"], capability: "browser",
-    params: z.object({}),
-    result: z.object({ tabs: z.array(TabView) }),
-    doc: "This computer's tabs another of the person's devices may watch, read-only.",
+    params: z.object({ ...Whose }),
+    /** `computer`: whose they are. One whose MOSS is older doesn't say it, and knows no `computer`: then they are its own. */
+    result: z.object({ tabs: z.array(TabView), computer: utf16(128).optional() }),
+    doc: "The tabs of this environment, or of another one (`computer`), that another of the person's devices may watch, read-only.",
   }),
   browserStream: defineMethod({
     /** Another device's view of a tab, as video. The core's wiring takes the viewer's device from the authenticated
@@ -371,6 +372,7 @@ export const BROWSER_METHODS = {
       maxKbps: z.number().int().min(50).max(50_000).optional(),
       codecs: z.array(z.enum(["h264", "vp8", "jpeg"])).min(1).max(3).optional(),
       window: z.number().int().min(1).max(64).optional(),
+      ...Whose, ...ViewerRelayed,
     }),
     result: z.object({
       stream: utf16(128).optional(), window: z.number().int().positive().optional(),

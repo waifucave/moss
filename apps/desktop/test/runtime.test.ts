@@ -1260,6 +1260,48 @@ describe("the E-M1 review's fixes", () => {
     expect(s.rt.mountForDocument(again!).layers).toEqual(["alpha", "fixture-composer", "moss"]);
   });
 
+  test("a window's old document is replaced once the new one says it has drawn; a second load before that changes the window once, within the first one's time; one that never says so takes the place all the same, and the log says it", () => {
+    const later: { fn: () => void; ms: number }[] = [], lines: string[] = [];
+    const s = setup([], { later: (fn, ms) => later.push({ fn, ms }), log: (l) => lines.push(l) });
+    const shell = mountShell(s);
+    let at = shell.shellFrame;
+    const swaps = () => s.sent.filter((x) => x.m.type === "child-drawn").map((x) => [x.to === `${s.rootFrame.processId}:${s.rootFrame.routingId}`, (x.m as { late?: true }).late === true]);
+    const bind = () => {
+      const url = (s.sent.filter((x) => x.m.type === "child-reload").at(-1)!.m as { url: string }).url;
+      const token = new URL(url).searchParams.get("mount")!;
+      s.rt.serveDocument("moss", token);
+      at = frame(url, s.rootFrame);
+      s.rt.describe(at, WIN, token);
+    };
+    const refresh = () => (s.rt as unknown as { refreshDocument(m: unknown): void; mounts: Map<string, unknown> }).refreshDocument((s.rt as unknown as { mounts: Map<string, unknown> }).mounts.get(shell.info.mount));
+    // Said with no load on its way (the window's first document): nobody waits for it.
+    s.rt.reportDrawn(at);
+    expect([swaps(), later.length]).toEqual([[], 0]);
+    refresh();
+    // Its size comes with the first thing it draws: not yet.
+    bind();
+    s.rt.reportSize(at, 820);
+    expect(swaps()).toEqual([]);
+    // Loaded again meanwhile: no second wait.
+    refresh();
+    bind();
+    expect(later.map((l) => l.ms)).toEqual([5_000]);
+    s.rt.reportDrawn(at);
+    s.rt.reportDrawn(at);
+    expect(swaps()).toEqual([[true, false]]);
+    // The first wait's end finds it done.
+    later[0]!.fn();
+    expect([swaps().length, lines.filter((l) => l.includes("takes the window"))]).toEqual([1, []]);
+    // One that doesn't say so.
+    refresh();
+    bind();
+    later[1]!.fn();
+    expect(swaps()).toEqual([[true, false], [true, true]]);
+    expect(lines.filter((l) => l.includes("takes the window"))).toEqual([`layers: ${shell.info.mount} loaded again, but hasn't drawn all it shows after 5 s: it takes the window all the same`]);
+    s.rt.reportDrawn(at);
+    expect(swaps()).toHaveLength(2);
+  });
+
   test("a document that holds something of the person's isn't loaded again for a new layer: what is new waits, what shows stays, and it comes once the document lets go", () => {
     const s = setup();
     const shell = mountShell(s);

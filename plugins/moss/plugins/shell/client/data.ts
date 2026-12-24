@@ -1,15 +1,18 @@
 // Small hooks for reading the plugin API and the core: a value loaded once (and again when its inputs change), and a
 // list kept live by a watch. Each part keeps its own copy, so parts stay independent packages.
+import { useDrawing } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 
 /** Loads a value, and again whenever `deps` change; `undefined` until it arrives. A failed load stays `undefined`. */
 export function useLoad<T>(load: (() => Promise<T>) | undefined, deps: readonly unknown[]): T | undefined {
   const [value, setValue] = useState<T | undefined>(undefined);
+  const [first, setFirst] = useState(load !== undefined);
+  useDrawing(first);
   useEffect(() => {
     let live = true;
     load?.().then(
-      (v) => live && setValue(v),
-      () => live && setValue(undefined),
+      (v) => { if (live) { setValue(v); setFirst(false); } },
+      () => { if (live) { setValue(undefined); setFirst(false); } },
     );
     return () => {
       live = false;

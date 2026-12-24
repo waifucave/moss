@@ -23,6 +23,7 @@ import { readdirSync } from "node:fs";
 import { projectRecords } from "../../sessions/wire";
 import { botToolDefs } from "../../bots/tools";
 import { makeLinkCluster } from "../testing";
+import { mountMessageDoor } from "./message-door";
 import { BrowserService } from "../../browser";
 import { ownerTold, tabGivenBackText, tabHandback, tabTakenText } from "../../browser/handback";
 import { VisitingSessions } from "../../browser/visitors";
@@ -84,7 +85,8 @@ async function computers<N extends Name>(names: readonly N[], o: { runner?: Name
     // The person's own message from this computer's app, and the door other computers' relays of it come in by (as the daemon's peer role does).
     const methods = sessionsMethods({ home, computer: name, bots: b.bots, host: b.host, clock, localDevice: dev.id });
     const peer = peerSessionMethods({ bots: b.bots, host: b.host, clock: wall, devices: dev.registry });
-    // The link's door for the relay of the person's message, as the daemon mounts it (daemon-parts.ts).
+    // The doors for the person's message, as the daemon mounts them (daemon-parts.ts): the one door, but on an older MOSS, and the older one's own.
+    if (doors === "both") stops.push(mountMessageDoor({ name, host: b.host, methods: peer, dev }));
     stops.push(mountPeerUserMessageDoor(dev.transport, dev.registry, peer));
     return { ...b, dev, outbox, home, methods, peer };
   };
