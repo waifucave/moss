@@ -61,6 +61,7 @@ export function pasteCardRequest(text: string, o: { computer: string; terminalId
   const shown = lines.length > PASTE_CARD_LINES ? [...lines.slice(0, PASTE_CARD_LINES - 1), PASTE_CARD_TEXT.more(lines.length - PASTE_CARD_LINES + 1)] : lines;
   return {
     kind: "confirm", origin: o.origin ?? "user", computers: [o.computer], effect: "execute",
+    words: { title: "Paste several lines?", does: "paste these lines into the terminal, where a shell runs each one as a command" },
     options: [{ id: "approve", kind: "approve", label: PASTE_CARD_TEXT.yes }, { id: "deny", kind: "deny", label: PASTE_CARD_TEXT.no }],
     fields: {
       title: { type: "text", text: PASTE_CARD_TEXT.title },

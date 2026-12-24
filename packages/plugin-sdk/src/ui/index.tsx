@@ -897,11 +897,14 @@ export function useMountContext(): MountContext {
   const context = usePart().context;
   // `window.narrow` is live: the window's width class changing is told to every frame of the window.
   const [narrow, setNarrow] = useState(context.window?.narrow ?? false);
-  useEffect(() => setNarrow(context.window?.narrow ?? false), [context]);
+  const [opaque, setOpaque] = useState(context.opaque ?? false);
+  useEffect(() => { setNarrow(context.window?.narrow ?? false); setOpaque(context.opaque ?? false); }, [context]);
   useEffect(() => onLayerMessage((m) => {
-    if (m.type === "window") setNarrow(m.narrow);
+    if (m.type !== "window") return;
+    setNarrow(m.narrow);
+    setOpaque(m.opaque ?? false);
   }), []);
-  return useMemo(() => ({ ...context, window: { narrow } }), [context, narrow]);
+  return useMemo(() => ({ ...context, window: { narrow }, opaque }), [context, narrow, opaque]);
 }
 
 /** The part's resolved tokens, by name. */

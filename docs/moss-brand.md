@@ -35,7 +35,7 @@ Never edit an output by hand. To change an icon:
 
 `scripts/brand-icons.ts` draws with `@resvg/resvg-js` at exactly the locked version, so nothing depends on the machine it runs on. `--check` writes nothing and fails if any drawn output differs; `--preview <png>` draws a contact sheet. `scripts/brand-icons.test.ts` checks the committed files against `outputs.json`, on every OS.
 
-`docs/brand.md` is the MOSS look standard. The other files directly in `assets/brand/` belong to the predecessor app. They are not MOSS's.
+`docs/brand.md` is the MOSS look standard. `assets/brand/lockup-on-light.svg` and `lockup-on-dark.svg` are the README's logo: MOSS's ball without its tile, and the name set in Inter Bold (SIL Open Font License), which stands close to the system fonts the apps use, as outlines. The `scale-burst*.svg` files beside them belong to the predecessor app.
 
 ## Control icons
 

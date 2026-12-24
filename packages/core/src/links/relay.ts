@@ -18,6 +18,8 @@ import type { Program } from "@waifucave/moss-protocol";
 import type { ApprovalRequest } from "../contracts/approval-broker";
 import type { CardOpener } from "../devices/rpc";
 import { answerKeyWords } from "../identity/sas";
+import { nameInLine } from "../approvals/title-name";
+import { verbs } from "../approvals/verbs";
 
 export type RelayParams = z.input<typeof DEVICES_METHODS.peerSessionDeliver.params>;
 
@@ -239,6 +241,8 @@ export function askAboutNewProgramKeys(o: { registry: FileDeviceRegistry; openCa
         what: { type: "text", text: `${PROGRAM_NAMES[program]} on the environment below has a new answer key. Compare the four words with what its Settings show. If you didn't reinstall it there or clear its data, say no.` },
         detail: { type: "rows", rows: [{ label: "Environment", value: name, name: true }, { label: "Key", value: answerKeyWords(key.publicKey).join(" "), name: true }] },
       },
+      words: { title: "Accept a new key?", line: `${PROGRAM_NAMES[program]} on ${nameInLine(name) ?? "another environment"} has a new key. Compare the four words with its Settings.`, acts: ["detail"] },
+      options: verbs("Accept"),
     };
     void (async () => {
       let opened: Awaited<ReturnType<CardOpener>>;

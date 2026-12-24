@@ -1835,6 +1835,19 @@
                   "minLength": 1,
                   "maxLength": 40
                 },
+                "under": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128,
+                      "pattern": "^[A-Za-z0-9._:-]+$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "transcript": {
                   "type": "string",
                   "enum": [
@@ -2785,6 +2798,19 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 40
+              },
+              "under": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "transcript": {
                 "type": "string",
@@ -7438,7 +7464,7 @@
       }
     },
     "session.organize": {
-      "doc": "Rename, pin, label, archive or mark as unread a coding session in the person's list, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
+      "doc": "Rename, pin, label, archive or mark as unread a coding session in the person's list, put it under another one or back at the top level, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -7514,6 +7540,28 @@
                 },
                 "required": [
                   "label"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "under": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9._:-]+$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "under"
                 ],
                 "additionalProperties": false
               },
@@ -12638,6 +12686,19 @@
                 "minLength": 1,
                 "maxLength": 40
               },
+              "under": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "transcript": {
                 "type": "string",
                 "enum": [
@@ -14046,8 +14107,85 @@
         ]
       }
     },
+    "agent_opened": {
+      "doc": "A coding agent a bot started is up: the session its card in the bot's conversation points to.",
+      "owner": "K",
+      "scope": "session",
+      "roles": [
+        "app",
+        "cli",
+        "remote",
+        "web",
+        "layer"
+      ],
+      "capability": "conversation.read",
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "agent_opened"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "epoch": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "late": {
+            "type": "boolean",
+            "const": true
+          },
+          "agent": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "backend": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "type",
+          "seq",
+          "sessionId",
+          "ts",
+          "agent",
+          "backend",
+          "computer"
+        ]
+      }
+    },
     "agent_start_refused": {
-      "doc": "A bot's agent start that MOSS refused before anything started, and why.",
+      "doc": "A bot's agent start that MOSS refused before anything started, and why. Only an older engine sends it.",
       "owner": "K",
       "scope": "session",
       "roles": [

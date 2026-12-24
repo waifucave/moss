@@ -71,7 +71,7 @@ import { coworkNativeProductionEnvironment } from "./cowork/native-activation";
 import { createCoworkNativeWiring, type CoworkNativeWiring, type CoworkNativeWiringOptions } from "./cowork/native-wiring";
 import { CoworkRepository } from "./cowork/repository";
 import { CoworkWorkspaceService, type CoworkHostPorts } from "./cowork/service";
-import { dirname, isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { readFile as readSettingsFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { launchApp } from "./host/world";
@@ -236,7 +236,7 @@ import { SESSIONS_CALLS } from "./agents/bridge/sessions";
 import { ROUTINES_CALLS } from "./agents/bridge/routines";
 import type { SessionTurn } from "./agents/manager";
 import { dangerousUrlMatch, SHIPPED_DANGEROUS_DOMAINS } from "./agent/dangerous-domains";
-import { readJsonFile, writeJsonFile } from "./devices/json-file";
+import { readJsonFile, watchUnsaved, writeJsonFile } from "./devices/json-file";
 import { lateKeyOrigins, notifyingSecretStore, type KeySync } from "./sync/keys";
 import type { KeyOrigins } from "./sync/key-origin";
 import { pluginSignInsOf } from "./sync/key-items";
@@ -4457,6 +4457,17 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   dropRepairWaiting();
   if (process.platform === "win32") onCommandsWaitingForSetup((now) => { if (now) engineNotices.add({ kind: REPAIR_WAITING_KIND, text: REPAIR_WAITING_TEXT }); else dropRepairWaiting(); });
   tokenWait.attach({ say: (text) => void engineNotices.add({ kind: "secrets-waiting", text }), ended: dropSecretsWaiting });
+  // Who belongs to the person, the main environment, what a plugin was given: a change the drive refuses is said, also one made by a card's yes that
+  // nobody waits for, and the notice goes once it is saved after all.
+  const UNSAVED_KIND = "devices-unsaved", unsavedFiles = new Set<string>();
+  const dropUnsaved = (): void => { for (const n of engineNotices.list().notices) if (n.kind === UNSAVED_KIND) engineNotices.dismiss(n.id); };
+  dropUnsaved();
+  const stopUnsaved = watchUnsaved(({ path, waits }) => {
+    { const rel = relative(mossHome, path); if (rel.startsWith("..") || isAbsolute(rel)) return; }
+    if (waits) unsavedFiles.add(path); else unsavedFiles.delete(path);
+    if (waits) engineNotices.add({ kind: UNSAVED_KIND, text: "A change to your devices or to what a plugin may use couldn't be saved here. Check this environment's disk: until it is saved, a restart brings back what was there before." });
+    else if (unsavedFiles.size === 0) dropUnsaved();
+  });
   // Windows (rule 8d's layer 1): an item of the home no bot may read that is a link (MOSS never follows it, so can't protect it), or
   // one its start couldn't make the person's alone, is told to the person.
   // A moved store's credential file the person can't change (an administrator's npm prefix): MOSS can't deny it to a command, so they are told, once per file.
@@ -5562,7 +5573,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       ...glossaryMethods(glossary),
       // Its sealed cards (a development folder from the app, a removal or an update from the Plugins page) ask on the
       // daemon's one broker once the parts are up (`pluginsBroker`); before, they wait for it, bounded.
-      ...pluginRegistryMethods({ connectorIcon: (id) => connectorIcons?.of(id), connecting: (id, card) => connectThrough.pressed(id, card), stopProcesses: stopPluginProcesses, beforeRemove: (id) => askCloudComputers(id, "remove"), beforeDisable: (id) => askCloudComputers(id, "switch-off"), componentInstalls: (door) => { componentInstall = door; }, personInstalls: (door) => { personInstall = door; wrappedNames = () => opened.registry.list().filter((r) => r.provenance.wrapped !== undefined).flatMap((r) => (typeof r.name === "string" ? [r.name] : [])); }, onRestart: (id) => notices.userRestarted(id), opened, host: pluginHost.host, home: mossHome, secrets: contractSecrets, os: hostOs(), openCard: brokerCardOpener(pluginsBroker), emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line), ...(pluginIndexes ? { indexes: pluginIndexes } : {}), ...(opened.updater ? { updater: opened.updater } : {}), ...(pluginReviews ? { reviews: pluginReviews } : {}),
+      ...pluginRegistryMethods({ connectorIcon: (id) => connectorIcons?.of(id), connecting: (id, card) => connectThrough.pressed(id, card), stopProcesses: stopPluginProcesses, beforeRemove: (id) => askCloudComputers(id, "remove"), afterRemove: () => pluginGrants.kept(), beforeDisable: (id) => askCloudComputers(id, "switch-off"), componentInstalls: (door) => { componentInstall = door; }, personInstalls: (door) => { personInstall = door; wrappedNames = () => opened.registry.list().filter((r) => r.provenance.wrapped !== undefined).flatMap((r) => (typeof r.name === "string" ? [r.name] : [])); }, onRestart: (id) => notices.userRestarted(id), opened, host: pluginHost.host, home: mossHome, secrets: contractSecrets, os: hostOs(), openCard: brokerCardOpener(pluginsBroker), emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line), ...(pluginIndexes ? { indexes: pluginIndexes } : {}), ...(opened.updater ? { updater: opened.updater } : {}), ...(pluginReviews ? { reviews: pluginReviews } : {}),
         // The synced plugin list once it is up (`plugin.setComputers` refuses until then); a removal here goes to the
         // other computers as a delete.
         pluginList: {
@@ -6374,8 +6385,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             // A provider by the name MOSS's own catalog gives it; one a plugin brought is a field.
             providerName: (provider) => { const n = credentialDisplayNameFor(provider); return n === provider ? undefined : trustedTitleName({ kind: "engine" }, n); },
           }),
-          // A refused Agent start leaves one engine record in the conversation, for the person (`agent_start_refused`).
-          recordCore: (sessionId, event) => void side()?.host.recordCore(sessionId, event),
           // A bot's command that needs the person raises its card and doesn't hold the turn (bots/deferred-commands.ts).
           // Once the person allows one on its card, it runs by itself in the background (lane M16), through `approvedRuns`.
           ...(broker === undefined ? {} : { deferred: waitingCommands ??= deferredCommands({
@@ -6391,6 +6400,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           }) }),
           bundledTool,
           toolPlugin,
+          pluginTitle: (id) => { const r = registry.get(id); const n = typeof r?.name === "string" ? r.name : r?.name?.en; return n === undefined ? undefined : trustedTitleName({ kind: "plugin", record: r }, n); },
           // The site the session's own browser tab is on (a bot's tab, or a user's coding session's own, which has no bot),
           // for the one card its acting calls ask per bot (or for the user's coding sessions) and site.
           browserElement: (ctx, ref) => readElements.get(ctx.sessionId, ref),
@@ -6777,7 +6787,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               req.fields.computer = { type: "code", code: `runs on ${said(q.computer, 80)}` };
               req.cardAlways = true;
               delete req.ruleKey;
-              req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+              req.words = { ...req.words, acts: ["reason"] };
+              req.options = [{ id: "approve", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }];
               const decision = await broker.request(req, { signal: q.signal });
               return decision.allowed;
             },
@@ -7735,6 +7746,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       };
       const closeRestNow = (): void | Promise<void> => {
         // The engine's notices: what is pending is written, and none after the stop.
+        stopUnsaved();
         engineNotices.close();
         const writes = drainPrivateWrites(STORE_WRITES_STOP_WAIT_MS, dirs.home);
         if (writes === undefined) return closeStores();

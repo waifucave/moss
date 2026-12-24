@@ -147,7 +147,9 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
           const card = Card.safeParse({ ...(c as object), away: undefined });
           // (A newer MOSS's: it is answered there.)
           if (!card.success) links.log?.(`cards: one of ${computer}'s can't be shown by this MOSS`);
-          return card.success ? [card.data] : [];
+          // As it came, with what a newer MOSS says beside what this one knows: its hash is over all of it, and a phone checks that.
+          const { away: _away, ...whole } = c as Card;
+          return card.success ? [whole as Card] : [];
         });
         this.#listed.set(key(computer), cards);
         this.#show(key(computer));

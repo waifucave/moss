@@ -3,7 +3,7 @@
 // engine's main thread, so its loop keeps turning meanwhile. One question per Worker: the engine starts a fresh one for
 // each, so nothing is kept between starts. It says `ready` once loaded, so the engine tells a Worker that never loaded
 // (a build fault) from one that started and then failed.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { AgentTranscript, type AgentRecordFile } from "../agents/transcript";
 import { writeAgentRecord, type DaemonAgentRecord } from "../agents/records";
 import { writeJsonAtomic } from "../sessions/atomic-file";
@@ -19,6 +19,8 @@ export interface MemberFiles {
   daemon: DaemonAgentRecord;
   record: AgentRecordFile;
   meta: unknown;
+  /** Asked before of a thread that never answered: what it had finished is as good. */
+  again?: true;
 }
 
 export interface ProjectKeysAnswer {
@@ -33,9 +35,14 @@ declare const self: { onmessage: ((e: { data: { cwd: string } | MemberFiles }) =
 self.onmessage = (e) => {
   try {
     if ("daemon" in e.data) {
-      const { home, daemon, record, meta } = e.data;
+      const { home, daemon, record, meta, again } = e.data;
       const id = daemon.sessionId;
       const path = sessionMetaPath(home, undefined, id);
+      // (The record of the session is written last, whole or not at all.)
+      if (again === true && existsSync(path) && JSON.stringify(JSON.parse(readFileSync(path, "utf8"))) === JSON.stringify(meta)) {
+        self.postMessage({ ok: true, prepared: true } satisfies ProjectKeysAnswer);
+        return;
+      }
       if (existsSync(path) || existsSync(sessionLogPath(home, undefined, id))) throw new Error("Member session already exists.");
       const transcript = new AgentTranscript(home, id);
       writeAgentRecord(home, daemon);

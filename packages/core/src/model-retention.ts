@@ -31,6 +31,7 @@ export function retentionCard(session: string, bot: string | undefined, from: st
       title: { type: "text", text: `Use ${to} instead?` },
       what: { type: "text", text: `${from} needs 30-day data retention, which your organisation doesn't allow. ${to} works without it and becomes your default.` },
     },
+    words: { title: `Use ${to}?`, line: `${from} needs 30-day data retention, which your organisation doesn't allow. ${to} works without it.` },
     options: [{ id: "keep", kind: "deny", label: "Not now" }, { id: "use", kind: "approve", label: `Use ${to.replace(/^Claude /, "")}` }],
   };
 }
