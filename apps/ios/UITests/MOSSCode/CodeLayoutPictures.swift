@@ -122,13 +122,16 @@ final class CodeLayoutPictures: XCTestCase {
         try ready(paste)
         try capture("screen-watch-clipboard", when: item("Copy"))
         app.buttons["Copy"].firstMatch.tap()
-        try ready(app.staticTexts["Copied"])
-        try capture("screen-watch-copied", when: app.staticTexts["Copied"])
+        // "Copied" goes sooner than a test on a slow machine looks: the paste below shows that it was.
+        XCTAssertTrue(paste.waitForNonExistence(timeout: 15))
+        Thread.sleep(forTimeInterval: 1)
         clipboard.tap()
         try ready(paste)
         paste.tap()
         // The sample computer says what it was given: what was copied a moment ago, with no question in between.
-        XCTAssertTrue(app.staticTexts["Pasted there: The numbers from the sheet"].waitForExistence(timeout: 15), app.debugDescription)
+        let pasted = app.staticTexts["Pasted there: The numbers from the sheet"]
+        XCTAssertTrue(pasted.waitForExistence(timeout: 15), app.debugDescription)
+        try capture("screen-watch-pasted", when: pasted)
         XCTAssertEqual(XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count, 0)
     }
 

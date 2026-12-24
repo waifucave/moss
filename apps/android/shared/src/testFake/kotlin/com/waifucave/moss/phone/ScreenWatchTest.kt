@@ -11,6 +11,7 @@ import com.waifucave.moss.phone.ui.ScreenSounding
 import com.waifucave.moss.phone.vm.ScreenDisplaysModel
 import com.waifucave.moss.phone.vm.ScreenWatchModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -52,6 +53,7 @@ private class ScreenRig(scope: CoroutineScope, script: List<TabPiece> = stillsSc
 }
 
 /** The Android viewer of the computer's screen: the iPhone's `ScreenWatchTests`, in the same plain rows, against the fake client. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class ScreenWatchTest {
     // The displays
 
