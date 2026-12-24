@@ -1065,6 +1065,12 @@ class FakeEngineClient(
         replyFileRequests.add(Triple(session, seq, n))
         return replyFileBytes["$session#$seq#$n"] ?: "file $n".toByteArray()
     }
+    val attachedRequests = mutableListOf<Triple<String, Long, String>>()
+    override suspend fun attachedFile(session: String, seq: Long, file: String): ByteArray {
+        maybeFail()
+        attachedRequests.add(Triple(session, seq, file))
+        return "attached".toByteArray()
+    }
     val botsCreated = mutableListOf<Pair<String, String?>>().also { list ->
         if (scenario == Scenario.botLimit) repeat(BOTS_PER_DAY) { list.add("Earlier $it" to null) }
     }

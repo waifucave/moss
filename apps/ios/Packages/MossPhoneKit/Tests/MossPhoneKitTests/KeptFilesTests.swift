@@ -6,6 +6,14 @@ import XCTest
 final class KeptFilesTests: XCTestCase {
     private let files = SampleData.keptConversation[1].files
     private var ids: [String] { files.compactMap(\.file) }
+    override func setUp() async throws { FetchedFiles.folder = FileManager.default.temporaryDirectory.appendingPathComponent("files-" + UUID().uuidString) }
+    override func tearDown() async throws { FetchedFiles.clear() }
+    private func alpha(_ client: FakeEngineClient) async throws -> ConversationModel {
+        let bots = try await client.bots()
+        let model = ConversationModel(source: .bot(try XCTUnwrap(bots.first { $0.id == "alpha" })), client: client)
+        await model.load()
+        return model
+    }
 
     func testACardSaysWhereAFileIsAndChangesWhenThatEnvironmentIsBack() async {
         let client = FakeEngineClient(scenario: .keptFiles)
@@ -22,12 +30,8 @@ final class KeptFilesTests: XCTestCase {
 
     func testAFileThatCouldNotBeFetchedSaysWhy() async throws {
         let client = FakeEngineClient(scenario: .keptFiles)
-        let bots = try await client.bots()
-        let model = ConversationModel(source: .bot(try XCTUnwrap(bots.first { $0.id == "alpha" })), client: client)
-        await model.load()
+        let model = try await alpha(client)
         let message = try XCTUnwrap(model.messages.last)
-        let first = await model.fetchReplyFile(message.files[0], in: message)
-        XCTAssertNotNil(first)
         XCTAssertNil(model.keptFiles.word(message.files[0]))
         await client.setKept(KeptFile(id: ids[0], state: .deleted))
         await client.setFail(.init("off"))
@@ -35,5 +39,48 @@ final class KeptFilesTests: XCTestCase {
         XCTAssertNil(again)
         XCTAssertEqual(model.keptFiles.word(message.files[0]), "Deleted from the library")
         XCTAssertTrue(model.keptFiles.getting.isEmpty)
+    }
+
+    /// Got once: the second press opens at once, with everything off too, until the file is deleted for every device.
+    func testAFileIsGotOnceAndOpensAgainWithItsEnvironmentOff() async throws {
+        let client = FakeEngineClient(scenario: .keptFiles)
+        let model = try await alpha(client)
+        let message = try XCTUnwrap(model.messages.last), file = message.files[0], kept = model.keptFiles
+        await kept.ask(ids)
+        XCTAssertEqual(kept.line(file, in: message), "On Studio · 1.2 MB")
+        let got = await model.fetchReplyFile(file, in: message)
+        XCTAssertEqual(got?.lastPathComponent, "Trip plan.pdf")
+        XCTAssertEqual(kept.line(file, in: message), "On this phone · 1.2 MB")
+        await client.setKept(KeptFile(id: ids[0], state: .away, on: "Studio"))
+        await client.setFail(.init("off"))
+        let again = await model.fetchReplyFile(file, in: message)
+        XCTAssertEqual(again, got)
+        let asked = await client.replyFileRequests.count
+        XCTAssertEqual(asked, 1)
+        await client.setFail(nil)
+        await kept.ask(ids)
+        XCTAssertNil(kept.word(file), "off, and yet it opens")
+        await client.setKept(KeptFile(id: ids[0], state: .deleted))
+        await kept.ask(ids)
+        XCTAssertEqual(kept.line(file, in: message), "Deleted from the library")
+        XCTAssertNil(FetchedFiles.at(ids[0]))
+    }
+
+    /// What the person attached is fetched by its id; their words stand without its place in them.
+    func testWhatThePersonAttachedHasACardAndOpens() async throws {
+        let client = FakeEngineClient(scenario: .keptFiles)
+        let model = try await alpha(client)
+        let message = try XCTUnwrap(model.messages.first), file = message.files[1]
+        XCTAssertEqual(message.wordsAlone, "Send me the plan, the photos and last month's list. These are the ones from before.")
+        let got = await model.fetchReplyFile(file, in: message)
+        XCTAssertEqual(got.flatMap { try? Data(contentsOf: $0) }, Data("attached".utf8))
+        let asked = await client.attachedRequests.map(\.file)
+        XCTAssertEqual(asked, [file.file])
+        XCTAssertTrue(model.keptFiles.shut(ChatReplyFile(n: 3, name: "old.txt", picture: false, state: "attached")), "sent before the library kept any")
+        XCTAssertTrue(model.keptFiles.shut(ChatReplyFile(n: 4, name: "film.mov", picture: false, state: "ok", size: 65 * 1024 * 1024)))
+    }
+
+    func testANameNeverMakesAPath() {
+        XCTAssertEqual(["../../x.txt", "a\\b.txt", "..", ""].map(FetchedFiles.safe), ["x.txt", "b.txt", "file", "file"])
     }
 }

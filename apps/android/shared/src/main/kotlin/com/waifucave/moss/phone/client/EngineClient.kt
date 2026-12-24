@@ -138,6 +138,8 @@ interface EngineClient {
     suspend fun replyFile(session: String, seq: Long, n: Int): ByteArray
     /** Whether files of a conversation can be opened now (`library.files`), by the ids their entries carry. */
     suspend fun keptFiles(ids: List<String>): List<com.waifucave.moss.phone.model.KeptFile> = emptyList()
+    /** `session.replyFile` for what the person attached to their message at [seq], by its id in the library. */
+    suspend fun attachedFile(session: String, seq: Long, file: String): ByteArray = throw UnsupportedOperationException("session.replyFile")
     /**
      * Making a bot from the phone (`bot.create`: a name and a model, nothing else): the models on offer, and the new bot (its
      * conversation opens next). The engine allows a device 5 a day and refuses past that with [com.waifucave.moss.phone.model.EngineRefusal].

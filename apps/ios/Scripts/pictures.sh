@@ -413,6 +413,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS host-secret -screen settings -scenario quiet -settingsTab 'keys|calendar'
   # The files the library keeps: one that opens, one on an environment that is off, one deleted.
   shoot $AP moss $MOSS files-kept -screen conversation -scenario keptFiles -open alpha
+  shoot $AP moss $MOSS files-kept-largest -screen conversation -scenario keptFiles -open alpha -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS host-device -screen settings -scenario quiet -settingsTab 'devices|laptop0000000002'
   shoot $AP moss $MOSS host-device-main -screen settings -scenario quiet -settingsTab 'devices|studio0000000001'
   shoot $AP moss $MOSS host-device-phone -screen settings -scenario quiet -settingsTab 'devices|phone00000000003'

@@ -110,6 +110,7 @@ object Typed {
                 device = k.device?.let(deviceName),
                 delivery = if (k.disposition is CDisposition.Queued) Delivery.Queued else null,
                 answersQuestion = k.answersQuestion,
+                files = k.files.map { replyFile(it) },
             )
             is ItemKind.Assistant -> {
                 val files = k.files.map { replyFile(it) }

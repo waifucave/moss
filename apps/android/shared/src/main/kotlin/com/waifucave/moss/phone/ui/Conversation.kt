@@ -836,7 +836,7 @@ internal fun MessageRow(
 ) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(20.dp)
-    val (quote, body) = remember(message.text) { MessageQuote.split(message.text) }
+    val (quote, body) = remember(message.text, message.files.isEmpty()) { MessageQuote.split(message.wordsAlone) }
     val tint = accent?.takeIf { style.hasBubble }?.let { CardPalette.colour(it, c.dark) }
     // It came while the person is here: what is new of it moves in. A row drawn again later stands.
     val comes = room != null && message.cameAt != null && Uptime.now() - message.cameAt < MessageMotion.FRESH
@@ -866,7 +866,7 @@ internal fun MessageRow(
             val ink = if (tint == null) c.userBubbleText else CardPalette.inkOn(accent, c.dark)
             val bubble = Modifier.onSizeChanged { own.bubble = it.width }.background(tint ?: c.userBubble, shape).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical)
             val several = message.answers?.takeIf { it.size > 1 }
-            if (several == null) Text(body, style = MossType.body, color = ink, modifier = bubble)
+            if (several == null) { if (body.isNotBlank()) Text(body, style = MossType.body, color = ink, modifier = bubble) }
             else Column(bubble.testTag("answers"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 several.forEach { a ->
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -876,6 +876,7 @@ internal fun MessageRow(
                 }
             }
             message.delivery?.let { DeliveryMark(it) }
+            if (message.files.isNotEmpty()) Box(Modifier.padding(top = 6.dp)) { ReplyFilesRow(message, onOpenReplyFile) }
         }
         MessageRole.bot, MessageRole.agent -> {
             val reply = LocalReplyInterface.current.takeUnless { message.markdownOnly }
@@ -1075,20 +1076,22 @@ private fun FileCard(file: ChatFile) {
     }
 }
 
-/** The files a reply showed, under its words: a picture from its preview inline, any other file as a chip with
- *  its name (and size, or that it is too large to fetch). A tap fetches the full file through `onOpen`. */
+/** The files of a message, under its words: a picture from its preview inline, any other as a card with its name and, under it, where it is and how
+ *  large. A press gets it (`onOpen`) and opens it; one that can't be had now says why. */
 @Composable
 internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Unit)?) {
     val c = MossTheme.colors
-    val library = LocalKeptFiles.current
+    val shown = LocalKeptFiles.current
+    val library = shown ?: remember { com.waifucave.moss.phone.vm.KeptFiles(null) }
     val ids = message.files.mapNotNull { it.file }
-    LaunchedEffect(library, ids) { library?.follow(ids) }
+    val folder = java.io.File(LocalContext.current.cacheDir, "reply-files/kept")
+    LaunchedEffect(shown, ids) { shown?.let { it.fetched = com.waifucave.moss.phone.client.FetchedFiles(folder); it.follow(ids) } }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         message.replyCaption?.let { Text(it, style = MossType.footnote, color = c.secondary) }
         message.files.forEach { f ->
-            val word = library?.word(f)
-            val getting = library?.isGetting(f, message) == true
-            val available = (f.state == "ok" || f.state == "unchecked") && word == null
+            val getting = library.isGetting(f, message)
+            val available = !library.shut(f)
+            val line = library.line(f, message)
             val bitmap = remember(f.picture, f.preview) {
                 if (f.picture && f.preview != null) {
                     try {
@@ -1108,15 +1111,9 @@ internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
             if (bitmap != null) {
                 Image(bitmap.asImageBitmap(), contentDescription = "Picture: ${f.name}",
                     modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = available && !getting && onOpen != null) { onOpen?.invoke(f) })
-                (word ?: "Getting it".takeIf { getting })?.let { Text(it, style = MossType.footnote, color = c.secondary) }
+                (library.word(f) ?: "Getting it".takeIf { getting } ?: library.refused[message.id to f.n])?.let { Text(it, style = MossType.footnote, color = c.secondary) }
             } else {
-                val detail = when {
-                    f.state == "too_large" -> f.name + " · Too large to fetch"
-                    word != null -> f.name + " · " + word
-                    getting -> f.name + " · Getting it"
-                    !available -> f.name + " · Unavailable"
-                    else -> f.size?.let { f.name + " · " + readableBytes(it) } ?: f.name
-                }
+                val detail = listOfNotNull(f.name, line).joinToString(" · ")
                 Row(
                     Modifier.cardSurface(c).clickable(enabled = onOpen != null && available && !getting) { onOpen?.invoke(f) }
                         .padding(12.dp).semantics(mergeDescendants = true) { contentDescription = "File: $detail" },
@@ -1124,25 +1121,17 @@ internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
                 ) {
                     Icon(if (f.picture) MossIcon.Image.vector else MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(12.dp))
-                    if (word == null) NameText(detail, MossType.line.copy(fontWeight = FontWeight.SemiBold), c.text, Modifier.weight(1f))
-                    else Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         NameText(f.name, MossType.line.copy(fontWeight = FontWeight.SemiBold), c.text)
-                        Text(word, style = MossType.footnote, color = c.secondary)
+                        line?.let { Text(it, style = MossType.footnote, color = c.secondary) }
                     }
                     Spacer(Modifier.width(20.dp))
                     if (getting) CircularProgressIndicator(Modifier.size(24.dp), color = c.secondary, strokeWidth = 2.dp)
-                    else if (available) Icon(MossIcon.DownCircle.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
+                    else if (available && f.file !in library.here) Icon(MossIcon.DownCircle.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
                 }
             }
         }
     }
-}
-
-/** A byte count as the cards say it ("1.2 MB"). */
-private fun readableBytes(size: Long): String = when {
-    size < 1024 -> "$size B"
-    size < 1024 * 1024 -> "${size / 1024} KB"
-    else -> String.format("%.1f MB", size / 1048576.0)
 }
 
 /**
@@ -1216,7 +1205,7 @@ internal suspend fun openAttachment(context: android.content.Context, model: Con
     val dir = java.io.File(context.cacheDir, "reply-files")
     val fetched = model.fetchReplyFile(file, message, dir)
     fun failure(text: String) = android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show()
-    if (fetched == null) { failure("Couldn’t fetch this file."); return }
+    if (fetched == null) return // its card says why
     try { context.startActivity(replyViewer(context, fetched, file.picture)) }
     catch (_: android.content.ActivityNotFoundException) { failure("No app can open this file.") }
     catch (_: IllegalArgumentException) { failure("Couldn’t open this file.") }

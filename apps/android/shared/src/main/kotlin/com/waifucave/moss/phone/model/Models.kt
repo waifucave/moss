@@ -141,7 +141,7 @@ data class ChatReplyFile(
     val n: Int,
     val name: String,
     val picture: Boolean,
-    /** `ok`, `too_large` or `unchecked`, as the engine recorded it. */
+    /** `ok`, `too_large` or `unchecked`, as the engine recorded it; `attached`: the person's own. */
     val state: String,
     val size: Long? = null,
     val preview: String? = null,
@@ -150,10 +150,14 @@ data class ChatReplyFile(
 )
 
 /** Whether a file of a conversation can be opened now (`library.files`). */
-data class KeptFile(val id: String, val state: State, val on: String? = null) {
+data class KeptFile(val id: String, val state: State, /** Where it lies; an older MOSS says it only of one that is away. */ val on: String? = null, val size: Long? = null) {
     /** `away`: only on [on], which is off. `deleted`: from the library, by the person. `none`: not kept, so it is opened as ever. */
     enum class State { ready, away, deleted, none }
 }
+
+/** The person's words without the places of what they attached (`[File #1]`): the cards under them show those. */
+val ChatMessage.wordsAlone: String get() =
+    if (role != MessageRole.user || files.isEmpty()) text else text.replace(Regex("[ \\t]*\\[(?:Image|File) #[0-9]{1,3}]"), "").trim()
 
 /** One message of a conversation, already read out of the session's events by the client. */
 data class ChatMessage(

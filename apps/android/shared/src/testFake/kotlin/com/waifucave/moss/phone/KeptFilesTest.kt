@@ -42,12 +42,46 @@ class KeptFilesTest {
         val model = ConversationModel(ConversationModel.Source.OfBot(client.bots().first { it.id == "alpha" }), client)
         model.load()
         val message = model.messages.last()
-        assertNotNull(model.fetchReplyFile(message.files[0], message, cache.root))
         assertNull(model.keptFiles.word(message.files[0]))
         client.keptStates[ids[0]] = KeptFile(ids[0], KeptFile.State.deleted)
         client.failNext = java.io.IOException("off")
         assertNull(model.fetchReplyFile(message.files[0], message, cache.root))
         assertEquals("Deleted from the library", model.keptFiles.word(message.files[0]))
         assertEquals(emptySet<Any>(), model.keptFiles.getting)
+    }
+
+    private suspend fun alpha(client: FakeEngineClient) = ConversationModel(ConversationModel.Source.OfBot(client.bots().first { it.id == "alpha" }), client).also { it.load() }
+
+    /** Got once: the second press opens at once, with everything off too, until the file is deleted for every device. */
+    @Test fun aFileIsGotOnceAndOpensAgainWithItsEnvironmentOff() = runTest {
+        val client = FakeEngineClient(FakeEngineClient.Scenario.keptFiles)
+        val model = alpha(client)
+        val message = model.messages.last(); val file = message.files[0]; val kept = model.keptFiles
+        kept.ask(ids)
+        assertEquals("On Studio · 1.2 MB", kept.line(file, message))
+        val got = model.fetchReplyFile(file, message, cache.root)
+        assertEquals("Trip_plan.pdf", got?.name)
+        assertEquals("On this phone · 1.2 MB", kept.line(file, message))
+        client.keptStates[ids[0]] = KeptFile(ids[0], KeptFile.State.away, "Studio")
+        kept.ask(ids)
+        assertNull("off, and yet it opens", kept.word(file))
+        assertEquals(got, model.fetchReplyFile(file, message, cache.root))
+        assertEquals(1, client.replyFileRequests.size)
+        client.keptStates[ids[0]] = KeptFile(ids[0], KeptFile.State.deleted)
+        kept.ask(ids)
+        assertEquals("Deleted from the library", kept.line(file, message))
+        assertEquals(false, got?.exists())
+    }
+
+    /** What the person attached is fetched by its id; their words stand without its place in them. */
+    @Test fun whatThePersonAttachedHasACardAndOpens() = runTest {
+        val client = FakeEngineClient(FakeEngineClient.Scenario.keptFiles)
+        val model = alpha(client)
+        val message = model.messages.first(); val file = message.files[1]
+        assertEquals("Send me the plan, the photos and last month's list. These are the ones from before.", message.wordsAlone)
+        assertEquals("attached", model.fetchReplyFile(file, message, cache.root)?.readText())
+        assertEquals(listOf(file.file), client.attachedRequests.map { it.third })
+        assertEquals(true, model.keptFiles.shut(com.waifucave.moss.phone.model.ChatReplyFile(3, "old.txt", false, "attached")))
+        assertEquals(true, model.keptFiles.shut(com.waifucave.moss.phone.model.ChatReplyFile(4, "film.mov", false, "ok", 65L * 1024 * 1024)))
     }
 }
