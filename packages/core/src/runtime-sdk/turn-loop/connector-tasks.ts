@@ -21,6 +21,7 @@ import { readJson, writeJsonAtomic } from "../../sessions/atomic-file";
 import { clip } from "../../bots/open-questions";
 import { questionKeys } from "../../bots/questions";
 import { formQuestions, type FormQuestion } from "./connector-form";
+import { nameInLine } from "../../approvals/title-name";
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -537,6 +538,7 @@ export function linkCard(view: Pick<SessionView, "id" | "bot">, name: string, ur
       host: { type: "text", text: url.host },
       source: { type: "rows", rows: [{ label: "Connector", value: name, name: true }, ...(message === "" ? [] : [{ label: "It says", value: oneLine(message, 300) }])] },
     },
+    words: { title: "Open a page?", does: `open a page of ${nameInLine(name) ?? "a connector"} in your browser` },
     options: [{ id: "decline", kind: "deny", label: "Not now" }, { id: "open", kind: "approve", label: "Open" }],
   };
 }

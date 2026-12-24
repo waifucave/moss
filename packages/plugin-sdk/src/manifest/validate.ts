@@ -2327,7 +2327,8 @@ export interface SettingFeed {
  *     string that quotes one (which only asks on a card more often). A string the expander can't parse is still read
  *     token by token;
  *  2. a host template among those: a `network:` grant's host or a URL field's host that names a setting;
- *  3. every plain setting of a plugin with a `command` hook, which gets it in its environment (`hookOptionEnvName`). */
+ *  3. every plain setting of a plugin with a `command` hook, which gets it in its environment (`hookOptionEnvName`).
+ *  A server's `oauth.clientId` counts for none of them. */
 export function settingFeeds(m: Manifest | undefined): SettingFeed[] {
   if (m === undefined) return [];
   const out: SettingFeed[] = [];
@@ -2335,7 +2336,8 @@ export function settingFeeds(m: Manifest | undefined): SettingFeed[] {
   const token = new RegExp(`\\$\\{(${fedKinds.join("|")}):([^}]+)\\}`, "g");
   const scan = (v: unknown, where: string): void => {
     if (typeof v === "string") {
-      if (!v.includes("${")) return;
+      // An app's id, sent to the one sign-in service its plugin names, is no program and no host.
+      if (!v.includes("${") || /^\/contributes\/mcpServers\/[^/]+\/oauth\/clientId$/.test(where)) return;
       const parsed = parseInterpolation(v);
       if (parsed.ok) {
         for (const part of parsed.parts) if (SETTING_FED_PARTS[part.kind] && "key" in part) out.push({ key: part.key, where });

@@ -14,7 +14,7 @@ import type { IndexFetch } from "./indexes/client";
 
 export const REGISTRY_ADDRESS = "https://registry.modelcontextprotocol.io/v0.1/servers";
 const DAY_MS = 24 * 60 * 60_000;
-const WHY = "Say why with `why`: one short sentence for the user of what you need it for, in their language. It stands on the card.";
+const WHY = "Say why with `why`: what you need it for, as the words that follow \"wants to\" (\"find an evening when you are free\"). They stand on the card.";
 const ANSWER_MAX = 4 * 1024 * 1024;
 const WORDS_MAX = 3, FROM_REGISTRY = 8, FROM_INDEXES = 6, ASKED_FOR = 30;
 /** Words every connector has, which find nothing. */
@@ -288,7 +288,7 @@ export const SUGGEST_SCHEMA = {
   properties: {
     words: { type: "string", description: "One to three words for what is needed: the service's name (\"notion\"), or the kind of thing (\"calendar\")." },
     id: { type: "string", description: "The id of one find, as Suggest listed it: proposes it to the user." },
-    why: { type: "string", description: "With `id`: one short sentence for the user, in their language, of what you need it for (\"To read the issue you named\"). It stands on the card." },
+    why: { type: "string", description: "With `id`: what you need it for, in a few words that follow \"wants to\" on the user's card (\"read the issue you named\")." },
   },
   additionalProperties: false,
 } as const;

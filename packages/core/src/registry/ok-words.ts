@@ -9,7 +9,8 @@
 // service MOSS doesn't know, is a line under it.
 import type { PluginProvenance, SealedValue } from "@waifucave/moss-protocol";
 import { WANTED_BY } from "../approvals/wanted-by";
-import { trustedTitleName } from "../approvals/title-name";
+import { nameInLine, trustedTitleName } from "../approvals/title-name";
+import type { CardWords } from "../approvals/card-words";
 import type { ManifestReport } from "@waifucave/moss-plugin-sdk";
 import { connectorAt } from "./connector-list";
 
@@ -21,8 +22,10 @@ export interface OkWords {
   reason?: SealedValue;
   /** The technical lines said plainly above, word for word. */
   detail: string[];
-  /** A connector on MOSS's own list, with nothing on its card that the list doesn't say: the small card, one line under its question. */
-  small?: { row: string; name: string; note: string };
+  /** A connector on MOSS's own list, with nothing on its card that the list doesn't say: the small card. `before` stands in view, `more` in its details. */
+  small?: { row: string; name: string; does: string; before: string; more: string };
+  /** The card in two lines (`CardWords`). */
+  two: Pick<CardWords, "title" | "does" | "acts" | "by">;
   /** It is a connector alone: an address MOSS wrote down, with no files anyone could read. */
   service?: true;
 }
@@ -77,8 +80,15 @@ export function okWords(o: { id: string; name: string; report: ManifestReport; p
   const reason: SealedValue | undefined = wanted === undefined ? undefined : {
     type: "rows", rows: [{ label: WANTED_BY, value: wanted.by, name: true }, ...(wanted.why === undefined ? [] : [{ label: "What for", value: wanted.why, name: true as const }])],
   };
+  const by = wanted === undefined ? {} : { by: wanted.by };
+  const points = detail.flatMap((l) => /^It adds: (.+)\.$/.exec(l)?.[1]!.split(", ") ?? []);
+  const adds = points.length > 0 && points.every((p) => Object.hasOwn(ADDS, p)) ? `, which adds ${listed([...new Set(points.map((p) => ADDS[p]!))])}` : "";
   const all = reason === undefined ? {} : { reason };
-  if (service === undefined) return { title: o.again === true ? "Let this plugin run as it is now?" : "Add this plugin?", what: [`Its name: ${o.name}`, ...rest], ...all, detail };
+  if (service === undefined) {
+    const called = nameInLine(o.name);
+    const two = { title: o.again === true ? "Let a plugin run again?" : "Turn on a plugin?", does: `${o.again === true ? "run" : "turn on"} ${called ?? "this plugin"}${o.again === true ? " as it is now" : adds}`, acts: called === undefined ? ["what"] : [], ...by };
+    return { title: o.again === true ? "Let this plugin run as it is now?" : "Add this plugin?", what: [`Its name: ${o.name}`, ...rest], ...all, detail, two };
+  }
   // A yes is for every bot and session (§5.1: every bot on every device sees every server), whoever asked.
   const next = known?.access === "sign-in" ? `You sign in at ${known.name} next.` : known?.access === "none" ? "It needs no sign-in." : "If it needs a sign-in, that comes next.";
   const yes = `If you say yes, all your bots and sessions can use its tools. ${next}`;
@@ -89,6 +99,7 @@ export function okWords(o: { id: string; name: string; report: ManifestReport; p
       ? [`${known.name}'s own service. ${known.about}${known.limit === undefined ? "" : ` ${known.limit}`}`, yes, where, ...rest]
       : [`Its address: ${service.host}`, ...(wanted?.about ?? ["MOSS doesn't know this service or who runs it."]), yes, where, ...rest],
     ...all, detail, service: true,
-    ...(known !== undefined && name !== undefined && rest.length === 0 ? { small: { row: `${CONNECTOR_ROW}${known.id}`, name, note: `${known.about}${known.limit === undefined ? "" : ` ${known.limit}`} ${next}` } } : {}),
+    two: { title: name === undefined ? "Connect a service?" : `Connect ${name}?`, does: `connect ${name ?? "this service"}, so all your bots and sessions can use its tools`, acts: name === undefined ? ["what"] : [], ...by },
+    ...(known !== undefined && name !== undefined && rest.length === 0 ? { small: { row: `${CONNECTOR_ROW}${known.id}`, name, does: `connect ${name}, so all your bots and sessions can use it`, before: known.access === "sign-in" ? `You sign in at ${name} next.` : "It needs no sign-in.", more: `${known.about}${known.limit === undefined ? "" : ` ${known.limit}`}` } } : {}),
   };
 }

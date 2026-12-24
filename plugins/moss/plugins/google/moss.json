@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Google",
-  "description": "Gmail, Google Calendar and Google Drive through Google's own service, with a Google app of your own. On a Mac there is a shorter way: add your Google account in System Settings › Internet Accounts, and connect Apple Mail and Apple Calendar here.",
+  "description": "Gmail, Google Calendar and Google Drive through Google's own service, with a Google app of your own. On a Mac there is a shorter way: add your Google account in System Settings › Internet Accounts, and connect Apple Mail and Apple Calendar here. Nobody has tried this with Google yet.",
   "engines": {
     "moss": "^1.0.0"
   },

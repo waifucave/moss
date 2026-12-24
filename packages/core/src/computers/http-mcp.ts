@@ -102,6 +102,12 @@ export class HttpMcpOpener implements Pick<PluginHost, "openMcp"> {
       },
       secret: (k: string) => secrets.get(k),
     };
+    // An app of the person's own that isn't there yet: nothing is asked of the service, which would only refuse.
+    const appId = /^\$\{setting:(.+)\}$/.exec(entry.oauth?.clientId ?? "")?.[1];
+    if (appId !== undefined && (fill.setting(appId) ?? "").trim() === "") {
+      const title = (this.#o.registry.get(pluginId)?.manifest?.settings as Record<string, { title?: unknown }> | undefined)?.[appId]?.title;
+      throw new ContractError("failed", `${pluginId}'s MCP server ${server} waits for ${typeof title === "string" ? title : appId}: the steps on its page say where it comes from`);
+    }
     let url: URL;
     let headers: Record<string, string>;
     let app: ConnectorApp | undefined;

@@ -6400,8 +6400,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             // A provider by the name MOSS's own catalog gives it; one a plugin brought is a field.
             providerName: (provider) => { const n = credentialDisplayNameFor(provider); return n === provider ? undefined : trustedTitleName({ kind: "engine" }, n); },
           }),
-          // A refused Agent start leaves one engine record in the conversation, for the person (`agent_start_refused`).
-          recordCore: (sessionId, event) => void side()?.host.recordCore(sessionId, event),
           // A bot's command that needs the person raises its card and doesn't hold the turn (bots/deferred-commands.ts).
           // Once the person allows one on its card, it runs by itself in the background (lane M16), through `approvedRuns`.
           ...(broker === undefined ? {} : { deferred: waitingCommands ??= deferredCommands({
@@ -6417,6 +6415,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           }) }),
           bundledTool,
           toolPlugin,
+          pluginTitle: (id) => { const r = registry.get(id); const n = typeof r?.name === "string" ? r.name : r?.name?.en; return n === undefined ? undefined : trustedTitleName({ kind: "plugin", record: r }, n); },
           // The site the session's own browser tab is on (a bot's tab, or a user's coding session's own, which has no bot),
           // for the one card its acting calls ask per bot (or for the user's coding sessions) and site.
           browserElement: (ctx, ref) => readElements.get(ctx.sessionId, ref),
@@ -6803,7 +6802,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               req.fields.computer = { type: "code", code: `runs on ${said(q.computer, 80)}` };
               req.cardAlways = true;
               delete req.ruleKey;
-              req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+              req.words = { ...req.words, acts: ["reason"] };
+              req.options = [{ id: "approve", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }];
               const decision = await broker.request(req, { signal: q.signal });
               return decision.allowed;
             },

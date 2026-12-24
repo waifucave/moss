@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "GitHub",
-  "description": "Your repositories, issues and pull requests on GitHub, through GitHub's own service, with a token you make there. The token stays in this environment's keychain.",
+  "description": "Your repositories, issues and pull requests on GitHub, through GitHub's own service, with a token you make there. The token is kept in the keychain of your own environments. Nobody has tried this with a real token yet.",
   "engines": {
     "moss": "^1.0.0"
   },

@@ -11,7 +11,7 @@ import { connectCard, type OkCardBroker } from "../registry/ok-cards";
 import { CONNECTOR_ROW } from "../registry/ok-words";
 import { trustedTitleName } from "../approvals/title-name";
 import { wishNow, type Wish } from "../approvals/wanted-by";
-import { macPart } from "../registry/connector-list";
+import { macPart, setUpList } from "../registry/connector-list";
 
 /** How long macOS's question may stand before MOSS stops waiting for its answer, and how long it looks after a settings page opened. */
 export const ASK_MS = 10 * 60_000;
@@ -51,7 +51,7 @@ export type PartEnd = "refused" | "connected" | "not-allowed";
 export function partCard(plugin: string, computer: string, wish: Wish | undefined): MossApprovalRequest {
   const p = macPart(plugin), name = p === undefined ? undefined : trustedTitleName({ kind: "engine" }, p.name);
   if (p === undefined || name === undefined) throw new ContractError("not_found", `${plugin} isn't one of the apps MOSS can connect`);
-  return connectCard({ row: `${CONNECTOR_ROW}${p.id}`, name, note: `${p.about} ${p.asks.replace("this Mac", computer === "" ? "this Mac" : computer)}` }, wish, computer === "" ? undefined : computer);
+  return connectCard({ row: `${CONNECTOR_ROW}${p.id}`, name, does: `let your bots ${p.does}`, before: p.asks, more: `${p.about} ${p.more ?? "macOS names MOSS Connect when it asks: a part of MOSS, for this alone."}` }, wish, computer === "" ? undefined : computer);
 }
 
 export class PartConnects {
@@ -73,6 +73,9 @@ export class PartConnects {
     const waits = this.#cards.get(plugin);
     if (waits !== undefined) return waits;
     const r = this.#o.registry.get(plugin);
+    // One the person sets up by hand has no card: a press on Connect leads nowhere yet, and it stays off.
+    const byHand = setUpList(r === undefined ? [] : [r])[0];
+    if (byHand !== undefined) throw new ContractError("refused", `${byHand.name} has to be set up first: open ${byHand.name} on the Plugins page and follow its steps.`);
     if (macPart(plugin) === undefined || r === undefined) throw new ContractError("not_found", `${plugin} isn't one of the apps MOSS can connect here`);
     await this.#o.picture?.(plugin);
     const card = await new Promise<string>((resolve, reject) => {

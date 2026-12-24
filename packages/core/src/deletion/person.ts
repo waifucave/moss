@@ -23,14 +23,18 @@ export interface DeletionCard {
   /** The main button: the verb the person pressed to get here. */
   yes: string;
   what: string;
+  /** What will happen, after "This will " ("delete Fern for good. It can't be undone"), and the short question where `title` is none. */
+  does?: string;
+  asks?: string;
   /** Each row: a label and the engine's own words (a name the person gave is a row's value, never inside a sentence). */
   rows: { label: string; value: string }[];
 }
 
 export function deletionCard(c: DeletionCard): ApprovalRequest {
   return {
-    kind: "change", origin: "user", computers: [], effect: "other", change: c.change, options: verbs(c.yes, "Keep it"),
+    kind: "change", origin: "user", computers: [], effect: "other", change: c.change, options: verbs(c.yes, "Keep"),
     fields: { title: { type: "text", text: c.title }, what: { type: "text", text: c.what }, detail: { type: "rows", rows: c.rows } },
+    words: { title: c.asks ?? c.title, ...(c.does === undefined ? { line: c.what } : { does: c.does }) },
   } as ApprovalRequest;
 }
 

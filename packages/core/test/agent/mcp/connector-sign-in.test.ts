@@ -19,6 +19,7 @@ import { HttpMcpOpener } from "../../../src/computers/http-mcp";
 import { FakeApprovalBroker } from "../../../src/contracts/fakes/approval-broker";
 import { FakeClock } from "../../../src/contracts/fakes/clock";
 import { MemorySecretStore } from "../../../src/contracts/fakes/secret-store";
+import { Secret } from "../../../src/contracts/secret-store";
 import { filePluginSettings } from "../../../src/plugin-host/api/settings";
 import { startPluginHost } from "../../../src/plugin-host/daemon-host";
 import { openPluginRegistry } from "../../../src/registry/open";
@@ -26,7 +27,7 @@ import { createPluginAuth } from "../../../src/runtime-sdk/plugin-auth";
 import { PluginMcp } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
 import { startFixtureAs, type FixtureAsOptions } from "../../fixtures/mcp-oauth-fixture-as";
 
-const ID = "notes-tools", SITE = "https://notes.example", URL_ = `${SITE}/mcp`;
+const PLUGIN = "notes-tools", ID = PLUGIN, SITE = "https://notes.example", URL_ = `${SITE}/mcp`;
 const BOT: Caller = { kind: "session", sessionId: "b_alpha", sessionKind: "bot", bot: "alpha" } as Caller;
 
 const ends: (() => Promise<void> | void)[] = [];
@@ -43,7 +44,7 @@ async function until<T>(what: string, f: () => T | undefined | Promise<T | undef
 }
 
 /** `open`: this many methods answer without a bearer (a connector that lets anybody say hello). `key`: the only bearer it takes. */
-async function world(o: { as?: FixtureAsOptions; headers?: Record<string, string>; open?: readonly string[]; key?: string; addedFrom?: string; current?: CurrentServer; /** The kept sign-ins can't be read. */ unread?: boolean } = {}) {
+async function world(o: { as?: FixtureAsOptions; /** One of MOSS's own parts with a sign-in for a person's own app, and what they filled in. */ own?: { appId?: string; secret?: string; port: number; issuer?: string }; headers?: Record<string, string>; open?: readonly string[]; key?: string; addedFrom?: string; current?: CurrentServer; /** The kept sign-ins can't be read. */ unread?: boolean } = {}) {
   const service = startFixtureAs(o.as);
   const requests: { method?: string; auth: string | null }[] = [];
   const here = (s: string) => s.replaceAll(SITE, service.origin).replaceAll(encodeURIComponent(SITE), encodeURIComponent(service.origin)), there = (s: string) => s.replaceAll(service.origin, SITE).replaceAll(encodeURIComponent(service.origin), encodeURIComponent(SITE));
@@ -74,14 +75,20 @@ async function world(o: { as?: FixtureAsOptions; headers?: Record<string, string
   };
 
   const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-connector-")));
-  const folder = join(home, "plugins", ID);
+  const part = o.own !== undefined, ID = part ? "moss/notes-tools" : PLUGIN, bundled = join(home, "bundled");
+  const folder = part ? join(bundled, "moss", "plugins", PLUGIN) : join(home, "plugins", PLUGIN);
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, "moss.json"), JSON.stringify({
-    manifest: 1, id: ID, name: "Notes", version: "1.0.0", engines: { moss: `^${PLUGIN_API_VERSION}` },
-    contributes: { mcpServers: { notes: { type: "http", url: URL_, ...(o.headers === undefined ? {} : { headers: o.headers }) } } },
+    manifest: 1, ...(part ? {} : { id: PLUGIN, version: "1.0.0" }), name: "Notes", engines: { moss: `^${PLUGIN_API_VERSION}` },
+    contributes: { mcpServers: { notes: { type: "http", url: URL_, ...(o.headers === undefined ? {} : { headers: o.headers }),
+      ...(part ? { oauth: { clientId: "${setting:appId}", clientSecret: "${secret:appSecret}", scopes: ["read"], issuer: o.own!.issuer ?? SITE, callbackPort: o.own!.port } } : {}) } } },
+    ...(part ? { settings: { appId: { type: "string", title: "App id", required: true }, appSecret: { type: "secret", title: "App secret" } } } : {}),
   }));
+  if (part) writeFileSync(join(bundled, "moss", "moss.json"), JSON.stringify({ manifest: 1, id: "moss", name: "MOSS", version: "1.0.0" }));
   const secrets = new MemorySecretStore();
-  const registry = (await openPluginRegistry({ mossHome: home, os: "macos", broker: new FakeApprovalBroker({ clock: new FakeClock() }), secrets, settleMs: 50 })).registry;
+  if (o.own?.appId !== undefined) filePluginSettings(home).write(ID, { account: { appId: o.own.appId }, device: {}, bot: {} });
+  if (o.own?.secret !== undefined) await secrets.set({ owner: { kind: "plugin", pluginId: ID }, name: "appSecret" }, new Secret(o.own.secret));
+  const registry = (await openPluginRegistry({ mossHome: home, os: "macos", broker: new FakeApprovalBroker({ clock: new FakeClock() }), secrets, settleMs: 50, ...(part ? { bundledDirs: [bundled] } : {}) })).registry;
   const host = await startPluginHost({ home, computer: "Studio", registry, secrets });
 
   const lines: string[] = [];
@@ -129,7 +136,7 @@ async function world(o: { as?: FixtureAsOptions; headers?: Record<string, string
   await mcp.refresh();
   const before = requests.length;
   if (o.addedFrom !== undefined) cards.addedFrom(o.addedFrom, ID);
-  await registry.approve(ID, registry.get(ID)!.treeHash!);
+  if (!part) await registry.approve(ID, registry.get(ID)!.treeHash!);
   await until("running", () => (registry.get(ID)?.state === "running" ? true : undefined));
   await mcp.refresh();
   const mcpNow = mcp;
@@ -139,7 +146,7 @@ async function world(o: { as?: FixtureAsOptions; headers?: Record<string, string
     expect((await fetch(there(page.headers.get("location")!), { redirect: "manual" })).status).toBe(200);
   };
   return {
-    service, requests, before, lines, events, opened, store, signIns, doors, auth, clock, broker, cards, mcp: mcpNow, registry,
+    id: ID, service, requests, before, lines, events, opened, store, signIns, doors, auth, clock, broker, cards, mcp: mcpNow, registry,
     told, note: () => note(), readable: (v: boolean) => { unread = !v; },
     tools: () => mcpNow.servers("bot").find((s) => s.plugin === ID)?.tools.map((t) => t.name),
     call: (tool = "whoami") => mcpNow.call({ server: mcpNow.servers("bot").find((s) => s.plugin === ID)?.server ?? "notes-tools-notes", tool, input: {}, as: BOT, session: "b_alpha" } as never),
@@ -345,31 +352,41 @@ describe("the session's card", () => {
   }, 60_000);
 });
 
-describe("a service that lets only registered apps in", () => {
-  const port = 20_000 + Math.floor(Math.random() * 20_000), ways = [`http://127.0.0.1:${port}/callback`];
-  const own = (secret?: string) => ({ clientId: "own-app", ...(secret === undefined ? {} : { secret }), scopes: ["read"], issuer: SITE, callbackPort: port });
+describe("a service that lets only registered apps in, reached with the person's own app", () => {
+  const secret = "dummy-secret-1";
+  const ready = async (own: { appId?: string; secret?: string; issuer?: string }, holds: string | undefined = own.secret) => {
+    const port = 20_000 + Math.floor(Math.random() * 20_000);
+    return world({ own: { ...own, port }, as: { dcr: false, preregistered: [{ clientId: "own-app", ...(holds === undefined ? {} : { clientSecret: holds }), redirectUris: [`http://127.0.0.1:${port}/callback`] }] } });
+  };
 
-  test("it signs in with the person's own app, its secret kept where the sign-ins are and sent to that service alone", async () => {
-    const w = await world({ as: { dcr: false, preregistered: [{ clientId: "own-app", clientSecret: "dummy-secret-1", redirectUris: ways }] } });
-    w.signIns.auth(ID, "notes", URL_, {}, own("dummy-secret-1"));
-    const { authorizeUrl } = await w.signIns.signIn(ID, "notes");
-    expect(new URL(authorizeUrl).searchParams.get("client_id")).toBe("own-app");
+  test("its page's id and secret sign it in, the token is renewed with them, and the secret is said nowhere", async () => {
+    const w = await ready({ appId: " own-app ", secret });
+    const { authorizeUrl } = await w.signIns.signIn(w.id, "notes");
+    expect([new URL(authorizeUrl).searchParams.get("client_id"), new URL(authorizeUrl).searchParams.get("scope")]).toEqual(["own-app", "read"]);
     await w.browser(authorizeUrl);
     expect(await until("its tools", () => w.tools())).toEqual(["whoami", "step_up"]);
-    expect([await w.quiet(), JSON.stringify([w.lines, w.events]).includes("dummy-secret-1")]).toEqual([true, false]);
+    w.service.expireAllAccessTokens();
+    const posts = w.service.tokenPosts.length;
+    expect((await w.call()).content).toEqual([{ type: "text", text: "PONG-ok-read" }]);
+    expect(w.service.tokenPosts.slice(posts)).toEqual(["refresh_token"]);
+    expect([await w.quiet(), JSON.stringify([w.lines, w.events]).includes(secret)]).toEqual([true, false]);
   }, 60_000);
 
-  test("one with no secret signs in with its id alone", async () => {
-    const w = await world({ as: { dcr: false, preregistered: [{ clientId: "own-app", redirectUris: ways }] } });
-    w.signIns.auth(ID, "notes", URL_, {}, own());
-    await w.browser((await w.signIns.signIn(ID, "notes")).authorizeUrl);
+  test("an app without a secret signs in with its id alone", async () => {
+    const w = await ready({ appId: "own-app" });
+    await w.browser((await w.signIns.signIn(w.id, "notes")).authorizeUrl);
     expect(await until("its tools", () => w.tools())).toEqual(["whoami", "step_up"]);
+  }, 60_000);
+
+  test("without an id nothing is asked of the service", async () => {
+    const w = await ready({ secret });
+    expect([w.tools(), w.signIns.waits(w.id, "notes"), w.requests, w.service.tokenPosts]).toEqual([undefined, undefined, [], []]);
+    expect(w.lines.join("\n")).toContain("App id");
   }, 60_000);
 
   test("a sign-in service that isn't the one the plugin names gets no secret", async () => {
-    const w = await world({ as: { dcr: false, preregistered: [{ clientId: "own-app", clientSecret: "dummy-secret-1", redirectUris: ways }] } });
-    w.signIns.auth(ID, "notes", URL_, {}, { ...own("dummy-secret-1"), issuer: "https://elsewhere.example" });
-    await expect(w.signIns.signIn(ID, "notes")).rejects.toThrow("couldn't start");
+    const w = await ready({ appId: "own-app", secret, issuer: "https://elsewhere.example" });
+    await expect(w.signIns.signIn(w.id, "notes")).rejects.toThrow("couldn't start");
     expect(w.service.tokenPosts).toEqual([]);
   }, 60_000);
 });

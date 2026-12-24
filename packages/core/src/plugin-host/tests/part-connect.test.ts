@@ -54,19 +54,29 @@ describe("connecting one of the person's own apps", () => {
   test("an app MOSS has no part for is refused", async () => {
     await expect(setUp({ states: [] }).p.card("moss/web")).rejects.toThrow("isn't one of the apps");
   });
-  test("the card: its name and picture, what it does, what macOS will ask and on which Mac, Connect and Not now, in the conversation that wanted it", () => {
+  test("the card: the question with its picture, one sentence, the one line to know before the press, Connect and Not now; all else in its details", () => {
+    const text = (f: unknown) => (f as { text: string } | undefined)?.text;
     for (const p of MAC_PARTS) {
-      const c = partCard(p.plugin, "Studio", undefined), note = (c.fields.reason as { text: string }).text;
+      const c = partCard(p.plugin, "Studio", undefined);
       expect([c.access?.title, c.access?.row, c.options?.map((o) => o.label)]).toEqual([`Connect ${p.name}?`, `connector:${p.id}`, ["Connect", "Not now"]]);
-      expect(note).toContain("MOSS Connect");
-      expect(note.startsWith(p.about)).toBe(true);
+      expect([c.words?.title, c.words?.does?.startsWith("let your bots "), c.words?.acts]).toEqual([`Connect ${p.name}?`, true, ["reason"]]);
+      expect([text(c.fields.reason)!.length < 60, text(c.fields.what)!.startsWith(p.about), text(c.fields.what)!.includes("MOSS Connect"), text(c.fields.computer)]).toEqual([true, true, true, "Studio"]);
     }
-    const c = partCard("moss/mac-calendar", "Studio", { by: "The bot Luna", why: "To look when you are free.", session: "s_1", bot: "luna" });
-    expect([c.session, c.bot, (c.fields.reason as { text: string }).text]).toEqual(["s_1", "luna",
-      "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. macOS asks next on Studio: choose Allow Full Access for MOSS Connect."]);
-    // What for is on the card all the same, behind what it shows first.
-    expect(c.fields.detail).toEqual({ type: "rows", rows: [{ label: "Wanted by", value: "The bot Luna", name: true }, { label: "What for", value: "To look when you are free.", name: true }] });
-    // Full Disk Access reaches further than the messages, and the card says so.
-    expect((partCard("moss/mac-message-history", "Studio", undefined).fields.reason as { text: string }).text).toContain("reaches further than messages, to all your files");
+    const c = partCard("moss/mac-calendar", "Studio", { by: "The bot Luna", why: "To find an evening when you are free.", session: "s_1", bot: "luna" });
+    expect([c.session, c.bot, text(c.fields.reason), c.words?.described, c.words?.by, c.fields.detail]).toEqual(["s_1", "luna", "macOS asks next. Choose Allow Full Access.", { text: "To find an evening when you are free." }, undefined, undefined]);
+    // Words that make no sentence after "Luna wants to" stand in the details.
+    expect(partCard("moss/mac-calendar", "Studio", { by: "The bot Luna", why: "Your calendar. I need it.", bot: "luna" }).fields.detail).toEqual({ type: "rows", rows: [{ label: "What for", value: "Your calendar. I need it.", name: true }] });
+    // Full Disk Access reaches further than the messages, and the card says so before the press.
+    expect(text(partCard("moss/mac-message-history", "Studio", undefined).fields.reason)).toBe("This switch lets MOSS Connect read your whole disk.");
+  });
+
+  test("one the person sets up by hand has no card: its Connect says where, and it stays off", async () => {
+    const on: string[] = [];
+    const parts = new PartConnects({
+      registry: { get: (id: string) => ({ id, state: "off", enabled: false }), setEnabled: async (id: string) => void on.push(id) } as never,
+      helper: () => undefined, broker: { request: () => { throw new Error("a card was raised"); } } as never, computer: () => "Studio",
+    });
+    await expect(parts.card("moss/google")).rejects.toThrow("Google has to be set up first: open Google on the Plugins page and follow its steps.");
+    expect(on).toEqual([]);
   });
 });

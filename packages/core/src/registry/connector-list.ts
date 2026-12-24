@@ -62,20 +62,25 @@ export const CONNECTORS: readonly Entry[] = [
 interface MacPart extends Omit<KnownPart, "on"> {
   /** Words somebody would look for it by, beside its name. */
   finds: string;
+  /** What its yes lets the bots do, after "This will let your bots ". */
+  does: string;
+  /** Said in the card's details, beside `about`. */
+  more?: string;
   /** The person's own switch, where macOS has no question of its own. */
   switch?: true;
 }
-const asks = (yes = "Allow") => `macOS asks next on this Mac: choose ${yes} for MOSS Connect.`;
+const asks = (yes = "Allow") => `macOS asks next. Choose ${yes}.`;
 export const MAC_PARTS: readonly MacPart[] = [
-  { id: "apple-calendar", plugin: "moss/mac-calendar", name: "Apple Calendar", about: "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud.", asks: asks("Allow Full Access"), finds: "google calendar outlook exchange icloud appointments events schedule meeting" },
-  { id: "apple-mail", plugin: "moss/mac-mail", name: "Apple Mail", about: "Finds, reads and writes your mail, in every account Mail has: Gmail, Outlook, iCloud.", asks: asks(), finds: "gmail google email e-mail mail outlook hotmail icloud inbox" },
-  { id: "imessage", plugin: "moss/mac-messages", name: "iMessage", about: "Sends messages to people in your name, through Messages.", asks: asks(), finds: "messages sms text apple message send" },
-  { id: "imessage-history", plugin: "moss/mac-message-history", name: "iMessage history", about: "Reads the messages kept on your Mac.", switch: true,
-    asks: "System Settings opens next on this Mac, at Full Disk Access: switch on MOSS Connect there. That switch reaches further than messages, to all your files; MOSS Connect reads the messages alone.",
+  { id: "apple-calendar", plugin: "moss/mac-calendar", name: "Apple Calendar", does: "look up, add and change your appointments", about: "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud.", asks: asks("Allow Full Access"), finds: "google calendar outlook exchange icloud appointments events schedule meeting" },
+  { id: "apple-mail", plugin: "moss/mac-mail", name: "Apple Mail", does: "find, read and write your mail", about: "Finds, reads and writes your mail, in every account Mail has: Gmail, Outlook, iCloud.", asks: asks(), finds: "gmail google email e-mail mail outlook hotmail icloud inbox" },
+  { id: "imessage", plugin: "moss/mac-messages", name: "iMessage", does: "send messages in your name", about: "Sends messages to people in your name, through Messages.", asks: asks(), finds: "messages sms text apple message send" },
+  { id: "imessage-history", plugin: "moss/mac-message-history", name: "iMessage history", does: "read the messages kept on your Mac", about: "Reads the messages kept on your Mac.", switch: true,
+    asks: "This switch lets MOSS Connect read your whole disk.",
+    more: "System Settings opens next, at Full Disk Access: switch on MOSS Connect there. The switch is for all your files; MOSS Connect reads the messages alone.",
     finds: "messages sms text apple read chats conversation" },
-  { id: "apple-reminders", plugin: "moss/mac-reminders", name: "Apple Reminders", about: "Looks up, adds and finishes your reminders.", asks: asks("Allow Full Access"), finds: "tasks todo to-do list icloud" },
-  { id: "apple-contacts", plugin: "moss/mac-contacts", name: "Apple Contacts", about: "Looks up people's numbers and addresses, and adds new ones.", asks: asks(), finds: "address book people phone numbers google icloud" },
-  { id: "apple-notes", plugin: "moss/mac-notes", name: "Apple Notes", about: "Finds, reads and writes your notes.", asks: asks(), finds: "notes icloud" },
+  { id: "apple-reminders", plugin: "moss/mac-reminders", name: "Apple Reminders", does: "look up, add and finish your reminders", about: "Looks up, adds and finishes your reminders.", asks: asks("Allow Full Access"), finds: "tasks todo to-do list icloud" },
+  { id: "apple-contacts", plugin: "moss/mac-contacts", name: "Apple Contacts", does: "look up and add people's numbers and addresses", about: "Looks up people's numbers and addresses, and adds new ones.", asks: asks(), finds: "address book people phone numbers google icloud" },
+  { id: "apple-notes", plugin: "moss/mac-notes", name: "Apple Notes", does: "find, read and write your notes", about: "Finds, reads and writes your notes.", asks: asks(), finds: "notes icloud" },
 ];
 export const macPart = (plugin: string): MacPart | undefined => MAC_PARTS.find((p) => p.plugin === plugin);
 /** What the person sets up themselves, once, on its own page: a service that takes only registered apps with an app of their own, or one with a token they make
@@ -91,7 +96,7 @@ export const setUpList = (plugins: readonly Pick<PluginRecord, "id" | "state" | 
 /** The parts this computer has: none where its system isn't macOS. */
 export function partList(plugins: readonly Pick<PluginRecord, "id" | "state" | "enabled">[], os: string = process.platform): (KnownPart & Pick<MacPart, "finds">)[] {
   if (os !== "darwin") return [];
-  return MAC_PARTS.flatMap(({ switch: _, ...p }) => {
+  return MAC_PARTS.flatMap(({ switch: _, does: _does, more: _more, ...p }) => {
     const r = plugins.find((x) => x.id === p.plugin);
     return r === undefined || (r.state !== "off" && !RUNNING_STATES.has(r.state)) ? [] : [{ ...p, on: r.enabled }];
   });
