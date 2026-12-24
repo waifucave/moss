@@ -1148,7 +1148,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   );
   // Each in a box of its own, so that a page left for a look keeps all it holds.
   const main = [...looks.filter((l) => l.place !== place), undefined].map((l) => (
-    <div key={l?.place ?? place} className="cl-window__place" hidden={l !== undefined}>{mainOf(l === undefined ? shown : l.route, l !== undefined)}</div>
+    <div key={l?.place ?? place} className="cl-window__page-box" hidden={l !== undefined}>{mainOf(l === undefined ? shown : l.route, l !== undefined)}</div>
   ));
 
   const tokens = useTokens();

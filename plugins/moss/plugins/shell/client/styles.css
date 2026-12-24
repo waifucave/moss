@@ -624,11 +624,11 @@ button.cl-tab--start[data-selected] {
 }
 
 /* A page's box in the body is no box of its own: only a page left for a look at a request is hidden with it. */
-.cl-window__place {
+.cl-window__page-box {
   display: contents;
 }
 
-.cl-window__place[hidden] {
+.cl-window__page-box[hidden] {
   display: none;
 }
 
