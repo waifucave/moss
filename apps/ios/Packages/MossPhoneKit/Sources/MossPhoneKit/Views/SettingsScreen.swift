@@ -64,6 +64,7 @@ public struct SettingsScreen: View {
                 .navigationDestination(for: SettingsPage.self) { page in
                     switch page {
                     case .phone: phonePage
+                    case .about: aboutPage
                     case .shard: ShardCreator(model: model)
                     case .tab(let id, let focus): tabPage(id, focus: focus)
                     case .plugin(let id, let focus): PluginPage(model: model, id: id, onHelp: { helpEntry = $0 }).id(focus)
@@ -224,17 +225,19 @@ public struct SettingsScreen: View {
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Shard")
+        .containerValue(\.wordsBegin, 60)
         .accessibilityIdentifier("settings-shard")
     }
 
     /// The first page: this phone's tab, then the engine's tabs in its list's order; the search covers every setting.
     private var firstPage: some View {
-        PhoneList {
+        CardList {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Section {
                     tabLink(.phone, symbol: .phone, title: SettingsModel.phoneTabTitle, line: model.phoneLine, id: "settings-tab-phone")
+                    if model.app == .code { shardRow }
+                    if !model.olderMoss, model.environments.count > 1 { environmentPicker }
                 }
-                if model.app == .code { shardRow }
                 if model.app == .moss, model.hosts.count > 1 {
                     Section {
                         ForEach(model.hosts) { host in hostButton(host, closeAfterSwitch: true) }
@@ -242,21 +245,19 @@ public struct SettingsScreen: View {
                     } header: { FormHeader("Environments") }
                 }
                 if model.olderMoss {
-                    Section {
-                        Text(model.olderMossLine)
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.subtle)
-                    }
+                    Section { Text(model.olderMossLine).font(.subheadline).foregroundStyle(Theme.subtle) }
                 } else if !model.environments.isEmpty {
-                    if model.environments.count > 1 || model.offlineAsOfText(now: nowMs) != nil || model.olderEnvironmentText() != nil {
-                        environmentSection
-                    }
-                    if model.tabsReady { Section {
-                        ForEach(model.tabs) { section in
-                            tabLink(.tab(section.id, focus: nil), symbol: SettingsModel.tabSymbol(for: section.id), title: section.title,
-                                    line: model.tabLine(section), id: "settings-tab-\(section.id)")
+                    if let line = model.offlineAsOfText(now: nowMs) ?? model.olderEnvironmentText() { Section { Text(line).font(.subheadline).foregroundStyle(Theme.subtle) } }
+                    if model.tabsReady {
+                        ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+                            Section {
+                                ForEach(group) { section in
+                                    tabLink(.tab(section.id, focus: nil), symbol: SettingsModel.tabSymbol(for: section.id), title: section.title,
+                                            line: value(of: section), id: "settings-tab-\(section.id)")
+                                }
+                            }
                         }
-                    } }
+                    }
                 }
             } else {
                 let hits = model.search(query)
@@ -279,27 +280,49 @@ public struct SettingsScreen: View {
                 }
             }
         }
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a setting")
+        .searchable(text: $query, prompt: "Find a setting")
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button(action: onDone) { MossGlyph(.close, size: 22) }.accessibilityLabel("Close") }
+            ToolbarItem(placement: .topBarTrailing) { NavigationLink(value: SettingsPage.about) { MossGlyph(.info, size: 22) }.accessibilityLabel("About \(appName)") }
+        }
+    }
+
+    /// The tabs as cards: what is the person's, how it looks and tells, what bots can use, what they may do; then what plugins add.
+    private var groups: [[SettingsSectionGroup]] {
+        let known = [["account", "keys", "models", "devices"], ["appearance", "notifications"], ["plugins", "tools", "opensky"], ["privacy", "levels"]]
+        let rest = model.tabs.filter { tab in !known.contains { $0.contains(tab.id) } }
+        return (known.map { ids in model.tabs.filter { ids.contains($0.id) } } + [rest]).filter { !$0.isEmpty }
+    }
+    /// A short value at the row's end, where one says something.
+    private func value(of section: SettingsSectionGroup) -> String {
+        switch section.id {
+        case "plugins": return model.host.plugins.isEmpty ? "" : "\(model.host.plugins.count) added"
+        case "appearance", "levels": return section.entries.first.map { model.valueText($0) } ?? ""
+        default: return ""
+        }
+    }
+    private var environmentPicker: some View {
+        HStack(spacing: 14) {
+            MossGlyph(.laptop, size: 24).frame(width: 28).accessibilityHidden(true)
+            FadingLabeledControl(label: "Environment") {
+                FadingMenuPicker(accessibilityLabel: "Environment", currentTitle: model.selectedList?.computer ?? "",
+                                 options: model.environments.map { .init(id: $0.computer, title: $0.online ? $0.computer : "\($0.computer) (Offline)", selected: $0.computer == model.selectedList?.computer) },
+                                 onSelect: { model.selectedEnvironment = $0 })
+            }
+        }
+        .containerValue(\.wordsBegin, 60)
     }
 
     /// A tab's row on the first page: its symbol, its name and one quiet line, read by VoiceOver as the name and that line.
     private func tabLink(_ page: SettingsPage, symbol: MossIcon, title: String, line: String, id: String) -> some View {
         NavigationLink(value: page) {
             HStack(spacing: 14) {
-                MossGlyph(symbol, size: 22)
-                    .font(.body)
-                    .foregroundStyle(Color.primary)
-                    .frame(width: 28)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
-                    if !line.isEmpty {
-                        Text(line).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
-                    }
-                }
+                MossGlyph(symbol, size: 24).foregroundStyle(Color.primary).frame(width: 28).accessibilityHidden(true)
+                Text(title).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
+                Spacer(minLength: 8)
+                if !line.isEmpty { Text(line).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1) }
             }
             .frame(minHeight: 44)
         }
@@ -308,11 +331,12 @@ public struct SettingsScreen: View {
         .accessibilityValue(line)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier(id)
+        .containerValue(\.wordsBegin, 60)
     }
 
     /// This phone's tab: the hosts, this phone's pairing, Screen, Unpair and About.
     private var phonePage: some View {
-        PhoneList {
+        CardList {
             hostsSection
 
             Section {
@@ -334,21 +358,28 @@ public struct SettingsScreen: View {
                     // Longer than 15 bytes on purpose: a shorter literal is stored inline in the x86_64 code, where its last
                     // eight bytes ("-screen") read as the launch argument the Release check looks for.
                     .accessibilityIdentifier("settings-screen-watch")
-                } footer: { Text("Watch and control \(c.name)'s screen from this phone.").foregroundStyle(Theme.subtle) }
+                } footer: { Text("Watch and control \(c.name)'s screen from this phone.").foregroundStyle(Theme.subtle).cardNote() }
             }
 
             Section {
                 Button("Unpair \(model.computer?.name ?? "environment")", role: .destructive) { model.confirmingUnpair = true }
                     .disabled(model.computer == nil)
-            } footer: { Text("This phone forgets the environment. To use \(appName) again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone.").foregroundStyle(Theme.subtle) }
-
-            Section {
-                FadingDetailRow(label: "Version", value: model.version)
-                if let built = model.built { FadingDetailRow(label: "Built", value: built) }
-            } header: { FormHeader("About") }
+            } footer: { Text("This phone forgets the environment. To use \(appName) again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone.").foregroundStyle(Theme.subtle).cardNote() }
         }
         .contentMargins(.top, 8, for: .scrollContent)
         .navigationTitle(SettingsModel.phoneTabTitle)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var aboutPage: some View {
+        CardList {
+            Section {
+                FadingDetailRow(label: "Version", value: model.version)
+                if let built = model.built { FadingDetailRow(label: "Built", value: built) }
+            }
+        }
+        .contentMargins(.top, 8, for: .scrollContent)
+        .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -357,7 +388,7 @@ public struct SettingsScreen: View {
         let section = model.tabs.first { $0.id == id }
         let host = model.hostHere
         return ScrollViewReader { proxy in
-            PhoneList {
+            CardList {
                 if host, id == "plugins" { PluginsTab(model: model) }
                 else if host, id == "tools" {
                     ToolsTab(model: model)
@@ -381,11 +412,13 @@ public struct SettingsScreen: View {
                     } header: {
                         if host, id == "devices", !section.entries.isEmpty { FormHeader("Connections") }
                     } footer: {
+                        Group {
                         if id == "opensky" {
                             Text("Always allow and Refuse count for all bots and agents\(model.environments.count > 1 ? model.selectedList.map { " on " + $0.computer } ?? "" : ""). Ask shows you a card.").foregroundStyle(Theme.subtle)
                         } else if model.environments.count > 1, let env = model.selectedList?.computer {
                             Text("On \(env)").foregroundStyle(Theme.subtle)
                         }
+                        }.cardNote()
                     }
                     if host, id == "keys" { KeysTabMore(model: model) }
                 } else {
@@ -458,41 +491,6 @@ public struct SettingsScreen: View {
                     .foregroundStyle(Theme.subtle)
             }
         } header: { FormHeader("Hosts") }
-    }
-
-    @ViewBuilder
-    private var environmentSection: some View {
-        Section {
-            if model.environments.count > 1 {
-                FadingLabeledControl(label: "Environment") {
-                    FadingMenuPicker(
-                        accessibilityLabel: "Environment",
-                        currentTitle: model.selectedList?.computer ?? "",
-                        options: model.environments.map { env in
-                            MenuOption(
-                                id: env.computer,
-                                title: env.online ? env.computer : "\(env.computer) (Offline)",
-                                selected: env.computer == model.selectedList?.computer
-                            )
-                        },
-                        onSelect: { selected in
-                            model.selectedEnvironment = selected
-                        }
-                    )
-                }
-            } else if let only = model.selectedList {
-                FadingDetailRow(label: "Environment", value: only.computer)
-            }
-            if let offline = model.offlineAsOfText(now: nowMs) {
-                Text(offline)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.subtle)
-            } else if let older = model.olderEnvironmentText() {
-                Text(older)
-                    .font(.footnote)
-                    .foregroundStyle(Theme.subtle)
-            }
-        }
     }
 }
 
@@ -771,7 +769,7 @@ private struct SettingsChoicePickerScreen: View {
     }
 
     var body: some View {
-        PhoneList {
+        CardList {
             if model.isLoadingChoices(for: currentEntry) && filtered.isEmpty {
                 DaybreakConnecting(loading: "Loading choices", compact: true, retry: { await model.loadChoices(for: currentEntry) })
                     .frame(maxWidth: .infinity)

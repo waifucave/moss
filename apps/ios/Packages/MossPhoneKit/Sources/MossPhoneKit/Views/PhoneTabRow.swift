@@ -53,7 +53,8 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: PhoneTabStrip, context: Context) -> CGSize? {
-        CGSize(width: min(proposal.width ?? 252, 252), height: 44)
+        let whole: CGFloat = items.count < 4 ? 252 : CGFloat(items.count) * 68
+        return CGSize(width: min(proposal.width ?? whole, whole), height: 44)
     }
 }
 
@@ -430,6 +431,8 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if !keyboard {
                         PhoneTabRow(selection: $selection, items: items, shardChoice: shardChoice, scrub: scrub)
+                            // Other tabs, another strip.
+                            .id(items.map(\.1))
                             .overlay(alignment: .top) { PhoneTabName(scrub: scrub, items: items) }
                             .padding(.bottom, clearance)
                     }

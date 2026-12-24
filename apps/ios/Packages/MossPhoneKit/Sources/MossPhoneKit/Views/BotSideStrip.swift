@@ -7,9 +7,9 @@ import SwiftUI
 /// What it shows can take the whole window (`full`), and comes back.
 struct BotSideStrip: View {
     enum Entry: String, CaseIterable, Identifiable {
-        case screen = "Screen", files = "Files", agents = "Agents", routines = "Routines", memory = "Memory", environment = "Another computer"
+        case screen = "Screen", files = "Library", agents = "Agents", routines = "Routines", memory = "Memory", environment = "Computer", plugins = "Plugins"
         var id: String { rawValue }
-        var icon: MossIcon { switch self { case .screen: .monitor; case .files: .folder; case .agents: .agent; case .routines: .calendar; case .memory: .memory; case .environment: .devices } }
+        var icon: MossIcon { switch self { case .screen: .monitor; case .files: .library; case .agents: .agent; case .routines: .calendar; case .memory: .memory; case .environment: .laptop; case .plugins: .plugin } }
     }
     static let page: CGFloat = 304
     /// The rail with the names.
@@ -30,6 +30,8 @@ struct BotSideStrip: View {
     @Binding var entry: Entry?
     @Binding var file: File?
     @Binding var full: Bool
+    let settings: SettingsModel
+    let onPlugin: (String) -> Void
     let onSettings: () -> Void
     @Environment(\.openEnvironmentScreen) private var openScreen
     @Environment(\.windowControls) private var windowControls
@@ -111,7 +113,9 @@ struct BotSideStrip: View {
         case .routines:
             BotRoutines(bot: bot, client: client, plain: true, onChat: { full = false }).id(bot.id).padding(.leading, -20)
         case .environment:
-            Button("Watch a computer’s screen") { openScreen?(nil) }.buttonStyle(.bordered).tint(.primary)
+            SideComputers(model: settings) { openScreen?($0) }
+        case .plugins:
+            SidePlugins(model: settings, onPlugin: onPlugin)
         case .memory:
             Text("\(bot.name) hasn’t written any memory yet.").font(.footnote).foregroundStyle(Theme.subtle)
         }
@@ -157,6 +161,46 @@ private struct SideListRow<Mark: View>: View {
         .contentShape(.rect(cornerRadius: 14))
         .contentShape(.hoverEffect, .rect(cornerRadius: 14)).hoverEffect(.highlight)
     }
+}
+
+/// The person's computers: a press opens that one's screen.
+private struct SideComputers: View {
+    let model: SettingsModel
+    let onOpen: (String) -> Void
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                ForEach(model.environments, id: \.computer) { c in
+                    Button { onOpen(c.computer) } label: { SideListRow(name: c.computer, line: c.online ? "Online" : "Offline") { SideMark(icon: .laptop) } }.buttonStyle(.plain).disabled(!c.online)
+                }
+            }
+            .padding(.leading, -8)
+        }
+        .scrollBounceBehavior(.basedOnSize).task { await model.load() }
+    }
+}
+
+/// The environment's plugins: a press opens that one in Settings.
+private struct SidePlugins: View {
+    let model: SettingsModel
+    let onPlugin: (String) -> Void
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(model.host.plugins.filter { !$0.provider && model.opens($0) }) { p in
+                    Button { onPlugin(p.id) } label: { SideListRow(name: p.name, line: p.stateWords) { SideMark(icon: .plugin) } }.buttonStyle(.plain)
+                }
+            }
+            .padding(.leading, -8)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .task { await model.load() }
+        .task(id: model.hostRevision) { if model.hostRevision > 0, !model.olderMoss { await model.host.refresh() } }
+    }
+}
+private struct SideMark: View {
+    let icon: MossIcon
+    var body: some View { MossGlyph(icon, size: 20).frame(width: 40, height: 40).background(Color(uiColor: .secondarySystemFill), in: .rect(cornerRadius: 10)) }
 }
 
 struct SideNone: View {
@@ -269,7 +313,7 @@ private struct FilePage: UIViewControllerRepresentable {
 }
 
 /// The coding agents the bot started, with what each is doing now; one opens over the page.
-private struct SideAgents: View {
+struct SideAgents: View {
     let bot: Bot
     let client: any EngineClient
     let cards: CardsModel

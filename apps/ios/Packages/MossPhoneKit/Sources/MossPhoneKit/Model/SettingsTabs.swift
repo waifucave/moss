@@ -6,6 +6,8 @@ import Foundation
 public enum SettingsPage: Hashable, Sendable {
     /// This phone's own things: the hosts (switch, add, remove), this phone's pairing, Screen, Unpair and About.
     case phone
+    /// What this build is.
+    case about
     case shard
     /// One section of the engine's list, opened at its top or at one setting (`focus`, from a search).
     case tab(String, focus: String?)
@@ -38,7 +40,7 @@ extension SettingsModel {
     nonisolated public static let phoneTabTitle = "This phone"
 
     /// The rows of this phone's own tab that a search finds (they are not in the engine's list).
-    nonisolated public static let phoneRows = ["Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair", "Version", "Built"]
+    nonisolated public static let phoneRows = ["Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair"]
 
     /// A tab's symbol: the desktop's own line icons (a plugin's own section and a bot's have one each).
     nonisolated public static func tabSymbol(for sectionId: String) -> MossIcon {

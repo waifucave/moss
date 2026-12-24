@@ -1,5 +1,5 @@
 // The strip on the right: the bots' strip mirrored, with what belongs to the open bot (its screen, the files it sent, its agents, its
-// routines, its memory, another computer's screen, its settings). It takes the bots' place: while it stands open the bots are away. It
+// routines, its memory, a computer's screen, the plugins, its settings). It takes the bots' place: while it stands open the bots are away. It
 // starts wide enough for each entry's name beside its icon; an entry that shows something widens it and leaves the icons. What it shows
 // can take the whole window (`wide`), and comes back.
 import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -8,16 +8,17 @@ import * as T from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { dragOf } from "./drags";
 import { bridge } from "./bridge";
 import { BotHome, ENVIRONMENT_SCREEN, Routines, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
-import type { Attachment, BotRow, CodingSessionNow } from "../shared/view";
+import type { Attachment, BotRow, CodingSessionNow, PluginRow } from "../shared/view";
 
-export type SideEntry = "screen" | "files" | "agents" | "routines" | "memory" | "environment";
-const ENTRIES: { id: SideEntry; name: string; icon: "monitor" | "folder" | "agent" | "calendar" | "memory" | "devices" }[] = [
+export type SideEntry = "screen" | "files" | "agents" | "routines" | "memory" | "environment" | "plugins";
+const ENTRIES: { id: SideEntry; name: string; icon: "monitor" | "library" | "agent" | "calendar" | "memory" | "laptop" | "plugin" }[] = [
   { id: "screen", name: "Screen", icon: "monitor" },
-  { id: "files", name: "Files", icon: "folder" },
+  { id: "files", name: "Library", icon: "library" },
   { id: "agents", name: "Agents", icon: "agent" },
   { id: "routines", name: "Routines", icon: "calendar" },
   { id: "memory", name: "Memory", icon: "memory" },
-  { id: "environment", name: "Another computer", icon: "devices" },
+  { id: "environment", name: "Computer", icon: "laptop" },
+  { id: "plugins", name: "Plugins", icon: "plugin" },
 ];
 
 /** Shows a file a reply sent in the strip beside the conversation; none where there is no strip (the menu bar's panel). */
@@ -31,6 +32,8 @@ export function SideStrip(now: {
   /** What the bot sent in its replies, and the one that is looked at. */
   files: readonly Attachment[]; file?: Attachment; wide: boolean; cardsKey?: string;
   onAt: (to: SideEntry | undefined) => void; onFile: (file: Attachment | undefined) => void; onWide: (wide: boolean) => void; onSettings: () => void;
+  /** Opens one plugin in Settings. */
+  onPlugin: (id: string) => void;
   /** Opens a file of the bot's own folder elsewhere than in the strip. */
   onHomeFile?: (path: string) => void;
 }) {
@@ -62,6 +65,7 @@ export function SideStrip(now: {
           </header>
           {file !== undefined ? <FileView key={`${file.seq}-${file.n}`} bot={bot.id} file={file} />
             : shown.id === "files" ? <FileList bot={bot} files={props.files} onFile={props.onFile} {...(props.onHomeFile !== undefined ? { onHomeFile: props.onHomeFile } : {})} />
+            : shown.id === "plugins" ? <Plugins onPlugin={props.onPlugin} />
             : shown.id === "agents" ? <Agents key={bot.id} bot={bot} />
             : shown.id === "routines" ? <Routines front bot={bot} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} />
             : panel(shown.id === "environment" ? ENVIRONMENT_SCREEN : shown.id)}
@@ -109,6 +113,20 @@ export function FileView({ bot, file, bare }: { bot: string; file: Attachment; /
       </footer>}
     </div>
   );
+}
+
+/** This computer's plugins and whether each is on; one opens in Settings. */
+function Plugins({ onPlugin }: { onPlugin: (id: string) => void }) {
+  const [plugins, setPlugins] = useState<readonly PluginRow[] | "unknown">();
+  useEffect(() => { let live = true; void bridge().plugins().then((p) => { if (live) setPlugins("waiting" in p ? "unknown" : p); }, () => { if (live) setPlugins("unknown"); }); return () => { live = false; }; }, []);
+  if (plugins === undefined) return null;
+  if (plugins === "unknown") return <None more="They show again once your computer answers.">Can’t be reached right now</None>;
+  if (plugins.length === 0) return <None more="What you add in Settings is here.">No plugins yet</None>;
+  return <ul className="side__list">{plugins.map((p) => (
+    <li key={p.id}><button type="button" onClick={() => onPlugin(p.id)}>
+      <span className="found__icon"><MossIcon name="plugin" size={20} /></span>
+      <span className="side__words">{p.name}<small>{p.enabled ? "On" : "Off"}</small></span>
+    </button></li>))}</ul>;
 }
 
 /** How often the list is read again while it is looked at. */
