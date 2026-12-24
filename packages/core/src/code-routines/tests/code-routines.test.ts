@@ -30,7 +30,7 @@ async function world(script: unknown[][] = [[{ say: "Read the pages. The prices 
     const host = w.host as unknown as DurableSessionHost, transport = p.net.endpoint(self);
     let routines: CodeRoutines | undefined;
     const place: AnyPlace = new AnyPlace({
-      kept: { offered: (from, raw) => lists.hear(from, raw) } as never, projects: () => projects, codeRoutines: () => routines, self: () => w.computer, files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
+      kept: { offered: (from: string, raw: unknown) => lists.hear(from, raw) } as never, projects: () => projects, codeRoutines: () => routines, self: () => w.computer, files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r: string) => w.manager.startRoot(r), reads: () => undefined, memory: async () => ({ projects: w.mossHome }) } as never),
       here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (r: string) => w.manager.startRoot(r) }),
       link: { transport, registry: registry as never, level: () => "ask" },
