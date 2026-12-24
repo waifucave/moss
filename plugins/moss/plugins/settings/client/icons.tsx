@@ -38,11 +38,12 @@ export function IconPlugin({ section }: { section: string }) {
   return <MossIcon name={sections.get(plugin) ?? "plugin"} size={16} className="cl-settings-icon" />;
 }
 
-/** The tabs of a bot's own panel in MOSS, drawn as Settings' are: its face, model, visual answers, instructions, memory, and archive or delete. */
+/** The tabs of a bot's own panel in MOSS, drawn as Settings' are: its face, model, visual answers, what it does on its own, instructions, memory, and archive or delete. */
 export const BOT_TAB_ICONS = {
   face: iconComponent("smile", 16, "cl-settings-icon"),
   model: iconComponent("chip", 16, "cl-settings-icon"),
   "visual-answers": iconComponent("grid", 16, "cl-settings-icon"),
+  "own-work": iconComponent("lightbulb", 16, "cl-settings-icon"),
   instructions: iconComponent("file-text", 16, "cl-settings-icon"),
   memory: iconComponent("brain", 16, "cl-settings-icon"),
   archive: iconComponent("archive", 16, "cl-settings-icon"),

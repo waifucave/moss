@@ -206,6 +206,20 @@ describe("a bot's own thread", () => {
     expect(said(t)).toEqual([]);
     await t.close();
   });
+
+  test("what it does by itself comes in the engine's own words, not as a routine's report", async () => {
+    const t = await talk();
+    t.side.host.deliver(LUNA, { from: "routine", routine: "own:look", name: "Something to do", sideThread: "s_1", text: "You found this: tidy the notes.", notify: true, own: "look" });
+    await until("the bot to have it", () => t.model.seen.length === 1);
+    expect(t.model.seen[0]).toContain("You found this: tidy the notes.");
+    expect(t.model.seen[0]).toContain("MessagePerson");
+    expect(t.model.seen[0]).not.toContain("This came into your own thread");
+    expect(t.model.seen[0]).not.toContain("Something to do");
+    t.model.ends("");
+    await t.turnOver(1);
+    expect(said(t)).toEqual([]);
+    await t.close();
+  });
 });
 
 describe("replies", () => {

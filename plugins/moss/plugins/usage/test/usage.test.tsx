@@ -223,6 +223,15 @@ describe("the Usage section of Settings", () => {
     expect(screen.getByRole("button", { name: "Tokens" }).getAttribute("aria-pressed")).toBe("true");
   });
 
+  test("by bot: what a bot did on its own stands under it, out of its own total", async () => {
+    const row = (id: string, bot: string, tokens: number, kind?: "own") => ({ id, computer: "Studio", source: "moss" as const, at: NOW - HOUR, bot, inputTokens: tokens, outputTokens: 0, costUsd: tokens / 100, ...(kind === undefined ? {} : { kind }) });
+    const api = memoryUsage([row("1", "nova", 300), row("2", "nova", 100, "own"), row("3", "pip", 400)], []);
+    const { container } = render(<UsageView api={api} now={() => NOW} by="bot" metric="tokens" />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    const lines = [...container.querySelectorAll("tbody tr")].map((r) => [...r.querySelectorAll("td")].map((c) => c.textContent));
+    expect(lines.map((l) => [l[0], l[1], l[4]])).toEqual([["nova", "400", "50%"], ["On its own", "100", "13%"], ["pip", "400", "50%"]]);
+  });
+
   test("a bar under the pointer shows its day", async () => {
     const api = memoryUsage(sampleRows(), SAMPLE_PLANS);
     const { container } = render(<UsageView api={api} now={() => NOW} />);

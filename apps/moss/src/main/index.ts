@@ -1079,6 +1079,7 @@ function wireBridge(): void {
     return engine.botHome(bot, path);
   });
   handle("moss:memory", (_w, a) => engine.memory(str(a.bot, 64) ?? ""));
+  handle("moss:bot-looks", (_w, a) => engine.botLooks(str(a.bot, 64) ?? ""));
   handle("moss:memory-file", (_w, a) => {
     const bot = str(a.bot, 64);
     const path = str(a.path, 1024);
@@ -1298,6 +1299,7 @@ function wireBridge(): void {
     if (typeof p.instructions === "string") patch.instructions = p.instructions.slice(0, 200_000);
     for (const k of ["model", "effort"] as const) if (p[k] === null || typeof p[k] === "string") patch[k] = p[k] === null ? null : String(p[k]).slice(0, 200);
     if (p.visualAnswers === null || typeof p.visualAnswers === "boolean") patch.visualAnswers = p.visualAnswers;
+    if (p.ownWork === null || typeof p.ownWork === "boolean") patch.ownWork = p.ownWork;
     if (p.face === null) patch.face = null;
     else if (p.face !== undefined) {
       // The record's own schema (four traits, the kit's names or a #rrggbb colour): anything else isn't sent.

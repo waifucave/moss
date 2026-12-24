@@ -103,7 +103,7 @@ describe("every control in Settings, against MOSS's own tools", () => {
   test("each field of a bot and of a routine a person edits is one the tools take", async () => {
     const fields = (name: string): string[] => [...new RegExp(`export interface ${name} \\{([\\s\\S]*?)\\n\\}`).exec(read("apps/moss/src/shared/view.ts"))![1]!.matchAll(/^ {2}(\w+)\?:/gm)].map((m) => m[1]!);
     const { act, calls } = chat();
-    const values: Record<string, unknown> = { name: "Pip", model: null, effort: null, visualAnswers: false, face: { material: "glow" } };
+    const values: Record<string, unknown> = { name: "Pip", model: null, effort: null, visualAnswers: false, ownWork: false, face: { material: "glow" } };
     const elsewhere: Record<string, Reach> = { instructions: { tool: "EditBot" } };
     for (const f of fields("BotEdit")) {
       if (elsewhere[f] !== undefined) continue;

@@ -209,6 +209,12 @@
   text-overflow: ellipsis;
 }
 
+.cl-usage__table tr[data-own] td {
+  color: var(--moss-color-text-muted, #6B6B6B);
+}
+.cl-usage__table tr[data-own] td:first-child {
+  padding-left: 16px;
+}
 .cl-usage__table th + th,
 .cl-usage__table td + td {
   padding-left: var(--moss-space-m, 12px);

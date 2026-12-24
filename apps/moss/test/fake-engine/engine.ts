@@ -521,6 +521,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         if (text === undefined) throw new RpcError(-32004, "No file.");
         return { text };
       }
+      case "bot.looks": {
+        const at = (h: number) => now - h * 3_600_000;
+        return { looks: params.id !== "bot:juniper" ? [] : [
+          { at: at(2), endedAt: at(1.9), outcome: "did", found: "Three routes to Lisbon for March", said: "I looked at March: three ways to Lisbon." },
+          { at: at(7), endedAt: at(7), outcome: "nothing" }, { at: at(26), endedAt: at(26), outcome: "stopped" },
+        ] };
+      }
       case "memory.list": {
         const files = MEMORY[String(params.bot)];
         if (files === undefined) return { entries: [] };

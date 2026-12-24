@@ -13,10 +13,12 @@ import {
   rangeOf,
   RANGES,
   totals,
+  type BreakdownRow,
   type GroupBy,
   type Metric,
   type PlanLevel,
   type UsageApi,
+  type UsageGroup,
   type UsageRange,
 } from "../model/usage";
 import { isEnglish, language, t } from "../strings";
@@ -68,6 +70,13 @@ function shortDate(at: number): string {
   }
 }
 
+const OWN = " own";
+/** The part of a bot's row it did by itself, right under it. */
+const ownRow = (row: BreakdownRow, own: UsageGroup, metric: Metric): BreakdownRow => {
+  const value = (g: { inputTokens: number; outputTokens: number; costUsd?: number }): number => (metric === "cost" ? g.costUsd ?? 0 : g.inputTokens + g.outputTokens);
+  return { key: `${row.key}${OWN}`, title: t("moss.usage.own"), inputTokens: own.inputTokens, outputTokens: own.outputTokens, costUsd: own.costUsd, share: value(row) > 0 ? row.share * value(own) / value(row) : 0 };
+};
+
 export function UsageView(props: UsageViewProps): ReactElement {
   useUsageStyles();
   const { api, now = Date.now } = props;
@@ -82,7 +91,13 @@ export function UsageView(props: UsageViewProps): ReactElement {
       const at = now();
       const period = rangeOf(range, at);
       const [days, groups, plans] = await Promise.all([a.summary({ ...period, groupBy: "day" }), a.summary({ ...period, groupBy: by }), a.plans()]);
-      return { days, groups, plans, period, at };
+      // How much of each bot's was its own doing (its looks and what came of them), for the bots shown.
+      const own = new Map<string, UsageGroup>();
+      if (by === "bot") await Promise.all(groups.filter((g) => g.key !== "-").slice(0, 20).map(async (g) => {
+        const mine = (await a.summary({ ...period, groupBy: "kind", bot: g.key })).find((k) => k.key === "own");
+        if (mine !== undefined) own.set(g.key, mine);
+      }));
+      return { days, groups, plans, period, at, own };
     },
     `${range}:${by}`,
   );
@@ -104,7 +119,7 @@ export function UsageView(props: UsageViewProps): ReactElement {
     );
   }
 
-  const { days, groups, plans, period, at } = state.data;
+  const { days, groups, plans, period, at, own } = state.data;
   const sum = totals(groups);
   const bars = dayBars(days, period.from, period.to, metric);
   const max = Math.max(...bars.map((b) => b.value), 0);
@@ -165,8 +180,8 @@ export function UsageView(props: UsageViewProps): ReactElement {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
-                  <tr key={row.key}>
+                {rows.flatMap((row) => { const mine = own.get(row.key); return mine === undefined ? [row] : [row, ownRow(row, mine, metric)]; }).map((row) => (
+                  <tr key={row.key} data-own={row.key.endsWith(OWN) || undefined}>
                     <td title={row.title}>{row.title}</td>
                     <td>{compactCount(row.inputTokens)}</td>
                     <td>{compactCount(row.outputTokens)}</td>

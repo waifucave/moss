@@ -53,6 +53,7 @@
     "moss.usage.unpriced": "not priced",
     "moss.usage.partlyPriced": "Some of it is not priced: the cost is at least this",
     "moss.usage.noBot": "No bot",
+    "moss.usage.own": "On its own",
     "moss.usage.noSession": "No session",
     "moss.usage.unknown": "Unknown",
     "moss.usage.other": {

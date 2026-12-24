@@ -30,7 +30,8 @@ export function agentState(s: Session): SessionAgentStatus {
   }
 }
 
-export const isChildOf = (s: Session, id: string) => s.parent === id && (s.kind === "agent" || s.kind === "side-thread");
+/** (A bot's look for something to do stands on the bot's own page, not among what it runs.) */
+export const isChildOf = (s: Session, id: string) => s.parent === id && (s.kind === "agent" || (s.kind === "side-thread" && s.routine?.startsWith("own:") !== true));
 const quiet = <T,>(p: Promise<T> | undefined) => (p ? p.catch(() => undefined) : Promise.resolve(undefined));
 /** How long the changes of a busy moment gather before a list is read again. */
 export const GATHER = { ms: 250 };

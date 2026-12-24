@@ -17,6 +17,7 @@ function keyOf(row: UsageRow, by: GroupBy): string {
     case "bot": return row.bot ?? "-";
     case "computer": return row.computer;
     case "session": return row.session ?? "-";
+    case "kind": return row.kind ?? "-";
     case "day": return new Date(row.at).toISOString().slice(0, 10);
   }
 }

@@ -17,6 +17,8 @@ export interface UsageRow {
   model?: string;
   bot?: string;
   session?: string;
+  /** What a bot did by itself. */
+  kind?: "own";
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens?: number;
@@ -39,7 +41,7 @@ export interface PlanReading {
   readAt: number;
 }
 
-export type GroupBy = "source" | "model" | "bot" | "computer" | "day" | "session";
+export type GroupBy = "source" | "model" | "bot" | "computer" | "day" | "session" | "kind";
 
 export interface UsageGroup {
   /** The group's key; `day` is the UTC date (`2026-11-05`); a row with no bot or session groups under `-`. */

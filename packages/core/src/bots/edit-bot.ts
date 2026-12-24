@@ -175,7 +175,7 @@ const cardRow = (c: Change) => row(c.label, c.was.length + c.now.length > 200 ? 
 export function editBotTool(deps: RecordToolsDeps, sessionId: string, caller: () => string | undefined): CoreToolDef {
   return {
     name: EDIT_BOT_TOOL,
-    description: "Changes a bot: whatever you give, all in one call, and leaves the rest. Your own instructions and those of a bot you made change at once; another bot's only after the person's yes on a card that shows them. A bot's name, look, model and other settings only MOSS changes. The answer says what each was, with the call that puts it back.",
+    description: "Changes a bot: whatever you give, all in one call, and leaves the rest. Your own instructions and those of a bot you made change at once; another bot's only after the person's yes on a card that shows them. Whether you start things by yourself (ownWork) you change for yourself when the person says so; a bot's name, look, model and other settings only MOSS changes. The answer says what each was, with the call that puts it back.",
     inputSchema: {
       type: "object", additionalProperties: false, required: ["bot"],
       properties: { bot: { type: "string", description: "The bot's id, or its name." }, ...botFields(true) },
@@ -193,7 +193,10 @@ export function editBotTool(deps: RecordToolsDeps, sessionId: string, caller: ()
       const target = store.get(p.bot) ?? (same.length === 1 ? same[0] : undefined);
       if (target === undefined) return fail(same.length > 1 ? `${same.length} bots are named ${p.bot}: use an id (${same.map((b) => b.id).join(", ")}).` : `There is no bot ${p.bot}.`);
       const { id } = target;
-      const others = Object.keys(p).some((k) => k !== "bot" && k !== "instructions" && p[k as keyof typeof p] !== undefined);
+      const asks = Object.keys(p).filter((k) => k !== "bot" && k !== "instructions" && p[k as keyof typeof p] !== undefined);
+      // One switch every bot has over itself (the owner, 2026-12-24): off whenever the person tells it to, on again only in a turn they started.
+      const itsSwitch = id === editor && asks.length === 1 && p.ownWork !== undefined && (!p.ownWork || wantedIn(deps, sessionId) === undefined);
+      const others = asks.length > 0 && !itsSwitch;
       if (others && !changesSettings(deps, sessionId, editor)) return fail(`Nothing was changed. Of a bot you change its instructions alone. ${ONLY_MOSS}`);
       const found = await botRows(deps.settings, id, nameOf(target.name), p.settings);
       if (typeof found === "string") return fail(`Nothing was changed: ${found}.`);
