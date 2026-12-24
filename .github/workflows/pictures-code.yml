@@ -99,7 +99,9 @@ jobs:
           MOSS_UI_TESTS: "1"
         run: |
           cd apps/moss
+          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")).split(require("node:path").sep).join("/"))')"
+          [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
           run=""
-          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends xvfb xauth libgtk-3-0t64 libnss3 libasound2t64 libgbm1 >/dev/null; run="xvfb-run -a"; fi
-          $run bun test test/ui.test.ts 2>&1 | grep -E "MEASURE|pass|fail" | cut -c1-600 || true
+          if [ "$RUNNER_OS" = Linux ]; then sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true; sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends xvfb xauth libgtk-3-0t64 libnss3 libasound2t64 libgbm1 >/dev/null; run="xvfb-run -a"; fi
+          $run bun test test/ui.test.ts 2>&1 | grep -E "MEASURE|pass|fail" | cut -c1-600 | tail -60 || true
           for d in "$TEMP" "$TMPDIR" "$RUNNER_TEMP" /tmp; do [ -n "$d" ] && [ -f "$d/moss-probe.txt" ] && cat "$d/moss-probe.txt" && break; done
