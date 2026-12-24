@@ -14,9 +14,14 @@
 // session's title, a device's name and a tool's name from another computer never reach a title: always the fixed one.
 //
 // No builder interpolates a name into a title on its own: it asks `titleWithName`, so this file is the single decision.
+//
+// The one sentence under a title (`CardSay.line`) may carry more (the owner's design of 2026-12-24): a name somebody else chose, where it is
+// short and plain (`nameInLine`), and what a bot says its own call is for (`describedAct`), which the card then says is the bot's own word.
+// What decides the matter stands beside it from the sealed field, whatever the sentence says.
 import { nameProblem } from "../devices/names";
 import { isBundledMoss } from "../runtime-sdk/model-plugins/load";
 import type { PluginRecord } from "../contracts/plugin-registry";
+import { looksCredentialBearing, plainOf } from "./strings";
 
 /** The longest name a title carries (a bundled plugin's names are short; a long one reads as a sentence). */
 export const TITLE_NAME_MAX = 40;
@@ -70,3 +75,29 @@ export function titleWithName(owner: TitleNameOwner, name: string, named: (name:
   const n = trustedTitleName(owner, name);
   return n === undefined ? fixed : named(n);
 }
+
+/** A name somebody else chose, for the one sentence of a card ("Alpha wants Morning to run fully automatic"): at most 40 letters, digits,
+ *  spaces, dots, plus signs, hyphens and apostrophes, and nothing that ends or opens a sentence. Undefined for any other: the sentence says
+ *  "a routine" then, and the name stands under it in its field. */
+export function nameInLine(name: string | undefined): string | undefined {
+  if (name === undefined || name.length > TITLE_NAME_MAX || nameProblem(name) !== null || !/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .+'’-]*$/u.test(name) || /\.(\s|$)/.test(name)) return undefined;
+  return name.trim();
+}
+
+/** The longest description of a call the sentence takes. */
+const DESCRIBED_MAX = 160;
+/** What an asker wrote of its own call ("Delete the old build folder"), as the sentence takes it after "Alpha wants to": one line of at
+ *  most 160 characters, one sentence that begins with what is done, with no path, address or code in it and nothing that looks like a key.
+ *  Undefined for anything else: the engine's own sentence stands then. */
+export function describedAct(said: unknown): string | undefined {
+  if (typeof said !== "string") return undefined;
+  const one = said.trim().replace(/\s+/g, " ").replace(/\.$/, "").replace(/^to (?=\p{L})/iu, "");
+  if (one === "" || one.length > DESCRIBED_MAX || !one.isWellFormed() || plainOf(one) !== one || looksCredentialBearing(one)) return undefined;
+  if (/[`<>{}|\\]|:\/\/|(^|[\s"'(])[~.]{0,2}\/|\w\/\w+\/|[.!?…](\s|$)/.test(one)) return undefined;
+  const first = /^\p{L}+/u.exec(one)?.[0];
+  if (first === undefined || NO_ACT.test(first)) return undefined;
+  // Its own capital goes ("Delete" after "wants to"); a word written in capitals stays ("SSH into the server").
+  return /^\p{Lu}\p{Ll}/u.test(one) || /^\p{Lu}\s/u.test(one) ? one.charAt(0).toLowerCase() + one.slice(1) : one;
+}
+/** Words a description that isn't an act begins with. */
+const NO_ACT = /^(the|a|an|this|that|these|those|i|it|its|we|you|your|my|not|no|yes|please|now|just|(?!bring$|ping$|sing$|string$)\p{L}+ing)$/iu;

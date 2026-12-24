@@ -24,6 +24,8 @@ import { fileToolRefusal } from "../file-tool-fence";
 import { writerDenials } from "../sandbox/writers";
 import { closePair, make as makePair } from "./pair";
 import { waitFor, World, type WorldOptions } from "./world";
+import { MossSessionEvent } from "@waifucave/moss-protocol";
+import { projectRecords } from "../../sessions/wire";
 
 setDefaultTimeout(60_000);
 
@@ -44,7 +46,6 @@ function chat(w: World, o: ChatOptions = {}) {
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, localComputer: w.computer });
   broker.setBotNames((id) => (id === "alpha" ? "Alpha" : undefined));
   const cards: ApprovalRequest[] = [];
-  const told: string[] = [];
   const said: CardSay[] = [];
   let answer = o.answer ?? "approve";
   broker.watch((e) => {
@@ -67,7 +68,6 @@ function chat(w: World, o: ChatOptions = {}) {
   const ctx = { botId: "alpha", sessionId: "s_alpha", kind: "bot", computer: o.computer ?? w.computer, paths: { scratch: join(w.mossHome, "scratch", "alpha") }, caller: { kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" } } as unknown as BotSessionContext;
   const check = botApprovalCheck(broker, {
     hostTools: () => ["Agent"], levelOf: () => level, localComputer: w.computer,
-    recordCore: (_s, e) => void told.push(String(e.reason)),
     agentStart: agentStartPolicy({
       contained: async () => o.contained === true, backends, starts, running: (bot) => w.manager.running(bot),
       look: (q) => w.manager.lookAtStart(q), modelsOf: models, botModel: () => o.botModel,
@@ -81,7 +81,7 @@ function chat(w: World, o: ChatOptions = {}) {
   });
   const TASK = "Say hello.";
   return {
-    broker, cards, told, starts, keyAsked,
+    broker, cards, starts, keyAsked,
     /** The last card's sentence. */
     said: () => said.at(-1)!,
     answerWith: (a: typeof answer) => { answer = a; },
@@ -123,8 +123,6 @@ describe("the chat of 2026-12-22, the same calls in the same order", () => {
     expect(third.text).toContain("in home/Studio/.moss/scratch/alpha.");
     expect(c.cards).toHaveLength(1);
     await waitFor(() => running(w).length === 1, "the agent running");
-    // The person wasn't told of the bot's own tries.
-    expect(c.told).toEqual([]);
   });
 
   test("only one model has that word: the first call is the one card and the running agent, on that model", async () => {
@@ -142,6 +140,26 @@ describe("the chat of 2026-12-22, the same calls in the same order", () => {
     expect(await c.call({ worker: "fake/fake-model-b", root: asWritten(w) })).toMatchObject({ asked: 1, ok: true });
     expect(running(w)).toHaveLength(1);
     expect(w.report("config")).toMatchObject([{ option: "model", value: "fake-model-b" }]);
+  });
+});
+
+describe("the card of a started agent, in the conversation that started it", () => {
+  const signedIn = (w: World, yes: boolean) => writeFileSync(w.agent.config, JSON.stringify({ ...JSON.parse(readFileSync(w.agent.config, "utf8")), signedIn: yes }));
+  test("it comes from the start itself, once, when the agent is up; a declined start and one that doesn't come up leave nothing the chat shows", async () => {
+    const w = world({ durableHost: true });
+    const shown = () => projectRecords(w.host.history("s_alpha"), { kind: "bot" }).filter((e) => e.type.startsWith("agent"));
+    const c = chat(w, { answer: "deny" });
+    expect((await c.call({ worker: "fake" })).ok).toBe(false);
+    c.answerWith("approve");
+    signedIn(w, false);
+    expect((await c.call({ worker: "fake" })).text).toStartWith("Not started: fake didn't come up: ");
+    await Bun.sleep(50);
+    expect(shown()).toEqual([]);
+    signedIn(w, true);
+    expect((await c.call({ worker: "fake", description: "Move the settings page" })).ok).toBe(true);
+    await waitFor(() => shown().length > 0, "the agent's card");
+    expect(shown()).toEqual([expect.objectContaining({ type: "agent_opened", agent: running(w)[0]!.id, backend: "fake", computer: "Studio", title: "Move the settings page", sessionId: "s_alpha" })]);
+    expect(MossSessionEvent.safeParse(shown()[0]).success).toBe(true);
   });
 });
 
@@ -163,14 +181,12 @@ describe("nothing is asked that can't work", () => {
       expect(r.text).not.toContain("\n");
     }
     expect(running(w)).toEqual([]);
-    expect(c.told).toEqual([]);
   });
 
-  test("a start the person declines is told to them and to the bot, and uses nothing up", async () => {
+  test("a start the person declines is told to the bot, and uses nothing up", async () => {
     const w = world();
     const c = chat(w, { answer: "deny", perBot: () => 1 });
     expect(await c.call({ worker: "fake" })).toMatchObject({ asked: 1, ok: false, text: "Agent was refused: the person declined it." });
-    expect(c.told).toHaveLength(1);
     // The next try asks again: a no is no yes.
     c.answerWith("approve");
     expect(await c.call({ worker: "fake" })).toMatchObject({ asked: 1, ok: true });
@@ -341,14 +357,13 @@ describe("a start that uses a key MOSS holds for the person", () => {
 });
 
 describe("Agents per bot", () => {
-  test("at the limit a start is refused at once with no card, naming the agents; the person is told in the conversation; nothing starts later", async () => {
+  test("at the limit a start is refused at once with no card, naming the agents; nothing starts later", async () => {
     const w = world({ script: [[{ wait: true }], [{ wait: true }], [{ wait: true }]] });
     let n = 2;
     const c = chat(w, { level: "automatic", perBot: () => n });
     for (const title of ["Tidy notes", "Write tests"]) expect((await c.call({ worker: "fake", description: title })).ok).toBe(true);
     const full = await c.call({ worker: "fake" });
     expect(full).toEqual({ asked: 0, ok: false, text: `Not started: 2 of 2 agents are running (Tidy notes, Write tests). Wait for one to finish (its report comes to you) or stop one with TaskStop, or the person can raise "Agents per bot" in Settings.` });
-    expect(c.told).toEqual([`2 of 2 agents are running (Tidy notes, Write tests). Stop one, or raise "Agents per bot" in Settings.`]);
     await w.manager.stop(running(w)[0]!.id, { bot: "alpha" });
     await Bun.sleep(300);
     expect(running(w)).toHaveLength(1);
@@ -491,9 +506,13 @@ describe("another environment", () => {
   });
 
   test("a root alone says which environment it is", async () => {
-    const p = makePair({ a: { level: "automatic" }, b: { level: "automatic", script: [[{ wait: true }]] } });
+    const p = makePair({ a: { level: "automatic", durableHost: true }, b: { level: "automatic", script: [[{ wait: true }]] } });
     const c = chat(p.a, { level: "automatic" });
     expect(await c.call({ worker: "fake", root: "home/Laptop/project1" })).toMatchObject({ asked: 0, ok: true });
     expect(p.a.manager.sessionHooks().agents.list().map((v) => v.computer)).toEqual(["Laptop"]);
+    // Its card is in the conversation here, and names the environment it runs on.
+    const shown = () => projectRecords(p.a.host.history("s_alpha"), { kind: "bot" }).filter((e) => e.type === "agent_opened");
+    await waitFor(() => shown().length > 0, "the agent's card");
+    expect(shown()).toMatchObject([{ agent: p.a.manager.sessionHooks().agents.list()[0]!.id, backend: "fake", computer: "Laptop" }]);
   });
 });

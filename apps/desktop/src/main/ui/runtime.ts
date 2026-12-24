@@ -29,8 +29,8 @@ import { alwaysSentence, summarize as summarizeCard } from "../card-summary";
 import type { NextLevel } from "../card-extras";
 
 /** The one-time yes says so where it stands beside its menu or as the only yes on show: "Allow once". */
-const onceOf = (label: string, look: SealedLook | undefined, option: { kind: string; remember?: string }): string =>
-  label === "Approve" && option.kind === "approve" && option.remember === undefined && (look === "compact" || look === "split" || look === "key") ? "Allow once" : label;
+const onceOf = (label: string, look: SealedLook | undefined, option: { id?: string; kind: string; remember?: string }): string =>
+  (label === "Approve" || (label === "Allow" && option.id === "approve")) && option.kind === "approve" && option.remember === undefined && (look === "compact" || look === "split" || look === "key") ? "Allow once" : label;
 
 /** The cards with a plugin's files to read: a new plugin's OK and an update's. A connector's OK names no plugin: it is an address, with no files. */
 const reviewable = (card: Pick<SealedCard, "kind" | "pluginId" | "change">): boolean =>

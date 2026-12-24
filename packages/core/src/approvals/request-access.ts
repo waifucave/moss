@@ -20,7 +20,7 @@
 //     reach either way: the sandbox denies the network (macOS `(deny network*)`, Linux a new network namespace and
 //     `socket(AF_UNIX)` refused by seccomp), whatever folder is granted.
 import { lstatSync, readdirSync, realpathSync, type Dirent } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { Level, TurnOrigin } from "@waifucave/moss-protocol";
 import type { ApprovalBroker } from "../contracts/approval-broker";
 import type { BotSessionContext } from "../bots/service";
@@ -36,6 +36,7 @@ import { CONTROL } from "../fence/sandbox-settings";
 import { autoRunEntries } from "../contracts/fence";
 import { missingFolderKind, missingFolderSentence, runLaterExtras } from "../fence/run-later";
 import { outsideFolderVerdict, type OutsideDeps } from "./outside-folders";
+import { nameInLine } from "./title-name";
 
 export const REQUEST_ACCESS_TOOL = "RequestAccess";
 /** What a network request is answered with while the runtime can't filter by host. */
@@ -307,7 +308,7 @@ export async function openShellFolder(deps: RequestAccessDeps, ctx: BotSessionCo
       ...(cardSays === undefined ? {} : { cardAlways: true }),
       // The headline names the bot as the user sees it: the broker writes it from the bot side.
       headlineByBot: `wants write access to ${real} for shell commands`,
-      words: { may: `let its commands change ${shortFolder(plainOf(real))}` },
+      words: { title: "Change a folder?", says: `wants its commands to write in ${folderInLine(real, deps.home)}`, may: `let its commands change ${shortFolder(plainOf(real))}` },
       fields: {
         title: { type: "text", text: "Give shell commands write access" },
         reason: { type: "code", code: shownWhy },
@@ -321,6 +322,12 @@ export async function openShellFolder(deps: RequestAccessDeps, ctx: BotSessionCo
     deps.grants.grantFolder(ctx.sessionId, ctx.botId, real, d.remembered === true || d.by === "rule");
     return { ok: true, granted: real, say: "" };
   }
+}
+
+/** A folder in the card's sentence: one of the home's own by its name ("your Documents folder"), any other as the one under it. */
+function folderInLine(real: string, home: string): string {
+  const name = nameInLine(basename(real));
+  return name !== undefined && dirname(real) === home ? `your ${name} folder` : "this folder";
 }
 
 /** The tool for one bot session. */

@@ -18,6 +18,8 @@ import { said } from "../settings-list/change-words";
 import { ONLY_MOSS } from "../settings-list/bot-tools";
 import { BotRows, botFields, botRows, CARD_ROW_MAX, CARD_TEXT_MAX, changesSettings, code, editBotTool, fail, nameOf, row, unanswered, type RecordToolsDeps } from "./edit-bot";
 import type { CoreToolDef } from "./tools";
+import { nameInLine } from "../approvals/title-name";
+import { verbs } from "../approvals/verbs";
 
 export { CARD_TEXT_MAX, type RecordToolsDeps } from "./edit-bot";
 
@@ -34,7 +36,7 @@ export function recordToolDefs(deps: RecordToolsDeps, sessionId: string): CoreTo
   const ask = async (bot: string, fields: Partial<Record<CardFieldName, SealedValue>>, words: CardWords): Promise<ApprovalDecision | undefined> => {
     if (deps.approvals === undefined) return undefined;
     return deps.approvals.request({
-      kind: "confirm", session: sessionId, bot, origin: deps.host.turnOrigin(sessionId) ?? "bot", computers: [], effect: "other", fields, words,
+      kind: "confirm", session: sessionId, bot, origin: deps.host.turnOrigin(sessionId) ?? "bot", computers: [], effect: "other", fields, words, options: verbs("Make"),
     });
   };
   return [
@@ -88,7 +90,7 @@ export function recordToolDefs(deps: RecordToolsDeps, sessionId: string): CoreTo
               ...rest,
             ] },
             command: { ...code(p.input.instructions ?? ""), language: "markdown" } as SealedValue,
-          }, { labels: { source: "Asked by", detail: "The new bot", command: "Its instructions" } });
+          }, { labels: { source: "Asked by", detail: "The new bot", command: "Its instructions" }, title: "Make a new bot?", does: `make ${nameInLine(p.input.name) ?? "a bot"} with these instructions`, acts: nameInLine(p.input.name) === undefined ? ["detail"] : [] });
           if (decision === undefined) return fail("The bot wasn't made: MOSS can't ask the person here.");
           if (!decision.allowed || decision.by !== "card") return fail(unanswered(decision, "making that bot"));
           answered = true;
