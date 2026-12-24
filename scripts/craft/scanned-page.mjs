@@ -25,8 +25,9 @@ export async function scannedWords(context) {
   return lines;
 }
 
-// `large`: the same page as an A4 sheet at 600 dpi.
-export async function scannedPage(context, large = false) {
+// `kind`: true for one page, a number for so many of them, "large" for one as an A4 sheet at 600 dpi.
+export async function scannedPage(context, kind = true) {
+  const large = kind === "large", pages = typeof kind === "number" ? kind : 1;
   const [width, height] = large ? [4960, 7016] : [1240, 1604];
   const page = await context.newPage();
   const jpeg = Buffer.from(await page.evaluate(([width, height, written]) => {
@@ -41,12 +42,14 @@ export async function scannedPage(context, large = false) {
   }, [width, height, WRITTEN]), "base64");
   await page.close();
   const draw = "q 612 0 0 792 0 0 cm /Scan Do Q";
+  const leaf = Buffer.from("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /XObject << /Scan 5 0 R >> >> >>");
   const objects = [
     Buffer.from("<< /Type /Catalog /Pages 2 0 R >>"),
-    Buffer.from("<< /Type /Pages /Kids [3 0 R] /Count 1 >>"),
-    Buffer.from("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /XObject << /Scan 5 0 R >> >> >>"),
+    Buffer.from(`<< /Type /Pages /Kids [${["3 0 R", ...Array.from({ length: pages - 1 }, (_, i) => `${6 + i} 0 R`)].join(" ")}] /Count ${pages} >>`),
+    leaf,
     Buffer.from(`<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`),
     Buffer.concat([Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`), jpeg, Buffer.from("\nendstream")]),
+    ...Array.from({ length: pages - 1 }, () => leaf),
   ];
   const parts = [Buffer.from("%PDF-1.7\n")], offsets = [];
   let at = parts[0].length;

@@ -66,7 +66,7 @@ async function open(theme, size, { mac = false, scan = false, photo = false, rea
   });
   await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   if (scan) {
-    const body = await scannedPage(context, scan === "large");
+    const body = await scannedPage(context, scan);
     await context.route(origin + "/sample", route => route.fulfill({ body, contentType: "application/pdf", headers: { "Cross-Origin-Resource-Policy": "same-origin" } }));
   }
   // A stand-in for the computer's own text recognition (plugins/creative/client/reader.ts), which this runner has none of: it knows the scanned
