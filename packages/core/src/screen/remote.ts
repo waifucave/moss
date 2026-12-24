@@ -1,6 +1,6 @@
 // The person's own app watching and driving ANOTHER computer's screen, through this engine (A): protocol `screen.ts`,
 // "The person's own app watching ANOTHER computer". Engine A calls computer B's `screen.displays` and `screen.watch`
-// through `peer.call` as the person, takes B's `screen.stream` link stream as it arrives, opens `screen.control` to B, and
+// as the person through the one door (links/as-person.ts), takes B's `screen.stream` link stream as it arrives, opens `screen.control` to B, and
 // carries both to the app's view over a duplex the app side gave it (`attach`: the engine's core streams, `hub-port.ts`):
 //
 //   B screen.stream --frames, unchanged--> A --downlink--> app view        (kind 5 frames added: cursor events)
@@ -17,6 +17,7 @@ import { randomBytes } from "node:crypto";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkStream, LinkTransport } from "../contracts/link-transport";
 import { encodeStreamFrame, STREAM_FRAME_VERSION, STREAM_HEADER_BYTES, STREAM_MAX_PAYLOAD } from "../browser/stream";
+import type { AsPerson } from "../links/as-person";
 import { encodeScreenAck } from "./ack";
 import { ClipReader, clipBytes, type Clip } from "./clip";
 import { LineReader } from "./host";
@@ -78,6 +79,8 @@ export interface ScreenRemoteOptions {
   transport: Pick<LinkTransport, "connect" | "onStream" | "watch">;
   /** The device of a computer by its name (the person's own list), or undefined. */
   deviceOf(computer: string): string | undefined;
+  /** The person's own call there (links/as-person.ts). */
+  call: AsPerson;
   /** Puts what the person copied on B on this computer's clipboard; without it B is not told that this viewer takes any. */
   copy?: (clip: Clip) => Promise<void>;
   now?: () => number;
@@ -313,22 +316,14 @@ export class ScreenRemote {
 
   // -----------------------------------------------------------------------------------------------
 
-  /** One `peer.call` to `computer` as the person; the result B's method answered. */
-  private async call(computer: string, method: string, params: unknown): Promise<unknown> {
-    const device = this.o.deviceOf(computer);
-    if (device === undefined) throw new ScreenRemoteError("not_found", `no environment named ${computer}`);
-    let link;
+  /** One call to `computer` as the person; the result B's method answered. */
+  private async call(computer: string, method: string, params: Record<string, unknown>): Promise<unknown> {
+    if (this.o.deviceOf(computer) === undefined) throw new ScreenRemoteError("not_found", `no environment named ${computer}`);
     try {
-      link = await this.o.transport.connect(device);
+      return await this.o.call(computer, method, params);
     } catch (e) {
-      throw new ScreenRemoteError("offline", e instanceof Error ? e.message : `${computer} can't be reached`);
-    }
-    try {
-      const out = (await link.request("peer.call", { method, params, as: { kind: "user", client: "app" }, role: "remote" })) as { result?: unknown } | undefined;
-      return out?.result;
-    } catch (e) {
-      if (e instanceof ContractError && (e.code === "offline")) throw new ScreenRemoteError("offline", e.message);
-      throw new ScreenRemoteError(e instanceof ContractError && e.code === "refused" ? "refused" : "failed", e instanceof Error ? e.message : String(e));
+      const code = e instanceof ContractError ? e.code : undefined;
+      throw new ScreenRemoteError(code === "offline" || code === "computer_offline" ? "offline" : code === "refused" ? "refused" : "failed", e instanceof Error ? e.message : String(e));
     }
   }
 

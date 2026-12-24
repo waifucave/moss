@@ -18,7 +18,7 @@ export interface MountScreenOptions extends Omit<ScreenHostOptions, "helper"> {
   /** What can't be done from elsewhere while no one is here; this computer's own settings by default. */
   away?: () => Promise<string[]>;
   /** The person's own app watching another computer through this engine (`screen.remote.*`): the computer's device by its name. Left out: none. */
-  remote?: { deviceOf: ScreenRemoteOptions["deviceOf"]; attachMs?: number };
+  remote?: Pick<ScreenRemoteOptions, "deviceOf" | "call" | "attachMs">;
 }
 
 export interface MountedScreen {
@@ -36,7 +36,7 @@ export function mountScreen(o: MountScreenOptions): MountedScreen {
   const copy = "unavailable" in start ? undefined : start.copy;
   const host = new ScreenHost({ ...rest, transport, helper: start });
   const offStream = transport.onStream(SCREEN_CONTROL_LABEL, (stream, meta, from) => host.attachControl(stream, meta, from));
-  const remote = remoteOpts === undefined ? undefined : new ScreenRemote({ transport, ...(copy !== undefined ? { copy } : {}), deviceOf: remoteOpts.deviceOf, ...(remoteOpts.attachMs !== undefined ? { attachMs: remoteOpts.attachMs } : {}), ...(o.log !== undefined ? { log: o.log } : {}) });
+  const remote = remoteOpts === undefined ? undefined : new ScreenRemote({ transport, ...(copy !== undefined ? { copy } : {}), deviceOf: remoteOpts.deviceOf, call: remoteOpts.call, ...(remoteOpts.attachMs !== undefined ? { attachMs: remoteOpts.attachMs } : {}), ...(o.log !== undefined ? { log: o.log } : {}) });
   return {
     host,
     handlers: screenMethodHandlers({ host, ...(away !== undefined ? { away } : {}), ...(deviceOf !== undefined ? { deviceOf } : {}) }),

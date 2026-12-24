@@ -4,7 +4,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { SCREEN_FRAME_INPUT } from "@waifucave/moss-protocol";
 import { FakeLinkNetwork } from "../../src/contracts/fakes/link-transport";
-import { peerCall } from "../../src/links/peer-call";
+import { callsAsPerson, servesPerson } from "../person-there";
 import { mountScreen, RemoteHubPorts, ScreenRemote, encodeJsonFrame } from "../../src/screen";
 import { encodeScreenAck } from "../../src/screen/ack";
 import { StreamHub, type StreamEvent } from "../../src/streams/hub";
@@ -19,11 +19,8 @@ test("frames reach a view on the core streams byte for byte, its acks and inputs
   const net = new FakeLinkNetwork();
   const helper = new FakeHelper();
   const b = mountScreen({ transport: net.endpoint("B"), helper: { spawn: helper.spawn }, tuning: { idleMs: 25 }, helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });
-  net.endpoint("B").handle("peer.call", (params, from) => peerCall({
-    computer: () => "Studio", devices: {} as never, ledger: {} as never, render: {} as never, clock: { now: () => 1_000 },
-    dispatch: async (method, p, caller) => b.handlers[method]!(p, { caller }),
-  }, params, from));
-  const remote = new ScreenRemote({ transport: net.endpoint("A"), deviceOf: (n) => (n === "Studio" ? "B" : undefined), streamWaitMs: 300 });
+  servesPerson(net.endpoint("B"), b.handlers);
+  const remote = new ScreenRemote({ transport: net.endpoint("A"), deviceOf: (n) => (n === "Studio" ? "B" : undefined), call: callsAsPerson(net.endpoint("A"), (n) => (n === "Studio" ? "B" : undefined)), streamWaitMs: 300 });
   const hub = new StreamHub();
   const ports = new RemoteHubPorts({ hub, remote });
   stops.push(() => { remote.close(); b.close(); hub.close(); });
@@ -80,11 +77,8 @@ test("a second downlink for one session is refused, and the view's streams endin
   const net = new FakeLinkNetwork();
   const helper = new FakeHelper();
   const b = mountScreen({ transport: net.endpoint("B"), helper: { spawn: helper.spawn }, tuning: { idleMs: 25 }, helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });
-  net.endpoint("B").handle("peer.call", (params, from) => peerCall({
-    computer: () => "Studio", devices: {} as never, ledger: {} as never, render: {} as never, clock: { now: () => 1_000 },
-    dispatch: async (method, p, caller) => b.handlers[method]!(p, { caller }),
-  }, params, from));
-  const remote = new ScreenRemote({ transport: net.endpoint("A"), deviceOf: (n) => (n === "Studio" ? "B" : undefined), streamWaitMs: 300 });
+  servesPerson(net.endpoint("B"), b.handlers);
+  const remote = new ScreenRemote({ transport: net.endpoint("A"), deviceOf: (n) => (n === "Studio" ? "B" : undefined), call: callsAsPerson(net.endpoint("A"), (n) => (n === "Studio" ? "B" : undefined)), streamWaitMs: 300 });
   const hub = new StreamHub();
   const ports = new RemoteHubPorts({ hub, remote });
   stops.push(() => { remote.close(); b.close(); hub.close(); });
@@ -104,11 +98,8 @@ test("a session whose view opened only one half and never the other ends with an
   const net = new FakeLinkNetwork();
   const helper = new FakeHelper();
   const b = mountScreen({ transport: net.endpoint("B"), helper: { spawn: helper.spawn }, tuning: { idleMs: 25 }, helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });
-  net.endpoint("B").handle("peer.call", (params, from) => peerCall({
-    computer: () => "Studio", devices: {} as never, ledger: {} as never, render: {} as never, clock: { now: () => 1_000 },
-    dispatch: async (method, p, caller) => b.handlers[method]!(p, { caller }),
-  }, params, from));
-  const remote = new ScreenRemote({ transport: net.endpoint("A"), deviceOf: (n) => (n === "Studio" ? "B" : undefined), streamWaitMs: 300, attachMs: 40 });
+  servesPerson(net.endpoint("B"), b.handlers);
+  const remote = new ScreenRemote({ transport: net.endpoint("A"), deviceOf: (n) => (n === "Studio" ? "B" : undefined), call: callsAsPerson(net.endpoint("A"), (n) => (n === "Studio" ? "B" : undefined)), streamWaitMs: 300, attachMs: 40 });
   const hub = new StreamHub();
   const ports = new RemoteHubPorts({ hub, remote });
   stops.push(() => { remote.close(); b.close(); hub.close(); });
@@ -144,7 +135,7 @@ test("a session whose view opened only one half and never the other ends with an
 
 test("a disposed port set no longer hears sessions end", async () => {
   const net = new FakeLinkNetwork();
-  const remote = new ScreenRemote({ transport: net.endpoint("A"), deviceOf: () => undefined, streamWaitMs: 100 });
+  const remote = new ScreenRemote({ transport: net.endpoint("A"), deviceOf: () => undefined, call: callsAsPerson(net.endpoint("A"), () => undefined), streamWaitMs: 100 });
   const hub = new StreamHub();
   const ports = new RemoteHubPorts({ hub, remote });
   stops.push(() => { remote.close(); hub.close(); });

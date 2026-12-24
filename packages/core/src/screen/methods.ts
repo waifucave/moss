@@ -46,7 +46,7 @@ export function screenMethodHandlers(o: ScreenMethodOptions): Record<string, Met
   const away = o.away ?? awayReader(host.os);
   const deviceOf = (ctx: MethodContext): string => {
     const c = ctx.caller as Caller;
-    const device = o.deviceOf?.(ctx) ?? (c.kind === "peer" ? c.device : c.kind === "user" ? c.device : undefined);
+    const device = o.deviceOf?.(ctx) ?? ctx.from?.device ?? (c.kind === "peer" ? c.device : c.kind === "user" ? c.device : undefined);
     if (device === undefined) throw new MethodError(MOSS_ERR.ROLE_REFUSED, "a screen goes to a device: this call didn't come on a device's link");
     return device;
   };
