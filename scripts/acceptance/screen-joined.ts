@@ -232,19 +232,26 @@ function pictureRows(name: string, seen: Seen, seconds: number): { fps: number; 
   row(`${name}_picture_age_ms`, spread(seen.pictures.flatMap((p) => (p.age === null ? [] : [p.age]))));
   const decoder = spread(seen.pictures.flatMap((p) => (p.decoder === null ? [] : [p.decoder])));
   row(`${name}_decoder_ms_a_picture`, decoder);
+  row(`${name}_longest_without_a_picture_ms`, seen.pictures.slice(1).reduce((most, p, i) => Math.max(most, p.at - seen.pictures[i]!.at), 0));
   row(`${name}_sizes`, J(seen.sizes));
   row(`${name}_unreadable`, seen.pictures.filter((p) => p.stamp === null).length);
   return { fps, read: stamps.size, decoder };
 }
-/** What each program on this Mac has used of the processor so far, in seconds, by its process. */
-function used(): Map<string, { name: string; seconds: number }> {
-  const all = spawnSync("ps", ["-axo", "pid=,time=,comm="], { encoding: "utf8" }).stdout.split("\n").flatMap((l) => { const m = /^\s*(\d+)\s+(?:(\d+):)?(\d+):([\d.]+)\s+(.*)$/.exec(l); return m === null ? [] : [m]; });
-  return new Map(all.map((m) => [m[1]!, { name: basename(m[5]!), seconds: Number(m[2] ?? 0) * 3600 + Number(m[3]) * 60 + Number(m[4]) }]));
+/** What each program on this Mac has used of the processor so far, in seconds, by its process. One that runs a script is named by the script's file and
+ *  nothing else of its words; one that an engine or the app started, with who started it. */
+function used(roots: Record<string, string>): Map<string, { name: string; seconds: number }> {
+  const all = spawnSync("ps", ["-axo", "pid=,ppid=,time=,command="], { encoding: "utf8" }).stdout.split("\n").flatMap((l) => { const m = /^\s*(\d+)\s+(\d+)\s+(?:(\d+):)?(\d+):([\d.]+)\s+(.*)$/.exec(l); return m === null ? [] : [m]; });
+  const parent = new Map(all.map((m) => [m[1]!, m[2]!]));
+  const under = (pid: string): string => { for (let at: string | undefined = parent.get(pid), n = 0; at !== undefined && n < 20; at = parent.get(at), n++) if (roots[at] !== undefined) return `${roots[at]}'s `; return ""; };
+  return new Map(all.map((m) => {
+    const program = /^\/.*\/([^/]+)\.app\/Contents\/MacOS\//.exec(m[6]!)?.[1] ?? basename(m[6]!.split(" ")[0]!), script = /\s(?:[^\s]*\/)?([\w.-]+\.(?:ts|js|mjs))(?=\s|$)/.exec(m[6]!)?.[1];
+    return [m[1]!, { name: roots[m[1]!] ?? `${under(m[1]!)}${program}${script === undefined ? "" : ` ${script}`}`, seconds: Number(m[3] ?? 0) * 3600 + Number(m[4]) * 60 + Number(m[5]) }];
+  }));
 }
 /** Who used it since `before`, the most first: a slow picture on a busy runner is told from one of ours. */
-const busiest = (before: ReturnType<typeof used>, names: Record<string, string>): string => [...used()]
-  .map(([pid, p]) => ({ name: names[pid] ?? p.name, seconds: p.seconds - (before.get(pid)?.seconds ?? 0) })).filter((p) => p.seconds >= 0.05)
-  .sort((a, b) => b.seconds - a.seconds).slice(0, 10).map((p) => `${p.name} ${p.seconds.toFixed(1)}`).join(", ");
+const busiest = (before: ReturnType<typeof used>, roots: Record<string, string>): string => [...used(roots)]
+  .map(([pid, p]) => ({ name: p.name, seconds: p.seconds - (before.get(pid)?.seconds ?? 0) })).filter((p) => p.seconds >= 0.05)
+  .sort((x, y) => y.seconds - x.seconds).slice(0, 12).map((p) => `${p.name} ${p.seconds.toFixed(1)}`).join(", ");
 const numbersOf = async (session: string): Promise<string> => String(await cdp.evaluate(session, `document.querySelector("[data-screen-numbers]")?.innerText.replace(/\\n+/g, " | ") ?? "(none)"`));
 
 const noticeText = async (session: string): Promise<string> => String(await cdp.evaluate(session, `document.querySelector("[data-screen-notice]")?.innerText ?? "(no line)"`));
@@ -736,11 +743,11 @@ async function main(): Promise<void> {
     await until("the first picture", 30_000, () => docWith("[data-screen-view][data-phase=live]"));
     await sleep(500);
     await take(page);
-    const before = used();
+    const roots = { [String(process.pid)]: "this script", ...Object.fromEntries(children.map((c) => [String(c.proc.pid), c.name])) }, before = used(roots);
     await sleep(6_000);
     const seen = await take(page), watchedSizes = seen.sizes;
     const watched = pictureRows("watch", seen, 6);
-    row("watch_processor_seconds_of_6", `${busiest(before, { [String(alpha.proc.pid)]: "Alpha", [String(beta.proc.pid)]: "Beta" })} (${cpus().length} cores)`);
+    row("watch_processor_seconds_of_6", `${busiest(before, roots)} (${cpus().length} cores)`);
     row("watch_panel_says", await numbersOf(page));
     if (RELAY) check("watch_is_the_smaller_video", Object.keys(watchedSizes).every((s) => Number(s.split("x")[0]) <= 1280) && /Through a relay/.test(await numbersOf(page)), await noticeOf(page));
     check("watch_shows_video", watched.fps >= (RELAY ? 2 : 5), `${watched.fps} a second; the window's decoder had each picture for ${watched.decoder} ms`);
