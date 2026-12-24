@@ -29,6 +29,33 @@ import { encode } from "../links/codec";
 import type { DeviceKey } from "../identity/device-key";
 import { type AnswerKeyAlg, answerKeyBytes, publicKeyFromBase64, verifyEd25519, verifyKeySignature } from "../identity/keys";
 import { readJsonFile, writeJsonFile } from "./json-file";
+import type { BelongRecord, GroupSet, OutStatement } from "./belong";
+
+/** What this device keeps of the person's devices as one group (links/one-group.ts). An older engine leaves it as it is. */
+export interface BelongState extends GroupSet {
+  /** Which of its stays this device is in (`stayOf`), as its last pairing said. */
+  stay: number;
+  /** For a device paired here directly, the stay that pairing opened (none: its first). */
+  stays: Record<string, number>;
+  /** The devices the group's word took out here (or this computer's own removal): they come back when the group says so. One revoked and
+   *  not here was removed on this computer alone, before there was a group. */
+  cut: string[];
+  /** The computers whose hello named the group, so what they are sent they know. */
+  aware: string[];
+  /** Where each computer last said it is reached. Only hints for a dial, which proves the key. */
+  where: Record<string, Whereabouts>;
+  /** This device is out: the outs that said so, told at its door to a member that hasn't heard, and the members it had. */
+  parted?: { outs: OutStatement[]; from: string[] };
+}
+
+export interface Whereabouts {
+  relay?: string;
+  direct: string[];
+  /** The computer's own count: a later one replaces an earlier. */
+  n: number;
+}
+
+const NO_GROUP: BelongState = { ins: [], outs: [], stay: 0, stays: {}, cut: [], aware: [], where: {} };
 
 /** A pair of devices paired without an account (item 81). The pair's signing keys stay in the secret store. */
 export interface PairRecord {
@@ -126,6 +153,8 @@ interface FileShape {
   /** The keys this holder replaced, never taken again, even with their own valid registration (at most
    *  `MAX_RETIRED_PROGRAM_KEYS`). */
   programRetired?: Record<string, Partial<Record<Program, string[]>>>;
+  /** The person's devices as one group: the signed statements about who belongs. */
+  belong?: BelongState;
 }
 
 /** The held key's hand-over to the next one: its signature over `programAnswerKeyRotateStatement` (base64). */
@@ -211,6 +240,8 @@ export interface PendingRevoke {
   pair?: string;
   /** The group and the revoked member's key in it, to remove at the service, with every other key ever bound to it. */
   group?: { id: string; member: string; others?: string[] };
+  /** Not before this (ms): the computer the device was removed on tells the group's record first. */
+  groupAfter?: number;
 }
 
 /** What makes a peer take a device's answer key: the app's own registration of the key (signed by it), and the chain
@@ -307,6 +338,8 @@ export class FileDeviceRegistry implements DeviceRegistry {
   #rotationItems: FileDeviceRegistryOptions["rotationItems"];
   #oldNames: (() => ReadonlyArray<{ device?: string; name: string }>) | undefined;
   #state: FileShape;
+  /** When the record a new one replaces was made, by device. */
+  readonly #removedAt = new Map<string, number>();
 
   private constructor(path: string, state: FileShape, opts: FileDeviceRegistryOptions) {
     this.#path = path;
@@ -401,11 +434,11 @@ export class FileDeviceRegistry implements DeviceRegistry {
     const computer = device.runsCore ? { computer: this.#treeName(device.computer ?? device.name, device.id) } : {};
     // Recheck after the asynchronous id derivation. No await between eligibility, insertion and save.
     if (this.#find(device.id) || device.phoneParent !== undefined) throw new ContractError("refused", "invalid device registration");
-    const record: DeviceRecord = { ...stripUndefined(device), ...computer, addedAt: this.#clock.now(), addedBy: proof.via };
+    const record: DeviceRecord = { ...stripUndefined(device), ...computer, addedAt: this.#addedNow(device.id), addedBy: proof.via };
     if ("phoneParent" in proof) {
       const first = this.#find(proof.phoneParent);
       if (!first || first.kind !== "phone" || first.runsCore || first.revokedAt !== undefined || first.phoneParent || !first.app ||
-          !first.answerKey || !this.pairWith(first.id) || device.kind !== "phone" || device.runsCore || !device.app ||
+          !first.answerKey || !(this.pairWith(first.id) || first.addedBy === "group") || device.kind !== "phone" || device.runsCore || !device.app ||
           first.app === device.app || !device.answerKey || first.answerKey.publicKey === device.answerKey.publicKey ||
           first.os !== device.os || this.phoneFamily(first.id).length !== 1) throw new ContractError("refused", "this phone cannot add another app");
       record.phoneParent = first.id;
@@ -415,6 +448,73 @@ export class FileDeviceRegistry implements DeviceRegistry {
     this.#save();
     this.#listeners.emit({ type: "added", device: { ...record } });
     return { ...record };
+  }
+
+  /** A device that was removed comes back: by a new pairing the person confirmed (the caller adds it next). Only its
+   *  record goes; what was said about its keys goes with it, since the pairing brings them anew. */
+  clearRemoved(id: string): void {
+    const d = this.#find(id);
+    if (!d || d.revokedAt === undefined || id === this.#state.self) return;
+    this.#removedAt.set(id, d.addedAt);
+    this.#state.devices = this.#state.devices.filter((x) => x !== d);
+    delete this.#state.answerKeyGone[id];
+    delete this.#state.updates[id];
+    this.#save();
+  }
+
+  /** Takes in a device the group says belongs, by the record a member signed (devices/belong.ts read it: the way of
+   *  signatures to it was checked there). In place of a removed record of its, when it is back. */
+  addFromGroup(device: BelongRecord): DeviceRecord | undefined {
+    const had = this.#find(device.id);
+    if (device.id === this.#state.self || (had !== undefined && had.revokedAt === undefined)) return undefined;
+    if (nameProblem(device.name) !== null || !KINDS.includes(device.kind)) return undefined;
+    if (had !== undefined) this.clearRemoved(device.id);
+    const parent = device.phoneParent === undefined ? undefined : this.#find(device.phoneParent);
+    const { phoneParent: _p, computer: _c, ...rest } = device;
+    const record: DeviceRecord = {
+      ...stripUndefined(rest), ...(device.runsCore ? { computer: this.#treeName(device.computer ?? device.name, device.id) } : {}),
+      // A phone's second app is shown with its first only where that one is here, and no other second app is.
+      ...(parent?.kind === "phone" && parent.revokedAt === undefined && !parent.phoneParent && this.phoneFamily(parent.id).length === 1 ? { phoneParent: parent.id } : {}),
+      addedAt: this.#addedNow(device.id), addedBy: "group",
+    };
+    this.#state.devices.push(record);
+    this.#save();
+    this.#listeners.emit({ type: "added", device: { ...record } });
+    return { ...record };
+  }
+
+  /** The devices this one is no longer with: it left the person's devices, or was taken out. Their links are cut, and
+   *  the door tells a member that hasn't heard. */
+  async partFrom(ids: readonly string[]): Promise<void> {
+    const gone = ids.map((id) => this.#find(id)).filter((d): d is DeviceRecord => d !== undefined && d.revokedAt === undefined && d.id !== this.#state.self);
+    for (const d of gone) d.revokedAt = this.#clock.now();
+    await Promise.all(gone.map((d) => this.#finishRevoke(d.id, "this environment left your devices", true)));
+  }
+
+  /** What this device keeps of the group (its own copy: `setBelong` writes it back). */
+  belong(): BelongState {
+    return structuredClone({ ...NO_GROUP, ...this.#state.belong });
+  }
+
+  setBelong(state: BelongState): void {
+    this.#state.belong = state;
+    this.#save();
+  }
+
+  /** Whether a removed device that dials in is told why at the door (it is a computer the group's word took out, or one
+   *  this device parted from), rather than only turned away. */
+  toldAtDoor(id: string): boolean {
+    const d = this.#find(id);
+    const b = this.#state.belong;
+    return d !== undefined && d.revokedAt !== undefined && d.runsCore && b !== undefined && (b.cut.includes(id) || b.parted?.from.includes(id) === true);
+  }
+
+  /** When a record is made, never the same as the one before it for that device: a record made anew is another pairing
+   *  (`pairingOf` in the links reads it). */
+  #addedNow(id: string): number {
+    const before = this.#removedAt.get(id);
+    const now = this.#clock.now();
+    return before !== undefined && now <= before ? before + 1 : now;
   }
 
   /** Where the old names of the computers come from (the computer node, once it is up): a name another computer had
@@ -441,7 +541,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
     await Promise.all(active.map((member) => this.#finishRevoke(member, reason)));
   }
 
-  async #finishRevoke(id: string, reason?: string): Promise<void> {
+  async #finishRevoke(id: string, reason?: string, parted = false): Promise<void> {
     const d = this.#find(id);
     if (!d) throw new ContractError("not_found", `no device ${id}`);
     if (d.revokedAt === undefined) return;
@@ -455,14 +555,14 @@ export class FileDeviceRegistry implements DeviceRegistry {
     }
     for (const p of this.#state.pairs) if (p.peer === id && p.endedAt === undefined) p.endedAt = d.revokedAt;
     if (this.#state.group) delete this.#state.group.members[id];
-    const items = this.#rotationItems ? await this.#rotationItems().catch((): RotationRecord["items"] => []) : [];
+    const items = this.#rotationItems && !parted ? await this.#rotationItems().catch((): RotationRecord["items"] => []) : [];
     if (items.length > 0) {
       this.#state.rotations.push({ device: id, startedAt: d.revokedAt, items: items.map((i) => ({ owner: i.owner, name: i.name })) });
     }
     this.#save();
     // A card waiting on one of its keys is withdrawn.
     for (const program of hadPending) this.#programListeners.emit({ type: "settled", device: id, program });
-    this.#listeners.emit({ type: "revoked", id, ...(reason === undefined ? {} : { reason }) });
+    this.#listeners.emit({ type: "revoked", id, ...(reason === undefined ? {} : { reason }), ...(parted ? { parted: true as const } : {}) });
   }
 
   async rename(id: string, name: string): Promise<void> {
@@ -825,6 +925,12 @@ export class FileDeviceRegistry implements DeviceRegistry {
     return { ...record };
   }
 
+  /** Forgets a pair that never got its two signatures (its keys here mean nothing to anyone). */
+  dropPair(pairId: string): void {
+    this.#state.pairs = this.#state.pairs.filter((x) => x.pairId !== pairId);
+    this.#save();
+  }
+
   /** A pair registration signed again (its statements' `t` had passed the service's window). */
   setPairRegistration(pairId: string, registration: NonNullable<PairRecord["registration"]>): void {
     const p = this.#state.pairs.find((x) => x.pairId === pairId);
@@ -846,6 +952,8 @@ export class FileDeviceRegistry implements DeviceRegistry {
 
   setGroup(group: GroupRecord): void {
     this.#state.group = { ...group, members: { ...group.members } };
+    // In it again, it isn't one this device left.
+    delete this.#state.groupsLeft[group.id];
     this.#save();
   }
 
@@ -863,6 +971,14 @@ export class FileDeviceRegistry implements DeviceRegistry {
     ever[device] = [...new Set([...(ever[device] ?? []), key])];
     this.#save();
     return true;
+  }
+
+  /** Binds a device's new key in place of one the service no longer lists (it was dropped there, and joined again). */
+  rebindGroupMember(device: string, key: string): void {
+    const g = this.#state.group;
+    if (!g || key === g.ownKey || Object.entries(g.members).some(([d, m]) => d !== device && m.key === key)) return;
+    delete g.members[device];
+    this.addGroupMember(device, key);
   }
 
   /** Every key this group record ever bound to `device` (its current one among them). */
@@ -891,6 +1007,11 @@ export class FileDeviceRegistry implements DeviceRegistry {
     this.#state.groupsLeft[g.id] = { at: this.#clock.now(), how };
     delete this.#state.group;
     this.#save();
+  }
+
+  /** The groups this device left for another one (not those it was removed from), the latest last. */
+  groupsLeftFor(): string[] {
+    return Object.entries(this.#state.groupsLeft).filter(([, l]) => l.how !== "removed").sort((a, b) => a[1].at - b[1].at).slice(-32).map(([id]) => id);
   }
 
   groupLeft(id: string): { at: number; how: GroupLeaving } | undefined {

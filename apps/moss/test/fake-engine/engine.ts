@@ -873,6 +873,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         }
         return { ok: true };
       case "device.revoke":
+      case "device.leave":
+      case "device.addBack":
         return { applied: false, card: "card_revoke" };
       case "plugin.auth.list":
         if (params.id === "moss/model-anthropic") return { auth: [{ index: 0, method: "api-key", state: "signed-in", ...authOrigin }] };

@@ -28,6 +28,8 @@ import type { PairingService, PairingState } from "../links/pairing";
 import { cleanName, nameProblem } from "./names";
 import { terminalChangeWords, type TerminalChange, type TerminalChanges } from "./terminal-changes";
 import { type RevokeOptions, revokeDevice } from "./account-devices";
+import type { BelongRecord } from "./belong";
+import { LINK_FEATURE_ONE_GROUP } from "../links/one-group";
 import type { FileDeviceRegistry } from "./registry";
 import { ANSWER_KEY_ROTATE_MAX_SKEW_MS, type AnswerKeyRotationRefusal, rotateOwnAnswerKey } from "../approvals/answer-key-rotation";
 
@@ -134,6 +136,10 @@ export interface DevicesMethodsDeps {
   /** The main computer (the links' `main`); without it `main.*` answer that there's no lease here. */
   main?: Pick<MainComputerHandle, "lease" | "coordinator">;
   account?: AccountClient;
+  /** The person's devices as one group (the links' `oneGroup`). */
+  oneGroup?: { leave(): Promise<void>; removedHere(): BelongRecord[]; addBack(id: string): DeviceRecord; members(): BelongRecord[] };
+  /** Where a computer is reached (the links' `whereIs`). */
+  whereIs?(id: string): { relay?: string; addrs: string[] };
   clock: Clock;
   openCard: CardOpener;
   /** What revocation's fan-out needs beyond the registry. */
@@ -182,6 +188,11 @@ export const REVOKE_WORDS = {
   off: "It is off now: it loses access at once, and deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers.",
   on: "It loses access and deletes its copies of your keys at once. If you lost it, change your keys at their providers.",
   noKeys: "It loses access at once.",
+} as const;
+
+/** What the card to leave says: on whichever device it is pressed, in one line. */
+export const LEAVE_WORDS = {
+  computer: "It is alone at once and deletes the keys it has from the others. The others list it until they hear of it.",
 } as const;
 
 export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodHandler> {
@@ -334,11 +345,75 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
   };
   if ((deps.terminalChanges?.pending().length ?? 0) > 0) watchArrivals();
 
-  return {
+  /** A change made here: at once from the person's own terminal with none of their apps or phones connected, else once its card is answered. */
+  const confirmed = async (ctx: MethodContext, run: () => Promise<void> | void, card: ApprovalRequest): Promise<ChangeResult> => {
+    if (inTerminal(ctx) && deps.personAt?.() !== true) {
+      await run();
+      return { applied: true };
+    }
+    const opened = await deps.openCard(card);
+    if (!opened.card) {
+      if (!(await opened.allowed)) throw new MethodError(ERR.INVALID_REQUEST, "refused");
+      await run();
+      return { applied: true };
+    }
+    void opened.allowed.then((ok) => (ok ? run() : undefined)).catch((e: unknown) => deps.log?.(`[devices] a change after its card's yes: ${e instanceof Error ? e.message : String(e)}`));
+    return { applied: false, card: opened.card };
+  };
+
+  const methods: Record<string, MethodHandler> = {
     [M.deviceList.name]: handler(M.deviceList, () => {
       const main = deps.main === undefined ? null : mainForList(deps.main);
       const self = registry.self().id;
-      return { devices: registry.list().filter((d) => !d.phoneParent).map((d) => listedDevice(registry, deps.transport, d, self, d.id === main, deps.programKeys?.registrations(self))) };
+      const removedHere = (deps.oneGroup?.removedHere() ?? []).filter((d) => d.phoneParent === undefined);
+      return {
+        ...(removedHere.length > 0 ? { removedHere: removedHere.map((d) => deviceView({ ...d, addedAt: registry.get(d.id)?.addedAt ?? 0, addedBy: "group" }, self, undefined)) } : {}),
+        devices: registry.list().filter((d) => !d.phoneParent).map((d) => listedDevice(registry, deps.transport, d, self, d.id === main, deps.programKeys?.registrations(self))),
+      };
+    }),
+
+    // A paired phone's own reading: every environment of the person's it may link with, and where each is reached.
+    [M.deviceEnvironments.name]: handler(M.deviceEnvironments, (_p, ctx) => {
+      requireUser(ctx, "read their environments");
+      const main = deps.main === undefined ? null : mainForList(deps.main);
+      const self = registry.self().id;
+      // One on an older MOSS, which a phone of another environment's can't link with, is left out.
+      const members = new Set((deps.oneGroup?.members() ?? []).map((m) => m.id));
+      return {
+        environments: registry.list().filter((d) => d.runsCore && (d.id === self || members.has(d.id))).slice(0, 64).map((d) => {
+          const at = deps.whereIs?.(d.id);
+          return {
+            id: d.id, name: d.name, publicKey: d.publicKey, isThis: d.id === self, isMain: d.id === main, online: d.id === self || linkOf(deps.transport, d.id)?.up === true,
+            ...(d.os === undefined ? {} : { os: d.os }), ...(d.computer === undefined ? {} : { computer: d.computer }),
+            ...(at?.relay === undefined ? {} : { relay: at.relay }), addrs: (at?.addrs ?? []).slice(0, 8),
+          };
+        }),
+      };
+    }),
+
+    [M.deviceLeave.name]: handler(M.deviceLeave, async (_p, ctx): Promise<ChangeResult> => {
+      requireUser(ctx, "leave their devices");
+      // From a paired phone it is the phone that leaves: its removal, asked by itself.
+      const phone = ctx.caller.kind === "user" && ctx.caller.device !== undefined ? registry.get(ctx.caller.device) : undefined;
+      if (phone !== undefined && phone.id !== registry.self().id) return (await methods[M.deviceRevoke.name]!({ id: phone.id }, ctx)) as ChangeResult;
+      if (deps.oneGroup === undefined) throw new MethodError(ERR.INVALID_REQUEST, "this environment has no other devices to leave");
+      const others = registry.list().filter((d) => d.id !== registry.self().id);
+      if (others.length === 0) throw new MethodError(ERR.INVALID_REQUEST, "this environment is with no other device");
+      const main = deps.main === undefined ? null : mainForList(deps.main);
+      if (main === registry.self().id && others.some((d) => d.runsCore)) throw new MethodError(ERR.INVALID_REQUEST, "this is the main environment: make another one the main one first");
+      const one = deps.oneGroup;
+      return confirmed(ctx, () => one.leave(), changeCard("device-revoke", verbs("Leave", "Stay"), "Leave your devices?", LEAVE_WORDS.computer, [
+        { label: "This environment", value: registry.self().name, name: true },
+      ], undefined, { thisOnly: true }));
+    }),
+
+    [M.deviceAddBack.name]: handler(M.deviceAddBack, async (p, ctx): Promise<ChangeResult> => {
+      requireUser(ctx, "add a device");
+      const d = deps.oneGroup?.removedHere().find((x) => x.id === p.id);
+      if (!d) throw new MethodError(ERR.NOT_FOUND, `no removed device ${p.id}`);
+      return confirmed(ctx, () => { deps.oneGroup!.addBack(p.id); }, changeCard("device-add", verbs("Add", "Don't add"), "Add this device back?", undefined, [
+        { label: "The device", value: d.name, name: true }, { label: "What it is", value: deviceKindWords(d.kind) },
+      ], undefined, { thisOnly: true }));
     }),
 
     [M.deviceRename.name]: handler(M.deviceRename, async (p, ctx): Promise<ChangeResult> => {
@@ -472,9 +547,14 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       if (!d || d.revokedAt !== undefined) throw new MethodError(ERR.NOT_FOUND, `no device ${p.device}`);
       if (!d.runsCore) throw new MethodError(ERR.INVALID_PARAMS, `${d.name} doesn't run MOSS's core, so it can't be the main environment`);
       if (p.device !== registry.self().id) {
-        // That computer's choice is its own: it shows its own card (any of the user's devices may answer it).
         try {
           const link = await deps.transport.connect(p.device);
+          // One of the person's group takes this one's word that the person confirmed it here: one card, where they are. An
+          // older MOSS shows its own.
+          if ((linkOf(deps.transport, p.device)?.features ?? []).includes(LINK_FEATURE_ONE_GROUP)) {
+            await link.request(MAIN_CHOOSE, { check: true });
+            return await confirmed(ctx, async () => { await link.request(MAIN_CHOOSE, { confirmed: true }, { timeoutMs: MAIN_CONFIRMED_MS }); }, mainCard(d.name, "Environment"));
+          }
           return await link.request<ChangeResult>(MAIN_CHOOSE, {});
         } catch (err) {
           if (isContractError(err, "offline")) throw new MethodError(MOSS_ERR.COMPUTER_OFFLINE, `${d.name} is offline: choose it while it's on`);
@@ -501,6 +581,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
 
     ...(deps.answerKey === false ? {} : answerKeyMethods({ registry: () => registry, clock: deps.clock, ...(deps.answerKeyRotation ? { answerKeyRotation: deps.answerKeyRotation } : {}) })),
   };
+  return methods;
 }
 
 /** What `device.answerKey.set` needs: the device registry as soon as it is open (until then the call is told to try
@@ -608,10 +689,13 @@ function mustMain(deps: Pick<DevicesMethodsDeps, "main">): NonNullable<DevicesMe
   return deps.main;
 }
 
-const mainCard = (name: string): ApprovalRequest => ({
+/** How long the chosen environment may take to become the main one: the bots' running turn ends first. */
+const MAIN_CONFIRMED_MS = 60_000;
+
+const mainCard = (name: string, label = "This environment"): ApprovalRequest => ({
   kind: "change", origin: "user", computers: [], effect: "other", change: "main-computer", options: verbs("Make main"),
   // This computer's name is a row of its own, never a word inside the engine's title (the add card does the same).
-  fields: { title: { type: "text", text: "Make this the main environment?" }, detail: { type: "rows", rows: [{ label: "This environment", value: name, name: true }] } },
+  fields: { title: { type: "text", text: "Make this the main environment?" }, detail: { type: "rows", rows: [{ label, value: name, name: true }] } },
 });
 
 /** Makes this computer the main one: at once from the user's terminal, otherwise once its card is approved. */
@@ -654,10 +738,21 @@ export function mountMainChoiceRequests(o: {
   /** Where a choice that couldn't move the lease after its card's yes says why. */
   log?: (line: string) => void;
 }): Unsubscribe {
-  return o.transport.handle(MAIN_CHOOSE, async (_raw, from) => {
+  return o.transport.handle(MAIN_CHOOSE, async (raw, from) => {
     const d = o.registry.get(from);
     if (!d || d.revokedAt !== undefined || !d.runsCore) throw new ContractError("refused", "only a paired environment asks");
     const self = o.registry.self();
+    // The person confirms where they press: asked first whether it can be, then told that they did.
+    const ask = (raw ?? {}) as { check?: unknown; confirmed?: unknown };
+    if (ask.check === true) {
+      await said(o.main.coordinator.checkChooseSelf(self.name));
+      return { ok: true };
+    }
+    if (ask.confirmed === true) {
+      await said(o.main.coordinator.checkChooseSelf(self.name));
+      await said(o.main.coordinator.chooseSelf());
+      return { applied: true };
+    }
     return chooseHere(o.main, o.openCard, self.name, false, o.log, true);
   });
 }

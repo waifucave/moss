@@ -14,6 +14,8 @@ export const changePolicy = {
   "secret.remove": "ask",
   "device.pair.begin": "owner",
   "device.revoke": "owner",
+  "device.leave": "owner",
+  "device.addBack": "owner",
   "plugin.auth.signOut": "owner", // Removes the stored provider key or sign-in credential.
   "plugin.remove": "owner",
   "plugin.update": "owner",

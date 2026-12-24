@@ -3,6 +3,9 @@
 // the lease over; recovery after another member removed this one (lane I's proposal, the two-voter case); and
 // registrations past the service's 10-minute window signed again over the link. The service is lane H's stand-in,
 // which follows lane I's "Group recovery" proposal.
+//
+// These are the rules between computers on an older MOSS (`oneGroup: false`), which ask the person by card at every hop.
+// Between two that keep the person's devices as one group nothing asks: one-group.test.ts.
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -56,7 +59,7 @@ async function daemon(net: MemoryNetwork, hs: FakeHandshake, name: string, o: { 
   const broker = new FakeApprovalBroker({ clock: new FakeClock() });
   const links = await startDeviceLinks({
     home: mkdtempSync(join(tmpdir(), "moss-h-group-")), store, clock, self: { name }, wire: (k) => net.endpoint(k.publicKey),
-    handshake: client, openCard: brokerCardOpener(broker), mainComputer: false, driver: false,
+    handshake: client, openCard: brokerCardOpener(broker), mainComputer: false, driver: false, oneGroup: false,
     ...(process.env.LANE_H_DEBUG ? { log: (l: string) => console.error(`${name} ${l}`) } : {}),
   });
   stops.push(() => links.close());
