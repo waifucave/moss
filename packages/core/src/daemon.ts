@@ -305,7 +305,7 @@ import { defaultPlace, ReleaseService, releaseHandlers } from "./update/release-
 import { UPDATE_RESTART_EXIT_CODE } from "./platform/login/supervise";
 import { appPeerRequirement } from "./platform/peer-signature";
 import { DEVELOPER_ID_CLAUSES } from "./bundled-identities";
-import { SESSIONS_METHODS, APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
+import { APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
 import { SecretPrompts } from "./settings-list/secret-prompts";
 import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
 import { fencedPath } from "./computers/fenced-executor";

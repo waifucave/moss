@@ -363,9 +363,9 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
   };
   const rests = (): Promise<unknown> => until("the session to rest on Beta", 60_000, async () => (await beta.app.request<{ session: { status?: string } }>("session.get", { id: session })).session.status === "idle");
   /** Asks, in the window on Alpha, for one command on Beta; its card as Beta raised it. */
-  const ask = async (file: string): Promise<string> => {
+  const ask = async (file: string, first = ""): Promise<string> => {
     await rests();
-    await say(`ACCEPTANCE-CALLS ${J([{ tool: "Bash", input: { command: `touch ${file}`, description: `Create ${file}` } }])}`);
+    await say(`ACCEPTANCE-CALLS ${J([{ tool: "Bash", input: { command: `${first}touch ${file}`, description: `Create ${file}` } }])}`);
     return (await until(`Beta's card for ${file}`, 90_000, async () => (await cardsOf(beta))[0])).id;
   };
 
@@ -404,6 +404,18 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     await beta.app.request("presence.report", { windows: [] });
     check("answered_on_beta_it_goes_here_too", said.accepted && await until("the card gone here", 20_000, async () => (await cardsOf(alpha)).length === 0 && (await allow(second)) === undefined).then(() => true, () => false), said.reason ?? "");
     check("denied_there_nothing_ran", !existsSync(join(work, "second.txt")));
+
+    // Stop pressed here while a command runs there: the command ends on Beta, and what came after it never runs. (An act on a session, by the one door.)
+    const long = await ask("after-stop.txt", "echo on > running.txt && perl -e 'sleep 45' && ");
+    await until("the long command's buttons in the window", 45_000, () => allow(long));
+    await sleep(1_500);
+    const go = await until("Allow once", 20_000, () => allow(long));
+    await cdp.click(go.doc, go.x, go.y);
+    await until("the command to run on Beta", 60_000, () => existsSync(join(work, "running.txt")));
+    await press("Stop", ".cl-composer__stop");
+    check("stop_pressed_here_ends_it_on_beta", await rests().then(() => true, () => false));
+    await sleep(50_000);
+    check("and_nothing_after_it_ran", !existsSync(join(work, "after-stop.txt")));
 
     // Beta away: the card stays, and says so before anyone presses.
     const third = await ask("third.txt");
