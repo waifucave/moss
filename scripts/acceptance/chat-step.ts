@@ -2,11 +2,13 @@
 // commands run in without a card; a message of it written anew, its two versions, and both gone with one delete.
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import type { SessionView } from "@waifucave/moss-protocol";
 import { picture } from "./code-voice-step";
 import { fail, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
 export const CHAT_STEP = "a chat in MOSS Code: started with the switch at the top, its command runs in the chat's own folder without a card; a message written anew goes on from there, both versions are reached with the arrows, the sidebar has one row for them, and one delete takes both with their folders";
+
+/** What of a session this row reads. */
+interface Listed { id: string; status?: string; chat?: { version?: { root: string } } }
 
 const START_BOX = ".cv-start__field";
 const MADE = "eggs and flour";
@@ -16,7 +18,7 @@ export async function chatStep(ctx: ExampleCtx): Promise<string> {
   const { cdp, rpc } = ctx;
   const done: string[] = [];
   let first: string | undefined;
-  const chats = async () => (await rpc.request<{ sessions: SessionView[] }>("session.list", { kinds: ["coding"] })).sessions.filter((s) => s.chat !== undefined);
+  const chats = async () => (await rpc.request<{ sessions: Listed[] }>("session.list", { kinds: ["coding"] })).sessions.filter((s) => s.chat !== undefined);
   /** What each document of the window answers to `js`, those that answer nothing left out. */
   const seen = async (js: string): Promise<{ doc: string; says: string }[]> => (await Promise.all((await treeDocs(cdp)).map(async (d) => ({ doc: d.session, says: String((await cdp.evaluate(d.session, js).catch(() => "")) ?? "") })))).filter((x) => x.says !== "");
   const talk = async () => (await seen("document.querySelector('.cl-conv__viewport')?.innerText ?? ''")).map((x) => x.says).join(" | ");
@@ -44,8 +46,9 @@ export async function chatStep(ctx: ExampleCtx): Promise<string> {
     await until("Send, ready", 20_000, async () => ((await cdp.evaluate(box, "(() => { const b = document.querySelector('.cv-start__send'); return b !== null && !b.disabled; })()")) === true ? true : undefined));
     await press("Send", ".cv-start__send");
     const made = await until("the chat in the engine's list", 60_000, async () => (await chats()).find((s) => !had.has(s.id)));
-    first = made.id;
-    const list = join(folder(first), "list.txt");
+    const one = made.id;
+    first = one;
+    const list = join(folder(one), "list.txt");
     await until("the file its command wrote, in the chat's own folder", 90_000, () => (existsSync(list) && readFileSync(list, "utf8") === MADE ? true : undefined), async () => {
       const cards = (await rpc.request<{ cards: { kind: string; session?: string }[] }>("card.list", {})).cards.filter((c) => c.session === first);
       return `${cards.length} card(s) of the chat wait; the conversation says: ${(await talk()).slice(-400)}`;
@@ -53,10 +56,10 @@ export async function chatStep(ctx: ExampleCtx): Promise<string> {
     done.push("a chat started with the switch wrote a file with a command, in its own folder and with no card");
 
     const rest = (id: string) => until("the chat at rest", 60_000, async () => ((await chats()).find((s) => s.id === id)?.status === "running" ? undefined : true));
-    await rest(first);
+    await rest(one);
     await rpc.request("session.send", { id: first, message: { text: FIRST, clientMessageId: crypto.randomUUID() } });
     await shows(`ACCEPTANCE-REPLY-OK ${FIRST}`);
-    await rest(first);
+    await rest(one);
     const doc = await press("Edit, under the last message", ".cl-conv-user:last-of-type [data-asked=edit], [data-asked=edit]");
     await until("the message as a field", 10_000, async () => ((await cdp.evaluate(doc, `document.querySelector('.cl-conv-user__field')?.value === ${JSON.stringify(FIRST)}`)) === true ? true : undefined));
     await cdp.evaluate(doc, "document.querySelector('.cl-conv-user__field').select()");
