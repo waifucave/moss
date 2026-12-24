@@ -146,6 +146,8 @@ export interface OneAtATimeView {
 }
 
 export interface SettingsModalProps {
+  /** False until every section is known: the list is drawn then, so none that comes later moves the ones under it. Left out: it is known. */
+  listed?: boolean;
   /** MOSS uses the shared window without the coding group. */
   app?: "moss" | "code";
   /** The settings list and its neighbours (door.ts); undefined while the host can't reach them. */
