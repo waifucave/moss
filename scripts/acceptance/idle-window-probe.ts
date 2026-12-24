@@ -92,7 +92,51 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
     }
     out(`nothing to press at ${selector}`);
   };
-  await scene("the first page");
   for (const id of ids.slice(0, 4)) { await press(`[data-session=${JSON.stringify(id)}]`); await sleep(2_000); }
   await scene("a session at rest, four tabs");
+  /** The same four marks drawn another way, in place: 4 s a breath, five pieces, 16 px. */
+  const other = (way: string) => `(() => {
+    const px = 16, n = 5, S = 4000, N = 48;
+    const piece = (j) => { const a = (j / n) * 2 * Math.PI, b = ((j + 0.9) / n) * 2 * Math.PI; return [[1, 1], [1 + 6 * Math.cos(a), 1 + 6 * Math.sin(a)], [1 + 6 * Math.cos((a + b) / 2), 1 + 6 * Math.sin((a + b) / 2)], [1 + 6 * Math.cos(b), 1 + 6 * Math.sin(b)]].map(([x, y]) => [x + 7, y + 7]); };
+    const off = (j, t) => { const a = ((j + 0.45) / n) * 2 * Math.PI, k = (1 - Math.cos(2 * Math.PI * t)) / 2; return [Math.cos(a) * k, Math.sin(a) * k]; };
+    const marks = [...document.querySelectorAll("[data-shard] .moss-shard__svg")];
+    clearInterval(window.__idleTimer);
+    for (const m of marks) { m.__was ??= m.innerHTML; m.innerHTML = ""; }
+    const way = ${JSON.stringify(way)};
+    if (way === "was") { for (const m of marks) m.innerHTML = m.__was; return marks.length; }
+    if (way === "canvas") {
+      const cs = marks.map((m) => { const c = document.createElement("canvas"); const r = devicePixelRatio; c.width = c.height = px * r; c.style.cssText = "width:16px;height:16px;display:block"; m.append(c); const g = c.getContext("2d"); g.scale(r, r); g.fillStyle = getComputedStyle(m).color; return g; });
+      const draw = () => { const t = (performance.now() % S) / S; for (const g of cs) { g.clearRect(0, 0, px, px); for (let j = 0; j < n; j++) { const [dx, dy] = off(j, t); g.beginPath(); for (const [x, y] of piece(j)) g.lineTo(x + dx, y + dy); g.fill(); } } };
+      window.__idleTimer = setInterval(draw, 1000 / 12); draw();
+      return marks.length;
+    }
+    if (way === "strip") {
+      let d = "";
+      for (let f = 0; f < N; f++) for (let j = 0; j < n; j++) { const [dx, dy] = off(j, f / N); d += "M" + piece(j).map(([x, y]) => (x + dx + f * px).toFixed(2) + " " + (y + dy).toFixed(2)).join("L") + "Z"; }
+      for (const m of marks) {
+        m.innerHTML = '<span style="display:block;width:16px;height:16px;overflow:hidden"><svg width="' + N * px + '" height="16" style="display:block;will-change:transform"><path fill="currentColor" d="' + d + '"/></svg></span>';
+        m.querySelector("svg").animate([{ transform: "translateX(0)" }, { transform: "translateX(-" + N * px + "px)" }], { duration: S, iterations: Infinity, easing: "steps(" + N + ")" });
+      }
+      return marks.length;
+    }
+    // Each piece a layer of its own, moved by the graphics part at every picture of the screen.
+    for (const m of marks) {
+      m.innerHTML = '<span style="display:block;position:relative;width:16px;height:16px">' + Array.from({ length: n }, (_, j) => '<svg width="16" height="16" style="position:absolute;inset:0;will-change:transform"><path fill="currentColor" d="M' + piece(j).map((p) => p.map((v) => v.toFixed(2)).join(" ")).join("L") + 'Z"/></svg>').join("") + "</span>";
+      [...m.querySelectorAll("svg")].forEach((e, j) => { const [x, y] = off(j, 0.5); e.animate([{ transform: "translate(0,0)" }, { transform: "translate(" + x + "px," + y + "px)" }, { transform: "translate(0,0)" }], { duration: S, iterations: Infinity, easing: "ease-in-out" }); });
+    }
+    return marks.length;
+  })()`;
+  const rate = async (what: string) => {
+    for (const d of await treeDocs(cdp)) {
+      const r = String(await cdp.evaluate(d.session, `document.querySelector("[data-shard]") === null ? "" : new Promise((ok) => { let n = 0; const from = performance.now(); const go = () => { n++; if (performance.now() - from > 4000) ok(((1000 * n) / (performance.now() - from)).toFixed(1)); else requestAnimationFrame(go); }; requestAnimationFrame(go); })`).catch((e) => String(e)));
+      if (r !== "") out(`${what}: the screen's own pace here is ${r} pictures/s`);
+    }
+  };
+  await rate("before");
+  for (const way of ["was", "layers", "strip", "canvas"]) for (const blur of [true, false]) {
+    for (const d of await treeDocs(cdp)) await cdp.evaluate(d.session, other(way)).catch((e) => out(`${way}: ${String(e)}`));
+    await everywhere(css("idle-glass", blur ? "" : "*, *::before, *::after { backdrop-filter: none !important; }"));
+    await sleep(4_000);
+    await sample(`marks drawn as ${way}${blur ? "" : ", no blur"}`, 30);
+  }
 }
