@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "page: only a page of another environment in the browser panel; sessions: only its sessions and their cards in the window (both without the screen's own checks); screen: only the screen, watched and driven from the panel"
+        description: "page: only a page of another environment in the browser panel; sessions: only its sessions and their cards in the window (both without the screen's own checks); screen: only the screen, watched and driven from the panel; start: none of these, but what MOSS's own programs use after a start with nobody there; start-profile: that, and where the engine itself spends it; start-packaged: the same of the engine as the release lays it out"
         type: string
         default: ""
 
@@ -34,8 +34,85 @@ permissions:
   packages: read
 
 jobs:
+  # What MOSS's own programs use of the processor after a start with nobody doing anything (scripts/acceptance/start-cost.ts).
+  start:
+    name: after a start · macos-26
+    if: ${{ inputs.only == 'start' || inputs.only == 'start-profile' || inputs.only == '' }}
+    runs-on: macos-26
+    timeout-minutes: 25
+    env:
+      MOSS_PINNED_BUN: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
+      - name: Install dependencies
+        timeout-minutes: 6
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build MOSS Code (the acceptance build) and Electron's binary
+        timeout-minutes: 10
+        working-directory: apps/desktop
+        run: |
+          set -e
+          bun run build --acceptance
+          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
+          [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js" || node "$pkg/install.js"
+          test -f "$pkg/path.txt"
+      - name: Start it twice, and look on
+        timeout-minutes: 10
+        run: mkdir -p /private/tmp/st && TMPDIR=/private/tmp/st bun scripts/acceptance/start-cost.ts ${{ inputs.only == 'start-profile' && '--profile' || '' }}
+
+  # The same of the test-marked engine as the release lays it out, alone: compiled, as a person has it.
+  start-packaged:
+    name: after a start, as the release lays it out · macos-26
+    if: ${{ inputs.only == 'start-packaged' }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      MOSS_PINNED_BUN: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        timeout-minutes: 6
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is the one ci.yml's RUST_TOOLCHAIN names
+        with:
+          toolchain: 1.99.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/link -> target
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: native/mount/macos/go.mod
+          cache: false
+      - name: The engine's folder as the release lays it out, signed ad hoc
+        timeout-minutes: 30
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GOTOOLCHAIN: local
+          CGO_ENABLED: "1"
+        run: bun scripts/ci/stage-packaged-mac.ts "$RUNNER_TEMP/packaged"
+      - name: Start it twice, and look on
+        timeout-minutes: 8
+        run: mkdir -p /private/tmp/st && TMPDIR=/private/tmp/st bun scripts/acceptance/start-cost.ts --engine "$RUNNER_TEMP/packaged/Resources/daemon"
+
   joined:
     name: joined · macos-26
+    if: ${{ inputs.only != 'start' && inputs.only != 'start-profile' && inputs.only != 'start-packaged' }}
     runs-on: macos-26
     timeout-minutes: 45
     env:

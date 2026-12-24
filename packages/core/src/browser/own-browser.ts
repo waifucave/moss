@@ -77,6 +77,8 @@ export interface OwnBrowserOptions {
   registry: UserRegistry;
   /** Starts the browser with a page, and leaves it to the person. */
   open(argv: string[]): void;
+  /** Starts OpenSky, which doesn't run until something needs it. */
+  wake?(): Promise<unknown>;
   /** The settings list changed. */
   changed?(): void;
   /** The browser is connected now, or no longer. */
@@ -186,6 +188,7 @@ export class OwnBrowser {
       if (browser === undefined) throw new Error("There is no Chrome, Edge or Brave on this environment");
       await this.#place(here);
       this.#keep({ on: true, browser: browser.key, offered: true });
+      if (this.#sky === undefined) await this.#o.wake?.();
       await this.#open(true);
       if (!this.#now.connected) this.#openPage(browser);
       this.#o.changed?.();
@@ -223,6 +226,17 @@ export class OwnBrowser {
     if (!said.open && this.shown && this.#kept.on === true) void this.#open(true).catch((err: unknown) => this.#o.log?.(`[own browser] the door didn't open: ${err instanceof Error ? err.message : String(err)}`));
     if (before !== said.connected) { this.#o.connected?.(said.connected); this.#o.changed?.(); }
   }
+
+  /** OpenSky's program ended or was let go: it holds no door and no connection now. */
+  gone(): void {
+    const before = this.#now.connected;
+    this.#sky = undefined;
+    this.#now = { open: false, connected: false, extension: null, browser: null };
+    if (before) { this.#o.connected?.(false); this.#o.changed?.(); }
+  }
+
+  /** Whether the person has connected it: OpenSky then waits for their browser, called or not. */
+  get on(): boolean { return this.shown && this.#kept.on === true; }
 
   /** One at a time, in the order they were asked. */
   #one<T>(fn: () => Promise<T>): Promise<T> {
