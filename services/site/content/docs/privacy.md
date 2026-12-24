@@ -24,10 +24,10 @@ Everything a bot or MOSS's own coding agent works with goes to the model provide
 A few background jobs use the same provider, without a message from you:
 
 - **Titles** for your sessions, and up to three **suggested messages** after an answer in MOSS Code ([where to turn them off](/docs/moss-code/#suggested-messages)).
-- **First ideas for a new [project](/docs/projects/)**: its goal, the names of the files in its folder and the start of its readme.
+- **First ideas for a new [project](/docs/projects/)**: its name and goal, the names of up to 80 files and folders in its folder, and the start of its readme. Hidden files, and what your read rules cover, are left out.
 - **The safety check**: at the default level, a command a bot runs, or a tool from a plugin that isn't MOSS's own, can go to the provider for a review before it runs.
-- **Clearing old empty sessions**: this is about sessions you start by running `moss` alone in a terminal, and ones from the app that came before MOSS. One idle for a day or more is read, up to 4,000 characters of it, and deleted if the model judges there is nothing in it worth keeping. Each pass judges at most 10. One with nothing in it at all is deleted after a while without asking the model. Your bots' conversations, and the sessions and chats in MOSS Code, are not part of this.
-- **Notes from an old dispatch session**: if this environment still holds one from the app that came before MOSS, MOSS reads what is new in it at most every two hours, up to 200,000 characters at a time, and keeps notes from it.
+- **Clearing old empty sessions**: this is about the sessions in `~/.moss/sessions/`, which you start by running `moss` alone in a terminal. One idle for a day or more is read, up to 4,000 characters of it, and deleted if the model judges there is nothing in it worth keeping. Each pass judges at most 10. One with nothing in it at all is deleted after a while without asking the model. Your bots' conversations, and the sessions and chats in MOSS Code, are not part of this.
+- **Notes from a dispatch session**: neither app starts one today. If an older one still lies in `~/.moss/sessions/`, MOSS reads what is new in it at most every two hours, up to 200,000 characters at a time, and keeps notes from it.
 
 The [small model MOSS brings](/docs/setup/#the-small-model-moss-brings) runs on your environment. What you write to it goes to no provider.
 
@@ -39,7 +39,7 @@ Coding agents you install, such as Claude Code or Codex, talk to their own compa
 
 ## Your voice provider
 
-With a voice set up (MOSS comes with a plugin for Fish Audio), the replies a bot speaks go to that provider as text, and what you say while you hold the talk button or dictate goes to it as sound, with your own key. With **This Mac**, what macOS itself offers, nothing goes: your Mac writes it down and speaks on its own. You can pick OpenAI, Google, xAI or OpenRouter to write down what you say to your coding sessions, and to bots whose own voice doesn't listen: then it goes to that one, from OpenRouter on to OpenAI. Until you pick one, none of them gets anything. If you turn on [talking with a session](/docs/voice/#talking-with-a-session), what you say goes to the one you pick there, with what it needs to answer you.
+With a voice set up, the replies a bot speaks go to its voice provider as text, with your own key: Fish Audio, ElevenLabs, Google or xAI, whichever you chose. What you say while you hold the talk button or dictate goes as sound to who writes it down, such as Fish Audio. With **This Mac**, what macOS itself offers, nothing goes: your Mac writes it down and speaks on its own. You can pick OpenAI, Google, xAI or OpenRouter to write down what you say to your coding sessions, and to bots whose own voice doesn't listen: then it goes to that one, from OpenRouter on to OpenAI. Until you pick one, none of them gets anything. If you turn on [talking with a session](/docs/voice/#talking-with-a-session), what you say goes to the one you pick there, with what it needs to answer you.
 
 ## Web searches go to Exa
 

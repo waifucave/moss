@@ -64,7 +64,7 @@ Removing one app leaves the other working.
 
 A setup guide walks you through three steps. [Adding a model provider](/docs/setup/) goes through each in more detail.
 
-**1. Add a model provider.** MOSS comes with a small model of its own. Where your computer can run it, it answers with no account and no internet. For everything else you need an account or an API key with a model provider, or a model running on your own environment, with Ollama, LM Studio or another local server. Sign in to a subscription you already have, or paste an API key. You can search the list of providers, and add more than one. To go on with the small model alone, press **Start without one**.
+**1. Add a model provider.** MOSS comes with a small model of its own. Where your environment can run it, it answers with no account and no internet. For everything else you need an account or an API key with a model provider, or a model running on your own environment, with Ollama, LM Studio or another local server. Sign in to a subscription you already have, or paste an API key. You can search the list of providers, and add more than one. To go on with the small model alone, press **Start without one**.
 
 {{picture moss-setup "Step 1 of 3 of MOSS's setup guide: Choose a provider. Three suggestions, Codex by signing in, Anthropic (added) and OpenCode Go by API key, More providers below them, and Back, Skip for now and Next." "Step 1: add a provider."}}
 
@@ -76,7 +76,7 @@ For Anthropic’s built-in model provider, use an Anthropic API key. A Claude su
 
 **3. Choose a look.** In MOSS, give your first bot a name and a face, then press **Start chatting**: you are in its conversation, and [Your first bot](/docs/first-bot/) goes on from there. In MOSS Code, design [your shard](/docs/shard/) and press **Use this**.
 
-You can skip the guide and come back to it later: **Settings**, **Account**, **Setup guide**. If MOSS already runs on another of your computers, choose **Already have MOSS somewhere else? Pair it here** instead.
+You can skip the guide and come back to it later: **Settings**, **Account**, **Setup guide**. If MOSS already runs on another environment of yours, choose **Already have MOSS somewhere else? Pair it here** instead.
 
 ## Until the release: from source
 

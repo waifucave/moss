@@ -48,9 +48,9 @@ Each bot can use a model of its own. Open the bot's settings, and under **Model*
 
 ## The small model MOSS brings
 
-MOSS carries a small model and runs it itself. It answers when no provider is set up, needs no account, and works with no connection. What you write to it goes to no provider. It is good for questions, notes and files, not for big jobs. It needs at least 6 GB of memory; where a computer can't run it, Settings says so.
+MOSS carries a small model and runs it itself. It answers when no provider is set up, needs no account, and works with no connection. What you write to it goes to no provider. It is good for questions, notes and files, not for big jobs. It needs at least 6 GB of memory; where an environment can't run it, Settings says so.
 
-You can also pick it yourself, in any list of models. **Settings**, **Models**, **Local model** turns it on or off.
+You can also pick it yourself as a bot's model. **Settings**, **Models**, **Local model** turns it on or off.
 
 **With no internet,** a card asks *“No internet. Use the local model instead?”* **Allow** lets it answer until the connection is back. **Wait** keeps your messages and sends them then. One answer counts for all your chats on that environment, and your own model carries on afterwards. **Settings**, **Models**, **When there is no internet** decides it once: **Ask**, **Always use the local model** or **Never**. Agents of other makers, such as Claude Code and Codex, can't use it. For routines, see [With no internet](/docs/routines/#with-no-internet).
 

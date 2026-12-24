@@ -17,7 +17,7 @@ Point at a session and press its three dots, or right-click it.
 
 | Choose | For |
 | :- | :- |
-| **Open in** | a window of its own, its folder, or another program on your computer |
+| **Open in** | a window of its own, its folder, or another program |
 | **Pin**, **Mark as unread**, **Rename** | keeping it in sight |
 | **Label** | grouping sessions under a word of your own, whatever their folder |
 | **Move** | taking it to another environment, or into a [project](/docs/projects/) |
