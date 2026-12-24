@@ -25,7 +25,7 @@ import { TerminalChanges } from "../devices/terminal-changes";
 import { accountDeletionMethods } from "../deletion/account-rpc";
 import { endAccountHere, resumeAccountDeletion } from "../identity/account-deletion";
 import { existsSync } from "node:fs";
-import { hostname } from "node:os";
+import { machineName } from "../platform/machine-name";
 import type { Caller, MossRole } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import type { SecretStore } from "../contracts/secret-store";
@@ -216,7 +216,7 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
   const sidecar: NonNullable<DeviceLinksOptions["sidecar"]> = { ...(input.sidecar ?? {}), binary: binary!, onLog: (l: string) => log(`[moss-link] ${l}`) };
   const links = await startDeviceLinks({
     home: input.home, store: input.store, clock: input.clock,
-    self: input.self ?? { name: defaultDeviceName(hostname()), kind: "desktop", os: process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux" },
+    self: input.self ?? { name: defaultDeviceName(machineName()), kind: "desktop", os: process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux" },
     ...(input.wire ? { wire: input.wire } : localOnly ? { wire: (key: { publicKey: Uint8Array }) => new MemoryNetwork().endpoint(key.publicKey) } : { sidecar }),
     ...(input.directory ? { directory: input.directory } : {}),
     ...(handshake ? { handshake } : {}),
