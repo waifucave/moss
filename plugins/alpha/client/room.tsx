@@ -1,18 +1,17 @@
-// Alpha's room: everything she keeps in front of her stage, in one frame of her plugin (`bot.side`) that fills the scene's left part. Her name in a
-// big italic, how she is and the scene and mood chips; a pinned paper note; the day's tally in serif; the stage tools; a speech bubble for what she is
-// doing now; and the grass (in front of the figure and behind everything else here). The way to the other tabs is the window's own sidebar, beside her
-// tab as on every tab (Bots doesn't offer a bot the sidebar). What the buttons do is the plugin API's: `avatar.*` for her figure, her stage's store
-// for the rest. Nothing here is special-cased for Alpha by the app: any bot plugin can draw its own.
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+// Alpha's room: everything she keeps in front of her stage, in one frame of her plugin that fills the scene's left part. Her name in a big italic, how
+// she is and the scene and mood chips; a pinned paper note; the day's tally in serif; a speech bubble for what she is doing now; and the grass (in
+// front of the figure and behind everything else here). The way to the other tabs is the window's own sidebar, beside her tab as on every tab (Bots
+// doesn't offer a bot the sidebar). Her figure and its tools are the avatar plugin's. Nothing here is special-cased for Alpha by the app: any bot
+// plugin can draw its own.
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { MossIcon, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import type { AvatarBox, AvatarCatalogue, AvatarCue, ShellState } from "@waifucave/moss-plugin-sdk";
+import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { useStageState } from "./stage-store";
 import { DARK_SCENES } from "./backdrop";
 import { Grass } from "./grass";
 import { NOW, useBot, useDark, useSeen, type BotRef } from "./live";
 import { localDay } from "./seen";
 import { controlsInset, roomSize, tabWidth, TOGGLE_GAP_PX, TOGGLE_PX } from "./room-size";
-import { cuesToDress, dressedIn, nextOutfit, OUTFIT_SETTING, outfitOf, outfitTitle, wearsHerOutfits, type Outfit } from "./outfits";
 
 const SERIF = '"Iowan Old Style", "Palatino", "Hoefler Text", ui-serif, Georgia, serif';
 const UI = 'ui-rounded, "SF Pro Rounded", system-ui, "Hiragino Sans", sans-serif';
@@ -64,22 +63,9 @@ html, body { background: transparent !important; margin: 0; height: 100%; overfl
 .rm__today ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
 .rm__today li { display: flex; align-items: baseline; gap: 10px; font-size: 14px; color: var(--ink2); }
 .rm__today li b { font: 400 30px/1 ${SERIF}; color: var(--ink); min-width: 26px; text-align: right; font-variant-numeric: lining-nums; }
-.rm__tools { display: grid; gap: 10px; }
-.rm__tool { display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--ink2); }
-.rm__tool > span { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--glass); border: 1px solid var(--glass-line); backdrop-filter: blur(10px); color: var(--ink); transition: transform .18s ease, border-color .18s ease; }
-.rm__tool:hover > span { transform: translateY(-1px); border-color: var(--gold); }
-.rm__tool[aria-disabled="true"] { cursor: default; color: var(--ink3); }
-.rm__tool[aria-disabled="true"] > span { background: transparent; border: 1px dashed var(--glass-line); color: var(--ink3); opacity: .75; backdrop-filter: none; }
-.rm__tool[aria-disabled="true"]:hover > span { transform: none; border-color: var(--glass-line); }
-.rm__tools { position: relative; }
-.rm__list { position: absolute; left: 212px; bottom: 0; display: flex; flex-wrap: wrap; gap: 6px; width: 210px; padding: 10px; border-radius: 16px; background: var(--glass); border: 1px solid var(--glass-line); backdrop-filter: blur(18px); box-shadow: 0 18px 40px -20px rgba(0,0,0,.6); }
-.rm__list button { padding: 5px 11px; border-radius: 999px; font-size: 12.5px; color: var(--ink2); background: var(--field); }
-.rm__list button:hover, .rm__list button[aria-pressed="true"] { color: var(--ink); box-shadow: 0 0 0 1px var(--gold); }
-.rm__note { font-size: 12px; color: var(--ink3); max-width: 200px; }
-.rm__tool[aria-pressed="true"] > span { border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
 
-/* What she is doing now: a speech bubble. Until a renderer reports where her head is, it sits at a fixed spot in the upper part of the stage. */
-.rm__say { position: absolute; box-sizing: border-box; /* Placed from the figure's head, but never past this frame's own right edge (the frame is narrower than the window: it clips what leaves it). */ left: max(16px, min(var(--rm-say-x, 56%), ${SAY_RIGHT})); top: var(--rm-say-y, 14%); width: 260px; max-width: 30%; padding: 16px 20px 15px; border-radius: 22px 22px 22px 6px; background: var(--paper); color: var(--paper-ink); box-shadow: 0 16px 40px -14px rgba(0,0,0,.55); transition: left .4s ease, top .4s ease; }
+/* What she is doing now: a speech bubble. It sits at a fixed spot in the upper part of the stage. */
+.rm__say { position: absolute; box-sizing: border-box; /* Never past this frame's own right edge (the frame is narrower than the window: it clips what leaves it). */ left: max(16px, min(56%, ${SAY_RIGHT})); top: 14%; width: 260px; max-width: 30%; padding: 16px 20px 15px; border-radius: 22px 22px 22px 6px; background: var(--paper); color: var(--paper-ink); box-shadow: 0 16px 40px -14px rgba(0,0,0,.55); transition: left .4s ease, top .4s ease; }
 .rm__say::after { content: ""; position: absolute; left: -2px; bottom: -14px; width: 30px; height: 24px; background: var(--paper); clip-path: polygon(0 0, 100% 0, 0 100%); transform: rotate(8deg); }
 .rm__say small { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #6f6a80; }
 .rm__say small i { width: 6px; height: 6px; border-radius: 50%; background: var(--moss); }
@@ -98,10 +84,6 @@ html, body { background: transparent !important; margin: 0; height: 100%; overfl
 @media (prefers-reduced-motion: reduce) { .rm *, .rm *::before, .rm *::after { animation: none !important; transition: none !important; } }
 `;
 
-const WAVE = <MossIcon name="hand" size={18} />;
-const POSE = <MossIcon name="pose" size={18} />;
-const OUTFIT = <MossIcon name="shirt" size={18} />;
-const SMILE = <MossIcon name="smile" size={18} />;
 const MOON = <MossIcon name="moon" size={14} />;
 const SUN = <MossIcon name="sun" size={14} />;
 const HEART = <MossIcon name="heart" size={14} />;
@@ -148,28 +130,6 @@ export function AlphaRoom({ props }: { props: { bot: BotRef } }) {
   const [win, setWin] = useState<ShellState | undefined>();
   const styled = useRef(false);
   const dark = useDark();
-  const avatar = api.avatar;
-  const [cat, setCat] = useState<AvatarCatalogue | undefined>();
-  const [box, setBox] = useState<AvatarBox | undefined>();
-  const [said, setSaid] = useState("");
-  const [listing, setListing] = useState(false);
-  const [shown, setShown] = useState("");
-  const turn = useRef({ expression: 0, pose: 0, outfit: 0 });
-  // What her figure's renderer says it has and where she stands: her tools and the speech bubble follow it (a renderer that says nothing leaves a plain default).
-  useEffect(() => {
-    void avatar?.catalogue?.().then(setCat, () => undefined);
-    void avatar?.box?.().then(setBox, () => undefined);
-    const stop = avatar?.watch?.((c) => { if (c.kind === "catalogue") setCat((was: typeof c.catalogue) => (JSON.stringify(was) === JSON.stringify(c.catalogue) ? was : c.catalogue)); else setBox((was: typeof c.box) => (JSON.stringify(was) === JSON.stringify(c.box) ? was : c.box)); });
-    // A figure that is still loading hasn't said anything yet: ask again a few times, in case the first word was missed.
-    let n = 0;
-    const again = setInterval(() => {
-      if (++n > 12) return clearInterval(again);
-      void avatar?.catalogue?.().then((c) => c && setCat(c), () => undefined);
-      void avatar?.box?.().then((b) => b && setBox(b), () => undefined);
-    }, 2500);
-    return () => { stop?.(); clearInterval(again); };
-  }, [avatar]);
-
   useEffect(() => {
     if (styled.current) return;
     styled.current = true;
@@ -177,42 +137,6 @@ export function AlphaRoom({ props }: { props: { bot: BotRef } }) {
     el.textContent = CSS;
     document.head.append(el);
   }, []);
-  // Her outfit (her `outfit` setting, the Edit page's picker's): on her own model her stage dresses her in it whenever the
-  // setting or the model changes. With another avatar picked for her, the setting is left aside and that model's parts stay
-  // as they are.
-  const [outfit, setOutfit] = useState<Outfit | undefined>();
-  useEffect(() => {
-    const read = () => void api.settings?.get(OUTFIT_SETTING).then((v) => setOutfit(outfitOf(v)), () => setOutfit(outfitOf(undefined)));
-    read();
-    return api.settings?.watch?.(OUTFIT_SETTING, read);
-  }, [api]);
-  const parts = cat?.outfits ?? [];
-  const hers = bot !== undefined && bot.otherAvatar !== true && wearsHerOutfits(parts.map((o) => o.name));
-  const dressed = outfit !== undefined && dressedIn(parts, outfit);
-  // What her figure shows now, part by part: any change while she isn't dressed in her outfit (a cue that landed, or her model
-  // loaded again mid-way and starting from its own defaults) dresses her again from what it shows, until she is.
-  const showing = parts.map((o) => `${o.name}:${o.on ? 1 : 0}`).join(" ");
-  // The last cues her tab sent to dress her and what came back, on the room for a test to read (`data-dressing`).
-  const sent = useRef<string[]>([]);
-  useEffect(() => {
-    if (!hers || outfit === undefined || dressed) return;
-    let live = true;
-    void (async () => {
-      // The setting as it is now: her tool or the Edit page may have changed it since this frame read it.
-      const asked = api.settings?.get(OUTFIT_SETTING);
-      const now = asked === undefined ? outfit : outfitOf(await asked.catch(() => outfit));
-      if (!live) return;
-      if (now !== outfit) { setOutfit(now); return; }
-      for (const cue of cuesToDress(parts, outfit)) {
-        if (!live) return;
-        const r = await avatar?.cue?.(cue).catch((e: unknown) => ({ ok: false, reason: String(e) }));
-        sent.current = [...sent.current.slice(-7), `${cue.part}:${cue.on ? 1 : 0}=${r === undefined ? "none" : r.ok ? "ok" : (r as { reason?: string }).reason}`];
-      }
-    })();
-    return () => { live = false; };
-    // `parts` is read through `showing`, its on/off by name.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hers, outfit, dressed, avatar, showing, api]);
   // The window's state: the sidebar beside her tab (its measured width sizes her room) and how far the window's own buttons reach.
   useEffect(() => shell?.watch?.(setWin), [shell]);
 
@@ -242,40 +166,8 @@ export function AlphaRoom({ props }: { props: { bot: BotRef } }) {
   const tally = (n: number, one: string, many: string) => (
     <li><b>{n}</b><span>{n === 1 ? one : many}</span></li>
   );
-  // Her stage tools call the figure's own cues (`avatar.cue`); what this figure's renderer can't do shows as a disabled button with the reason, not as an error after a press.
-  const caps = new Set<string>(cat?.capabilities ?? []);
-  const motions = cat?.motions ?? [];
-  const wave = motions.find((m) => /wave|hello|greet|hi\b/i.test(m));
-  const poses = motions.filter((m) => m !== wave);
-  const outfits = cat?.outfits ?? [];
-  const exprs = cat?.expressions ?? [];
-  const why = (cap: string, has: boolean, none: string): string | undefined =>
-    cat === undefined ? "Nothing is drawing her yet" : !caps.has(cap) ? "This figure's renderer doesn't do that" : has ? undefined : none;
-  const play = (cue: AvatarCue): void => {
-    void avatar?.cue?.(cue).then((r) => setSaid(r.ok ? "" : r.message), () => setSaid("That didn't play"));
-  };
-  const tools: { name: string; glyph: ReactNode; off: string | undefined; title?: string; go: () => void }[] = [
-    { name: "Wave", glyph: WAVE, off: why("motions", wave !== undefined, "This model has no wave"), go: () => wave && play({ type: "motion", name: wave }) },
-    { name: "Pose", glyph: POSE, off: why("motions", poses.length > 0, "This model has no other motions"), go: () => { const n = poses[turn.current.pose++ % poses.length]; if (n) play({ type: "motion", name: n }); } },
-    // On her own model the button puts on her next outfit (her setting, so the Edit page's picker agrees); on another model it switches its parts in turn.
-    hers && outfit !== undefined
-      ? { name: "Outfit", glyph: OUTFIT, off: undefined, title: `Outfit: ${outfitTitle(outfit)}`, go: () => void api.settings?.set(OUTFIT_SETTING, nextOutfit(outfit)).catch(() => setSaid("Her outfit didn't change")) }
-      : { name: "Outfit", glyph: OUTFIT, off: why("outfits", outfits.length > 0, "This model has no outfit parts"), go: () => { const o = outfits[turn.current.outfit++ % outfits.length]; if (o) play({ type: "outfit", part: o.name, on: !o.on }); } },
-    { name: "Expression", glyph: SMILE, off: why("expressions", exprs.length > 0, "This model has no expressions"), go: () => setListing((o) => !o) },
-  ];
-  // The bubble sits beside her head: from the figure's box (the renderer's own, or the app's default), else a fixed place in the upper part of the stage.
-  const sayAt = ((): { left: string; top: string } | undefined => {
-    const head = box?.anchors?.headTop ?? box?.anchors?.face;
-    if (box === undefined || head === undefined || box.canvas.width <= 0 || box.canvas.height <= 0) return undefined;
-    // The stage and this room share an origin (the room's frame covers the window), so the figure's own pixels place the bubble.
-    const fig = box.figure;
-    const x = Math.max(16, head.x + (fig ? fig.width * 0.2 : box.canvas.width * 0.14));
-    const y = Math.max(16, Math.min(box.canvas.height * 0.5, head.y - 20));
-    return { left: `max(16px, min(${Math.round(x)}px, ${SAY_RIGHT}))`, top: `${Math.round(y)}px` };
-  })();
-
   return (
-    <div className="rm" data-size={size} data-state={state} data-dark={night || undefined} data-dressing={`${outfit ?? "?"} | ${showing} | ${sent.current.join(" ")}`} style={{ "--rm-title-left": `${controlsInset(win) + TOGGLE_PX + TOGGLE_GAP_PX}px` } as CSSProperties} aria-label="Alpha's room">
+    <div className="rm" data-size={size} data-state={state} data-dark={night || undefined} style={{ "--rm-title-left": `${controlsInset(win) + TOGGLE_PX + TOGGLE_GAP_PX}px` } as CSSProperties} aria-label="Alpha's room">
       <div className="rm__fore" data-slot="foreground" aria-hidden="true"><Grass scene={stage.scene} dark={night} className="rm__grass" /></div>
       <header className="rm__title">
         <h1 className="rm__name">{props.bot.name}</h1>
@@ -292,19 +184,8 @@ export function AlphaRoom({ props }: { props: { bot: BotRef } }) {
           <h3>So far today</h3>
           <ul>{tally(counts.replies, "reply", "replies")}{tally(counts.tools, "tool call", "tool calls")}{tally(counts.files, "file touched", "files touched")}</ul>
         </section>
-        <div className="rm__tools" role="toolbar" aria-label="Stage tools">
-          {tools.map((t) => (
-            <button key={t.name} type="button" className="rm__tool" aria-label={t.name} aria-disabled={t.off !== undefined || undefined} title={t.off ?? t.title ?? t.name} aria-expanded={t.name === "Expression" && t.off === undefined ? listing : undefined} onClick={() => { if (t.off === undefined) t.go(); }}><span>{t.glyph}</span>{t.name}</button>
-          ))}
-          {listing && exprs.length > 0 ? (
-            <div className="rm__list" role="menu" aria-label="Expressions">
-              {exprs.map((n) => <button key={n} type="button" role="menuitem" aria-pressed={shown === n} onClick={() => { setShown(n); play({ type: "expression", name: n }); }}>{n}</button>)}
-            </div>
-          ) : null}
-          {said ? <div className="rm__note" role="status">{said}</div> : null}
-        </div>
       </div>
-      <aside className="rm__say" style={sayAt} data-attention={seen.waiting || undefined} aria-label="Right now">
+      <aside className="rm__say" data-attention={seen.waiting || undefined} aria-label="Right now">
         <small>{running || seen.waiting ? <i /> : null}Right now</small>
         <p>{now.title}</p>
         {now.sub ? <em>{now.sub}</em> : null}

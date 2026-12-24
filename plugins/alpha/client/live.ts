@@ -27,14 +27,15 @@ export function useSeen(session: string | undefined): Seen {
   const api = usePluginApi();
   const [seen, setSeen] = useState<Seen>({ tools: 0, replies: 0, waiting: false, files: 0, today: { replies: 0, tools: 0, files: 0 } });
   useEffect(() => {
-    if (!session) return;
+    const conversation = api.conversation;
+    if (!session || conversation === undefined) return;
     let live = true;
     const fold = seenFolder();
     // The history is folded once, in order; each followed event after it costs one fold and draws only if it changed what she shows.
     // Followed from its last event, so nothing written between the two is missed (a turn's end lost left her at work).
     let stop: (() => void) | undefined;
-    const follow = (since?: number) => { if (live) stop = api.conversation.follow(session, (e: Record<string, unknown>) => { if (fold.take(e) && live) setSeen(fold.seen()); }, ...(since === undefined ? [] : [{ since }])); };
-    void api.conversation.history(session, { limit: 300 }).then((h: any) => {
+    const follow = (since?: number) => { if (live) stop = conversation.follow(session, (e: Record<string, unknown>) => { if (fold.take(e) && live) setSeen(fold.seen()); }, ...(since === undefined ? [] : [{ since }])); };
+    void conversation.history(session, { limit: 300 }).then((h: any) => {
       const events = (h.events as Record<string, unknown>[]).slice().sort((a, b) => Number(a.seq ?? 0) - Number(b.seq ?? 0));
       for (const e of events) fold.take(e);
       if (live) setSeen(fold.seen());
