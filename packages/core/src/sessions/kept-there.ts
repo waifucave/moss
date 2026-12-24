@@ -35,13 +35,18 @@ export const KEPT_ACTS: Readonly<Record<string, "id" | "session">> = {
 export const KeptAct = z.object({ method: z.string().max(64), params: z.record(z.string(), z.unknown()), phone: z.literal(true).optional() });
 export type KeptAct = z.infer<typeof KeptAct>;
 
+/** A session that has just begun there is listed here a moment later. */
+const LIST_WAIT_MS = 3_000;
 const awayWords = (computer: string): string => `${computer} can't be reached now, and this session is there. Try again when it is back.`;
 
 /** What the keeper of a session is asked over the link (`agents/places.ts`). */
-export type ThereCall = "session.act" | "session.file" | "session.made" | "session.delete" | "picture.put" | "file.put";
+export type ThereCall = "session.act" | "session.file" | "session.made" | "session.delete" | "picture.put" | "file.put"
+  | "projects.get" | "projects.states" | "projects.finish" | "coderoutines.list" | "coderoutines.get" | "coderoutines.do";
 
 export interface KeptThereOptions {
-  host: Pick<DurableSessionHost, "get" | "runsElsewhere">;
+  host: Pick<DurableSessionHost, "get" | "runsElsewhere" | "watch">;
+  /** How long a session that isn't listed yet is waited for. */
+  waitMs?: number;
   /** Asks another of the person's environments (`AnyPlace.ask`). Without it nothing but a message goes there. */
   ask?(computer: string, call: ThereCall, params: Record<string, unknown>): Promise<unknown>;
   /** The person's message, taken to the environment that runs the session (`BotService.sendUserToSession`). */
@@ -76,6 +81,19 @@ export class KeptThere {
     if (computer === undefined) return;
     try { await this.o.fetch!(computer, id); this.#wanted.delete(id); } catch { this.#wanted.add(id); }
   }
+  /** The person opens a session of `computer`'s from a list of that environment's own (a project's sessions, a routine's runs): one that isn't
+   *  listed here yet is waited for a moment, and its conversation comes. */
+  async open(computer: string, id: string): Promise<void> {
+    const { host } = this.o;
+    if (host.get(id) === undefined) await new Promise<void>((done, fail) => {
+      const off = host.watch((v) => { if (v.id === id) end(done); });
+      const late = setTimeout(() => end(() => fail(new ContractError("not_found", `That session can't be opened from here now. Open it on ${computer}.`))), this.o.waitMs ?? LIST_WAIT_MS);
+      const end = (then: () => void): void => { off(); clearTimeout(late); then(); };
+    });
+    if (host.get(id)?.listed !== true || this.o.fetch === undefined) return;
+    // (Pressed there, so that it can't come is said there.)
+    try { await this.o.fetch(computer, id); } catch { throw new ContractError("computer_offline", `${computer} can't be reached now.`, { about: "environment" }); }
+  }
   /** Opened while their environment was away. */
   readonly #wanted = new Set<string>();
 
@@ -87,35 +105,36 @@ export class KeptThere {
     }
   }
 
-  async #ask(computer: string, call: ThereCall, params: Record<string, unknown>): Promise<unknown> {
+  /** Asks `computer` about what it keeps: a session, a project (projects/service.ts), a coding routine (code-routines/service.ts). */
+  async ask(computer: string, call: ThereCall, params: Record<string, unknown>): Promise<unknown> {
     if (this.o.ask === undefined) throw new ContractError("refused", `This environment has no way to ask ${computer}.`);
     return this.o.ask(computer, call, params);
   }
 
   /** The act done on `computer`, or a sentence saying it can't be reached. */
   act(computer: string, act: KeptAct): Promise<unknown> {
-    return this.#ask(computer, "session.act", act).catch((err: unknown) => { throw err instanceof ContractError && err.code === "computer_offline" ? new ContractError("computer_offline", awayWords(computer)) : err; });
+    return this.ask(computer, "session.act", act).catch((err: unknown) => { throw err instanceof ContractError && err.code === "computer_offline" ? new ContractError("computer_offline", awayWords(computer)) : err; });
   }
 
   /** The person's message to a session `computer` runs. */
   send(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> { return this.o.send(computer, id, input, message); }
 
   /** A picture kept beside the session there; its place there. */
-  async picture(computer: string, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): Promise<string> { return (await this.#ask(computer, "picture.put", p) as { path: string }).path; }
+  async picture(computer: string, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): Promise<string> { return (await this.ask(computer, "picture.put", p) as { path: string }).path; }
 
   /** A file that lies here, taken to the session there; its place there. */
   file(computer: string, id: string, file: { path: string; name: string }): Promise<string> {
-    return putThere((p: PutFile) => this.#ask(computer, "file.put", p) as Promise<{ upload: string; path?: string }>, id, file);
+    return putThere((p: PutFile) => this.ask(computer, "file.put", p) as Promise<{ upload: string; path?: string }>, id, file);
   }
 
   /** What `computer` says of a file the session's conversation names. */
-  askFile(computer: string, q: FileAsk): Promise<unknown> { return this.#ask(computer, "session.file", q); }
+  askFile(computer: string, q: FileAsk): Promise<unknown> { return this.ask(computer, "session.file", q); }
 
   /** What `computer` says of the outputs of sessions it keeps (sessions/library/). */
-  made(computer: string, q: Record<string, unknown>): Promise<unknown> { return this.#ask(computer, "session.made", q); }
+  made(computer: string, q: Record<string, unknown>): Promise<unknown> { return this.ask(computer, "session.made", q); }
 
   /** A session `computer` keeps, deleted there; the person was asked here (deletion/session-rpc.ts). */
-  async delete(computer: string, id: string): Promise<void> { await this.#ask(computer, "session.delete", { id }); }
+  async delete(computer: string, id: string): Promise<void> { await this.ask(computer, "session.delete", { id }); }
 }
 
 /** The keeper's side: the act on this computer's own method. */
