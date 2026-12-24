@@ -6,8 +6,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.waifucave.moss.phone.client.*
+import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.*
-import com.waifucave.moss.phone.vm.ConversationModel
+import com.waifucave.moss.phone.vm.*
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -45,5 +47,55 @@ class ChatRowsTest {
     @Test fun itsHeaderSaysChat() {
         open(AppLaunch.Screen.session, "chat1")
         compose.onNodeWithTag("session-subtitle", useUnmergedTree = true).assertTextEquals("Studio • Chat")
+    }
+
+    @Test fun aNewOneBeginsWhereThePersonWasLast() = runTest {
+        val c = FakeEngineClient(FakeEngineClient.Scenario.chats)
+        val places = MemoryBarStore(chatLast = true)
+        val m = NewSessionModel(c, "Studio", places = places)
+        m.load()
+        assertTrue(m.chat)
+        assertEquals("moss-code", m.backend)
+        assertTrue("a chat needs no folder", m.canStart)
+        val id = m.start()
+        assertEquals(listOf(StartRequest("moss-code", "Studio", "", m.model, m.effort, chat = true)), c.started)
+        assertEquals(true, c.sessions().firstOrNull { it.id == id }?.chat)
+
+        m.opened(SampleData.sessions.first())
+        assertFalse(m.chat); assertFalse(places.chatLast); assertNotEquals("", m.folder)
+        m.opened(SampleChats.sessions.first())
+        assertTrue(m.chat); assertTrue(places.chatLast)
+        // Words already written stay for what they were for.
+        m.prompt = "Trains to the coast"
+        m.opened(SampleData.sessions.first())
+        assertTrue(m.chat); assertFalse(places.chatLast)
+    }
+
+    @Test fun aSessionAgainHasTheAgentChosenBefore() = runTest {
+        val m = NewSessionModel(FakeEngineClient(FakeEngineClient.Scenario.chats), "Studio")
+        m.load()
+        val was = m.backend
+        assertNotEquals("moss-code", was)
+        m.begin(true)
+        assertEquals("moss-code", m.backend)
+        m.begin(false)
+        assertEquals(was, m.backend)
+    }
+
+    @Test fun aChatHasItsOwnWordsForTheLevels() {
+        assertEquals(listOf("read-only", "ask", "ask-risky", "automatic"), PermissionLevel.choices(true, null).map { it.id })
+        assertEquals(listOf("read-only", "ask", "accept-edits", "automatic"), PermissionLevel.choices(true, PermissionLevel.AcceptEdits).map { it.id })
+        assertEquals(PermissionLevel.values().toList(), PermissionLevel.choices(false, PermissionLevel.Ask))
+        assertEquals(listOf("Read only", "Ask before every tool", "Ask when needed", "Ask when needed", "Fully automatic"), PermissionLevel.values().map { it.title(true) })
+    }
+
+    @Test fun theStartIsAChatOrInAFolder() {
+        open(AppLaunch.Screen.home)
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("start-chat").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Good evening").assertExists()
+        compose.onAllNodesWithText("Folder path").assertCountEquals(0)
+        compose.onNodeWithTag("start-folder").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Good evening").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Folder").assertExists()
     }
 }

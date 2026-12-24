@@ -556,9 +556,11 @@ public struct StartRequest: Hashable, Sendable {
     public var model: String?
     public var effort: String?
     public var projectName: String?
-    public init(backend: String, computer: String, root: String, model: String? = nil, effort: String? = nil, projectName: String? = nil) {
+    /// A chat: it gets a folder of its own, so `root` is empty.
+    public var chat = false
+    public init(backend: String, computer: String, root: String, model: String? = nil, effort: String? = nil, projectName: String? = nil, chat: Bool = false) {
         self.backend = backend; self.computer = computer; self.root = root; self.model = model; self.effort = effort
-        self.projectName = projectName
+        self.projectName = projectName; self.chat = chat
     }
 }
 

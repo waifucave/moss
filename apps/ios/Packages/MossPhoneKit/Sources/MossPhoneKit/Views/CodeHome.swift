@@ -18,6 +18,8 @@ struct CodeHome: View {
     @State private var spoken = false
     var browsing = false
     var compact = false
+    /// The hour a chat's greeting is for; none: now.
+    var hour: Int?
 
     private var listens: Bool { dictation?.isOn == true }
     /// The box shows more than its one resting line.
@@ -38,7 +40,7 @@ struct CodeHome: View {
                     ScrollView {
                         VStack(spacing: 10) {
                             SessionShard(working: focused && !model.firstMessage.isEmpty, size: BotTopBar.faceSize)
-                            Text("What shall we work on?").font(.headline).foregroundStyle(Theme.subtle)
+                            Text(model.chat ? Self.greeting(hour ?? Calendar.current.component(.hour, from: .now)) : "What shall we work on?").font(.headline).foregroundStyle(Theme.subtle)
                         }
                         .frame(maxWidth: .infinity)
                         .containerRelativeFrame(.vertical)
@@ -65,7 +67,7 @@ struct CodeHome: View {
         .onChange(of: model.firstMessage.isEmpty && !listens) { _, empty in if empty { spoken = false } }
         .sheet(isPresented: $folderPicker) { folders }
         .sheet(isPresented: $confirm) {
-            AutomaticConfirmation(onConfirm: { model.permission = .automatic; confirm = false }, onCancel: { confirm = false })
+            AutomaticConfirmation(chat: model.chat, onConfirm: { model.permission = .automatic; confirm = false }, onCancel: { confirm = false })
         }
     }
 
@@ -102,7 +104,7 @@ struct CodeHome: View {
                         MossGlyph(.plus, size: 23).frame(width: 44, height: 44).contentShape(.rect)
                     }.accessibilityLabel("Choose a folder")
                 }
-                let hint = DictationButton.hint(dictation, else: compact ? "Work on " + (model.environment ?? host.name) : "Message")
+                let hint = DictationButton.hint(dictation, else: model.chat ? "Ask or tell me anything" : compact ? "Work on " + (model.environment ?? host.name) : "Message")
                 TextField(hint, text: $model.firstMessage, prompt: Text(hint).foregroundStyle(Theme.subtle), axis: .vertical)
                     .focused($focused)
                     .lineLimit(1...(roomy ? 5 : 1))
@@ -163,8 +165,27 @@ struct CodeHome: View {
             .background(Color.primary.opacity(0.08), in: Capsule())
     }
 
+    /// A chat's greeting, by the hour (the desktop's words).
+    static func greeting(_ hour: Int) -> String {
+        if hour < 5 || hour >= 23 { return "Still awake?" }
+        return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
+    }
+
     private var choices: some View {
         HStack(spacing: 6) {
+            if model.chat {
+                Button { focused = false; folderPicker = true } label: { chip("Chat", .chat) }
+                    .accessibilityLabel("Chat").accessibilityHint("Choose a folder instead").accessibilityIdentifier("start-in")
+                if !model.modelChoices.isEmpty {
+                    Menu {
+                        Picker("Model", selection: $model.model) { ForEach(model.modelGroups) { g in Text(g.row).tag(Optional(g.base.id)) } }
+                        if !model.efforts.isEmpty {
+                            Picker("Effort", selection: $model.effort) { ForEach(model.efforts, id: \.self) { Text($0.capitalized).tag(Optional($0)) } }.pickerStyle(.menu)
+                        }
+                    } label: { chip([model.modelChoices.first { $0.id == model.model }?.name, model.effort?.capitalized].compactMap { $0 }.joined(separator: " "), .chip) }
+                }
+                Spacer(minLength: 0)
+            } else {
                 Button { focused = false; folderPicker = true } label: {
                     chip(model.folder.split(separator: "/").last.map(String.init) ?? "Folder", .folder)
                 }.accessibilityLabel("Folder, " + model.folder)
@@ -174,10 +195,11 @@ struct CodeHome: View {
                 Menu {
                     ForEach(names, id: \.self) { name in Button(name) { model.environment = name } }
                 } label: { chip(model.environment ?? host.name, .monitor) }
+            }
                 Menu {
                     Button("Use environment settings") { model.permission = nil }
-                    ForEach(PermissionLevel.allCases) { level in
-                        Button(level.title) {
+                    ForEach(PermissionLevel.choices(chat: model.chat, current: model.permission)) { level in
+                        Button(level.title(chat: model.chat)) {
                             if level.needsConfirmation { confirm = true } else { model.permission = level }
                         }
                     }
@@ -185,7 +207,7 @@ struct CodeHome: View {
                     MossGlyph(model.permission?.symbol ?? .shieldPlain)
                         .frame(width: 40, height: 36).background(Color.primary.opacity(0.08), in: Capsule())
                 }
-                .accessibilityLabel(model.permission?.title ?? "Approval level")
+                .accessibilityLabel(model.permission?.title(chat: model.chat) ?? "Approval level")
             }
         .padding(.horizontal, ComposerMetrics.side)
         .buttonStyle(.plain)
@@ -196,11 +218,28 @@ struct CodeHome: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if model.canChat {
+                        Button { model.begin(chat: true); folderPicker = false } label: {
+                            HStack(spacing: 12) {
+                                MossGlyph(.chat)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Chat")
+                                    Text("Sees only what you send it").font(.subheadline).foregroundStyle(Theme.subtle)
+                                }
+                                Spacer(minLength: 0)
+                                if model.chat { MossGlyph(.check, size: 18) }
+                            }.frame(minHeight: 44).contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine).accessibilityAddTraits(model.chat ? .isSelected : []).accessibilityIdentifier("start-chat")
+                        Text("Folders").font(.headline).accessibilityAddTraits(.isHeader)
+                    }
                     TextField("Folder path", text: $model.typedFolder)
                         .autocorrectionDisabled().textInputAutocapitalization(.never)
                         .padding(14).background(Theme.botBubble, in: .rect(cornerRadius: 18))
                     ForEach(model.folders, id: \.self) { path in
                         Button {
+                            model.begin(chat: false)
                             model.pickedFolder = path
                             model.typedFolder = ""
                             folderPicker = false
@@ -208,7 +247,8 @@ struct CodeHome: View {
                     }
                 }.padding(22)
             }
-            .navigationTitle("Folder").navigationBarTitleDisplayMode(.inline)
+            .onChange(of: model.typedFolder) { _, path in if !path.isEmpty { model.begin(chat: false) } }
+            .navigationTitle(model.canChat ? "Chat or folder" : "Folder").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { folderPicker = false } }
         }
         .presentationDetents([.medium, .large])

@@ -52,13 +52,13 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
     var spoken by remember(model) { mutableStateOf(false) }
     if (dictation.isOn) spoken = true else if (model.prompt.isEmpty()) spoken = false
     if (showLevel) AlertDialog(onDismissRequest = { showLevel = false }, title = { Text("Approval level") },
-        text = { Text("The new session follows your environment’s level. You can change it once the session starts.") },
+        text = { Text("The new ${if (model.chat) "chat" else "session"} follows your environment’s level. You can change it once the ${if (model.chat) "chat" else "session"} starts.") },
         confirmButton = { TextButton(onClick = { showLevel = false }) { Text("Done") } })
     LaunchedEffect(model) { if (model.backends.isEmpty()) model.load() }
     Scaffold(containerColor = c.background, topBar = {
         CenterAlignedTopAppBar(modifier = Modifier.softTop(),
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent),
-            title = { Text("New session", style = MossType.title) },
+            title = { Text(if (model.chat) "New chat" else "New session", style = MossType.title) },
             navigationIcon = { PanelButton(open) },
             actions = {
                 RoundButton(MossIcon.PeopleAdd.vector, "New project", onClick = newProject)
@@ -69,7 +69,7 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
             .dismissOnDown { focusManager.clearFocus() }) {
             ComposerFrame(editing, field = { modifier ->
                 Box(modifier, contentAlignment = Alignment.CenterStart) {
-                    if (model.prompt.isEmpty()) FadingText(dictationHint(dictation, "Message"), MossType.body, c.secondary, Modifier.fillMaxWidth(),
+                    if (model.prompt.isEmpty()) FadingText(dictationHint(dictation, if (model.chat) "Ask or tell me anything" else "Message"), MossType.body, c.secondary, Modifier.fillMaxWidth(),
                         textAlign = if (editing) TextAlign.Start else TextAlign.Center)
                     BasicTextField(box.value, { if (it.text != box.value.text) dictation.off(); box.value = it }, enabled = !starting && !model.starting,
                         textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text), maxLines = 5,
@@ -103,8 +103,11 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
                     Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
                         PersonalShard(null, 64.dp, working = starting)
                     }
-                    Text("Folder", style = MossType.footnote, color = c.secondary)
-                    Box {
+                    if (model.chat) Text(chatGreeting(LocalNow.current?.let { 19 } ?: java.time.LocalTime.now().hour), style = MossType.title, color = c.secondary,
+                        textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                    if (model.canChat) StartIn(model)
+                    if (!model.chat) Text("Folder", style = MossType.footnote, color = c.secondary)
+                    if (!model.chat) Box {
                         OutlinedTextField(model.typedFolder.ifEmpty { model.pickedFolder.orEmpty() },
                             { model.typedFolder = it; model.pickedFolder = null }, modifier = Modifier.fillMaxWidth(),
                             placeholder = { Text("Folder path") }, singleLine = true, shape = RoundedCornerShape(20.dp),
@@ -121,8 +124,8 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
                             }
                         }
                     }
-                    Text("Agent", style = MossType.footnote, color = c.secondary)
-                    Box {
+                    if (!model.chat) Text("Agent", style = MossType.footnote, color = c.secondary)
+                    if (!model.chat) Box {
                         FilledTonalButton(onClick = { agents = true }, shape = RoundedCornerShape(20.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(containerColor = c.softButton, contentColor = c.text),
                             modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
@@ -141,13 +144,41 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
                     val details = listOfNotNull(model.modelChoices.find { it.id == model.model }?.name, model.effort).joinToString(" · ")
                     if (details.isNotBlank()) TextButton(onClick = options) { NameText(details, MossType.line, c.secondary) }
                     model.errorText?.let { Text(it, color = c.destructive) }
-                    if (model.prompt.isBlank()) Button(onClick = start, enabled = model.canStart, modifier = Modifier.align(Alignment.End)) {
+                    // A chat begins with its first message.
+                    if (model.prompt.isBlank() && !model.chat) Button(onClick = start, enabled = model.canStart, modifier = Modifier.align(Alignment.End)) {
                         Text("Start session")
                     }
                 }
             }
         }
     }
+}
+
+/** Where a new one begins: a chat, or a session in a folder. */
+@Composable
+internal fun StartIn(model: NewSessionModel, modifier: Modifier = Modifier) {
+    val c = MossTheme.colors
+    val scope = rememberCoroutineScope()
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            listOf("Chat" to true, "In a folder" to false).forEachIndexed { i, (words, chat) ->
+                SegmentedButton(selected = model.chat == chat, onClick = { scope.launch { model.begin(chat) } }, shape = SegmentedButtonDefaults.itemShape(i, 2),
+                    modifier = Modifier.testTag(if (chat) "start-chat" else "start-folder"),
+                    colors = SegmentedButtonDefaults.colors(activeContainerColor = c.card, inactiveContainerColor = c.softButton,
+                        activeContentColor = c.text, inactiveContentColor = c.text, activeBorderColor = c.stroke, inactiveBorderColor = c.stroke),
+                ) { Text(words) }
+            }
+        }
+        if (model.chat) Text("Sees only what you send it", style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+    }
+}
+
+/** A chat's greeting, by the hour (the desktop's words). */
+internal fun chatGreeting(hour: Int): String = when {
+    hour < 5 || hour >= 23 -> "Still awake?"
+    hour < 12 -> "Good morning"
+    hour < 18 -> "Good afternoon"
+    else -> "Good evening"
 }
 
 @Composable
@@ -280,8 +311,8 @@ private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, brows
                 item("folder-$group") {
                     Row(Modifier.fillMaxWidth().clickable { browser.folded = if (group in folded) folded - group else folded + group }
                         .heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (!key.second.isNullOrBlank()) IconButton(onClick = { project(sessions.first()) }) {
-                            Icon(MossIcon.Pencil.vector, "New session in " + sessions.first().project)
+                        if (key == CHATS || !key.second.isNullOrBlank()) IconButton(onClick = { project(sessions.first()) }) {
+                            Icon(MossIcon.Pencil.vector, if (key == CHATS) "New chat" else "New session in " + sessions.first().project)
                         }
                         Icon(if (key == CHATS) MossIcon.Chat.vector else if (group in folded) MossIcon.Folder.vector else MossIcon.FolderOpen.vector, null)
                         Spacer(Modifier.width(12.dp))

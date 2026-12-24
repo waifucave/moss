@@ -186,7 +186,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
-                title = { Text(if (model.creatingProject) "New project" else "New session", style = MossType.title) },
+                title = { Text(if (model.creatingProject) "New project" else if (model.chat) "New chat" else "New session", style = MossType.title) },
                 navigationIcon = { RoundButton(MossIcon.Close.vector, "Cancel", onClick = onCancel) },
                 actions = {
                     TextButton(onClick = { scope.launch { model.start()?.let(onStarted) } }, enabled = model.canStart) {
@@ -202,9 +202,10 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                 model.loadFailed -> Group { UnreachableNotice(null, null, { scope.launch { model.load() } }, Modifier.padding(16.dp)) }
                 model.loading -> Loading(Modifier.padding(top = 48.dp)) { model.load() }
                 else -> {
+                    if (model.canChat) StartIn(model, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
                     if (model.creatingProject) ProjectFields(model)
-                    else SectionTitle("Agent")
-                    if (!model.creatingProject) Group {
+                    else if (!model.chat) SectionTitle("Agent")
+                    if (!model.creatingProject && !model.chat) Group {
                         model.backends.forEachIndexed { i, b ->
                             if (i > 0) Spacer(Modifier.height(2.dp))
                             ChoiceRow(b.name, model.backend == b.id, { scope.launch { model.chooseBackend(b.id) } }) { AgentMark(b.id, 26.dp) }
@@ -245,8 +246,8 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                             }
                         }
                     }
-                    SectionTitle("Folder")
-                    Group {
+                    if (!model.chat) SectionTitle("Folder")
+                    if (!model.chat) Group {
                         model.folders.forEach { f ->
                             ChoiceRow(f, model.typedFolder.isEmpty() && model.pickedFolder == f, { model.pickedFolder = f; model.typedFolder = "" }) {
                                 Icon(MossIcon.Folder.vector, null, tint = c.text, modifier = Modifier.size(24.dp))
@@ -260,7 +261,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text),
                         )
                     }
-                    Text(if (model.creatingProject) "Choose a recent folder or enter a path relative to your home folder."
+                    if (!model.chat) Text(if (model.creatingProject) "Choose a recent folder or enter a path relative to your home folder."
                         else "Folders of your existing sessions come first. A path is the folder's place on your environment.", style = MossType.footnote,
                         color = c.secondary, modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
                     model.errorText?.let { e ->

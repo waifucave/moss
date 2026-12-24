@@ -86,6 +86,8 @@ interface Sample {
     val browserTab: ViewableTab? get() = null
     /** MOSS Code's tab bar the person already made (session ids), for the picture of a long bar; `null`: not edited. */
     val barSeed: List<String>? get() = null
+    /** The person was in a chat last. */
+    val chatLast: Boolean get() = false
 }
 
 /**
@@ -570,14 +572,14 @@ fun MossCodeApp(
                 val scope = rememberCoroutineScope()
                 val computerName = activeHost?.name?.takeIf { it.isNotEmpty() } ?: rememberComputerName(client, sample, true)
                 val owners = rememberOwners(client, true)
-                val newSession = remember(computerName) { NewSessionModel(client, computerName) }
                 var projectStart by remember { mutableStateOf<NewSessionModel?>(null) }
                 val notices = remember { NoticesModel(client) }
                 // The tab bar: kept at the root so the sessions on it stay followed (and their conversations kept) as the person moves between them.
                 val barStore = remember(hostID) {
                     if (sample == null) PrefsBarStore(context, hostID)
-                    else MemoryBarStore(sample.barSeed?.let { mutableMapOf(sample.computerName to it) } ?: mutableMapOf())
+                    else MemoryBarStore(sample.barSeed?.let { mutableMapOf(sample.computerName to it) } ?: mutableMapOf(), sample.chatLast)
                 }
+                val newSession = remember(computerName, barStore) { NewSessionModel(client, computerName, places = barStore) }
                 val bar = remember { TabBarModel(client, sessions, barStore, computerName, scope, hostID = hostID, draftStore = draftStore) }
                 DisposableEffect(bar) { onDispose { bar.stop() } }
                 // The link as the person sees it on coming back: the bar dials (and follows its sessions again) at once, and the last state
@@ -617,6 +619,12 @@ fun MossCodeApp(
                 val browserState = remember { CodeBrowserState() }
                 val openedSessions = remember { mutableMapOf<PhoneTab, SessionRow>() }
                 fun startInFolder(row: SessionRow) {
+                    if (row.chat) {
+                        scope.launch { newSession.begin(chat = true) }
+                        page = PhoneTab.Home
+                        while (stack.size > 1) stack.removeAt(stack.lastIndex)
+                        return
+                    }
                     projectStart = NewSessionModel(client, row.computer).also { it.typedFolder = row.root.orEmpty() }
                     stack.add(CodeDest.NewSession)
                 }
@@ -675,7 +683,7 @@ fun MossCodeApp(
                         AlertDestination.route = null
                     }
                 }
-                LaunchedEffect(shownSession) { bar.show(shownSession) }
+                LaunchedEffect(shownSession) { bar.show(shownSession); (top as? CodeDest.Session)?.let { newSession.opened(it.session) } }
                 val barItems = bar.items
                 LaunchedEffect(barItems.size) { KeepCount.set(barItems.size) }
                 LaunchedEffect(barItems.isNotEmpty()) { if (barItems.isNotEmpty() && sample == null) askNotifications() }

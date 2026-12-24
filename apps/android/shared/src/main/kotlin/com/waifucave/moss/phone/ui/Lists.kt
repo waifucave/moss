@@ -740,7 +740,10 @@ fun SessionsScreen(
                                 }
                             }
                             if (chats.isNotEmpty()) {
-                                item { GroupHeading("Chats", Modifier.padding(start = SIDE, top = 12.dp)) }
+                                item { Row(Modifier.fillMaxWidth().padding(start = SIDE, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    GroupHeading("Chats", Modifier.weight(1f))
+                                    IconButton(onClick = { scope.launch { drawer.close() }; onProject(chats.first()) }) { Icon(MossIcon.Pencil.vector, "New chat", tint = c.secondary) }
+                                } }
                                 items(chats, key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession) { scope.launch { drawer.close() }; onOpen(s) } }
                             }
                             if (byFolder && groups.isNotEmpty()) item { GroupHeading("Folders", Modifier.padding(start = SIDE, top = 12.dp)) }

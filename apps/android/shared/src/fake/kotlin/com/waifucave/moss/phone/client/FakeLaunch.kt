@@ -79,6 +79,7 @@ private class SampleComputer(private val scenario: FakeEngineClient.Scenario, pr
         else -> SampleData.sessions + SampleData.longNameSessions
     }
     override val barSeed: List<String>? = if (scenario == FakeEngineClient.Scenario.tabBarMany) listOf("c1", "c2", "c3", "c4", "c5", "m1", "m2") else null
+    override val chatLast: Boolean = scenario == FakeEngineClient.Scenario.chats
     override val pairCode: String = "moss-pair:sample"
     override val unpaired: Boolean = screen in FakeLaunch.UNPAIRED_SCREENS || scenario == FakeEngineClient.Scenario.unpaired
     override val sendsOnOpen: String? = if (scenario == FakeEngineClient.Scenario.sendFails) "Can you also look at the invoice?" else null

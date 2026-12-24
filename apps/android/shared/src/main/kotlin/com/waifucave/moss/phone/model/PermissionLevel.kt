@@ -14,7 +14,27 @@ enum class PermissionLevel(val id: String, val title: String, val detail: String
     /** The one level that asks once, plainly, before it applies (and then goes with `confirmed: true`). */
     val needsConfirmation: Boolean get() = this == Automatic
 
+    /**
+     * The same levels in a chat, whose commands and changes stay in its own folder: they decide over its tools outside it
+     * (the desktop's `CHAT_LEVEL_WORDS` and `chatLevels`).
+     */
+    fun title(chat: Boolean): String = if (!chat) title else when (this) {
+        ReadOnly, Automatic -> title
+        Ask -> "Ask before every tool"
+        AskRisky, AcceptEdits -> "Ask when needed"
+    }
+    fun detail(chat: Boolean): String = if (!chat) detail else when (this) {
+        ReadOnly -> "Reads what you send, never changes anything"
+        Ask -> "Connectors, plugins and other apps ask each time"
+        AskRisky, AcceptEdits -> "Connectors, plugins and other apps ask before anything risky"
+        Automatic -> detail
+    }
+
     companion object {
+        /** The levels to choose from. "Edits allowed" is nothing of its own in a chat: it stands there only where it is the level. */
+        fun choices(chat: Boolean, current: PermissionLevel?): List<PermissionLevel> =
+            if (chat) values().filter { it != if (current == AcceptEdits) AskRisky else AcceptEdits } else values().toList()
+        const val CONFIRM_CHAT = "This chat will use your connectors, plugins and other apps without asking; the fences around your folders and secrets still hold."
         /** The level a session's `level` names; `null` when it is absent or a value this phone doesn't know (a newer engine's). */
         fun of(id: String?): PermissionLevel? = values().firstOrNull { it.id == id }
 

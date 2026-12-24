@@ -104,11 +104,11 @@ fun ModelEffortChip(model: String, effort: String?, onClick: () -> Unit, modifie
  * says the session follows its computer's level.
  */
 @Composable
-fun LevelButton(level: PermissionLevel?, computer: String?, onClick: () -> Unit) {
+fun LevelButton(level: PermissionLevel?, computer: String?, chat: Boolean = false, onClick: () -> Unit) {
     val c = MossTheme.colors
     Box(
         Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = level?.title ?: PermissionLevel.followsLine(computer) }.testTag("composer-level"),
+            .semantics { contentDescription = level?.title(chat) ?: PermissionLevel.followsLine(computer) }.testTag("composer-level"),
         contentAlignment = Alignment.Center,
     ) { Icon(MossIcon.ShieldPlain.vector, null, tint = if (level != null) codeAccent() else c.text, modifier = Modifier.size(24.dp)) }
 }
@@ -281,8 +281,8 @@ private fun LevelSheet(model: ConversationModel, onConfirm: () -> Unit, onDismis
     val current = PermissionLevel.of(model.level)
     BottomSheet(PermissionLevel.SHEET_TITLE, "level-sheet", onDismiss) {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton)) {
-            PermissionLevel.values().forEach { level ->
-                SheetRow(level.title, level.detail, selected = level == current, tag = "level-" + level.id, icon = level.icon(), enabled = current != null) {
+            PermissionLevel.choices(model.isChat, current).forEach { level ->
+                SheetRow(level.title(model.isChat), level.detail(model.isChat), selected = level == current, tag = "level-" + level.id, icon = level.icon(), enabled = current != null) {
                     when {
                         level == current -> {}
                         level.needsConfirmation -> onConfirm()
@@ -309,7 +309,7 @@ private fun ConfirmSheet(model: ConversationModel, back: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Icon(MossIcon.Bolt.vector, null, tint = c.text, modifier = Modifier.size(40.dp))
             Text(PermissionLevel.CONFIRM_TITLE, style = MossType.title, color = c.text, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
-            Text(PermissionLevel.CONFIRM_BODY, style = MossType.line, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 8.dp).testTag("confirm-body"))
+            Text(if (model.isChat) PermissionLevel.CONFIRM_CHAT else PermissionLevel.CONFIRM_BODY, style = MossType.line, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 8.dp).testTag("confirm-body"))
             Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
                     Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(CircleShape).background(c.inverse)

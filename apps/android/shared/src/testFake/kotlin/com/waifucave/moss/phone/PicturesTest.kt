@@ -114,6 +114,11 @@ val PICTURES = listOf(
     moss("tab-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Routines"),
     code("chats-list", FakeLaunch.of(Screen.search, Scenario.chats)),
     code("chats-open", FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1")),
+    code("chats-start", FakeLaunch.of(scenario = Scenario.chats)),
+    code("chats-start-session", FakeLaunch.of()),
+    code("chats-options", FakeLaunch.of(Screen.newSession, Scenario.chats)),
+    Picture("code-chats-menu", true, FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1").still(), press = "Session actions"),
+    Picture("code-chats-level", true, FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1").still(), press = "chat-level"),
     Picture("code-chats-environments", true, FakeLaunch.of(scenario = Scenario.chats).still(), press = "Environments"),
     code("new-replies-line", FakeLaunch.of(Screen.session, Scenario.newRepliesDone, openID = "c1")),
     code("new-replies-count", FakeLaunch.of(Screen.session, Scenario.newReplies, scrollTo = "c1#2", openID = "c1")),
@@ -585,6 +590,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.waitUntil(10_000) { compose.onAllNodesWithText("notes.md").fetchSemanticsNodes().isNotEmpty() }
                     if (it == "show-patch") compose.onNodeWithText("notes.md").performClick()
                 }
+                "chat-level" -> compose.onNodeWithTag("composer-level", useUnmergedTree = true).performClick()
                 "show-options" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
                     compose.onNodeWithText("Options").performClick()

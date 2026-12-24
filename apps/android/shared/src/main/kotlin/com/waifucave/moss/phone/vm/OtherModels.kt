@@ -14,7 +14,8 @@ import kotlinx.coroutines.CancellationException
  * Starting a coding session from the phone: the agent (the last used preselected), its model and effort (defaults
  * preselected) and the folder (folders of existing sessions first, or any path typed or pasted).
  */
-class NewSessionModel(private val client: EngineClient, private val computer: String, val creatingProject: Boolean = false) {
+class NewSessionModel(private val client: EngineClient, private val computer: String, val creatingProject: Boolean = false, private val places: BarStore? = null) {
+    companion object { const val MOSS_CODE = "moss-code" }
     var projectName by mutableStateOf("")
     val hostName get() = computer
     val leadHint get() = if (backend == "moss-code")
@@ -45,10 +46,35 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
 
     var prompt by mutableStateOf("")
     private var recent = RecentStart()
+    /** A chat is begun, with MOSS's own agent on the environment this phone is linked to, not a session in a folder. */
+    var chat by mutableStateOf(places?.chatLast == true)
+        private set
+    /** The agent chosen before the chat, for a session again. */
+    private var agentBefore: String? = null
+    /** An environment without MOSS's own agent has no chats. */
+    val canChat: Boolean get() = !creatingProject && backends.any { it.id == MOSS_CODE }
+
+    /** The person chose a chat, or a session in its place. */
+    suspend fun begin(chat: Boolean) {
+        places?.chatLast = chat
+        if (chat == this.chat || starting) return
+        // Before the agents are there, `load` settles the agent.
+        if (backends.isEmpty()) { this.chat = chat; return }
+        if (chat && !canChat) return
+        this.chat = chat
+        errorText = null
+        fun listed(id: String?) = id?.takeIf { b -> backends.any { it.id == b } }
+        if (chat) { agentBefore = backend; chooseBackend(MOSS_CODE) }
+        else chooseBackend(listed(agentBefore) ?: listed(recent.last?.backend) ?: backends.first().id)
+    }
+    /** The person opened this one: a new one begins as what they were in last. Words already written stay for what they were for. */
+    suspend fun opened(row: SessionRow) {
+        if (prompt.isEmpty()) begin(row.chat) else places?.chatLast = row.chat
+    }
 
     val folder: String get() = typedFolder.trim().ifEmpty { pickedFolder ?: "" }
     val canStart: Boolean get() {
-        if (backend.isEmpty() || folder.isEmpty() || starting || loading || loadFailed) return false
+        if (backend.isEmpty() || (if (chat) backend != MOSS_CODE else folder.isEmpty()) || starting || loading || loadFailed) return false
         if (!creatingProject) return true
         val name = projectName.trim()
         return name.length in 1..120 && name.none { it.isISOControl() } &&
@@ -68,7 +94,8 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
             folders = recent.roots.filter { !creatingProject || it.startsWith("home/$computer/") }
             pickedFolder = pickedFolder ?: folders.firstOrNull()
             // Retry keeps the current agent while it is still offered.
-            val start = backend.takeIf { b -> all.any { it.id == b } } ?: recent.last?.backend?.takeIf { b -> all.any { it.id == b } } ?: all.firstOrNull()?.id ?: ""
+            if (chat && all.none { it.id == MOSS_CODE }) chat = false
+            val start = if (chat) MOSS_CODE else backend.takeIf { b -> all.any { it.id == b } } ?: recent.last?.backend?.takeIf { b -> all.any { it.id == b } } ?: all.firstOrNull()?.id ?: ""
             loadFailed = false
             val keep = backend == start
             backend = start
@@ -118,13 +145,13 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
         starting = true
         try {
             val root = if (creatingProject && !folder.startsWith("home/")) "home/$computer/$folder" else folder
-            val id = client.startSession(StartRequest(backend, computer, root, model, effort,
-                projectName = if (creatingProject) projectName.trim() else null))
+            val id = client.startSession(StartRequest(backend, computer, if (chat) "" else root, model, effort,
+                projectName = if (creatingProject) projectName.trim() else null, chat = chat))
             errorText = null
             return id
         } catch (e: StartException) {
             errorText = when (e.error) {
-                StartError.folderRefused -> "That folder can't be used. Choose a folder outside the MOSS directory on your environment."
+                StartError.folderRefused -> if (chat) "Update MOSS on your environment to begin a chat from here." else "That folder can't be used. Choose a folder outside the MOSS directory on your environment."
                 StartError.notInstalled -> "That agent isn't installed on $computer."
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
