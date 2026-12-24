@@ -94,6 +94,7 @@ if (isRoot && location.pathname === "/menu.html") {
     setProps: (child, props) => ipcRenderer.send("moss:props", { child, props }),
     callback: (id, args) => ipcRenderer.send("moss:callback", { id, args }),
     reportSize: (height) => ipcRenderer.send("moss:size", { height }),
+    reportDrawn: () => ipcRenderer.send("moss:drawn", {}),
     holdAwake: (held, opts) => ipcRenderer.send("moss:hold", { held, ...(opts?.survivesQuit === true ? { survivesQuit: true } : {}) }),
     release: (mounts) => ipcRenderer.send("moss:release", { mounts: [...mounts] }),
     reload: (child) => ipcRenderer.invoke("moss:reload", { child }),

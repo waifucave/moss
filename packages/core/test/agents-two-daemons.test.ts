@@ -1,7 +1,7 @@
 // A bot's agent on another of the person's environments, on two whole engines paired as a person pairs them (screen/joined-engines.ts): the engine's own
 // wiring of `agent.begin`, of the report's way back and of the bots' pause. What the parts do by themselves is in src/agents/tests/agents-there.test.ts.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeAgentBackend } from "../src/contracts/fakes/agent-backend";
@@ -16,7 +16,9 @@ const stops: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const s of stops.splice(0).reverse()) await s(); });
 
 test("a bot's agent runs on the other engine as that one's session, reports to the bot's conversation, and the bots' pause holds it there", async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-two-agents-")));
+  // (On Linux an agent's commands write /tmp, which can't hold the folders they are kept out of: the engines' homes lie beside it, as a person's do.)
+  const root = realpathSync(mkdtempSync(join(process.platform === "linux" ? "/var/tmp" : tmpdir(), "moss-two-agents-")));
+  stops.push(async () => rmSync(root, { recursive: true, force: true }));
   const luna = writePlugin(join(root, "plugins"), "luna", { "moss.json": botManifest("luna", "Luna"), "bot/instructions.md": "You are Luna." });
   const made = new Map<string, FakeAgentBackend>();
   const e = await joinEngines({

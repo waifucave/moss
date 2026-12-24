@@ -564,6 +564,18 @@ describe("the sidebar entry", () => {
     expect(screen.getByRole("button", { name: "Archive" }).querySelector("img")).toBeNull();
   });
 
+  test("a bot's coding task stands in the same place on every environment: on the bot's own, and on one it is only listed on", async () => {
+    const task = s("agent-1", { parent: "s_alpha", bot: "alpha", backend: "Codex", title: "Fix the dates", root: "home/Studio/projects/moss" });
+    const seen: unknown[] = [];
+    for (const [own, view] of [["Studio", task], ["Laptop", { ...task, listed: true }]] as const) {
+      await mount(undefined, { list: async () => [SESSIONS[1]!, view as SessionView], computers: ["Studio", "Laptop"].map((n) => computerView(n, { device: n, level: "ask", link: n === own ? "self" : "direct" })) as never });
+      seen.push([...document.querySelectorAll("[data-session]")].map((r) => [r.getAttribute("data-session"), r.closest("section, [data-project]")?.querySelector("h2, h3, button")?.textContent?.includes("moss")]));
+      cleanup();
+    }
+    expect(seen[0]).toEqual([["code-1", expect.anything()], ["agent-1", expect.anything()]]);
+    expect(seen[1]).toEqual(seen[0]);
+  });
+
   test("an app whose title is words by language (a plugin's manifest may say it so) is listed in the user's words, not dropped", async () => {
     const { routes } = await mount(undefined, { entries: [
       { pluginId: "example-notes", id: "notes-app", spot: "sidebar.app", component: "NotesBadge", fields: { title: { en: "Notes", ja: "ノート" }, icon: "moss-asset://example-notes/icon.svg", opens: "example-notes" }, source: "installed", enabledAt: 0 },

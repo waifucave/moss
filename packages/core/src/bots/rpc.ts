@@ -35,7 +35,7 @@ import { TurnSteps } from "./turn-steps";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
 import { listedFile, fetchReplyChunk, openReplyFile, type ReplyFileDoorDeps } from "../sessions/reply-file-door";
 import type { KeptFiles } from "../sessions/kept-files";
-import { findFile, namedFilesDeps, openNamed, pieceOf, type Found, type NamedFilesDeps } from "../sessions/named-files";
+import { findAttached, findFile, namedFilesDeps, openNamed, pieceOf, type Found, type Named, type NamedFilesDeps } from "../sessions/named-files";
 import { botHome, type HomeReads } from "./home-files";
 import { listMemory, readMemory } from "./memory";
 import { botPaths } from "./paths";
@@ -218,7 +218,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
   const namedDeps = (any = false): NamedFilesDeps => namedFilesDeps(replyDoorDeps(), host, there.asks ? (computer, q) => there.askFile(computer, q) : undefined, any);
   /** A file of a bot's conversation that was sent into the library: found there, as a coding session's is. */
   const isKept = (id: string, seq: number, n: number): boolean => deps.keptFiles?.() !== undefined && listedFile(replyDoorDeps(), id, seq, n)?.file !== undefined;
-  const found = new Map<string, { at: number; file: Found }>();
+  const found = new Map<string, { at: number; name: Named; file: Found }>();
   /** The person hears that their answer was taken once the drive holds it. (An answer an agent waits for is recorded as that wait ends, in this same
    *  step of the engine.) */
   const answerKept = async (id: string): Promise<void> => {
@@ -393,23 +393,30 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       refuseWhileUpdating(deps.updateGate);
       if (!isPhoneCaller(caller)) throw new ContractError("refused", "a reply's file is fetched from a paired phone");
       requirePairedPhone(caller, deps.phoneMay, "fetch a file");
-      if (reachable(p.id).kind === "coding" || isKept(p.id, p.seq, p.n)) {
-        const d = namedDeps(true), name = { seq: p.seq, n: p.n }, key = `${p.id} ${p.seq} ${p.n}`, offset = p.offset ?? 0;
-        const entry = listedFile(d, p.id, p.seq, p.n);
+      const { n } = p, coding = reachable(p.id).kind === "coding";
+      if (n === undefined || coding || isKept(p.id, p.seq, n)) {
+        const d = namedDeps(true), key = `${p.id} ${p.seq} ${p.file ?? n}`, offset = p.offset ?? 0;
+        const entry = n === undefined ? undefined : listedFile(d, p.id, p.seq, n);
         for (const [k, f] of found) if (deps.clock.now() - f.at > 60_000) found.delete(k);
         if (entry?.state === "too_large") throw new ContractError("refused", `${entry.name} is too large to send to a phone.`);
         // Only where it lies is remembered between pieces, and only of another environment's file, which that one judges at every piece.
-        const file = (offset > 0 ? found.get(key)?.file : undefined) ?? await findFile(d, p.id, name);
-        if (file === undefined) throw new ContractError("not_found", `${entry?.name ?? "The file"} isn't there any more.`);
+        const look = async (): Promise<{ name: Named; file: Found } | undefined> => {
+          if (n === undefined) return findAttached(d, p.id, p.seq, p.file!);
+          const f = await findFile(d, p.id, { seq: p.seq, n });
+          return f === undefined ? undefined : { name: { seq: p.seq, n }, file: f };
+        };
+        const at = (offset > 0 ? found.get(key) : undefined) ?? await look();
+        if (at === undefined) throw new ContractError("not_found", `${entry?.name ?? "The file"} isn't there any more.`);
+        const { name, file } = at;
         if (file.size > REPLY_FILE_SEND_MAX) throw new ContractError("refused", `${file.name} is too large to send to a phone.`);
         if (offset > file.size) throw new ContractError("invalid", "that offset is past the end of the file");
-        if (!("path" in file)) found.set(key, { at: deps.clock.now(), file });
+        if (!("path" in file)) found.set(key, { at: deps.clock.now(), name, file });
         const piece = await pieceOf(d, p.id, name, file, offset, STAGE_FILE_CHUNK_BYTES);
         const next = offset + piece.length;
         if (piece.length === 0 || next >= file.size) found.delete(key);
         return { name: file.name, size: file.size, dataBase64: piece.toString("base64"), offset: next, done: next >= file.size };
       }
-      return fetchReplyChunk(replyDoorDeps(), p.id, p.seq, p.n, p.offset ?? 0);
+      return fetchReplyChunk(replyDoorDeps(), p.id, p.seq, n, p.offset ?? 0);
     }),
 
     // The person's app on a listed file (`session.replyFileOpen`): open it here, show it in its folder, or ask

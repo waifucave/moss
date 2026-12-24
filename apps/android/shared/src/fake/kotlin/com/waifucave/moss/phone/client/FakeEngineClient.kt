@@ -116,6 +116,8 @@ class FakeEngineClient(
         thinking,
         /** Paired with two separate hosts (Studio active, Workstation inactive): never merged. */
         multiHost,
+        /** Files the library keeps: one that can be opened, one on an environment that is off, one deleted from the library. */
+        keptFiles,
         /** As `multiHost`, the two by one pairing with either: the person's devices are one group. */
         joinedHosts,
         /** Paired with an older MOSS that does not offer `settings.list`. */
@@ -347,6 +349,10 @@ class FakeEngineClient(
                 val i = cardList.indexOfFirst { it.id == "card_0a1b2c3d" }
                 if (i >= 0) cardList[i] = cardList[i].copy(expiresAt = SampleData.now - 60_000)
                 answeredElsewhereIDs = setOf("card_55aa66bb")
+            }
+            Scenario.keptFiles -> {
+                cardList = mutableListOf()
+                conversations["s_alpha"] = KeptFileSamples.conversation.toMutableList()
             }
             Scenario.multiHost, Scenario.joinedHosts, Scenario.olderSettings -> {}
         }
@@ -599,9 +605,11 @@ class FakeEngineClient(
 
     // Bots
 
-    override suspend fun routines(bot: String): List<PhoneRoutine> {
+    /** Environments that can't be asked for their routines now. */
+    var routinesAway = emptyList<String>()
+    override suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing {
         maybeFail()
-        return hostState.routines.map { it.view(bot) }
+        return com.waifucave.moss.phone.model.RoutineListing(hostState.routines.map { it.view(bot) }, routinesAway)
     }
 
     override suspend fun botActivity(): List<BotActivity> = if (scenario == Scenario.multiHost)
@@ -1044,6 +1052,11 @@ class FakeEngineClient(
         stagedFiles.add(path)
         return StagedFile(path, name, data.size.toLong())
     }
+    /** What the library says of the sample's files, by their ids; a test changes it. */
+    val keptStates = KeptFileSamples.files.associateBy { it.id }.toMutableMap()
+    override suspend fun keptFiles(ids: List<String>): List<com.waifucave.moss.phone.model.KeptFile> =
+        ids.map { keptStates[it] ?: com.waifucave.moss.phone.model.KeptFile(it, com.waifucave.moss.phone.model.KeptFile.State.none) }
+
     /** Bytes a test stages for `replyFile`, keyed `"session#seq#n"`. */
     val replyFileBytes = mutableMapOf<String, ByteArray>()
     val replyFileRequests = mutableListOf<Triple<String, Long, Int>>()
@@ -1051,6 +1064,12 @@ class FakeEngineClient(
         maybeFail()
         replyFileRequests.add(Triple(session, seq, n))
         return replyFileBytes["$session#$seq#$n"] ?: "file $n".toByteArray()
+    }
+    val attachedRequests = mutableListOf<Triple<String, Long, String>>()
+    override suspend fun attachedFile(session: String, seq: Long, file: String): ByteArray {
+        maybeFail()
+        attachedRequests.add(Triple(session, seq, file))
+        return "attached".toByteArray()
     }
     val botsCreated = mutableListOf<Pair<String, String?>>().also { list ->
         if (scenario == Scenario.botLimit) repeat(BOTS_PER_DAY) { list.add("Earlier $it" to null) }

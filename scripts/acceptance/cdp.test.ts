@@ -83,6 +83,18 @@ test("one page that never answers does not hold the listing of the others", asyn
   cdp.close();
 });
 
+test("a window's document that loads again unseen isn't listed, nor what is framed in it, until it is the window", async () => {
+  // The window (W) holds the old document (O) and the new one on its way (N) with a plugin's frame in it (P).
+  const pages: Record<string, { u: string; t: string; n?: string[] }> = { W: { u: "moss-core://app/", t: "", n: ["moss-plugin://moss/?mount=2"] }, O: { u: "moss-plugin://moss/?mount=1", t: "old" }, N: { u: "moss-plugin://moss/?mount=2", t: "new" }, P: { u: "moss-plugin://x/?mount=3", t: "part" } };
+  const sent: ((data: string) => void)[] = [];
+  const answers = { data: (m: { id: number; method: string; sessionId?: string }) => (m.method === "Runtime.evaluate" ? { result: { value: JSON.stringify(pages[m.sessionId!]) } } : {}) };
+  const cdp = Cdp.over({ send: (data) => { const m = JSON.parse(data) as { id: number; method: string; sessionId?: string }; queueMicrotask(() => sent[0]!(JSON.stringify({ id: m.id, result: answers.data(m) }))); }, close: () => undefined, addEventListener: (_type, fn) => { sent.push((data) => fn({ data })); } });
+  for (const [id, parent] of [["W"], ["O", "W"], ["N", "W"], ["P", "N"]] as const) sent[0]!(JSON.stringify({ method: "Target.attachedToTarget", ...(parent !== undefined ? { sessionId: parent } : {}), params: { sessionId: id, targetInfo: { type: parent === undefined ? "page" : "iframe", url: "" } } }));
+  expect((await cdp.documents()).map((d) => d.session)).toEqual(["W", "O"]);
+  pages.W!.n = [];
+  expect((await cdp.documents()).map((d) => d.session)).toEqual(["W", "O", "N", "P"]);
+});
+
 test("the printed name of an address is its scheme and host: nothing after the host, whatever the shape", () => {
   const rows: [string, string][] = [
     ["moss-sealed://card/c/own?token=secret", "moss-sealed://card"],

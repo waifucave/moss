@@ -40,6 +40,15 @@ class RoutineTest {
         assertFalse(RoutineSchedule.At(9, 0, emptySet()).complete)
     }
 
+    @Test fun anEnvironmentThatIsOffIsNamedUnderTheList() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet)
+        assertNull(loaded(fake).away)
+        fake.routinesAway = listOf("Laptop")
+        assertEquals("Laptop is off. Its routines aren’t shown here.", loaded(fake).away)
+        fake.routinesAway = listOf("Laptop", "Server")
+        assertEquals("Laptop and Server are off. Their routines aren’t shown here.", loaded(fake).away)
+    }
+
     @Test fun runPauseAndResumeAreTheEnginesOwnCalls() = runTest {
         val m = loaded(FakeEngineClient(Scenario.quiet))
         assertEquals(listOf("Morning brief", "Weekly review"), m.routines!!.map { it.name })

@@ -6,7 +6,7 @@ import type { MossHandler } from "../ipc/moss";
 import type { MethodContext, MethodHandler } from "../rpc/handler";
 import { screenHelperFor, type ScreenHelperChoice } from "./binary";
 import { ScreenHost, type ScreenHostOptions } from "./host";
-import { screenMethodHandlers } from "./methods";
+import { screenMethodHandlers, type ScreenMethodOptions } from "./methods";
 import { ScreenRemote, type ScreenRemoteOptions } from "./remote";
 import { screenRemoteHandlers } from "./remote-methods";
 
@@ -15,6 +15,8 @@ export interface MountScreenOptions extends Omit<ScreenHostOptions, "helper"> {
   helper?: ScreenHelperChoice;
   transport: ScreenHostOptions["transport"] & { onStream: (label: string, fn: (stream: LinkStream, meta: unknown, from: string) => void) => () => void };
   deviceOf?: (ctx: MethodContext) => string | undefined;
+  self?: ScreenMethodOptions["self"];
+  relayed?: ScreenMethodOptions["relayed"];
   /** What can't be done from elsewhere while no one is here; this computer's own settings by default. */
   away?: () => Promise<string[]>;
   /** The person's own app watching another computer through this engine (`screen.remote.*`): the computer's device by its name. Left out: none. */
@@ -31,7 +33,7 @@ export interface MountedScreen {
 }
 
 export function mountScreen(o: MountScreenOptions): MountedScreen {
-  const { helper, transport, deviceOf, away, remote: remoteOpts, ...rest } = o;
+  const { helper, transport, deviceOf, away, self, relayed, remote: remoteOpts, ...rest } = o;
   const start = helper ?? screenHelperFor();
   const copy = "unavailable" in start ? undefined : start.copy;
   const host = new ScreenHost({ ...rest, transport, helper: start });
@@ -39,7 +41,7 @@ export function mountScreen(o: MountScreenOptions): MountedScreen {
   const remote = remoteOpts === undefined ? undefined : new ScreenRemote({ transport, ...(copy !== undefined ? { copy } : {}), deviceOf: remoteOpts.deviceOf, call: remoteOpts.call, ...(remoteOpts.attachMs !== undefined ? { attachMs: remoteOpts.attachMs } : {}), ...(o.log !== undefined ? { log: o.log } : {}) });
   return {
     host,
-    handlers: screenMethodHandlers({ host, ...(away !== undefined ? { away } : {}), ...(deviceOf !== undefined ? { deviceOf } : {}) }),
+    handlers: screenMethodHandlers({ host, ...(away !== undefined ? { away } : {}), ...(deviceOf !== undefined ? { deviceOf } : {}), ...(self !== undefined ? { self } : {}), ...(relayed !== undefined ? { relayed } : {}) }),
     ...(remote !== undefined ? { remote, remoteHandlers: screenRemoteHandlers(remote) } : {}),
     close() {
       offStream();
