@@ -2386,7 +2386,7 @@ export function AppView({ call, className, fill, fallback }: AppViewProps) {
       if (m.unavailable === true) setView((v) => ({ ...v, gone: true }));
       else if (typeof m.height === "number") { const h = Math.max(24, Math.ceil(m.height)); setView((v) => (v.height === h && !v.gone ? v : { gone: false, height: h })); }
     });
-    const stop = trackRect(el, measure, () => { void bridge.appView!(part.mount, call, null).catch(() => undefined); });
+    const stop = trackRect(el, measure, () => { void bridge.appView!(part.mount, call, null, true).catch(() => undefined); });
     return () => { off(); stop(); };
   }, [el, part.mount, call.session, call.callId, fill]);
   if (view.gone) return <>{fallback}</>;

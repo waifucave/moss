@@ -88,6 +88,10 @@ export async function showsInLibrary(ctx: ExampleCtx, session: string, plugin: s
       if ((await ctx.cdp.documents()).some((d) => d.url.startsWith("moss-app://") && d.text.includes("script=ran"))) return undefined;
       for (const d of await treeDocs(ctx.cdp)) if ((await ctx.cdp.evaluate(d.session, "(document.querySelector('.cl-library__text') || {}).textContent || ''").catch(() => "")) === MADE_PAGE) return true;
       return undefined;
+    }, async () => {
+      const page = (await ctx.cdp.documents()).some((d) => d.url.startsWith("moss-app://") && d.text.includes("script=ran"));
+      const text = (await Promise.all((await treeDocs(ctx.cdp)).map((d) => ctx.cdp.evaluate(d.session, "document.querySelector('.cl-library__text')?.textContent ?? ''").catch(() => "")))).join("");
+      return `the page is ${page ? "still there" : "gone"}; beside the list: ${text === "" ? "no source" : text.slice(0, 200)}`;
     });
     said.push("its source shows in its place");
   }

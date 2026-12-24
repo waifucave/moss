@@ -457,8 +457,9 @@ export interface LayerBridge {
   cardNote?(mount: string, cardId: string, text: string): Promise<void>;
   /** MCP Apps (`<AppView call>`): where the page of a tool call goes, in this document's viewport (null: hidden). The core
    *  reads the page through the engine and draws it in a view of its own over that place; its answer is the state of the
-   *  view now (`pending` until the page is read), and later changes arrive as `app-view` messages. Absent: no pages. */
-  appView?(mount: string, call: { session: string; callId: string }, rect: Rect | null): Promise<{ state: "pending" | "shown" | "hidden" } | undefined>;
+   *  view now (`pending` until the page is read), and later changes arrive as `app-view` messages. `gone`: its place is no
+   *  longer drawn, so a file's page is closed, not kept behind. Absent: no pages. */
+  appView?(mount: string, call: { session: string; callId: string }, rect: Rect | null, gone?: true): Promise<{ state: "pending" | "shown" | "hidden" } | undefined>;
   /** Opens the app's own page for a plugin's OK card the part `mount` places (navigation, never an answer): the card
    *  whole, with its Review (the owner's ruling, 2026-11-13). The user's click only. True when it opened. */
   cardPage?(mount: string, cardId: string): Promise<boolean>;
