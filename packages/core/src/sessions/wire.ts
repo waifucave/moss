@@ -22,6 +22,8 @@
 // | a turn starting / ending                 | the inherited `turn_started` (with `messages`, those it takes) / `turn_completed` |
 // | inputs dropped from the line             | `message_delivery`, `not_delivered`, with why                  |
 // | inputs a turn took after its end         | `message_delivery`, `taken`                                    |
+// | a message a bot took back                | `message_delivery`, `not_delivered`, `takenBack`               |
+// | the person's reaction given to the bot   | none: its `message_reaction` was shown as it was made          |
 // | a status change                          | none: it reaches clients as `session_changed`                  |
 // | the runtime's own event                  | itself, when it is a `SessionEvent` or a MOSS session event  |
 // |                                          | the host doesn't project itself (`HOST_EVENT_TYPES`)           |
@@ -39,6 +41,7 @@ import type { SessionRecord, TurnEnd } from "../contracts/session-host";
 import { ThinkingBlocks } from "../projector/thinking";
 import { toolDisplay, toolDisplayTitle } from "../runtime-sdk/tool-display";
 import { contextTokensOf } from "./compaction";
+import { MESSAGE_TAKEN_BACK_EVENT, messageOf, type BotMessage } from "../bots/messages/ledger";
 import { CORE_ONLY_EVENT_TYPES, INPUTS_DROPPED_EVENT, INPUTS_WITHDRAWN_EVENT } from "./durable-host";
 
 export type WireEvent = { type: string; seq: number; sessionId: string; ts: number; [key: string]: unknown };
@@ -177,6 +180,9 @@ export interface ProjectOptions {
   /** The small previews of a code session's pictures are sent too (`picture_preview`): to the app on this computer and to plugins that
    *  read conversations. Off for a phone (a page of them is more than its link carries in one piece) and for every other reader. */
   pictures?: boolean;
+  /** What became of a message of a bot's conversation since it was written (`DurableSessionHost.standing`): its corrected words, its reactions, that it was
+   *  taken back. Left out: every message as it was written. */
+  stands?: (m: BotMessage) => BotMessage;
 }
 
 /** Whether a caller reads sealed card parts: only the user, through the app, a phone or the web, never the CLI. */
@@ -202,6 +208,24 @@ function turnCompletedStopReason(reason: TurnEnd["reason"]): "end_turn" | "abort
 }
 
 export function projectRecord(record: SessionRecord, opts: ProjectOptions): WireEvent | undefined {
+  const event = eventOf(record, opts);
+  if (event === undefined || opts.kind !== "bot") return event;
+  // A bot's own words and files, and the person's: with the message's id and what became of it (`MessageStamp`).
+  const files = event.type === "reply_files" && typeof event["of"] === "string" ? event["of"] : undefined;
+  const written = files === undefined ? messageOf(record) : { id: files, seq: record.seq, at: record.ts, by: "bot" as const, text: "", files: [], reactions: {} };
+  if (written === undefined) return event;
+  const m = opts.stands?.(written) ?? written;
+  if (m.takenBack === true) return undefined;
+  if (files !== undefined) return { ...event, message: files };
+  const { replyTo } = m, field = event.type === "reply_files" ? "caption" : "text";
+  return {
+    ...event, message: m.id, ...(m.edited === undefined || event[field] === undefined && m.text === "" ? {} : { [field]: field === "caption" ? m.text.slice(0, 500) : m.text, edited: m.edited }),
+    ...(replyTo === undefined ? {} : { replyTo: { message: replyTo.message, thread: replyTo.thread } }),
+    ...(Object.keys(m.reactions).length === 0 ? {} : { reactions: m.reactions }),
+  };
+}
+
+function eventOf(record: SessionRecord, opts: ProjectOptions): WireEvent | undefined {
   const envelope = {
     seq: record.seq,
     sessionId: record.sessionId,
@@ -247,6 +271,11 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
         if (record.event.type === INPUTS_WITHDRAWN_EVENT) return { type: "message_delivery", ...envelope, messages, state: "taken" };
         const why = typeof record.event["why"] === "string" && record.event["why"] !== "" ? record.event["why"].slice(0, 500) : undefined;
         return { type: "message_delivery", ...envelope, messages, state: "not_delivered", ...(why === undefined ? {} : { why }), ...(record.event["takenBack"] === true ? { takenBack: true } : {}) };
+      }
+      // A message a bot took back leaves the conversation, as one the person takes back does.
+      if (record.event.type === MESSAGE_TAKEN_BACK_EVENT) {
+        const messages = messageSeqs(record.event["orders"]);
+        return messages === undefined ? undefined : { type: "message_delivery", ...envelope, messages, state: "not_delivered", takenBack: true };
       }
       const acp = opts.kind === "agent" || opts.kind === "coding" ? acpRecordEvent(record.event, record.seq) : undefined;
       const event = acp ?? record.event;

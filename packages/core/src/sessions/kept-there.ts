@@ -39,7 +39,7 @@ const LIST_WAIT_MS = 3_000;
 export type ThereCall = "session.act" | "session.file" | "session.made" | "session.delete" | "picture.put" | "file.put";
 
 export interface KeptThereOptions {
-  host: Pick<DurableSessionHost, "get" | "runsElsewhere" | "watch">;
+  host: Pick<DurableSessionHost, "get" | "runsElsewhere" | "watch"> & Partial<Pick<DurableSessionHost, "runsNowHere">>;
   /** How long a session that isn't listed yet is waited for. */
   waitMs?: number;
   /** Asks another of the person's environments (`AnyPlace.ask`). Without it nothing but a message goes there. */
@@ -88,6 +88,9 @@ export class KeptThere {
 
   /** The same for a coding session alone, whose acts are done where it is kept; undefined too where no environment can be asked. */
   acts(id: string): string | undefined { return this.asks && this.o.host.get(id)?.kind === "coding" ? this.keeper(id) : undefined; }
+
+  /** The other environment that runs the bots now, for a bot's conversation; undefined where it runs here. */
+  botAt(id: string): string | undefined { const v = this.o.host.get(id); return this.asks && v?.kind === "bot" && this.o.host.runsNowHere?.(id) === false ? v.computer : undefined; }
 
   async settled(id: string): Promise<void> { await this.o.settled?.(id); }
   opened(id: string): void { this.o.opened?.(id); }
@@ -186,7 +189,7 @@ const DONE = new WeakMap<object, DoneOnce>();
 const doneOnce = (host: object): DoneOnce => { let d = DONE.get(host); if (d === undefined) DONE.set(host, d = new DoneOnce()); return d; };
 
 /** The keeper's side: the act on this computer's own method. */
-export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; method(name: string): MethodHandler | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string }; /** This environment's record of one of the person's devices (the group's, links/one-group.ts). */ record?(device: string): Pick<DeviceRecord, "kind" | "publicKey" | "answerKey" | "revokedAt"> | undefined }, raw: unknown, device?: string): Promise<unknown> {
+export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere"> & Partial<Pick<DurableSessionHost, "runsNowHere">>; method(name: string): MethodHandler | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string }; /** This environment's record of one of the person's devices (the group's, links/one-group.ts). */ record?(device: string): Pick<DeviceRecord, "kind" | "publicKey" | "answerKey" | "revokedAt"> | undefined }, raw: unknown, device?: string): Promise<unknown> {
   const { method, params, phone, by, once, startedBy, named } = KeptAct.parse(raw);
   const self = o.self?.();
   // A phone is judged here as if it were linked here: as itself, by every handler's own rule for it. Every phone of the person's is known on every
@@ -201,7 +204,7 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   const lives = carried(method), one = lives !== undefined && lives.all === undefined && (lives.of === "session" || lives.of === "project"), id = one ? params[lives.key] : undefined;
   if (lives === undefined || (one && typeof id !== "string")) throw new ContractError("invalid", NOT_CARRIED);
   if (lives.writes === true && self?.level === "read-only") throw new ContractError("refused", `${self.name} is set to read only, so nothing is changed there from another environment.`);
-  if (typeof id === "string" && lives.left !== true && (o.host.get(id)?.kind !== "coding" || !o.host.keptHere(id))) throw new ContractError("not_found", `That ${lives.of} isn't here.`);
+  if (typeof id === "string" && lives.left !== true && (lives.bot === true ? o.host.get(id)?.kind !== "bot" || o.host.runsNowHere?.(id) === false : o.host.get(id)?.kind !== "coding" || !o.host.keptHere(id))) throw new ContractError("not_found", `That ${lives.of} isn't here.`);
   // What a phone can't press at the environment it is paired with, it can't press through it either.
   if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", phoneLacks(method) ?? "This is done on a computer.");
   if (lives.paired !== undefined) requirePairedPhone(as, (id) => mayStartSessions(o.record?.(id)), lives.paired);

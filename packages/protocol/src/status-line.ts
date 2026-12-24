@@ -47,6 +47,8 @@ const OWN: Readonly<Record<string, string>> = {
   execcommand: STATUS_WORDS.shell, writestdin: STATUS_WORDS.shell, monitor: "Watching a command", taskoutput: "Watching a command",
   toolsearch: "Finding the right tool", refreshmcptools: "Checking its tools", waitformcpservers: "Checking its tools",
   listmcpresourcestool: "Checking its tools", readmcpresourcetool: "Checking its tools", readmcpresourcedirtool: "Checking its tools",
+  messageperson: STATUS_WORDS.writing, editmessage: "Correcting a message", reacttomessage: "Reacting",
+  searchconversation: "Looking through your messages", readconversation: "Looking through your messages",
   glossary: "Looking something up", skill: "Reading a skill", workflow: "Running a workflow",
   todowrite: "Planning the steps", taskcreate: "Planning the steps", taskupdate: "Planning the steps", tasklist: "Planning the steps", taskget: "Planning the steps",
   enterplanmode: "Planning the steps", exitplanmode: "Planning the steps",

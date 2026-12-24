@@ -16,7 +16,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { z } from "zod";
-import { SIDE_CHATS_FEATURE, REPLY_FILE_SEND_MAX, STAGE_FILE_CHUNK_BYTES,
+import { SIDE_CHATS_FEATURE, THREAD_MESSAGES_MAX, REPLY_FILE_SEND_MAX, STAGE_FILE_CHUNK_BYTES,
   BotId, MOSS_ERR, ComputerName, DEVICES_METHODS, ERR, FILE_REFERENCE_INVALID, IMAGE_REFERENCE_INVALID, SESSIONS_METHODS, SessionId, utf16,
   type BotView, type Caller, type ChangeResult, type Level, type MemoryEntry, type SessionView, type UserMessageImageRef,
 } from "@waifucave/moss-protocol";
@@ -135,6 +135,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
   const M = SESSIONS_METHODS;
   /** A caller other than the user's own app and devices gets cards without their sealed parts. */
   const sealed = (ctx: MethodContext) => !readsSealed(ctx.caller);
+  /** The messages of a bot's conversation go out as they stand now. */
+  const standing = (id: string) => { const stands = host.standing(id); return stands === undefined ? {} : { stands }; };
   /** Which of the person's environments keeps a session, and what they do with it there (sessions/kept-there.ts). */
   const there = deps.there ?? new KeptThere({ host, send: (computer, id, input, message) => bots.sendUserToSession(computer, id, input, message) });
   type UserCaller = Extract<Caller, { kind: "user" }>;
@@ -413,7 +415,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (bots.awaitingConversation(id) && host.get(id) === undefined) return { events: [], hasMore: false };
       if (ctx.caller.kind === "user") await there.whole(id);
       const v = view(id);
-      const opts = { kind: v.kind, sealed: sealed(ctx), pictures: ctx.caller.kind === "user" && ctx.caller.client === "app" && isLocal(ctx.caller) };
+      const opts = { kind: v.kind, sealed: sealed(ctx), pictures: ctx.caller.kind === "user" && ctx.caller.client === "app" && isLocal(ctx.caller), ...standing(id) };
       // Back from `before` until the page holds `limit` events: records with no event (status changes) don't count; what
       // this computer set aside and waits to be copied back is shown after the log's own (`conversationPage`).
       return conversationPage(host, id, { ...(before === undefined ? {} : { before }), limit }, opts, HISTORY_SCAN_STEP);
@@ -425,7 +427,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (ctx.caller.kind === "user") there.opened(id);
       const stream = ctx.stream;
       const follow = (v: SessionView, from: number | undefined): Unsubscribe => {
-        const opts = { kind: v.kind, sealed: sealed(ctx), pictures: ctx.caller.kind === "user" && ctx.caller.client === "app" && isLocal(ctx.caller) };
+        const opts = { kind: v.kind, sealed: sealed(ctx), pictures: ctx.caller.kind === "user" && ctx.caller.client === "app" && isLocal(ctx.caller), ...standing(id) };
         // A client whose last event is one this computer shows from what it set aside (`shownEarlier`) doesn't say how far
         // into the log it read (a reconnect, an app that keeps the highest seq): the log's records since the run was set
         // aside are replayed, at most the newest SHOWN_REPLAY_MAX, and the client keeps each message once by its seq.
@@ -519,6 +521,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         // The client's own stamp on the shared clock orders the user's messages (§6.4); without one, when it arrived.
         sentAt: message.sentAt ?? deps.clock.now(),
         clientMessageId: message.clientMessageId,
+        ...(message.replyTo === undefined ? {} : { answers: message.replyTo }),
         ...(images === undefined ? {} : { images }),
         ...(attached.files === undefined ? {} : { files: attached.files }),
       };
@@ -544,6 +547,23 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       const { seq } = await host.sendUser(id, { ...input, ...(message.wait === true ? { wait: true as const } : {}) });
       attached.commit();
       return { seq };
+    }),
+
+    // The person's reaction to a message of a bot's conversation, on the environment that runs the bots (the one door brings it there).
+    [M.sessionReact.name]: handler(M.sessionReact, async ({ id, message, emoji }, ctx) => {
+      const caller = requireUser(ctx, "react to a message");
+      refuseWhileUpdating(deps.updateGate);
+      reachable(id);
+      return host.react(id, { message, emoji, by: "person", device: caller.device ?? deps.localDevice });
+    }),
+
+    [M.sessionThread.name]: handler(M.sessionThread, async ({ id, message }, ctx) => {
+      if (view(id).kind !== "bot") throw new ContractError("refused", "Only a bot's conversation has threads of replies.");
+      const found = host.threadOf(id, message);
+      if (found === undefined) throw new ContractError("not_found", "That message isn't in this conversation.");
+      const { seqs } = found, more = seqs.length > THREAD_MESSAGES_MAX, shown = more ? [seqs[0]!, ...seqs.slice(1 - THREAD_MESSAGES_MAX)] : seqs;
+      const opts = { kind: "bot" as const, sealed: sealed(ctx), ...standing(id) };
+      return { thread: found.thread, events: shown.flatMap((seq) => projectRecords(host.history(id, { afterSeq: seq - 1, limit: 1 }), opts)), more };
     }),
 
     // Try again (the conversation part's button): the host decides, under the session's own ordering (`resendFailedTurn`):
@@ -954,6 +974,7 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
         device,
         sentAt: message.sentAt ?? sentAt,
         clientMessageId: message.clientMessageId,
+        ...(message.replyTo === undefined ? {} : { answers: message.replyTo }),
         ...(images === undefined ? {} : { images }),
         ...(message.files === undefined ? {} : { files: message.files }),
         relayed: { by: relayedBy, signed },

@@ -81,6 +81,9 @@ const TITLES = TOOL_TITLES;
  *  a tool. */
 export const CORE_TOOL_RULES: ReadonlyMap<string, "read" | "contained"> = new Map([
   ["ListAgents", "read"], ["SendMessage", "contained"], ["TaskStop", "contained"], ["Agent", "contained"],
+  // A bot's talk with its own person (bots/messages/tools.ts): sending a message, correcting it, reacting, and looking up their own conversation. It was
+  // never on a card when a bot's words were shown as it wrote them, and isn't now.
+  ["MessagePerson", "read"], ["EditMessage", "read"], ["ReactToMessage", "read"], ["SearchConversation", "read"], ["ReadConversation", "read"],
   // What an agent backend offers (its model list): nothing is started.
   ["AgentModels", "read"],
   // Asking itself costs nothing: the tool raises its own card for what it asks (`request-access.ts`).

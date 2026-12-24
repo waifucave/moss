@@ -26,7 +26,7 @@ const M = SESSIONS_METHODS, A = AGENTS_METHODS;
 type User = Extract<Caller, { kind: "user" }>;
 /** What the engine says of a start it makes for an agent (`MethodContext`). */
 type With = Pick<MethodContext, "by" | "named">;
-type There = Pick<KeptThere, "acts" | "act" | "settled" | "others" | "linked">;
+type There = Pick<KeptThere, "acts" | "act" | "settled" | "others" | "linked"> & Partial<Pick<KeptThere, "botAt">>;
 
 export interface OneDoorOptions {
   /** Which of the person's environments keeps a session, once the sessions are up. */
@@ -135,7 +135,7 @@ export class OneDoor {
     if (lives.all === true) return this.#all(there, method, params, caller, here);
     const id = lives.key === undefined ? undefined : (params as Record<string, unknown> | undefined)?.[lives.key];
     let keeper = lives.of === "library" ? this.o.library?.() : typeof id !== "string" ? undefined : lives.of === "environment" ? there.others().find((c) => c.toLowerCase() === (this.o.environment?.(id) ?? id).toLowerCase())
-      : lives.of === "routine" ? await this.#routineAt(there, id) : lives.of === "project" ? await this.#projectAt(there, id) : await this.#sessionAt(there, id);
+      : lives.of === "routine" ? await this.#routineAt(there, id) : lives.of === "project" ? await this.#projectAt(there, id) : lives.bot === true ? there.botAt?.(id) : await this.#sessionAt(there, id);
     if (typeof id === "string" && this.o.where?.[method] !== undefined) keeper = this.o.where[method]!(id, keeper);
     if (keeper === undefined) return here();
     let shown: unknown;

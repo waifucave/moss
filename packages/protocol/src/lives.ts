@@ -45,6 +45,8 @@ export interface Lives {
   paired?: string;
   /** A read that is answered from what is known here while that environment is away or its MOSS too old. */
   elseHere?: true;
+  /** Of a bot's conversation: done on the environment that runs the bots now. */
+  bot?: true;
   /** It may be asked of an environment that keeps the session no longer. */
   left?: true;
   /** Its handler here comes first, and goes through the door by itself. `copy`: it shows what that environment listed last, which the engine reads there as it
@@ -68,6 +70,9 @@ const LINES: Lines = [
   [{ of: "session", key: "id", by: "told" }, "session.read session.organize session.pin session.pins session.setIcon"],
   [{ of: "session", key: "id", by: "message" }, "session.send"],
   [{ of: "session", by: "message" }, "user.send"],
+  // (A bot's conversation alone has reactions; the log is written where the bots run.)
+  [{ of: "session", key: "id", bot: true }, "session.react"],
+  [{ of: "session", key: "id", bot: true, elseHere: true }, "session.thread"],
   // (A talk: the microphone, the voice and what is open are this device's. The session may be any of the person's: what they say goes there as their message does.)
   [{ of: "here" }, "talk.open talk.end talk.list talk.allow"],
   [{ of: "session", key: "id", older: "end" }, "session.stop"],

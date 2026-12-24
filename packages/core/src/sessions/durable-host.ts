@@ -92,6 +92,7 @@ import { readJson, writeJsonAtomic } from "./atomic-file";
 import { MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } from "./event-log";
 import { ReplyBubbles } from "../bots/reply-bubbles";
 import { TurnTimes } from "../bots/turn-times";
+import { MESSAGE_CHANGED_EVENT, MESSAGE_REACTION_EVENT, MESSAGE_TAKEN_BACK_EVENT, messageIdOf, MessageLedger, messageOf, type BotMessage, type Party, type Untold } from "../bots/messages/ledger";
 import { endsAnswer, type LiveEvent } from "../sync/live-turns";
 import { CONTEXT_EVENT, keepContext } from "./context-kept";
 import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-lines";
@@ -105,6 +106,20 @@ import { projectsPath, ProjectStore } from "../projects/store";
 import { SessionTasks, type TaskInfo } from "./work/tasks";
 import { EngineSessionTitles, titleText, type TitleStore, type Titler } from "./session-titles";
 import { isNotDeliveredOff, wireDeliveryId } from "../links/outbox";
+
+/** The person's message as the host is given it. */
+export type PersonsInput = Omit<UserInput, "from" | "replyTo" | "reactions" | "id"> & {
+  /** It waits for the running turn's end, whatever the agent could take now. */
+  wait?: true;
+  /** To a bot: the message this one answers, by its id. */
+  answers?: string;
+};
+/** How long a reaction of the person's stands before the bot hears of it by itself: one changed or taken back at once isn't acted on. */
+export const REACTION_SETTLES_MS = 5_000;
+/** How much of the message a reply answers, or a reaction is on, goes to the bot with it. */
+const QUOTED_MAX = 1_000, REACTED_MAX = 200;
+/** Between two bubbles of a message that came whole: a person's pace, by the length of the next one. */
+const bubbleWait = (chars: number): number => Math.min(1_800, 350 + 9 * chars);
 
 /** After the user's interrupt, how long a driver that said it stopped has to end its turn before the host ends it. */
 export const INTERRUPT_GRACE_MS = 5_000;
@@ -538,6 +553,10 @@ interface Hosted {
   followers: number;
   /** A bot's answer while it is written, let go bubble by bubble (`reply-bubbles.ts`). */
   reply?: ReplyBubbles;
+  /** What became of the messages between the person and a bot (`bots/messages/`), read off the log up to its `upTo`; `cut`: how often the log was cut back. */
+  ledger?: { of: MessageLedger; cut: number };
+  /** The person's reaction to the bot's latest message, which it hears of when this ends. */
+  reacted?: ReturnType<Clock["setTimeout"]>;
   /** The same of a bot that runs on another computer, as that one says it; none once its answer or its turn's end is here. */
   mirrored?: string;
   /** Inputs waiting for a turn of their own, in the order they will run. */
@@ -1339,7 +1358,7 @@ export class DurableSessionHost implements SessionHost {
 
   /** The user's message. Also returns the record's `seq` (`session.send`'s result); a resend with a `clientMessageId`
    *  already seen returns the first one's disposition and seq, and records nothing. */
-  async sendUser(id: string, { wait, ...input }: Omit<UserInput, "from"> & { /** It waits for the running turn's end, whatever the agent could take now. */ wait?: true }): Promise<{ disposition: Disposition; seq: number }> {
+  async sendUser(id: string, { wait, answers, ...input }: PersonsInput): Promise<{ disposition: Disposition; seq: number }> {
     // A message after a stop starts the agent's next turn in its saved conversation, the person's as another session's.
     const stopped = this.#sessions.get(id);
     if (stopped?.meta.handing !== undefined) throw handingRefusal(stopped.meta.handing);
@@ -1362,7 +1381,7 @@ export class DurableSessionHost implements SessionHost {
     if (!this.#runHere(s)) throw new ContractError("not_main", `this environment doesn't run ${s.meta.bot ?? id}'s conversation now; the message goes to the environment that does`);
     // The stamp is held to this computer's clock plus or minus the window before it orders or records anything, so a
     // skewed or hostile one can't jump the queue or backdate the transcript (review N5).
-    const full: UserInput = { from: "user", ...structuredClone(input), sentAt: clampSentAt(input.sentAt, this.#clock.now()) };
+    const full: UserInput = this.#withTalk(s, { from: "user", ...structuredClone(input), sentAt: clampSentAt(input.sentAt, this.#clock.now()) }, answers);
     // The library keeps what the person attached; what a client says of it doesn't count.
     const attach = (full.images ?? full.files) === undefined ? undefined : this.#replyFiles?.(s.meta)?.attach;
     for (const ref of [...(full.images ?? []), ...(full.files ?? [])]) { delete ref.file; const file = attach?.(ref.path); if (file !== undefined) ref.file = file; }
@@ -2218,7 +2237,7 @@ export class DurableSessionHost implements SessionHost {
     this.#offIcons();
     this.#offProjects();
     this.#closed = true;
-    for (const s of this.#sessions.values()) this.#stopOwedRetry(s);
+    for (const s of this.#sessions.values()) { this.#stopOwedRetry(s); this.#unreact(s); }
     // The record of links waiting for its write is written now: nothing kept is lost across a clean stop.
     this.graph.flush();
     for (const s of [...this.#sessions.values()]) if (s.driver) await this.release(s.meta.id);
@@ -3504,13 +3523,21 @@ export class DurableSessionHost implements SessionHost {
       .then(() => {
         // The brake's depth of this turn, set before the session can send anything (a turn's input puts it at one).
         this.depths.turnStarted(s.meta.id, input);
-        return driver.turn(structuredClone(input), ctl);
+        return driver.turn(this.#named(s, running.start), ctl);
       })
       .then(
         (end) => this.#completed(s, running, end),
         (err: unknown) => this.#completed(s, running, { reason: "failed", failure: "error", text: errorText(err) }),
       )
       .catch((err: unknown) => this.#warn(`session ${s.meta.id}: ending a turn failed: ${errorText(err)}`));
+  }
+
+  /** An input as its driver gets it: the person's to a bot with its message's id. */
+  #named(s: Hosted, item: QueueItem): TurnInput {
+    const input = structuredClone(item.input);
+    if (s.meta.kind !== "bot" || input.from !== "user") return input;
+    const r = this.#logOf(s).read(orderOf(item), orderOf(item) + 1)[0];
+    return r === undefined ? input : { ...input, id: messageIdOf(r) };
   }
 
   /** Records each still-open call as interrupted (the core's own result) and remembers it closed. A subagent its call
@@ -3698,7 +3725,7 @@ export class DurableSessionHost implements SessionHost {
     if (s.reply !== undefined) {
       const said = s.reply.shown.trim();
       s.reply.reset();
-      if (said !== "" && !s.releasing) this.#tryRecord(s, { type: "driver", event: { type: "assistant_message", threadId: "main", text: said } });
+      if (said !== "" && !s.releasing) this.#tryRecord(s, { type: "driver", event: { type: "assistant_message", threadId: "main", text: said, ...(s.meta.kind === "bot" ? { cutOff: true } : {}) } });
     }
     if (running.times !== undefined) this.#log(`session ${s.meta.id}: ${running.times.line(s.followers)}`);
     // If the disk refuses it, the turn has still ended, and a restart records it interrupted.
@@ -4104,7 +4131,9 @@ export class DurableSessionHost implements SessionHost {
     const log = new SessionLogFile(sessionLogPath(this.#home, meta.bot, meta.id), meta.id, this.#warn);
     const replay = new Replay();
     const s = this.#hosted(meta, log);
-    log.load((r) => { replay.apply(r); indexReport(s, r); });
+    const ledger = meta.kind === "bot" ? new MessageLedger() : undefined;
+    log.load((r) => { replay.apply(r); indexReport(s, r); ledger?.apply(r); });
+    if (ledger !== undefined) { ledger.upTo = log.length; s.ledger = { of: ledger, cut: (meta.earlier ?? []).length }; }
     s.view = viewOfMeta(meta, replay.status, replay.updatedAt ?? meta.startedAt, replay.failure);
     s.queue = replay.queue;
     s.pending = replay.pending;
@@ -4116,6 +4145,8 @@ export class DurableSessionHost implements SessionHost {
     for (const [k, q] of replay.questions) s.questions.set(k, q);
     for (const c of replay.closedCalls) s.closedCalls.add(c);
     this.#sessions.set(meta.id, s);
+    // A reaction the engine stopped before the bot heard of it.
+    if (ledger?.untold().some((x) => x.latest && x.emoji !== null) === true) this.#settleReactions(s);
     // Its subagent rows as its log holds them, before a restart's closing of its open calls ends the running ones.
     this.#graphAdd(s, replay.subagentEvents);
     // A turn the daemon was running when it stopped is recorded interrupted, with each of its calls that has no
@@ -4322,17 +4353,190 @@ export class DurableSessionHost implements SessionHost {
   /** Records the files one `send_file` call showed, at the call's place in the conversation (`reply_files`), durable
    *  like an input. Behind a held reply it waits its turn, so the log keeps its order. False when the session is
    *  unknown or no file went. */
-  recordReplyFiles(id: string, files: readonly ReplyFile[], caption?: string): boolean {
+  recordReplyFiles(id: string, files: readonly ReplyFile[], caption?: string, sent?: { of?: string; replyTo?: string }): boolean {
     if (files.length === 0) return false;
     const s = this.#sessions.get(id);
     if (s === undefined) return false;
-    const event: { type: string; [key: string]: unknown } = { type: "reply_files", threadId: id, files: structuredClone(files), ...(caption === undefined || caption === "" ? {} : { caption }) };
+    const event: { type: string; [key: string]: unknown } = { type: "reply_files", threadId: id, files: structuredClone(files), ...(caption === undefined || caption === "" ? {} : { caption }), ...(sent?.of === undefined ? {} : { of: sent.of }) };
+    const reply = sent?.replyTo === undefined || s.meta.kind !== "bot" ? undefined : this.#replyTo(s, sent.replyTo);
+    if (reply !== undefined) event["replyTo"] = { message: reply.message, thread: reply.thread };
     if (s.replyPending !== undefined) {
       s.replyQueued.push({ replyFiles: event });
       return true;
     }
     this.#tryRecord(s, { type: "driver", event }, true);
     return true;
+  }
+
+  // ---- the messages between the person and a bot (bots/messages/, spec §6.4 "A bot's own thread") ----
+
+  #ledger(s: Hosted): MessageLedger {
+    const log = this.#logOf(s), cut = (s.meta.earlier ?? []).length;
+    if (s.ledger === undefined || s.ledger.cut !== cut || s.ledger.of.upTo > log.length) s.ledger = { of: new MessageLedger(), cut };
+    const { of } = s.ledger;
+    while (of.upTo < log.length) {
+      const to = Math.min(of.upTo + RESTATE_PAGE, log.length);
+      for (const r of log.read(of.upTo, to)) of.apply(r);
+      of.upTo = to;
+    }
+    return of;
+  }
+
+  #botTalk(id: string): Hosted {
+    const s = this.#must(id);
+    if (s.meta.kind !== "bot") throw new ContractError("refused", "Only a bot's conversation has messages of this kind.");
+    return s;
+  }
+
+  #messageAt(s: Hosted, message: string): BotMessage | undefined {
+    const log = this.#logOf(s), of = this.#ledger(s), read = (seq: number) => (seq < log.length ? log.read(seq, seq + 1)[0] : undefined);
+    const seq = of.seqOf(message, read), r = seq === undefined ? undefined : read(seq), said = r === undefined ? undefined : messageOf(r);
+    return said === undefined ? undefined : of.asItStands(said);
+  }
+
+  /** A message between the person and a bot, by its id, as it stands now. */
+  message(id: string, message: string): BotMessage | undefined { return this.#messageAt(this.#botTalk(id), message); }
+  /** The bot's newest message to the person. */
+  latestMessage(id: string): BotMessage | undefined { const s = this.#botTalk(id), latest = this.#ledger(s).latest; return latest === undefined ? undefined : this.#messageAt(s, latest); }
+  /** When the person last wrote or reacted in a bot's conversation; -1: never. */
+  personAt(id: string): number { return this.#ledger(this.#botTalk(id)).personAt; }
+  /** How each message of a session stands now, for the events its readers get (`ProjectOptions.stands`); undefined for a session that isn't a bot's. */
+  standing(id: string): ((m: BotMessage) => BotMessage) | undefined {
+    const s = this.#sessions.get(id);
+    return s?.meta.kind === "bot" ? (m) => this.#ledger(s).asItStands(m) : undefined;
+  }
+  /** A thread of replies by any message in it: the first message, and the records of its replies, oldest first. */
+  threadOf(id: string, message: string): { thread: string; seqs: number[] } | undefined {
+    const s = this.#botTalk(id), said = this.#messageAt(s, message);
+    if (said === undefined) return undefined;
+    const thread = said.replyTo?.thread ?? said.id, first = this.#messageAt(s, thread);
+    return { thread, seqs: [...(first === undefined ? [] : [first.seq]), ...this.#ledger(s).repliesIn(thread)].flatMap((seq) => [seq, ...this.#filesOf(s, seq)]) };
+  }
+  /** The records of the files sent with the message at `seq`: right after it. */
+  #filesOf(s: Hosted, seq: number): number[] {
+    const log = this.#logOf(s), [said, ...next] = log.read(seq, Math.min(log.length, seq + 20));
+    const id = said === undefined ? "" : messageIdOf(said);
+    return next.flatMap((r) => (r.type === "driver" && r.event.type === "reply_files" && r.event["of"] === id ? [r.seq] : []));
+  }
+  /** What the person said and did since the bot last heard from them, for a bot at work: their messages that wait for its next step, and their reactions. */
+  meanwhile(id: string): { messages: BotMessage[]; reactions: Untold[] } {
+    const s = this.#botTalk(id), log = this.#logOf(s);
+    const waiting = s.queue.flatMap((q) => (q.input.from === "user" ? log.read(orderOf(q), orderOf(q) + 1) : []));
+    return { messages: waiting.flatMap((r) => { const m = messageOf(r); return m === undefined ? [] : [m]; }), reactions: this.#ledger(s).untold() };
+  }
+
+  #replyTo(s: Hosted, message: string): { message: string; thread: string; to: BotMessage } | undefined {
+    const to = this.#messageAt(s, message);
+    return to === undefined || to.takenBack === true ? undefined : { message: to.id, thread: to.replyTo?.thread ?? to.id, to };
+  }
+
+  /** What the person's message to a bot takes with it: the message it answers, in its words, and the reactions the bot hasn't heard of. */
+  #withTalk(s: Hosted, input: UserInput, answers: string | undefined): UserInput {
+    if (s.meta.kind !== "bot") return input;
+    const reply = answers === undefined ? undefined : this.#replyTo(s, answers);
+    if (answers !== undefined && reply === undefined) this.#warn(`session ${s.meta.id}: a message answers one that isn't in the conversation; it goes on as a message of its own`);
+    const reactions = this.#ledger(s).untold().slice(-20).map((x) => ({ message: x.message, emoji: x.emoji, text: this.#beginningOf(s, x.message) }));
+    this.#unreact(s);
+    return {
+      ...input,
+      ...(reply === undefined ? {} : { replyTo: { message: reply.message, thread: reply.thread, by: reply.to.by, at: reply.to.at, text: reply.to.text.slice(0, QUOTED_MAX).toWellFormed(), ...(reply.to.files.length === 0 ? {} : { files: reply.to.files.slice(0, 10) }) } }),
+      ...(reactions.length === 0 ? {} : { reactions }),
+    };
+  }
+  #beginningOf(s: Hosted, message: string): string {
+    const m = this.#messageAt(s, message);
+    return (m === undefined ? "" : m.text.trim() === "" ? m.files.join(", ") : m.text).slice(0, REACTED_MAX).toWellFormed();
+  }
+
+  /** A bot's message to the person, sent with its tool: in the conversation at once and durable, after the pictures its words show were looked at. A long one
+   *  of several bubbles comes bubble by bubble, unless it was followed as it was written. `why`: not sent, the turn is over or the person wrote. */
+  async say(id: string, m: { text: string; replyTo?: string }): Promise<{ message: BotMessage; noSuch?: true } | { why: string }> {
+    const s = this.#botTalk(id), running = s.running;
+    const over = (): { why: string } | undefined => (running === undefined || s.running !== running || running.abort.signal.aborted ? { why: "the person wrote meanwhile, or your turn is over" } : undefined);
+    if (running === undefined) return over()!;
+    const reply = m.replyTo === undefined ? undefined : this.#replyTo(s, m.replyTo);
+    const deps = hasLocalFileTargets(m.text) ? this.#replyFiles?.(s.meta) : undefined;
+    const files = deps === undefined ? undefined : await replyFilesOf(m.text, deps).catch(() => undefined);
+    if (s.replyPending !== undefined) await s.replyPending;
+    if (s.reply !== undefined && s.reply.shown === "" && s.followers > 0) await this.#bubbles(s, running, m.text);
+    const late = over();
+    if (late !== undefined) return late;
+    const text = s.reply?.logged(m.text) ?? m.text;
+    running!.times?.answered();
+    const record = this.#record(s, { type: "driver", event: {
+      type: "assistant_message", threadId: "main", text, ...(files === undefined || files.length === 0 ? {} : { files }),
+      ...(reply === undefined ? {} : { replyTo: { message: reply.message, thread: reply.thread } }),
+    } }, true);
+    return { message: messageOf(record)!, ...(m.replyTo !== undefined && reply === undefined ? { noSuch: true as const } : {}) };
+  }
+
+  /** A message that came whole, let go bubble by bubble; the last one is there with the message itself. */
+  async #bubbles(s: Hosted, running: Running, text: string): Promise<void> {
+    const reply = s.reply!, gone = (): boolean => s.running !== running || running.abort.signal.aborted;
+    const wait = (chars: number): Promise<void> => new Promise((done) => {
+      const stop = (): void => { this.#clock.clearTimeout(timer); running.abort.signal.removeEventListener("abort", stop); done(); };
+      const timer = this.#clock.setTimeout(stop, bubbleWait(chars));
+      running.abort.signal.addEventListener("abort", stop, { once: true });
+    });
+    let shown = 0;
+    for (const line of text.trimStart().split(/(?<=\n)/)) {
+      const first = reply.shown === "", piece = reply.push(line);
+      if (piece === undefined) continue;
+      if (!first) await wait(piece.length);
+      if (gone()) return;
+      running.times?.bubble(s.followers);
+      this.#emitLive(s, { type: "reply_bubble", text: piece, first });
+      shown += piece.length;
+    }
+    if (shown > 0) await wait(text.length - shown);
+  }
+
+  /** What a bot began to write to the person and didn't send after all: nothing of it goes into the conversation. */
+  unsaid(id: string): void { this.#sessions.get(id)?.reply?.reset(); }
+
+  /** A bot corrects a message of its own, or takes it back (`text: null`). */
+  changeSaid(id: string, message: string, text: string | null): BotMessage {
+    const s = this.#botTalk(id), said = this.#messageAt(s, message);
+    if (said === undefined || said.takenBack === true) throw new ContractError("not_found", `There is no message ${message} in this conversation.`);
+    if (said.by !== "bot") throw new ContractError("refused", "That is the person's message; only your own can be changed.");
+    const at = { threadId: "main", message, of: said.seq };
+    if (text !== null) this.#record(s, { type: "driver", event: { type: MESSAGE_CHANGED_EVENT, ...at, text } }, true);
+    else {
+      this.#record(s, { type: "driver", event: { type: MESSAGE_TAKEN_BACK_EVENT, ...at, orders: [said.seq, ...this.#filesOf(s, said.seq)] } }, true);
+    }
+    return this.#messageAt(s, message)!;
+  }
+
+  /** A reaction to a message, or one taken back (`emoji: null`). The person's to the bot's latest message reaches it by itself once it has stood a moment;
+   *  one to an older message goes with the person's next message, unless the bot is at work: then it hears of it as of anything they send meanwhile. */
+  react(id: string, r: { message: string; emoji: string | null; by: Party; device?: string }): { seq: number } {
+    const s = this.#live(id);
+    if (s.meta.kind !== "bot") throw new ContractError("refused", "Only messages of a bot's conversation have reactions.");
+    if (s.asleep) throw new ContractError("bot_asleep", "can't reach the environment running this bot");
+    if (!this.#runHere(s)) throw new ContractError("not_main", `this environment doesn't run ${s.meta.bot ?? id}'s conversation now`);
+    const said = this.#messageAt(s, r.message);
+    if (said === undefined || said.takenBack === true) throw new ContractError("not_found", "That message isn't in this conversation any more.");
+    if ((said.reactions[r.by] ?? null) === r.emoji) return { seq: this.#logOf(s).length - 1 };
+    const { seq } = this.#record(s, { type: "driver", event: { type: MESSAGE_REACTION_EVENT, threadId: "main", message: r.message, of: said.seq, by: r.by, emoji: r.emoji } }, true);
+    if (r.by === "person") this.#settleReactions(s, r.device);
+    return { seq };
+  }
+
+  #unreact(s: Hosted): void { if (s.reacted !== undefined) this.#clock.clearTimeout(s.reacted); delete s.reacted; }
+
+  #settleReactions(s: Hosted, device?: string): void {
+    this.#unreact(s);
+    if (this.#ledger(s).untold().length === 0) return;
+    s.reacted = this.#clock.setTimeout(() => {
+      delete s.reacted;
+      if (this.#closed || this.#sessions.get(s.meta.id) !== s || s.stopping || s.releasing || isEnded(s.view.status) || !this.#runHere(s)) return;
+      for (const x of this.#ledger(s).untold()) {
+        // Idle, only what is on its latest message starts a turn, and never one that was only taken back.
+        if (s.running === undefined && (!x.latest || x.emoji === null)) continue;
+        try { this.#accept(s, { from: "reaction", message: x.message, emoji: x.emoji, text: this.#beginningOf(s, x.message), at: x.at, device: device ?? "" }); }
+        catch (err) { this.#warn(`session ${s.meta.id}: a reaction wasn't given to the bot: ${errorText(err)}`); }
+      }
+    }, REACTION_SETTLES_MS);
   }
 
   #record(s: Hosted, body: SessionRecordBody, durableDriver = false): SessionRecord {

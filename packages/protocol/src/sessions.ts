@@ -19,6 +19,7 @@ import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { TabView } from "./browser";
 import { TALK_EVENTS, TALK_METHODS } from "./talks";
+import { MESSAGE_CHANGED_SHAPE, MESSAGE_REACTION_SHAPE, MESSAGES_METHODS, MessageId } from "./messages";
 import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
 import { PICTURE_PREVIEW_B64_MAX_LENGTH, ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
 
@@ -362,6 +363,9 @@ export const UserMessageInput = z.object({
   images: z.array(z.object({ n: z.number().int().positive(), path: utf16(4096, 1), file: KeptFileId.optional() })).max(32).optional(),
   /** `file`: the library's copy, which the engine that takes the message adds; what a client says there doesn't count. */
   files: z.array(z.object({ n: z.number().int().positive(), path: TreePath, file: KeptFileId.optional() })).max(64).optional(),
+  /** To a bot: the message this one answers (`MessageStamp`). Not in what the device signs: an environment whose MOSS is older leaves it out, and the
+   *  message still arrives as the person's. */
+  replyTo: MessageId.optional(),
   /** To a coding session: it waits for the running turn's end, even where the agent would take it now (`session.offers`' `joins`). */
   wait: z.literal(true).optional(),
   /** The client's id for this message, so a resend is not a second message. */
@@ -744,6 +748,7 @@ export const OpenQuestion = z.object({
 export type OpenQuestion = z.infer<typeof OpenQuestion>;
 
 export const SESSIONS_METHODS = {
+  ...MESSAGES_METHODS,
   ...TALK_METHODS,
   ...LIBRARY_METHODS,
   botList: defineMethod({
@@ -1664,7 +1669,7 @@ export const MessageDeliveryEvent = sessionEvent("message_delivery", {
   messages: z.array(MessageSeq).min(1).max(MESSAGE_DELIVERY_MAX),
   state: z.enum(["taken", "waiting", "not_delivered"]),
   why: utf16(500).optional(),
-  /** With `not_delivered`: the person took their waiting message back (`session.takeBack`), so it leaves the conversation. */
+  /** With `not_delivered`: the person took their waiting message back (`session.takeBack`), or a bot one it had sent, so it leaves the conversation. */
   takenBack: z.literal(true).optional(),
 });
 /** The `why` of a `message_delivery` `not_delivered` on the person's own message that their Stop kept from running (lead L10,
@@ -1832,11 +1837,18 @@ export type SpokenWords = z.infer<typeof SpokenWords>;
  *  clock. A message stamped before output the model already produced sits after that output, showing its time. */
 export const UserMessageStamp = z.object({ device: DeviceId, sentAt: Timestamp, spoken: SpokenWords.optional(), ...delivered });
 
+/** A reaction to a message of a bot's conversation, the person's or the bot's own; `emoji: null`: taken back. A client that doesn't know the type skips it. */
+export const MessageReactionEvent = sessionEvent("message_reaction", MESSAGE_REACTION_SHAPE);
+/** A bot corrected a message of its own: its words as they are now. One it took back is a `message_delivery` with `takenBack`, as a message the person takes
+ *  back is: it leaves the conversation, and a page doesn't have it. */
+export const MessageChangedEvent = sessionEvent("message_changed", MESSAGE_CHANGED_SHAPE);
+
 export const SetupChangedEvent = coreEvent("setup_changed", { setup: SetupState });
 
 export const MossSessionEvent = z.discriminatedUnion("type", [
   BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, RoutineNotificationEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
   MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent, SessionProposalEvent, PicturePreviewEvent, TurnStepEvent, ReplyBubbleEvent,
+  MessageReactionEvent, MessageChangedEvent,
 ]);
 export type MossSessionEvent = z.infer<typeof MossSessionEvent>;
 
@@ -1958,6 +1970,16 @@ export const SESSIONS_EVENTS = {
     type: "picture_preview", owner: "D", roles: ["app", "layer"], capability: "conversation.read", scope: "session", schema: PicturePreviewEvent,
     fixture: { type: "picture_preview", seq: 22, sessionId: "s_code_1", ts: 1781270010000, threadId: "main", message: 12, n: 1, name: "cart.png", preview: "/9j/4AAQSkZJRg==" },
     doc: "A small preview of a picture the person sent with a message, or that an agent read.",
+  }),
+  messageReaction: defineEvent({
+    type: "message_reaction", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: MessageReactionEvent,
+    fixture: { type: "message_reaction", seq: 24, sessionId: "s_alpha", ts: 1781270012000, message: "m18-k3f9z", of: 18, by: "person", emoji: "\u{1F44D}" },
+    doc: "A reaction to a message of a bot's conversation, or one taken back.",
+  }),
+  messageChanged: defineEvent({
+    type: "message_changed", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: MessageChangedEvent,
+    fixture: { type: "message_changed", seq: 25, sessionId: "s_alpha", ts: 1781270013000, message: "m18-k3f9z", of: 18, text: "The train leaves at 9:40, not 9:14." },
+    doc: "A bot corrected a message it had sent.",
   }),
   turnStep: defineEvent({
     type: "turn_step", owner: "D", roles: ["app", "remote", "web"], capability: "conversation.read", scope: "session", schema: TurnStepEvent, transient: true,
