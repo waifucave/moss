@@ -505,9 +505,11 @@ export class FileDeviceRegistry implements DeviceRegistry {
     try {
       await this.#save();
     } catch (err) {
-      // The person hears that it isn't paired, so it isn't.
+      // The person hears that it isn't paired, so it isn't: a link it has made meanwhile is cut.
+      const known = record.revokedAt !== undefined;
       this.#state.devices = this.#state.devices.filter((x) => x !== record);
       void this.#save();
+      if (!known) this.#listeners.emit({ type: "revoked", id: record.id, reason: "the pairing couldn't be saved" });
       throw err;
     }
     // (Removed while the drive took it: nobody hears that it came.)

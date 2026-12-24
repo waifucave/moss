@@ -247,6 +247,11 @@ export class PairingService {
     return this.#listeners.add(fn);
   }
 
+  /** Whether the pairing with this device is confirmed here, and not over. */
+  confirmedWith(device: string): boolean {
+    return [...this.#pending.values()].some((p) => p.peer?.record.id === device && p.status === "confirmed");
+  }
+
   list(): PairingState[] {
     return [...this.#pending.values()].filter((p) => !p.companion).map((p) => this.#state(p));
   }

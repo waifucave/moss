@@ -553,6 +553,8 @@ export class OneGroup {
       await this.#alone("removed", r.outs.filter((o) => o.device === me));
       return;
     }
+    // One step here, whatever the drive takes (a pairing may come meanwhile): what it still has to hold is waited for at the end.
+    const kept: Promise<void>[] = [];
     // Out first, so a device that takes a name another one had finds it free.
     const out: string[] = [];
     for (const d of reg.list()) {
@@ -564,7 +566,7 @@ export class OneGroup {
       cut.cut = [...new Set([...cut.cut, ...out])];
       for (const id of out) delete cut.opened[id];
       this.#save(cut);
-      for (const id of out) if (reg.get(id)?.revokedAt === undefined) await reg.revokeAlone(id, "removed from your devices");
+      for (const id of out) if (reg.get(id)?.revokedAt === undefined) kept.push(reg.revokeAlone(id, "removed from your devices"));
       this.#o.onOut?.(out);
       this.#log(`${out.length} device(s) removed from the group were removed here`);
     }
@@ -581,7 +583,7 @@ export class OneGroup {
           back.cut = back.cut.filter((x) => x !== m.id);
           this.#save(back);
         }
-      } else if (!had.runsCore && had.name !== m.name) await reg.rename(m.id, m.name).catch(() => undefined);
+      } else if (!had.runsCore && had.name !== m.name) kept.push(reg.rename(m.id, m.name).catch(() => undefined));
     }
     reg.setPhoneRows(r.phones);
     if (added > 0) this.#log(`${added} device(s) of the group were added here`);
@@ -589,6 +591,7 @@ export class OneGroup {
       this.tellAll();
       this.#changed.emit();
     }
+    await Promise.all(kept);
   }
 
   /** This device is out: it keeps no other device of the group, and tells a member that dials in and hasn't heard. */
@@ -601,11 +604,13 @@ export class OneGroup {
     this.#save({ ins: [], outs: [], stay: s.stay, mine: unique([...outsAboutMe(s, this.#o.key.id), ...outs]), opened: {}, cut: [], aware: [], where: {}, parted: { outs, from: [...new Set([...s.cut, ...(s.parted?.from ?? []), ...gone.map((d) => d.id)])] } });
     this.#told.clear();
     this.#refusedAt.clear();
-    await reg.partFrom(gone.map((d) => d.id));
+    const kept = reg.partFrom(gone.map((d) => d.id));
+    kept.catch(() => undefined); // (waited for below)
     reg.setPhoneRows([]);
     this.#log(how === "left" ? "this computer left the person's devices" : "this computer was removed from the person's devices");
     await this.#o.onAlone?.(how, computers);
     this.#changed.emit();
+    await kept;
   }
 
   /** A device's new name here (a phone's): signed again with it, when the group knows it by another. */

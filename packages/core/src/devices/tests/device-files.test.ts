@@ -113,7 +113,8 @@ describe("a device paired", () => {
     const d = await open(), p = await peer(), other = await peer("Server"), disk = drive();
     disk.refuse();
     await expect(d.registry.add(p.record, { via: "terminal" })).rejects.toThrow(UNSAVED);
-    expect([d.registry.get(p.record.id), d.heard]).toEqual([undefined, []]);
+    // (A link it made meanwhile is cut: that is what hears it.)
+    expect([d.registry.get(p.record.id), d.heard]).toEqual([undefined, ["revoked"]]);
     disk.refuse(false);
     await d.registry.add(other.record, { via: "terminal" });
     expect((await d.afterCut()).list().map((x) => x.name)).toEqual(["Studio", "Server"]);
