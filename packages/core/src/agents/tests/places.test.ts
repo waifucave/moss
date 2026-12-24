@@ -323,6 +323,8 @@ describe("on another environment", () => {
     const early = p.net.endpoint(LAPTOP).handle("link.agent.place", () => { asked++; throw new ContractError("busy", "Laptop is still starting; try again in a moment", { reason: "starting" }); });
     const going = studio.call("agent.start", start({ worktree: {}, prompt: "Go" }));
     await waitFor(() => asked >= 2, "asked again while it starts");
+    // What is told of the sessions here is of this moment: it isn't held back and told late.
+    for (const call of ["session.offer", "session.told", "session.cards", "list.changed"] as const) await expect(studio.place.ask("Laptop", call, {})).rejects.toMatchObject({ code: "busy" });
     early();
     laptop.place.mount();
     const { session } = await going;
