@@ -65,6 +65,7 @@ test("a card is what is asked, by whom, and the command, a long one cut with its
   expect(cardShown(card)).toEqual({ id: "card_1", title: "Run a command?", line: "Alpha wants to delete the old build folder.", acts: ["rm -rf build"] });
   const long = cardShown({ ...card, fields: { command: { type: "code", code: Array.from({ length: 12 }, (_, i) => `line ${i}`).join("\n") } } })!;
   expect([long.acts.length, long.acts.at(-1)]).toEqual([9, "(4 more lines in MOSS)"]);
+  expect(cardShown({ ...card, fields: { command: { type: "code", code: "x".repeat(5_000) } } })!.acts).toEqual([`${"x".repeat(400)} (the rest in MOSS)`]);
 });
 
 test("Ctrl+C stops what runs and leaves when pressed again soon", () => {

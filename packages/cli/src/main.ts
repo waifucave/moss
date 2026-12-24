@@ -4680,7 +4680,8 @@ if (import.meta.main) {
   code [folder] --backend <id> [--model <m>] [--effort <e>] [--computer <Name>] [-p <prompt>]   start a coding session in a folder
   task start --bot <name|id> "<text>" | start --agent <backend> --folder <path> "<prompt>"   hand a task to a bot or a coding agent
   task status|result|cancel <id> | wait <id> [--timeout <s>]   (--json on each; exit 0 done, 1 failed, 2 timed out; a card waits for you in MOSS)
-  resume [id] [msg]   list sessions, or continue an existing one
+  --auto | --plan                              open a coding session in this folder, at that level (not the chat with your bots)
+  resume [id] [msg]                            list coding sessions, or open one again
   trust <dir> [--list] | trust list | trust remove <path>
   skills                                          list discovered skills for this directory
   mcp | mcp serve                              list MCP servers or serve MOSS over stdio

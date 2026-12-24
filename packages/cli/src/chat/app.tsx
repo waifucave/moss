@@ -24,6 +24,7 @@ export interface Door {
 }
 
 export const HELP = "/bots  another bot     /skip  skip a question     /quit  leave     Ctrl+C  stop, twice to leave";
+const STOPPING = "Stopping. Ctrl+C again leaves.";
 const why = (err: unknown): string => plain(err instanceof Error ? err.message : String(err));
 
 export function ChatApp({ door, style, leave, now = Date.now }: { door: Door; style: boolean; leave: (code: number) => void; now?: () => number }) {
@@ -72,6 +73,7 @@ export function ChatApp({ door, style, leave, now = Date.now }: { door: Door; st
     }, (err: unknown) => { if (opening.current === turn) note(`This chat can't be opened: ${why(err)}`); });
   }, [door, note, readCards, send]);
 
+  useEffect(() => { if (!chat.running) setSaid((s) => (s === STOPPING ? undefined : s)); }, [chat.running]);
   useEffect(() => { if (!choosing) open(door.bots[0]!); }, []);
   useEffect(() => { door.onCards(() => readCards(bot, opening.current)); }, [door, bot, readCards]);
   useEffect(() => { door.onLost(() => { note("The connection to MOSS ended. Run moss again to go on."); setTimeout(() => leave(1), 50); }); }, [door, leave, note]);
@@ -103,7 +105,7 @@ export function ChatApp({ door, style, leave, now = Date.now }: { door: Door; st
       const what = ctrlC(chat.running, pressed.current, now());
       pressed.current = now();
       if (what === "leave") return leave(0);
-      if (what === "stop") { setSaid("Stopping. Ctrl+C again leaves."); void door.stop(bot).catch((err: unknown) => note(`Not stopped: ${why(err)}`)); return; }
+      if (what === "stop") { setSaid(STOPPING); void door.stop(bot).catch((err: unknown) => note(`Not stopped: ${why(err)}`)); return; }
       setInput({ text: "", cursor: 0 });
       return setSaid("Ctrl+C again leaves.");
     }
@@ -147,7 +149,7 @@ export function ChatApp({ door, style, leave, now = Date.now }: { door: Door; st
       {chat.running && chat.live === "" && <Text dimColor={style}>{`${plain(bot.name)} is working...`}</Text>}
       {cards.map((c) => <Box key={c.id} flexDirection="column" marginTop={1}>
         <Text bold={style}>{c.title}</Text><Text>{c.line}</Text>
-        {c.acts.map((a, i) => <Text key={i} wrap="truncate-end">{`    ${a}`}</Text>)}
+        <Box flexDirection="column" marginLeft={4}>{c.acts.map((a, i) => <Text key={i}>{a}</Text>)}</Box>
         <Text dimColor={style}>Answer in MOSS or on your phone.</Text>
       </Box>)}
       {question !== undefined && <Box flexDirection="column" marginTop={1}>

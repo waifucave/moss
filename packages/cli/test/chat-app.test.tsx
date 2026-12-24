@@ -109,6 +109,9 @@ test("Ctrl+C stops a turn, and twice leaves; with nothing running the first one 
   await w.event("turn_started");
   await w.type("\u0003");
   expect([w.did.at(-1), w.left()]).toEqual(["stop alpha", undefined]);
+  await w.event("turn_completed", { stopReason: "aborted" });
+  expect(w.now()).toContain("Stopped.");
+  expect(w.now()).not.toContain("Stopping.");
   await w.type("\u0003");
   expect(w.left()).toBe(0);
   w.ui.unmount();

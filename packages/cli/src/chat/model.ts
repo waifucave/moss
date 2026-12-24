@@ -111,7 +111,7 @@ export function opened(events: readonly Event[], running: boolean, most = 30): C
 
 type Value = { type?: string; text?: string; code?: string; items?: string[]; rows?: { label?: string; value?: string }[] };
 const valueText = (v: Value | undefined): string => (v === undefined ? "" : v.text ?? v.code ?? v.items?.join("\n") ?? v.rows?.map((r) => `${r.label}: ${r.value}`).join("\n") ?? "");
-const ACT_LINES = 8;
+const ACT_LINES = 8, ACT_LINE = 400;
 
 /** A card in a few lines: what is asked, by whom, and the command or the file. */
 export function cardShown(card: Event): CardShown | undefined {
@@ -119,7 +119,7 @@ export function cardShown(card: Event): CardShown | undefined {
   if (id === undefined) return undefined;
   const say = (card.say ?? {}) as { title?: string; line?: string; ask?: string; acts?: string[] }, fields = (card.fields ?? {}) as Record<string, Value>;
   const line = say.line ?? say.ask ?? valueText(fields.title);
-  const all = (say.acts ?? ["command", "paths"]).flatMap((name) => plain(valueText(fields[name])).split("\n")).filter((l) => l.trim() !== "");
+  const all = (say.acts ?? ["command", "paths"]).flatMap((name) => plain(valueText(fields[name])).split("\n")).filter((l) => l.trim() !== "").map((l) => (l.length > ACT_LINE ? `${l.slice(0, ACT_LINE)} (the rest in MOSS)` : l));
   return { id, title: plain(say.title ?? "Your OK is needed"), line: plain(line), acts: all.length > ACT_LINES ? [...all.slice(0, ACT_LINES), `(${all.length - ACT_LINES} more lines in MOSS)`] : all };
 }
 
