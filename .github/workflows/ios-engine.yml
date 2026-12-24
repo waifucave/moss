@@ -15,13 +15,20 @@ on:
     branches: ["lane/iw-**"]
     paths: ["apps/ios/**", "native/phone-core/**", "plugins/moss/plugins/conversation/openui-spec.json", ".github/workflows/ios-engine.yml"]
   workflow_dispatch:
+    inputs:
+      keep:
+        description: "true: a newer run of this workflow on the branch does not end this one"
+        type: boolean
+        default: false
+
+run-name: ${{ inputs.keep && 'iOS apps on the real engine · kept' || '' }}
 
 permissions:
   contents: read
   packages: read
 
 concurrency:
-  group: ios-engine-${{ github.ref }}
+  group: ios-engine-${{ github.ref }}${{ inputs.keep && format('-kept-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
@@ -346,7 +353,9 @@ jobs:
   # The run's one verdict: every part ran and passed.
   ios-engine:
     needs: [core, link, client, binding, apps, release, push, hosted]
-    if: always()
+    # (Ended by a newer run: nobody reads this verdict, and asking for a machine to give it kept the newer one waiting behind this run. It then reads
+    # "cancelled", never "skipped".)
+    if: ${{ always() && (!cancelled() || github.event_name != 'workflow_dispatch') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
