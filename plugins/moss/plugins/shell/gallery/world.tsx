@@ -42,6 +42,7 @@ import * as panelTerminalClient from "../../panel-terminal/client/index";
 import { FEED } from "../../panel-terminal/gallery/fixtures";
 import panelManifest from "../../panel/moss.json";
 import * as panelClient from "../../panel/client/index";
+import { FILES as LIBRARY_FILES, NOW as LIBRARY_NOW, previewOf as libraryPreview, textOf as libraryText } from "../../panel/gallery/library-fixtures";
 import { SESSION as SESSION_COLUMN, TASK_INSIDE, TASKS } from "../../panel/gallery/fixtures";
 import pluginIndexManifest from "../../plugin-index/moss.json";
 import * as pluginIndexClient from "../../plugin-index/client/index";
@@ -110,6 +111,9 @@ export const BUNDLED: { pluginId: string; capabilities: string[]; entries: UiEnt
   entries: entriesOf(`moss/${p.dir}`, p.manifest),
   client: p.client,
 }));
+
+/** The library's sample files, at the world's own time. */
+const LIBRARY = LIBRARY_FILES.map((f) => ({ ...f, at: f.at - LIBRARY_NOW + NOW }));
 
 // -------------------------------------------------------------------------------------------------
 // In flight
@@ -415,6 +419,9 @@ const coreHandlers: Handlers = {
     const matching = ARCHIVED.filter((s) => !query || (s.title ?? "").toLowerCase().includes(query.toLowerCase()));
     return { sessions: matching, more: false };
   },
+  "library.list": ({ query, kinds, from }) => ({ items: LIBRARY.filter((f) => from !== "own" && (!query || f.name.includes(query)) && (!kinds || kinds.includes(f.kind))), more: false, asking: false }),
+  "library.preview": ({ id }) => libraryPreview(LIBRARY.find((f) => f.id === id)!),
+  "library.read": ({ id }) => { const f = LIBRARY.find((x) => x.id === id)!; return { name: f.name, ...(libraryText(f.name) === undefined ? {} : { text: libraryText(f.name)! }) }; },
   "archive.history": ({ id }) => ({ events: id === "w-1" ? ARCHIVE_HISTORY : [] }),
 };
 

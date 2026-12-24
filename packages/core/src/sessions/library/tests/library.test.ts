@@ -1,0 +1,128 @@
+import { afterEach, expect, test } from "bun:test";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import type { SessionView } from "@waifucave/moss-protocol";
+import { sessionLogPath } from "../../ids";
+import { outdirPath } from "../../outdir";
+import { Library, namedBy, type LibraryDeps } from "../index";
+import { libraryKind } from "../kinds";
+import { freeName, makeOwnFolder, ownFiles, ownFolder } from "../own";
+
+const homes: string[] = [];
+const open: Library[] = [];
+afterEach(() => { for (const l of open.splice(0)) l.close(); for (const h of homes.splice(0)) rmSync(h, { recursive: true, force: true }); });
+
+function set(sessions: string[]) {
+  const home = mkdtempSync(join(tmpdir(), "moss-library-"));
+  homes.push(home);
+  const views = sessions.map((id, n) => ({ id, kind: "coding", computer: "Studio", title: `Session ${n}`, status: "idle", startedAt: 1, updatedAt: 1, needsYou: { cards: 0, questions: 0 }, ...(n % 2 === 1 ? { project: { id: "s0", name: "Garden" } } : {}) }) as unknown as SessionView);
+  const deps: LibraryDeps = { home, self: () => "Studio", host: { list: () => views, movedOf: () => undefined, runsElsewhere: () => false }, up: () => false, ask: () => Promise.reject(new Error("nobody")), waits: { againMs: 0, saveMs: 5 } };
+  const library = (more: Partial<LibraryDeps> = {}) => { const l = new Library({ ...deps, ...more }); open.push(l); return l; };
+  const log = (id: string) => { const p = sessionLogPath(home, undefined, id); mkdirSync(dirname(p), { recursive: true }); return p; };
+  let seq = 0;
+  const shows = (path: string, ts: number, state = "ok") => `${JSON.stringify({ type: "driver", event: { type: "reply_files", threadId: "t", files: [{ n: 1, written: path, name: path.split("/").at(-1), kind: "file", state }] }, seq: seq++, sessionId: "x", ts })}\n`;
+  return { home, views, library, log, shows };
+}
+const settled = async (l: Library, q = {}) => { /* one that runs may have looked before the change */ await l.refresh(); await l.refresh(); return (await l.list(q)).items; };
+
+test("a file's kind is its name's", () => {
+  expect(["a.html", "a.MD", "a.xlsx", "a.pptx", "a.png", "a.mov", "a.mp3", "a.zip", "README", ".env"].map(libraryKind)).toEqual(["page", "document", "sheet", "slides", "picture", "video", "sound", "file", "file", "file"]);
+});
+
+test("what was shown and what was delivered, once each and newest first; shown again it moves up, a missing one is left out", async () => {
+  const t = set(["s0", "s1"]);
+  const out = outdirPath(t.home, "s0");
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "report.md"), "x");
+  writeFileSync(t.log("s0"), t.shows("/Users/me/plan.md", 1_000) + t.shows(`${out}/report.md`, 2_000) + t.shows("/Users/me/gone.md", 2_500, "missing"));
+  writeFileSync(t.log("s1"), t.shows("/Users/me/tree.png", 3_000));
+  const l = t.library();
+  expect((await settled(l)).map((f) => [f.name, f.session, f.project?.name])).toEqual([["report.md", "s0", undefined], ["tree.png", "s1", "Garden"], ["plan.md", "s0", undefined]]);
+  appendFileSync(t.log("s0"), t.shows("/Users/me/plan.md", 9e12));
+  expect((await settled(l)).map((f) => f.name)).toEqual(["plan.md", "report.md", "tree.png"]);
+  expect((await settled(l, { project: "s0" })).map((f) => f.name)).toEqual(["tree.png"]);
+  expect((await settled(l)).map((f) => namedBy(f.id))).toEqual([{ session: "s0", name: { seq: 4, n: 1 } }, { session: "s0", name: { output: "report.md" } }, { session: "s1", name: { seq: 3, n: 1 } }]);
+});
+
+test("the person's own files lie in their home; another MOSS home has a folder of its own, and nothing there is written over", async () => {
+  const at = (mossHome: string) => { const f = ownFolder({ mossHome, userHome: "/Users/me" }); return [f.dir, f.said]; };
+  expect([at("/Users/me/.moss"), at("/Users/me/.moss-dev"), at("/tmp/x/home")]).toEqual([[join("/Users/me", "MOSS", "Library"), "MOSS/Library"], [join("/Users/me", ".moss-dev-library"), ".moss-dev-library"], [join("/tmp/x", "home-library"), "home-library"]]);
+  const home = mkdtempSync(join(tmpdir(), "moss-own-"));
+  homes.push(home);
+  const own = ownFolder({ mossHome: join(home, "moss"), userHome: home });
+  await makeOwnFolder(own);
+  for (const n of ["Plan.docx", "Plan 2.docx", ".hidden"]) writeFileSync(join(own.dir, n), "x");
+  mkdirSync(join(own.dir, "Deck.pptx"));
+  expect(await Promise.all([["plan", "docx"], ["Deck", "pptx"], ["", "xlsx"], ["../../a/b: c?", "svg"], ["..", "docx"], ["con", "docx"], ["Notes.docx", "docx"]].map(([n, x]) => freeName(own.dir, n!, x!))))
+    .toEqual(["plan 3.docx", "Deck 2.pptx", "Untitled.xlsx", "a b c.svg", "Untitled.docx", "Untitled con.docx", "Notes.docx"]);
+  expect((await ownFiles(own.dir)).map((f) => f.name).sort()).toEqual(["Plan 2.docx", "Plan.docx"]);
+  writeFileSync(join(home, "taken-library"), "a file");
+  await expect(makeOwnFolder(ownFolder({ mossHome: join(home, "taken"), userHome: home }))).rejects.toThrow("couldn't be made in your home");
+});
+
+test("oldest first and by name come in pages too, and only the person's own can be asked for", async () => {
+  const t = set(["s0"]);
+  writeFileSync(t.log("s0"), t.shows("/Beans.txt", 3) + t.shows("/apples.txt", 1) + t.shows("/Corn.txt", 2));
+  const l = t.library();
+  await settled(l);
+  const all = async (q: { sort?: "oldest" | "name" }) => {
+    const names: string[] = [];
+    for (let cursor: string | undefined, more = true; more;) { const p = await l.list({ ...q, limit: 1, ...(cursor === undefined ? {} : { cursor }) }); names.push(...p.items.map((f) => f.name)); cursor = p.cursor; more = p.more; }
+    return names;
+  };
+  expect([await all({}), await all({ sort: "oldest" }), await all({ sort: "name" })]).toEqual([["Beans.txt", "Corn.txt", "apples.txt"], ["apples.txt", "Corn.txt", "Beans.txt"], ["apples.txt", "Beans.txt", "Corn.txt"]]);
+  expect([(await l.list({ from: "own" })).items, (await l.list({ from: "sessions" })).items.length]).toEqual([[], 3]);
+});
+
+test("a chat's file is listed under the chat's name, and as a chat's", async () => {
+  const t = set(["s0", "c0"]);
+  Object.assign(t.views[1]!, { chat: {}, title: "Plan a birthday", project: undefined });
+  writeFileSync(t.log("s0"), t.shows("/work/plan.md", 1));
+  writeFileSync(t.log("c0"), t.shows("/Users/me/.moss-chats/c0/menu.md", 2));
+  expect((await settled(t.library())).map((f) => [f.name, f.title, f.chat])).toEqual([["menu.md", "Plan a birthday", true], ["plan.md", "Session 0", undefined]]);
+});
+
+test("only the new end of a record is read, a half-written record waits, and a record written anew is read from its start", async () => {
+  const t = set(["s0"]);
+  const a = t.shows("/a.txt", 1), b = t.shows("/b.txt", 2);
+  writeFileSync(t.log("s0"), a + b.slice(0, 40));
+  const l = t.library();
+  expect((await settled(l)).map((f) => f.name)).toEqual(["a.txt"]);
+  appendFileSync(t.log("s0"), b.slice(40));
+  expect((await settled(l)).map((f) => f.name)).toEqual(["b.txt", "a.txt"]);
+  writeFileSync(t.log("s0"), t.shows("/other.txt", 3) + t.shows("/more.txt", 4) + t.shows("/last.txt", 5));
+  expect((await settled(l)).map((f) => f.name)).toEqual(["last.txt", "more.txt", "other.txt"]);
+});
+
+test("the list is there at once at the next start, and a deleted session's files are not in it", async () => {
+  const t = set(["s0", "s1"]);
+  writeFileSync(t.log("s0"), t.shows("/a.txt", 1));
+  writeFileSync(t.log("s1"), t.shows("/b.txt", 2));
+  const l = t.library();
+  await settled(l);
+  await Bun.sleep(60);
+  expect(existsSync(join(t.home, "library.json"))).toBe(true);
+  l.close();
+  const next = t.library();
+  expect((await next.list()).items.map((f) => f.name)).toEqual(["b.txt", "a.txt"]);
+  t.views.pop();
+  expect((await next.list()).items.map((f) => f.name)).toEqual(["a.txt"]);
+});
+
+test("thousands of files come in pages, each once, while the engine does other things", async () => {
+  const t = set(Array.from({ length: 50 }, (_, n) => `s${n}`));
+  for (let s = 0; s < 50; s++) writeFileSync(t.log(`s${s}`), Array.from({ length: 200 }, (_, n) => t.shows(`/work/s${s}/file-${s}-${n}.md`, 1_000 + (n % 7))).join(""));
+  const l = t.library();
+  let longest = 0, last = performance.now(), on = true;
+  const tick = () => { const now = performance.now(); longest = Math.max(longest, now - last); last = now; if (on) setTimeout(tick, 0); };
+  setTimeout(tick, 0);
+  await l.refresh();
+  const seen = new Set<string>();
+  let cursor: string | undefined, pages = 0;
+  do { const p = await l.list({ limit: 100, ...(cursor === undefined ? {} : { cursor }) }); for (const f of p.items) seen.add(f.id); cursor = p.cursor; pages++; } while (cursor !== undefined);
+  on = false;
+  expect([seen.size, pages]).toEqual([10_000, 100]);
+  expect((await l.list({ query: "file-49-199" })).items.map((f) => f.name)).toEqual(["file-49-199.md"]);
+  expect(longest).toBeLessThan(1_000);
+}, 30_000);

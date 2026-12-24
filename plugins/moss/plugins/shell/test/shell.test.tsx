@@ -101,6 +101,7 @@ const COMPONENTS: Record<string, EntryComponent> = {
     </>
   ),
   Settings: stub("main:settings"),
+  Editing: () => <iframe data-moss-mount="m-term" title="an editor on a page" />,
   Browser: stub("panel:browser"),
   // A browser view that tells the shell's page host which pages the session's browser holds (a bot opened two).
   BrowserPages: ({ props }) => {
@@ -1032,6 +1033,17 @@ describe("the shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Leave anyway" }));
     await act(() => settle(20));
     expect(route()).toContain('"route":"plugins"');
+  });
+
+  test("a page that edits a file asks before another one takes its place", async () => {
+    await mount({ route: { route: "library", params: { title: "Library" } } }, [{ pluginId: "moss/panel", id: "library", spot: "main", key: "library", component: "Editing", source: "bundled" } as UiEntry]);
+    await hold(true);
+    fireEvent.click(screen.getByRole("button", { name: "go plugins" }));
+    expect(screen.getByRole("alertdialog").textContent).toContain("Leave this tab? Library has changes that aren't saved.");
+    expect(document.querySelector('iframe[title="an editor on a page"]')).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Leave anyway" }));
+    await act(() => settle(20));
+    expect(document.querySelector('iframe[title="an editor on a page"]')).toBeNull();
   });
 
   test("closing the shown tab from the sidebar with a held panel asks; Keep open keeps it, Close anyway closes it", async () => {

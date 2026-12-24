@@ -308,7 +308,9 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // `git diff v0.0.132 lane/ctl-sdk-0.0.135 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.135 → 0.0.137 (MCP servers' own instructions, Gemini Live 1): checked 2026-12-23 with
     // `git diff v0.0.132 v0.0.137 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.137");
+    // 0.0.137 → 0.0.138 (a spoken conversation as a plugin's handlers): checked 2026-12-24 with
+    // `git diff v0.0.132 v0.0.138 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    expect(pkg.version).toBe("0.0.138");
   });
 
 

@@ -29,7 +29,7 @@
 //
 // The client advertises neither `fs` nor `terminal`: agents use their own tools, inside their own sandbox (§9.3).
 // Reaching the folder tree and Bash under the fence through those doors comes with Gemini CLI, which uses them (M2).
-import type { FileEdit, Level } from "@waifucave/moss-protocol";
+import type { FileEdit, Level, SessionContextFill } from "@waifucave/moss-protocol";
 import type {
   AgentCommand, AgentEvent, AgentPermissionAnswer, AgentPermissionAsk, AgentQuirks, AgentSession, AgentSessionState, AgentTurnEnd, AnswerPoint, SessionFork, SteerOutcome,
 } from "../../contracts/agent-backend";
@@ -189,7 +189,8 @@ interface Turn {
 export interface InProcessAgent {
   canSteer(): boolean;
   steer(text: string): Promise<SteerOutcome>;
-  compact(signal: AbortSignal): Promise<{ compacted: boolean }>;
+  compact(signal: AbortSignal): Promise<{ compacted: boolean; nothing?: true }>;
+  contextUsage(): Promise<SessionContextFill | null>;
 }
 
 /** The request agents take a message mid-turn by; one that has it says so at `initialize`. */
@@ -571,8 +572,14 @@ export class AcpAgentSession implements AgentSession {
   serveInProcess(o: InProcessAgent): void { this.#inProcess = o; }
 
   /** Compacts the idle conversation now (MOSS's own agent's alone). */
-  async compact(signal: AbortSignal): Promise<{ compacted: boolean }> {
+  async compact(signal: AbortSignal): Promise<{ compacted: boolean; nothing?: true }> {
     return await this.#inProcess?.compact(signal) ?? { compacted: false };
+  }
+
+  /** What fills its context (MOSS's own agent's alone). */
+  get contextUsage(): (() => Promise<SessionContextFill | null>) | undefined {
+    const own = this.#inProcess;
+    return own === undefined ? undefined : () => own.contextUsage();
   }
 
   /** The commands the agent last said it takes, written after a `/` (ACP's `available_commands_update`). */

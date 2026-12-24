@@ -108,6 +108,7 @@ import { CLICK_THROUGH_POLL_MS, ClickThrough, MenuGate, SendGate, sendImages, se
 import type { OpenTarget, SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { IpcStats, cpuMeter, ipcStatsOn, startIpcStats } from "./ui/ipc-stats";
 import { guardContents, hardenSession, installIpc, installUiSession, registerSchemes, startCensus } from "./ui/electron";
+import { madePageOf, readMadePage } from "./ui/app-page";
 import { FrameWatches } from "./ui/frame-watches";
 import { LAYER_SCHEME } from "./ui/documents";
 import { micHandlers } from "./ui/microphone";
@@ -1124,6 +1125,7 @@ async function ready(): Promise<void> {
     },
     // An MCP Apps page's view: the engine reads the page and answers its messages (`mcpApp.*`, the window's own door).
     appFrame: (windowId, key, call, bounds, note) => webViews.placeApp(windowId, key, call, bounds, note),
+    appGone: (key) => webViews.dropApp(key),
   }, log, ipcStats);
   startCensus(runtime);
   // Asked for (`MOSS_IPC_STATS=1`, or an `ipc-stats` file in the home): every five seconds, in this log, what crossed and what each process cost (counts, no payloads).
@@ -4361,8 +4363,11 @@ const webViews = new WebViews((windowId) => {
     const client = pair.client;
     if (client === undefined || client === null) return undefined;
     return {
-      open: (session, callId) => client.request("mcpApp.open", { session, callId }, 30_000),
-      request: (session, callId, message, pressed) => client.request("mcpApp.request", { session, callId, message, pressed }, 90_000),
+      open: (session, callId) => {
+        const page = madePageOf(callId);
+        return page === undefined ? client.request("mcpApp.open", { session, callId }, 30_000) : readMadePage(page, (p) => client.request("library.read", p, 60_000));
+      },
+      request: async (session, callId, message, pressed) => (madePageOf(callId) === undefined ? client.request("mcpApp.request", { session, callId, message, pressed }, 90_000) : { messages: [] }),
     };
   },
   // A page's link goes the way every other address the app is asked to open goes (`show`'s url kind: the headless
