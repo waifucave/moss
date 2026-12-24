@@ -983,6 +983,8 @@ export const DEVICE_LOCAL_SETTINGS_KEYS = [
   "gitBashPath",
   // "Agents per bot" is this environment's own: how many agents it can carry at once.
   "botAgents",
+  // A talk is with this environment's microphone, in its own window.
+  "talks",
 ] as const;
 
 /** WS-20 (review round 1, GUARD): the catalog providerId the daemon's SINGLE internal-calls
