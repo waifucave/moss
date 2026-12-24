@@ -38,12 +38,12 @@ Coding agents you install, such as Claude Code or Codex, talk to their own compa
 
 MOSS Cloud is a model you can use with no key and no subscription, free up to an amount that is new each day. It is off until you turn it on, in the setup guide or in Settings, and it needs a WaifuCave account. Being signed in to that account alone turns nothing on.
 
-While it is on, whatever runs on its model goes to a WaifuCave server, `cloud.waifucave.com`, and from there to the company that runs the model for it: the same things a bot sends to a provider of your own, listed above, and the background jobs with them.
+While it is on, whatever runs on its model goes to a WaifuCave server, `cloud.waifucave.com`, and from there to Anthropic, the company that runs the model: the same things a bot sends to a provider of your own, listed above, and the background jobs with them.
 
-- **The server keeps none of it.** It passes each request on and the answer back, and writes neither down, also not in a log or with an error.
+- **The server keeps none of it.** It passes each request on to Anthropic, whose model it is, and the answer back, and writes neither down, also not in a log or with an error.
 - **It keeps what you used**: for each day, how much, as an amount and a number of requests, under a number made from your account. That goes after 60 days, and at once when you delete your account. It also keeps how large the last 50 answers of everybody together were, with no account.
-- **It sees** your account's id, your environment's IP address and which requests belong to one conversation, as every request brings them. None of these goes on to the company that runs the model: it gets the messages, the tools and a number for the conversation that says nothing about you.
-- **What that company does with a request** is for its own terms to say.
+- **It sees** your account's id and your environment's IP address, as every request brings them. Neither goes on to Anthropic: it gets the messages and the tools, with nothing beside them that says who asked.
+- **What Anthropic does with a request** is for its own [commercial terms](https://www.anthropic.com/legal/commercial-terms) to say; they hold between Anthropic and WaifuCave, not with you.
 
 Your environment asks the server how much of your day is used, at most once a minute while something shows it and every half hour otherwise. Turn MOSS Cloud off in Settings under **Keys and sign-ins**, and nothing goes there any more.
 

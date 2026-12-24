@@ -44,13 +44,15 @@ Claude Opus 5.6 needs 30-day data retention. If your Anthropic organisation does
 
 ## MOSS Cloud
 
-MOSS Cloud is one model, Muse Ember 1.1, that you use with your WaifuCave account instead of a key. It is free. How much you can use is new each day, at midnight UTC, and counts for your account over all your environments; when many people use it, each one's share of a day is smaller. If it is all you have added, it becomes your default model.
+MOSS Cloud is one model, Claude Haiku 5.5, that you use with your WaifuCave account instead of a key. It is free. How much you can use is new each day, at midnight UTC, and counts for your account over all your environments; when many people use it, each one's share of a day is smaller. If it is all you have added, it becomes your default model.
 
-- **Turn it on** in the setup guide, or in Settings under **Keys and sign-ins**. Your messages then go through a WaifuCave server to the company that runs the model; [What leaves your environment](/docs/privacy/#moss-cloud-if-you-turn-it-on) says what is kept.
-- **How much of today is used** stands with your other plans, under **Usage**.
+- **Turn it on** in the setup guide, or in Settings under **Keys and sign-ins**. Your messages then go through a WaifuCave server to Anthropic, which runs the model; [What leaves your environment](/docs/privacy/#moss-cloud-if-you-turn-it-on) says what is kept.
+- **How much of today is left** stands beside it under **Keys and sign-ins**, and in MOSS Code with your other plans under **Usage**.
 - **When it is used up**, the conversation says until when. Your message waits and is answered by itself then; work that was under way goes on where it stopped. To go on at once, pick another model: the local one, or one of a provider you add.
 
-Muse Ember is a small, quick model. For long or difficult work a stronger model of a provider of your own does better.
+Claude Haiku is a small, quick model, and like every model it can be wrong: check what matters. For long or difficult work a stronger model of a provider of your own does better. A phone can use it but not turn it on; do that on a computer.
+
+Anthropic's [usage policy](https://www.anthropic.com/legal/aup) holds for what you ask it, and it is there only in [the countries Anthropic serves](https://www.anthropic.com/supported-countries).
 
 ## One bot, its own model
 
