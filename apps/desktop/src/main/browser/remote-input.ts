@@ -59,6 +59,15 @@ export class RealInput {
     if (kind === "down") this.pressAt = t;
   }
 
+  /** Whether the person's paste counts: a real key within the window (the paste keys themselves send no other event). */
+  pasted(): boolean {
+    const t = this.now();
+    const i = this.seen.findIndex((s) => s.kind === "key" && t - s.at <= REAL_INPUT_WINDOW_MS);
+    if (i < 0) return false;
+    this.seen.splice(i, 1);
+    return true;
+  }
+
   /** Whether a page event counts: a down, a key or a wheel spends a real one of its kind; anything else needs a press
    *  going on, or the viewport's keyboard focus (`focused`). */
   takes(ev: TabInputEvent, focused: boolean): boolean {

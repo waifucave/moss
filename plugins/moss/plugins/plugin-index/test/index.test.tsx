@@ -693,6 +693,44 @@ describe("the Plugins page: adding one", () => {
     await act(() => settle());
     expect(screen.getByRole("status").textContent).toBe("That didn't work: no such package");
   });
+
+  test("a connector that asks for a sign-in after the yes shows Sign in right there; the press asks the app for it, and once done it says so", async () => {
+    let state: "none" | "signed-out" | "refreshing" | "signed-in" = "none";
+    const { core } = await mount({ tab: "add" }, "found", {
+      "plugin.auth.list": () => ({ auth: state === "none" ? [] : [{ index: 0, method: "oauth-pkce", state }] }) as never,
+      "plugin.auth.signIn": () => { state = "refreshing"; return { state: "refreshing" } as never; },
+    });
+    await go("Add", "An MCP server");
+    fireEvent.change(screen.getByRole("textbox", { name: "MCP server address" }), { target: { value: "https://notes.example/mcp" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add the server" }));
+    await act(() => settle());
+    expect(screen.queryByRole("button", { name: /^Sign in to/ })).toBeNull();
+    // The person said yes on the card, and the server asked for a sign-in.
+    const heard = async (now: typeof state) => { state = now; await act(async () => { core.emit("moss.settings.invalidate", { type: "moss.settings.invalidate" }); await settle(); }); };
+    await heard("signed-out");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to local" }));
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "plugin.auth.signIn").map((c) => c.params)).toEqual([{ id: "local", index: 0 }]);
+    expect(screen.getByText("Finish signing in in your browser.")).toBeTruthy();
+    await heard("signed-in");
+    expect(screen.getByText("Signed in to local.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Sign in to/ })).toBeNull();
+  });
+
+  test("a sign-in page the app didn't open is said, not passed over", async () => {
+    const { core } = await mount({ tab: "add" }, "found", {
+      "plugin.auth.list": () => ({ auth: [{ index: 0, method: "oauth-pkce", state: "signed-out" }] }) as never,
+      "plugin.auth.signIn": () => { throw new Error("The sign-in page wasn't opened, because its address isn't a secure web address."); },
+    });
+    await go("Add", "An MCP server");
+    fireEvent.change(screen.getByRole("textbox", { name: "MCP server address" }), { target: { value: "https://notes.example/mcp" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add the server" }));
+    await act(() => settle());
+    await act(async () => { core.emit("moss.settings.invalidate", { type: "moss.settings.invalidate" }); await settle(); });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to local" }));
+    await act(() => settle());
+    expect(screen.getByText("That didn't work: The sign-in page wasn't opened, because its address isn't a secure web address.")).toBeTruthy();
+  });
 });
 
 describe("the Plugins page: updates and indexes", () => {

@@ -89,7 +89,7 @@ export interface ConversationViewProps extends ConversationActions {
   /** Agent sessions started from this one, by session id, from the sessions area (live status for the agent cards). */
   agentStatus?: Readonly<Record<string, AgentStatus>>;
   /** What goes on in the background, as counts: agents at work and commands still running. */
-  background?: { agents: number; commands: number };
+  background?: { agents: number; commands: number; /** The app the person is using, which it waits for. */ app?: string };
   /** Where a new session can go on from: any finished reply, or the last one only. */
   branchFrom?: "answer" | "end";
   /** Opens the panel that lists them; none: the count is words alone. */
@@ -749,6 +749,9 @@ export function ConversationView(props: ConversationViewProps) {
               {plain && tokens !== undefined && <span className="cl-conv-working__tokens" aria-hidden="true">{formatTokens(tokens)}</span>}
               {beside !== undefined && besideShown}
             </div>
+          )}
+          {turn?.running !== true && !asks && props.background?.app !== undefined && (
+            <div className="cl-conv-working" data-phase="background"><span className="cl-conv-working__beside">{S.waitsForApp(props.background.app)}</span></div>
           )}
           {turn?.running !== true && beside !== undefined && (
             <div className="cl-conv-working" data-phase="background">{besideShown}</div>

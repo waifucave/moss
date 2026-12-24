@@ -9,7 +9,7 @@
 // a base or a file a client names is looked up in what the folder has before git hears it.
 import {
   DEVICES_METHODS, MOSS_ERR, SESSION_TASKS_MAX, SESSION_WORK_CALLS, SESSIONS_METHODS, type SessionChanges, type SessionDiff,
-  SESSION_SERVERS_MAX, type SessionServer, type SessionTask, type SessionTurnChanges, type SessionView, type SessionWork, type SessionWorkCall,
+  SESSION_SERVERS_MAX, type SessionServer, type TabView, type SessionTask, type SessionTurnChanges, type SessionView, type SessionWork, type SessionWorkCall,
 } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../../contracts/common";
 import type { LinkTransport } from "../../contracts/link-transport";
@@ -33,7 +33,7 @@ import type { SeenChanges } from "./seen";
 import { StepReader, type StepLog } from "./steps";
 import type { SessionTasks } from "./tasks";
 
-const ACTS: ReadonlySet<SessionWorkCall> = new Set(["session.switchBranch", "session.createPr", "session.markSeen", "session.stopTask", "session.clearTasks", "session.points", "session.pointLook", "session.goBack"]);
+const ACTS: ReadonlySet<SessionWorkCall> = new Set(["session.switchBranch", "session.createPr", "session.markSeen", "session.stopTask", "session.clearTasks", "session.points", "session.pointLook", "session.goBack", "session.openPage"]);
 /** The calls that carry the folder's file contents: a plugin's own connection needs `files` for them. */
 const FILE_READS: ReadonlySet<SessionWorkCall> = new Set(["session.diff", "session.diffLines", "session.turnChanges"]);
 export const DIFF_PLUGIN_CAPABILITY = "files";
@@ -100,10 +100,13 @@ export interface SessionWorkDeps {
   home?: string;
   /** The web servers that run in a folder here (`listening.ts`; tests give their own). */
   serversIn?(folder: string): Promise<readonly FolderServer[]>;
+  /** Opens an address in the session's browser here (`BrowserService.openForPerson`); `device`: the person's other computer that asked, which hears of the tab
+   *  from then on. Without it this computer has no browser. */
+  openPage?(session: string, page: { url: string; tab?: string }, device: string | undefined): Promise<TabView>;
 }
 
 /** Whom an answer is for: a phone's reads go through the session's own rules (`sessionFolder`). */
-interface For { phone?: { device?: string; client: "ios" | "android" } }
+interface For { phone?: { device?: string; client: "ios" | "android" }; /** The person's other computer it came from. */ device?: string }
 
 const PULL_WORDS = "Pull requests aren't available here.";
 const RUNS = new Set(["starting", "prompting", "cancelling"]);
@@ -178,7 +181,8 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     const out: SessionTask[] = host.tasks.list(v.id).map((t) => ({
       id: t.id.slice(0, 128), kind: t.kind, title: t.title.split("\n")[0]!.slice(0, 300) || "Background command", failed: 0, canStop: t.endedAt === undefined && t.stop !== undefined,
       state: t.endedAt === undefined ? "running" as const : t.failed === true ? "failed" as const : "done" as const,
-      startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), ...(t.kind === "command" ? { output: true } : {}),
+      startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), ...(t.connector === true ? { connector: true as const } : t.kind === "command" ? { output: true } : {}),
+      ...noteOf(t),
       ...(t.endedAt === undefined && servers.has(t.id) ? { server: { url: servers.get(t.id)!, computer: v.computer, ...(t.inside === true ? { inside: true } : {}) } } : {}),
     }));
     for (const s of v.subagents ?? []) {
@@ -196,6 +200,12 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       });
     }
     return inOrder(out.filter((t) => t.state === "running" || (t.endedAt ?? 0) > cleared));
+  }
+
+  /** What a running task says of itself. */
+  function noteOf(t: { endedAt?: number; note?: () => string | undefined }): { note?: string } {
+    const note = t.endedAt === undefined ? t.note?.() : undefined;
+    return note === undefined || note === "" ? {} : { note: note.slice(0, 300) };
   }
 
   /** Stops one task of `v`'s; false when there is none such to stop. */
@@ -322,8 +332,20 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       }
       return { servers: [...byPort].sort(([a], [b]) => a - b).slice(0, SESSION_SERVERS_MAX).map(([, s]) => s) };
     },
+    async "session.openPage"(v, p: { url: string; tab?: string }, who) {
+      if (!codes(v)) throw new ContractError("refused", "Only a coding session has a browser of its own.");
+      if (!/^https?:\/\//i.test(p.url)) throw new ContractError("refused", "Only a web page opens here: its address begins with http:// or https://.");
+      if (deps.openPage === undefined) throw new ContractError("refused", `${deps.self?.() ?? "This environment"} has no browser now.`);
+      try {
+        return { tab: await deps.openPage(v.id, { url: p.url, ...(p.tab === undefined ? {} : { tab: p.tab }) }, who.device) };
+      } catch (err) {
+        throw err instanceof ContractError ? err : new ContractError("refused", err instanceof Error ? err.message : String(err));
+      }
+    },
     async "session.stopTask"(v, p: { task?: string }) {
-      if (deps.host === undefined || !codes(v)) throw new ContractError("refused", "There is nothing to stop.");
+      // A bot's commands are its own to stop; what a connector does for it is the person's to stop too.
+      const connector = p.task !== undefined && deps.host?.tasks.ofConnector(v.id, p.task) === true;
+      if (deps.host === undefined || (!codes(v) && !connector)) throw new ContractError("refused", "There is nothing to stop.");
       if (p.task !== undefined) {
         if (!await stopOne(v, p.task)) throw new ContractError("refused", "That task has ended, or can't be stopped on its own.");
         return { stopped: 1 };
@@ -372,7 +394,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       case "session.turnChanges": return here[call](v, p as never, who);
       case "session.stopTask": {
         const task = p["task"] as string | undefined;
-        if (task !== undefined) return started(v.id).some((c) => c.id === task) ? here[call](v, p as never, who) : ask();
+        if (task !== undefined) return started(v.id).some((c) => c.id === task) || deps.host?.tasks.ofConnector(v.id, task) === true ? here[call](v, p as never, who) : ask();
         const own = await here[call](v, p as never, who) as { stopped: number };
         return { stopped: own.stopped + (await ask() as { stopped: number }).stopped };
       }
@@ -483,8 +505,8 @@ export function mountSessionWork(o: {
     }
     if (v === undefined || (v.kind !== "coding" && v.kind !== "agent")) throw new ContractError("not_found", `${NO_SESSION} ${id} here`);
     if (!same(v.computer, o.self())) throw new ContractError("refused", `${id} runs on ${v.computer}, not ${o.self()}`);
-    if ((call === "session.switchBranch" || call === "session.createPr" || call === "session.goBack") && o.level() === "read-only") throw new ContractError("refused", `${o.self()} is set to read only, so nothing is changed there from another environment.`);
-    const result = await o.service.serve(id, call, params, phone === true ? { phone: { client: "ios", device: from } } : {});
+    if ((call === "session.switchBranch" || call === "session.createPr" || call === "session.goBack" || call === "session.openPage") && o.level() === "read-only") throw new ContractError("refused", `${o.self()} is set to read only, so nothing is changed there from another environment.`);
+    const result = await o.service.serve(id, call, params, phone === true ? { phone: { client: "ios", device: from }, device: from } : { device: from });
     const keeper = o.guests?.sessions.keeper(id);
     return { result, ...(keeper === undefined ? {} : { branches: [...keeper.branches] }) };
   }));

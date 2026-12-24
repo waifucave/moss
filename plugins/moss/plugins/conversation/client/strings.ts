@@ -39,6 +39,8 @@ export const S = {
   tokens: (count: string) => `${count} tokens`,
   tasksRunning: (count: number) => n(count, "1 task running", "# tasks running"),
   agentsWorking: (count: number) => n(count, "1 agent working", "# agents working"),
+  /** The person is using an app the agent needs: it goes on by itself when they stop. */
+  waitsForApp: (app: string) => `Waiting until you stop using ${app}`,
   commandsRunning: (count: number) => n(count, "1 background command running", "# background commands running"),
   turnRetrying: (attempt: number, max: number) => `Provider busy, retrying (${attempt} of ${max})`,
 
@@ -87,6 +89,8 @@ export const S = {
   toolOnComputer: (computer: string) => `on ${computer}`,
   toolNoOutput: "No output",
   /** A finished call's result, counted, beside its title in a card (a theme shows it: `.cl-conv-tools__meta`). */
+  /** The name of a computer use call, where a tool's own name would stand. */
+  computerUse: "Computer",
   toolLines: (count: number) => n(count, "1 line", "# lines"),
   toolMoreLines: (count: number) => n(count, "1 more line", "# more lines"),
   toolMore: (count: number) => n(count, "1 more", "# more"),

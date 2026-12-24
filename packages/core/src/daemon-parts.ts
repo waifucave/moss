@@ -27,7 +27,7 @@
 import { refusedSessionRecords, tombstoneProblem } from "./deletion/tombstones";
 import type { HookSource } from "./runtime-sdk/turn-loop/hooks";
 import type { CanUseTool, Options, SandboxSettingsConfig, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
-import { LEVELS, SESSIONS_METHODS, type AgentDefView, type Caller, type Level, type TabInputEvent } from "@waifucave/moss-protocol";
+import { LEVELS, SESSIONS_METHODS, type AgentDefView, type Caller, type Level, type TabInputEvent, type TabView } from "@waifucave/moss-protocol";
 import { fencedSpawner } from "./fence/fenced-process";
 import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
 import { peerFence, type PeerWriteFolder } from "./fence/peer-floor";
@@ -77,6 +77,7 @@ import { mountSupportHere } from "./mount/engine-wiring";
 import { fileRuleStore } from "./approvals/rule-store";
 import { deviceProofVerifier, type ProgramAnswerVerifier } from "./contracts/approval-broker";
 import { ContractError, Listeners } from "./contracts/common";
+import type { MethodContext } from "./rpc/handler";
 import { MossFence } from "./fence/fence";
 import { approvalCoreEvents } from "./approvals/core-events";
 import type { CoreEventInput, CoreEventOptions } from "./ipc/core-events";
@@ -206,8 +207,10 @@ export interface DaemonBotsInput {
    *  the plugin MCP servers a session gets with their plugins' sign-ins (sessions/panel-reads.ts). */
   contextWindowOf?: SessionPanelDeps["contextWindowOf"];
   connectorsOf?: SessionPanelDeps["connectorsOf"];
+  signInConnector?: SessionPanelDeps["signInConnector"];
   /** The engine's titles of code sessions (§9.5 "Titles"): the titler and the light model of a session's model's family. */
   titles?: BotSideOptions["titles"];
+  connectorTasks?: BotSideOptions["connectorTasks"];
   /** The light model that writes titles, for a coding session's suggested next messages; absent, there are none. */
   lightWriter?: LightWriter;
   /** The person's session icons: the one store the settings sync reads too. */
@@ -486,6 +489,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
   const attachments = new AttachmentBook();
   // The person's phones that serve their browser, as environments a session can attach to (browser-only), once the browser is up.
   let phoneEnvironments: () => readonly PhoneEnvironment[] = () => [];
+  let openPage: ((session: string, page: { url: string; tab?: string }) => Promise<TabView>) | undefined;
   const phones = (): readonly PhoneEnvironment[] => phoneEnvironments();
   // What goes to a session another environment runs, once the bot side is made.
   let toOthers: LinkOutbox | undefined;
@@ -1068,6 +1072,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               refused: (v, path) => replyRefusal(replyWiring, replyCallerOf(v.id, v.kind, v.bot), v.bot, path),
             } } : {}),
             grantsOf: (pluginId) => grantsInForce(b.registry.get(pluginId)),
+            openPage: async (session, page, device) => {
+              if (browser === undefined) throw new ContractError("refused", `${runner.self} has no browser now.`);
+              return browser.service.openForPerson(session, page, device);
+            },
           },
           ...(links && registry ? { link: {
             transport: links.transport, registry: links.registry, level: () => registry.self().level,
@@ -1088,11 +1096,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           }) }),
           ...(b.contextWindowOf === undefined ? {} : { contextWindowOf: b.contextWindowOf }),
           ...(b.connectorsOf === undefined ? {} : { connectorsOf: b.connectorsOf }),
+          ...(b.signInConnector === undefined ? {} : { signInConnector: b.signInConnector }),
           connectorsThere: (v) => (v.kind !== "coding" || !s.host.runsElsewhere(v.id) || place === undefined ? undefined : place.ask(v.computer, "session.act", { method: SESSIONS_METHODS.sessionConnectors.name, params: { id: v.id } })),
         };
         const panels = sessionPanelMethods(panelDeps, wired.service);
         sessionMethods = { ...made, [SESSIONS_METHODS.sessionConnectors.name]: panels[SESSIONS_METHODS.sessionConnectors.name]! };
         Object.assign(input.handlers, laneMethodHandlers(panels));
+        // The person's press in the browser panel, of a session wherever it runs (`session.openPage`): here, or asked of that computer.
+        openPage = async (session, page) => (await wired.service.handlers[SESSIONS_METHODS.sessionOpenPage.name]!({ id: session, ...page }, { caller: { kind: "user", client: "app" } } as MethodContext) as { tab: TabView }).tab;
         closers.push(() => wired.close());
         wired.start();
         const search = sessionSearch({ home: input.mossHome, list: () => s.host.list(), log: (line) => log(`[sessions] ${line}`), ...(input.oldSessions === undefined ? {} : { old: (q) => input.oldSessions!(q) }) });
@@ -1153,6 +1164,16 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       });
       closers.push(() => br.shutdown());
       browser = br;
+      // A coding session's browser on another of the person's computers, shown in this one's panel (`browser/elsewhere.ts`).
+      if (browserPeers !== undefined) {
+        br.service.serveElsewhere({
+          transport: browserPeers.transport, computer: browserPeers.computer, log: (line) => log(`[browser] ${line}`),
+          open: async (session, page) => {
+            if (openPage === undefined) throw new ContractError("refused", "Coding sessions aren't up yet.");
+            return openPage(session, page);
+          },
+        });
+      }
       // A session's new tab opens on the environment it is attached to (the sessions' book, by device): a phone's place, another
       // computer, or this one.
       br.service.servePlaces((session) => {
@@ -1178,7 +1199,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           }),
         });
         const off = br.service.onEvent((e) => handback.tabEvent(e));
-        closers.push(() => { off(); handback.stop(); });
+        const offOpened = br.service.onPersonOpened((tab, page) => handback.opened(tab, page));
+        closers.push(() => { off(); offOpened(); handback.stop(); });
       }
       // The person's other devices (their phone, their other computers) take a tab over and give it back: the tab held as the person,
       // its input on a `browser.input` link stream (`browser/remote-take.ts`); the session that owns the tab is told by `handback.ts`.
@@ -1341,6 +1363,7 @@ export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | nul
     ...(b.compaction ? { compaction: b.compaction } : {}),
     ...(b.assetUrl ? { assetUrl: b.assetUrl } : {}),
     ...(b.titles ? { titles: b.titles } : {}),
+    ...(b.connectorTasks ? { connectorTasks: b.connectorTasks } : {}),
     ...(b.icons ? { icons: b.icons } : {}),
   };
 }

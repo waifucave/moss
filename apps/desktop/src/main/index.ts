@@ -2225,6 +2225,8 @@ function makePair(): Pair {
       guideKeysTimer = setTimeout(() => {
         guideKeysTimer = undefined;
         if (mainWindow !== undefined && !mainWindow.isDestroyed()) runtime.rootMessage(mainWindow.id, { type: "core-keys" });
+        // Settings' rows, the Plugins page and a session's connectors.
+        for (const part of [SETTINGS_PART, "moss/plugin-index", "moss/panel"]) refreshSettingsPart(part);
       }, 250);
       (guideKeysTimer as { unref?: () => void }).unref?.();
     }
@@ -2458,6 +2460,7 @@ async function mounted(client: DaemonClient, hello: { mount?: MountList }): Prom
 let remoteViewsNow: RemoteViews | undefined;
 function remoteViews(): RemoteViews {
   remoteViewsNow ??= new RemoteViews({
+    clipboardText: async () => clipboard.readText(),
     request: (method, params) => (pair?.client === undefined ? Promise.reject(new Error("no daemon")) : pair.client.request(method, params, 10_000)),
     makeViewport: () => {
       return electronRemoteViewport({ preload: join(here, "..", "..", BROWSER_ASSETS.preload.out), html: join(here, "..", "..", BROWSER_ASSETS.html.out) }, { log, testPress: viewportPressSeam });
@@ -3427,7 +3430,7 @@ interface Surface {
  *  by MOSS_TEST_MAIN_FRONT_FILE holds `front` or `back`, read every 100 ms. Compiled out of a release (the marker gate's TEST_ONLY_APP_STRINGS checks it). */
 let frontSeam: boolean | undefined;
 /** lane HS: a test-marked headless build's press into the panel's viewport (the run's DevTools can't reach that view: the
- *  browser's contents are closed to debugging): the file named by MOSS_TEST_VIEWPORT_PRESS_FILE holds `x,y`, read every
+ *  browser's contents are closed to debugging): the file named by MOSS_TEST_VIEWPORT_PRESS_FILE holds `x,y` (or `x,y,letters`, typed after the press), read every
  *  100 ms, pressed once and removed. Compiled out of a release (TEST_ONLY_APP_STRINGS). */
 let viewportPressSeam = false;
 function startViewportPressSeam(): void {
@@ -3437,9 +3440,10 @@ function startViewportPressSeam(): void {
     setInterval(() => {
       let word = "";
       try { word = readFileSync(file, "utf8").trim(); rmSync(file, { force: true }); } catch { return; }
-      const [x, y] = word.split(",").map(Number);
+      const [, ax, ay, typed] = /^([\d.]+),([\d.]+)(?:,(\w{1,40}))?$/.exec(word) ?? [];
+      const x = Number(ax), y = Number(ay);
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-      log(`browser: the test seam pressed the panel at ${x},${y} (${remoteViewsNow?.testPress(x!, y!) ?? 0} view(s))`);
+      log(`browser: the test seam pressed the panel at ${x},${y} (${remoteViewsNow?.testPress(x, y, typed) ?? 0} view(s))`);
     }, 100).unref?.();
   }
 }

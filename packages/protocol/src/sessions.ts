@@ -16,6 +16,7 @@ import { canonicalJson } from "./approvals";
 import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES, STAGE_IMAGE_MEDIA_TYPES } from "./methods";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
+import { TabView } from "./browser";
 import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
 import { PICTURE_PREVIEW_B64_MAX_LENGTH, ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
 
@@ -495,6 +496,11 @@ export const SessionTask = z.object({
   steps: z.boolean().optional(),
   /** What it printed can be read (`session.taskOutput`). */
   output: z.boolean().optional(),
+  /** Work a connector does for the session. It travels as a `command` with this mark, so that a window, a phone or an environment from
+   *  before it shows an ordinary background task. */
+  connector: z.literal(true).optional(),
+  /** What a running task says of itself now, on one line. */
+  note: utf16(300).optional(),
   /** A command still running that said it serves a page on its own computer (a dev server): the address it printed, and the
    *  computer whose localhost that is. Only there does the address lead to it. */
   server: z.object({ url: utf16(500, 1), computer: ComputerName, /** Only the session's own commands reach it (the sandbox's network on Linux). */ inside: z.boolean().optional() }).optional(),
@@ -534,7 +540,7 @@ export type SessionPointLook = z.infer<typeof SessionPointLook>;
 export const SESSION_WORK_CALLS = [
   "session.diff", "session.diffLines", "session.turnChanges", "session.changes", "session.branches", "session.switchBranch", "session.createPr",
   "session.markSeen", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.servers",
-  "session.points", "session.pointLook", "session.goBack",
+  "session.points", "session.pointLook", "session.goBack", "session.openPage",
 ] as const;
 export type SessionWorkCall = (typeof SESSION_WORK_CALLS)[number];
 /** The most lines one `session.diffLines` call reads. */
@@ -831,6 +837,13 @@ export const SESSIONS_METHODS = {
     result: z.object({ servers: z.array(SessionServer).max(SESSION_SERVERS_MAX), /** Why none could be looked for. */ notice: Text.optional() }),
     doc: "The web servers of a coding session on the computer that runs it, looked for now: what its running commands said they serve, and the programs that work in its folder, listen on a port and answer as a web server does.",
   }),
+  sessionOpenPage: defineMethod({
+    name: "session.openPage", owner: "L", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.looking,
+    params: z.object({ id: SessionId, /** A web page's address: http or https. */ url: utf16(8192, 1), /** The session's tab that goes there; left out, a new one. */ tab: utf16(128, 1).optional() }),
+    result: z.object({ tab: TabView }),
+    doc: "The person opens an address in a coding session's browser, on the computer that runs it: in a new tab of the session's, or in the one named. Only http and https. The session is told, so its agent reads the page again; the person sees it as a live picture.",
+  }),
   sessionStopTask: defineMethod({
     name: "session.stopTask", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
@@ -967,9 +980,24 @@ export const SESSIONS_METHODS = {
     result: z.object({
       total: z.number().int().nonnegative(), needSignIn: z.number().int().nonnegative(),
       /** Their plugins, one each, by name. */
-      items: z.array(z.object({ plugin: AnyPluginId, name: Text, needSignIn: z.boolean(), /** Turned off for this session. */ off: z.literal(true).optional() })).max(100).optional(),
+      items: z.array(z.object({
+        plugin: AnyPluginId, name: Text, needSignIn: z.boolean(),
+        /** It waits for a sign-in in the browser that `session.connectorSignIn` starts. */
+        canSignIn: z.literal(true).optional(),
+        /** Turned off for this session. */
+        off: z.literal(true).optional(),
+      })).max(100).optional(),
     }),
     doc: "How many plugin MCP servers a session gets, and how many of them belong to a plugin with a sign-in that isn't signed in; and which plugins those are, by name.",
+  }),
+  sessionConnectorSignIn: defineMethod({
+    /** The person's press on "Sign in" in the session's connectors: the engine starts it and has the app open its page, on this
+     *  environment, where the sign-in ends too (so never from a phone). No address comes back. */
+    name: "session.connectorSignIn", owner: "D", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.opens,
+    params: z.object({ id: SessionId, plugin: AnyPluginId }),
+    result: Ok,
+    doc: "Signs in to a connector of a session that waits for it: its sign-in page opens in the person's browser.",
   }),
   sessionSend: defineMethod({
     name: "session.send", owner: "D", roles: ["app", "cli", "remote", "web"], userOnly: true,

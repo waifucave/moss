@@ -35,6 +35,7 @@
 // on loopback be reached, and can stand in for the resolver and the platform fetch. Nothing else widens the rule.
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { defaultWsConnect, type WsConnect } from "@waifucave/clover-provider-runtime";
 import { ipAddressClass } from "../agent/tools/web";
 
 /** The addresses a name resolves to. */
@@ -102,6 +103,27 @@ function unreachable(err: unknown): boolean {
 export function localHostName(host: string): boolean {
   const h = host.toLowerCase().replace(/\.$/, "");
   return h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local");
+}
+
+/** The connection under a plugin's `net.socket`, by the same rule: a name is resolved here, every address of it must be
+ *  public, and the socket goes to one of those addresses, with the name for its certificate. */
+export function pinnedConnect(seam: Pick<PinnedFetchSeam, "reach" | "resolve"> = {}, connect: WsConnect = defaultWsConnect): WsConnect {
+  const resolve = seam.resolve ?? systemResolve;
+  return async (host, port, options) => {
+    const addresses = isIP(host) !== 0 ? [host] : await resolve(host);
+    const inside = addresses.find((a) => ipAddressClass(a) !== null && seam.reach?.(host, a) !== true);
+    if (addresses.length === 0 || inside !== undefined) throw new PinnedFetchRefused(inside === undefined ? `${host} resolves to no address` : `${host} is at ${inside}, a private address, which a plugin's socket doesn't reach`);
+    let last: unknown;
+    for (const address of addresses) {
+      try {
+        return await connect(address, port, options);
+      } catch (err) {
+        if (options.signal?.aborted === true || !unreachable(err)) throw err;
+        last = err;
+      }
+    }
+    throw last;
+  };
 }
 
 /** `localNames`: a name that says it is local (`localHostName`) may resolve to a loopback or private address, which it

@@ -99,6 +99,8 @@ export const API_CALLS = {
   "storage.synced.get": both(), "storage.synced.keys": both(),
   "storage.synced.set": { where: "host" }, "storage.synced.delete": { where: "host" }, "storage.synced.watch": { where: "host" },
   "net.fetch": both("network:*"),
+  /** A host half's alone: a component has no connection of its own. */
+  "net.socket": { capability: "network:*", where: "host" },
   /** Only a process of the plugin's own; never a worker of a shared process, never a layer (§5.2). */
   "secrets.get": { where: "own" },
   /** Only the `moss` process (S4): a bundled plugin's own per-computer key pairs, whose private half stays in the core. */

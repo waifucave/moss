@@ -194,6 +194,7 @@
       "session.changes",
       "session.clearTasks",
       "session.compact",
+      "session.connectorSignIn",
       "session.connectors",
       "session.context",
       "session.createPr",
@@ -217,6 +218,7 @@
       "session.moveStop",
       "session.nextMessages",
       "session.offers",
+      "session.openPage",
       "session.organize",
       "session.outputOpen",
       "session.outputs",
@@ -754,6 +756,10 @@
       "pluginHost.fetchCredit",
       "pluginHost.fetchSend",
       "pluginHost.log",
+      "pluginHost.socketClose",
+      "pluginHost.socketOpen",
+      "pluginHost.socketRead",
+      "pluginHost.socketSend",
       "pluginHost.state",
       "pluginHost.unwatch",
       "protocol.hello"
@@ -766,6 +772,9 @@
       "pluginHost.fetchBody",
       "pluginHost.fetchSendCredit",
       "pluginHost.invoke",
+      "pluginHost.socketClosed",
+      "pluginHost.socketMessage",
+      "pluginHost.socketSent",
       "pluginHost.start",
       "pluginHost.stop"
     ]
