@@ -43,6 +43,8 @@ const FOUND: Record<string, [hours: number, text: string, files: [name: string, 
   ],
   tansy: [[146, "Three covers for the trip album. The second one is my favourite.", [["Cover one.png", "cover-one"], ["Cover two.png", "cover-two"], ["Cover three.png", "cover-three"]]]],
 };
+/** A file with a long name in every bot's folder. */
+const LONG = "Everything we still have to buy before the weekend on the coast.md";
 /** The bot whose conversation has every component. */
 const ALL_OF_THEM = "fig";
 const ANSWERS = [
@@ -153,9 +155,10 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine): MossBridge {
     markRead: (bot) => engine.markRead(bot, Date.now()), placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
     routines: (bot) => engine.routines(bot), routineInstructions: (bot, id) => engine.routineInstructions(bot, id), runRoutine: (id) => engine.runRoutine(id), editRoutine: (bot, id, patch) => engine.editRoutine(bot, id, patch),
     botHome: async (bot, path) => {
+      if (path === LONG) return { text: "- Bread and coffee\n- Sunscreen\n- A map of the harbour\n" };
       if (path === "Packing list.md") return { text: "# Packing list\n\n- Tickets\n- Rain jacket\n- Charger\n- The book for the train\n\nThe house has towels.\n" };
       const home = await engine.botHome(bot, path);
-      return path === "" && "entries" in home ? { entries: [...home.entries, { name: "Packing list.md", folder: false }] } : home;
+      return path === "" && "entries" in home ? { entries: [...home.entries, { name: "Packing list.md", folder: false }, { name: LONG, folder: false }] } : home;
     }, memory: (bot) => engine.memory(bot), memoryFile: (bot, path) => engine.memoryFile(bot, path),
     pictures: (bot) => engine.pictures(bot), openPicture: (id) => engine.openPicture(id), closePicture: (id) => engine.closePicture(id), onPictureFrame: none,
     cardFrame: async () => undefined, onCardHeight: none, onCardSaid: none, talk: () => {}, pictureInput: () => {},

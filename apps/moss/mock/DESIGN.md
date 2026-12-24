@@ -88,7 +88,7 @@ A file that is pressed (in a reply, a photo, the right sidebar's Files, the bot'
 
 | | |
 |---|---|
-| A tab | 40 high, from 4 under the window's edge down to the page, its words on the bell's line; 4 apart; always as wide as its name needs, up to 280 (a longer name fades at its end); with more than fit the row scrolls and fades over 20 where more of it is; from the page's round corner to the bell |
+| A tab | 40 high, from 4 under the window's edge down to the page, its words on the bell's line; 4 apart; always as wide as its name needs, up to 220 (a longer name fades at its end); with more than fit the row scrolls and fades over 20 where more of it is; from the page's round corner to the bell |
 | In it | the kind's icon and the cross at the bar's icon size (20; the cross in a square of 28, 4 from the tab's upper and right edge), the name without its ending, in the messages' size (15), between them (the whole name shows under the pointer); the cross is always there |
 | The one in front | the page's own ground and one with it, no line between them: upper corners 12, and at its foot it runs out to both sides into the page's edge with a corner of 14, all continuous; the page's rim goes round it |
 | The others | grey words on the bar; under the pointer a rounded fill (corner 12, continuous) that ends 4 above the page |
