@@ -58,7 +58,7 @@ function cardOf(why: CardWhy, name: string, id: string, app: string): { title: s
     case "refused": return { title: `Use ${app}'s browser instead?`, note: `You don't let bots and agents use ${name}. You can change that in Settings.`, options: [builtin, no] };
     case "permissions": return { title: `Allow ${app} to use ${name}?`, note: "macOS asks you for two permissions first.", options: [{ id: "setup", kind: "approve", label: "Set up access" }, builtin, { ...no, more: true }] };
     case "reopen": return { title: `Close ${name} and open it again once`, note: "Then your bots and agents can use it.", options: [{ id: "again", kind: "approve", label: "It's open again" }, builtin, { ...no, more: true }] };
-    case "unavailable": return { title: `Use ${app}'s browser instead?`, note: `${name} can't be used in this desktop session.`, options: [builtin, no] };
+    case "unavailable": return { title: `Use ${app}'s browser instead?`, note: `${name} can't be used here right now.`, options: [builtin, no] };
   }
 }
 
@@ -68,8 +68,8 @@ export function blockedRequest(q: { id: string; name: string; why: CardWhy }, wh
   const { title, note, options } = cardOf(q.why, on === undefined ? name : `${name} on ${on}`, q.id, who.bot === undefined ? "MOSS Code" : "MOSS");
   return {
     kind: "tool", session: who.session, ...(who.bot === undefined ? {} : { bot: who.bot }), origin: who.waits ? "user" : "bot", computers: [computer], effect: "screen", cardAlways: true,
-    // Its app wasn't looked up when macOS's permissions are missing: then the card has the browser's own mark.
-    access: { kind: "app", row: accessRowId(q.why === "permissions" ? APP_ACCESS_OWN_BROWSER : q.id), name, title },
+    // Its app wasn't looked up when macOS's permissions are missing or MOSS Screen can't run (it is then known by its name alone): the card has the browser's own mark.
+    access: { kind: "app", row: accessRowId(q.why === "permissions" || q.id === q.name ? APP_ACCESS_OWN_BROWSER : q.id), name, title },
     fields: { reason: { type: "text", text: plainOf(note) }, computer: { type: "text", text: plainOf(computer) } },
     options,
   };
@@ -97,11 +97,14 @@ export function browserWord(what: Exclude<BrowserWord, "busy" | "through">, name
   }
 }
 
+/** `given`: apps can be used. `missing`: macOS wants the person's permissions first. `none`: MOSS Screen can't run here, or doesn't answer. */
+export type ScreenAccess = "given" | "missing" | "none";
+
 export interface BrowserChoiceOptions {
   broker(): Pick<MossApprovalBroker, "raiseHeld" | "withdrawHeld"> | undefined;
   computer(): string;
-  /** Whether macOS lets apps be used here, and the guide to its permissions; none on another system. */
-  screen(): { allowed(): Promise<boolean>; guide(): Promise<void>; watch(fn: (open: boolean) => void): () => void } | undefined;
+  /** What macOS lets MOSS Screen do here, and the guide to its permissions; none on another system. */
+  screen(): { access(): Promise<ScreenAccess>; guide(): Promise<void>; watch(fn: (open: boolean) => void): () => void } | undefined;
   /** Connecting the person's browser, where that is offered (browser/own-browser.ts). */
   own?: Pick<OwnBrowser, "offers" | "takeOffer" | "connect" | "page">;
   /** Whether the conversation's call now running may only look. */
@@ -149,10 +152,12 @@ export class BrowserChoice {
     if (this.#o.readOnly(who.session) || Date.now() - (this.#notNow.get(who.session) ?? Number.NEGATIVE_INFINITY) < NOT_NOW_MS) return "decline";
     if (who.there !== undefined && who.there.offer === undefined) return "decline";
     if (q.why === "permissions") {
-      const screen = this.#o.screen();
+      const screen = this.#o.screen(), access = await screen?.access().catch((): ScreenAccess => "none") ?? "given";
       // Both are given: the helper is only starting again, and the server's own words say so.
-      if (screen === undefined || await screen.allowed().catch(() => true)) return "decline";
-      this.#watched ??= screen.watch((open) => { if (!open) void this.#permissions(); });
+      if (access === "given") return "decline";
+      // Without MOSS Screen there is nothing to set up, and trying again changes nothing: the person hears it, and has MOSS's browser.
+      if (access === "none") q = { ...q, why: "unavailable" };
+      else this.#watched ??= screen!.watch((open) => { if (!open) void this.#permissions(); });
     }
     let open = this.#open.get(who.session);
     if (open !== undefined && (open.q.id !== q.id || open.q.why !== q.why)) { this.#end(open, "cancel"); open = undefined; }
@@ -258,10 +263,10 @@ export class BrowserChoice {
 
   /** The guide to macOS's permissions closed: with both given, every conversation that waited for them goes on. */
   async #permissions(): Promise<void> {
-    const allowed = await this.#o.screen()?.allowed().catch(() => false);
+    const given = await this.#o.screen()?.access().catch(() => "none") === "given";
     for (const open of [...this.#open.values()]) {
       if (open.q.why !== "permissions") continue;
-      if (allowed === true) { if (open.waiting.size === 0) open.tell = true; this.#end(open, "ready"); }
+      if (given) { if (open.waiting.size === 0) open.tell = true; this.#end(open, "ready"); }
       // Closed without them: the next try shows the card again.
       else if (open.setup === true) this.#end(open, "cancel");
     }

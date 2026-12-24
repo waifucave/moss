@@ -4169,7 +4169,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     screen: () => {
       const host = process.platform === "darwin" ? daemonParts?.screen?.host : undefined;
       return host === undefined ? undefined : {
-        allowed: async () => { const p = await host.permissions(); return !p.available || (p.screenRecording && p.accessibility); },
+        access: async () => { const p = await host.permissions(); return !p.available ? "none" : p.screenRecording && p.accessibility ? "given" : "missing"; },
         guide: async () => { await host.ask(); },
         watch: (fn) => host.watchGuide(fn),
       };
