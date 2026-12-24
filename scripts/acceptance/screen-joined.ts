@@ -337,6 +337,7 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     await press("the chats' side", ".cl-sidebar__switch-option[aria-label^=Chats]");
     for (const d of await cdp.documents()) await cdp.sessionRowCenter(d.session, id).catch(() => undefined);
     await press("the chat's row", sessionRowSelector(id), 60_000);
+    await until("the chat open", 30_000, () => docWith(`[data-session="${id}"][aria-current=page]`));
   };
   const chatMoves = async (): Promise<void> => {
     await openChat(kept);
@@ -367,6 +368,8 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     if ((await until("the setup guide", 30_000, () => docWith("[data-moss-welcome=skip]")).catch(() => undefined)) !== undefined) await press("Skip for now", "[data-moss-welcome=skip]").catch(() => undefined);
     const there = await until("the session on Alpha", 60_000, async () => (await alpha.app.request<{ session: { computer: string } }>("session.get", { id: session })).session);
     check("begun_on_beta_it_is_listed_on_alpha", there.computer === "Beta", there.computer);
+    // (The window opens on the session last spoken in, a chat here, and its sidebar on the chats' side.)
+    await press("the coding side", ".cl-sidebar__switch-option[aria-label^=Code]");
     for (const d of await cdp.documents()) await cdp.sessionRowCenter(d.session, session).catch(() => undefined);
     await press("the session's row", sessionRowSelector(session), 60_000);
     check("its_conversation_comes_when_it_is_opened", await until("the words from Beta", 30_000, () => says("ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-BEGUNONBETA")).then(() => true, () => held().then(() => false)));
