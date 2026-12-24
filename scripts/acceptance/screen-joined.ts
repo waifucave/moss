@@ -307,6 +307,11 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     await cdp.send("Input.insertText", { text }, box);
     for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, box);
   };
+  /** For a row of words that is red: what the window shows and what each engine holds of the conversation. */
+  const held = async (): Promise<void> => {
+    row("window_text", (await windowText()).slice(0, 3000));
+    for (const e of [alpha, beta]) row(`talk_on_${e.name}`, J((await e.app.request<{ events: { seq: number; type: string; text?: string }[] }>("session.history", { id: session, limit: 100 })).events.map((x) => [x.seq, x.type, ...(x.text === undefined ? [] : [x.text.slice(0, 80)])])).slice(0, 3000));
+  };
   const rests = (): Promise<unknown> => until("the session to rest on Beta", 60_000, async () => (await beta.app.request<{ session: { status?: string } }>("session.get", { id: session })).session.status === "idle");
   /** Asks, in the window on Alpha, for one command on Beta; its card as Beta raised it. */
   const ask = async (file: string): Promise<string> => {
@@ -325,10 +330,10 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     check("begun_on_beta_it_is_listed_on_alpha", there.computer === "Beta", there.computer);
     for (const d of await cdp.documents()) await cdp.sessionRowCenter(d.session, session).catch(() => undefined);
     await press("the session's row", sessionRowSelector(session), 60_000);
-    check("its_conversation_comes_when_it_is_opened", await until("the words from Beta", 30_000, () => says("ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-BEGUNONBETA")).then(() => true, () => false));
+    check("its_conversation_comes_when_it_is_opened", await until("the words from Beta", 30_000, () => says("ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-BEGUNONBETA")).then(() => true, () => held().then(() => false)));
     await rests();
     await say("ACCEPTANCE-TAG-SAIDONALPHA");
-    check("a_message_typed_here_is_answered_from_beta", await until("the answer", 60_000, () => says("ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-SAIDONALPHA")).then(() => true, () => false));
+    check("a_message_typed_here_is_answered_from_beta", await until("the answer", 60_000, () => says("ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-SAIDONALPHA")).then(() => true, () => held().then(() => false)));
 
     // Pressed here: Beta takes the answer, its step runs there, and the card goes on both.
     const first = await ask("first.txt");
