@@ -72,6 +72,14 @@ class LibraryModel(private val client: EngineClient) {
         } catch (e: CancellationException) { throw e } catch (_: Exception) {} finally { paging = false }
     }
     suspend fun open(item: LibraryItem): File? = kept.fetch(key(item), item.kept.isNotEmpty(), item.name, FileAt.Library(item.id))
+    /** The small pictures of its files, asked for once each as their row comes into view. */
+    var previews by mutableStateOf(emptyMap<String, ByteArray>()); private set
+    private val previewed = mutableSetOf<String>()
+    suspend fun preview(item: LibraryItem) {
+        if (item.kind != "picture" || item.off || !previewed.add(item.id)) return
+        try { client.libraryPreview(item.id)?.let { previews = previews + (item.id to it) } }
+        catch (e: CancellationException) { previewed -= item.id; throw e } catch (_: Exception) { previewed -= item.id }
+    }
     /** What it is told by, as on a message's card: the library's id for one it keeps. */
     fun key(item: LibraryItem) = item.kept.firstOrNull() ?: item.id
     suspend fun delete(item: LibraryItem) {

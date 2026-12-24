@@ -240,6 +240,8 @@ val PICTURES = listOf(
     moss("chat-ember-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember"), fontScale = 2f),
     moss("chat-thread", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember"), press = "reply-line"),
     moss("chat-held", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember"), press = "hold-ember"),
+    moss("chat-known-sites", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "wren")),
+    moss("chat-held-link", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "wren"), press = "hold-link"),
     moss("chat-held-more", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember"), press = "hold-ember-more"),
     moss("chat-reactions", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember"), press = "react-ember"),
     moss("chat-top-tile", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollBy = -80)),
@@ -705,6 +707,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.mainClock.advanceTimeBy(300)
                 }
                 "press-name" -> compose.onNodeWithTag("bot-top-title").performClick()
+                "hold-link" -> compose.onNodeWithText("has them.", substring = true, useUnmergedTree = true).performTouchInput { longClick(androidx.compose.ui.geometry.Offset(60.dp.toPx(), 10.dp.toPx())) }
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
                 "About MOSS", "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Routines", "Canvas", "Environments", "Chat", "Model, Kimi K3 Medium", "Approval level", "Agent, Claude Code" -> {
                     // The page is there once the environment has answered, which idle doesn't wait for.
@@ -755,6 +758,9 @@ private fun chatPicture(name: String, fake: FakeEngineClient) {
             ChatMessage("s_alpha#2", bot, "The settings page has its new form. The agent is on the tests now.\n\n```moss-bot\n{\"type\":\"session\",\"id\":\"c2\",\"title\":\"Settings page\"}\n```\n\nTwo pages to read on the way:\n\n" +
                 "```moss-bot\n{\"type\":\"links\",\"items\":[{\"title\":\"Forms that forgive\",\"caption\":\"What to check, and when\",\"url\":\"https://example.org/forms\"},{\"title\":\"Names of things in a settings page, all of them\",\"url\":\"https://example.org/names\"}]}\n```", now - 60_000)))
         name == "moss-place-agents" -> fake.startAgents(SampleData.botAgents)
+        name == "moss-chat-known-sites" || name == "moss-chat-held-link" -> fake.setConversation("s_wren", listOf(
+            ChatMessage("s1", MessageRole.user, "Which commit had the broken links, and is there a video of the fix?", SampleData.now - 120_000),
+            ChatMessage("s2", MessageRole.bot, "https://github.com/example/garden/commit/1a2b3c4d5e6f708192a3b4c5d6e7f80912345678 has them.\n\nThe fix is https://github.com/example/garden/pull/42, and the video is at https://youtu.be/dQw4w9WgXcQ. The rest is in [the notes](https://example.com/notes).", SampleData.now - 60_000)))
         name == "moss-chat-files" -> {
             KeptFileSamples.states.forEach { fake.keptStates[it.id] = it }
             fake.setConversation("s_alpha", KeptFileSamples.statesConversation)

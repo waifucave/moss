@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,7 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -101,8 +102,9 @@ internal fun BotQuestion(run: QuestionRun, accent: String?, answer: (Map<String,
             QuestionBubble(q.text, q.options, q.options.indices.filter { run.draft.isPicked(it, part) }.toSet(), over = run.sending, ended = ended, several = q.multiSelect, accent = accent,
                 press = { run.press(it, part)?.let(answer) }) {
                 if (q.multiSelect && !ended && !run.sending) Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.CenterEnd) {
-                    Button(onClick = { run.end(part)?.let(answer) }, enabled = run.draft.answer(part).isNotEmpty(), shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = c.inverse, contentColor = c.onInverse, disabledContainerColor = c.inverse.copy(alpha = 0.12f), disabledContentColor = c.quiet)) {
+                    // Plain words, without a ground.
+                    TextButton(onClick = { run.end(part)?.let(answer) }, enabled = run.draft.answer(part).isNotEmpty(), contentPadding = PaddingValues(horizontal = 15.dp),
+                        colors = ButtonDefaults.textButtonColors(contentColor = c.text, disabledContentColor = c.quiet)) {
                         Text("Done", style = MossType.chat)
                     }
                 }

@@ -39,4 +39,11 @@ class MessageBoxCallsTest {
         assertEquals("Window seats.", calls.memoryText("luna", "trips/the-coast.md"))
         assertEquals(listOf("""memory.list {"bot":"luna"}""", """memory.read {"bot":"luna","path":"trips/the-coast.md"}"""), asked)
     }
+
+    @Test fun aFilesSmallPictureComesFromItsPreview() = runBlocking {
+        val answers = mapOf("a" to """{"picture":"AQID"}""", "b" to """{"text":"first lines"}""")
+        val calls = EngineCalls({ method, params -> assertEquals("library.preview", method); Decode.parse(answers.getValue(params.toString().substringAfter(":\"").substringBefore('"'))) }) { it }
+        assertEquals(listOf<Byte>(1, 2, 3), calls.libraryPreview("a")?.toList())
+        assertNull(calls.libraryPreview("b"))
+    }
 }

@@ -139,6 +139,8 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null },
         )
     }
+    /** A small picture of a file of the library; null: it has none. */
+    suspend fun libraryPreview(id: String): ByteArray? = call("library.preview", p("id" to id))["picture"].str()?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
     /** What a bot remembers, read only. */
     suspend fun memory(bot: String): List<BotMemoryFile> = call("memory.list", p("bot" to bot))["entries"].arr().take(500).mapNotNull { e ->
         BotMemoryFile(e["path"].str() ?: return@mapNotNull null, e["modifiedAt"].long() ?: 0)

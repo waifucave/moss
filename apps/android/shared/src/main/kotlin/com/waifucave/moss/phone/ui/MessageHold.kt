@@ -87,6 +87,9 @@ internal fun Held(message: ChatMessage, name: String, words: String, modifier: M
     val context = LocalContext.current
     val place = remember { arrayOfNulls<LayoutCoordinates>(1) }
     var held by remember { mutableStateOf<Pair<Offset, IntSize>?>(null) }
+    /** The link that was under the finger: then it is about the link. */
+    var link by remember { mutableStateOf<String?>(null) }
+    val links = remember { LinkPlaces() }
     val current by rememberUpdatedState(message)
     Box(modifier.padding(bottom = if (own == null && theirs == null) 0.dp else 16.dp)) {
         // Lifted, it is drawn over the page; its place stays.
@@ -98,11 +101,12 @@ internal fun Held(message: ChatMessage, name: String, words: String, modifier: M
                     awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
                     val at = place[0]?.takeIf { it.isAttached } ?: return@awaitEachGesture
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    link = links.at(down.position, at)
                     held = at.positionOnScreen() to at.size
                     // The finger that held it presses nothing in it as it lets go.
                     do { val e = awaitPointerEvent(PointerEventPass.Initial); e.changes.forEach { it.consume() } } while (e.changes.any { it.pressed })
                 }
-            }) { content() }
+            }) { CompositionLocalProvider(LocalLinkPlaces provides links) { content() } }
         if (own != null || theirs != null) Box(Modifier.matchParentSize()) {
             Row(Modifier.align(if (outgoing) Alignment.BottomStart else Alignment.BottomEnd).offset(x = if (outgoing) (-8).dp else 8.dp, y = 14.dp), horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
                 theirs?.let { ReactionMark(it, "Its reaction: $it") }
@@ -111,7 +115,7 @@ internal fun Held(message: ChatMessage, name: String, words: String, modifier: M
         }
     }
     held?.let { (at, size) ->
-        HeldOver(at, size, outgoing, holding.model.keepsReplies(message.id), own,
+        HeldOver(at, size, outgoing, link == null && holding.model.keepsReplies(message.id), own, link,
             react = { e -> holding.react(current, name, e.takeIf { it != own }, words) },
             reply = { by -> holding.flight.lifted = message.id to by; holding.reply(current, words) },
             copy = { copyMessage(context, words, outgoing) }, gone = { held = null }, piece = content)
@@ -134,7 +138,7 @@ private val MORE = listOf("😀", "😄", "😅", "🥹", "😊", "😍", "😘"
 
 /** The page darkened, the piece over it where it stood (moved only as far as the rest needs room), the reactions over it and its menu under it. */
 @Composable
-private fun HeldOver(at: Offset, size: IntSize, outgoing: Boolean, kept: Boolean, chosen: String?, react: (String) -> Unit, reply: (Float) -> Unit, copy: () -> Unit, gone: () -> Unit, piece: @Composable () -> Unit) {
+private fun HeldOver(at: Offset, size: IntSize, outgoing: Boolean, kept: Boolean, chosen: String?, link: String?, react: (String) -> Unit, reply: (Float) -> Unit, copy: () -> Unit, gone: () -> Unit, piece: @Composable () -> Unit) {
     val c = MossTheme.colors
     val still = LocalStill.current || animationsOff()
     val scope = rememberCoroutineScope()
@@ -160,7 +164,7 @@ private fun HeldOver(at: Offset, size: IntSize, outgoing: Boolean, kept: Boolean
             val density = LocalDensity.current
             val wide = constraints.maxWidth; val high = constraints.maxHeight
             fun px(d: Dp) = with(density) { d.toPx() }
-            val gap = px(10.dp); val barHigh = if (kept) px(if (more) 218.dp else 50.dp) else -gap; val menuHigh = px(112.dp)
+            val gap = px(10.dp); val barHigh = if (kept) px(if (more) 218.dp else 50.dp) else -gap; val menuHigh = px(if (link == null) 112.dp else 148.dp)
             val top = insets.getTop(density) + px(8.dp); val foot = high - insets.getBottom(density) - px(8.dp)
             val scale = ((foot - top - barHigh - menuHigh - 2 * gap) / size.height.coerceAtLeast(1)).coerceIn(0.2f, 1f)
             val w = size.width * scale; val h = size.height * scale
@@ -188,11 +192,18 @@ private fun HeldOver(at: Offset, size: IntSize, outgoing: Boolean, kept: Boolean
                 Modifier.offset { IntOffset(side(px(308.dp)).roundToInt(), (lerp(from.y, y, u) - gap - barHigh).roundToInt()) }.comes(foot = true))
             Column(Modifier.offset { IntOffset(side(px(230.dp)).roundToInt(), (lerp(from.y, y, u) + h + gap).roundToInt()) }.comes(foot = false).width(230.dp)
                 .shadow(10.dp, RoundedCornerShape(26.dp)).background(c.cardGround, RoundedCornerShape(26.dp)).bubbleRim(RoundedCornerShape(26.dp)).padding(vertical = 8.dp).testTag("message-menu")) {
-                HeldAction("Reply", MossIcon.Reply) {
-                    reply(y - from.y)
-                    if (kept) scope.launch { repeat(3) { withFrameNanos { } }; over = true; close() } else close()
+                if (link != null) {
+                    val context = LocalContext.current; val web = androidx.compose.ui.platform.LocalUriHandler.current
+                    FadingText(link.replace(Regex("^https?://"), ""), MossType.footnote, c.quiet, Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 9.dp).testTag("held-address"))
+                    HeldAction("Open in browser", MossIcon.Browser) { MarkdownParser.safeLink(link)?.let { runCatching { web.openUri(it) } }; close() }
+                    HeldAction("Copy link", MossIcon.Copy) { copyMessage(context, link, mine = true); close() }
+                } else {
+                    HeldAction("Reply", MossIcon.Reply) {
+                        reply(y - from.y)
+                        if (kept) scope.launch { repeat(3) { withFrameNanos { } }; over = true; close() } else close()
+                    }
+                    HeldAction("Copy", MossIcon.Copy) { copy(); close() }
                 }
-                HeldAction("Copy", MossIcon.Copy) { copy(); close() }
             }
         }
     }

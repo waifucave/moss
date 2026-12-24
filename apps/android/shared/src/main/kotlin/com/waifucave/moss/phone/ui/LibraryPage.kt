@@ -165,22 +165,13 @@ private fun LibraryFilter(items: List<LibraryItem>, kind: LibraryKind?, from: St
     }
 }
 
-/** A picture this phone has already, small. */
+/** The small picture of a picture. */
 @Composable
-private fun pictureHere(model: LibraryModel, item: LibraryItem): ImageBitmap? {
-    val key = model.key(item)
-    val here = item.kind == "picture" && item.kept.isNotEmpty() && key in model.kept.here
-    return produceState<ImageBitmap?>(null, key, here) {
-        value = if (!here) null else withContext(Dispatchers.IO) {
-            runCatching {
-                val file = model.kept.fetched?.at(key) ?: return@runCatching null
-                val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFile(file.path, size)
-                var by = 1
-                while (maxOf(size.outWidth, size.outHeight) / by > 720) by *= 2
-                BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = by })?.asImageBitmap()
-            }.getOrNull()
-        }
+private fun pictureOf(model: LibraryModel, item: LibraryItem): ImageBitmap? {
+    LaunchedEffect(item.id) { model.preview(item) }
+    val bytes = model.previews[item.id]
+    return produceState<ImageBitmap?>(null, bytes) {
+        value = bytes?.let { withContext(Dispatchers.Default) { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }.getOrNull() } }
     }.value
 }
 
@@ -188,7 +179,7 @@ private fun pictureHere(model: LibraryModel, item: LibraryItem): ImageBitmap? {
 private fun LibraryPreview(model: LibraryModel, item: LibraryItem, sign: androidx.compose.ui.unit.Dp, modifier: Modifier) {
     val c = MossTheme.colors
     val away = model.away(item)
-    val picture = pictureHere(model, item)
+    val picture = pictureOf(model, item)
     Box(modifier.background(if (away) c.softButton else c.fileGround), contentAlignment = Alignment.Center) {
         if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Icon(FileKind.sign(item.name).vector, null, Modifier.size(sign), tint = if (away) c.quiet else c.fileInk)

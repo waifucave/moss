@@ -1117,6 +1117,9 @@ class FakeEngineClient(
         val all = libraryItems.filter { i -> words.all { it in i.name.lowercase() } }; val from = cursor?.toInt() ?: 0
         return com.waifucave.moss.phone.model.LibraryPage(all.drop(from).take(60), (from + 60).takeIf { it < all.size }?.toString())
     }
+    val previewsAsked = mutableListOf<String>()
+    var libraryPictures = emptyMap<String, ByteArray>()
+    override suspend fun libraryPreview(id: String): ByteArray? { maybeFail(); previewsAsked += id; return libraryPictures[id] }
     override suspend fun librarySpace(): com.waifucave.moss.phone.model.LibrarySpace { maybeFail(); return com.waifucave.moss.phone.model.LibrarySpace("Studio", 1_240_000_000, 2) }
     override suspend fun removeFromLibrary(files: List<String>) {
         maybeFail()

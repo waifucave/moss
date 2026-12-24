@@ -3,6 +3,7 @@ package com.waifucave.moss.phone.ui
 import com.waifucave.moss.phone.ui.openui.VisualLibrary
 import com.waifucave.moss.phone.ui.openui.VisualLinks
 import androidx.compose.foundation.background
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -539,7 +540,8 @@ object MarkdownParser {
 /** The runs as one string: styled, links through [LinkAnnotation] in the text colour, underlined (as on the desktop). */
 @Composable
 fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graphics.Color = MossTheme.colors.code,
-                 link: androidx.compose.ui.graphics.Color = MossTheme.colors.link): AnnotatedString {
+                 link: androidx.compose.ui.graphics.Color = MossTheme.colors.link,
+                 /** The text it goes into draws the known sites' signs ([LinkedWords]); else their names stand alone. */ signs: Boolean = false): AnnotatedString {
     return buildAnnotatedString {
         for (r in runs) {
             val style = SpanStyle(
@@ -553,7 +555,12 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
             val target = r.link
             if (target != null) {
                 pushLink(LinkAnnotation.Url(target, TextLinkStyles(style.merge(SpanStyle(color = link, textDecoration = TextDecoration.Underline)))))
-                append(r.text); pop()
+                val known = if (KnownSite.bare(r.text, target)) KnownSite.of(target) else null
+                if (known == null) append(r.text) else {
+                    if (signs) { appendInlineContent("site-" + known.site.name, known.site.name); append("\u00A0") }
+                    append(known.name)
+                }
+                pop()
             } else {
                 withStyle(style) { append(r.text) }
             }
@@ -590,11 +597,11 @@ internal fun MarkdownBlockView(block: MdBlock, bubble: Boolean = false) {
     val c = MossTheme.colors
     val words = if (bubble) MossType.chat else MossType.body
     when (block) {
-        is MdBlock.Paragraph -> Text(markdownText(block.inlines), style = words.copy(color = c.text))
+        is MdBlock.Paragraph -> LinkedWords(markdownText(block.inlines, signs = true), style = words.copy(color = c.text))
         // In a bubble a heading doesn't shout: the words' own size, bold, whatever its level.
-        is MdBlock.Heading -> if (bubble) Text(markdownText(block.inlines), style = words.copy(color = c.text, fontWeight = FontWeight.Bold)) else {
+        is MdBlock.Heading -> if (bubble) LinkedWords(markdownText(block.inlines, signs = true), style = words.copy(color = c.text, fontWeight = FontWeight.Bold)) else {
             val size = when (block.level) { 1 -> 22.sp; 2 -> 20.sp; 3 -> 18.sp; else -> 16.sp }
-            Text(markdownText(block.inlines), style = MossType.body.copy(color = c.text, fontSize = size, lineHeight = size * 1.25f, fontWeight = FontWeight.SemiBold))
+            LinkedWords(markdownText(block.inlines, signs = true), style = MossType.body.copy(color = c.text, fontSize = size, lineHeight = size * 1.25f, fontWeight = FontWeight.SemiBold))
         }
         is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(c.tertiary, RoundedCornerShape(2.dp)))
