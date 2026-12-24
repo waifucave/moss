@@ -135,9 +135,9 @@ export const S = {
   approvalNote: "Note for the agent",
   approvalNoteHint: "It reads this with your answer",
   approvalNoteNotKept: "This note can't go with your answer. Write it in the message box instead.",
-  approvalNoteLeft: "The request is over and your note didn't go to the agent:",
-  approvalNoteSend: "Send it now",
-  approvalNoteLeave: "Don't send it",
+  approvalNoteLeft: "The agent didn't get your note. Send it now?",
+  approvalNoteSend: "Send",
+  approvalNoteLeave: "Don't send",
   approvalOtherWays: "Other ways to allow",
   approvalMoreOptions: "More options",
   /** A card folded to its title and buttons (the room is short): opens it, so what it asks can be read before pressing a button. */

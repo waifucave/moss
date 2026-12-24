@@ -3,6 +3,7 @@ import { bridgeCalls, sealedTextOf, settle, TestLayer } from "@waifucave/moss-pl
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { NOTE_SETTLES_MS } from "../client/messages/CardAnswers";
 import { wordsAlone } from "../client/messages/UserMessage";
 import { ConversationView, workingText, type ConversationViewProps } from "../client/ConversationView";
 import { QuestionMessage } from "../client/messages/QuestionMessage";
@@ -958,6 +959,29 @@ describe("approvals", () => {
     expect(bridgeCalls("cardNote").map((c) => c.args)).toEqual([[APPROVAL_PENDING_CARD, "Use the test branch"]]);
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.change(screen.getByRole("textbox", { name: "Note for the agent" }), { target: { value: "" } });
+  });
+
+  test("the cursor is in the note at once and a press beside it in that moment leaves it there; a press on another field, or later, takes it", async () => {
+    await renderSettled({ items: APPROVAL_PENDING });
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+    const note = screen.getByRole("textbox", { name: "Note for the agent" });
+    expect(document.activeElement === note).toBe(true);
+    const press = async (to: HTMLElement) => { act(() => to.focus()); await act(() => settle(2)); };
+    // The conversation itself takes the focus of a press on nothing in it.
+    const beside = note.closest<HTMLElement>(".cl-conv__viewport")!;
+    await press(beside);
+    expect(document.activeElement === note).toBe(true);
+    act(() => note.blur());
+    await act(() => settle(2));
+    expect(document.activeElement === note).toBe(true);
+    const box = document.body.appendChild(document.createElement("textarea"));
+    await press(box);
+    expect(document.activeElement === box).toBe(true);
+    box.remove();
+    act(() => note.focus());
+    await act(() => new Promise((r) => setTimeout(r, NOTE_SETTLES_MS + 20)));
+    await press(beside);
+    expect(document.activeElement === beside).toBe(true);
   });
 
   test("a note the app didn't take says so under it at once, and no more once it has it", async () => {

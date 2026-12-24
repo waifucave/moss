@@ -46,11 +46,17 @@ export async function cardAnswersStep(ctx: ExampleCtx): Promise<string> {
     return undefined;
   };
   /** "Add note", then the words, typed where the app puts the cursor by itself, as a person types them: the field has them. */
-  const writeNote = async (words: string): Promise<{ doc: string }> => {
+  const writeNote = async (words: string, beside = false): Promise<{ doc: string }> => {
     await press("Add note", ".cl-conv-approval__answers > .cl-answer");
     const { doc } = await until("the note's line", 10_000, () => find(".cl-conv-approval__note"));
     const field = () => cdp.evaluate(doc, `(() => { const f = document.querySelector(".cl-conv-approval__note"); const at = document.activeElement; return JSON.stringify({ here: f !== null && at === f, at: at === null ? "" : at.tagName + "." + at.className, words: f === null ? null : f.value, lost: document.querySelector(".cl-conv-approval__note-lost") !== null }); })()`).then((v) => JSON.parse(String(v)) as { here: boolean; at: string; words: string | null; lost: boolean });
     await until("the cursor in the note", 10_000, async () => ((await field()).here ? true : undefined), async () => JSON.stringify(await field()));
+    if (beside) {
+      // A press beside it, on the card's own edge, in the moment it came: the cursor stays.
+      const at = JSON.parse(String(await cdp.evaluate(doc, `(() => { const n = document.querySelector(".cl-conv-approval__note").getBoundingClientRect(), c = document.querySelector(".cl-conv-approval__card").getBoundingClientRect(); return JSON.stringify({ x: c.left + 6, y: n.top + n.height / 2 }); })()`))) as { x: number; y: number };
+      await cdp.click(doc, at.x, at.y);
+      await until("the cursor still in the note after a press beside it", 10_000, async () => ((await field()).here ? true : undefined), async () => JSON.stringify(await field()));
+    }
     await cdp.send("Input.insertText", { text: words }, doc);
     await until("the words in the note, and the app has them", 10_000, async () => { const f = await field(); return f.words === words && !f.lost ? true : undefined; }, async () => `${JSON.stringify(await field())}; ${lines()}`);
     return { doc };
@@ -110,12 +116,12 @@ export async function cardAnswersStep(ctx: ExampleCtx): Promise<string> {
 
     // 2. A note whose request is answered in another place: the person is told, with their words, and sends them with one press.
     const left = await ask("left.txt", "Create a file that isn't wanted");
-    await writeNote("Leave the tests alone");
+    await writeNote("Leave the tests alone", true);
     await ctx.denyCard(left.id);
     await until("the window says the note didn't go, with its words", 30_000, async () => ((await told()).includes("Leave the tests alone") ? true : undefined), async () => `the window says: ${await told()}; ${lines()}`);
     if (await said("Leave the tests alone")) fail("the note is in the conversation, and the window says it didn't go");
     await rested("the denied step's turn's end");
-    await press("Send it now", "[data-left-note] button");
+    await press("the notice's Send", "[data-left-note] .cl-answer[data-main]");
     await until("the note as the person's message, sent by itself", 30_000, async () => (await said("Leave the tests alone")) ? true : undefined, async () => `the window says: ${await told()}; ${lines()}`);
     await until("nothing more said of it", 20_000, async () => ((await told()) === "nothing" ? true : undefined), told);
     done.push("a note whose request was answered in another place was said not to have gone, with its words, and one press sent it");

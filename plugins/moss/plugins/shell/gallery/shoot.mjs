@@ -19,7 +19,7 @@ import { art, chromePictures } from "./chrome-pictures.mjs";
 import { measureIcons, weightStudy } from "./icon-measures.mjs";
 import { checkReadBack } from "./read-back.mjs";
 import { captureToolMotion } from "./tool-motion.mjs";
-import { actOf, checkCross, checkCrossAtRest, checkFloat, checkHandle, frames, perform, pillBoxes, readStill } from "./polish-checks.mjs";
+import { actOf, checkCross, checkCrossAtRest, checkFloat, checkHandle, checkNoteStays, frames, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
 const [siteArg, outArg] = process.argv.slice(2);
 if (!siteArg || !outArg) {
@@ -1132,6 +1132,12 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         const before = act.kind === "hover" && /cl-tab|data-panel-tab/.test(act.target) ? await pillBoxes(page, id) : undefined;
         const cross = act.kind === "hover" && /cl-tab__close$/.test(act.target);
         const rest = cross ? await checkCrossAtRest(page, id, act.target) : [];
+        if (id === "screen/look-note-open-1512") {
+          const p = await checkNoteStays(page, id, act.target);
+          for (const x of p) problems.push(`${theme}/${id}: ${x}`);
+          if (p.length === 0) console.log(`  ${theme}/${id}: the note has the cursor from its first frame and stays where it was drawn`);
+          await page.keyboard.press("Escape");
+        }
         done = await perform(page, id, act);
         if (act.kind === "focus" && !done.held) problems.push(`${theme}/${id}: ${act.target} would not take the keyboard focus`);
         if (act.kind === "tab") {

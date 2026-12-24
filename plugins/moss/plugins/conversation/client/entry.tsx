@@ -19,7 +19,6 @@
 // next page comes as the reader nears the end (the view's `onLoadLater`), until the whole session is shown.
 import { S } from "./strings";
 import { useLeftNote } from "./card-notes";
-import { LeftNote } from "./messages/LeftNote";
 import { isConnectorTool } from "./tool-phrases";
 import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
@@ -598,6 +597,10 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       <ConversationView
         bot={props.bot}
         waitingStatus={props.waitingStatus === true}
+        {...(leftNote === undefined ? {} : { leftNote: { text: leftNote.text, onLeave: leftNote.done, onSend: () => {
+          setPressNotice(undefined);
+          void send?.({ session: props.session }, { text: leftNote.text }).then(leftNote.done, (err: unknown) => setPressNotice(pressRefusal(err)));
+        } } })}
         session={props.session}
         navigateTurns={shownKind === "coding" || shownKind === "agent"}
         {...(accent !== undefined ? { accent } : {})}
@@ -682,12 +685,6 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
               },
             })}
       />
-      {leftNote !== undefined && (
-        <LeftNote text={leftNote.text} onLeave={leftNote.done} onSend={() => {
-          setPressNotice(undefined);
-          void send?.({ session: props.session }, { text: leftNote.text }).then(leftNote.done, (err: unknown) => setPressNotice(pressRefusal(err)));
-        }} />
-      )}
       {pressNotice !== undefined && (
         // In the reading column, in the words' colour the composer gives a refused send (styles.css `.cl-conv__notice`).
         <div className="cl-conv__notice">
