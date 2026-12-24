@@ -30,6 +30,8 @@ export * from "./take-over";
 export * from "./code-look";
 export * from "./mount";
 export * from "./agents";
+export * from "./projects";
+export * from "./code-routines";
 export * from "./app";
 export * from "./browser";
 export * from "./screen";

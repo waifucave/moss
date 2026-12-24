@@ -378,7 +378,7 @@ function hostOf(views: SessionView[], records: Record<string, SessionRecord[]> =
     history: (id, o) => (records[id] ?? []).filter((r) => r.seq > o.afterSeq).slice(0, o.limit), length: (id) => (records[id] ?? []).length,
     tasks, tasksClearedAt: (id) => cleared.get(id) ?? 0, clearTasks: (id) => { tasks.clear(id); cleared.set(id, 1_000); }, stop: async (id) => { stopped.push(id); },
   };
-  return { host, work, branches, stopped, tasks, say: (id: string, patch: Partial<SessionView>) => { const v = views.find((x) => x.id === id)!; Object.assign(v, patch); for (const fn of watchers) fn({ ...v }); } };
+  return { host, work, branches, stopped, tasks, record: (record: SessionRecord) => { for (const fn of taps) fn({ record, view: views.find((v) => v.id === record.sessionId)! }); }, say: (id: string, patch: Partial<SessionView>) => { const v = views.find((x) => x.id === id)!; Object.assign(v, patch); for (const fn of watchers) fn({ ...v }); } };
 }
 const until = async (ok: () => boolean) => { for (let i = 0; i < 400 && !ok(); i++) await Bun.sleep(10); expect(ok()).toBe(true); };
 
@@ -403,6 +403,24 @@ describe("a session's row", () => {
     git(dir, "switch", "-q", "main");
     await until(() => h.work.get("s_code")?.branch === "main");
     expect(h.work.get("s_code")!.prs?.map((p) => p.number)).toEqual([9]);
+    feed.close();
+  });
+
+  test("a tool call's change waits for the next reading's time; a turn's end and a switch made in a terminal don't", async () => {
+    const { dir } = clone();
+    const h = hostOf([view()]);
+    const feed = new WorkFeed({ host: h.host, pulls: new PullRequests({ gh: ghStandIn().gh, changed: () => {} }), folderOf: () => dir, firstLookMs: 0, gapMs: 60_000, settleMs: 5 });
+    feed.start();
+    await until(() => h.work.get("s_code")?.changes === 1);
+    h.say("s_code", { status: "prompting" });
+    writeFileSync(join(dir, "more.txt"), "1\n2\n");
+    h.record(driver(1, { type: "tool_result" }));
+    await Bun.sleep(100);
+    expect(h.work.get("s_code")!.changes).toBe(1);
+    h.say("s_code", { status: "idle" });
+    await until(() => h.work.get("s_code")?.changes === 2);
+    git(dir, "switch", "-q", "main");
+    await until(() => h.work.get("s_code")?.branch === "main");
     feed.close();
   });
 

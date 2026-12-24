@@ -144,7 +144,7 @@ enum Records {
                                        waiting: r.waiting.map { SessionWaiting(tasks: Int($0.tasks), children: Int($0.children), app: $0.app) }, archived: r.archived, pinned: r.pinned,
                                        icon: r.icon, level: r.level,
                                        codingProject: r.projectId.flatMap { id in r.projectName.map { CodingProject(id: id, name: $0) } },
-                                       failure: r.failure, sideOf: r.sideOf)
+                                       failure: r.failure, sideOf: r.sideOf, seen: r.seen, chat: r.chat)
     }
     /// A log item as the conversation draws it: its id is the session and its place (the same in a page and live).
     static func item(_ i: MossPhoneCore.SessionItem) -> LinkItem {
@@ -450,6 +450,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped { try await c.setBotOrder(order: .init(pinned: order.pinned, others: order.others)).map(Records.order) }
     }
     func markRead(bot: String, at: Int64) async throws { try await mapped { try await c.markRead(bot: bot, at: at) } }
+    func markSeen(session: String, upTo: Int64) async throws { try await mapped { try await c.sessionSeen(session: session, upTo: upTo) } }
     func notices() async throws -> [MossPhoneKit.EngineNotice] { try await mapped { try await c.notices().notices.map(Records.notice) } }
     func noticesSeen(id: String?) async throws { try await mapped { _ = try await c.noticesSeen(id: id) } }
     func noticesDismiss(id: String?) async throws { try await mapped { _ = try await c.noticesDismiss(id: id) } }

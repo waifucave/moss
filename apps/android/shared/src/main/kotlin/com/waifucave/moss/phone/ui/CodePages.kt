@@ -249,6 +249,8 @@ private fun CodeBrowserPage(tab: PhoneTab, model: SessionsListModel, directory: 
     }
 }
 
+private val CHATS = "" to null as String?
+
 @Composable
 private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, browser: CodeBrowserState, pad: PaddingValues, project: (SessionRow) -> Unit, pick: (SessionRow) -> Unit) {
     val c = MossTheme.colors
@@ -256,7 +258,8 @@ private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, brows
     val folded = browser.folded
     val all = rows.filter { it.archived != true && it.kind != "bot" && it.kind != "side-thread" }.sortedByDescending { it.updatedAt }
     val hosts = (directory.environments + all.map { CodeEnvironment(it.computer, null) }).distinctBy { it.name }
-    val groups = all.filter { selected == null || it.computer == selected }.groupBy { it.computer to it.root }
+    // The chats are one group: each has a folder of its own that says nothing.
+    val groups = all.filter { selected == null || it.computer == selected }.groupBy { if (it.chat) CHATS else it.computer to it.root }
     val list = browser.projects
     val scope = rememberCoroutineScope()
     Column {
@@ -280,11 +283,11 @@ private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, brows
                         if (!key.second.isNullOrBlank()) IconButton(onClick = { project(sessions.first()) }) {
                             Icon(MossIcon.Pencil.vector, "New session in " + sessions.first().project)
                         }
-                        Icon(if (group in folded) MossIcon.Folder.vector else MossIcon.FolderOpen.vector, null)
+                        Icon(if (key == CHATS) MossIcon.Chat.vector else if (group in folded) MossIcon.Folder.vector else MossIcon.FolderOpen.vector, null)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            NameText(sessions.first().project.ifBlank { "No folder" }, MossType.name, c.text)
-                            if (selected == null) NameText(key.first, MossType.footnote, c.secondary)
+                            NameText(if (key == CHATS) "Chats" else sessions.first().project.ifBlank { "No folder" }, MossType.name, c.text)
+                            if (selected == null && key != CHATS) NameText(key.first, MossType.footnote, c.secondary)
                         }
                         Icon(if (group in folded) MossIcon.ChevronDown.vector else MossIcon.ChevronUp.vector, null, tint = c.secondary)
                     }
@@ -293,7 +296,7 @@ private fun Environments(rows: List<SessionRow>, directory: CodeDirectory, brows
                     Row(Modifier.fillMaxWidth().testTag("project-session-" + row.id).clickable { pick(row) }.padding(start = 36.dp, end = 8.dp)
                         .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                            NameText(row.title ?: "Untitled", MossType.body, c.text)
+                            NameText(row.title ?: row.untitled, MossType.body, c.text)
                             NameText(AgentLook.of(row.backend).name + " · " + row.computer, MossType.footnote, c.secondary)
                         }
                         Spacer(Modifier.width(12.dp))

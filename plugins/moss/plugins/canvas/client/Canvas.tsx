@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { BlockView, type BlockReaction, type Port } from "./Block";
 import { LINE_LIGHT, lightPieces, planMessage, ringStartAt, type MessagePlan, type Reaction } from "./message";
-import { bounds, EMPTY_LAYOUT, OPEN_GROW, openRoom, place, rectOf, SIZE, type Layout, type Point, type Rect } from "./layout";
+import { bounds, EMPTY_LAYOUT, nearestFree, OPEN_GROW, openRoom, place, rectOf, settle, SIZE, type Layout, type Point, type Rect } from "./layout";
 import { livePeers, type LinkState, type Wave } from "./links";
 import type { BackendLook, BotState } from "./look";
 import { buildModel, type Block, type BotFacePins, type CanvasModel, type Edge } from "./model";
@@ -42,6 +42,8 @@ export interface CanvasProps {
   onWaveDone(id: number): void;
   onSend(session: string, text: string): Promise<void>;
   onOpenTab(session: string): void;
+  /** The Projects page. */
+  onProjects?(): void;
   onOpenInMoss(bot: string): Promise<void>;
   lastLine(session: string): Promise<string | undefined>;
   /** Where the person dragged blocks, and the drag's end. */
@@ -60,7 +62,7 @@ export interface CanvasProps {
   /** Where the line on the bar and its + meet the page (bar.ts); the document's own by default. */
   bar?: BarLink;
   /** The gallery's pictures: a block or the + panel open at first, ended sessions shown. */
-  initial?: { open?: string; panel?: boolean; project?: boolean; step?: PanelStep; showEnded?: boolean };
+  initial?: { open?: string; panel?: boolean; step?: PanelStep; showEnded?: boolean };
 }
 
 /** Where a point of a block is, in the world. */
@@ -132,10 +134,11 @@ export function Canvas(p: CanvasProps) {
   // The layout: slots only ever added (layout.ts). Every block gets one, shown or folded, so unfolding moves nothing.
   const layoutRef = useRef<Layout>(EMPTY_LAYOUT);
   const [drag, setDrag] = useState<{ id: string; at: Point } | undefined>();
-  const moved = drag === undefined ? p.places : { ...p.places, [drag.id]: drag.at };
   layoutRef.current = place(layoutRef.current, model.blocks, p.places);
   const layout = layoutRef.current;
-  const rect = (b: Block): Rect => rectOf(layout, b.id, b.type, moved) ?? { x: 0, y: 0, ...SIZE[b.type] };
+  // Where each one shown rests: none on another. The one being dragged is the pointer's until it is dropped.
+  const resting = settle(new Map(shown.filter((b) => b.id !== drag?.id).map((b) => [b.id, rectOf(layout, b.id, b.type, p.places) ?? { x: 0, y: 0, ...SIZE[b.type] }] as const)), new Set(Object.keys(p.places)));
+  const rect = (b: Block): Rect => resting.get(b.id) ?? rectOf(layout, b.id, b.type, drag === undefined ? p.places : { ...p.places, [drag.id]: drag.at }) ?? { x: 0, y: 0, ...SIZE[b.type] };
   const rects = new Map(shown.map((b) => [b.id, rect(b)] as const));
 
   const edges = [...model.edges, ...livePeers(p.links, model)].filter((e) => shownIds.has(e.a) && shownIds.has(e.b));
@@ -268,12 +271,16 @@ export function Canvas(p: CanvasProps) {
     const g = gesture.current;
     if (g === undefined || g.pointer !== e.pointerId) return;
     gesture.current = undefined;
-    if (g.kind === "block" && g.moved && drag !== undefined) {
+    // Where the pointer let go, which on a slow frame isn't drawn yet; a gesture the system ends has no place of its own.
+    const at = e.type === "pointercancel" ? drag?.at : { x: Math.round(g.from.x + (e.clientX - g.x) / v.k), y: Math.round(g.from.y + (e.clientY - g.y) / v.k) };
+    if (g.kind === "block" && g.moved && at !== undefined) {
       // The click that ends this drag (if the browser sends one to the head) is swallowed; once it has had its chance,
       // the next press counts (a captured pointer's click goes to the viewport, so it may never come).
       suppressClick.current = true;
       setTimeout(() => { suppressClick.current = false; }, 0);
-      p.onPlace(drag.id, drag.at);
+      // Dropped on another block it goes right beside it: under or over it, one of them couldn't be pressed.
+      const type = model.byId.get(g.id!)?.type;
+      p.onPlace(g.id!, type === undefined ? at : nearestFree({ ...at, ...SIZE[type] }, [...resting].filter(([id]) => id !== g.id).map(([, r]) => r)));
       setDrag(undefined);
     }
   };
@@ -286,12 +293,10 @@ export function Canvas(p: CanvasProps) {
   const [panel, setPanel] = useState<{ recent: Promise<RecentStart | undefined>; folders: Promise<readonly FolderToken[] | undefined> } | undefined>(
     () => (p.initial?.panel ? p.beginNew() : undefined),
   );
-  const [projectPanel, setProjectPanel] = useState(p.initial?.project === true);
   const panelKey = useRef(0);
-  const plus = (project = false) => {
-    if (panel !== undefined && project === projectPanel) return setPanel(undefined);
+  const plus = () => {
+    if (panel !== undefined) return setPanel(undefined);
     panelKey.current++;
-    setProjectPanel(project);
     // Inside the press: the recent folders are the app's dialog's answer, which only a press may ask.
     setPanel(p.beginNew());
     setOpen(undefined);
@@ -362,11 +367,11 @@ export function Canvas(p: CanvasProps) {
 
   // ---- The line on the window's bar (bar.ts): what it reads, and its + and "N ended" acting here, in their press ----
   const link = p.bar ?? barLink;
-  const act = useRef({ plus, toggleEnded: () => setShowEnded((x) => !x) });
-  act.current = { plus, toggleEnded: () => setShowEnded((x) => !x) };
-  useEffect(() => link.attach({ plus: (project) => act.current.plus(project), toggleEnded: () => act.current.toggleEnded() }), [link]);
+  const act = useRef({ plus, projects: () => p.onProjects?.(), toggleEnded: () => setShowEnded((x) => !x) });
+  act.current = { plus, projects: () => p.onProjects?.(), toggleEnded: () => setShowEnded((x) => !x) };
+  useEffect(() => link.attach({ plus: () => act.current.plus(), projects: () => act.current.projects(), toggleEnded: () => act.current.toggleEnded() }), [link]);
   useEffect(() => {
-    link.publish({ ready: p.loaded !== false, sessions: mains.length, folded: folded.length, showEnded, panel: panel !== undefined, project: panel !== undefined && projectPanel });
+    link.publish({ ready: p.loaded !== false, sessions: mains.length, folded: folded.length, showEnded, panel: panel !== undefined });
   });
 
   return (
@@ -376,9 +381,6 @@ export function Canvas(p: CanvasProps) {
         <NewSessionPanel
           rows={p.rows}
           key={panelKey.current}
-          project={projectPanel}
-          setProject={setProjectPanel}
-          projects={Object.values(p.sessions).flatMap((s) => !s.archived && s.project?.id === s.id ? [s.project] : [])}
           here={p.here}
           recent={panel.recent}
           folders={panel.folders}

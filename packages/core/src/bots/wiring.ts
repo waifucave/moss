@@ -169,6 +169,8 @@ export interface BotSideOptions {
   replyRefusal?: (sessionId: string, realPath: string) => Promise<string | undefined>;
   /** The person's session icons, the one store the daemon also gives the settings sync. */
   icons?: DurableSessionHostOptions["icons"];
+  /** What the person says about their projects, the one store the daemon also gives its sync. */
+  projects?: DurableSessionHostOptions["projects"];
   /** The provider check for bots' plugin-chosen models (provider-consent.ts); by default one over this side's grants,
    *  which refuses a plugin's provider when there's no broker to ask. A test's seam. */
   providerConsent?: BotProviderConsent;
@@ -399,6 +401,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.titles === undefined ? {} : { titles: o.titles }),
     ...(o.replyFiles === undefined ? {} : { replyFiles: o.replyFiles }),
     ...(o.icons === undefined ? {} : { icons: o.icons }),
+    ...(o.projects === undefined ? {} : { projects: o.projects }),
     ...(o.log === undefined ? {} : { log: o.log }),
     // An update's restart holds every turn (lane M's gate); what waits starts on its reopen, below.
     // No internet: what waits for the connection isn't started again before it is back, or the local model may answer.

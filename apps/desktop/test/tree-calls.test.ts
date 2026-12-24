@@ -550,6 +550,19 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "agent.adoptOutside": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "agent.finishProject": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "agent.folders": { needs: ["sessions.start"], gesture: false },
+  "projects.list": { needs: ["sessions.read"], gesture: false },
+  "projects.get": { needs: ["sessions.read"], gesture: false },
+  "projects.openSession": { needs: ["sessions.read"], gesture: false },
+  "projects.create": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "projects.edit": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "coderoutines.list": { needs: ["sessions.read"], gesture: false },
+  "coderoutines.get": { needs: ["sessions.read"], gesture: false },
+  "coderoutines.openRun": { needs: ["sessions.read"], gesture: false },
+  "coderoutines.create": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "coderoutines.edit": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "coderoutines.delete": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "coderoutines.runNow": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "coderoutines.stop": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "session.export": { needs: ["sessions.read"], gesture: true },
   "session.move": { needs: ["sessions.work"], gesture: true },
   "session.moveStatus": { needs: ["sessions.read"], gesture: false },
@@ -732,6 +745,19 @@ const WORST: Record<string, Worst> = {
   "agent.cloneStop": "harmless change",
   "agent.adoptOutside": "user's permission press",
   "agent.finishProject": "user's permission press", // ends idle coordination, keeping every session
+  "projects.list": "read", // the person's projects; MOSS's own parts only, as each of these
+  "projects.get": "read",
+  "projects.openSession": "read", // a copy here of a session another of the person's environments keeps
+  "projects.create": "starts a model turn", // as agent.start, with what the person says about the project
+  "projects.edit": "harmless change", // what the person says about a project
+  "coderoutines.list": "read", // the person's coding routines; MOSS's own parts only, as each of these
+  "coderoutines.get": "read",
+  "coderoutines.openRun": "read", // a copy here of a run's session another of the person's environments keeps
+  "coderoutines.create": "starts a model turn", // at its times, as agent.start would, in a folder the person picked
+  "coderoutines.edit": "starts a model turn",
+  "coderoutines.delete": "harmless change", // the routine only: the sessions of its runs stay
+  "coderoutines.runNow": "starts a model turn",
+  "coderoutines.stop": "harmless change", // ends the run going on; its session stays, as with a stopped task
   "agent.start": "starts a model turn", // a coding session in a folder the person picked in main's dialog; a first message too with user.send
   "app.openSetup": "main-owned dialog", // the app's own setup guide page; the part is told only that it opened
   "app.openIn": "harmless change", // opens a bot's conversation or the window in MOSS (the other program), starting it if needed; the place is data, the person's own press
@@ -954,6 +980,14 @@ describe("the door, table by table: what each entry needs, with what press", () 
           // Another environment's folders and the person's repositories are MOSS's own page's, whatever an installed part holds.
           if (["session.move", "session.moveStatus", "session.moveGo", "session.moveStop", "session.moveCopy"].includes(method)) {
             expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Moving a session is MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
+          if (method.startsWith("coderoutines.")) {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Coding routines are MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
+          if (method.startsWith("projects.")) {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Projects are MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
             continue;
           }
           if (method === "session.skipQuestion") {

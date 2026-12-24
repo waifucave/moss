@@ -23,7 +23,7 @@
 //   (last fires, last runs) in `<home>/transcripts/routines/state.json`; the OKs with the core's settings, in the fenced
 //   set (`<home>/settings/routine-oks.json`), so a bot can't approve its own raise.
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { appendFileSync, closeSync, constants, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, unlinkSync, watch, writeFileSync, writeSync, type FSWatcher } from "node:fs";
+import { appendFileSync, closeSync, constants, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, watch, writeFileSync, writeSync, type FSWatcher } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { isAnyPluginId, levelAbove, pluginIdFromSegment, type Level, type RoutineRunView, type RoutineView } from "@waifucave/moss-protocol";
 import type { ApprovalBroker } from "../contracts/approval-broker";
@@ -175,6 +175,12 @@ export interface RoutineEngineOptions {
   };
   /** Watches the folder for changes; tests turn it off and call `rescan`. */
   watchFiles?: boolean;
+  /** The folder its files are in and the one its state and runs are kept in, inside the MOSS home; a bot's routines' own when left out. */
+  places?: { files: string; state: string };
+  /** Why a file that reads as a routine isn't one of these; undefined: it is. */
+  refuse?(routine: RoutineFile): string | undefined;
+  /** Hears that a routine's time came while its run was going (`passedOver`). */
+  passed?(id: string): void;
   /** Tells the engine when the computer wakes from sleep: it calls `onWake` then, and `start` subscribes to it (the
    *  boot-clock `watchSleep`). Absent: nothing tells it, and a late timer is still caught by `SCHEDULE_LATE_MS`. */
   watchSleep?(onWake: () => void): Unsubscribe;
@@ -274,7 +280,7 @@ export class RoutineEngine {
   async start(): Promise<void> {
     if (this.#started) return;
     this.#started = true;
-    mkdirSync(routinesDir(this.#o.home), { recursive: true });
+    mkdirSync(this.#files(), { recursive: true });
     await this.rescan({ catchUp: true });
     // What waited for the internet when the engine stopped: run now, or when the connection is back.
     for (const [id, owed] of Object.entries(this.#state.waiting ?? {})) {
@@ -284,7 +290,7 @@ export class RoutineEngine {
     }
     if (this.#o.watchFiles !== false) {
       try {
-        this.#watcher = watch(routinesDir(this.#o.home), { recursive: true }, () => this.#soon());
+        this.#watcher = watch(this.#files(), { recursive: true }, () => this.#soon());
       } catch (err) {
         this.#warn(`the routines folder isn't watched (${err instanceof Error ? err.message : String(err)}); it is read once a minute`);
       }
@@ -325,6 +331,37 @@ export class RoutineEngine {
   get(id: string): RoutineView | undefined {
     const l = this.#loaded.get(id);
     return l ? this.#view(l) : undefined;
+  }
+
+  /** A routine as its file has it. */
+  file(id: string): RoutineFile | undefined {
+    return this.#loaded.get(id)?.routine;
+  }
+
+  /** Whether a run of it is going on. */
+  running(id: string): boolean {
+    return this.#running.has(id);
+  }
+
+  /** How often its time has come since its run began, which started nothing. */
+  passedOver(id: string): number {
+    return this.#skippedWhileRunning.get(id)?.count ?? 0;
+  }
+
+  /** A run that began before the engine last stopped and isn't over: no other starts until it is, and then it is in the list as any run. */
+  adopt(id: string, run: Promise<RoutineRunView>): void {
+    if (this.#running.has(id)) return;
+    this.#running.add(id);
+    void run.then((r) => this.#ended(id, r), (err: unknown) => this.#warn(`${id}'s run wasn't recorded: ${err instanceof Error ? err.message : String(err)}`))
+      .finally(() => { this.#running.delete(id); this.#skippedWhileRunning.delete(id); });
+  }
+
+  /** Takes a routine away, its file and its list of runs. */
+  async remove(id: string): Promise<void> {
+    const l = this.#must(id);
+    rmSync(l.path, { force: true });
+    await this.rescan();
+    rmSync(this.#runsFile(id), { force: true });
   }
 
   /** A routine's runs, newest first. */
@@ -609,7 +646,7 @@ export class RoutineEngine {
   }
 
   #readFiles(): { routine: RoutineFile; bot: string; path: string; hash: string }[] {
-    const root = routinesDir(this.#o.home);
+    const root = this.#files();
     if (!existsSync(root)) return [];
     const out: { routine: RoutineFile; bot: string; path: string; hash: string }[] = [];
     for (const folder of readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -632,6 +669,11 @@ export class RoutineEngine {
           const parsed = parseRoutine(text, basename(file, ".md"));
           if (!parsed.ok) {
             this.#warn(`${path} isn't loaded: ${parsed.reason}`);
+            continue;
+          }
+          const refused = this.#o.refuse?.(parsed.routine);
+          if (refused !== undefined) {
+            this.#warn(`${path} isn't loaded: ${refused}`);
             continue;
           }
           if (parsed.minted) {
@@ -673,7 +715,7 @@ export class RoutineEngine {
 
   /** The file's place in the routines folder, as an OK names it. */
   #okFile(path: string): string {
-    return relative(routinesDir(this.#o.home), path).split(sep).join("/");
+    return relative(this.#files(), path).split(sep).join("/");
   }
 
   #hasOk(f: { routine: RoutineFile; bot: string; path: string; hash: string }, level: Level): boolean {
@@ -810,8 +852,16 @@ export class RoutineEngine {
     this.#saveState();
   }
 
+  #files(): string {
+    return this.#o.places?.files ?? routinesDir(this.#o.home);
+  }
+
+  #kept(): string {
+    return this.#o.places?.state ?? join(transcriptsDir(this.#o.home), "routines");
+  }
+
   #stateFile(): string {
-    return join(transcriptsDir(this.#o.home), "routines", "state.json");
+    return join(this.#kept(), "state.json");
   }
 
   #saveState(): void {
@@ -865,6 +915,7 @@ export class RoutineEngine {
     if (this.#running.has(id)) {
       const s = this.#skippedWhileRunning.get(id);
       this.#skippedWhileRunning.set(id, { count: (s?.count ?? 0) + 1, why: s?.why ?? why });
+      this.#o.passed?.(id);
       const now = this.#o.clock.now();
       return { routine: id, session: "none", startedAt: now, endedAt: now, outcome: "skipped", summary: `Fired by ${why} while its last run was still going.` };
     }
@@ -878,11 +929,7 @@ export class RoutineEngine {
         computer: this.#o.computer, level: l.level, ...(onSession === undefined ? {} : { onSession }),
         ...(l.routine.model === undefined ? {} : { model: l.routine.model }), ...(l.routine.effort === undefined ? {} : { effort: l.routine.effort }),
       });
-      this.#state.lastRunAt[id] = run.startedAt;
-      this.#saveState();
-      const noted = this.#withSkipped(id, run);
-      this.#appendRun(id, noted);
-      this.#changes.emit({ bot: l.bot });
+      const noted = this.#ended(id, run);
       // TODO(B-M2): send the result to the notifier plugins (kind "routine-result", `failed: run.outcome === "failed"`)
       // once lane B's plugin host (B-M2) carries the core's notifier calls. No core path reaches notifiers on main yet,
       // so until then no routine result reaches a notifier at all, failed or not.
@@ -894,6 +941,19 @@ export class RoutineEngine {
       this.#running.delete(id);
       this.#skippedWhileRunning.delete(id);
     }
+  }
+
+  #ended(id: string, run: RoutineRunView): RoutineRunView {
+    this.#state.lastRunAt[id] = run.startedAt;
+    this.#saveState();
+    const noted = this.#withSkipped(id, run);
+    const l = this.#loaded.get(id);
+    // (Taken away while it ran: nothing is kept of it.)
+    if (l !== undefined) {
+      this.#appendRun(id, noted);
+      this.#changes.emit({ bot: l.bot });
+    }
+    return noted;
   }
 
   /** A run's summary with the fires that came while it ran (they started nothing), at most 4000 characters. */
@@ -915,12 +975,12 @@ export class RoutineEngine {
   }
 
   #runsFile(id: string): string {
-    return join(transcriptsDir(this.#o.home), "routines", "runs", `${id}.ndjson`);
+    return join(this.#kept(), "runs", `${id}.ndjson`);
   }
 
   #appendRun(id: string, run: RoutineRunView): void {
     try {
-      mkdirSync(join(transcriptsDir(this.#o.home), "routines", "runs"), { recursive: true });
+      mkdirSync(join(this.#kept(), "runs"), { recursive: true });
       appendFileSync(this.#runsFile(id), `${JSON.stringify(run)}\n`);
       const all = this.#readRuns(id);
       if (all.length > RUNS_KEPT * 2) writeFileSync(this.#runsFile(id), `${all.slice(-RUNS_KEPT).map((r) => JSON.stringify(r)).join("\n")}\n`);

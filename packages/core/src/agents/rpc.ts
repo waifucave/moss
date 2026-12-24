@@ -13,7 +13,7 @@ import { ContractError } from "../contracts/common";
 import { MethodError, toMethodError } from "../rpc/handler";
 import { isPhoneCaller, requirePairedPhone } from "../rpc/phone-door";
 import { canOrchestrate } from "./projects";
-import type { AgentManager } from "./manager";
+import type { AgentManager, AgentRequest } from "./manager";
 import { MOSS_CODE_ID } from "./moss-code/backend";
 import { agentTaskText, type AgentDefinitionView } from "./tools";
 import type { BackendLook } from "./backend-look";
@@ -60,6 +60,8 @@ export interface AgentMethodsOptions {
   keeper?: (id: string) => string | undefined;
   /** Starts a session on another computer, which keeps it (`HandOver.startThere`). */
   startThere?: () => StartThere | undefined;
+  /** Finishes a project where its main agent runs (`Projects.finish`); without it, only one of this computer's. */
+  finishProject?: (id: string) => Promise<void>;
   /** The person's first message to a session started there. */
   sendThere?: (computer: string, session: string, m: { text: string; device: string; clientMessageId: string }) => Promise<unknown>;
   now?: () => number;
@@ -186,6 +188,80 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     }).catch((err: unknown) => { throw aboutStart(err) ?? err; });
     return { session: r.sessionId };
   };
+
+  /** A session the person starts, or a project with what they say about it. */
+  const begin = async (p: z.output<typeof AGENTS_METHODS.agentStart.params>, ctx: { caller: Caller }, project?: AgentRequest["project"]): Promise<{ session: string }> => {
+    if (ctx.caller.kind !== "user") throw new ContractError("refused", "only the user starts a coding session");
+    // A phone's start (the owner's decision of 2026-11-24): the same call and the same checks below, with two more. The phone
+    // is still a paired phone with an answer key (read from the registry now, so a revocation ends it), and it names this
+    // computer, the one its link reaches: starting on another computer through this one is the desktop's door, not a phone's.
+    const fromPhone = isPhoneCaller(ctx.caller);
+    if (p.projectName !== undefined && ((!fromPhone && ctx.caller.client !== "app") || p.definition !== undefined || !p.projectName.trim() || /[\r\n]/.test(p.projectName))) {
+      throw new ContractError("refused", "Start a named project in MOSS Code with a coding agent.");
+    }
+    if (fromPhone) {
+      if (ctx.caller.device === undefined || o.phoneMayStart?.(ctx.caller.device) !== true) throw new ContractError("refused", "this phone isn't paired with an answer key any more, so it can't start a session here");
+      if (p.computer !== o.computer) throw new ContractError("refused", `a phone starts a session on the environment it is linked to (${o.computer}), not on ${p.computer.slice(0, 80)}`);
+    }
+    if (o.backends().find((b) => b.id === p.backend)?.userStartable === false) throw new ContractError("refused", `${p.backend.slice(0, 64)} is not an agent a person opens a session with`);
+    if (p.chat === true) return startChat(p, { caller: ctx.caller });
+    const { root } = p;
+    if (root === undefined) throw new ContractError("invalid", "Choose a folder for the session.", { about: "folder" });
+    const def = p.definition === undefined ? undefined : o.definition?.(p.definition, p.backend);
+    if (p.definition !== undefined && def === undefined) throw new ContractError("not_found", `no agent definition ${p.definition.slice(0, 120)} reaches a code session on ${p.backend.slice(0, 64)} (Glossary lists them as <plugin>:<id>)`);
+    if (p.worktree !== undefined && p.projectName !== undefined) throw new ContractError("refused", "A project works in its folder itself, not in a worktree.", { about: "worktree" });
+    if (p.worktree !== undefined && fromPhone) throw new ContractError("refused", "Start a session in a worktree from MOSS Code.", { about: "worktree" });
+    const brief = p.prompt ?? "";
+    // The definition's instructions, then the user's words; with none of the user's, its instructions are the task.
+    const prompt = def === undefined ? brief : brief === "" ? def.prompt : agentTaskText(def, brief);
+    // The person's last start (never a bot's or a spawn's: only this method, only the user), kept by the engine for the
+    // start page of any client. A first message is not kept; the model and effort are what the person chose.
+    // (Not a phone's: the desktop's start page remembers what the person chose at their computer.)
+    const remember = (): void => {
+      try {
+        if (!fromPhone) o.startOptions?.remember({ backend: p.backend, computer: p.computer, root, ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }) }, (o.now ?? Date.now)());
+      } catch { /* the start went ahead; the memory is a convenience */ }
+    };
+    // The worktree is made where the folder is, before the session, and goes again if the session doesn't start.
+    const tree = p.worktree === undefined ? undefined : await place().ask<Worktree>(p.computer, "worktree.make", { root, ...(p.worktree.base === undefined ? {} : { base: p.worktree.base }) });
+    const started = o.startThere?.();
+    // On another of the person's computers: that one starts and keeps it, and works on when this one is off.
+    if (elsewhere(p.computer) && started !== undefined && o.sendThere !== undefined) {
+      const id = await started(p.computer, {
+        backend: p.backend, root: tree?.root ?? root, ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, title: def.name }),
+        ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }), ...(ctx.caller.client === "app" ? { visual: true as const } : {}),
+        ...(p.projectName === undefined ? {} : { projectName: p.projectName.trim(), title: p.projectName.trim(), ...(project === undefined ? {} : { project }) }),
+      }).catch(async (err: unknown) => {
+        // Only a no that was heard: without one it may have started there, in that worktree.
+        if (tree !== undefined && !(err instanceof ContractError && err.code === "computer_offline")) await place().ask(p.computer, "worktree.drop", { root: tree.root, branch: tree.branch }).catch(() => {});
+        throw aboutStart(err) ?? err;
+      });
+      if (id !== undefined) {
+        remember();
+        if (prompt !== "") await o.sendThere(p.computer, id, { text: prompt, device: ctx.caller.device ?? o.localDevice(), clientMessageId: randomUUID() })
+          .catch((err: unknown) => {
+            const lost = !(err instanceof ContractError) || ["offline", "computer_offline", "timeout", "closed"].includes(err.code);
+            throw new ContractError(lost ? "computer_offline" : err.code, `${lost ? `Your message didn't reach ${p.computer}.` : err.message} The session is there, without your message.`, { about: "environment" });
+          });
+        return { session: id };
+      }
+      if (p.projectName !== undefined) throw new ContractError("refused", `${p.computer}'s MOSS is older, so a project can't be started on it from here. Update MOSS there.`, { about: "environment" });
+    }
+    const r = await o.manager.start({
+      caller: { kind: "user", device: ctx.caller.device ?? o.localDevice(), clientMessageId: randomUUID() },
+      backend: p.backend, computer: p.computer, root: tree?.root ?? root, prompt,
+      ...(p.projectName === undefined ? {} : { projectName: p.projectName.trim(), title: p.projectName.trim(), ...(project === undefined ? {} : { project }) }),
+      ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, title: def.name }),
+      ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }),
+      // Both native phone clients draw the same coding catalogue as the desktop.
+      ...(ctx.caller.client === "app" || fromPhone ? { visual: true } : {}),
+    }).catch(async (err: unknown) => {
+      if (tree !== undefined) await place().ask(p.computer, "worktree.drop", { root: tree.root, branch: tree.branch }).catch(() => {});
+      throw aboutStart(err) ?? err;
+    });
+    remember();
+    return { session: r.sessionId };
+  };
   const methods: Record<string, AgentMethod> = {
     [A.agentFolders.name]: asked(A.agentFolders, "agent.folders", () => ({ recent: o.startOptions?.recent().roots.map((r) => r.root) ?? [] })),
     [A.agentRepositories.name]: asked(A.agentRepositories, "agent.repositories"),
@@ -243,7 +319,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       const { session } = parse(AGENTS_METHODS.agentFinishProject, raw);
       if (ctx.caller.kind !== "user" || (ctx.caller.client !== "app" && !isPhoneCaller(ctx.caller))) throw new ContractError("refused", "Finish the project in MOSS Code.");
       requirePairedPhone(ctx.caller, o.phoneMayStart, "finish a project");
-      await o.manager.finishProject(session);
+      await (o.finishProject ?? ((id: string) => o.manager.finishProject(id)))(session);
       return { ok: true };
     },
     [AGENTS_METHODS.agentListOutside.name]: async (raw, ctx) => {
@@ -256,76 +332,12 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       const { token } = parse(AGENTS_METHODS.agentAdoptOutside, raw);
       return { session: await o.manager.adoptOutside(token, o.localDevice()) };
     },
-    [AGENTS_METHODS.agentStart.name]: async (raw, ctx) => {
-      const p = parse(AGENTS_METHODS.agentStart, raw);
-      if (ctx.caller.kind !== "user") throw new ContractError("refused", "only the user starts a coding session");
-      // A phone's start (the owner's decision of 2026-11-24): the same call and the same checks below, with two more. The phone
-      // is still a paired phone with an answer key (read from the registry now, so a revocation ends it), and it names this
-      // computer, the one its link reaches: starting on another computer through this one is the desktop's door, not a phone's.
-      const fromPhone = isPhoneCaller(ctx.caller);
-      if (p.projectName !== undefined && ((!fromPhone && ctx.caller.client !== "app") || p.definition !== undefined || !p.projectName.trim() || /[\r\n]/.test(p.projectName))) {
-        throw new ContractError("refused", "Start a named project in MOSS Code with a coding agent.");
-      }
-      if (fromPhone) {
-        if (ctx.caller.device === undefined || o.phoneMayStart?.(ctx.caller.device) !== true) throw new ContractError("refused", "this phone isn't paired with an answer key any more, so it can't start a session here");
-        if (p.computer !== o.computer) throw new ContractError("refused", `a phone starts a session on the environment it is linked to (${o.computer}), not on ${p.computer.slice(0, 80)}`);
-      }
-      if (o.backends().find((b) => b.id === p.backend)?.userStartable === false) throw new ContractError("refused", `${p.backend.slice(0, 64)} is not an agent a person opens a session with`);
-      if (p.chat === true) return startChat(p, { caller: ctx.caller });
-      const { root } = p;
-      if (root === undefined) throw new ContractError("invalid", "Choose a folder for the session.", { about: "folder" });
-      const def = p.definition === undefined ? undefined : o.definition?.(p.definition, p.backend);
-      if (p.definition !== undefined && def === undefined) throw new ContractError("not_found", `no agent definition ${p.definition.slice(0, 120)} reaches a code session on ${p.backend.slice(0, 64)} (Glossary lists them as <plugin>:<id>)`);
-      if (p.worktree !== undefined && p.projectName !== undefined) throw new ContractError("refused", "A project works in its folder itself, not in a worktree.", { about: "worktree" });
-      if (p.worktree !== undefined && fromPhone) throw new ContractError("refused", "Start a session in a worktree from MOSS Code.", { about: "worktree" });
-      const brief = p.prompt ?? "";
-      // The definition's instructions, then the user's words; with none of the user's, its instructions are the task.
-      const prompt = def === undefined ? brief : brief === "" ? def.prompt : agentTaskText(def, brief);
-      // The person's last start (never a bot's or a spawn's: only this method, only the user), kept by the engine for the
-      // start page of any client. A first message is not kept; the model and effort are what the person chose.
-      // (Not a phone's: the desktop's start page remembers what the person chose at their computer.)
-      const remember = (): void => {
-        try {
-          if (!fromPhone) o.startOptions?.remember({ backend: p.backend, computer: p.computer, root, ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }) }, (o.now ?? Date.now)());
-        } catch { /* the start went ahead; the memory is a convenience */ }
-      };
-      // The worktree is made where the folder is, before the session, and goes again if the session doesn't start.
-      const tree = p.worktree === undefined ? undefined : await place().ask<Worktree>(p.computer, "worktree.make", { root, ...(p.worktree.base === undefined ? {} : { base: p.worktree.base }) });
-      const started = o.startThere?.();
-      // On another of the person's computers: that one starts and keeps it, and works on when this one is off.
-      if (elsewhere(p.computer) && p.projectName === undefined && started !== undefined && o.sendThere !== undefined) {
-        const id = await started(p.computer, {
-          backend: p.backend, root: tree?.root ?? root, ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, title: def.name }),
-          ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }), ...(ctx.caller.client === "app" ? { visual: true as const } : {}),
-        }).catch(async (err: unknown) => {
-          // Only a no that was heard: without one it may have started there, in that worktree.
-          if (tree !== undefined && !(err instanceof ContractError && err.code === "computer_offline")) await place().ask(p.computer, "worktree.drop", { root: tree.root, branch: tree.branch }).catch(() => {});
-          throw aboutStart(err) ?? err;
-        });
-        if (id !== undefined) {
-          remember();
-          if (prompt !== "") await o.sendThere(p.computer, id, { text: prompt, device: ctx.caller.device ?? o.localDevice(), clientMessageId: randomUUID() })
-            .catch((err: unknown) => {
-              const lost = !(err instanceof ContractError) || ["offline", "computer_offline", "timeout", "closed"].includes(err.code);
-              throw new ContractError(lost ? "computer_offline" : err.code, `${lost ? `Your message didn't reach ${p.computer}.` : err.message} The session is there, without your message.`, { about: "environment" });
-            });
-          return { session: id };
-        }
-      }
-      const r = await o.manager.start({
-        caller: { kind: "user", device: ctx.caller.device ?? o.localDevice(), clientMessageId: randomUUID() },
-        backend: p.backend, computer: p.computer, root: tree?.root ?? root, prompt,
-        ...(p.projectName === undefined ? {} : { projectName: p.projectName.trim(), title: p.projectName.trim() }),
-        ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, title: def.name }),
-        ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }),
-        // Both native phone clients draw the same coding catalogue as the desktop.
-        ...(ctx.caller.client === "app" || fromPhone ? { visual: true } : {}),
-      }).catch(async (err: unknown) => {
-        if (tree !== undefined) await place().ask(p.computer, "worktree.drop", { root: tree.root, branch: tree.branch }).catch(() => {});
-        throw aboutStart(err) ?? err;
-      });
-      remember();
-      return { session: r.sessionId };
+    [AGENTS_METHODS.agentStart.name]: async (raw, ctx) => begin(parse(AGENTS_METHODS.agentStart, raw), ctx),
+    [AGENTS_METHODS.projectCreate.name]: async (raw, ctx) => {
+      const { name, icon, colour, goal, folders, instructions, ...start } = parse(AGENTS_METHODS.projectCreate, raw);
+      if (ctx.caller.kind !== "user" || ctx.caller.client !== "app") throw new ContractError("refused", "Start a project in MOSS Code.");
+      const said = Object.fromEntries(Object.entries({ icon, colour, goal: goal?.trim() || undefined, folders: folders?.length ? folders : undefined, instructions: instructions?.trim() || undefined }).filter(([, v]) => v !== undefined));
+      return { project: (await begin({ ...start, projectName: name }, ctx, said)).session };
     },
   };
   if (o.startOptions !== undefined) {
@@ -372,15 +384,15 @@ export function pluginAgentDefinitions(registry: Pick<PluginRegistry, "entries">
  *  getter, and is refused while none run. A thrown `ContractError` becomes its JSON-RPC code (`toMethodError`). */
 export function lateAgentMethods(
   agents: () => RunningAgents | undefined,
-  o: Pick<AgentMethodsOptions, "localDevice" | "definitions" | "definition" | "looks" | "startOptions" | "now" | "phoneMayStart" | "place" | "session" | "moves" | "besides" | "followed" | "keeper" | "startThere" | "sendThere">,
+  o: Pick<AgentMethodsOptions, "localDevice" | "definitions" | "definition" | "looks" | "startOptions" | "now" | "phoneMayStart" | "place" | "session" | "moves" | "besides" | "followed" | "keeper" | "startThere" | "sendThere" | "finishProject">,
 ): Record<string, AgentMethod> {
   const made = new WeakMap<RunningAgents, Record<string, AgentMethod>>();
   const methodsOf = (a: RunningAgents): Record<string, AgentMethod> => {
     let m = made.get(a);
-    if (!m) made.set(a, (m = agentMethods({ manager: a.manager, backends: a.backends, computer: a.computer, localDevice: o.localDevice, ...(o.definitions ? { definitions: o.definitions } : {}), ...(o.definition ? { definition: o.definition } : {}), ...(o.looks ? { looks: o.looks } : {}), ...(o.startOptions ? { startOptions: o.startOptions } : {}), ...(o.now ? { now: o.now } : {}), ...(o.phoneMayStart ? { phoneMayStart: o.phoneMayStart } : {}), ...(o.place ? { place: o.place } : {}), ...(o.moves ? { moves: o.moves } : {}), ...(o.besides ? { besides: o.besides } : {}), ...(o.followed ? { followed: o.followed } : {}), ...(o.keeper ? { keeper: o.keeper } : {}), ...(o.startThere ? { startThere: o.startThere } : {}), ...(o.sendThere ? { sendThere: o.sendThere } : {}), ...(o.session ? { session: o.session } : {}) })));
+    if (!m) made.set(a, (m = agentMethods({ manager: a.manager, backends: a.backends, computer: a.computer, localDevice: o.localDevice, ...(o.definitions ? { definitions: o.definitions } : {}), ...(o.definition ? { definition: o.definition } : {}), ...(o.looks ? { looks: o.looks } : {}), ...(o.startOptions ? { startOptions: o.startOptions } : {}), ...(o.now ? { now: o.now } : {}), ...(o.phoneMayStart ? { phoneMayStart: o.phoneMayStart } : {}), ...(o.place ? { place: o.place } : {}), ...(o.moves ? { moves: o.moves } : {}), ...(o.finishProject ? { finishProject: o.finishProject } : {}), ...(o.besides ? { besides: o.besides } : {}), ...(o.followed ? { followed: o.followed } : {}), ...(o.keeper ? { keeper: o.keeper } : {}), ...(o.startThere ? { startThere: o.startThere } : {}), ...(o.sendThere ? { sendThere: o.sendThere } : {}), ...(o.session ? { session: o.session } : {}) })));
     return m;
   };
-  const names = [AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.moves ? [SESSIONS_METHODS.sessionMove.name, SESSIONS_METHODS.sessionMoveStatus.name, SESSIONS_METHODS.sessionMoveGo.name, SESSIONS_METHODS.sessionMoveStop.name] : []), ...(o.besides ? [SESSIONS_METHODS.sessionSideChat.name, SESSIONS_METHODS.sessionBranch.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
+  const names = [AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.projectCreate.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.moves ? [SESSIONS_METHODS.sessionMove.name, SESSIONS_METHODS.sessionMoveStatus.name, SESSIONS_METHODS.sessionMoveGo.name, SESSIONS_METHODS.sessionMoveStop.name] : []), ...(o.besides ? [SESSIONS_METHODS.sessionSideChat.name, SESSIONS_METHODS.sessionBranch.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
   return Object.fromEntries(names.map((name) => [name, async (params: unknown, ctx: { caller: Caller }) => {
     const a = agents();
     if (!a) throw new MethodError(ERR.RETRY, "MOSS's agents aren't running on this environment yet: try again in a moment", { code: "not_yet" });

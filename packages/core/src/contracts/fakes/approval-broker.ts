@@ -16,6 +16,8 @@ import { Listeners, type Unsubscribe } from "../common";
 import type { Fence } from "../fence";
 
 export interface FakeApprovalBrokerOptions {
+  /** Whether a session is a run of the person's own coding routine (`codingRoutineRun`). */
+  routineRun?: (session: string) => boolean;
   clock: Clock;
   /** Each computer's level (§9.1); default "ask for risky actions". */
   levels?: (computer: string) => Level;
@@ -59,12 +61,14 @@ export class FakeApprovalBroker implements ApprovalBroker {
   readonly #reviewer: Reviewer;
   readonly #verify: ProofVerifier;
   readonly #deviceKind: ((device: string) => string | undefined) | undefined;
+  readonly #routineRun: ((session: string) => boolean) | undefined;
   readonly #pending = new Map<string, Pending>();
   readonly #resolved = new Map<string, CardRecord>();
   readonly #rules: SavedRule[] = [];
   readonly #listeners = new Listeners<ApprovalEvent>();
 
   constructor(opts: FakeApprovalBrokerOptions) {
+    this.#routineRun = opts.routineRun;
     this.#clock = opts.clock;
     this.#levels = opts.levels ?? (() => DEFAULT_LEVEL);
     this.#fence = opts.fence;
@@ -196,7 +200,7 @@ export class FakeApprovalBroker implements ApprovalBroker {
 
   #showCard(req: ApprovalRequest, signal: AbortSignal | undefined, onCard?: (cardId: string) => void): Promise<ApprovalDecision> {
     const issuedAt = this.#clock.now();
-    const expires = cardExpires(req.kind, req.origin);
+    const expires = cardExpires(req.kind, req.origin, req.session !== undefined && this.#routineRun?.(req.session) === true);
     // Rules 1 and 9: an always-card kind, or a bound call, is answered on its own, so it never offers "always".
     const once = ALWAYS_CARD_KINDS.includes(req.kind) || req.binds !== undefined || req.boundCard !== undefined;
     const options = once
