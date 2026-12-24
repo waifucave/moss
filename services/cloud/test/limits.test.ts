@@ -94,8 +94,9 @@ describe("a person's day", () => {
 
 describe("everybody together", () => {
   it("never passes the month's ceiling, however many ask at the same moment, and says when it goes on", async () => {
-    const s = service({ MONTH_FOR_ALL: "0.05", DAY_SPREAD: "40", MAX_OUTPUT_TOKENS: "20000" });
-    await plan(...Array.from({ length: 20 }, () => ({ usage: CENT, pauseMs: 5 })));
+    const s = service({ MONTH_FOR_ALL: "0.05", DAY_SPREAD: "40" });
+    // Each writes nearly as much as it was allowed.
+    await plan(...Array.from({ length: 20 }, () => ({ usage: { input: 0, output: 16_000 }, pauseMs: 5 })));
     const people = await Promise.all(Array.from({ length: 20 }, () => accountToken({ account: uniqueAccount() })));
     const all = await Promise.all(people.map((t) => s.ask(t)));
     expect(all.some((r) => r.status === 200)).toBe(true);
@@ -138,7 +139,7 @@ describe("everybody together", () => {
     expect([1, 116, 200, 400, 1000].map((n) => Math.round(of(n) * 1000) / 1000)).toEqual([0.15, 0.15, 0.087, 0.044, 0.03]);
     // Yesterday's people are expected again: the first of a day has the smaller share already.
     const s = service(), t = await accountToken({ account: uniqueAccount() });
-    await runInDurableObject(s.all(), (_i: AllUseDO, state) => void state.storage.sql.exec("INSERT INTO days (day, spent, people, requests) VALUES (?, 0, 1000, 1000)", dayOf(Date.now() - 86_400_000)));
+    await runInDurableObject(s.all(), (_i: AllUseDO, state) => void state.storage.sql.exec("INSERT INTO days (day, spent, people, requests) VALUES (?, 0, 100000, 100000)", dayOf(Date.now() - 86_400_000)));
     await plan({ usage: { input: 0, output: 60_000 } });
     expect((await s.ask(t)).status).toBe(200);
     expect(await s.allowance(t)).toMatchObject({ usedPercent: 100, reduced: true });

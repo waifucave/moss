@@ -175,7 +175,7 @@ describeWithEmbeddedRuntime("MOSS Cloud, from MOSS's engine to the upstream and 
 
   test("the day used up in the middle of a turn: no error, the message waits until midnight UTC, and the service isn't asked again before", async () => {
     // One answer that uses the whole day and more, with a tool call after which the turn wants to go on.
-    cloud.plan({ toolCall: { id: "call_2", name: "Bash", arguments: JSON.stringify({ command: "true" }) }, usage: { input: 0, output: 300_000 } });
+    cloud.plan({ toolCall: { id: "call_2", name: "Bash", arguments: JSON.stringify({ command: "true" }) }, usage: { input: 0, output: 400_000 } });
     const wait = new AllowanceWait({ name: () => "MOSS Cloud", local: () => false, resume: () => {}, stillWaits: () => true, history: () => [] });
     const driver = withAllowanceWait((ctx) => driverFor(spawn, ctx), wait, () => false)(context());
     const said: { type: string; [k: string]: unknown }[] = [];
