@@ -310,16 +310,17 @@ async function botCardRows(both: Engine[]): Promise<void> {
     const w = new MossWindow({ until, fail: (d) => { throw new Error(d); }, readLog: (p) => { try { return readFileSync(p, "utf8"); } catch { return ""; } }, why, logs }, window, join(logs, "moss.log"));
     await w.waitFor("the bot's row in MOSS's list", `!!document.querySelector(${J(`[data-bot-row="${bot.id}"]`)})`, 90_000);
     await w.click(`[data-bot-row=${J(bot.id)}]`);
-    await other.app.request("session.send", { id: bot.mainSession, message: { text: `ACCEPTANCE-CALLS ${J([{ tool: "Bash", input: { command: "touch from-the-bot.txt", description: "Create a file" } }])}`, clientMessageId: randomBytes(8).toString("hex") } }, 30_000);
+    await other.app.request("session.send", { id: bot.mainSession, message: { text: `ACCEPTANCE-CALLS ${J([{ tool: "Bash", input: { command: "touch from-the-bot.txt && echo ran-after-the-yes-$((40+2))", description: "Create a file" } }])}`, clientMessageId: randomBytes(8).toString("hex") } }, 30_000);
     const cards = async (e: Engine): Promise<(Card & { bot?: string })[]> => (await e.app.request<{ cards: (Card & { bot?: string })[] }>("card.list")).cards.filter((c) => c.bot === bot.id);
     const card = await until("the bot's card where it runs", 90_000, async () => (await cards(main))[0]);
     check("a_bots_card_is_on_the_other_environment_too", await until("the card there", 30_000, async () => (await cards(other)).some((c) => c.id === card.id)).then(() => true, () => false));
-    const ran = async (): Promise<boolean> => J(await main.app.request("session.history", { id: bot.mainSession, limit: 50 })).includes("ACCEPTANCE-DONE");
-    const before = await ran();
-    check("the_bot_waits_for_the_answer", !before, before ? J((await main.app.request<{ events: { type: string; text?: string }[] }>("session.history", { id: bot.mainSession, limit: 50 })).events.map((x) => [x.type, (x.text ?? "").slice(0, 200)])).slice(0, 2500) : "");
+    // A bot doesn't stop at its card: it goes on, and its command runs once the yes comes. What it printed says that it ran.
+    const talk = async (): Promise<string> => J((await main.app.request<{ events: unknown[] }>("session.history", { id: bot.mainSession, limit: 100 })).events);
+    const ran = async (): Promise<boolean> => (await talk()).includes("ran-after-the-yes-42");
+    check("nothing_ran_before_the_answer", !(await ran()));
     check("pressed_in_its_window_there", await w.pressApprove(card.id).then((said) => said === "accepted", (e) => { row("moss_press", why(e)); return false; }));
     check("the_bots_card_is_closed_on_both", await until("no card of the bot left", 30_000, async () => (await cards(main)).concat(await cards(other)).every((c) => c.id !== card.id)).then(() => true, () => false));
-    check("and_the_bot_went_on_where_it_runs", await until("the bot's turn done", 60_000, ran).then(() => true, () => false));
+    check("the_bots_command_ran_where_it_runs", await until("what the command printed", 60_000, ran).then(() => true, async () => { row("bots_talk", (await talk()).slice(-4000)); return false; }));
   } catch (e) {
     row("moss_window", (await window.documents().then((d) => d.map((x) => `${x.url.slice(0, 50)}: ${x.text.replace(/\s+/g, " ").slice(0, 500)}`).join("\n"), () => "(unread)")).slice(0, 3000));
     for (const l of logOf("moss").split("\n").slice(-15)) row("log_moss", l.slice(0, 300));
