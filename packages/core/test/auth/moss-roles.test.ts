@@ -89,7 +89,7 @@ describe("the caller check", () => {
 // person's alone. A bot's shell, a coding agent's shell, a process the daemon started for a plugin or a hook, a process in
 // a sandbox and another computer's call never count as the person, so the CLI role's device doors refuse them.
 describe("the CLI's device doors are the person's alone", () => {
-  const DEVICE_CHANGES = ["device.pair.begin", "device.pair.join", "device.pair.confirm", "device.pair.cancel", "device.revoke", "device.rename"];
+  const DEVICE_CHANGES = ["device.pair.begin", "device.pair.join", "device.pair.confirm", "device.pair.cancel", "device.revoke", "device.leave", "device.addBack", "device.rename"];
   test("a bot's or a coding agent's shell, a daemon-spawned process, a fenced process, a plugin's layer and a peer: refused; the person's own terminal: let through", () => {
     const p = new SessionProcesses();
     p.add(30, { sessionId: "b_luna", sessionKind: "bot", bot: "luna" });

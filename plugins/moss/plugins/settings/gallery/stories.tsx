@@ -4,7 +4,7 @@ import { DEFAULT_SHARD, type ShardDesign } from "@waifucave/moss-plugin-sdk/ui";
 import { settingsDoor } from "../client/door";
 import { LanguageChooser } from "../client/LanguageChooser";
 import { SettingsModal } from "../client/SettingsModal";
-import type { SettingsPairing, SettingsSection, ToolsView } from "../client/types";
+import type { SettingsDevice, SettingsPairing, SettingsSection, ToolsView } from "../client/types";
 import { LANGUAGES, LOG_LINES, VALUES } from "./fixtures";
 import { OwnCardPicture, PairCardFrame } from "./pair-card";
 import type { Story } from "./story";
@@ -27,7 +27,7 @@ const TOOLS: ToolsView = {
 };
 
 /** Settings over the gallery's fixtures. A host that draws the cards Settings raises passes their doors. */
-export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = noop, logs, extra, pairing, fixedLevels, tools, paired, cards }: { paired?: boolean; /** The cards Settings places over its body. */ cards?: ReactNode; start: SettingsSection | string; onRequestLevel?: () => void; onRemoveDevice?: () => void; logs?: boolean; extra?: boolean; pairing?: SettingsPairing; /** The levels as MOSS Code's window draws them: no way to change one here. */ fixedLevels?: boolean; tools?: ToolsView }) {
+export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = noop, logs, extra, pairing, fixedLevels, tools, paired, cards, devices }: { /** The person's devices, in place of the fixtures' own. */ devices?: SettingsDevice[]; paired?: boolean; /** The cards Settings places over its body. */ cards?: ReactNode; start: SettingsSection | string; onRequestLevel?: () => void; onRemoveDevice?: () => void; logs?: boolean; extra?: boolean; pairing?: SettingsPairing; /** The levels as MOSS Code's window draws them: no way to change one here. */ fixedLevels?: boolean; tools?: ToolsView }) {
   const [section, setSection] = useState<SettingsSection | string>(start);
   const [showLogs, setShowLogs] = useState(logs === true);
   return (
@@ -39,7 +39,7 @@ export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = no
         setSection(s);
       }}
       onClose={noop}
-      values={paired ? { ...VALUES, devices: [...VALUES.devices, { id: "d4", name: "Pixel", kind: "phone" }] } : VALUES}
+      values={devices ? { ...VALUES, devices } : paired ? { ...VALUES, devices: [...VALUES.devices, { id: "d4", name: "Pixel", kind: "phone" }] } : VALUES}
       onChange={noop}
       onOpenLanguage={noop}
       onOpenFile={noop}
@@ -51,6 +51,8 @@ export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = no
       onRemoveDevice={onRemoveDevice}
       onEditBot={noop}
       onMakeMain={onRequestLevel}
+      onLeave={noop}
+      onAddBack={noop}
       onPairBegin={noop}
       onPairJoin={noop}
       onPairCancel={noop}
@@ -63,6 +65,30 @@ export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = no
     />
   );
 }
+
+/** The person's devices as one group, as each environment shows them. */
+const DAY = 86_400_000;
+const GROUP = {
+  studio: { id: "d1", name: "Studio", kind: "computer" as const, online: true, main: true },
+  laptop: { id: "d2", name: "Laptop", kind: "computer" as const, online: true },
+  server: { id: "d4", name: "Server", kind: "computer" as const, online: true },
+  phone: { id: "d3", name: "iPhone", kind: "phone" as const, apps: ["moss" as const, "code" as const], online: true },
+};
+const groupStory = (id: string, title: string, notes: string, devices: SettingsDevice[], press?: string): Story => ({
+  id: `settings/devices-${id}`, title: `Settings: Devices, ${title}`, notes, width: 1060, height: 820,
+  render: () => (press === undefined ? <SettingsDemo start="devices" devices={devices} /> : <Pressed press={press}><SettingsDemo start="devices" devices={devices} /></Pressed>),
+});
+const GROUP_STORIES: Story[] = [
+  groupStory("main", "from the main one", "Transfer main on its own row; Remove on every other.", [{ ...GROUP.studio, here: true }, GROUP.laptop, GROUP.server, GROUP.phone]),
+  groupStory("other", "from another environment", "Leave on its own row, Transfer main on the main one's, Remove on the others.", [{ ...GROUP.laptop, here: true }, GROUP.studio, GROUP.server, GROUP.phone]),
+  groupStory("transfer", "choosing another main one", "The person picks which one; one that is off can't be asked.", [{ ...GROUP.laptop, here: true }, GROUP.studio, { ...GROUP.server, online: false, lastSeen: Date.now() - 2 * DAY }, GROUP.phone], '[data-item="d1"] .cl-settings__button:last-child'),
+  groupStory("off", "one of them off", "One that is off says when it was last seen, and can be removed all the same: it hears it when it is back.", [{ ...GROUP.laptop, here: true }, GROUP.studio, { ...GROUP.server, online: false, lastSeen: Date.now() - 2 * DAY }, GROUP.phone]),
+  groupStory("removed-here", "one removed here alone", "Removed on this environment before the devices were one group: the others have it, and it can be added back.", [{ ...GROUP.laptop, here: true }, GROUP.studio, GROUP.phone, { id: "d4", name: "Server", kind: "computer", removedHere: true }]),
+  {
+    id: "settings/card-leave", title: "Settings: leaving your devices, the card over it", notes: "It says what happens at once and what the others show until they hear of it.", width: 1060, height: 820,
+    render: () => <SettingsDemo start="devices" devices={[{ ...GROUP.laptop, here: true }, GROUP.studio, GROUP.server, GROUP.phone]} cards={<OwnCardPicture of="leave" />} />,
+  },
+];
 
 const OTHERS = [
   { agent: "claude-code", items: [
@@ -193,6 +219,7 @@ export const settingsStories: Story[] = [
   { id: "settings/take-over-none", title: "Settings: From other agents, nothing found", notes: "None of the three has anything set up here.", width: 1060, height: 820, render: () => <CodingDemo press={["Open: From other agents", "Look for them"]} others={[]} /> },
   { id: "settings/tools", title: "Settings: Tools", notes: "What each plugin tool may do, and whether bots are offered it (two short lines above the rows).", width: 1060, height: 820, render: () => <SettingsDemo start="tools" tools={TOOLS} /> },
   { id: "settings/devices", title: "Settings: Devices", notes: "The paired devices; removing one asks on a card first. At the foot, how agents reach your other environments: Attached, or By folder (Beta 1), from the one settings list.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" /> },
+  ...GROUP_STORIES,
   { id: "settings/usage", title: "A section a plugin adds: Usage", notes: "Usage is the usage plugin's (`settings.section`), after MOSS's own; a stand-in draws its page here.", width: 1060, height: 820, render: () => <SettingsDemo start="moss-usage#settings" extra /> },
   { id: "settings/pairing", title: "Settings: pairing a device", notes: "Another device is in: a card on this environment draws the four words, and the person compares them with the other screen. The page never has them. Make main asks on a card too.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ checking: true, peerName: "Pixel" }} /> },
   { id: "settings/pairing-card-short", title: "Settings: a pairing, the card over it (a short name)", notes: "Settings stays open on Devices with one line saying what to do; the card with the four words, numbered, and the other device's name and kind in view, sits over the page's body, inside Settings.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ checking: true, peerName: "Pixel" }} cards={<PairCardFrame name="Pixel" />} /> },

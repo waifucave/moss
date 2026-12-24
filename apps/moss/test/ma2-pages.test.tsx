@@ -798,10 +798,10 @@ describe("Settings", () => {
     const redraw = async (): Promise<void> => { await act(async () => { r.rerender(draw()); }); };
     const device = (name: string) => [...r.container.querySelectorAll<HTMLElement>(".cl-settings__row[data-item]")].find((el) => el.querySelector(".cl-settings__label")?.textContent === name)!;
     await until(() => device("Phone") !== undefined);
-    // This computer has no Remove button; the phone does. A row says what the device is and when it was seen.
+    // This computer, the main one, hands that role on and has no Remove button; the phone does. A row says what the device is and when it was seen.
     const buttons = (name: string) => [...device(name).querySelectorAll("button")].map((b) => b.textContent);
     expect(buttons("Phone")).toEqual(["Rename", "Remove"]);
-    expect(buttons("Studio")).toEqual(["Rename"]);
+    expect(buttons("Studio")).toEqual(["Rename", "Transfer main"]);
     expect(device("Phone").querySelector(".cl-settings__detail")?.textContent).toMatch(/^Phone · MOSS · MOSS Code · Last seen /);
     expect(device("Studio").querySelector(".cl-settings__detail")?.textContent).toBe("Environment · This device · Main · Online now");
     expect(callsOf(e, "device.pair.begin").length).toBe(0);

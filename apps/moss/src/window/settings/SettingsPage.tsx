@@ -195,10 +195,10 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const values: SettingsValues = {
     ...EMPTY_VALUES,
     levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), level: c.level, ...(c.screenUnavailable ? { screenUnavailable: c.screenUnavailable } : {}) })),
-    devices: s === undefined || s.devices === "waiting" ? [] : s.devices.map((d) => ({
+    devices: s === undefined || s.devices === "waiting" ? [] : [...s.devices.map((d) => ({
       id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : d.kind === "browser" ? "web" as const : "computer" as const, ...(d.apps ? { apps: d.apps } : {}), ...(d.here ? { here: true } : {}), ...(d.main ? { main: true } : {}),
       ...(d.online ? { online: true } : {}), ...(d.lastSeen !== undefined ? { lastSeen: d.lastSeen } : {}),
-    })),
+    })), ...(s.removedHere ?? []).map((d) => ({ id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : "computer" as const, removedHere: true }))],
     plugins: listed.plugins,
     ...(props.botsRun ? { botsRun: props.botsRun.state === "paused" ? `Bots paused. Can't reach ${props.botsRun.name ?? "the other environment"}` : `Bots running on ${props.botsRun.name ?? "another environment"}` } : {}),
     appearance: { ...EMPTY_VALUES.appearance, theme: theme ?? "system", appIcon: appIcon as SettingsValues["appearance"]["appIcon"] },
@@ -227,6 +227,8 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
         onSetAvailability: (server, tool, availability) => act("tool.setAvailability", { server, ...(tool !== undefined ? { tool } : {}), availability }, listed.reload, "The tool wasn't changed. Try again."),
         onTakeBackRule: (server, tool, bot) => act("tool.takeBackRule", { server, tool, bot }, listed.reload, "The rule wasn't taken back. Try again."),
         onMakeMain: (device) => act("main.set", { device }, load, "The main environment wasn't changed. Try again."),
+        onLeave: () => act("device.leave", {}, load, "Nothing was changed. Try again."),
+        onAddBack: (id) => act("device.addBack", { id }, load, "The device wasn't added. Try again."),
         ...(listed.oneAtATime !== undefined ? { oneAtATime: listed.oneAtATime, onPickActive: (point, entry) => act("point.active.set", { point, entry }, listed.reload, "The choice wasn't kept. Try again.") } : {}),
       } satisfies Partial<Parameters<typeof SettingsModal>[0]> : {})}
       onRemoveDevice={(id) => { setFailure(undefined); void bridge().removeDevice(id).then((ok) => { if (!ok) setFailure("The engine didn't take it."); }); }}
