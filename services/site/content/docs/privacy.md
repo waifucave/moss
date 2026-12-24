@@ -1,6 +1,6 @@
 ---
 title: What leaves your environment
-description: What MOSS keeps on your environment, and every connection it makes: to your model provider, to Exa for web searches, to GitHub for updates, between your devices, for webhook routines, and to wherever a plugin or a download you OK'd goes.
+description: What MOSS keeps on your environment, and every connection it makes: to your model provider, to MOSS Cloud if you turn it on, to Exa for web searches, to GitHub for updates, between your devices, for webhook routines, and to wherever a plugin or a download you OK'd goes.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release. MOSS's privacy policy comes with the release; this page says what the code does.
@@ -34,6 +34,19 @@ With OpenAI's and xAI's own APIs, MOSS keeps one connection per conversation and
 
 Coding agents you install, such as Claude Code or Codex, talk to their own company under your account with them, by their own terms. MOSS starts them; it doesn't sit between them and their company.
 
+## MOSS Cloud, if you turn it on
+
+MOSS Cloud is a model you can use with no key and no subscription, free up to an amount that is new each day. It is off until you turn it on, in the setup guide or in Settings, and it needs a WaifuCave account. Being signed in to that account alone turns nothing on.
+
+While it is on, whatever runs on its model goes to a WaifuCave server, `cloud.waifucave.com`, and from there to the company that runs the model for it: the same things a bot sends to a provider of your own, listed above, and the background jobs with them.
+
+- **The server keeps none of it.** It passes each request on and the answer back, and writes neither down, also not in a log or with an error.
+- **It keeps what you used**: for each day, how much, as an amount and a number of requests, under a number made from your account. That goes after 60 days, and at once when you delete your account. It also keeps how large the last 50 answers of everybody together were, with no account.
+- **It sees** your account's id, your environment's IP address and which requests belong to one conversation, as every request brings them. None of these goes on to the company that runs the model: it gets the messages, the tools and a number for the conversation that says nothing about you.
+- **What that company does with a request** is for its own terms to say.
+
+Your environment asks the server how much of your day is used, at most once a minute while something shows it and every half hour otherwise. Turn MOSS Cloud off in Settings under **Keys and sign-ins**, and nothing goes there any more.
+
 ## Your voice provider
 
 With a voice set up (MOSS comes with a plugin for Fish Audio), the replies a bot speaks go to that provider as text, and what you say while you hold the talk button or dictate goes to it as sound, with your own key. With **This Mac**, what macOS itself offers, nothing goes: your Mac writes it down and speaks on its own. You can pick OpenAI, Google, xAI or OpenRouter to write down what you say to your coding sessions, and to bots whose own voice doesn't listen: then it goes to that one, from OpenRouter on to OpenAI. Until you pick one, none of them gets anything.
@@ -65,7 +78,7 @@ When you pair your environments and phones:
 - **Public time servers** at Cloudflare and Google keep your devices' clocks in step while they are linked.
 - The [phone apps](/docs/phones/) connect to your environments to get your conversations and files. Phone push notifications are not available yet.
 
-If you signed in to an account at WaifuCave, **Delete account** in Settings, or `moss account delete` in a terminal, deletes it for good: your sign-in, your devices' list with their names and keys, your phones' push addresses (once phone notifications run), your environments' webhook keys and the webhooks waiting for them. Your other environments and phones sign out the next time they reach WaifuCave. Your conversations, bots, memory, settings and files, and your providers' keys, stay on your environment.
+If you signed in to an account at WaifuCave, **Delete account** in Settings, or `moss account delete` in a terminal, deletes it for good: your sign-in, your devices' list with their names and keys, your phones' push addresses (once phone notifications run), your environments' webhook keys and the webhooks waiting for them, and what MOSS Cloud counted for you. Your other environments and phones sign out the next time they reach WaifuCave. Your conversations, bots, memory, settings and files, and your providers' keys, stay on your environment.
 
 ## Webhook routines
 

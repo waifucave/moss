@@ -5,7 +5,7 @@ description: MOSS has a small model of its own, and works best with yours. This 
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
 
-MOSS comes with a small model of its own. Where your computer can run it, it answers with no account and no internet. For everything else a bot talks through a model provider you add: an account or API key of your own, or a model server running on your own environment. What you write, and what a bot reads to answer you, goes to that provider, with your key or sign-in. [What leaves your environment](/docs/privacy/) has the rest.
+MOSS comes with a small model of its own. Where your computer can run it, it answers with no account and no internet. For everything else a bot talks through a model provider you add: an account or API key of your own, a model server running on your own environment, or [MOSS Cloud](#moss-cloud), which is free up to an amount each day. What you write, and what a bot reads to answer you, goes to that provider, with your key or sign-in. [What leaves your environment](/docs/privacy/) has the rest.
 
 ## The setup guide
 
@@ -16,6 +16,8 @@ For a fresh setup, choose **I’m new**.
 ### Step 1. Choose a provider
 
 Choose a suggested provider or open **More providers** and search. Sign in through the browser or enter the provider’s API key in the setup form. For Anthropic, use an API key. A Claude subscription won’t work here.
+
+With no key and no subscription, choose **MOSS Cloud** and sign in with Discord or Google.
 
 If you use a local model server such as Ollama or LM Studio, start it and press **Check again**. If it has no models, add one on the server first.
 
@@ -30,7 +32,7 @@ Open the model row and pick a model. If the model offers effort levels, open **A
 
 ## Adding or changing a provider later
 
-In Settings, **Keys and sign-ins** lists every provider and voice your plugins bring, each marked **Key saved**, **Signed in**, **No key** or **Signed out**:
+In Settings, **Keys and sign-ins** lists every provider and voice your plugins bring, each marked **Key saved**, **Signed in**, **No key** or **Signed out**. [MOSS Cloud](#moss-cloud) is there too, with **Turn off** where it is on:
 
 - **Replace key** puts a new key in place of the old one.
 - **Sign out** removes a key or a sign-in. It asks you on a card first.
@@ -39,6 +41,16 @@ In Settings, **Keys and sign-ins** lists every provider and voice your plugins b
 If your default model's provider is signed out (a key removed, a sign-in that lapsed), a line across the top of the window names the model and the provider, with a **Sign in** button that opens the guide where you sign in.
 
 Claude Opus 5.6 needs 30-day data retention. If your Anthropic organisation doesn't allow that, Anthropic refuses the model: a chat that runs on your default model then offers Claude Opus 5.5, which works without it, and one press makes it your default and answers your message. A bot or session with Claude Opus 5.6 as its own model keeps it and says what is wrong.
+
+## MOSS Cloud
+
+MOSS Cloud is one model, Muse Ember 1.1, that you use with your WaifuCave account instead of a key. It is free. How much you can use is new each day, at midnight UTC, and counts for your account over all your environments; when many people use it, each one's share of a day is smaller. If it is all you have added, it becomes your default model.
+
+- **Turn it on** in the setup guide, or in Settings under **Keys and sign-ins**. Your messages then go through a WaifuCave server to the company that runs the model; [What leaves your environment](/docs/privacy/#moss-cloud-if-you-turn-it-on) says what is kept.
+- **How much of today is used** stands with your other plans, under **Usage**.
+- **When it is used up**, the conversation says until when. Your message waits and is answered by itself then; work that was under way goes on where it stopped. To go on at once, pick another model: the local one, or one of a provider you add.
+
+Muse Ember is a small, quick model. For long or difficult work a stronger model of a provider of your own does better.
 
 ## One bot, its own model
 
