@@ -87,7 +87,8 @@ object Typed {
         id = r.id, kind = kind(r.kind), bot = r.bot, parent = r.parent, computer = r.computer, title = r.title, status = status(r.status),
         startedAt = r.startedAt, updatedAt = r.updatedAt, backend = r.backend, model = r.model, root = r.root, branch = r.branch,
         changes = r.changes?.toInt(), needsYou = r.needsYou?.let { NeedsYou(it.cards.toInt(), it.questions.toInt()) },
-        waiting = r.waiting?.let { SessionWaiting(it.tasks.toInt(), it.children.toInt()) }, archived = r.archived, pinned = r.pinned,
+        waiting = r.waiting?.let { SessionWaiting(it.tasks.toInt(), it.children.toInt(), it.app) }, archived = r.archived, pinned = r.pinned,
+        sideOf = r.sideOf,
         level = r.level, // the core keeps only the five ids it knows; none (an older engine) means the session follows its computer's level
         icon = r.icon, // the person's pick (`SessionIcon`'s form is checked by the core); one this phone doesn't draw falls back to the default pick
     )
@@ -229,7 +230,7 @@ object Typed {
         if (q == null || q.questions.isEmpty()) return null
         return AskQuestion(q.callId, q.questions.map { p ->
             AskQuestion.Part(p.header, p.question, p.options.map { AskQuestion.Option(it.label, it.description, it.preview) }, p.multiSelect)
-        })
+        }, q.canSkip)
     }
 
     /** A backend a person can start here: user-startable and installed on the computer this phone is linked to. */

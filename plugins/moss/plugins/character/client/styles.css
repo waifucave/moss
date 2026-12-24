@@ -54,4 +54,6 @@
 .cl-figure-settings__own-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--moss-space-xs); }
 .cl-figure-settings__own-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--moss-space-s); }
 .cl-figure-settings__add { display: flex; gap: var(--moss-space-s); flex-wrap: wrap; }
+/* Settings' own rows stand on each other, as on its other pages. */
+.cl-figure-settings > .cl-settings__row + .cl-settings__row { margin-top: calc(-1 * var(--moss-space-s)); }
 .cl-figure-settings__said { margin: 0; color: var(--moss-color-text-muted); }

@@ -16,7 +16,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { moveNotificationSettings } from "./notification-settings";
 import { themeSourceOf } from "./theme-source";
-import { tellCardPages } from "./sealed-scheme";
+import { isCardFrame, tellCardPages } from "./sealed-scheme";
 import { captureOne, captureWindows, surfaceName as captureName, type CaptureDeps, type WindowLike } from "./capture";
 import { openWindow, OPEN_TARGETS } from "./open";
 import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, type RenderHandle } from "./render";
@@ -69,6 +69,7 @@ import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinV
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { Notifications } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
+import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
 import { SystemKey, systemKey } from "./system-key";
 import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
@@ -89,10 +90,15 @@ import { drawerExempt, overlayStandsDown, surfacesReport } from "./host-stacking
 import { giveKeyBack, handBack as islandKeyHandBack, shrank as boundsShrank } from "./island-key";
 import { FocusHandBack } from "./focus-handback";
 import { RemoteViews } from "./browser/remote-view";
+import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
+import { FloatingPicture } from "./float/controller";
+import { canFloat, type Floating } from "./float/model";
+import { electronFloatWindow } from "./float/window";
 import { streamCommandOf } from "./browser/stream-command";
 import { electronRemoteViewport } from "./browser/remote-viewport";
 import { TabFrameSender, tabStreamData } from "./browser/frame-sender";
-import { NDJSON_MAX_LINE_BYTES, SURFACE_MOUNTS, type HostState, type MountList } from "@waifucave/moss-protocol";
+import { NDJSON_MAX_LINE_BYTES, SURFACE_MOUNTS, type HostState, type MountList, type SessionView } from "@waifucave/moss-protocol";
+import { WaitingSessions } from "./waiting";
 // lane HS: end
 import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs } from "./prefs";
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
@@ -645,6 +651,7 @@ async function ready(): Promise<void> {
       // Each shell hears which sessions are in windows of their own (one place at a time), whenever it says where it is.
       tellSessionWindows(id);
       tellNotices(id);
+      tellFloating(id);
       // What the main window shows is its presence too (lane RT): a new tab is reported at once.
       if (mainWindow !== undefined && !mainWindow.isDestroyed() && id === mainWindow.id && presence.showingChanged(showingOf(state))) void reportPresence();
     },
@@ -684,6 +691,12 @@ async function ready(): Promise<void> {
       else browserAreaFrames.gone(mount);
     },
     noteBrowserWatch: (watch) => { browserWatches.add(watch); },
+    watchAgain: (params) => {
+      const b = screenBack, p = (params ?? {}) as { computer?: unknown; display?: unknown };
+      if (b === undefined || Date.now() > b.until || p.computer !== b.computer || p.display !== b.display) return false;
+      screenBack = undefined;
+      return true;
+    },
     showsTab: (_windowId, mount, tab) => viewBindings.bound(mount) === tab,
     noteBrowserResult: (mount, method, params, result) => viewBindings.note(mount, method, params, result),
     treeRequest: async (method, params) => {
@@ -794,20 +807,7 @@ async function ready(): Promise<void> {
     // (`session.setLevel`): main's own question, a
     // native dialog over the window that the page can't draw or answer; only a yes sends the engine `confirmed`. A headless
     // run has no one to ask: no.
-    confirmFullyAutomatic: async (windowId, q) => {
-      // A headless test-marked or acceptance build answers as the harness wrote (MOSS_TEST_QUESTION_FILE: `yes`, else Cancel) and logs what was asked;
-      // a release compiles that out and always asks the person.
-      if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && process.env.MOSS_TEST_QUESTION_FILE) {
-        log(`test: main asked ${q.session === true ? "Set this session to" : `Set ${q.environment} to`} ${q.choice}?`);
-        try { return readFileSync(process.env.MOSS_TEST_QUESTION_FILE, "utf8").trim() === "yes"; } catch { return false; }
-      }
-      if (headless || preview) return false;
-      const where = q.self ? "this environment" : q.environment;
-      const parent = BrowserWindow.fromId(windowId);
-      const options = { type: "question" as const, ...(q.session === true ? { message: `Set this session to ${q.choice}?`, detail: "It will act without asking first. You can lower it again under its message box." } : { message: `Set ${where} to ${q.choice}?`, detail: `Agents on ${where} will act without asking first. You can lower it again in Settings.` }), buttons: ["Cancel", q.choice], defaultId: 0, cancelId: 0, noLink: true };
-      const r = parent !== null && !parent.isDestroyed() ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
-      return r.response === 1;
-    },
+    confirmFullyAutomatic: askFullyAutomatic,
     terminalInput: (windowId, frameId, pluginId, terminalId, input) => terminalInput(windowId, frameId, pluginId, terminalId, input),
     // The sealed path (E-M3): the frame's own channel; the click's are the frame's own gates (IOv2, the trusted press,
     // the hour it stood visible), and here the app signs with the answer key over the card's id and hash and takes the
@@ -889,6 +889,20 @@ async function ready(): Promise<void> {
         if (ready !== undefined && "refused" in ready) return { accepted: false, key: "changed", reason: `this desktop's answer key isn't the one MOSS holds for it (${why.slice(0, 120)})` };
         return { accepted: false, reason: "this desktop's answer key isn't registered yet" };
       }
+      // The menu's "Allow and switch to ...": the same answer, and the session's next higher level with it. Fully automatic asks first, in main's own
+      // question, and a no there answers nothing.
+      const step = sealed.lookOf(token) === "next" ? runtime.nextLevels.get(cardOfPress ?? "") : undefined;
+      const session = cardOfPress === undefined ? undefined : sealed.get(cardOfPress)?.session;
+      if (sealed.lookOf(token) === "next" && (step === undefined || session === undefined)) return { accepted: false, again: true, reason: NOT_CHECKED_REASON };
+      if (step?.level === "automatic" && !(await askFullyAutomatic(from ?? 0, { environment: "", self: true, choice: "Fully automatic", session: true }))) return { accepted: false, again: true, reason: "Nothing was changed." };
+      // What the person wrote to go with it reaches the agent as their message, just before the answer lets it go on: so it has both at once, for a yes
+      // and for a no (the agents' own protocol carries no words with an answer). It waits its turn where an agent takes none mid-turn.
+      const note = cardOfPress === undefined ? undefined : cardNotes.get(cardOfPress);
+      if (note !== undefined && session !== undefined) {
+        const went = await client.request("user.send", { to: { session }, text: note, clientMessageId: randomUUID() }, 15_000).then(() => true, (err: unknown) => { log(`card: the note for ${cardOfPress} wasn't taken (${why(err)})`); return false; });
+        if (!went) return { accepted: false, again: true, reason: "Your note couldn't be sent, so nothing was answered." };
+        cardNotes.drop(cardOfPress!);
+      }
       // lane HS: the host's proof names its program (card-answer/3).
       const out = sealed.buildAnswer(token, option_, children, senderKey, key, signedDevice ?? "", undefined, program === "host" ? "host" : undefined);
       if ("error" in out) { log(`sealed: answer refused (${out.error})`); return { accepted: false, reason: out.error }; }
@@ -905,6 +919,8 @@ async function ready(): Promise<void> {
       }
       sealed.confirmedAnswer(out.card.id, true);
       log(`sealed: answer accepted for ${out.card.id}`);
+      if (step !== undefined && session !== undefined) void client.request("session.setLevel", { id: session, level: step.level, ...(step.level === "automatic" ? { confirmed: true } : {}) }, 15_000)
+        .then(() => log(`card: the session of ${out.card.id} is at ${step.level}`), (err: unknown) => log(`card: the session of ${out.card.id} keeps its level (${why(err)})`));
       return { accepted: true };
     },
     // A sealed frame's page reports its own visibility (IOv2). When a card's approve and deny buttons both show,
@@ -977,6 +993,44 @@ async function ready(): Promise<void> {
       else for (const w of BrowserWindow.getAllWindows()) missWatch.heard(w.id);
       log(`sealed: press on ${cardId} ${sealed.elementOf(token) ?? "?"} in ${surfaceName(sealed.windowOf(token))}: ${what}`);
     },
+    // The key that allows a card: only the press this process saw come to that very frame, and only that card's button with the key's caps, showing
+    // in that window. The button's own page then answers, by the same checks as for a click.
+    cardKey: (windowId, cardId, frameId) => {
+      const nothing = (said: string): false => { log(`sealed: the key for ${cardId} did nothing (${said})`); return false; };
+      if (!cardKeys.take(windowId, frameId)) return nothing("no press seen in that frame");
+      const token = sealed.keyButton(cardId, windowId);
+      const win = BrowserWindow.fromId(windowId);
+      if (token === undefined || win === null || win.isDestroyed()) return nothing("its button isn't showing");
+      const page = win.webContents.mainFrame.framesInSubtree.find((f) => !f.detached && isCardFrame(f.url) && new URL(f.url).searchParams.get("token") === token);
+      if (page === undefined) return nothing("its button's page is gone");
+      log(`sealed: the key for ${cardId}`);
+      page.send("moss:sealed-key");
+      return true;
+    },
+    cardNote: (cardId, text) => { if (sealed.get(cardId)?.session !== undefined) cardNotes.set(cardId, text); },
+    readStep: async (cardId) => {
+      const card = sealed.get(cardId);
+      const command = (card?.fields as { command?: { code?: unknown } } | undefined)?.command?.code;
+      const client = pair.client;
+      if (runtime.steps.has(cardId) || card?.session === undefined || typeof command !== "string" || client === undefined) return;
+      const r = await client.request<{ events?: { type?: string; argsJson?: string }[] }>("session.history", { id: card.session, limit: 60 }, 5_000).catch(() => undefined);
+      const words = stepOf(command, r?.events ?? []);
+      if (runtime.steps.size > 200) runtime.steps.delete(runtime.steps.keys().next().value!);
+      if (words !== undefined) runtime.steps.set(cardId, words);
+    },
+    readNextLevel: async (cardId) => {
+      runtime.nextLevels.delete(cardId);
+      const card = sealed.get(cardId);
+      const client = pair.client;
+      if (card?.session === undefined || card.bot !== undefined || client === undefined) return;
+      const [s, c] = await Promise.all([
+        client.request<{ session?: { kind?: string; bot?: string; computer?: string; level?: string } }>("session.get", { id: card.session }, 5_000),
+        client.request<{ computers?: { name?: string; level?: string }[] }>("computer.list", {}, 5_000),
+      ]).catch(() => [undefined, undefined] as const);
+      if (s?.session?.kind !== "coding" || s.session.bot !== undefined) return;
+      const next = nextLevel(s.session.level ?? c?.computers?.find((x) => x.name === s.session!.computer)?.level);
+      if (next !== undefined) runtime.nextLevels.set(cardId, next);
+    },
     // The app's own card page says how tall it is: its window fits it, within a sane range, from the top where it stands.
     // The Review on the app's own card page: the core's `plugin.review` for the card that page shows (its `own` token),
     // read back to that page alone, as text.
@@ -1025,8 +1079,8 @@ async function ready(): Promise<void> {
         if (!sends.takeIn(windowId, frameId, arrived)) return refuse(`the main process saw no key press or click land in this frame just before (${sends.whyNot(windowId, frameId, arrived)})`, "the user's words go only right after their own key press or click");
       }
       // A refusal of the engine's with a sentence for the person reaches the composer as that sentence, marked (ui/engine-send.ts).
-      if (files.length > 0 && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why);
-      return requestUserSend(client, { to: target, text: message.text, ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, log, why);
+      if (files.length > 0 && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why, message.wait === true);
+      return requestUserSend(client, { to: target, text: message.text, ...(message.wait === true && "session" in target ? { wait: true } : {}), ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, log, why);
     },
     windowDrag: (windowId, shell) => {
       const win = BrowserWindow.fromId(windowId);
@@ -1358,10 +1412,36 @@ sealed.onMinted = (cardId, element, windowId) => {
 const botNames = new Map<string, string>();
 /** Coding sessions may have no title yet when their first command needs approval. */
 const sessionNames = new Map<string, string>();
+/** The sessions that wait for the person: the first rows of the bell's list in MOSS Code's windows, which read it again as they change. */
+/** Who waits, once for all of this app: the bell's rows, and the small window's mark (`waits`, told when a session's answer to that turns). */
+const waiting = new WaitingSessions((id) => floatNow?.sessionChanged(id));
+function tellBell(): void {
+  if (program !== "code") return;
+  for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
+  tellNotices();
+}
 function rememberSession(row: { id?: string; title?: string; backend?: string }): void {
   const name = row.title?.trim() || row.backend;
   if (row.id && name) sessionNames.set(row.id, name.slice(0, 100));
 }
+/** Main's own question before Fully automatic: a native dialog over the window that no page can draw or answer. A headless run has no one to ask: no. */
+async function askFullyAutomatic(windowId: number, q: { environment: string; self: boolean; choice: string; session?: boolean }): Promise<boolean> {
+  // A headless test-marked or acceptance build answers as the harness wrote (MOSS_TEST_QUESTION_FILE: `yes`, else Cancel) and logs what was asked;
+  // a release compiles that out and always asks the person.
+  if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && process.env.MOSS_TEST_QUESTION_FILE) {
+    log(`test: main asked ${q.session === true ? "Set this session to" : `Set ${q.environment} to`} ${q.choice}?`);
+    try { return readFileSync(process.env.MOSS_TEST_QUESTION_FILE, "utf8").trim() === "yes"; } catch { return false; }
+  }
+  if (headless || preview) return false;
+  const where = q.self ? "this environment" : q.environment;
+  const parent = BrowserWindow.fromId(windowId);
+  const options = { type: "question" as const, ...(q.session === true ? { message: `Set this session to ${q.choice}?`, detail: "It will act without asking first. You can lower it again under its message box." } : { message: `Set ${where} to ${q.choice}?`, detail: `Agents on ${where} will act without asking first. You can lower it again in Settings.` }), buttons: ["Cancel", q.choice], defaultId: 0, cancelId: 0, noLink: true };
+  const r = parent !== null && !parent.isDestroyed() ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
+  return r.response === 1;
+}
+/** The key that allows a card, as this process saw it, and what the person wrote to go with their answers (card-extras.ts). */
+const cardKeys = new CardKeys();
+const cardNotes = new CardNotes();
 /** What each window's shell last said of its place (`app.open` waits on it). */
 const shellStates = new Map<number, ShellState>();
 /** What each window's shell could close now (its panel's tabs and its session strip's), for the close chord. */
@@ -1740,6 +1820,7 @@ function restack(): void {
     if (floating !== noticesFloating) {
       noticesFloating = floating;
       for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices-placement", floating });
+      tellNotices();
     }
   }
   for (const s of surfaces.values()) applyVisibility(s);
@@ -1956,9 +2037,11 @@ function makePair(): Pair {
       void refreshBotNames(client);
       void refreshMenuShard(client);
       sessionNames.clear();
-      void client.request<{ sessions: { id: string; title?: string; backend?: string }[] }>("session.list", { kinds: ["coding", "agent"] })
+      void client.request<{ sessions: SessionView[] }>("session.list", { kinds: ["coding", "agent"] })
         .then(({ sessions }) => {
-          if (pair.client === client) for (const row of sessions) if (!sessionNames.has(row.id)) rememberSession(row);
+          if (pair.client !== client) return;
+          for (const row of sessions) if (!sessionNames.has(row.id)) rememberSession(row);
+          if (waiting.list(sessions)) tellBell();
         }).catch(() => undefined);
       // The session windows kept from the last run open again (once; a list that can't be read yet is tried on the next connection).
       void restoreSessionWindows(client);
@@ -2104,7 +2187,8 @@ function makePair(): Pair {
   // Every message from the daemon is checked against lane B's schemas before it changes anything.
   p.onNotification((method, params) => {
     // lane HS: a view's picture of a host's tab (`browser.view.open`'s stream), drawn in the panel that opened it.
-    if (method === "picture.frame" && program === "code" && params !== null && typeof params === "object") { remoteViewsNow?.frame(params as never); return; }
+    if (method === "picture.frame" && program === "code" && params !== null && typeof params === "object") { remoteViewsNow?.frame(params as never); floatNow?.frame(params as never); return; }
+    if (program === "code") floatScreensNow?.notification(method, params);
     if (method !== CORE_EVENT_NOTIFICATION || params === null || typeof params !== "object") return;
     const type = (params as { type?: unknown }).type;
     if (type === "lease_changed" && program === "code") {
@@ -2168,8 +2252,18 @@ function makePair(): Pair {
       }
     }
     if (type === "session_changed") {
-      const row = (params as { session?: { id: string; title?: string; backend?: string } }).session;
-      if (row) rememberSession(row);
+      const row = (params as { session?: SessionView }).session;
+      if (row) {
+        rememberSession(row);
+        if (waiting.hear(row)) tellBell();
+      }
+    }
+    if (type === "session_removed") {
+      const id = (params as { id?: unknown }).id;
+      if (typeof id === "string") {
+        if (waiting.gone(id)) tellBell();
+        floatNow?.sessionRemoved(id);
+      }
     }
     if (type === "card_requested") {
       const parsed = CardRequestedEvent.safeParse(params);
@@ -2180,7 +2274,7 @@ function makePair(): Pair {
     if (type === "host_changed") hostStatusHeard(params);
     // lane HS: the host's tabs, for the panel that shows them while the window runs no pages.
     if (type === "tab_changed" && program === "code") { const t = TabChangedEvent.safeParse(params); if (t.success) remoteViews().tabChanged(t.data.tab); }
-    if (type === "tab_closed" && program === "code") { const t = TabClosedEvent.safeParse(params); if (t.success) remoteViews().tabClosed(t.data.id); }
+    if (type === "tab_closed" && program === "code") { const t = TabClosedEvent.safeParse(params); if (t.success) { remoteViews().tabClosed(t.data.id); floatNow?.tabClosed(t.data.id); } }
     if (type === "card_placed") {
       const parsed = CardPlacedEvent.safeParse(params);
       if (parsed.success) {
@@ -2263,17 +2357,21 @@ async function refreshMenuShard(client: DaemonClient) {
   } catch { /* Keep the last known design while settings are unavailable. */ }
 }
 
-type MenuDestination = { session: string } | { newSession: true };
+type MenuDestination = { session: string; panel?: Floating["of"] } | { newSession: true };
 const menuDestinations = new Map<number, MenuDestination>();
 function sendMenuDestination(id: number, target: MenuDestination) {
-  if ("session" in target) runtime.command(id, "open-session", { session: target.session });
+  if ("session" in target) runtime.command(id, "open-session", {
+    session: target.session,
+    ...(target.panel?.kind === "page" ? { panel: "browser", page: target.panel.tab } : {}),
+    ...(target.panel?.kind === "screen" ? { panel: "screen", computer: target.panel.computer, display: JSON.stringify(target.panel.display) } : {}),
+  });
   else runtime.command(id, "open-new-session");
 }
 
 async function openMenuDestination(target: MenuDestination) {
   if ("session" in target) {
     const own = sessionWindows.windowOf(target.session);
-    if (liveWin(own)) { bringSessionWindow(own); return; }
+    if (liveWin(own)) { bringSessionWindow(own); if (target.panel !== undefined) sendMenuDestination(own.id, target); return; }
   }
   const win = await openMainWindow();
   if (!win) throw new Error("MOSS Code is not ready");
@@ -2369,11 +2467,58 @@ function remoteViews(): RemoteViews {
   return remoteViewsNow;
 }
 
+// What the side panel shows live, in a small window above the other apps (float/): one at a time, asked for by a window's shell.
+let floatNow: FloatingPicture | undefined;
+let floatScreensNow: RemoteScreens | undefined;
+/** The screen the person just brought back from the small window: that press is the panel's to watch it again, once. */
+let screenBack: { computer: string; display: number; until: number } | undefined;
+const floats = canFloat({ platform: process.platform, wayland: session_ === "wayland" });
+function floating(): FloatingPicture {
+  if (floatNow !== undefined) return floatNow;
+  const ask = <T = unknown>(method: string, params: unknown, timeoutMs = 10_000): Promise<T> => (pair?.client === undefined ? Promise.reject(new Error("MOSS Code isn't connected.")) : pair.client.request<T>(method, params, timeoutMs));
+  const screens = floatScreensNow = new RemoteScreens({ request: ask });
+  const live = floatNow = new FloatingPicture({
+    request: ask, screens, log,
+    tab: (id) => remoteViews().tab(id),
+    waits: (session) => waiting.waits(session),
+    makeWindow: (f, name, hooks) => electronFloatWindow(f, name, hooks, {
+      webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: false, offscreen: false }),
+      watch: (win) => { floatWindows.add(win); win.on("closed", () => floatWindows.delete(win)); watchWindow(win); },
+      headless,
+      near: () => workAreaAt(undefined),
+    }),
+    back: (f, to) => {
+      if (to === "panel" && f.of.kind === "screen") screenBack = { computer: f.of.computer, display: f.of.display.id, until: Date.now() + 15_000 };
+      void openMenuDestination({ session: f.session, ...(to === "panel" ? { panel: f.of } : {}) }).catch((err: unknown) => log(`float: MOSS Code didn't come forward: ${why(err)}`));
+    },
+    told: (_now, problem) => tellFloating(undefined, problem),
+  });
+  screens.onData((session, bytes) => live.data(session, bytes));
+  screens.onEnd((session, reason) => live.screenOver(session, reason));
+  return live;
+}
+const floatWindows = new Set<BrowserWindow>();
+/** The floating window's page, and it alone, watches the screen it was opened for. */
+const fromFloat = (e: { sender: Electron.WebContents; senderFrame: Electron.WebFrameMain | null }): boolean => [...floatWindows].some((w) => !w.isDestroyed() && w.webContents === e.sender && e.senderFrame === w.webContents.mainFrame);
+ipcMain.handle("moss:float-watch", (e) => (fromFloat(e) && floatNow !== undefined ? floatNow.watch() : { ok: false, why: "There is no screen to show." }));
+ipcMain.handle("moss:float-write", (e, session: unknown, bytes: unknown) => { if (fromFloat(e) && floatNow?.holds(session) === true && bytes instanceof Uint8Array) return floatScreensNow?.write(session, bytes); });
+ipcMain.on("moss:float-consumed", (e, session: unknown, bytes: unknown) => { if (fromFloat(e) && floatNow?.holds(session) === true && typeof bytes === "number") floatScreensNow?.consumed(session, bytes); });
+/** Each shell hears whether its panel's picture can float here, what floats now, and why the last press came to nothing. */
+function tellFloating(only?: number, problem?: string): void {
+  const now: Floating | undefined = floatNow?.now;
+  for (const w of appWindows()) if (only === undefined || w.id === only) runtime.rootPartMessage(w.id, { type: "floating", ...(floats.can ? {} : { cannot: floats.why }), ...(now === undefined ? {} : { now }), ...(problem === undefined ? {} : { problem }) });
+}
+/** With no window of MOSS Code's left, nothing is there to lead back to. */
+function floatWithoutWindow(): void {
+  if (floatNow?.now !== undefined && appWindows().length === 0) floatNow.close();
+}
+
 /** `host_changed`, or `host.status`'s answer: the window's mount follows; a host the engine gave up on is said once. */
 function hostStatusHeard(params: unknown): void {
   const p = (params ?? {}) as { state?: unknown; gaveUp?: unknown };
   if (typeof p.state !== "string") return;
   hostStateNow = p.state as HostState;
+  if (hostStateNow !== "running" && hostStateNow !== "safe-mode") floatNow?.lost("pages");
   hostGaveUp = p.state === "absent" && p.gaveUp === true;
   applyMount();
   // B2 (never nowhere): a fallback held off for a card on the island is this window's again once nothing draws the island.
@@ -2597,6 +2742,8 @@ const pageDeps = {
   },
   page: () => corePage,
   noticesMayFloat: () => !sealed.anyPending(),
+  waiting: () => waiting.rows(),
+  openSession: (id: string) => void mainWindowAt(id),
   noticesRead: (any: boolean) => {
     if (any === noticesAny) return;
     noticesAny = any;
@@ -2670,7 +2817,7 @@ function stateChanged(s: PairState): void {
   bringWatch.connection(s.kind === "connected" || s.kind === "ahead" || s.kind === "behind");
   // The layers' connections go with the pair's; each opens again on its plugin's next call.
   updateConsent.reset();
-  if (s.kind !== "connected") { layerLinks.closeAll(); unsavedReport.disconnected(); }
+  if (s.kind !== "connected") { layerLinks.closeAll(); unsavedReport.disconnected(); floatScreensNow?.connectionLost(); floatNow?.lost("engine"); }
   // A new connection asks the daemon afresh: the earlier run of empty answers and its waits don't carry over.
   else {
     emptyAnswers = 0;
@@ -2786,6 +2933,7 @@ function exitApp(): void {
 /** Everything of leaving but the exit itself (an update's install quits the app its own way). */
 function leaveApp(): void {
   leaving = true;
+  floatNow?.close();
   unsavedReport.stop();
   installs.stop();
   updater?.stop();
@@ -2854,7 +3002,7 @@ function syncAppearance(): void {
 /** macOS: a Dock icon only while a window shows (never in a headless run). */
 function syncActivation(): void {
   if (process.platform !== "darwin" || headless) return;
-  const floating = new Set([...surfaces.values()].map((s) => s.win));
+  const floating = new Set([...[...surfaces.values()].map((s) => s.win), ...floatWindows]);
   const regular = appIsRegular(BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed()).map((w) => ({ visible: w.isVisible(), surface: floating.has(w) })));
   app.setActivationPolicy(regular ? "regular" : "accessory");
 }
@@ -2974,6 +3122,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     shellStates.delete(id);
     if (mainWindow === win) mainWindow = undefined;
     syncActivation();
+    floatWithoutWindow();
   });
   win.on("hide", syncActivation);
   // The pill steps aside while this window is in front, and comes back when it isn't.
@@ -3058,7 +3207,11 @@ function tellSessionWindows(only?: number): void {
 /** Whether the engine has notices, as the window last read them: each shell leaves their bell room in its first row. */
 let noticesAny = false;
 function tellNotices(only?: number): void {
-  for (const w of appWindows()) if (only === undefined || w.id === only) runtime.rootPartMessage(w.id, { type: "notices", any: noticesAny });
+  for (const w of appWindows()) if (only === undefined || w.id === only) {
+    // While a card waits the app draws nothing over the shell's frame, its bell neither: MOSS's own shell draws it, at the same place.
+    const own = sealed.anyPending() && runtime.shellFrames(w.id).length > 0;
+    runtime.rootPartMessage(w.id, { type: "notices", any: noticesAny, ...(own ? { waiting: waiting.rows() } : {}) });
+  }
 }
 
 /** The kept list, written a beat after the last change; never while the app is leaving (its windows close then, and open again next time). */
@@ -3125,6 +3278,7 @@ async function openSessionWindow(session: string, bounds: Rect | undefined, focu
       if (!leaving && !shuttingDown) { keepSessionWindows(true); tellSessionWindows(); }
     }
     syncActivation();
+    floatWithoutWindow();
     void reportPresence();
   });
   win.on("hide", syncActivation);
@@ -3185,6 +3339,9 @@ function sessionWindowAsk(windowId: number, raw: unknown): void {
   if (from === null || from.isDestroyed()) return;
   const isMain = liveWin(mainWindow) && mainWindow.id === windowId;
   const own = sessionWindows.sessionOf(from);
+  // The panel's sign (float/): only while this system keeps a window above the others; again on what floats, it ends.
+  if (ask.op === "float") { if (floats.can && (own === undefined || own === ask.session)) floating().open({ session: ask.session, of: ask.of }); return; }
+  if (ask.op === "unfloat") { floatNow?.close(); return; }
   if (ask.op === "title") {
     if (own !== undefined) from.setTitle(sessionWindowTitle(ask.title, identity.productName));
     return;
@@ -4283,6 +4440,7 @@ function watchWindow(win: BrowserWindow): void {
       const f = win.webContents.focusedFrame;
       if (f === null || f.detached) return;
       const frameId = `${f.processId}:${f.routingId}`;
+      if (isCardKey(input, process.platform === "darwin")) cardKeys.saw(id, frameId);
       let seen = keyFrames.get(id);
       if (seen === undefined) keyFrames.set(id, (seen = new Set()));
       seen.add(frameId);

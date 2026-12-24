@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildGallery } from "../gallery/build";
 import { families, panelSheets } from "../gallery/icon-sheet";
+import { sealedTextOf } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { mossIconNames } from "../../../../../packages/plugin-sdk/src/ui/icons";
 import { toolIconNames } from "../../../../../packages/plugin-sdk/src/ui/icons/tool";
 import { CATALOG_SNAPSHOT } from "../gallery/catalog";
@@ -20,6 +21,7 @@ import { filesStories } from "../../panel-files/gallery/stories";
 import { terminalStories } from "../../panel-terminal/gallery/stories";
 import { panelStories } from "../../panel/gallery/stories";
 import { settingsStories } from "../../settings/gallery/stories";
+import { settingsPages } from "../gallery/settings-pages";
 import { voiceStories } from "../gallery/voice-stories";
 import { stories as sidebarStories } from "../../sidebar/gallery/stories";
 import { pluginIndexStories } from "../../plugin-index/gallery/stories";
@@ -98,7 +100,7 @@ afterAll(async () => {
 describe("the gallery", () => {
   const all = [
     ...screenStories, ...conversationStories, ...composerStories, ...sidebarStories, ...panelStories,
-    ...terminalStories, ...diffStories, ...filesStories, ...settingsStories, ...voiceStories, ...pluginIndexStories,
+    ...terminalStories, ...diffStories, ...filesStories, ...settingsStories, ...settingsPages, ...voiceStories, ...pluginIndexStories,
     ...archiveStories, ...shellStories, ...startStories,
   ];
   /** The screens of a tab (a bot's, an agent's, a coding session's), not a page of its own. */
@@ -160,6 +162,13 @@ describe("the gallery", () => {
     }
   });
 
+  test("it is drawn with every stylesheet the shell lists", () => {
+    const shell = join(import.meta.dir, "..");
+    const listed = (JSON.parse(readFileSync(join(shell, "moss.json"), "utf8")) as { client: { css: string[] } }).client.css;
+    const main = readFileSync(join(shell, "gallery/main.tsx"), "utf8");
+    expect(listed.filter((file) => !main.includes(`import "../${file}";`))).toEqual([]);
+  });
+
   test("no story failed, and nothing logged an error", () => {
     expect([...root!.querySelectorAll("[data-story-error]")].map((e) => e.getAttribute("data-story-error"))).toEqual([]);
     expect(errors).toEqual([]);
@@ -167,13 +176,13 @@ describe("the gallery", () => {
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
     expect(root!.querySelectorAll('[data-story="screen/project"] .cl-project-member')).toHaveLength(3);
-    expect(screenStories.length).toBe(159); // the side chat's five and the choice of a place for a new session from an answer (12-23); a page that didn't load, at two sizes (12-23); files the steps changed, more of them than the box shows, and the changes opened from it (12-23); a session with a level of its own (12-23); a Tab through the window and the pointer on an answer (12-23); the new session page at rest, with its four menus, and with a session that waits; the background tasks and a session's menu at two sizes (12-23)
+    expect(screenStories.length).toBe(197); // what is new below and the line before it, pinned answers (12-23); the person's own browser: its card, two when it can't be used, and the line when they use it (12-23); the commands while a question waits (12-23); the two of the sign that floats a page (12-23); the search window's eleven and the two buttons with the sidebar hidden (12-23); the browser panel's dev servers, at two sizes; the card for removing an environment that is off, the menu of the environment under the box, at two sizes (12-23); the bell while a card waits (12-23); sessions under sessions, the person's menu, the changed files as a list and a file's menu, the panel's start page (12-23); messages to write next, one turn's changes, the short view and every step open (12-23); the side chat's five and the choice of a place for a new session from an answer (12-23); a page that didn't load, at two sizes (12-23); files the steps changed, more of them than the box shows, and the changes opened from it (12-23); a session with a level of its own (12-23); a Tab through the window and the pointer on an answer (12-23); the new session page at rest, with its four menus, and with a session that waits; the background tasks and a session's menu at two sizes (12-23)
     // the status-line screen (two sizes) removed 12-20: // with the project tab, a session window and the main window beside it (each at two sizes), with the panel tabs named after what they show (at 1024 and 1440), with settings-keys, the Files header at 460 px and the three-card stack at two sizes, with the hidden sidebar's three screens (each at two sizes), with the panel filling the area, alone and with a question waiting (each at two sizes), with the narrow compact row at 1440 and 1024, with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the polish lane's eighteen at 1440 and 1024 with its frame series
-    expect(M2_SCREENS).toHaveLength(17); // with settings-screen (the Devices page opened at the Screen row) and settings-keys
-    expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(18);
+    expect(M2_SCREENS).toHaveLength(18); // with settings-device-away (the card for removing an environment that is off), settings-screen (the Devices page opened at the Screen row) and settings-keys
+    expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(36);
     // A hidden sidebar is drawn nowhere: no sidebar element and no strip, and the button that shows it again in the bar.
     // A session window starts with its sidebar hidden too.
-    const hiddenSide = (id: string) => id.includes("polish-sidebar-hidden") || /^screen\/session-window-\d/.test(id);
+    const hiddenSide = (id: string) => id.includes("polish-sidebar-hidden") || ["screen/search-narrow", "screen/places-hidden"].includes(id) || /^screen\/session-window-\d/.test(id);
     for (const story of screenStories.filter((s) => !hiddenSide(s.id))) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
     for (const story of screenStories.filter((s) => hiddenSide(s.id))) {
       expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window__sidebar, [data-story="${story.id}"] .cl-sidebar`) === null]).toEqual([story.id, true]);
@@ -218,9 +227,14 @@ describe("the gallery", () => {
     const held = frame("settings-pending-card");
     expect(held.querySelector(".cl-window__dialog")).toBeNull();
     expect(held.querySelector(".cl-window__note")?.textContent).toBe("Answer the waiting card first, then open it again.");
-    expect(held.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(3);
+    expect(held.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(2);
+    // Removing an environment that is off: its card is in Settings, with what happens to it before the press.
+    const removal = frame("settings-device-away").querySelector(".cl-window__dialog .cl-settings__card")!;
+    expect([...removal.querySelectorAll("iframe")].map((f) => f.getAttribute("data-moss-sealed"))).toEqual(["field:title", "field:detail", "field:what", "button:deny", "button:approve"]);
+    expect(sealedTextOf(removal.querySelector('iframe[data-moss-sealed="field:what"]')!)).toStartWith("It is off now: it loses access at once");
+    expect(["button:deny", "button:approve"].map((b) => sealedTextOf(removal.querySelector(`iframe[data-moss-sealed="${b}"]`)!))).toEqual(["Keep it", "Remove"]);
     const approval = frame("approval");
-    expect(approval.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(3);
+    expect(approval.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(2);
     expect(approval.querySelector(".cl-composer__pill")).not.toBeNull(); // the level, a label now
     // The code side folds the session's work into one summary line.
     expect(frame("code").querySelector(".cl-conv-tools__sentence")?.textContent).toBe("Ran 2 commands, made 2 edits, and 2 more");
@@ -229,8 +243,8 @@ describe("the gallery", () => {
   });
 
   test("no screen shows a bot's tab (MOSS Code's window has none); a code session has the terminal, the changes and the files (the owner's scope ruling)", () => {
-    // The bar draws only the shortcuts and the panel button: with the panel closed, Session, Terminal, Changes, Files and Panel; open, Session and Panel, and the
-    // shortcuts are in the panel's row. No plugin has a button of its own in the bar, and there is no "Other panels".
+    // The bar draws only the shortcuts and the panel button: with the panel closed, Session, Terminal, Changes, Files and Panel; open, Session alone, and the
+    // panel's sign is at the end of the panel's row. No plugin has a button of its own in the bar, and there is no "Other panels".
     const toggles = (story: Element) => [...story.querySelectorAll(".cl-window__toggles .cl-panel-toggles .cl-panel-toggle:not(.cl-panel-toggle--slot)")].map((b) => b.getAttribute("aria-label"));
     const OPEN_PANEL = ["screen/panel-options-1024", "screen/panel-options-1440", "screen/panel-tabs-1024", "screen/panel-tabs-1440"];
     // Index the sections once. Repeating a whole-gallery walk for each screen and kind
@@ -246,7 +260,9 @@ describe("the gallery", () => {
         expect([story.id, toggles(frame)]).toEqual([story.id, ["Session", "Browser", "Panel"]]);
       } else {
         const open = frame.querySelector(".cl-window__panel .cl-panel") !== null;
-        expect([story.id, kind, toggles(frame)]).toEqual([story.id, "coding", open ? ["Session", "Panel"] : ["Session", "Terminal", "Changes", "Files", "Browser", "Panel"]]);
+        expect([story.id, kind, toggles(frame)]).toEqual([story.id, "coding", open ? ["Session"] : ["Session", "Terminal", "Changes", "Files", "Browser", "Panel"]]);
+        // The panel's own sign is one: last in the bar while it is closed, last in the panel's row while it is open.
+        expect([story.id, frame.querySelectorAll("[data-panel-button]").length, frame.querySelector(".cl-panel-tabs button:last-child[data-panel-button]") !== null]).toEqual([story.id, 1, open]);
         // The shortcuts are the bar's while the panel is closed; the panel's row draws none.
         if (open) expect([story.id, frame.querySelectorAll(".cl-panel-tabs [data-shortcut]").length]).toEqual([story.id, 0]);
         if (OPEN_PANEL.includes(story.id)) expect([story.id, open]).toEqual([story.id, true]);
@@ -261,11 +277,11 @@ describe("the gallery", () => {
     expect(root!.querySelector('[data-story="screen/panel-tabs-1440"]')!.querySelectorAll(".cl-panel-tabs [role=tab]")).toHaveLength(4);
     // Every story that names a subject draws it (the picture-taker fails the run otherwise).
     // A subject is a selector or a list of them (JSON on the section).
-    for (const el of root!.querySelectorAll("[data-subject]")) for (const sel of ([] as string[]).concat(JSON.parse(el.getAttribute("data-subject")!))) expect([el.getAttribute("data-story"), sel, el.querySelector(sel) !== null]).toEqual([el.getAttribute("data-story"), sel, true]);
+    for (const el of root!.querySelectorAll("[data-story][data-subject]")) for (const sel of ([] as string[]).concat(JSON.parse(el.getAttribute("data-subject")!))) expect([el.getAttribute("data-story"), sel, el.querySelector(sel) !== null]).toEqual([el.getAttribute("data-story"), sel, true]);
     // Every screen names one.
     for (const story of screenStories) expect([story.id, story.subject !== undefined]).toEqual([story.id, true]);
     const kinds = (k: string) => screenStories.filter((s) => frames.get(s.id)!.querySelector(`.cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 144]); // the side chat's five and the new session's place (12-23); a page that didn't load, at two sizes (12-23); the three of changed files (12-23); a session with a level of its own (12-23); the open tab's picture and the two shards' (12-23); // the status-line screen (two sizes) removed 12-20; // with the project tab, the panel tabs named after what they show (two sizes), with settings-keys, the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles), and the session window's two (a session window and the main window beside it, two sizes)
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 182]); // what is new below and the line before it, pinned answers (12-23); the four of the person's own browser (12-23); the commands while a question waits (12-23); the two of the sign that floats a page (12-23); the search window's eleven and the two buttons (12-23); the browser panel's dev servers, at two sizes; the card for removing an environment that is off, the menu of the environment under the box, at two sizes (12-23); messages to write next, one turn's changes and the two views of a transcript (12-23); the side chat's five and the new session's place (12-23); a page that didn't load, at two sizes (12-23); the three of changed files (12-23); a session with a level of its own (12-23); the open tab's picture and the two shards' (12-23); // the status-line screen (two sizes) removed 12-20; // with the project tab, the panel tabs named after what they show (two sizes), with settings-keys, the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles), and the session window's two (a session window and the main window beside it, two sizes)
   });
 
   test("the card-under-bar screen has a waiting card at the end of a transcript longer than the view", () => {
@@ -274,7 +290,7 @@ describe("the gallery", () => {
     expect(frame.querySelectorAll(".cl-window__content .cl-conv__stack .cl-conv__unit[data-pending]").length).toBe(1);
     expect(frame.querySelectorAll(".cl-window__content .cl-conv__column .cl-conv__unit[data-pending]").length).toBe(0);
     expect(frame.querySelectorAll(".cl-window__content .cl-conv__column .cl-conv__unit").length).toBeGreaterThan(3);
-    expect(frame.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(3);
+    expect(frame.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(2);
   });
 
   test("every catalog token a part names is in lane B's catalog; the rest are part-local requests", () => {
@@ -323,9 +339,9 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
   test("each page fills `main` from its own part", () => {
     expect(frame("plugin-index").querySelector(".cl-window__content .cl-plugin-index .cl-plugin-index__result")).toBeTruthy();
     expect(frame("plugin-index-for-panel").querySelector(".cl-plugin-index__looking")?.textContent).toContain("the terminal panel");
-    // The Plugins page: what is installed, by group, and one opened.
-    expect([...frame("plugins-installed").querySelectorAll(".cl-plugin-index__subhead")].map((h) => h.textContent)).toContain("On");
-    expect(frame("plugins-detail").querySelector(".cl-plugin-index__detail .cl-plugin-index__title")?.textContent).toBe("Alpha");
+    // The Plugins page: what needs the person, their plugins, and one opened.
+    expect([...frame("plugins-installed").querySelectorAll(".cl-plugin-index__subhead")].map((h) => h.textContent)).toEqual(["Needs you", "Your plugins"]);
+    expect(frame("plugins-detail").querySelector(".cl-plugin-index__detail .cl-page__title")?.textContent).toBe("Alpha");
     expect(frame("archive").querySelectorAll(".cl-archive__session")).toHaveLength(5);
     // The old session reads through the conversation part, its approval as a note.
     const old = frame("archive-session").querySelector(".cl-archive__transcript .cl-conv")!;

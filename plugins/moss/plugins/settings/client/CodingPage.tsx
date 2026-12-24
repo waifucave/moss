@@ -1,10 +1,12 @@
 // MOSS Code's "Coding agent" page: what MOSS's own coding agent is told for every project, whether it keeps a memory, what the branches
 // it makes start with, and each project's own instruction file and notes.
-import { useEffect, useState } from "react";
+import { Answer, Answers } from "@waifucave/moss-plugin-sdk/answers";
+import { useEffect, useRef, useState } from "react";
 import type { CodingProjectRow, CodingTextOf, SettingsDoor } from "./door";
-import { EntryRow, ownEnvironment, Sure, SubPage } from "./list";
+import { EntryRow, ownEnvironment, SubPage } from "./list";
 import { Row, Subhead, TextBox } from "./rows";
 import { S } from "./strings";
+import { TakeOverPage } from "./TakeOverPage";
 
 /** One of the texts, read when it is shown. */
 function Loaded({ door, of, label, placeholder, onSaved }: { door: SettingsDoor; of: CodingTextOf; label: string; placeholder?: string; onSaved?: () => void }) {
@@ -20,6 +22,20 @@ function Loaded({ door, of, label, placeholder, onSaved }: { door: SettingsDoor;
   return <TextBox label={label} value={text} {...(placeholder === undefined ? {} : { placeholder })} onSave={async (next) => { await door.setCodingText(of, next); setText(next); onSaved?.(); }} />;
 }
 
+/** Removing a note, asked in its row with the answers every question in MOSS Code ends with. It can't be taken back, so no key presses it. */
+function RemoveNote({ name, onYes }: { name: string; onYes: () => void }) {
+  const [asked, setAsked] = useState(false);
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (asked) cancel.current?.focus(); }, [asked]);
+  if (!asked) return <button type="button" className="cl-settings__button" aria-label={name} onClick={() => setAsked(true)}>{S.removeLabel}</button>;
+  return (
+    <Answers>
+      <Answer ref={cancel} onPress={() => setAsked(false)}>{S.cancel}</Answer>
+      <Answer main onPress={() => { setAsked(false); onYes(); }}>{S.removeForGood}</Answer>
+    </Answers>
+  );
+}
+
 function ProjectPage({ row, door, onBack, onChanged }: { row: CodingProjectRow; door: SettingsDoor; onBack: () => void; onChanged: () => void }) {
   const [open, setOpen] = useState<string | undefined>(undefined);
   const file = row.file ?? "MOSS.md";
@@ -33,7 +49,7 @@ function ProjectPage({ row, door, onBack, onChanged }: { row: CodingProjectRow; 
           {open === note ? <Loaded door={door} of={{ project: row.project, note }} label={note} /> : null}
           <span className="cl-settings__control">
             <button type="button" className="cl-settings__button" aria-expanded={open === note} aria-label={`${open === note ? S.close : S.codingOpen}: ${note}`} onClick={() => setOpen(open === note ? undefined : note)}>{open === note ? S.codingFold : S.codingOpen}</button>
-            <Sure label={S.removeLabel} name={`${S.removeLabel} ${note}`} onYes={() => { void door.setCodingText({ project: row.project, note }, null).then(onChanged, onChanged); }} />
+            <RemoveNote name={`${S.removeLabel} ${note}`} onYes={() => { void door.setCodingText({ project: row.project, note }, null).then(onChanged, onChanged); }} />
           </span>
         </Row>
       ))}
@@ -46,12 +62,14 @@ export function CodingPage({ door, item }: { door: SettingsDoor | undefined; ite
   const [projects, setProjects] = useState<CodingProjectRow[] | undefined>(undefined);
   const [at, setAt] = useState<string | undefined>(undefined);
   const [rev, setRev] = useState(0);
+  const [others, setOthers] = useState(false);
   useEffect(() => {
     let live = true;
     void door?.codingProjects().then((p) => { if (live) setProjects(p); }, () => undefined);
     return () => { live = false; };
   }, [door, rev]);
   if (door === undefined || here === undefined) return null;
+  if (others) return <TakeOverPage door={door} onBack={() => setOthers(false)} />;
   const shown = projects?.find((p) => p.project === at);
   if (shown !== undefined) return <ProjectPage row={shown} door={door} onBack={() => setAt(undefined)} onChanged={() => setRev((n) => n + 1)} />;
   const row = (id: string) => { const e = here.entries.find((x) => x.id === id); return e === undefined ? null : <EntryRow entry={e} computer={here.computer} door={door} item={item} />; };
@@ -60,6 +78,9 @@ export function CodingPage({ door, item }: { door: SettingsDoor | undefined; ite
       {row("coding.instructions")}
       {row("coding.memory")}
       {row("coding.branchPrefix")}
+      <Row label={S.takeOver} help={S.takeOverHelp}>
+        <button type="button" className="cl-settings__button" aria-label={`${S.codingOpen}: ${S.takeOver}`} onClick={() => setOthers(true)}>{S.codingOpen}</button>
+      </Row>
       {projects === undefined ? null : (
         <section aria-label={S.codingProjects} data-item="coding.projects">
           <Subhead title={S.codingProjects} help={S.codingProjectsHelp} />

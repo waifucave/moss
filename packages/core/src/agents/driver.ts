@@ -16,7 +16,8 @@
 // * Everything recorded and the turn's final text pass `redact` first (review 9): the bridge's token must not reach the
 //   session's log through the agent's own words or a tool call's input.
 import type { PromptPicture } from "./acp/session";
-import { AGENT_STALL_MS, type AgentEvent, type AgentSession, type AgentTurnEnd, type SteerOutcome } from "../contracts/agent-backend";
+import { EDIT_LINES_EVENT, EDIT_LINES_MAX } from "../diffs/edit-lines";
+import { AGENT_STALL_MS, type AgentCommand, type AgentEvent, type AgentSession, type AgentTurnEnd, type SteerOutcome } from "../contracts/agent-backend";
 import { isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
 import { THINKING_TEXT_MAX_LENGTH, type FileEdit, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
@@ -48,6 +49,8 @@ export const WARM_IDLE_MS = 10 * 60_000;
 
 export interface AgentDriverOptions {
   stopChildren?(): void;
+  /** The agent's conversation can be compacted on the person's word (`AgentBackend.compacts`). */
+  compacts?: true;
   /** Runs `fn` once after `ms` (the manager's clock) and gives the way to cancel it. Absent: an agent started early
    *  is never stopped for waiting. */
   after?(ms: number, fn: () => void): () => void;
@@ -69,6 +72,9 @@ export interface AgentDriverOptions {
   coalesceMs?: number;
   /** The session's id: the thread its live thinking events are on (the wire reads an ACP session's events on its own id). */
   threadId?: string;
+  /** Whether the lines of a file the agent changed may be kept for the person's view of the turn: never those of a file the session's
+   *  read rules keep closed. Absent: none are kept. */
+  keepsLines?(file: string): boolean;
   /** Applied to every record and to each turn's text before they leave the driver. */
   redact?: <T>(value: T) => T;
   /** Before each prompt: what changed since the last turn reaches the agent (the pause switch, its computer's level).
@@ -128,6 +134,8 @@ export type AgentLogEvent =
   /** `subagent`: the call that started the subagent this call is a step of. */
   | { type: "agent_tool_call"; id: string; parentCallId?: string; subagent?: string; kind: string; title: string; status: string; rawInput?: unknown; displayTitle?: string }
   | { type: "agent_tool_call_update"; id: string; parentCallId?: string; status: string; refused?: boolean; closedByMoss?: boolean; output?: string; display?: ToolDisplay; app?: ToolApp; edits?: FileEdit[] }
+  /** The lines file `n` of the call changed: never in the log, kept beside it. */
+  | { type: typeof EDIT_LINES_EVENT; call: string; n: number; path: string; patch?: string }
   | { type: "agent_usage"; inputTokens: number; outputTokens: number }
   /** The call `id` started a subagent of the agent's own (§9.5): the session's view lists it as a row (the host's
    *  graph); never sent to clients as an event of its own. */
@@ -168,7 +176,15 @@ export class AgentDriver implements SessionDriver {
 
   constructor(opts: AgentDriverOptions) {
     this.#opts = opts;
+    if (opts.compacts) this.compact = async ({ signal }) => {
+      this.#cancelIdle();
+      const session = await this.#ensure();
+      return signal.aborted || session.compact === undefined ? { compacted: false } : session.compact(signal);
+    };
   }
+
+  /** There only for an agent whose conversation MOSS can compact: the session host reads its presence. */
+  readonly compact?: NonNullable<SessionDriver["compact"]>;
 
   get session(): AgentSession | undefined {
     return this.#session;
@@ -282,6 +298,15 @@ export class AgentDriver implements SessionDriver {
     return this.#opts.redact && end.text !== undefined ? { ...end, text: this.#opts.redact(end.text) } : end;
   }
 
+  /** What an edit changed, to the host file by file: it keeps them beside the session's record (`diffs/edit-lines.ts`). */
+  #lines(ctl: TurnControl, e: Extract<AgentEvent, { type: "edit_lines" }>): void {
+    let n = 0;
+    for (const { file, path, patch } of e.lines) {
+      if (this.#opts.keepsLines?.(file) !== true) continue;
+      this.#record(ctl, { type: EDIT_LINES_EVENT, call: e.id, n: n++, path, ...(patch === undefined || Buffer.byteLength(patch) > EDIT_LINES_MAX ? {} : { patch }) });
+    }
+  }
+
   #record(ctl: TurnControl, e: AgentLogEvent): void {
     const shown = this.#shown(e);
     ctl.record(this.#opts.redact ? this.#opts.redact(shown) : shown);
@@ -376,7 +401,7 @@ export class AgentDriver implements SessionDriver {
     if (notice !== undefined) this.#record(ctl, { type: "agent_notice", text: notice });
     const flusher = new TextRuns((e) => this.#record(ctl, e), this.#opts.coalesceMs ?? 250, this.#opts.threadId);
     let heard = false;
-    const off = session.onEvent((e) => { if (e.type === "written") { ctl.written?.(e.tokens); return; } if (e.type !== "progress") heard = true; flusher.push(e); if (e.type === "notice" && e.moved !== undefined) this.#opts.moved?.(e.moved); });
+    const off = session.onEvent((e) => { if (e.type === "written") { ctl.written?.(e.tokens); return; } if (e.type !== "progress") heard = true; flusher.push(e); if (e.type === "edit_lines") this.#lines(ctl, e); if (e.type === "notice" && e.moved !== undefined) this.#opts.moved?.(e.moved); });
     const onAbort = () => {
       this.#opts.stopChildren?.();
       if (!this.#stopping) void session.cancel();
@@ -453,6 +478,14 @@ export class AgentDriver implements SessionDriver {
   canSteer(): boolean {
     return this.#origin !== undefined && !this.#stopping && !this.#stalled && this.#session?.steer !== undefined && this.#session.canSteer?.() === true;
   }
+
+  /** Whether the agent takes a message mid-turn, as far as its running session says; undefined before it runs. */
+  takesMidTurn(): boolean | undefined {
+    return this.#session === undefined ? undefined : this.#session.takesMidTurn?.() ?? this.#session.steer !== undefined;
+  }
+
+  /** The agent's own commands; undefined before it runs. */
+  commands(): readonly AgentCommand[] | undefined { return this.#session?.commands?.(); }
 
   /** Steers the person's message into the running turn (`canSteer`). A turn that ended meanwhile, or a session that
    *  can't, is `refused`: nothing reached the agent, so the host puts it in line for the next turn. */

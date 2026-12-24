@@ -257,6 +257,8 @@ pub struct NeedsYou {
 pub struct Waiting {
     pub tasks: i64,
     pub children: i64,
+    /// The app the person is using, which the session waits for.
+    pub app: Option<String>,
 }
 
 /// A session's row (`SessionView`, from `session.list`, `session.get` and `session_changed`).
@@ -298,7 +300,15 @@ pub struct SessionRow {
     pub project_id: Option<String>,
     #[uniffi(default = None)]
     pub project_name: Option<String>,
+    /// A side chat (`SessionView.sideOf`): the coding session it stands beside. It is that session's, never one of its own: the
+    /// app shows it there, and leaves it out of its lists of sessions. The engine tells of side chats because the hello names
+    /// `SIDE_CHATS_FEATURE`.
+    #[uniffi(default = None)]
+    pub side_of: Option<String>,
 }
+
+/// Named in `protocol.hello`'s features: this app shows side chats under their session (`packages/protocol/src/roles.ts`).
+pub const SIDE_CHATS_FEATURE: &str = "side-chats";
 
 /// `SessionIcon`: `^[a-z][a-z0-9-]{0,31}$`.
 pub fn is_session_icon(s: &str) -> bool {
@@ -335,6 +345,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
     Some(SessionRow {
         project_id,
         project_name,
+        side_of: raw_str(v, "sideOf").filter(|id| is_session_id(id)).map(str::to_string),
         kind,
         bot: raw_str(v, "bot").filter(|b| is_bot_id(b)).map(str::to_string),
         parent: raw_str(v, "parent").filter(|p| is_session_id(p)).map(str::to_string),
@@ -351,7 +362,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         branch: text(v, "branch", 256),
         changes: int(v, "changes"),
         needs_you: get(v, "needsYou").map(|n| NeedsYou { cards: int(n, "cards").unwrap_or(0), questions: int(n, "questions").unwrap_or(0) }),
-        waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0) }),
+        waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0), app: text(w, "app", 200) }),
         archived: boolean(v, "archived").unwrap_or(false),
         pinned: boolean(v, "pinned").unwrap_or(false),
         icon: raw_str(v, "icon").filter(|i| is_session_icon(i)).map(str::to_string),
@@ -392,6 +403,9 @@ pub struct AskQuestion {
     /// The log record that asked it, and when.
     pub seq: u64,
     pub asked_at: i64,
+    /// The engine takes a skip of it (`session.openQuestions`' `canSkip`). An older engine says nothing: `false`.
+    #[uniffi(default = false)]
+    pub can_skip: bool,
 }
 
 /// How a background agent ended (`agent_finished`'s `stopReason`). A value this build doesn't know is `Other`: the app
@@ -781,7 +795,7 @@ fn ask(v: &Value, seq: u64, asked_at: i64) -> Option<AskQuestion> {
             })
         })
         .collect();
-    (!questions.is_empty()).then_some(AskQuestion { call_id, questions, seq, asked_at })
+    (!questions.is_empty()).then_some(AskQuestion { call_id, questions, seq, asked_at, can_skip: boolean(v, "canSkip").unwrap_or(false) })
 }
 
 /// What the person gave for one question of a call: the chosen words or their own, and their note beside them. `question` is
@@ -1561,8 +1575,8 @@ pub async fn card_outcome(c: &impl Caller, id: &str) -> Result<CardOutcome, Core
     Ok(CardOutcome { outcome: raw_str(&r, "outcome").map(other), option: raw_str(&r, "option").map(other) })
 }
 
-/// Skips a bot's open question (`session.answer` with `skipped`): no answers; the engine tells the bot it was skipped.
-/// Only the person may skip, and only a bot's open question (a blocking one is answered).
+/// Skips a question (`session.answer` with `skipped`): no answers; the engine tells the bot or the agent that asked, which goes on.
+/// Only the person may skip. An agent's is skipped only where `AskQuestion.can_skip` says so: an older engine would take it as an empty answer.
 pub async fn skip_question(c: &impl Caller, session: &str, call_id: &str) -> Result<(), CoreError> {
     need_session(session)?;
     c.call_json("session.answer", json!({ "id": session, "callId": call_id, "answers": {}, "skipped": true })).await.map(|_| ())
@@ -2319,6 +2333,7 @@ impl SessionRow {
             + opt(&self.level)
             + opt(&self.project_id)
             + opt(&self.project_name)
+            + opt(&self.side_of)
             + 64
     }
 }

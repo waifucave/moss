@@ -48,7 +48,7 @@ export {
   WEBHOOK_NEXT_MAX_BYTES, WEBHOOK_NEXT_WAIT_MAX_MS, WEBHOOK_ROUTINE_ID_RE, mayUseWaifucaveAuth, webhookKeyHash,
 } from "./api/plugin-api";
 export type * from "./api/ui-api";
-export { isSealedLookAllowed } from "./api/ui-api";
+export { isSealedLookAllowed, SEALED_LOOKS } from "./api/ui-api";
 
 export * from "./legacy-tier2";
 

@@ -307,9 +307,11 @@ object SampleData {
     ))
 
     val questions: Map<String, AskQuestion> = mapOf(
+        "side1" to AskQuestion("ask_side", header = "Runs", text = "Which runs do you mean?", options = listOf(
+            AskQuestion.Option("The fifty that go on now"), AskQuestion.Option("The ones on the runner"))),
         "c4" to AskQuestion("ask_1", header = "Tag colour", text = "Which colour should the new tag have?", options = listOf(
             AskQuestion.Option("Green", "Matches the success states"), AskQuestion.Option("Amber", "Stands out on the white page"),
-            AskQuestion.Option("Grey", "Quiet, like the other tags"))),
+            AskQuestion.Option("Grey", "Quiet, like the other tags"))).copy(canSkip = true),
         "s_luna" to AskQuestion("ask_2", header = "Receipts", text = "Which folder should I keep this week's receipts in?", options = listOf(
             AskQuestion.Option("Receipts 2026"), AskQuestion.Option("Taxes"), AskQuestion.Option("A new folder"))),
     )
@@ -367,6 +369,18 @@ object SampleData {
     }
     val accessCards = listOf(accessCard(1, "Notebook", "opensky:com.example.notebook"), accessCard(2, "Shell", "opensky:com.example.shell", "This app can run commands."),
         accessCard(3, "your mouse and keyboard", "opensky:foreground", access = "foreground"))
+    /** The person's own browser, as the engine asks about it: the one card for it, and the two when it can't be used (`approvals/browser-choice.ts`). */
+    private fun browserCard(n: Int, ask: String, note: String, row: String, vararg options: CardOption): Card {
+        val card = accessCard(n, "Google Chrome", row, note)
+        return card.copy(fields = card.fields + ("title" to SealedValue.Text(ask)), options = options.toList(), say = CardSay(ask, card.say!!.labels, null, setOf("title", "computer")))
+    }
+    val browserCards = listOf(
+        accessCard(4, "Google Chrome", "opensky:com.google.Chrome"),
+        browserCard(5, "Use MOSS's browser instead?", "You don't let bots and agents use Google Chrome. You can change that in Settings.", "opensky:com.google.Chrome",
+            CardOption("builtin", CardOption.Kind.approve, "Use MOSS's browser"), CardOption("no", CardOption.Kind.deny, "Not now")),
+        browserCard(6, "Allow MOSS to use Google Chrome?", "macOS asks you for two permissions first.", "opensky:browser-extension",
+            CardOption("setup", CardOption.Kind.approve, "Set up access"), CardOption("builtin", CardOption.Kind.approve, "Use MOSS's browser"), CardOption("no", CardOption.Kind.deny, "Not now", more = true)),
+    )
     /** A made-up app's icon: a page with lines, 64 px. */
     const val APP_ICON_PNG = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAChklEQVR42u2bS27bMBCGcwMdRUfQtYouqiNo0zpteoqmtdOulPiV7nKIIIkjSqbfcrKZzgDKJqjBoUWLEsEBvqU5///BsJRAOjvz48ePH415fd2HSIykiETAMrLKQpnCUxaPqkXQcihjZLJ4gCQdKP4eyhzUKv/ysg+QOwQ6CmUPjixfYvkSDyih41CH4BgBiQPl30i0yu/3ZYSAY0Q6AlIHBaTM8rsQAUdR3yeU5S5GwFFijoDUYQEpR4B0WIBUCtjttuAyRgVMb//Ch4+frEIZrAmwXf4NowK22y1wOf/63Xp5yqCTmSFgA1yKIofp9BYGV3+sQLspg05mowK6iFLAZrMBl/EC1ALW4DJKAev1GrhM8EfI9lWAMuhkNiqgLfcB1gT0WnAfQBkMC1gBFyEyGE+m0B/8tgLtpgw6mZUCVqsVuIwX4AUoZrlcgssYFTAaTxr7taddrRPQ9CWvEQGLxRK49M4vmrve4y6dbIdgCFgAl9lsBqPRBH71r04K7aBdOtkOYVRAF1EKkHIBLuMFqAVIcBmlgPlcApfhcGz9r0HKoJPZqIC2/D/AmoAvDd4HHIIyGBVQFHPg8vj4BDf4Fbz8ObAC7aYMOpmNCugiXoBq8nwOLsMQUEgEHEVyBKTcA69vRrV/xemMBgWoH5ERoogR4GDqUsbdZ4CYIyDkHvi59612eTqjQQG8x+mFyFMEVNzfP0B6PYQfl/2joM/SGZxdBuA9KFkJiLIsB5egTlrPC+OHEocE6D0sXQkIkDsHylOH494ZyDKBEgQeIKCjUPZ6b408P4sASRDoGJS5Xvl3IiIk7UBxymjupan/iAiRuFokW1BYVlko0+lem/Pjx4+T8w92NWCPwmvNdwAAAABJRU5ErkJggg=="
 

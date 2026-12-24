@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RUNTIME_DIR } from "../scripts/fetch-runtime";
 import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess } from "../../../../../packages/core/src/approvals/app-access";
+import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, FreeNotice } from "../../../../../packages/core/src/approvals/browser-choice";
 import { MossApprovalBroker } from "../../../../../packages/core/src/approvals/broker";
 import { Listeners } from "../../../../../packages/core/src/contracts/common";
 import { FakeClock } from "../../../../../packages/core/src/contracts/fakes/clock";
@@ -62,11 +63,18 @@ async function world(env: Record<string, string> = {}) {
   broker.setBotNames(() => "Alpha");
   const told: string[] = [];
   const access = new AppAccess({ store: { load: () => [], save: () => {} }, broker: () => broker, computer: () => "Studio", now: () => 1, agentWaitMs: 5_000, tell: (_s, text) => told.push(text) });
+  const mac = { allowed: false, closed: (_open: boolean) => {} };
+  const choice = new BrowserChoice({
+    broker: () => broker, computer: () => "Studio", readOnly: (s) => access.readOnly(s), tell: (_s, text) => told.push(text), agentWaitMs: 5_000,
+    screen: () => ({ allowed: async () => mac.allowed, guide: async () => {}, watch: (fn) => { mac.closed = fn; return () => {}; } }),
+  });
   const mcp = new PluginMcp({
     registry: registry as never, host: {} as never, stdio: { openMcp: async () => openServer(env) } as never, self: () => "Studio", computers: () => ["Studio"],
     appAccess: {
-      meta: ACCESS_META, version: ACCESS_VERSION,
-      answer: async (q, c) => access.ask(AccessQuestion.parse(q), { session: c.session, bot: "alpha", waits: c.session === "s_code" }),
+      meta: ACCESS_META, version: ACCESS_VERSION, takes: BROWSER_CHOICE_TAKES,
+      notice: (said) => choice.free(FreeNotice.parse(said)),
+      answer: async (q, c) => BlockedQuestion.safeParse(q).success ? choice.blocked(BlockedQuestion.parse(q), { session: c.session, bot: "alpha", waits: c.session === "s_code" })
+        : BusyQuestion.safeParse(q).success ? choice.busy(BusyQuestion.parse(q), { session: c.session, bot: "alpha", waits: false }, true) : access.ask(AccessQuestion.parse(q), { session: c.session, bot: "alpha", waits: c.session === "s_code" }),
     },
   });
   await mcp.refresh();
@@ -80,7 +88,7 @@ async function world(env: Record<string, string> = {}) {
     expect(await broker.answer(c.id, { optionId: option, hash: c.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(c.id)!, input: "click", at: 1 } }, { role: "app" })).toBe("accepted");
     await Bun.sleep(0);
   };
-  return { mcp, server, broker, access, told, js, answer, title: () => (broker.cards()[0]?.fields.title as { text: string } | undefined)?.text };
+  return { mcp, server, broker, access, choice, mac, told, js, answer, title: () => (broker.cards()[0]?.fields.title as { text: string } | undefined)?.text };
 }
 
 describe("OpenSky's question, through MOSS", () => {
@@ -111,6 +119,28 @@ describe("OpenSky's question, through MOSS", () => {
     await w.answer("session");
     expect((await running).text).toContain("opened");
     expect(w.told).toEqual([]);
+  });
+
+  row("\"use my Chrome\": the tool's own words lead to it as an app, one card, and the direct connection isn't spoken of", async () => {
+    const w = await world();
+    const said = JSON.stringify(w.mcp.servers("bot"));
+    expect(said).toContain('cua.getApp(\\"Google Chrome\\")');
+    const looked = await w.js("await cua.browsers.get('extension')");
+    expect(looked.text).toContain('open it with cua.getApp("Google Chrome")');
+    expect(looked.text).toContain("give them no steps");
+    for (const text of [said.replace(/mcp__opensky__\w+|"(server|plugin|name|exposed)":"[^"]*"/g, ""), looked.text]) expect(text).not.toMatch(/browser-host|native messaging|popup|terminal command/i);
+  });
+
+  row("what OpenSky says of a browser that can't be used, and of a person at it, is what MOSS reads", async () => {
+    const { ACCESS_META: theirs, FREE_NOTICE, accessElicitation, accessRequest, hostTakes } = await import(join(RUNTIME_DIR, "src", "access.mjs")) as Record<string, any>;
+    expect(theirs).toBe(ACCESS_META);
+    expect(hostTakes({ experimental: { [ACCESS_META]: { version: ACCESS_VERSION, ...BROWSER_CHOICE_TAKES } } })).toEqual({ blocked: true, busy: true, connect: false });
+    const about = { id: "com.google.Chrome", name: "Google Chrome", system: "mac", action: "", session: "b_alpha" };
+    const sent = (o: object) => accessElicitation(accessRequest({ ...about, ...o }))._meta[ACCESS_META];
+    for (const why of ["refused", "permissions", "reopen", "unavailable"]) expect(BlockedQuestion.parse(sent({ kind: "blocked", why }))).toMatchObject({ why, session: "b_alpha", name: "Google Chrome" });
+    expect(BusyQuestion.parse(sent({ kind: "busy" }))).toMatchObject({ id: "com.google.Chrome" });
+    expect(AccessQuestion.parse(sent({ kind: "app", also: ["browser-extension"] })).also).toEqual(["browser-extension"]);
+    expect(FREE_NOTICE).toStartWith("notifications/");
   });
 
   row("read-only: a script may look at an allowed app and is refused an act, with no card", async () => {

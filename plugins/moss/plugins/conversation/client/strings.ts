@@ -11,16 +11,22 @@ export const S = {
   seconds: (n: number) => `${n}s`,
   minutes: (n: number) => `${n} min`,
   hours: (n: number) => `${n} h`,
+  days: (n: number) => (n === 1 ? "1 day" : `${n} days`),
+  justNow: "Just now",
+  took: (time: string) => `took ${time}`,
 
   empty: (bot: string) => `This is the start of your conversation with ${bot}.`,
   showEarlier: "Show earlier messages",
   earlierFailed: "Earlier messages couldn't be loaded.",
   showLater: "Show later messages",
   turns: "Conversation turns",
-  turn: (n: number, prompt: string, saved: boolean) => `Turn ${n}${saved ? ", bookmarked" : ""}: ${prompt}`,
+  turn: (n: number, prompt: string, saved: boolean) => `Turn ${n}${saved ? ", pinned" : ""}: ${prompt}`,
   attachmentTurn: "Attachment",
-  bookmark: "Bookmark turn",
+  pin: "Pin",
+  unpin: "Unpin",
   jumpToLatest: "Jump to latest",
+  newReplies: (n: number) => (n === 1 ? "1 new reply" : `${n} new replies`),
+  newLine: "New",
   conversationLabel: (bot: string) => `Conversation with ${bot}`,
 
   // The turn's own status line.
@@ -33,6 +39,8 @@ export const S = {
   tokens: (count: string) => `${count} tokens`,
   tasksRunning: (count: number) => n(count, "1 task running", "# tasks running"),
   agentsWorking: (count: number) => n(count, "1 agent working", "# agents working"),
+  /** The person is using an app the agent needs: it goes on by itself when they stop. */
+  waitsForApp: (app: string) => `Waiting until you stop using ${app}`,
   commandsRunning: (count: number) => n(count, "1 background command running", "# background commands running"),
   turnRetrying: (attempt: number, max: number) => `Provider busy, retrying (${attempt} of ${max})`,
 
@@ -81,6 +89,8 @@ export const S = {
   toolOnComputer: (computer: string) => `on ${computer}`,
   toolNoOutput: "No output",
   /** A finished call's result, counted, beside its title in a card (a theme shows it: `.cl-conv-tools__meta`). */
+  /** The name of a computer use call, where a tool's own name would stand. */
+  computerUse: "Computer",
   toolLines: (count: number) => n(count, "1 line", "# lines"),
   toolMoreLines: (count: number) => n(count, "1 more line", "# more lines"),
   toolMore: (count: number) => n(count, "1 more", "# more"),
@@ -103,6 +113,10 @@ export const S = {
   approvalShowAll: "Show everything this approves",
   /** Beside the answers, where the whole sentence has no room; it is the button's label and tooltip. */
   approvalShowAllShort: "Show everything",
+  approvalAddNote: "Add note",
+  approvalNote: "Note for the agent",
+  approvalNoteHint: "It reads this with your answer",
+  approvalOtherWays: "Other ways to allow",
   approvalMoreOptions: "More options",
   /** A card folded to its title and buttons (the room is short): opens it, so what it asks can be read before pressing a button. */
   approvalOpen: "Show what it asks",
@@ -122,6 +136,7 @@ export const S = {
   questionAnswered: "You answered",
   questionSkip: "Skip",
   questionSkipped: "You skipped this question",
+  questionSkippedOne: "Skipped",
   questionExpired: (bot: string) => `No answer in time; ${bot} went on without it.`,
   questionWithdrawn: "Withdrawn when the turn ended",
   questionWithdrawnInterrupt: "Withdrawn when you interrupted",
@@ -164,6 +179,9 @@ export const S = {
   showLess: "Show less",
 
   // Agent reports.
+  messageFromNested: "Message from nested session",
+  agentEnds: "Agent",
+  openNamed: (name: string) => `Open ${name}`,
   messageFrom: { agent: "Message from agent", bot: "Message from bot", plugin: "Message from plugin", session: "Message from session" } as const,
   reportAgent: (backend?: string) => (backend ? `${backend} agent` : "agent"),
   reportBot: "bot",

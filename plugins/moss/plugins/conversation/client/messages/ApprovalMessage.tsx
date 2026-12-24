@@ -21,6 +21,7 @@ import { useEffect, useId, useRef, useState, type ReactElement } from "react";
 import type { MessageContext } from "../context";
 import { IconCheck, IconChevron, IconClock, IconCross, IconDash, IconShield } from "../icons";
 import { S } from "../strings";
+import { CardAnswers } from "./CardAnswers";
 import type { ApprovalItem, ApprovalOption } from "../types";
 
 function outcome(item: ApprovalItem): { text: string; icon: ReactElement } {
@@ -41,10 +42,10 @@ function outcome(item: ApprovalItem): { text: string; icon: ReactElement } {
   }
 }
 
-function Slot({ name, lines }: { name: SealedField; lines?: number }) {
+function Slot({ name, lines, onCut }: { name: SealedField; lines?: number; onCut?: (cut: boolean) => void }) {
   return (
     <div className="cl-conv-approval__field" data-slot={name}>
-      <Card.Field name={name} lines={lines} />
+      <Card.Field name={name} lines={lines} {...(onCut ? { onCut } : {})} />
     </div>
   );
 }
@@ -99,17 +100,25 @@ const DETAIL_LINES = 12;
 
 const summarised = (kind: ApprovalItem["cardKind"]): boolean => (kind ?? "tool") === "tool" || kind === "agent-permission";
 
-export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageContext }) {
+export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: MessageContext }) {
   const [all, setAll] = useState(false);
+  // Something of what is approved is not in sight: the reason is cut, the preview is shortened, or part of the command or of a warning lies outside the
+  // words' box (a low window, or the words above it). Only then "Show everything" stands beside the buttons.
+  const [cutReason, setCutReason] = useState(false);
+  const [cutPreview, setCutPreview] = useState(false);
+  const [outside, setOutside] = useState(false);
+  const cut = cutReason || cutPreview || outside;
   const moreId = useId();
   // The same container rules that show the open button decide when the sealed title gets one line.
   const openRef = useRef<HTMLButtonElement>(null);
   const [folded, setFolded] = useState(false);
   // A capped card's words scroll in their own box; while more of them lie above or below the box, it says so (`data-more`), and the
   // stylesheet fades that edge. A card whose words fit never has the mark.
-  const bodyRef = useRef<HTMLDivElement>(null);
+  // The box itself, not a ref: the card is drawn once the list of waiting cards is read, which can be after this first stands, and it is watched from
+  // then on.
+  const [body, setBody] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
-    const el = bodyRef.current;
+    const el = body;
     if (!el) return;
     // A capped card's words end on a whole field, never through the middle of a line: the box takes the height its room gives it, then is cut back
     // to the foot of the last field that fits whole (the first field is always shown; a box that would hold under two lines is left as it is).
@@ -141,6 +150,11 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
       const more = above && below ? "both" : below ? "below" : above ? "above" : "";
       if (more === "") el.removeAttribute("data-more");
       else el.setAttribute("data-more", more);
+      // As the box stands before anyone scrolls it, so the link doesn't come and go under the pointer. The link takes room itself: it goes again only
+      // once all of it fits with the link there, so the two never take turns.
+      const from = el.getBoundingClientRect().top + el.clientTop - el.scrollTop;
+      setOutside(Array.from(el.querySelectorAll(':scope > :is([data-slot="preview"], [data-slot="risk"])'), (slot) => slot.getBoundingClientRect())
+        .some((r) => r.height > 0 && (r.top - from < -1 || r.bottom - from > el.clientHeight + 1)));
     };
     snap();
     update();
@@ -162,7 +176,7 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
       el.removeEventListener("scroll", update);
       watcher?.disconnect();
     };
-  }, [all, item.state]);
+  }, [body, all, item.state]);
   if (item.state !== "pending") {
     const { text, icon } = outcome(item);
     return (
@@ -243,15 +257,15 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
               {tool ? <Card.Field name="preview" lines={SUBJECT_LINES} /> : <Card.Field name={item.cardKind === "elicitation" ? "host" : "what"} lines={SUBJECT_LINES} />}
             </div>
           ) : null}
-          <div className="cl-conv-approval__body" ref={bodyRef}>
+          <div className="cl-conv-approval__body" ref={setBody}>
           {tool ? (
             <>
-              {/* Why it is asked, and a warning where the card has one, stand over what is run: neither is ever behind the control. */}
-              <Slot name="reason" lines={all ? undefined : REASON_LINES} />
+              {/* What the agent says the step is for, in its own words; why it is asked, and a warning where the card has one, stand over what is run:
+                  neither is ever behind the control. What "Always allow" would keep is said on its own row of the menu. */}
+              <Slot name="step" lines={2} />
+              <Slot name="reason" lines={all ? undefined : REASON_LINES} onCut={setCutReason} />
               <Slot name="risk" />
-              <Slot name="preview" />
-              {/* What "Always allow" would keep, read before it is pressed. */}
-              <Slot name="always" />
+              <Slot name="preview" onCut={setCutPreview} />
               {/* A card that is denied when nobody answers says when; that it waits, the card itself says. */}
               {item.expiresAt !== undefined ? <Slot name="expires" /> : null}
               {/* The rest of what the card holds, one press away (never the call's raw input: that stays in the app's own card). */}
@@ -288,19 +302,29 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
             </>
           )}
           </div>
-          <Buttons
-            options={item.options}
-            lead={<>
+          {tool ? (
+            <CardAnswers item={item} first={ctx.keyCard === item.cardId} folded={folded} more={!all && !cut} onMore={() => setAll(true)} lead={<>
               <button ref={openRef} type="button" className="cl-conv-link-button cl-conv-approval__open" data-open-card>
                 {S.approvalOpen}
               </button>
-              {tool || withDetail ? (
+              {(tool && (all || cut)) || withDetail ? (
                 <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} {...(all ? {} : { "aria-label": S.approvalShowAll, title: S.approvalShowAll })} onClick={() => setAll((v) => !v)}>
                   {all ? S.showLess : S.approvalShowAllShort}
                 </button>
               ) : null}
-            </>}
-          />
+            </>} />
+          ) : (
+            <Buttons options={item.options} lead={<>
+              <button ref={openRef} type="button" className="cl-conv-link-button cl-conv-approval__open" data-open-card>
+                {S.approvalOpen}
+              </button>
+              {(tool && (all || cut)) || withDetail ? (
+                <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} {...(all ? {} : { "aria-label": S.approvalShowAll, title: S.approvalShowAll })} onClick={() => setAll((v) => !v)}>
+                  {all ? S.showLess : S.approvalShowAllShort}
+                </button>
+              ) : null}
+            </>} />
+          )}
         </div>
       </Card>
     </section>

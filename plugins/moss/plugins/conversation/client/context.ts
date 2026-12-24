@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { ConversationActions, ConversationFormat, DeviceRef, MessageAction, SharedTime } from "./types";
 
 /** What every message is drawn with besides its own item: data and the host's callbacks only, as a
@@ -20,16 +21,26 @@ export interface MessageContext {
   botName: string;
   /** The session this conversation is, for `<AppView call>` (a call id is unique only within it). */
   session: string;
+  /** The waiting card the key answers: the first in the stack that asks about a step. */
+  keyCard?: string;
   now: SharedTime;
   format: ConversationFormat;
   /** The device this view is on, so a message from another one says where it came from. */
   device?: DeviceRef;
   /** The bot's main conversation has a turn running. */
   turnLive: boolean;
+  /** The answers the person pinned, by their events' numbers; with `actions.onPin`, each finished answer has a pin. */
+  pinned?: ReadonlySet<number>;
+  /** The environment this session runs on: a step says where it ran only when that was another one. */
+  environment?: string;
+  /** Every step stands open at first (the view "all"). */
+  stepsOpen?: boolean;
   /** Which replies a new session can go on from: any that is finished (`before`: the message the running turn answers), or the last alone (`only`). */
   branchable?: { before?: number; only?: number };
   /** Plugins' small buttons for a message's row of actions (`conversation.message.action`). */
   messageActions?: readonly MessageAction[];
+  /** The microphone (a voice plugin's button), given what puts its words where the cursor is: beside the person's own answer to a question. */
+  mic?: (insert: (words: string) => void) => ReactNode;
   actions: ConversationActions;
 }
 

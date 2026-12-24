@@ -7,6 +7,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CanUseTool, Options } from "@waifucave/clover-agent-sdk";
+import { openQuestionsOf } from "../../bots/open-questions";
 import { botQuestions } from "../../bots/questions";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeFence } from "../../contracts/fakes/fence";
@@ -76,6 +77,57 @@ describe("MOSS Code's coding agent asks the person", () => {
       expect(answer).toMatchObject({ behavior: "allow", updatedInput: { answers: { "Which database?": "SQLite" } } });
       expect(s.waitingOnUser()).toBe(false);
       expect(host.openQuestions("s_code")).toEqual([]);
+    } finally {
+      await s.stop();
+    }
+  }, 30_000);
+
+  test("a skipped question ends the wait: the agent is told to go on without an answer, the record says skipped, and a second skip finds nothing", async () => {
+    const home = mkdtempSync(join(root, "home-"));
+    const host = new DurableSessionHost({ home, clock: new FakeClock() });
+    host.open({ id: "s_skip", kind: "coding", computer: "Studio", backend: "moss-code" }, new FakeSessionDriver());
+    const questions = botQuestions({ host });
+    const kept: { options?: Options } = {};
+    const s = await backendWith(kept, (id, inner) => questions.canUseTool(id, inner)).start(spec("s_skip"));
+    try {
+      await waitFor(() => kept.options, "the runtime's options");
+      const canUseTool = (kept.options as unknown as { canUseTool: CanUseTool }).canUseTool;
+      const asking = canUseTool(ASK_USER_QUESTION_TOOL, QUESTION, { signal: new AbortController().signal, toolUseID: "toolu_q4" } as never);
+      await waitFor(() => host.openQuestions("s_skip").find((q) => q.callId === "toolu_q4"), "the question's card");
+      // A phone is told that it can be skipped, and shows Skip only then.
+      const told = () => openQuestionsOf(host.openQuestions("s_skip"), (callId) => questions.canSkip("s_skip", callId)).map((q) => [q.callId, q.canSkip]);
+      expect(told()).toEqual([["toolu_q4", true]]);
+      expect(questions.skip("s_skip", "toolu_q4")).toEqual({ ok: true });
+      expect(questions.canSkip("s_skip", "toolu_q4")).toBe(false);
+      expect(await asking).toEqual({ behavior: "deny", message: "The person skipped your question. Carry on without an answer, and do not ask the same thing again." });
+      expect(s.waitingOnUser()).toBe(false);
+      expect(host.openQuestions("s_skip")).toEqual([]);
+      expect(told()).toEqual([]);
+      const resolved = host.history("s_skip").flatMap((r) => (r.type === "driver" && r.event.type === "question_resolved" ? [r.event as unknown as { by: string; skipped?: boolean }] : []));
+      expect(resolved).toMatchObject([{ by: "user", skipped: true }]);
+      expect(questions.skip("s_skip", "toolu_q4")).toMatchObject({ ok: false, code: "not_found" });
+    } finally {
+      await s.stop();
+    }
+  }, 30_000);
+
+  test("two questions, one answered and one skipped: the agent hears the answer and that the other was skipped; the record holds the answer alone", async () => {
+    const home = mkdtempSync(join(root, "home-"));
+    const host = new DurableSessionHost({ home, clock: new FakeClock() });
+    host.open({ id: "s_part", kind: "coding", computer: "Studio", backend: "moss-code" }, new FakeSessionDriver());
+    const questions = botQuestions({ host });
+    const kept: { options?: Options } = {};
+    const s = await backendWith(kept, (id, inner) => questions.canUseTool(id, inner)).start(spec("s_part"));
+    try {
+      await waitFor(() => kept.options, "the runtime's options");
+      const canUseTool = (kept.options as unknown as { canUseTool: CanUseTool }).canUseTool;
+      const both = { questions: [...QUESTION.questions, { question: "Which port?", header: "Port" }] };
+      const asking = canUseTool(ASK_USER_QUESTION_TOOL, both, { signal: new AbortController().signal, toolUseID: "toolu_q5" } as never);
+      await waitFor(() => host.openQuestions("s_part").find((q) => q.callId === "toolu_q5"), "the question's card");
+      expect(questions.answer("s_part", "toolu_q5", { "Which database?": "SQLite" }, "user")).toEqual({ ok: true });
+      expect(await asking).toMatchObject({ behavior: "allow", updatedInput: { answers: { "Which database?": "SQLite", "Which port?": "(The person skipped this question. Carry on without an answer to it.)" } } });
+      const resolved = host.history("s_part").flatMap((r) => (r.type === "driver" && r.event.type === "question_resolved" ? [r.event as unknown as { answers: object }] : []));
+      expect(resolved.map((e) => e.answers)).toEqual([{ "Which database?": "SQLite" }]);
     } finally {
       await s.stop();
     }

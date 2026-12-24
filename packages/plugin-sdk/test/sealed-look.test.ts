@@ -4,16 +4,16 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
-import { PAGE_CSS, SIZE_SCRIPT, commandLineHtml, esc, sealedEscape, sealedPage, tokenCss } from "../src/sealed-look";
+import { PAGE_CSS, SIZE_SCRIPT, commandLineHtml, commandLinesHtml, esc, sealedEscape, sealedPage, tokenCss } from "../src/sealed-look";
 
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 
 describe("the sealed pages' look", () => {
   test("the stylesheet and the field's size script are the app's, byte for byte", () => {
-    expect(PAGE_CSS.length).toBe(12281);
-    expect(digest(PAGE_CSS)).toBe("c3431a997f81ae364d06cdcc9043de32e44e2152135f12188c60b16549849de2");
-    expect(SIZE_SCRIPT.length).toBe(334);
-    expect(digest(SIZE_SCRIPT)).toBe("50df9e7ff0db51c60c0de523e24d57a3037add3b68ca7010751acebabf7580d8");
+    expect(PAGE_CSS.length).toBe(14330);
+    expect(digest(PAGE_CSS)).toBe("3a8511e8d6eb53b6e21623b48693315ef0c5c3b27ccd94fa23f9f09e1f93abf6");
+    expect(SIZE_SCRIPT.length).toBe(389);
+    expect(digest(SIZE_SCRIPT)).toBe("2bc73c78f491c1bd3c4760735aa2518421e4c9963109b772fd7401bf73589d36");
   });
 
   test("a page is its frame around the body: the card's tokens, the stylesheet, the size script", () => {
@@ -44,6 +44,12 @@ describe("a command on a card", () => {
       "  if true; then ls; fi",
       "",
     ]) expect(plain(commandLineHtml(line))).toBe(esc(sealedEscape(line)));
+  });
+  test("the lines of one command are read together, and say the same letters as each alone", () => {
+    const lines = ["git commit -m 'one", "", "<b>\u202etwo' && ls"];
+    expect(commandLinesHtml(lines).map(plain)).toEqual(lines.map((l) => plain(commandLineHtml(l))));
+    expect(commandLinesHtml(lines)[2]).toStartWith('<span data-code="string">&lt;b&gt;');
+    expect(commandLinesHtml(["a\nb", "c"])).toEqual([commandLineHtml("a\nb"), commandLineHtml("c")]);
   });
   test("a command's word, a string and a variable are told apart", () => {
     const html = commandLineHtml(`git commit -m "one" $NAME`);

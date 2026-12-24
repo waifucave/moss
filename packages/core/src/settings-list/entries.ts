@@ -10,7 +10,7 @@
 // and cards); a plugin's on/off switch and the keys of providers with no key stored yet (hundreds of each: the Plugins
 // and Keys pages keep their own calls); a bot's instructions, effort and speed (the bot's page keeps them).
 import type { AppAccessAnswer, BotRecordView, Level, Os, PluginSettingView, RelayView, SettingChoice, SettingValue, SettingsApp, SettingsRecordEntry, UiSettings } from "@waifucave/moss-protocol";
-import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
+import { CODE_FONT, CODE_THEME_IDS, CODE_THEMES, APP_ACCESS_ANSWERS, APP_ACCESS_ID_PREFIX, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
 import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
 import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE } from "../settings";
@@ -53,6 +53,9 @@ export interface SettingsSources {
   apps?(): { row: string; name: string; answer: AppAccessAnswer; at: number; help?: string }[];
   setApp?(row: string, answer: AppAccessAnswer): void;
   appIcon?(row: string): string | null | Promise<string | null>;
+  /** Connecting the person's own browser (browser/own-browser.ts): none where it isn't offered. */
+  ownBrowser?(): Promise<{ name: string; extension: string; on: boolean; connected: boolean; review?: boolean } | undefined>;
+  setOwnBrowser?(on: boolean): Promise<void>;
   toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
   /** "Agents per bot" here (settings.ts's one reader), and its writer. */
   agentsPerBot?(): number;
@@ -121,11 +124,12 @@ const cut = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0,
 const hereLine = (name: string) => `Do this on ${name}`;
 
 /** Where a plugin's settings sit on the pages: MOSS Code's own settings part puts its text size under Appearance; the
- *  notifier's four switches are the Notifications section. Every other plugin has a section of its own, in both apps (the
+ *  notifier's four switches are the Notifications section, the composer's suggested messages stand with the models that make them. Every other plugin has a section of its own, in both apps (the
  *  avatar's is MOSS Code's, which draws it). */
 function pluginPlace(pluginId: string, key: string): { section: string; apps: SettingsApp[] } | "skip" {
   if (pluginId === "moss/shell" && key === "appearance.shard") return { section: "appearance", apps: CODE };
   if (pluginId === "moss/settings") return key === "appearance.textSize" ? { section: "appearance", apps: CODE } : "skip";
+  if (pluginId === "moss/composer") return { section: "models", apps: CODE };
   if (pluginId === "moss/notifications") return { section: "notifications", apps: BOTH };
   return { section: `plugin:${pluginId}`, apps: pluginId === "moss/character" ? CODE : BOTH };
 }
@@ -210,16 +214,17 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const model = defaultModel ? await quiet(async () => blocking("settings list: default model", defaultModel)) : undefined;
   const tools = toolRows ? await quiet(async () => blocking("settings list: tool permissions", toolRows)) : undefined;
   const apps = s.apps ? await quiet(async () => s.apps!()) : undefined;
+  const ownBrowser = s.ownBrowser ? await quiet(async () => s.ownBrowser!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, keyTaken: s.keyTaken?.() === true, apps, localModel, offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), relay, screen, sandbox, model, tools };
+  return { self, keyTaken: s.keyTaken?.() === true, apps, ownBrowser, localModel, offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setLocalModel" | "setOffline" | "setAgentsPerBot"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix"> };
+export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setOwnBrowser" | "setLocalModel" | "setOffline" | "setAgentsPerBot"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -449,7 +454,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       kind: "state", value: "Open the paired app and check notification access.", belongs: "computer", rule: "no" });
   }
   alertToggle("enabled", "Phone notifications");
-  alertToggle("message", "Bot replies on your phone");
+  alertToggle("message", "Messages from bots and agents on your phone");
   alertToggle("agent-finished", "Agent finishes on your phone");
   alertToggle("attention", "Questions and approvals on your phone");
   alertToggle("approvals", "Answer approvals on your phone", undefined, "Off: an approval waits until you answer it on a computer. Questions still reach your phone.");
@@ -499,6 +504,17 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   }
 
   // ---- The apps OpenSky asked about, each with the person's answer (they fill up as the cards are answered).
+  const browser = state.ownBrowser;
+  if (browser !== undefined) {
+    put({
+      id: "opensky:connect", section: APP_ACCESS_SECTION, title: `Connect ${browser.name}`, apps: BOTH, kind: "toggle", value: browser.on, belongs: "computer", rule: "open",
+      help: `Agents then work in ${browser.name} on ${self.name} in tabs of their own, behind your windows. Turning it on opens the page of ${browser.extension} there, where you add it.${browser.review === true ? " The extension is being reviewed: until that is done, its page there shows the version before." : ""}`,
+    }, async (value) => { await s.setOwnBrowser?.(value === true); });
+    if (browser.on) put({
+      id: "opensky:connect.state", section: APP_ACCESS_SECTION, title: browser.extension, apps: BOTH, kind: "state",
+      value: browser.connected ? "Connected" : browser.review === true ? "The extension is being reviewed" : `Waiting: add it in ${browser.name} on ${self.name}`, belongs: "computer", rule: "no",
+    });
+  }
   const kept = new Set([...(state.apps ?? [])].sort((a, b) => b.at - a.at).slice(0, APP_ROWS_MAX).map((a) => a.row));
   for (const a of state.apps ?? []) {
     if (!kept.has(a.row) && a.at !== 0) continue;

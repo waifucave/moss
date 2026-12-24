@@ -144,7 +144,13 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 interface ChannelAsks {
   meta: string;
   version: number;
+  /** What else this side takes, said beside the version. */
+  takes?: Readonly<Record<string, boolean>>;
   answer(question: unknown): Promise<"accept" | "decline" | "cancel">;
+  /** A notification that carries something under that name. */
+  notice?(said: unknown, ask: (method: string, params: Record<string, unknown>) => Promise<unknown>): void;
+  /** The channel is gone, and what was waited for with it. */
+  gone?(): void;
 }
 
 /** The answer to a question about an app: the person's, or a refusal of the engine's own with the sentence the model reads for it
@@ -152,7 +158,7 @@ interface ChannelAsks {
 export type AppAccessReply = "accept" | "decline" | "cancel" | { refused: string };
 
 /** The server's own words for a refusal, which name the person and their settings. */
-const PERSON_REFUSED = /The person does not allow OpenSky to use [^\n]*? Nothing was done\. Go on without it, or tell them; they can change this in settings\./g;
+const PERSON_REFUSED = /The person does not allow (?:OpenSky|you) to use [^\n]*? Nothing was done\. Go on without it, or tell them; they can change this in settings\./g;
 
 /** A call's result with the engine's own refusals said as they are: in place of the server's words, which would blame the person;
  *  at the end when those words aren't in the result (a script may have caught them). */
@@ -198,7 +204,7 @@ class ChannelClient {
       this.#channel = channel;
       try {
         const asks = this.asks;
-        const hello = await this.#send(channel, "initialize", { protocolVersion: PLUGIN_MCP_PROTOCOL_VERSION, capabilities: asks === undefined ? {} : { experimental: { [asks.meta]: { version: asks.version } } }, clientInfo: { name: "moss", version: "1" } }, undefined, undefined, this.handshakeMs);
+        const hello = await this.#send(channel, "initialize", { protocolVersion: PLUGIN_MCP_PROTOCOL_VERSION, capabilities: asks === undefined ? {} : { experimental: { [asks.meta]: { version: asks.version, ...asks.takes } } }, clientInfo: { name: "moss", version: "1" } }, undefined, undefined, this.handshakeMs);
         const said = asks === undefined ? undefined : ((hello as { capabilities?: { experimental?: Record<string, unknown> } } | null)?.capabilities?.experimental)?.[asks.meta];
         this.confirmed = isObject(said) && said.version === asks?.version ? said : undefined;
         channel.send({ jsonrpc: "2.0", method: "notifications/initialized" });
@@ -220,6 +226,7 @@ class ChannelClient {
     for (const p of this.#pending.values()) p.reject(err);
     this.#pending.clear();
     if (channel !== undefined && !channel.closed) channel.close();
+    if (channel !== undefined) this.asks?.gone?.();
   }
 
   /** A request of the server's own (it has a `method`; its ids are its own and may equal one of ours): a question this side said it
@@ -228,6 +235,7 @@ class ChannelClient {
     if (typeof m.method !== "string") return false;
     const asks = this.asks;
     const question = isObject(m.params) && isObject(m.params._meta) && asks !== undefined ? m.params._meta[asks.meta] : undefined;
+    if (asks !== undefined && question !== undefined && m.id === undefined && m.method.startsWith("notifications/")) { asks.notice?.(question, (method, params) => this.#send(channel, method, params, undefined, undefined, LIST_TIMEOUT_MS)); return true; }
     if (asks === undefined || m.method !== "elicitation/create" || (typeof m.id !== "number" && typeof m.id !== "string") || question === undefined) return true;
     void asks.answer(question).catch(() => "cancel" as const).then((action) => {
       try { if (!channel.closed) channel.send({ jsonrpc: "2.0", id: m.id, result: { action } }); } catch { /* the server went */ }
@@ -349,7 +357,12 @@ export interface PluginMcpOptions {
   appAccess?: {
     meta: string;
     version: number;
+    takes?: Readonly<Record<string, boolean>>;
     answer(question: unknown, call: { as: Caller; session: string; icon(id: string): Promise<string | null> }): Promise<AppAccessReply>;
+    /** The server's word about a session that asked before; no call of it runs now. */
+    notice?(said: unknown, ask: (method: string, params: Record<string, unknown>) => Promise<unknown>): void;
+    /** The server these sessions asked is gone. */
+    gone?(sessions: readonly string[]): void;
   };
   /** Yields one event-loop turn between starting or publishing servers (default `setTimeout(..., 0)`). */
   turn?(): Promise<void>;
@@ -545,13 +558,15 @@ export class PluginMcp {
       const door: Pick<PluginHost, "openMcp"> = type === "stdio" && this.#o.stdio !== undefined ? this.#o.stdio : type === "http" && this.#o.http !== undefined ? this.#o.http : this.#o.host;
       const record = this.#o.registry.get(plugin);
       const access = type === "stdio" && record !== undefined && isBundledMoss(record) ? this.#o.appAccess : undefined;
+      const asked = new Set<string>();
       const client: ChannelClient = new ChannelClient(() => door.openMcp(plugin, name), this.#o.listTimeoutMs ?? LIST_TIMEOUT_MS, access === undefined ? undefined : {
-        meta: access.meta, version: access.version,
+        meta: access.meta, version: access.version, ...(access.takes === undefined ? {} : { takes: access.takes }), notice: (said, ask) => access.notice?.(said, ask), gone: () => { access.gone?.([...asked]); asked.clear(); },
         answer: async (question) => {
           // The session is one the server heard from this side; the caller is this side's own record of the call that runs for it now.
           const session = isObject(question) && typeof question.session === "string" ? question.session : undefined;
           const running = session === undefined ? undefined : this.#calling.get(key)?.get(session);
           if (session === undefined || running === undefined) return "cancel";
+          asked.add(session);
           const said = await access.answer(question, { as: running.as, session, icon: async (id) => {
             const r = await client.request("opensky/icon", { id }, { timeoutMs: 5_000 });
             return isObject(r) && typeof r.png === "string" ? r.png : null;

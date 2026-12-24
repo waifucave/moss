@@ -81,6 +81,8 @@ export interface StartRequest {
 export interface StartSource {
   /** Whether folders of any environment, worktrees, repositories and pictures can be asked for; known once `folders` has answered. */
   wide(): boolean;
+  /** Whether they were asked for and aren't there. Until the first answer neither this nor `wide` says yes. */
+  narrow(): boolean;
   environments(): Promise<StartEnvironment[]>;
   agents(computer: string | undefined): Promise<readonly BackendRow[]>;
   options(agent: string, computer: string | undefined): Promise<AgentOptions | undefined>;
@@ -119,6 +121,7 @@ export function startSource(call: Call): StartSource {
   };
   return {
     wide: () => wide === true,
+    narrow: () => wide === false,
     environments: async () => {
       const r = await call("computer.list", {}) as { computers?: { name: string; link?: string; state?: string }[] } | undefined;
       const list = (r?.computers ?? []).map((c) => ({ name: c.name, here: c.link === "self", online: c.link === "self" || c.state === undefined || c.state === "online" }));

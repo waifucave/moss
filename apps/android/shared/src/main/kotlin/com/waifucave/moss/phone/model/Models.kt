@@ -281,7 +281,8 @@ fun foldQuestions(messages: List<ChatMessage>): List<ChatMessage> {
 
 enum class SessionStatus { starting, ready, prompting, cancelling, idle, stopped, failed }
 
-data class SessionWaiting(val tasks: Int, val children: Int)
+/** [app]: the app the person is using, which the session waits for; nobody has to answer anything. */
+data class SessionWaiting(val tasks: Int, val children: Int, val app: String? = null)
 
 data class NeedsYou(val cards: Int, val questions: Int) {
     val total: Int get() = cards + questions
@@ -294,7 +295,7 @@ fun sessionMotion(status: SessionStatus, waiting: SessionWaiting?): SessionMotio
     SessionStatus.stopped, SessionStatus.failed -> SessionMotion.ended
     SessionStatus.starting, SessionStatus.prompting, SessionStatus.cancelling -> SessionMotion.running
     SessionStatus.ready, SessionStatus.idle ->
-        if (waiting != null && waiting.tasks + waiting.children > 0) SessionMotion.waiting else SessionMotion.still
+        if (waiting != null && (waiting.tasks + waiting.children > 0 || waiting.app != null)) SessionMotion.waiting else SessionMotion.still
 }
 
 /** A session as `session.list` serves it (`SessionView`, the fields the phone draws). */
@@ -322,6 +323,8 @@ data class SessionRow(
     /** The coding session's own approval level (an id of [PermissionLevel]); `null` when the engine gives none: it follows its computer's level. */
     val level: String? = null,
     val codingProject: CodingProject? = null,
+    /** A side chat: the coding session it stands beside. It is that session's, shown there and in no list of sessions. */
+    val sideOf: String? = null,
 ) {
     val isProjectLead: Boolean get() = codingProject?.id == id
     val motion: SessionMotion get() = sessionMotion(status, waiting)
@@ -694,7 +697,11 @@ class StagedImage(val path: String, val thumbnail: ByteArray) {
  * An `AskUserQuestion` call waiting in a conversation (`session.answer` answers it): one to four questions, drawn whole and
  * answered together, as the desktop's card does. Each answer is keyed by its question's text.
  */
-data class AskQuestion(val callId: String, val questions: List<Part>) {
+data class AskQuestion(
+    val callId: String, val questions: List<Part>,
+    /** The environment takes a skip of an agent's question: the agent goes on without an answer. An older one doesn't say so. */
+    val canSkip: Boolean = false,
+) {
     /** A call of one question. */
     constructor(callId: String, header: String? = null, text: String, options: List<Option>, multiSelect: Boolean = false) :
         this(callId, listOf(Part(header, text, options, multiSelect)))

@@ -50,6 +50,19 @@ if (isRoot && location.pathname === "/menu.html") {
     open: id => ipcRenderer.invoke("moss:code-menu", { action: "open", active: active(), id }),
   };
   contextBridge.exposeInMainWorld("codeMenu", menu);
+} else if (isRoot && location.pathname === "/float.html") {
+  // The floating picture's page (float/): its picture and its few signs, and nothing else of the app.
+  const paused = (on: unknown): void => { document.documentElement?.toggleAttribute("data-moss-paused", on === true); document.dispatchEvent(new Event("moss:visibilitychange")); };
+  ipcRenderer.on("moss:window-paused", (_event, on: unknown) => paused(on));
+  const bridge: import("../float").FloatBridge = {
+    ownCorner: process.platform !== "win32",
+    say: (m) => ipcRenderer.send("moss:float", m),
+    onMessage: (fn) => { ipcRenderer.on("moss:float", (_event, m) => fn(m)); },
+    watch: () => ipcRenderer.invoke("moss:float-watch"),
+    write: (session, bytes) => ipcRenderer.invoke("moss:float-write", session, bytes),
+    consumed: (session, bytes) => ipcRenderer.send("moss:float-consumed", session, bytes),
+  };
+  contextBridge.exposeInMainWorld("mossFloat", bridge);
 } else if (isRoot || isLayer) {
   const markPaused = (paused: unknown): void => {
     const on = paused === true;
@@ -109,6 +122,8 @@ if (isRoot && location.pathname === "/menu.html") {
     dragClaim: (mount, token) => ipcRenderer.invoke("moss:drag-claim", { mount, token }),
     appView: (mount, call, rect) => ipcRenderer.invoke("moss:app-view", { mount, session: call.session, callId: call.callId, rect }),
     sealedFrame: (mount, cardId, element, look, tokens) => ipcRenderer.invoke("moss:sealed-frame", { mount, cardId, element, ...(look !== undefined ? { look } : {}), ...(tokens !== undefined ? { tokens } : {}) }),
+    cardKey: (mount, cardId) => ipcRenderer.invoke("moss:card-key", { mount, cardId }),
+    cardNote: (mount, cardId, text) => ipcRenderer.invoke("moss:card-note", { mount, cardId, text }),
     cardPage: (mount, cardId) => ipcRenderer.invoke("moss:card-page", { mount, cardId, active: activated() }),
     onMessage: (listener) => {
       listeners.add(listener);
@@ -153,6 +168,8 @@ if (isRoot && location.pathname === "/menu.html") {
   document.addEventListener("DOMContentLoaded", () => page.apply());
   contextBridge.exposeInMainWorld("mossSealed", {
     answer: (option: string, children?: readonly string[], press?: unknown) => ipcRenderer.invoke("moss:sealed-answer", { token, option, children, press }),
+    // The key that allows a card (Command or Ctrl with Return), handed over by the main process once it saw it go down itself.
+    onKey: (press: () => void) => void ipcRenderer.on("moss:sealed-key", () => press()),
     visible: (visible: boolean, terms?: unknown) => void ipcRenderer.send("moss:sealed-visible", { token, visible, terms }),
     // The report a press asked for (a new observer made at the press): whether the button showed whole and uncovered right then, and how
     // long the report took. The answer that follows is taken only on this.

@@ -109,6 +109,7 @@ export interface AgentsOptions {
   botWriteRoots?: (conversation: string | undefined, bot: string, level: Level | undefined) => readonly string[];
   /** What an agent here offers to start with (`agent.options`), for a bot on another environment that means this one. */
   startOptions?: AgentManagerOptions["startOptions"];
+  outputStyles?: AgentManagerOptions["outputStyles"];
   /** The plugins' turn hooks (the bots' `pluginHooks`), read at each call: an agent's permission requests meet
    *  `tool.before` (the manager), and an in-process delegation's tool calls run them in its runtime. */
   hooks?: HookSource;
@@ -163,6 +164,8 @@ export interface AgentsOptions {
   turnStarted?: AgentManagerOptions["turnStarted"];
   /** The device line due before a user's message (the manager's `deviceLine`). */
   deviceLine?: AgentManagerOptions["deviceLine"];
+  /** An agent's own notice to the person (the manager's `tellPerson`). */
+  tellPerson?: AgentManagerOptions["tellPerson"];
   /** The host's exchange depths, shared with the bots' `SendMessage` (`DurableSessionHost.depths`). */
   depths?: AgentManagerOptions["depths"];
   log?: (line: string) => void;
@@ -250,6 +253,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.pluginParts ? { pluginParts: o.pluginParts } : {}),
     ...(o.glossary ? { glossary: o.glossary } : {}),
     ...(o.startOptions ? { startOptions: o.startOptions } : {}),
+    ...(o.outputStyles ? { outputStyles: o.outputStyles } : {}),
     ...(o.hooks ? { hooks: o.hooks } : {}),
     ...(o.levelOf ? { levelOf: o.levelOf } : {}),
     ...(o.watchLevels ? { watchLevels: o.watchLevels } : {}),
@@ -258,6 +262,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     childRunsLater: (c, path) => botChildRunsLater(c.fence, { ...botChildHomes, root: c.rootPath, level: c.level }, path),
     ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
     ...(o.deviceLine ? { deviceLine: o.deviceLine } : {}),
+    ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
     ...(o.depths ? { depths: o.depths } : {}),
     ...(o.log ? { log: o.log } : {}),
     modelsReported: (b, s) => {

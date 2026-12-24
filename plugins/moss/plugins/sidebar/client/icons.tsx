@@ -12,6 +12,7 @@ export const IconMoreSmall = iconComponent("more", 16, "cl-sidebar-icon");
 /** A folder on another environment. */
 export const IconElsewhere = iconComponent("monitor", 14, "cl-sidebar-icon");
 /** A session whose environment can't be reached. */
+export const IconWaits = iconComponent("clock", 14, "cl-sidebar-icon");
 export const IconOffline = iconComponent("cloud-off", 16, "cl-sidebar-icon");
 export const IconChevronDown = iconComponent("chevron-down", 14, "cl-sidebar-icon");
 export const IconChevronRight = iconComponent("chevron-right", 14, "cl-sidebar-icon");
@@ -25,11 +26,15 @@ export const IconShield = iconComponent("shield", 16, "cl-sidebar-icon");
 export const IconPause = iconComponent("pause", 16, "cl-sidebar-icon");
 export const IconLink = iconComponent("link", 16, "cl-sidebar-icon");
 export const IconArrow = iconComponent("arrow-right", 16, "cl-sidebar-icon");
-export const IconSidebar = iconComponent("sidebar", 18, "cl-sidebar-icon");
+export const IconPlaceBack = iconComponent("chevron-left", 20, "cl-sidebar-icon");
+export const IconPlaceForward = iconComponent("chevron-right", 20, "cl-sidebar-icon");
+export const IconSidebar = iconComponent("sidebar", 20, "cl-sidebar-icon");
 export const IconGlobe = iconComponent("browser", 18, "cl-sidebar-icon");
 export const IconArchive = iconComponent("archive", 18, "cl-sidebar-icon");
 export const IconChart = iconComponent("chart", 18, "cl-sidebar-icon");
 export const IconLanguage = iconComponent("globe", 18, "cl-sidebar-icon");
+export const IconDevices = iconComponent("devices", 18, "cl-sidebar-icon");
+export const IconKey = iconComponent("key", 18, "cl-sidebar-icon");
 export const IconHelp = iconComponent("help", 18, "cl-sidebar-icon");
 export const IconFeedback = iconComponent("chat", 18, "cl-sidebar-icon");
 export const IconGrid = iconComponent("grid", 18, "cl-sidebar-icon");

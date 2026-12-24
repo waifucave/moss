@@ -19,17 +19,22 @@ const LEAVES = [
 
   ".cl-code-direction", // An arrow drawing on its own, turned round in a right-to-left reply.
   ".cl-conv__jump", // A button with only an arrow and text, never a frame.
+  ".cl-conv__jump-words", // Its words.
+  ".cl-conv-new__wave", // A drawn line beside the word "New".
   ".cl-conv-icon", ".cl-conv-chevron", ".cl-conv-thinking__label",
   ".cl-conv-working__text", ".cl-conv-copy__label", "::after",
   ".cl-conv-dots__dot", // One of the three running dots: a round fill, holding nothing.
+  ".cl-conv-edits__title", // That box's words ("Edited 10 files"), giving way to its counts and its button.
   ".cl-conv-edits__head", // The start of a long file's name in the box of changed files, fading where its end begins.
   ".cl-conv-call__file", // A file's name in a step's row, fading at its end.
-  ".cl-conv-folded__title", // A folded message's one line of words, fading at its end.
+  ".cl-conv-folded__name", // Whose folded message it is, fading at its end.
 ];
 
 /** Out-of-flow elements inside the view: the turn strip and its preview, a copy button's label over its button,
  *  and the screen-reader line (1 by 1 pixels). */
-const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce", ".cl-conv-marked"];
+const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce", ".cl-conv-marked",
+  // A folded row's own press, under its words and inside the row.
+  ".cl-conv-folded__toggle"];
 
 describe("the conversation stylesheet", () => {
   test("visual answers use the transcript surface and align tables to the prose", () => {
@@ -154,7 +159,9 @@ describe("the conversation stylesheet", () => {
   test("small buttons under a message have no colour at rest but stay in reach of the keyboard: never taken out of the page", () => {
     const rest = parseCss(look).filter((r) => /:not\(:hover, :focus-within\)/.test(r.prelude) && /cl-conv-copy|cl-conv-action\b/.test(r.prelude));
     expect(rest.length).toBeGreaterThan(0);
-    for (const r of rest) for (const d of r.declarations) if (!/__icon/.test(r.prelude)) expect(d.property).toBe("color");
+    // A pinned answer's pin, the one that shows at rest, only changes its place in the row.
+    const pin = (prelude: string) => /\.cl-conv-action\[data-pin\]\[aria-pressed="true"\]$/.test(prelude.trim());
+    for (const r of rest) for (const d of r.declarations) if (!/__icon/.test(r.prelude)) expect(d.property).toBe(pin(r.prelude) ? "order" : "color");
   });
 
   test("animations stop for reduced motion", () => {
@@ -230,7 +237,7 @@ describe("the window's title bar over the view", () => {
     expect(decl(".cl-conv__stack", "display")).toBe("flex");
         // Every card in the chain may shrink (its words give way first), so all the cards stay inside the room, but never below its title row,
     // two lines of words and its buttons (the floor; a card that cannot have it folds, below).
-    expect(decl(".cl-conv__stack > .cl-conv__unit", "min-height")).toBe("calc(2lh + 168px)");
+    expect(decl(".cl-conv__stack > .cl-conv__unit", "min-height")).toBe("calc-size(fit-content, min(size, 2lh + 176px))");
     // A card has one width, whatever the column's: about two thirds of the text's, and the column's where that is narrower.
     expect(decl(".cl-conv__stack > .cl-conv__unit", "max-width")).toBe("480px");
     expect(decl(".cl-conv__stack > .cl-conv__unit", "width")).toBe("100%");
@@ -306,4 +313,16 @@ describe("the window's title bar over the view", () => {
     expect(decl("contain-intrinsic-block-size")).toBeDefined();
     expect(decl("overflow-y")).toBe("auto");
   });
+});
+
+test("a question's rows count their inner room in the card's width: the person's own answer, which is no button, stays inside the card", () => {
+  const look = readFileSync(join(import.meta.dir, "../client/code-look.css"), "utf8");
+  const rows = parseCss(look).filter((r) => r.prelude === ".cl-conv__column .cl-conv-ask__option").flatMap((r) => r.declarations);
+  expect(rows.find((d) => d.property === "width")?.value).toBe("100%");
+  expect(rows.find((d) => d.property === "box-sizing")?.value).toBe("border-box");
+});
+
+test("a permission card that asks no question has no strip over its words", () => {
+  const rule = parseCss(readFileSync(join(import.meta.dir, "../client/code-look.css"), "utf8")).find((r) => r.prelude.endsWith(".cl-conv-approval__head:not(:has(iframe))"));
+  expect(rule?.declarations).toEqual([{ property: "display", value: "none" }] as never);
 });

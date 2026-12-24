@@ -56,7 +56,8 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
   Before, only a count was on the session (`needsYou.questions`), so a phone had to scan the newest events of the log, and a busy session
   hid its question. Text is bounded (a question 2,000 UTF-16 units, an option's label 200, its description 1,000, its preview 4,000; cut
   with an ellipsis), at most the newest 4 open questions are given, and a question whose call id `session.answer` can't take is left out.
-  It changes nothing, is the phone's alone (role `remote`), and reads the conversation the phone could already read with `session.history`.
+  `canSkip` says that this engine takes a skip of the question (`session.answer`'s `skipped`): the phone shows Skip for an agent's question
+  only then, so with an older engine it shows none. It changes nothing, is the phone's alone (role `remote`), and reads the conversation the phone could already read with `session.history`.
   `session.answer` keys each answer by the question's text, and a phone only has the text it was given, so for each of the call's questions
   `session.answer` accepts its exact text or the exact cut form this read gives for it (one function, `cutQuestion`, makes both) and
   gives the model its own text; if two questions of one call are cut to the same text, that key is refused (`invalid`, "more than one
@@ -70,8 +71,14 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
   session another computer runs can carry one too; every `SessionView` has it as `icon`, and `session_changed` follows a change. The phone owns
   its drawings: a name it doesn't have draws as its default. Changes nothing but that one record.
 
-- Say a coding session is read (`session.read {id}`), as opening it on a computer does.
+- Say a coding session is read (`session.read {id}`), as opening it on a computer does. With `upTo` (the last event's
+  `seq` the person has seen) the session's `seen` moves there, never back, on every device; what came after `seen` is new.
 - Keep a coding session's environment awake for it (`session.keepAwake {id, on}`), and turn a plugin off for one coding session or on again (`session.setPlugin {id, plugin, on}`): the person's own calls, done on the environment that keeps the session.
+- Read a coding session's side chats and write in them, with the calls it has for any session (`session.history`, `session.attach`,
+  `session.send`). They are told (`session.list`, `session_changed`, each with `sideOf`) only to an app whose hello names the feature
+  `side-chats`: the app shows them under their session, and that session's row says when one needs the person. An app that doesn't name it is told
+  of none; a card one raises reaches it as any card does, a question does not. A side chat only reads, so it has no level and no mode to
+  choose. Beginning, renaming and deleting one, and sending an answer on to the session, stay on the person's computers.
 - Choose a coding session's approval level (`session.setLevel {id, level, confirmed?}`), or `level: null` to follow its environment's again: the person's own call; a bot, its side threads and its agents keep
   their computer's level from Settings and are refused. `automatic` needs `confirmed: true`, and so does following an environment that is at `automatic`. Lowering applies at once, raising when the running turn ends (the
   answer's `applies` says which). The session's view carries `level`; absent, it follows its computer's level, and a later change of that reaches it.
@@ -193,10 +200,10 @@ What the person does about a lost phone: **remove the phone, both of its apps, i
 computer. A phone cannot block it.** A phone with MOSS and MOSS Code both paired is TWO devices (one for each app), each in the devices list
 of Settings as its own entry, and both must be removed, one after the other: take out only one and the other still holds the phone's
 doors. The list shows each entry by the name the phone gave it and "Phone · MOSS" or "Phone · MOSS Code" (the app it paired as, from the
-registry's record; a phone that recorded none shows "Phone" alone), and the "Revoke this device?" card has the same app as its own row,
+registry's record; a phone that recorded none shows "Phone" alone), and the "Remove this device?" card has the same app as its own row,
 "The app", built by the engine from the registry and never from the device's own text. So the person recognises the two as the entries
 that carry the lost phone's name, one of each app, and removes both. Settings' devices list calls
-`device.revoke`; Settings closes while the card waits. Removing raises the engine's "Revoke this device?" card, which the person answers at
+`device.revoke`; Settings closes while the card waits. Removing raises the engine's "Remove this device?" card, which the person answers at
 that computer, in the app's own window.
 
 **The card is answered at a computer, never on a phone** (PH4, `packages/core/src/approvals/broker.ts`, `ApprovalRequest.computersOnly` and

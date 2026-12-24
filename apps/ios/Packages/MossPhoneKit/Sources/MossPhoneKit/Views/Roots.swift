@@ -10,6 +10,8 @@ public struct AppLaunch {
     public init(screen: Screen = .home, scenario: FakeEngineClient.Scenario = .idle) { self.screen = screen; self.scenario = scenario }
     var sharedPhone = false
     var unpaired: Bool { scenario == .unpaired }
+    /// Pictures: the side chat to show over its session.
+    var sideChat: String?
     #else
     // A Release build has no fake and no scenario: it runs on the engine it was given.
     public init(screen: Screen = .home) { self.screen = screen }
@@ -49,6 +51,9 @@ public struct AppLaunch {
             case "wantedBy": l.scenario = .wantedBy
             case "appAccess": l.scenario = .appAccess
             case "appAccessAll": l.scenario = .appAccessAll
+            case "browserAsks": l.scenario = .browserAsks
+            case "browserRefused": l.scenario = .browserRefused
+            case "browserPermissions": l.scenario = .browserPermissions
             case "manyPaths": l.scenario = .manyPaths
             case "longCardChat": l.scenario = .longCardChat
             case "tallCardChat": l.scenario = .tallCardChat
@@ -68,6 +73,8 @@ public struct AppLaunch {
             case "notices": l.scenario = .notices
             case "tabBar": l.scenario = .tabBar
             case "projects": l.scenario = .projects
+            case "deviceAway": l.scenario = .deviceAway
+            case "sideChats", "sideChatOpen": l.scenario = .sideChats; l.sideChat = args[i + 1] == "sideChatOpen" ? "side2" : nil
             case "longNames": l.scenario = .longNames
             case "composerControls": l.scenario = .composerControls
             case "newModels": l.scenario = .newModels
@@ -802,7 +809,7 @@ public struct MossCodeRoot: View {
             .accessibilityElement(children: sidebarOpen ? .ignore : .contain)
             .accessibilityHidden(sidebarOpen)
             .id("\(paired?.id ?? "")::\(s.id)")
-            .environment(\.sessionControls, SessionControls(row: s, open: { sidebarOpen = true }, create: { path = [] }, openSession: openRow))
+            .environment(\.sessionControls, SessionControls(row: s, open: { sidebarOpen = true }, create: { path = [] }, openSession: openRow, cards: cards))
     }
 
     /// What follows the app's own life: the shown session, the keyboard, the app put away and brought back, the bar's start.
@@ -855,7 +862,7 @@ public struct MossCodeRoot: View {
                 })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showCards) {
-                    NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == id }?.title } ?? "A session" }, onDone: { showCards = false })
+                    NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == sessions.beside.session(of: id) ?? id }?.title } ?? "A session" }, onDone: { showCards = false })
                 }
                 .sheet(isPresented: $showSettings) {
                     SettingsScreen(
@@ -951,7 +958,11 @@ public struct MossCodeRoot: View {
             showNotices = false
             if let id = route.session, let row = try? await client.sessions().first(where: { $0.id == id }), !Task.isCancelled {
                 showNew = false
-                openRow(row)
+                // A side chat opens over the session it stands beside.
+                if let of = row.sideOf {
+                    await sessions.load()
+                    if let main = sessions.sessions.first(where: { $0.id == of }) { openRow(main); sessions.openingSideChat = row.id }
+                } else { openRow(row) }
             }
             if AlertDestination.shared.route?.id == route.id { AlertDestination.shared.route = nil }
         }
@@ -963,6 +974,7 @@ public struct MossCodeRoot: View {
             }
             #endif
             #if DEBUG
+            if let chat = launch.sideChat { sessions.openingSideChat = chat }
             if launch.startNew {
                 await newSession.load()
                 if let id = await newSession.start() { await sessions.load(); if let row = sessions.sessions.first(where: { $0.id == id }) { path = [row] } }

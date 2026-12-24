@@ -202,7 +202,9 @@ export const HOST_METHODS = {
     /** A window asks for a tab's picture; its frames come as `picture.frame` notifications on this connection. MOSS's
      *  side panel shows only a bot's tab (watch only), MOSS Code's view only code sessions' tabs and the person's own. */
     name: "browser.view.open", owner: "HS", roles: ["app"],
-    params: z.object({ tab: utf16(128, 1), viewport: TabViewport, maxFps: z.number().int().min(1).max(60).optional() }),
+    params: z.object({ tab: utf16(128, 1), viewport: TabViewport, maxFps: z.number().int().min(1).max(60).optional(),
+      /** Only looked at (MOSS Code's floating picture): it takes no input, and the person's hold on the tab doesn't wait for it. */
+      watch: z.literal(true).optional() }),
     result: z.object({ stream: utf16(64, 1) }),
     doc: "A window's live picture of one MOSS Browser tab the host runs offscreen.",
   }),

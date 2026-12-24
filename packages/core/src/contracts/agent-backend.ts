@@ -178,6 +178,10 @@ export interface AgentStartSpec {
   bot?: string;
   /** The root folder's real path on this computer; `Agent` already refused one holding the MOSS home. */
   root: string;
+  /** The folders the person gave the session beside its root, their real paths: where the agent takes such a list, it gets them. */
+  folders?: readonly string[];
+  /** Where it makes the conversation short by itself, for a backend with `compactsAt`; none: its own. */
+  compactAt?: number;
   model?: string;
   effort?: string;
   /** The bridge's essentials, for `systemPromptChannel` or the first prompt (S5 edit 3). */
@@ -220,6 +224,9 @@ export type AgentEvent =
   | { type: "thought"; text: string }
   | { type: "tool_call"; id: string; parentCallId?: string; /** The call that started the subagent this one is a step of. */ subagent?: string; kind: string; title: string; status: "pending" | "in_progress" | "completed" | "failed"; rawInput?: unknown }
   | { type: "tool_call_update"; id: string; parentCallId?: string; status: "pending" | "in_progress" | "completed" | "failed"; refused?: boolean; closedByMoss?: boolean; /** The call's text output, once it has ended (its `content`'s text, cut at `AGENT_TOOL_OUTPUT_MAX`). */ output?: string; /** The files it changed (`agents/edits.ts`). */ edits?: FileEdit[]; /** Said again after its end, only for its `edits`: it ends nothing. */ late?: true }
+  /** The lines the edits of the call `id` changed, after the update that names its files; said again when they become known better.
+   *  `file`: the file itself; `patch` absent: too large to keep. They never go into the session's record. */
+  | { type: "edit_lines"; id: string; lines: { path: string; file: string; patch?: string }[] }
   | { type: "usage"; inputTokens: number; outputTokens: number }
   /** The tokens the running turn's model has written so far; shown while it runs, never kept. */
   | { type: "written"; tokens: number }
@@ -242,6 +249,11 @@ export interface AgentTurnEnd {
   /** With `cancelled`: nothing was sent, for want of a connection; the message waits in line (`TurnEnd.held`). */
   held?: true;
 }
+
+/** A command an agent takes as `/name`, in its own words. */
+export interface AgentCommand { name: string; description: string; hint?: string }
+/** The most of an agent's commands MOSS keeps. */
+export const AGENT_COMMANDS_MAX = 400;
 
 export interface AgentSession {
   readonly agentSessionId: string;
@@ -270,6 +282,12 @@ export interface AgentSession {
   /** Whether a message can be steered into the running turn now: the agent's quirks name a way (`turns.steering`) and a
    *  turn runs. Absent or false: a message sent during a turn waits for the next one. */
   canSteer?(): boolean;
+  /** Whether the agent takes a message while it works at all, a turn running or not. */
+  takesMidTurn?(): boolean;
+  /** The agent's own commands, as it last said them. */
+  commands?(): readonly AgentCommand[];
+  /** Compacts the idle conversation (a backend with `compacts`). */
+  compact?(signal: AbortSignal): Promise<{ compacted: boolean }>;
   /** The person's message into the running turn (`canSteer`). */
   steer?(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<SteerOutcome>;
 }
@@ -288,6 +306,10 @@ export interface AgentBackend {
   /** False for a backend only a turn or a bot uses (its own subagents): `agent.backends` says so, a person's `agent.start` is refused, and the New session list leaves it out. Absent means true. */
   readonly userStartable?: boolean;
   readonly quirks: AgentQuirks;
+  /** Its sessions can be compacted on the person's word (`AgentSession.compact`): MOSS's own agent. Any other compacts itself. */
+  readonly compacts?: true;
+  /** Where in the context's window it makes the conversation short by itself; it takes another place for a session (`AgentStartSpec.compactAt`). */
+  readonly compactsAt?: number;
   detect(): Promise<AgentDetection>;
   /** A discovery process gets neither a session bridge nor a prompt. */
   listExternal?(spec: Pick<AgentStartSpec, "sessionId" | "root" | "fence"> & {

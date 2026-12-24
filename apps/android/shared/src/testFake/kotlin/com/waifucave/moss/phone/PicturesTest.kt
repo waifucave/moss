@@ -111,6 +111,10 @@ val PICTURES = listOf(
     host("settings", code = true),
     Picture("code-project-create", true, FakeLaunch.of(scenario = Scenario.projects).still(), press = "New project"),
     Picture("code-project-finish", true, FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5").still(), press = "finish-project"),
+    code("side-chats-list", FakeLaunch.of(Screen.search, Scenario.sideChats)),
+    code("side-chats-session", FakeLaunch.of(Screen.session, Scenario.sideChats, openID = "c1")),
+    Picture("code-side-chats-panel", true, FakeLaunch.of(Screen.session, Scenario.sideChats, openID = "c1").still(), press = "side-chats"),
+    Picture("code-side-chats-open", true, FakeLaunch.of(Screen.session, Scenario.sideChats, openID = "c1").still(), press = "side-chats", path = listOf("side-chat-side2")),
     code("project-list", FakeLaunch.of(Screen.search, Scenario.projects)),
     code("project-lead", FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5")),
     code("project-approval", FakeLaunch.of(Screen.session, Scenario.projects, openID = "c2")),
@@ -208,6 +212,9 @@ val PICTURES = listOf(
     moss("60-card-app", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess)),
     moss("60-card-app-more", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess), press = "More options"),
     moss("60-card-app-all", FakeLaunch.of(Screen.cards, scenario = Scenario.appAccessAll)),
+    moss("60-card-browser", FakeLaunch.of(Screen.conversation, scenario = Scenario.browserAsks)),
+    moss("60-card-browser-refused", FakeLaunch.of(Screen.conversation, scenario = Scenario.browserRefused)),
+    moss("60-card-browser-permissions", FakeLaunch.of(Screen.conversation, scenario = Scenario.browserPermissions)),
     moss("60-card-invented", FakeLaunch.of(Screen.conversation, scenario = Scenario.inventedCard)),
     moss("60-card-invented-list", FakeLaunch.of(Screen.cards, scenario = Scenario.inventedCard)),
     moss("60-card-edit-bot", FakeLaunch.of(Screen.conversation, scenario = Scenario.editBot)),
@@ -555,6 +562,10 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 "finish-project" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
                     compose.onNodeWithText("Finish project").performClick()
+                }
+                "side-chats" -> {
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText("Side chats").performClick()
                 }
                 "show-changes", "show-files", "show-patch" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()

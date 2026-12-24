@@ -106,7 +106,7 @@ prepareDockIcons(root, join(out, "main", "icons"));
 // ---- The core root ----
 cpSync(join(root, "../../packages/plugin-sdk/src/ui/daybreak/daybreak.css"), join(coreOut, "daybreak.css"));
 cpSync(join(root, "../../packages/plugin-sdk/src/ui/start/start.css"), join(coreOut, "start.css"));
-for (const f of ["root.css", "menu.html", "menu.css"]) cpSync(join(root, "src", "core", f), join(coreOut, f));
+for (const f of ["root.css", "menu.html", "menu.css", "float.html", "float.css"]) cpSync(join(root, "src", "core", f), join(coreOut, f));
 {
   // An app window opens on the start page. A surface (the island, the pill) and a render window are the same document without it.
   const html = readFileSync(join(root, "src", "core", "index.html"), "utf8");
@@ -117,6 +117,7 @@ await build({ ...browser, entrypoints: [join(root, "src", "core", "root.ts")], o
 
 cpSync(join(root, "..", "moss", "src", "window", "window.css"), join(coreOut, "panel.css"));
 await build({ ...browser, entrypoints: [join(root, "src", "core", "menu.ts")], outdir: coreOut }, "the Code menu");
+await build({ ...browser, entrypoints: [join(root, "src", "core", "float.ts")], outdir: coreOut }, "the floating picture");
 
 // ---- React, once per layer: one bundle, and a module per specifier with React's own export names ----
 const vendorTmp = join(out, "vendor-src");
@@ -156,6 +157,10 @@ writeFileSync(join(layerOut, "layer.css"), [
   readFileSync(join(root, "src/layer/layer.css"), "utf8"),
   readFileSync(join(dirname(sdkUi), "ultra-thin-material.css"), "utf8"),
   readFileSync(join(dirname(sdkUi), "choice-menu", "choice-menu.css"), "utf8"),
+  readFileSync(join(dirname(sdkUi), "page", "page.css"), "utf8"),
+  readFileSync(join(dirname(sdkUi), "window-over", "window-over.css"), "utf8"),
+  readFileSync(join(dirname(sdkUi), "answers", "answers.css"), "utf8"),
+  readFileSync(join(dirname(sdkUi), "move", "move.css"), "utf8"),
 ].join("\n"));
 
 // ---- The `moss` tree: every child's client entry, found by its manifest ----

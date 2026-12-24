@@ -135,9 +135,10 @@ public enum SampleData {
                           options: [.init(label: "Keep the old header", detail: "Nothing changes", preview: (1...40).map { "- old line \($0)\n+ new line \($0)" }.joined(separator: "\n")),
                                     .init(label: "Use the new header")]),
         "c4": AskQuestion(callId: "ask_1", header: "Tag colour", text: "Which colour should the new tag have?",
-                          options: [.init(label: "Green", detail: "Matches the success states"), .init(label: "Amber", detail: "Stands out on the white page"), .init(label: "Grey", detail: "Quiet, like the other tags")]),
+                          options: [.init(label: "Green", detail: "Matches the success states"), .init(label: "Amber", detail: "Stands out on the white page"), .init(label: "Grey", detail: "Quiet, like the other tags")], canSkip: true),
         "s_luna": AskQuestion(callId: "ask_2", header: "Receipts", text: "Which folder should I keep this week's receipts in?",
                               options: [.init(label: "Receipts 2026"), .init(label: "Taxes"), .init(label: "A new folder")]),
+        "side1": AskQuestion(callId: "ask_side", header: "Runs", text: "Which runs do you mean?", options: [.init(label: "The fifty that go on now"), .init(label: "The ones on the runner")]),
         // A call of two questions, answered together: Submit waits until both have an answer.
         "s_juniper": SampleData.twoQuestions,
     ]
@@ -426,6 +427,21 @@ public enum SampleData {
     public static let accessCards = [accessCard(1, app: "Notebook", row: "opensky:com.example.notebook"),
                                      accessCard(2, app: "Shell", row: "opensky:com.example.shell", note: "This app can run commands."),
                                      accessCard(3, app: "your mouse and keyboard", row: "opensky:foreground", access: "foreground")]
+    /// The person's own browser, as the engine asks about it: the one card for it, and the two when it can't be used (`approvals/browser-choice.ts`).
+    static func browserCard(_ n: Int, ask: String, note: String, row: String, options: [CardOption]) -> Card {
+        var c = accessCard(n, app: "Google Chrome", row: row, note: note)
+        c.fields["title"] = .text(ask); c.options = options
+        c.say = .init(ask: ask, labels: c.say?.labels ?? [:], always: nil, said: ["title", "computer"])
+        return c
+    }
+    public static let browserCards = [
+        accessCard(4, app: "Google Chrome", row: "opensky:com.google.Chrome"),
+        browserCard(5, ask: "Use MOSS's browser instead?", note: "You don't let bots and agents use Google Chrome. You can change that in Settings.", row: "opensky:com.google.Chrome",
+                    options: [CardOption(id: "builtin", kind: .approve, label: "Use MOSS's browser"), CardOption(id: "no", kind: .deny, label: "Not now")]),
+        browserCard(6, ask: "Allow MOSS to use Google Chrome?", note: "macOS asks you for two permissions first.", row: "opensky:browser-extension",
+                    options: [CardOption(id: "setup", kind: .approve, label: "Set up access"), CardOption(id: "builtin", kind: .approve, label: "Use MOSS's browser"),
+                              CardOption(id: "no", kind: .deny, label: "Not now", more: true)]),
+    ]
     /// One row of OpenSky's list in Settings.
     static func accessEntry(_ app: String, _ title: String, _ answer: String, _ at: Int64) -> SettingsEntry {
         SettingsEntry(id: "opensky:" + app, section: "opensky", title: title, kind: "choice",
@@ -478,6 +494,15 @@ public enum SampleData {
          "say":{"ask":"Alpha wants to book a picnic for Saturday","labels":{"title":"Request","spot":"Where","menu":"What to bring","weather":"The forecast","sketch":"A sketch of the spot"},"said":["title"]}}
         """)!
     /// A change another bot wanted, and a plugin's OK card it wanted, as the engine sends them (`engine-cards.json`).
+    /// The card for removing an environment that is off, in the engine's words (`REVOKE_WORDS.off`, devices/rpc.ts).
+    static let awayCard = Card.read(json: """
+        {"id":"card_away00001","kind":"change","computer":null,"origin":"user","issuedAt":1,"expiresAt":null,"change":"device-revoke","hash":"\(String(repeating: "6", count: 64))",
+         "fields":{"title":{"type":"text","text":"Revoke this device?"},
+                   "what":{"type":"text","text":"It is off now: it loses access at once, and deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers."},
+                   "detail":{"type":"rows","rows":[{"label":"The device","value":"Laptop","name":true},{"label":"What it is","value":"desktop"}]}},
+         "options":[{"id":"approve","kind":"approve","label":"Approve"},{"id":"deny","kind":"deny","label":"Deny"}],
+         "say":{"ask":"Revoke this device?","labels":{"title":"Request","what":"What it asks","detail":"Details"},"said":["title"]}}
+        """)!
     public static let wantedCards: [Card] = [Card.read(json: """
         {"id":"card_wanted0001","kind":"change","computer":null,"session":"s_alpha","bot":"alpha","origin":"bot","issuedAt":1,"expiresAt":null,"change":"core-setting","hash":"\(String(repeating: "7", count: 64))",
          "fields":{"title":{"type":"text","text":"Change this setting?"},

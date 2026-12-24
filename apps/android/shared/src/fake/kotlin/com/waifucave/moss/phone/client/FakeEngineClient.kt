@@ -22,6 +22,8 @@ class FakeEngineClient(
     enum class Scenario {
         /** Paired, everything quiet. */
         idle, projects,
+        /** Paired; the coding session c1 has two side chats, one with a question for the person. */
+        sideChats,
         /** Paired, and nothing waits for the person (no cards): the plain list. */
         quiet,
         /** Paired, and Alpha's turn is running (status line, Stop showing). */
@@ -61,6 +63,8 @@ class FakeEngineClient(
         /** Paired; Alpha asks to use an app: the small card; and all three such cards (an app, one that can run commands, the mouse and keyboard). */
         appAccess,
         appAccessAll,
+        /** Paired; Alpha asks for the person's own browser, or can't use it: refused, or macOS's permissions missing. */
+        browserAsks, browserRefused, browserPermissions,
         /** Paired; the one card waiting has more values than its area shows, so it waits to be scrolled to the end. */
         tallCard,
         /** Paired; Luna's conversation has a question closed each way the phone draws, and her open one waits below. */
@@ -203,6 +207,15 @@ class FakeEngineClient(
                 )
                 conversations["c3"] = mutableListOf(ChatMessage("review", MessageRole.agent, "Reviewed the new settings form.", clock() - 120_000))
             }
+            Scenario.sideChats -> {
+                cardList = mutableListOf()
+                sessionList.clear()
+                sessionList.addAll(SampleData.sessions.map { it.copy(needsYou = null) } + SampleSideChats.sessions)
+                conversations["side1"] = mutableListOf(ChatMessage("side1-1", MessageRole.user, "How many runs have passed so far?", clock() - 80_000))
+                conversations["side2"] = mutableListOf(
+                    ChatMessage("side2-1", MessageRole.user, "Why does the test wait at all?", clock() - 1_390_000),
+                    ChatMessage("side2-2", MessageRole.agent, "The four words come from the other device, so the test has to wait until they are there.", clock() - 1_300_000))
+            }
             Scenario.quiet -> cardList = mutableListOf()
             Scenario.composerControls -> {}
             Scenario.noLevel -> sessionList.replaceAll { it.copy(level = null) }
@@ -233,6 +246,9 @@ class FakeEngineClient(
             Scenario.editBot -> cardList = mutableListOf(SampleData.editBotCard)
             Scenario.appAccess -> cardList = mutableListOf(SampleData.accessCards[0])
             Scenario.appAccessAll -> cardList = SampleData.accessCards.toMutableList()
+            Scenario.browserAsks -> cardList = mutableListOf(SampleData.browserCards[0])
+            Scenario.browserRefused -> cardList = mutableListOf(SampleData.browserCards[1])
+            Scenario.browserPermissions -> cardList = mutableListOf(SampleData.browserCards[2])
             Scenario.tallCard -> cardList = mutableListOf(SampleData.tallCard)
             Scenario.pluginOk -> cardList = mutableListOf(SampleData.pluginOkCard)
             Scenario.questionEnds -> { cardList = mutableListOf(); conversations["s_luna"] = SampleData.questionEnds.toMutableList() }

@@ -285,6 +285,9 @@ for AP in light dark; do
   shoot $AP code $CODE project-lead -screen session -open c5 -scenario projects
   shoot $AP code $CODE project-approval -screen session -open c2 -scenario projects
   shoot $AP code $CODE project-canvas -screen canvas -scenario projects
+  shoot $AP code $CODE side-chats-list -screen sessions -scenario sideChats
+  shoot $AP code $CODE side-chats-session -screen session -open c1 -scenario sideChats
+  shoot $AP code $CODE side-chats-open -screen session -open c1 -scenario sideChatOpen
   shoot $AP code $CODE chat-canvas -screen canvas -scenario tabBar
   shoot $AP code $CODE chat-environments -screen environments
   # An environment's screen: its row, one this phone isn't paired with, and which one when several are there.
@@ -336,11 +339,15 @@ for AP in light dark; do
     shoot $AP moss $MOSS card-app -screen conversation -scenario appAccess
     shoot $AP moss $MOSS card-app-more -screen conversation -scenario appAccess -moreOptions
     shoot $AP moss $MOSS card-app-all -screen cards -scenario appAccessAll
+    shoot $AP moss $MOSS card-browser -screen conversation -scenario browserAsks
+    shoot $AP moss $MOSS card-browser-refused -screen conversation -scenario browserRefused
+    shoot $AP moss $MOSS card-browser-permissions -screen conversation -scenario browserPermissions
     shoot $AP moss $MOSS settings-opensky -screen settings -settingsTab opensky
     shoot $AP moss $MOSS card-invented -screen conversation -scenario inventedCard
     shoot $AP moss $MOSS card-invented-list -screen cards -scenario inventedCard
     shoot $AP moss $MOSS card-wanted -screen conversation -scenario wantedBy
     shoot $AP code $CODE card-wanted -screen cards -scenario wantedBy
+    shoot $AP code $CODE card-device-away -screen cards -scenario deviceAway
   fi
   shoot $AP moss $MOSS pair-scan -screen pairScan
   shoot $AP moss $MOSS pair-words -screen pairWords

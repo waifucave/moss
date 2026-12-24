@@ -1964,6 +1964,20 @@ describe("DurableSessionHost: an agent's report and the engine's notice are neve
     expect(notices).toContain("Your message to c_gone was not delivered: it ended.");
   });
 
+  test("an agent's report says how long its turn took, from its start to its end", async () => {
+    const { host, clock } = durable();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    const agent = new FakeSessionDriver({ canFold: false });
+    host.open({ id: "a_one", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "fake" }, agent);
+    clock.advance(1_000);
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "start" });
+    await flush();
+    clock.advance(90_000);
+    agent.end({ text: "Done." });
+    await flush();
+    expect(projectRecords(host.history("b_alpha"), { kind: "bot" }).find((e) => e.type === "agent_finished")).toMatchObject({ agent: "a_one", tookMs: 90_000 });
+  });
+
   test("notes a reattached driver can't take are dropped with a record, never silently", async () => {
     const { host } = durable();
     host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());

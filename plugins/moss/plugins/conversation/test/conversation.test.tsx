@@ -1,4 +1,5 @@
-import { sealedTextOf, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { FRESH_MS } from "@waifucave/moss-plugin-sdk/answers";
+import { bridgeCalls, sealedTextOf, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -162,6 +163,16 @@ describe("the view", () => {
     expect(container.querySelector(".cl-conv__stack")).toBeTruthy();
     expect(container.querySelector(".cl-conv-working")).toBeNull();
     expect(container.querySelector(".cl-conv__announce")?.textContent).toBe("Alpha is waiting for you");
+  });
+
+  test("while a card waits under its step there is one running line, the step's; with no step over it the view says who waits", async () => {
+    const turn = { running: true, phase: "waiting" as const };
+    const { container, unmount } = await renderSettled({ items: APPROVAL_PENDING, turn });
+    expect(screen.getByText("Pushing the rewritten history to the main branch")).toBeTruthy();
+    expect(container.querySelector(".cl-conv-working")).toBeNull();
+    unmount();
+    const alone = await renderSettled({ items: [approval(at(0, 1, 0), { cardId: APPROVAL_PENDING_CARD })], turn });
+    expect(alone.container.querySelector(".cl-conv-working")?.textContent).toBe("Alpha is waiting for you");
   });
 
   test("under a question that waits a line says it needs the person, with what still runs; the step that asked it has no row of its own", async () => {
@@ -434,7 +445,10 @@ describe("user and bot messages", () => {
     expect(summary().querySelector('[role="img"]')?.getAttribute("aria-label")).toBeTruthy();
     rerenderWith({ items: [tool(at(0, 1, 2), { name: "Edit", status: "running" })] });
     expect(summary().querySelector('[data-tool-motion="terminal"]')).not.toBeNull();
-    for (const status of ["waiting", "failed", "interrupted", "succeeded"] as const) {
+    // A step whose card waits still runs: the card under it says what it waits for.
+    rerenderWith({ items: [tool(at(0, 1, 2), { name: "Edit", status: "waiting" })] });
+    expect(summary().querySelector('[data-tool-motion="terminal"]')).not.toBeNull();
+    for (const status of ["failed", "interrupted", "succeeded"] as const) {
       rerenderWith({ items: [tool(at(0, 1, 2), { name: "Edit", status })] });
       expect(summary().querySelector("[data-tool-motion]")).toBeNull();
       expect(summary().querySelector('[data-moss-icon="terminal"]')).not.toBeNull();
@@ -574,12 +588,24 @@ describe("thinking", () => {
     expect(opened).toBe(1);
     // Said once in words for a screen reader, never the count of seconds.
     expect(screen.getByRole("status").textContent).toBe("Alpha is working");
+    // Between two counts it goes on by what is being written, four letters to a token, and never back when the next one comes.
+    const said = (text: string, turnTokens?: number) => {
+      rerenderWith({ items: [...items, { id: "now", kind: "bot", at: NOW, text, streaming: true }], now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, ...(turnTokens === undefined ? {} : { turnTokens }) });
+      return line()?.querySelector(".cl-conv-working__tokens")?.textContent;
+    };
+    expect([said("a".repeat(400), 5_300), said("a".repeat(2_400), 5_300), said("a".repeat(2_400), 5_600), said("a".repeat(2_800), 5_600), said("a".repeat(8_000), 5_600)])
+      .toEqual(["5.3k tokens", "5.8k tokens", "5.8k tokens", "5.8k tokens", "7k tokens"]);
+    // An agent that tells no count gets none, and no line under an answer that is being written.
+    expect([said("a".repeat(9_000)), line()]).toEqual([undefined, null]);
     // At rest it says what still goes on, with no dots; with nothing going on there is no line.
     rerenderWith({ items, now: NOW, background: { agents: 2, commands: 1 } });
     expect(line()!.textContent).toBe("2 agents working, 1 background command running");
     expect(line()!.querySelector(".cl-conv-dots")).toBeNull();
     rerenderWith({ items, now: NOW, background: { agents: 0, commands: 0 } });
     expect(line()).toBeNull();
+    // It waits for the person to stop using an app: that is said, and nothing "runs".
+    rerenderWith({ items, now: NOW, background: { agents: 0, commands: 0, app: "Chrome" } });
+    expect(line()!.textContent).toBe("Waiting until you stop using Chrome");
   });
 
   test("a step that runs carries the dots and the seconds itself, and there is no second running line", () => {
@@ -592,6 +618,15 @@ describe("thinking", () => {
 });
 
 describe("tool runs", () => {
+  test("where a step ran is said only of another environment than the session's own", () => {
+    const { container } = renderView({ items: TOOLS.slice(0, 6), environment: "studio" });
+    fireEvent.click(screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ }));
+    expect(container.textContent).not.toContain("on Studio");
+    cleanup();
+    renderView({ items: TOOLS.slice(0, 6), environment: "Laptop" });
+    expect(screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ }).textContent).toContain("on Studio");
+  });
+
   test("a run reads as one sentence with its environment, and opens to each call", () => {
     renderView({ items: TOOLS.slice(0, 6) });
     const summary = screen.getByRole("button", { name: /Ran 3 commands and read 2 files/ });
@@ -641,6 +676,14 @@ describe("tool runs", () => {
     for (const row of container.querySelectorAll(".cl-conv-call__toggle")) fireEvent.click(row);
     expect(container.querySelector(".cl-conv-call__body .cl-conv-call__detail")?.textContent).toBe("/a/b/shop/src/cart.ts");
     expect(container.querySelector(".cl-conv-shell__status")?.textContent).toBe("Exited with code 1");
+    // One that failed with no code of its own says so once, in its line.
+    rerenderWith({ items: project([
+      ev({ type: "tool_call", callId: "d", name: "bun test", argsJson: JSON.stringify({ command: "bun test", description: "Run them again" }) }),
+      ev({ type: "tool_result", callId: "d", output: "no such script", isError: true }),
+    ]).items });
+    if (container.querySelector(".cl-conv-shell") === null) fireEvent.click(summary());
+    expect(container.querySelector(".cl-conv-shell__stream")?.textContent).toBe("no such script");
+    expect(container.textContent!.match(/Failed/g)).toHaveLength(1);
   });
 
   test("a picture shows once its preview is there, whichever came first: the person's in their message, an agent's at its step", () => {
@@ -703,7 +746,7 @@ describe("tool runs", () => {
   test("another plugin's tool is named as the plugin serves it with its plugin after, never as the bare `mcp__plugin__Tool` (backlog 360, checked at the tip)", () => {
     const { container } = renderView({ items: [tool(at(0, 1, 0), { name: "mcp__reel-reel__Export", detail: "scene 3" }), tool(at(0, 1, 1), { name: "mcp__reel-reel__Export", detail: "scene 4" })] });
     const rows = [...container.querySelectorAll(".cl-conv-tools")].map((t) => t.textContent ?? "").join("\n");
-    expect(rows).toContain("Export (reel-reel)");
+    expect(rows).toContain("Used Reel reel's Export 2 times");
     expect(rows).not.toContain("mcp__");
     // Collapsed or open: the words, never the id.
     expect(container.textContent).not.toContain("mcp__reel-reel__Export");
@@ -738,42 +781,48 @@ describe("tool runs", () => {
 });
 
 describe("approvals", () => {
-  test("a pending card places every sealed field it has and one sealed button per option: deny, always, once", async () => {
+  test("a pending card places every sealed field it has, Deny and Allow once; what else can be allowed is one press away, in the arrow's menu", async () => {
     const { container } = await renderSettled({ items: APPROVAL_PENDING });
     const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!;
     expect(card).toBeTruthy();
     // This card has no warning of its own, so none is drawn (the next test but one has one).
-    // One question for its title, why it is asked, what is run, and what "Always allow" would keep. Never the call's raw input (`detail`): no card shows raw JSON.
+    // One question for its title, what the agent says the step is for, why it is asked, and what is run. Never the call's raw input (`detail`): no card shows raw JSON.
     expect([...card.querySelectorAll("[data-slot]")].map((f) => (f as HTMLElement).dataset.slot).sort()).toEqual(
-      ["reason", "risk", "preview", "always"].sort(),
+      ["step", "reason", "risk", "preview"].sort(),
     );
     expect(card.querySelector('[data-slot="detail"]')).toBeNull();
-    expect(framesOf(card, "field")).toEqual(["summary", "reason", "preview", "always"]);
-    expect(framesOf(card, "button")).toEqual(["deny", "allow_always", "allow_once"]);
+    expect(framesOf(card, "field")).toEqual(["summary", "step", "reason", "preview"]);
+    expect(framesOf(card, "button")).toEqual(["deny", "allow_once"]);
     // That it waits is said by the card and the step over it; a card that is denied in time says when (below).
     expect(sealedWords(card)).not.toContain("Waits for your answer");
-    // "Show everything" stands first in the row of the answers.
-    expect(card.querySelector(".cl-conv-approval__buttons > .cl-conv-approval__show-all")!.textContent).toBe("Show everything");
+    // Nothing is cut, so "Show everything" isn't beside the buttons; the menu has it, under the other ways to say yes, each a sealed row.
+    expect(card.querySelector(".cl-conv-approval__show-all")).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Other ways to allow" })); await settle(6); });
+    const menu = document.querySelector(".cl-answers__menu")!;
+    expect([...menu.querySelectorAll("iframe[data-moss-sealed]")].map((f) => sealedTextOf(f))).toEqual(["Always allow", "Allow and switch to Edits allowed"]);
+    expect(decodeURIComponent(menu.querySelector("iframe")!.getAttribute("src")!)).toContain("Always: Alpha may run exactly this command on Studio, in any folder");
+    expect(menu.querySelector(".cl-answers__choice")!.textContent).toBe("Show everything");
+    await act(async () => { fireEvent.keyDown(window, { key: "Escape" }); await settle(2); });
+    expect(document.querySelector(".cl-answers__menu")).toBeNull();
     // The view adds no deadline words of its own: the core's sealed field says when.
     expect(screen.queryByText(/Denied in/)).toBeNull();
-    // The call it holds says it is waiting, not that it ran.
-    expect(screen.getByText("Waiting to run a command")).toBeTruthy();
+    // The call it holds still goes on: the card says what it waits for.
+    expect(screen.getByText("Pushing the rewritten history to the main branch")).toBeTruthy();
   });
 
-  test("a coding agent's card reads as a tool card: its question, preview, the always line, and the rest behind one control", async () => {
+  test("a coding agent's card reads as a tool card: its question, its preview, and the rest behind one control", async () => {
     const { container } = await renderSettled({ items: AGENT_EDIT });
     const card = sealedCardIn(container, AGENT_CARD)!;
     expect(card).toBeTruthy();
     // The same fields a bot's tool card places: the line and the preview, never the agent's rows or files until asked for.
-    expect(framesOf(card, "field")).toEqual(["summary", "preview", "always"]);
-    expect(framesOf(card, "button")).toEqual(["deny", "allow_always", "allow_once"]);
+    expect(framesOf(card, "field")).toEqual(["summary", "preview"]);
+    expect(framesOf(card, "button")).toEqual(["deny", "allow_once"]);
     expect(card.querySelector('[data-slot="source"]')).toBeNull();
     expect(card.querySelector('[data-slot="paths"]')).toBeNull();
-    const toggle = screen.getByRole("button", { name: "Show everything this approves" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    await act(async () => { fireEvent.click(toggle); await settle(6); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Other ways to allow" })); await settle(6); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show everything" })); await settle(6); });
     const opened = sealedCardIn(container, AGENT_CARD)!;
-    expect(framesOf(opened, "field")).toEqual(["summary", "preview", "always", "source", "what", "paths", "computer"]);
+    expect(framesOf(opened, "field")).toEqual(["summary", "preview", "source", "what", "paths", "computer"]);
     // Never the call's raw input, open or shut.
     expect(opened.querySelector('[data-slot="detail"]')).toBeNull();
     expect(screen.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
@@ -818,10 +867,94 @@ describe("approvals", () => {
     expect(framesOf(container, "button")).toEqual(["deny", "approve"]);
   });
 
+  test("the key asks the app to press the first card's button, never while words or files stand in the message box; a note goes to the app as it is written", async () => {
+    const { container } = await renderSettled({ items: APPROVAL_PENDING });
+    const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!;
+    expect(card.querySelector("[data-answer-key]")).not.toBeNull();
+    const mac = /mac/i.test(navigator.platform);
+    // The person's own press: the hook takes no event a page made.
+    const press = (from: Element = document.body) => {
+      const e = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...(mac ? { metaKey: true } : { ctrlKey: true }) });
+      Object.defineProperty(e, "isTrusted", { value: true });
+      from.dispatchEvent(e);
+    };
+    card.querySelector<HTMLElement>("[data-answer-key]")!.getClientRects = () => [new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList;
+    press();
+    expect(bridgeCalls("cardKey")).toHaveLength(0);
+    await new Promise((r) => setTimeout(r, FRESH_MS + 20));
+    press();
+    expect(bridgeCalls("cardKey").map((c) => c.args)).toEqual([[APPROVAL_PENDING_CARD]]);
+    fireEvent.keyDown(document.body, { key: "Enter" });
+    const composer = document.body.appendChild(Object.assign(document.createElement("div"), { className: "cl-composer" }));
+    const box = composer.appendChild(document.createElement("textarea"));
+    box.value = "later";
+    box.focus();
+    press(box);
+    expect(bridgeCalls("cardKey")).toHaveLength(1);
+    box.value = "";
+    press(box);
+    expect(bridgeCalls("cardKey")).toHaveLength(2);
+    // A file or a picture alone is a message to send too: the key is the box's.
+    composer.appendChild(Object.assign(document.createElement("ul"), { className: "cl-composer__attachments" }));
+    press(box);
+    expect(bridgeCalls("cardKey")).toHaveLength(2);
+    composer.remove();
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Note for the agent" }), { target: { value: "Use the test branch" } });
+    expect(bridgeCalls("cardNote").map((c) => c.args)).toEqual([[APPROVAL_PENDING_CARD, "Use the test branch"]]);
+  });
+
+  test("a command that isn't in sight as a whole always brings \"Show everything\" beside the answers, also when only the words over it push it out", async () => {
+    // The words' box and what is in it, as tall as each case says (this DOM lays nothing out).
+    const own = Element.prototype.getBoundingClientRect, place = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "getBoundingClientRect"), high = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight")!;
+    let room = 0, rows: Record<string, [top: number, height: number]> = {};
+    // On HTMLElement, where another file of the run may have left its own.
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.classList.contains("cl-conv-approval__body")) return new DOMRect(0, 100, 448, room);
+      const at = this.parentElement?.classList.contains("cl-conv-approval__body") ? rows[this.getAttribute("data-slot") ?? ""] : undefined;
+      return at === undefined ? own.call(this) : new DOMRect(0, 100 + at[0], 448, at[1]);
+    };
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get() { return (this as Element).classList.contains("cl-conv-approval__body") ? room : 0; } });
+    try {
+      const link = async (r: number, at: typeof rows) => {
+        room = r; rows = at;
+        const { container, unmount } = await renderSettled({ items: APPROVAL_PENDING });
+        const shown = sealedCardIn(container, APPROVAL_PENDING_CARD)!.querySelector(".cl-conv-approval__show-all")?.textContent;
+        unmount();
+        return shown;
+      };
+      expect(await link(105, { step: [0, 19], reason: [27, 39], preview: [74, 31] })).toBeUndefined();
+      // The reason over it pushes the command's last part out.
+      expect(await link(88, { step: [0, 19], reason: [27, 39], preview: [74, 31] })).toBe("Show everything");
+      // The command alone is taller than the box.
+      expect(await link(60, { preview: [0, 120], step: [128, 19], reason: [155, 39] })).toBe("Show everything");
+      // The command is whole; a warning isn't.
+      expect(await link(60, { preview: [0, 31], risk: [39, 39], step: [86, 19] })).toBe("Show everything");
+      // Both are; only the words that say why have to be scrolled to.
+      expect(await link(80, { preview: [0, 31], risk: [39, 39], reason: [86, 39] })).toBeUndefined();
+    } finally {
+      if (place) Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", place); else delete (HTMLElement.prototype as { getBoundingClientRect?: unknown }).getBoundingClientRect;
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", high);
+    }
+  });
+
+  test("a frame that never says how tall its words are brings the link too: nobody knows that the command is whole", async () => {
+    const { container } = await renderSettled({ items: APPROVAL_PENDING });
+    const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!, frame = card.querySelector('[data-moss-sealed="field:preview"]') as HTMLIFrameElement;
+    expect(card.querySelector(".cl-conv-approval__show-all")).toBeNull();
+    fireEvent.load(frame);
+    await act(async () => { await new Promise((r) => setTimeout(r, 1300)); });
+    expect(frame.getAttribute("data-moss-sealed-state")).toBe("loaded fallback");
+    expect(card.querySelector(".cl-conv-approval__show-all")?.textContent).toBe("Show everything");
+    // It says so late: the words are whole after all.
+    await act(async () => { window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data: { mossSealedSize: { height: 59 } } })); await settle(2); });
+    expect(card.querySelector(".cl-conv-approval__show-all")).toBeNull();
+  });
+
   test("a card's warning is in plain sight, never behind the control", async () => {
     const { container } = await renderSettled({ items: [approval(at(0, 1, 0), { cardId: LONG_CARD })] });
     const card = sealedCardIn(container, LONG_CARD)!;
-    expect(screen.getByRole("button", { name: "Show everything this approves" }).getAttribute("aria-expanded")).toBe("false");
+    expect(card.querySelector('.cl-conv-approval__more')).toBeNull();
     expect(sealedWords(card.querySelector('[data-slot="risk"]')!)).toContain("Deletes files in two folders");
   });
 
@@ -1005,7 +1138,7 @@ describe("a coding agent's question", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Search" }));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "the footer" } });
     expect(screen.getByText("2 selected")).toBeTruthy();
-    expect(send().textContent).toBe("Next");
+    expect(send().firstChild!.textContent).toBe("Next");
     fireEvent.click(send());
     expect(screen.getByText("1 of 2")).toBeTruthy();
     expect(onAnswerQuestion).not.toHaveBeenCalled();
@@ -1022,6 +1155,41 @@ describe("a coding agent's question", () => {
     expect(onAnswerQuestion).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
     expect(onAnswerQuestion.mock.calls[0]![1]).toEqual({ answers: { "Where should it run?": "a box in the attic" } });
+  });
+
+  test("the own answer takes several lines: Shift and Enter begin a new one; a microphone puts its words where the cursor is", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
+    renderView({ items: [question(at(0, 1, 0), { questions: [deploy] })], onAnswerQuestion, mic: (insert) => <button type="button" aria-label="Dictate" onClick={() => insert("in the attic")} /> });
+    const field = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: "a box" } });
+    fireEvent.keyDown(field, { key: "Enter", shiftKey: true });
+    expect(onAnswerQuestion).not.toHaveBeenCalled();
+    field.setSelectionRange(5, 5);
+    fireEvent.click(screen.getByRole("button", { name: "Dictate" }));
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("a box in the attic");
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    expect(onAnswerQuestion.mock.calls[0]![1]).toEqual({ answers: { "Where should it run?": "a box in the attic" } });
+  });
+
+  test("Skip leaves the question on show without an answer: the others are sent alone, and with none answered the agent is told of the skip", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined), onSkipQuestion = mock((_id: string) => undefined);
+    const ask = () => renderView({ items: [question(at(0, 1, 0), { questions: [deploy, { ...deploy, question: "And the copy?" }] })], onAnswerQuestion, onSkipQuestion });
+    const skip = () => fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    ask();
+    skip();
+    expect(screen.getByText("2 of 2")).toBeTruthy();
+    fireEvent.click(opt(/In the cloud/));
+    expect([onAnswerQuestion.mock.calls[0]![1], onSkipQuestion.mock.calls.length]).toEqual([{ answers: { "And the copy?": "In the cloud" } }, 0]);
+    cleanup();
+    ask();
+    skip();
+    skip();
+    expect([onAnswerQuestion.mock.calls.length, onSkipQuestion.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  test("answered in part, the card in the transcript says which question was skipped", () => {
+    renderView({ items: [question(at(0, 1, 0), { questions: [deploy, { ...deploy, question: "And the copy?" }], state: "answered", answers: { "And the copy?": "In the cloud" } })] });
+    expect([...document.querySelectorAll(".cl-conv-question__answer")].map((e) => [e.querySelector("dt")!.textContent, e.querySelector("dd")!.textContent])).toEqual([["Where should it run?", "Skipped"], ["And the copy?", "In the cloud"]]);
   });
 
   test("an answer that didn't go through gives the card back, with a note; Skip is there as before", async () => {
@@ -1046,15 +1214,16 @@ describe("events and notes", () => {
     renderView({ items: EVENTS, onOpenThread, onOpenAgent, onOpenFile });
     expect(screen.getByText("Morning brief")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Message from agent OpenCode" })).toBeTruthy();
-    for (const row of document.querySelectorAll(".cl-conv-folded__row")) fireEvent.click(row);
+    for (const row of document.querySelectorAll(".cl-conv-folded__toggle")) fireEvent.click(row);
     expect(screen.getByText("Every weekday at 9:00")).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Open run" })[0]!);
     expect(onOpenThread).toHaveBeenCalledWith("side-1");
-    expect(screen.getByRole("button", { name: "OpenCode finished" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Codex stopped making progress" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Agent finished OpenCode took \d+ (min|h)/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Agent stopped making progress Codex" })).toBeTruthy();
     expect(screen.getByText("Background command finished")).toBeTruthy();
     expect(screen.getByText("Background command failed")).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("button", { name: "Open tab" })[0]!);
+    // The name alone leads to the agent; the row folds.
+    fireEvent.click(screen.getAllByRole("button", { name: "Open OpenCode" })[0]!);
     expect(onOpenAgent).toHaveBeenCalledWith("agent-island");
     fireEvent.click(screen.getAllByRole("button", { name: "Open transcript" })[0]!);
     expect(onOpenFile).toHaveBeenCalledWith("bots/alpha/agents/agent-island.jsonl");
@@ -1073,6 +1242,19 @@ describe("events and notes", () => {
     expect(onOpenThread).toHaveBeenCalledWith("side-9");
   });
 
+  test("a session this one started says it is nested; its name goes there, the row unfolds what it said", () => {
+    const onOpenAgent = mock((_id: string) => undefined);
+    const from = { kind: "session" as const, id: "s_design", name: "Design session" };
+    const { container, rerenderWith } = renderView({ items: [{ id: "r1", kind: "agent-report", at: NOW, from: { ...from, nested: true }, text: "The mockup is ready.", folded: false }], onOpenAgent });
+    fireEvent.click(screen.getByRole("button", { name: "Open Design session" }));
+    expect([onOpenAgent.mock.calls, container.textContent!.includes("The mockup is ready.")]).toEqual([[["s_design"]], false]);
+    fireEvent.click(screen.getByRole("button", { name: "Message from nested session Design session" }));
+    expect(container.textContent).toContain("The mockup is ready.");
+    rerenderWith({ items: [{ id: "r2", kind: "agent-report", at: NOW, from, text: "x", folded: false }] });
+    expect(screen.getByRole("button", { name: "Message from session Design session" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open Design session" })).toBeNull();
+  });
+
   test("a report is one folded row; opened, a long one shows its first part and Show more", () => {
     const { container } = renderView({ items: EVENTS });
     const long = [...EVENTS].find((e) => e.kind === "task-notification" && e.status === "completed" && e.report !== undefined)!;
@@ -1080,7 +1262,7 @@ describe("events and notes", () => {
     // happy-dom lays nothing out: the opened body is 600 tall.
     Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 600 });
     try {
-      fireEvent.click(container.querySelector(`[data-key="${long.id}"] .cl-conv-folded__row`)!);
+      fireEvent.click(container.querySelector(`[data-key="${long.id}"] .cl-conv-folded__toggle`)!);
     } finally {
       delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
     }
@@ -1092,9 +1274,9 @@ describe("events and notes", () => {
 
   test("messages from other sessions and plugins name their sender, never the user", () => {
     const { container } = renderView({ items: EVENTS });
-    const titles = [...container.querySelectorAll(".cl-conv-folded__title")].map((t) => t.textContent);
+    const titles = [...container.querySelectorAll(".cl-conv-folded__toggle")].map((t) => t.getAttribute("aria-label"));
     expect(titles).toEqual(expect.arrayContaining(["Message from agent OpenCode", "Message from bot Luna", "Message from plugin Tarot panel"]));
-    for (const row of container.querySelectorAll(".cl-conv-folded__row")) fireEvent.click(row);
+    for (const row of container.querySelectorAll(".cl-conv-folded__toggle")) fireEvent.click(row);
     expect(screen.getByText(/joined the turn/)).toBeTruthy();
     // A plugin's message (conversation.post, an MCP Apps page's ui/message) says it is a plugin's and
     // is never a user bubble.
@@ -1461,7 +1643,11 @@ describe("reply files", () => {
 });
 
 test("turns follow the log, preview without moving, jump by row and leave pending cards clear", () => {
-  const props = { items: longConversation(4), session: "turn-test", navigateTurns: true };
+  const onPin = mock(async (_seq: number, _on: boolean) => undefined);
+  const items = longConversation(4).map((item, i) => (item.kind === "bot" ? { ...item, seq: i } : item));
+  const first = items.findIndex((i) => i.kind === "bot"), second = items.findIndex((i, n) => n > first && i.kind === "user");
+  const last = items.findLastIndex((i, n) => n < second && i.kind === "bot");
+  const props = { items, session: "turn-test", navigateTurns: true, onPin };
   const { container, rerenderWith } = renderView(props);
   const log = screen.getByRole("log");
   expect(container.querySelector(".cl-turns")).toBeNull();
@@ -1477,11 +1663,29 @@ test("turns follow the log, preview without moving, jump by row and leave pendin
   const ticks = [...container.querySelectorAll<HTMLButtonElement>(".cl-turns__tick")];
   expect(ticks.length).toBe(4);
   expect(ticks[1]!.getAttribute("aria-current")).toBe("location");
+  // They show near their edge, and while the person scrolls: not at rest, nor as an answer grows.
+  const shown = () => container.querySelector(".cl-turns")!.hasAttribute("data-awake");
+  const box = container.querySelector<HTMLElement>(".cl-conv")!;
+  expect(shown()).toBe(false);
+  fireEvent.pointerMove(box, { clientX: 300 });
+  expect(shown()).toBe(false);
+  fireEvent.pointerMove(box, { clientX: 20 });
+  expect(shown()).toBe(true);
+  fireEvent.pointerLeave(box);
+  expect(shown()).toBe(false);
+  fireEvent.wheel(log);
+  fireEvent.scroll(log);
+  expect(shown()).toBe(true);
   fireEvent.mouseEnter(ticks[0]!);
   expect(container.querySelector(".cl-turns__answer")?.textContent).toContain("Step 1 is done");
   expect(log.scrollTop).toBe(410);
-  fireEvent.click(screen.getByRole("button", { name: "Bookmark turn" }));
-  expect(ticks[0]!.getAttribute("aria-label")).toContain("bookmarked");
+  // A turn's mark is its answer's pin.
+  fireEvent.click(container.querySelector(".cl-turns__mark")!);
+  expect(onPin.mock.calls).toEqual([[last, true]]);
+  rerenderWith({ ...props, pinned: new Set([last]) });
+  expect(ticks[0]!.getAttribute("aria-label")).toContain("pinned");
+  fireEvent.click(container.querySelector(".cl-turns__mark")!);
+  expect(onPin.mock.calls.at(-1)).toEqual([last, false]);
   rows[0]!.scrollIntoView = mock(() => {});
   fireEvent.click(ticks[0]!);
   expect(rows[0]!.scrollIntoView).toHaveBeenCalledTimes(1);
@@ -1493,4 +1697,18 @@ test("turns follow the log, preview without moving, jump by row and leave pendin
   expect(container.querySelector(".cl-turns__preview")).toBeNull();
   rerenderWith({ ...props, items: [...props.items, ...APPROVAL_PENDING] });
   expect(container.querySelector(".cl-turns")).toBeNull();
+});
+
+test("a finished answer has a pin: pressed it says so by itself, and a refusal stands under the answer in the engine's words", async () => {
+  const items = [{ id: "u1", kind: "user", at: NOW, text: "Which?" }, { id: "b1", kind: "bot", at: NOW, text: "Oak.", seq: 7 }] as never;
+  const onPin = mock(async (_seq: number, _on: boolean): Promise<unknown> => { throw new Error("This session has 50 pinned answers already. Take one off first."); });
+  const { rerenderWith } = renderView({ items, onPin });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Pin" })); });
+  expect(onPin.mock.calls).toEqual([[7, true]]);
+  expect(document.querySelector(".cl-conv-bot__note")?.textContent).toContain("Take one off first.");
+  rerenderWith({ items, onPin, pinned: new Set([7]) });
+  expect(screen.getByRole("button", { name: "Unpin" }).getAttribute("aria-pressed")).toBe("true");
+  cleanup();
+  renderView({ items });
+  expect(screen.queryByRole("button", { name: "Pin" })).toBeNull();
 });

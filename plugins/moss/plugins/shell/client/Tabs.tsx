@@ -5,6 +5,7 @@ import type { BotRef } from "./local";
 import type { EntryProps, SessionView } from "@waifucave/moss-plugin-sdk";
 import { failureEndWhenIdle, END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 import { Spot, useApprovals, useBackendNames, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { useLoad } from "./data";
 import { S } from "./strings";
 import { ProjectHeader } from "./ProjectHeader";
@@ -28,7 +29,7 @@ export function AgentStatus({ session, quiet = false }: { session: SessionView; 
   return (
     <div className="cl-agent-tab__status" data-quiet={quiet || undefined}>
       <span className="cl-agent-tab__dot" data-status={status} aria-hidden="true" />
-      <span className="cl-agent-tab__state">{named ? END_LABEL[named] : (S.agentStatus[status] ?? status)}</span>
+      <span className="cl-agent-tab__state">{named ? END_LABEL[named] : !waiting && status === "idle" && session.waiting?.app !== undefined ? S.waitsForApp(session.waiting.app) : (S.agentStatus[status] ?? status)}</span>
       {!quiet && session.backend && <span className="cl-agent-tab__where" title={S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}>{S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}</span>}
     </div>
   );
@@ -42,12 +43,14 @@ export interface BesideProps {
   onBranch?: (seq?: number) => void;
   forkOff?: string;
   branchFrom?: "answer" | "end";
+  /** The session's level menu opens under its box: a new number is a new ask. */
+  openLevel?: number;
   sendOnTo?: string;
 }
 
 /** An agent's live tab: watch it, type to it (spec §9.3). Its interrupt and stop buttons are hidden until the host callbacks cover them (backlog: agent-tab controls). In `main` for an agent or a coding
  *  session; in the panel for a bot's coding agent, without a column or code panels of its own (item 90). */
-export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: { session?: string }; app?: string; session?: string; navigate?: (route: { route: string; params: Record<string, string> }) => void; onOpenPanel?: (id: string) => void; tasksPanel?: boolean; terminalPanel?: boolean; onOpenChanges?: (files: readonly string[], file?: string) => void } & BesideProps>, "props">) {
+export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: { session?: string }; app?: string; session?: string; navigate?: (route: { route: string; params: Record<string, string> }) => void; onOpenPanel?: (id: string) => void; found?: { seq: number; ask: number }; actions?: () => readonly WindowAction[]; onActions?: (actions: readonly WindowAction[] | undefined) => void; tasksPanel?: boolean; terminalPanel?: boolean; onOpenChanges?: (files: readonly string[], file?: string, made?: readonly { call: string; path: string }[]) => void } & BesideProps>, "props">) {
   const id = props.params?.session ?? props.session;
   const api = usePluginApi();
   const nameOf = useBackendNames();
@@ -70,11 +73,11 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
       {!inPanel && <div className="cl-agent-tab__corner"><Spot name="session.corner" props={{ session: id, kind: session.kind, sessionKind: session.kind, ...(props.navigate !== undefined ? { navigate: props.navigate } : {}) }} /></div>}
       <BotTab
         header={!inPanel && session.project && <ProjectHeader session={session} open={(session) => props.navigate?.({ route: "agent", params: { session } })} />}
-        conversation={<Spot name="conversation" props={{ ...at, ...(props.sendOnTo === undefined ? { waitingStatus: true } : { sendOnTo: props.sendOnTo }), ...(props.onSideChat !== undefined ? { onSideChat: (about: string) => props.onSideChat!({ about }) } : {}), ...(props.onBranch !== undefined ? { onBranch: props.onBranch, branchFrom: props.branchFrom } : {}), ...(props.onOpenPanel !== undefined && props.tasksPanel === true ? { onOpenTasks: () => props.onOpenPanel!("tasks") } : {}), ...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {}), ...(props.navigate !== undefined ? { onOpenAgent: (agent: string) => props.navigate?.({ route: "agent", params: { session: agent } }) } : {}) }} />}
+        conversation={<Spot name="conversation" props={{ ...at, ...(props.sendOnTo === undefined ? { waitingStatus: true } : { sendOnTo: props.sendOnTo }), ...(props.found !== undefined ? { at: props.found } : {}), ...(props.onSideChat !== undefined ? { onSideChat: (about: string) => props.onSideChat!({ about }) } : {}), ...(props.onBranch !== undefined ? { onBranch: props.onBranch, branchFrom: props.branchFrom } : {}), ...(props.onOpenPanel !== undefined && props.tasksPanel === true ? { onOpenTasks: () => props.onOpenPanel!("tasks") } : {}), ...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {}), ...(props.navigate !== undefined ? { onOpenAgent: (agent: string) => props.navigate?.({ route: "agent", params: { session: agent } }) } : {}) }} />}
         composer={
           <>
             {status}
-            <Spot name="composer" props={{ ...at, ...(props.onSideChat !== undefined ? { onSideChat: (question: string) => props.onSideChat!(question.trim() === "" ? {} : { question }) } : {}), ...(props.sideChatOff !== undefined ? { sideChatOff: props.sideChatOff } : {}), ...(props.onBranch !== undefined ? { onFork: () => props.onBranch!() } : {}), ...(props.forkOff !== undefined ? { forkOff: props.forkOff } : {}), ...(props.onOpenPanel !== undefined && props.terminalPanel === true ? { onOpenPanel: props.onOpenPanel } : {}), ...(session.kind === "coding" && props.navigate !== undefined ? { onOpenPlugins: (plugin?: string) => props.navigate?.({ route: "plugins", params: plugin === undefined ? {} : { id: plugin } }) } : {}) }} />
+            <Spot name="composer" props={{ ...at, ...(!inPanel && props.navigate !== undefined ? { ...(props.openLevel !== undefined ? { openLevel: props.openLevel } : {}), onOpenSession: (session: string) => props.navigate!({ route: "agent", params: { session } }), onNewSession: (at: { computer: string; folder: string }) => props.navigate!({ route: "new", params: at }) } : {}), ...(props.actions !== undefined ? { actions: props.actions, onActions: props.onActions } : {}), ...(props.onSideChat !== undefined ? { onSideChat: (question: string) => props.onSideChat!(question.trim() === "" ? {} : { question }) } : {}), ...(props.sideChatOff !== undefined ? { sideChatOff: props.sideChatOff } : {}), ...(props.onBranch !== undefined ? { onFork: () => props.onBranch!() } : {}), ...(props.forkOff !== undefined ? { forkOff: props.forkOff } : {}), ...(props.onOpenPanel !== undefined && props.terminalPanel === true ? { onOpenPanel: props.onOpenPanel } : {}), ...(session.kind === "coding" && props.navigate !== undefined ? { onOpenPlugins: (plugin?: string) => props.navigate?.({ route: "plugins", params: plugin === undefined ? {} : { id: plugin } }), onOpenUsage: () => props.navigate?.({ route: "settings", params: { section: "moss/usage#settings" } }), onOpenMemory: () => props.navigate?.({ route: "settings", params: { section: "coding" } }) } : {}) }} />
           </>
         }
       />

@@ -27,12 +27,20 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { ChoiceMenu, type MenuItem, effortName, LEVEL_WORDS, modelName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { ChoiceMenu, type MenuItem, type MenuSection, effortName, LEVEL_WORDS, modelName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { IconArrowUp, IconAttach, IconBack, IconBranch, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
 import { ContextCard, Meter, percent } from "./ContextCard";
 import { canSend, keyAction } from "./keys";
-import { armedFor, matchCommands, slashLine, type SlashItem } from "./slash";
+import { slashLine } from "./slash";
+import { GoBack } from "./GoBack";
+import { slashGroups, type SlashEntry, type SlashGroup } from "./slash-rows";
+import { COMMAND_TITLES, COMMAND_WORDS } from "./slash-words";
+import { useSlashMenu } from "./SlashMenu";
+import { Waiting } from "./Waiting";
+import { hintOf, writtenMod } from "./hints";
+import { PlanNote as PlanNoteLine } from "./PlanNote";
+import { PluginMark } from "./PluginMark";
 import { S } from "./strings";
 import type { ComposerActionId, ComposerProps } from "./types";
 
@@ -56,8 +64,28 @@ function safeAsset(url: string | undefined): string | undefined {
  *  branch as icons, then the cross of a level of its own, then the level, then the model as one. The model and the level always go by their short names. No name is cut before the last step. */
 export const FOOTER_DROPS = 5;
 
+/** The folders a list draws at once: the field finds the others. */
+const SHOWN_FOLDERS = 30;
+
 /** The branches the menu draws at once: the field finds the others. */
 const SHOWN_BRANCHES = 30;
+
+/** A menu's sections as the slash menu's groups: a row with a menu of its own stands as that menu's rows, under its name. */
+function groupsOf(sections: readonly MenuSection[]): SlashGroup[] {
+  return sections.flatMap((sec) => {
+    const plain = sec.items.filter((i) => i.submenu === undefined);
+    return [
+      ...(plain.length > 0 ? [{ ...(sec.title !== undefined ? { title: sec.title } : {}), rows: plain.map((i) => ({ key: i.id, label: i.label, ...(i.detail ? { about: i.detail } : {}), ...(i.tag ? { whose: i.tag } : {}), ...(i.checked ? { checked: true } : {}), ...(i.off ? { off: true } : {}), ...(i.onPick ? { pick: i.onPick } : {}) })) }] : []),
+      ...sec.items.flatMap((i) => (i.submenu === undefined ? [] : [{ title: i.submenu.label, rows: groupsOf(i.submenu.sections).flatMap((g) => g.rows) }])),
+    ];
+  });
+}
+
+/** The effort levels, as the model menu lists them. */
+function effortGroups(model: NonNullable<ComposerProps["model"]>): SlashGroup[] {
+  const effort = modelSections({ ...model, models: [], find: "", onFind: () => {}, all: false, onAll: () => {} }).flatMap((x) => x.items).find((i) => i.id === "effort");
+  return effort?.submenu === undefined ? [] : groupsOf(effort.submenu.sections);
+}
 
 export function Composer(props: ComposerProps) {
   const {
@@ -65,6 +93,7 @@ export function Composer(props: ComposerProps) {
     value,
     onChange,
     onSend,
+    next,
     notice,
     attachments = [],
     onAttach,
@@ -73,6 +102,9 @@ export function Composer(props: ComposerProps) {
     takesFiles = false,
     sending = false,
     running = false,
+    whileRunning = "interrupts",
+    waiting = [],
+    planNote,
     onStop,
     asleep,
     model,
@@ -82,6 +114,8 @@ export function Composer(props: ComposerProps) {
     cardPending = false,
     maxAttachments = MAX_ATTACHMENTS,
     placeholder,
+    hint,
+    mac,
     autoFocus,
     fieldRef,
     renderAction,
@@ -89,27 +123,33 @@ export function Composer(props: ComposerProps) {
     mic,
     slash,
     initialMenu,
+    openLevel,
     controlsInside = false,
     place,
     context,
     contextLater = false,
+    onContextOpen,
     branches,
     folder,
+    environments,
     plugins,
+    onAddFolder,
   } = props;
   const ownField = useRef<HTMLTextAreaElement>(null);
   const field = fieldRef ?? ownField;
   const modelPill = useRef<HTMLButtonElement>(null);
   const levelPill = useRef<HTMLButtonElement>(null);
   const attachedPill = useRef<HTMLButtonElement>(null);
+  const environmentPill = useRef<HTMLButtonElement>(null);
   const noteId = useId();
+  const hintId = useId();
   const [dragging, setDragging] = useState(false);
   // The model menu shows the signed-in providers' models; the rest of the catalog (a thousand more) is one press away.
   const [allModels, setAllModels] = useState(false);
   const [find, setFind] = useState("");
   const optionPills = useRef(new Map<string, HTMLButtonElement | null>());
-  const [menu, setMenu] = useState<"add" | "model" | "level" | "attached" | "folder" | "branch" | "context" | `option:${string}` | null>(() =>
-    initialMenu === "model" && model ? "model" : initialMenu === "level" && level ? "level" : null,
+  const [menu, setMenu] = useState<"add" | "model" | "level" | "attached" | "folder" | "environment" | "branch" | "context" | `option:${string}` | null>(() =>
+    initialMenu === "model" && model ? "model" : initialMenu === "level" && level ? "level" : initialMenu === "environment" && environments ? "environment" : null,
   );
   const closeMenu = useCallback(() => { setMenu(null); setFind(""); }, []);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -120,24 +160,20 @@ export function Composer(props: ComposerProps) {
   const tooMany = attachments.length > maxAttachments;
   const sendable = !sending && canSend(value, attachments.length, maxAttachments, asleep !== undefined);
   const empty = value.trim().length === 0 && attachments.length === 0;
-  const slashId = useId();
   const [slashDismissed, setSlashDismissed] = useState(false);
-  const [slashActive, setSlashActive] = useState(0);
-  // The row was picked with the arrows (not just the top of the list): Enter runs it whatever is typed.
-  const [slashPicked, setSlashPicked] = useState(false);
   const line = slash ? slashLine(value) : undefined;
   const slashOpen = slash !== undefined && line !== undefined && !slashDismissed && !cardPending;
-  const slashItems: SlashItem[] = slashOpen && slash.commands ? matchCommands(slash.commands, line!.token) : [];
-  const active = slashItems.length === 0 ? -1 : Math.min(slashActive, slashItems.length - 1);
-  const armed = active >= 0 && (slashPicked || armedFor(slashItems, slashItems[active], line?.token ?? ""));
-  // A line that is no longer a command line forgets an Esc; a new name starts the list at its top.
+  // A line that is no longer a command line forgets an Esc.
   useEffect(() => {
     if (line === undefined) setSlashDismissed(false);
   }, [line === undefined]);
+  const levelAsked = useRef<number | undefined>(undefined);
+  const levelReady = level?.onRequest !== undefined && !cardPending;
   useEffect(() => {
-    setSlashActive(0);
-    setSlashPicked(false);
-  }, [line?.token]);
+    if (openLevel === undefined || !levelReady || levelAsked.current === openLevel) return;
+    levelAsked.current = openLevel;
+    setMenu("level");
+  }, [openLevel, levelReady]);
   // Each time the list opens it is read again, and the other menus close.
   const onSlashOpen = slash?.onOpen;
   useEffect(() => {
@@ -146,10 +182,6 @@ export function Composer(props: ComposerProps) {
     onSlashOpen?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slashOpen]);
-  const runSlash = (item: SlashItem) => {
-    if (!slash || !line) return;
-    slash.onRun(item.command, line.rest, item.display);
-  };
 
   // A card arriving closes any menu, so nothing of the composer's competes with it.
   useEffect(() => {
@@ -176,14 +208,15 @@ export function Composer(props: ComposerProps) {
   }, [value, tall]);
   const measured = useRef("");
 
-  const send = () => {
-    // A command line goes to its command's plugin, never to the bot: Send runs the command picked, as Enter does.
+  const send = (wait = false) => {
+    // A command line is its command's, never a message: Send runs the one picked, as Enter does.
     if (slash && line !== undefined && !slashDismissed) {
-      if (!cardPending && armed) runSlash(slashItems[active]!);
+      if (!cardPending) slashMenu.pick();
       return;
     }
     if (!sendable) return;
-    onSend({ text: value, attachments });
+    if (wait) onSend({ text: value, attachments }, { wait: true });
+    else onSend({ text: value, attachments });
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -194,31 +227,10 @@ export function Composer(props: ComposerProps) {
     }
     // The slash menu takes the keys while a command line is typed and not set aside with Esc (never mid-composition).
     if (slash && line !== undefined && !slashDismissed && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopPropagation();
-        setSlashDismissed(true);
-        return;
-      }
-      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && slashItems.length > 0) {
-        e.preventDefault();
-        const n = slashItems.length;
-        setSlashActive((active + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
-        setSlashPicked(true);
-        return;
-      }
-      if (e.key === "Tab" && !e.shiftKey && active >= 0) {
-        e.preventDefault();
-        const item = slashItems[active]!;
-        onChange(`/${item.display} ${line.rest}`);
-        return;
-      }
-      if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
-        // Enter on a command line runs the command picked, or nothing: the line never goes to the bot from here.
-        e.preventDefault();
-        if (!e.repeat && !cardPending && armed) runSlash(slashItems[active]!);
-        return;
-      }
+      // While a card waits the menu is closed, and its line still goes nowhere.
+      if (!slashOpen) {
+        if (e.key === "Enter" && !e.shiftKey && !e.altKey) return e.preventDefault();
+      } else if (slashMenu.keys(e)) return;
     }
     const action = keyAction(
       {
@@ -232,10 +244,10 @@ export function Composer(props: ComposerProps) {
       },
       running,
     );
-    if (action === "send") {
+    if (action === "send" || action === "wait") {
       e.preventDefault();
       // A held Enter repeats; only the first press sends.
-      if (!e.repeat) send();
+      if (!e.repeat) send(action === "wait" && whileRunning !== "interrupts");
     } else if (action === "stop" && onStop) {
       e.preventDefault();
       onStop();
@@ -407,12 +419,18 @@ export function Composer(props: ComposerProps) {
           <span className="cl-composer__pill-label" data-drop-order="2">{place.folder.name}</span>
         </button>
       ))}
-      {place.computer && !attached && (
+      {place.computer && !attached && (environments !== undefined ? (
+        <button ref={environmentPill} type="button" className="cl-composer__pill" data-place="environment" title={place.computer.name} aria-label={S.environment(place.computer.name)} aria-haspopup="menu" aria-expanded={menu === "environment"} disabled={cardPending}
+          onClick={() => setMenu((m) => (m === "environment" ? null : "environment"))}>
+          {kindIcon(place.computer)}
+          <span className="cl-composer__pill-label" data-drop-order="2">{place.computer.name}</span>
+        </button>
+      ) : (
         <span className="cl-composer__pill cl-composer__pill--static" data-place="environment" title={place.computer.name} aria-label={S.environment(place.computer.name)}>
           {kindIcon(place.computer)}
           <span className="cl-composer__pill-label" data-drop-order="2">{place.computer.name}</span>
         </span>
-      )}
+      ))}
       {place.branch !== undefined && (
         branches === undefined ? (
           <span className="cl-composer__pill cl-composer__pill--static" data-place="branch" title={place.branch} aria-label={S.branch(place.branch)}>
@@ -434,10 +452,10 @@ export function Composer(props: ComposerProps) {
     </>
   );
 
-  // Mid-turn with nothing typed, Stop takes Send's place; with a draft, Send (which interrupts) sits
-  // beside Stop. Stop is a square on the control colour, Send an arrow on the accent: never alike.
+  // Mid-turn with nothing typed, Stop takes Send's place; with a draft, Send takes Stop's in a coding session (Esc still stops), and beside a
+  // bot, where a message interrupts, both stand. Stop is a square, Send an arrow on the accent: never alike.
   const stopButton =
-    running && onStop
+    running && onStop && (empty || whileRunning === "interrupts")
       ? action(
           "stop",
           <button key="stop" type="button" className="cl-composer__stop" aria-label={S.stop} title={S.stop} onClick={onStop}>
@@ -451,7 +469,7 @@ export function Composer(props: ComposerProps) {
   const sendButton = action(
     "send",
     empty ? null : (
-      <button key="send" type="button" className="cl-composer__send" aria-label={S.send} title={S.send} disabled={!sendable} aria-busy={sending || undefined} onClick={send}>
+      <button key="send" type="button" className="cl-composer__send" aria-label={S.send} title={S.send} disabled={!sendable} aria-busy={sending || undefined} onClick={() => send()}>
         <IconArrowUp />
       </button>
     ),
@@ -462,11 +480,11 @@ export function Composer(props: ComposerProps) {
       <IconMoon />
       {S.asleep(botName, asleep.reason)}
     </div>
-  ) : running && !empty ? (
-    <div className="cl-composer__note" data-kind="interrupt" id={noteId}>
-      {S.interruptHint(botName)}
-    </div>
+  ) : running && !empty && whileRunning === "interrupts" ? (
+    <div className="cl-composer__note" data-kind={whileRunning} id={noteId}>{S.interruptHint(botName)}</div>
   ) : null;
+  // A coding session's grey words are its hint, drawn over the empty box so that its keys can be signs.
+  const hinted = hint !== undefined && value === "" ? hintOf(hint, mac) : undefined;
 
   // The branches the menu lists: every other one, by what the field says; a name none of them has can be made from here.
   const word = find.trim();
@@ -482,10 +500,22 @@ export function Composer(props: ComposerProps) {
     },
   }));
   // The way back in the menu too: the cross goes where there is no room for it.
-  const levelSections = [{ items: levelRows }, ...(ownLevel ? [{ items: [{ id: "follow", label: S.levelFollow(level!.computer), value: levelName(level!.follows!), action: true, onPick: () => level!.onRequest!(null) }] }] : [])];
+  const levelSections = [{ items: levelRows }, ...(ownLevel ? [{ items: [{ id: "follow", label: S.levelFollow(level!.computer), value: LEVEL_WORDS[level!.follows!]?.short ?? levelName(level!.follows!), action: true, onPick: () => level!.onRequest!(null) }] }] : [])];
   // Never beside a waiting card, not even for the one frame in which it arrives.
+  const adding = slash?.folders;
+  const inFolder = (adding?.inside ?? []).filter((f) => f.name.toLowerCase().includes(adding!.word.trim().toLowerCase())).slice(0, SHOWN_FOLDERS);
   const openMenu =
-    cardPending ? null : menu === "add" && onAttach ? (
+    cardPending ? null : adding ? (
+      <ChoiceMenu label={S.foldersOn(adding.environment)} side="start" opener={folderPill} onClose={adding.onClose} find={{ label: S.filterFolders, value: adding.word, onChange: adding.onWord }} sections={[
+        { items: [
+          ...(adding.name !== undefined && adding.onAdd ? [{ id: "add", label: S.addThis(adding.name), icon: <IconPlus />, action: true, onPick: adding.onAdd }] : []),
+          ...(adding.onUp ? [{ id: "up", label: S.upOne, icon: <IconArrowUp />, action: true, stays: true, onPick: adding.onUp }] : []),
+        ] },
+        ...(adding.word === "" ? [{ title: S.recentFolders, items: adding.recent.map((f, i) => ({ id: `r${i}`, label: f.name, icon: <IconFolder />, action: true, ...(f.branch !== undefined ? { value: f.branch } : {}), onPick: f.onAdd })) }] : []),
+        { ...(adding.name === undefined ? { title: adding.environment } : {}), items: inFolder.length > 0 ? inFolder.map((f, i) => ({ id: `f${i}:${f.name}`, label: f.name, icon: <IconFolder />, action: true, stays: true, onPick: f.onOpen }))
+          : [{ id: "none", label: adding.inside === undefined ? S.lookingThere : S.noFolders, action: true, off: true, stays: true }] },
+      ].filter((x) => x.items.length > 0)} />
+    ) : menu === "add" && onAttach ? (
       <ChoiceMenu
         label={S.add}
         side="start"
@@ -493,16 +523,20 @@ export function Composer(props: ComposerProps) {
         onClose={closeMenu}
         sections={[{
           items: [
-            { id: "pictures", label: takesFiles ? S.addFiles : S.addPictures, icon: takesFiles ? <IconAttach /> : <IconImage />, action: true, onPick: onAttach },
+            { id: "pictures", label: takesFiles ? S.addFiles : S.addPictures, icon: takesFiles ? <IconAttach /> : <IconImage />, shortcut: writtenMod("U", mac), action: true, onPick: onAttach },
+            ...(onAddFolder ? [{ id: "folder", label: S.addFolderRow, icon: <IconFolder />, action: true, onPick: onAddFolder }] : []),
             { id: "commands", label: S.slashMenu, icon: <IconSlash />, action: true, onPick: () => { onChange(value.trim() === "" ? "/" : value.startsWith("/") ? value : `/${value}`); requestAnimationFrame(() => field.current?.focus()); } },
             ...(plugins ? [{ id: "plugins", label: S.plugins, icon: <IconPlugins />, submenu: {
               label: S.plugins,
-              sections: [
-                ...(plugins.list.length > 0 ? [{ items: plugins.list.map((p) => ({ id: `p:${p.id}`, label: p.name, action: true, ...(p.needSignIn ? { tag: S.signIn, tagWaits: true } : {}), onPick: () => plugins.onOpen(p.id) })) }] : []),
-                { items: [{ id: "manage", label: S.managePlugins, action: true, onPick: () => plugins.onOpen() }] },
-              ],
+              ...(plugins.list.length > 0 ? { find: { label: S.findPlugins, value: find, onChange: setFind } } : {}),
+              sections: [{ items: ((shown) => (shown.length > 0 ? shown : [{ id: "none", label: plugins.list.length === 0 ? S.noPlugins : S.nothingFound, action: true, off: true, stays: true }]))(plugins.list.filter((p) => p.name.toLowerCase().includes(find.trim().toLowerCase())).map((p): MenuItem => ({
+                id: `p:${p.id}`, label: p.name, icon: <PluginMark id={p.id} name={p.name} />,
+                // One that waits for its sign-in does nothing yet: a press goes to its page.
+                ...(p.needSignIn || plugins.onSwitch === undefined ? { action: true, ...(p.needSignIn ? { tag: S.signIn, tagWaits: true } : {}), onPick: () => plugins.onOpen(p.id) } : { on: !p.off, onPick: () => plugins.onSwitch!(p.id, p.off === true) }),
+              }))) }],
+              foot: [{ id: "manage", label: S.managePlugins, icon: <IconPlugins />, action: true, leads: true, onPick: () => plugins.onOpen() }],
             } }] : []),
-            ...(level?.onRequest !== undefined ? [{ id: "level", label: S.levelRow, icon: <IconShield />, value: levelLabel, submenu: { label: S.levelMenu, sections: levelSections } }] : []),
+            ...(level?.onRequest !== undefined ? [{ id: "level", label: S.levelRow, icon: <IconShield />, value: LEVEL_WORDS[level.level]?.short ?? levelLabel, submenu: { label: S.levelMenu, sections: levelSections } }] : []),
           ],
         }]}
       />
@@ -547,6 +581,15 @@ export function Composer(props: ComposerProps) {
           },
         ]}
       />
+    ) : menu === "environment" && environments && place?.computer ? (
+      <ChoiceMenu label={S.environment(place.computer.name)} side="start" opener={environmentPill} onClose={closeMenu} sections={[
+        { items: [{ id: "here", label: place.computer.name, detail: S.environmentHere, icon: kindIcon(place.computer), checked: true, action: true, stays: true }] },
+        ...(environments.onContinue === undefined ? [] : [{ items: environments.others.map((e) => ({ id: e.name, label: S.continueOn(e.name), icon: kindIcon(e), action: true, ...(e.off === undefined ? { onPick: () => environments.onContinue!(e.name) } : { off: true, detail: e.off }) })) }]),
+        ...(environments.onNew === undefined ? [] : [{ items: [
+          { id: "new", label: S.newSession, icon: <IconPlus />, action: true, onPick: () => environments.onNew!() },
+          ...(environments.others.length === 0 ? [] : [{ id: "new-on", label: S.newSessionOn, icon: <IconMonitor />, submenu: { label: S.newSessionOn, sections: [{ items: environments.others.map((e) => ({ id: `new:${e.name}`, label: e.name, icon: kindIcon(e), action: true, ...(e.off === undefined ? { onPick: () => environments.onNew!(e.name) } : { off: true, detail: e.off }) })) }] } }]),
+        ] }]),
+      ].filter((x) => x.items.length > 0)} />
     ) : menu === "folder" && folder && place?.folder ? (
       <ChoiceMenu label={S.folder(place.folder.name)} side="start" opener={folderPill} onClose={closeMenu} sections={[
         { items: [
@@ -579,6 +622,7 @@ export function Composer(props: ComposerProps) {
       />
     ) : null;
 
+  useEffect(() => { if (menu === "context") onContextOpen?.(); }, [menu]); // eslint-disable-line react-hooks/exhaustive-deps
   const contextButton = context && (
     <button ref={contextPill} type="button" className="cl-composer__meter" aria-label={S.contextLabel(percent(context.used))} title={S.contextLabel(percent(context.used))} aria-haspopup="dialog" aria-expanded={menu === "context"} disabled={cardPending}
       onClick={() => setMenu((m) => (m === "context" ? null : "context"))}>
@@ -586,45 +630,35 @@ export function Composer(props: ComposerProps) {
     </button>
   );
 
-  const slashList = slashOpen ? (
-    <div className="cl-composer__slash" id={`${slashId}-list`} role="listbox" aria-label={S.slashMenu}>
-      {slashItems.map((item, i) => (
-        <div
-          key={item.command.name}
-          id={`${slashId}-${i}`}
-          role="option"
-          aria-selected={i === active}
-          data-armed={(i === active && armed) || undefined}
-          className="cl-composer__slash-item"
-          data-own={item.command.own || undefined}
-          // The text box keeps the focus: the click runs the command inside its own gesture.
-          onMouseDown={(e) => e.preventDefault()}
-          // A hover only highlights: it never arms Enter (an arrow pick does).
-          onMouseEnter={() => {
-            setSlashActive(i);
-            setSlashPicked(false);
-          }}
-          onClick={() => {
-            if (!cardPending) runSlash(item);
-          }}
-        >
-          <span className="cl-composer__slash-name">/{item.display}</span>
-          <span className="cl-composer__slash-plugin">
-            {item.command.own ? <span className="cl-composer__slash-own">{S.slashOwn}</span> : null}
-            {item.command.pluginName}
-            {item.display !== item.command.name ? <span className="cl-composer__slash-full">{item.command.name}</span> : null}
-          </span>
-          {item.command.description !== "" && <span className="cl-composer__slash-description">{item.command.description}</span>}
-        </div>
-      ))}
-      {slashItems.length === 0 && (
-        <div className="cl-composer__slash-empty" role="presentation">
-          {slash?.commands === undefined ? S.slashLoading : S.slashNone(line?.token ?? "")}
-        </div>
-      )}
-      <p className="cl-composer__slash-note">{S.slashNote}</p>
-    </div>
-  ) : null;
+  // What the menu lists: the session's settings the box has controls for, then what its host gives, then the plugins' commands.
+  const planned = options.find((o) => o.values.some((v) => /^plan$/i.test(v.value)));
+  const entries: SlashEntry[] = !slashOpen ? [] : [
+    ...(model ? [{ id: "model", name: "model", title: COMMAND_TITLES.model, about: COMMAND_WORDS.model, value: shortModel(modelLabel), setting: true, choices: () => groupsOf(modelSections({ ...model, efforts: [], find: "", onFind: () => {}, all: false, onAll: () => {} })) }] : []),
+    ...(level ? [{ id: "permissions", name: "permissions", title: COMMAND_TITLES.permissions, about: COMMAND_WORDS.permissions, value: LEVEL_WORDS[level.level]?.short ?? levelLabel, setting: true, ...(level.onRequest ? { choices: () => groupsOf(levelSections) } : { still: true }) }] : []),
+    ...(place?.computer ? [{ id: "environment", name: "environment", title: COMMAND_TITLES.environment, about: COMMAND_WORDS.environment, value: attached?.name ?? place.computer.name, setting: true, still: true }] : []),
+    ...(plugins ? [{ id: "plugins", name: "plugins", title: COMMAND_TITLES.plugins, about: COMMAND_WORDS.plugins, setting: true, words: ["plugin"], run: () => plugins.onOpen() }] : []),
+    ...(model?.efforts?.length ? [{ id: "effort", name: "effort", about: COMMAND_WORDS.effort, words: ["thinking"], choices: () => effortGroups(model) }] : []),
+    ...(planned ? [{ id: "plan", name: "plan", about: COMMAND_WORDS.plan, run: () => planned.onChange(planned.values.find((v) => /^plan$/i.test(v.value))!.value) }] : []),
+    ...options.filter((o) => o !== planned).map((o) => ({ id: `option:${o.id}`, name: o.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), about: S.optionMenu(o.name), choices: () => [{ rows: o.values.map((v) => ({ key: v.value, label: v.label, checked: v.value === o.value, pick: () => o.onChange(v.value) })) }] })),
+    ...(context ? [{ id: "context", name: "context", about: COMMAND_WORDS.context, words: ["usage", "tokens"], run: () => setMenu("context") }] : []),
+    ...(plugins ? [{ id: "mcp", name: "mcp", about: COMMAND_WORDS.mcp, words: ["connectors"], run: () => plugins.onOpen() }] : []),
+    ...(slash?.entries ?? []),
+  ].map((e: SlashEntry) => ({
+    ...e,
+    // A command done is off the line, before it acts: what it puts there itself stays.
+    ...(e.run ? { run: (rest: string) => { onChange(""); e.run!(rest); } } : {}),
+    ...(e.choices ? { choices: () => cleared(e.choices!()) } : {}),
+  }));
+  const cleared = (groups: SlashGroup[]): SlashGroup[] => groups.map((g) => ({ ...g, rows: g.rows.map((r) => ({ ...r, ...(r.pick ? { pick: () => { onChange(""); r.pick!(); } } : {}) })) }));
+  const listed = slashOpen ? slashGroups({
+    entries, commands: slash.commands ?? [], recent: slash.recent ?? [], token: line!.token, rest: line!.rest, named: /\s/.test(value), onLine: onChange,
+    onCommand: slash.onRun,
+  }) : { groups: [] };
+  const slashMenu = useSlashMenu({
+    line: value, open: slashOpen, field, onLine: onChange, onDismiss: () => setSlashDismissed(true),
+    groups: listed.groups, ...(listed.armed !== undefined ? { armed: listed.armed } : {}),
+    empty: slash?.commands === undefined ? S.slashLoading : S.slashNone(line?.token ?? ""),
+  });
 
   const slashResult = slash?.result ? (
     <div className="cl-composer__slash-result" role="status" data-refused={slash.result.refused || undefined} aria-label={slash.result.refused ? S.slashRefused(slash.result.name) : S.slashResult(slash.result.name)}>
@@ -660,8 +694,16 @@ export function Composer(props: ComposerProps) {
       }}
     >
       {openMenu && <div className="cl-composer__menu-place">{openMenu}</div>}
-      {slashList && <div className="cl-composer__menu-place">{slashList}</div>}
+      {slashMenu.node}
+      {slash?.goBack && <GoBack {...slash.goBack} keyed={empty} />}
       {slashResult}
+      {planNote && <PlanNoteLine {...planNote} />}
+      {waiting.length > 0 && <Waiting messages={waiting} joins={whileRunning === "joins"} />}
+      {next && (
+        <div className="cl-composer__next" role="group" aria-label={S.next}>
+          {next.messages.map((text) => <button key={text} type="button" className="cl-composer__next-one" title={text} onClick={() => next.onPick(text)}><span className="cl-composer__next-words">{text}</span></button>)}
+        </div>
+      )}
       <UltraThinMaterial surface="composer" underlay className="cl-composer__box">
         {attachments.length > 0 && (
           <ul className="cl-composer__attachments">
@@ -695,17 +737,9 @@ export function Composer(props: ComposerProps) {
             rows={1}
             value={value}
             aria-label={S.label(botName)}
-            aria-describedby={note ? noteId : undefined}
-            {...(slashOpen
-              ? {
-                  role: "combobox",
-                  "aria-expanded": true,
-                  "aria-controls": `${slashId}-list`,
-                  "aria-autocomplete": "list" as const,
-                  ...(active >= 0 ? { "aria-activedescendant": `${slashId}-${active}` } : {}),
-                }
-              : {})}
-            placeholder={placeholder ?? S.placeholder(botName)}
+            aria-describedby={[note && noteId, hinted && hintId].filter(Boolean).join(" ") || undefined}
+            {...slashMenu.aria}
+            placeholder={hint !== undefined ? undefined : placeholder ?? S.placeholder(botName)}
             autoFocus={autoFocus}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={onKeyDown}
@@ -719,6 +753,9 @@ export function Composer(props: ComposerProps) {
               onAddFiles(files);
             }}
           />
+          {hinted && <span className="cl-composer__hint" data-tall={tall || undefined} aria-hidden="true">{hinted.shows}</span>}
+          {hinted && <span id={hintId} hidden>{hinted.says}</span>}
+          {slashOpen && value === "/" && <span className="cl-composer__filter" data-tall={tall || undefined} aria-hidden="true">{S.slashFilter}</span>}
           <span className="cl-composer__push" />
           {added}
           {!controlsInside && micPlace}

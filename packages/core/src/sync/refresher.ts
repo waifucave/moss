@@ -30,6 +30,7 @@
 //   server's is removed, and the removal syncs; Codex keeps its record, as before).
 //
 // Exported: `startSignInSync(deps)`, `SignInRouter`, `SignInGate`, `signInMethods`, `SIGNIN_LINK`, `oauthMaterialGrant`.
+import { join } from "node:path";
 import type { CredentialStore } from "@waifucave/clover-provider-runtime";
 import { refreshOauthMaterial } from "@waifucave/clover-provider-runtime";
 import {
@@ -47,6 +48,7 @@ import type { LinkTransport } from "../contracts/link-transport";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { oauthKeptRef } from "../runtime-sdk/model-plugins/oauth-renewal";
 import type { KeyItemId, KeyRenewsOn } from "./key-origin";
+import { LeftCopies } from "./left-copies";
 import { isSyncComputer, RecordStream, type RecordLimits, type RecordStreamOptions } from "./record-stream";
 import { keyItemOf } from "./key-items";
 import { NAMED_SIGN_INS, recordedRefresherOf, SIGN_IN_FILE, SIGN_IN_PREFIX, SignInRoles, SignInSource, signInIdOf, signInRecordId, signInRefOf, type SignInRef, type SignInStores, type SignInValue } from "./sign-ins";
@@ -821,8 +823,10 @@ export interface SignInSync {
   /** This computer was removed from the person's devices: every sign-in that another computer ever wrote a version of
    *  is removed here, with what renews it; one only this computer ever wrote is kept. The records are forgotten and the
    *  stream and the router are closed BEFORE any item is removed, so no removal makes a version for another computer to
-   *  take. Returns the sign-ins removed (the MCP ones by their token). A second call does nothing. */
-  revokedBy(): Promise<KeyItemId[]>;
+   *  take. Returns the sign-ins removed (the MCP ones by their token). Called again, it removes what the last call couldn't. */
+  revokedBy(peer?: string): Promise<KeyItemId[]>;
+  /** The copies still to remove here after such a removal, from before this start too. */
+  left: { owed(): boolean; remove(): Promise<KeyItemId[]> };
   close(): void;
 }
 
@@ -838,6 +842,7 @@ export async function startSignInSync(deps: SignInSyncDeps): Promise<SignInSync>
     ...(deps.log ? { log: deps.log } : {}),
   });
   let revoked = false;
+  let gaveUp = false;
   const roleWatchers = new Set<() => void>();
   const emitRole = () => {
     for (const fn of roleWatchers) {
@@ -848,9 +853,25 @@ export async function startSignInSync(deps: SignInSyncDeps): Promise<SignInSync>
       }
     }
   };
+  const left: LeftCopies = new LeftCopies({
+    file: join(deps.home, "sync", "sign-ins-left.json"), pairingOf: (peer) => deps.registry.get(peer)?.addedAt,
+    digest: async (id) => {
+      const [parts, refresher] = [await source.peek(id), source.refresherOf(id)];
+      if (parts === undefined) return undefined;
+      // With no refresher recorded it is no copy the stream wrote.
+      return refresher === undefined ? "" : stream.digest(source.encode({ refresher, ...parts }));
+    },
+    remove: (id) => source.removeAll(id),
+    nameOf: (id) => `a ${signInRefOf(id)?.kind ?? "sign-in"} sign-in`,
+    ...(deps.log ? { log: (line: string) => deps.log!(`[signins] ${line}`) } : {}),
+  });
+  const removeLeft = async (): Promise<KeyItemId[]> => {
+    await roles.ready();
+    return (await left.remove()).map(keyItemOf).filter((i): i is KeyItemId => i !== undefined);
+  };
   const stream = await RecordStream.start<SignInValue>({
     home: deps.home, prefix: SIGN_IN_PREFIX, fileName: SIGN_IN_FILE, self: deps.self, key: deps.key, store: deps.stores.contract,
-    transport: deps.transport, registry: deps.registry, now: deps.now, source,
+    transport: deps.transport, registry: deps.registry, now: deps.now, source, leftBehind: (id, mac) => left.has(id, mac),
     ...(deps.scanEveryMs !== undefined ? { scanEveryMs: deps.scanEveryMs } : {}),
     ...(deps.limits ? { limits: deps.limits } : {}),
     ...(deps.log ? { log: deps.log } : {}),
@@ -906,34 +927,21 @@ export async function startSignInSync(deps: SignInSyncDeps): Promise<SignInSync>
         off();
       };
     },
-    async revokedBy() {
-      if (revoked) return [];
+    async revokedBy(peer = "") {
       revoked = true;
-      // Judged on every computer that ever wrote a version, not on the last writer: a renewal, a takeover or a hand-over
-      // by another computer makes it that computer's last version.
-      const gone: string[] = [];
-      for (const id of s.ids()) {
-        if (!signInRefOf(id) || s.meta(id)?.deleted !== false) continue;
-        const writers = s.writers(id);
-        if (writers.length > 0 && writers.every((w) => w === deps.self)) continue;
-        gone.push(id);
-      }
       for (const off of offs.splice(0)) off();
-      await s.forget(gone);
-      s.close();
       r.revoked();
-      const removed: KeyItemId[] = [];
-      for (const id of gone) {
-        const item = keyItemOf(id);
-        try {
-          await source.removeAll(id);
-          if (item) removed.push(item);
-        } catch (e) {
-          deps.log?.(`[signins] removing a ${signInRefOf(id)?.kind ?? "sign-in"} sign-in after the revocation failed (${errCode(e)})`);
-        }
+      if (!gaveUp) {
+        // Judged on every computer that ever wrote a version, not on the last writer: a renewal, a takeover or a hand-over
+        // by another computer makes it that computer's last version.
+        const copy = (id: string) => signInRefOf(id) !== undefined && !(s.writers(id).length > 0 && s.writers(id).every((w) => w === deps.self));
+        gaveUp = await s.leave(copy, (items) => left.keep(peer, items));
+        if (!gaveUp) return [];
+        s.close();
       }
-      return removed;
+      return removeLeft();
     },
+    left: { owed: () => left.size > 0 || (revoked && !gaveUp), remove: removeLeft },
     heldItems() {
       const out: KeyItemId[] = [];
       for (const id of s.ids()) {

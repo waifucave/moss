@@ -1,5 +1,5 @@
-// What a run of tool calls says in one line: "Ran 3 commands, read 2 files", "Running a command",
-// "Waiting to run a command". Pure, so the sentence a run reads as is tested apart from any view.
+// What a run of tool calls says in one line: "Ran 3 commands, read 2 files", "Running a command".
+// Pure, so the sentence a run reads as is tested apart from any view.
 import { editVerb, editedFiles } from "./edits";
 import type { ToolCall, ToolStatus } from "./types";
 
@@ -13,6 +13,17 @@ interface Phrase {
 }
 
 const p = (past: string, doing: string, base: string, one: string, many: string): Phrase => ({ past, doing, base, one, many });
+
+/** What a call of the computer use tools does (`ToolCall.does`): their own names (`js`) say nothing to a person. */
+const COMPUTER_USE = { browser: "does:browser", computer: "does:computer", reset: "does:reset" } as const;
+
+/** What a computer use call works with, by its script: a browser's pages, or the computer's apps. Undefined for any other tool. */
+export function computerUse(name: string, args: { code?: unknown }): string | undefined {
+  const tool = /^(?:mcp__)?opensky(?:__|\.)(js|js_reset)$/.exec(name)?.[1];
+  if (tool === undefined) return undefined;
+  if (tool === "js_reset") return COMPUTER_USE.reset;
+  return typeof args.code === "string" && /\b(?:browsers?|tabs?|chrome|safari|https?:)/i.test(args.code) ? COMPUTER_USE.browser : COMPUTER_USE.computer;
+}
 
 /** The core tools (spec §6.7) and the tools we ship under `mcp__moss__` (spec §5.3). */
 const PHRASES: Record<string, Phrase> = {
@@ -42,6 +53,9 @@ const PHRASES: Record<string, Phrase> = {
   mcp__moss__WebSearch: p("searched", "searching", "search", "the web", "the web # times"),
   mcp__moss__WebFetch: p("fetched", "fetching", "fetch", "a page", "# pages"),
   mcp__moss__Browser: p("used", "using", "use", "the browser", "the browser # times"),
+  [COMPUTER_USE.browser]: p("used", "using", "use", "your browser", "your browser # times"),
+  [COMPUTER_USE.computer]: p("used", "using", "use", "the computer", "the computer # times"),
+  [COMPUTER_USE.reset]: p("cleared", "clearing", "clear", "its computer use", "its computer use # times"),
 };
 
 /** The tool a call's name says: itself when it is one of ours, or its first word when an agent put what it touches after it. */
@@ -52,6 +66,9 @@ export function knownTool(name: string): string | undefined {
   const word = /^([A-Za-z]+)\s/.exec(name)?.[1];
   return word !== undefined && Object.hasOwn(PHRASES, word) ? word : undefined;
 }
+
+/** A connector's name as a person reads it: `google-drive` is "Google drive". */
+const connectorName = (namespace: string): string => { const words = (namespace.replace(/^mcp-+|-+mcp$/g, "") || namespace).replace(/-+/g, " ").trim(); return words.charAt(0).toUpperCase() + words.slice(1); };
 
 /** `mcp__<namespace>__<Tool>` split, or null for any other name. */
 export function splitPluginTool(name: string): { namespace: string; tool: string } | null {
@@ -96,16 +113,16 @@ function phraseFor(name: string, full = false): Phrase {
   const bridged = /^mcp__([A-Z][A-Za-z]*)$/.exec(name);
   if (bridged && PHRASES[bridged[1] ?? ""]) return PHRASES[bridged[1] ?? ""]!;
   const plugin = splitPluginTool(name);
-  const thing = plugin ? `${plugin.tool.replace(/_+/g, " ")} (${plugin.namespace})` : full ? name : shortenPaths(name);
+  // An unknown connector's tool: whose it is, and its name. One of MOSS's own needs no owner.
+  const thing = plugin ? (plugin.namespace === "moss" ? toolWords(name) : `${connectorName(plugin.namespace)}'s ${plugin.tool.replace(/_+/g, " ")}`) : full ? name : shortenPaths(name);
   return p("used", "using", "use", thing, `${thing} # times`);
 }
 
-/** Done, still going, held for the user's OK, or cut off by an interrupt (it may have run in part). */
-export type PhraseForm = "done" | "doing" | "waiting" | "stopped";
+/** Done, still going (one held for the user's OK too: what it waits for, its card says), or cut off by an interrupt (it may have run in part). */
+export type PhraseForm = "done" | "doing" | "stopped";
 
 export function formOf(status: ToolStatus): PhraseForm {
-  if (status === "waiting") return "waiting";
-  if (status === "running") return "doing";
+  if (status === "running" || status === "waiting") return "doing";
   if (status === "interrupted") return "stopped";
   return "done";
 }
@@ -117,8 +134,19 @@ const FILE_VERBS: Record<string, { done: string; doing: string }> = {
   Write: { done: "Wrote", doing: "Writing" },
 };
 
+/** The verbs agents start a step's few words with ("Create an empty file"), as they read while it goes on. */
+const GOING_ON: Record<string, string> = Object.fromEntries("add build bump check clean clear clone collect commit compare compile convert copy count create decode delete deploy download edit enable exercise export extract fetch filter find fix format generate get grep group import inspect install kill launch lint list load locate look make measure merge mount move open parse patch poll print probe publish pull push query read rebase rebuild record remove rename render replace rerun reset restart restore resume rewrite run save scan search see send set show sort split squash stage start stop summarize switch sync tag tail test trace try type uninstall update upgrade upload validate verify view wait watch write"
+  .split(" ").map((v) => [v, `${/(?:[^aeiou]|^)[aeiou][^aeiouwxy]$/.test(v) && !["edit", "open", "render", "filter", "deploy", "commit"].includes(v) || v === "commit" ? v + v.at(-1) : /[^e]e$/.test(v) ? v.slice(0, -1) : v}ing`]));
+
+/** An agent's words for a step under way: "Creating an empty file". Words that start with no verb it knows stay as they are. */
+export function goingOn(about: string): string {
+  const [, verb, rest] = /^([A-Za-z]+)(.*)$/s.exec(about) ?? [];
+  const now = verb === undefined || !Object.hasOwn(GOING_ON, verb.toLowerCase()) ? undefined : GOING_ON[verb.toLowerCase()];
+  return now === undefined ? about : now + rest;
+}
+
 /** One call in words, when it says enough of itself: what the agent said it is for, or a file tool's verb and its file.
- *  Undefined while it waits or after it was stopped (the general sentence says that), and for any other call. */
+ *  Undefined after it was stopped (the general sentence says that), and for any other call. */
 export function callWords(call: ToolCall): { words: string; file?: string } | undefined {
   const form = formOf(call.status);
   if (form !== "done" && form !== "doing") return undefined;
@@ -128,7 +156,10 @@ export function callWords(call: ToolCall): { words: string; file?: string } | un
     const verb = editVerb(call.edits);
     return { words: verb.charAt(0).toUpperCase() + verb.slice(1), file: call.edits[0]!.path.split(/[\\/]/).filter(Boolean).pop() ?? call.edits[0]!.path };
   }
-  if (call.about) return { words: call.about.charAt(0).toUpperCase() + call.about.slice(1) };
+  if (call.about) {
+    const words = form === "doing" ? goingOn(call.about) : call.about;
+    return { words: words.charAt(0).toUpperCase() + words.slice(1) };
+  }
   const verbs = FILE_VERBS[call.tool ?? call.name];
   const file = call.detail?.split(/[\\/]/).filter(Boolean).pop();
   return verbs !== undefined && file !== undefined ? { words: verbs[form], file } : undefined;
@@ -139,7 +170,6 @@ export function toolFragment(name: string, count: number, form: PhraseForm = "do
   const phrase = phraseFor(name, full);
   const object = count === 1 ? phrase.one : phrase.many.replace("#", String(count));
   if (form === "doing") return `${phrase.doing} ${object}`;
-  if (form === "waiting") return `waiting to ${phrase.base} ${object}`;
   if (form === "stopped") return `stopped ${phrase.doing} ${object}`;
   return `${phrase.past} ${object}`;
 }
@@ -159,7 +189,7 @@ export function stretches(calls: readonly ToolCall[]): { name: string; form: Phr
   for (const call of calls) {
     const form = formOf(call.status);
     // Whatever tool it was, a call that changed files is one kind of step.
-    const name = form === "done" && call.edits !== undefined ? EDITED : call.tool ?? call.name;
+    const name = form === "done" && call.edits !== undefined ? EDITED : call.does ?? call.tool ?? call.name;
     const kind = out.find((s) => s.name === name && s.form === form);
     if (kind) kind.calls.push(call);
     else out.push({ name, form, calls: [call] });
@@ -173,8 +203,8 @@ export const SUMMARY_FRAGMENTS = 3;
 const scriptNames = new Map(Object.keys(PHRASES).map((name) => [name.toLowerCase(), name]));
 
 /** A bot uses host spellings ("read"), a coding session runtime spellings ("Read"). */
-export function scriptAction({ name, status, callId, edits }: ToolCall): ToolCall {
-  return { name: scriptNames.get(name.toLowerCase()) ?? name, status, callId, ...(edits !== undefined ? { edits } : {}) };
+export function scriptAction({ name, status, callId, edits, does }: ToolCall): ToolCall {
+  return { name: scriptNames.get(name.toLowerCase()) ?? name, status, callId, ...(does !== undefined ? { does } : {}), ...(edits !== undefined ? { edits } : {}) };
 }
 
 /** The whole run as one summary line, first letter capitalized: "Ran a command, edited 2 files, and

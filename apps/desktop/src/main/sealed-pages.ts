@@ -11,9 +11,9 @@
  * where a parsable page sees only its own). */
 
 import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugin-sdk/ui/icon-art";
-import type { TokenValue } from "@waifucave/moss-plugin-sdk";
+import type { SealedLook, TokenValue } from "@waifucave/moss-plugin-sdk";
 import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessCardHtml, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
-import { CUT_LOOK, QUESTION_STYLE, TITLED_STYLE, SIZE_SCRIPT, commandLineHtml, esc, sealedPage } from "@waifucave/moss-plugin-sdk/sealed-look";
+import { CUT_LOOK, QUESTION_STYLE, ROWS_STYLE, SHORT_MARK, TITLED_STYLE, SIZE_SCRIPT, commandLineHtml, esc, sealedButtonHtml, sealedPage, shellLinesHtml } from "@waifucave/moss-plugin-sdk/sealed-look";
 // The token and colour readers moved with the pages' look (the test layer draws from the same module); they stay named here for the app's own code and tests.
 export { colourAlpha, readable } from "@waifucave/moss-plugin-sdk/sealed-look";
 import { CARD_FIELD_NAMES, cardFieldNames, fieldLabel, readableValue, type CardSay } from "@waifucave/moss-protocol";
@@ -23,13 +23,6 @@ import { askedOf, mainFieldNames, mainView, questionOf, type CardSummary, type P
 /** Whether the pages carry MOSS's thin scroll bars (`@waifucave/moss-plugin-sdk/scroll-bars`): main sets it at start, on every OS but macOS
  *  (`thinBarsOn(process.platform)`); off, a page is byte for byte what it was, as the tests draw it. */
 export const SEALED_BARS = { on: false };
-/** Labelled rows as two columns and a card's second line on its own line: beside the shared sheet (its text is held still by a test). */
-const ROWS_STYLE = `<style>
-.ask .note.also { display: block; margin-top: 2px }
-dl.rows { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 2px 14px; margin: 0 }
-dl.rows dt { color: var(--moss-card-muted, var(--seal-muted)) }
-dl.rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere }
-</style>`;
 const page: typeof sealedPage = (input, body, ...rest) =>
   sealedPage({ ...input, bars: SEALED_BARS.on }, body.includes('<dl class="rows">') || body.includes('class="note also"') ? ROWS_STYLE + body : body, ...rest);
 
@@ -202,9 +195,9 @@ export function questionFieldPage(input: { cardId: string; token: string; ask: s
 
 /** What the app says about a tool card in a line (`field:summary`) or a short preview (`field:preview`), composed from
  *  the card's own sealed fields (card-summary.ts) and drawn here, in the card's tokens, like any sealed field. */
-export function summaryFieldPage(input: { cardId: string; token: string; field: "summary" | "preview" | "always"; summary?: CardSummary; always?: string; tokens?: Readonly<Record<string, TokenValue>> }): string {
-  const body = input.field === "always" ? alwaysHtml(input.always) : input.summary === undefined ? "" : input.field === "summary" ? `${CUT_LOOK}${QUESTION_STYLE}<p class="ask">${askHtml(input.summary)}</p>` : input.summary.preview === undefined ? "" : CUT_LOOK + previewHtml(input.summary);
-  return page(input, body, `seal-${input.field}`, true, SIZE_SCRIPT + (input.field === "preview" && input.summary?.preview?.kind === "command" ? COMMAND_FIT : ""));
+export function summaryFieldPage(input: { cardId: string; token: string; field: "summary" | "preview" | "always" | "step"; summary?: CardSummary; always?: string; tokens?: Readonly<Record<string, TokenValue>> }): string {
+  const body = input.field === "always" ? alwaysHtml(input.always) : input.field === "step" ? (input.summary?.step === undefined ? "" : `<p class="text">${esc(sealedEscape(input.summary.step))}</p>`) : input.summary === undefined ? "" : input.field === "summary" ? `${CUT_LOOK}${QUESTION_STYLE}<p class="ask">${askHtml(input.summary)}</p>` : input.summary.preview === undefined ? "" : CUT_LOOK + previewHtml(input.summary);
+  return page(input, body, `seal-${input.field}`, true, SIZE_SCRIPT + (input.field === "preview" && input.summary?.preview?.kind === "command" ? COMMAND_FIT : "") + (input.field === "preview" && input.summary?.rest === true ? SHORT_MARK : ""));
 }
 
 /** "Allow Alpha to edit ~/Downloads/story.md on Studio?": the one line a card asks with. The file is the path the core resolved, drawn whole
@@ -248,8 +241,8 @@ export function previewHtml(s: CardSummary): string {
       }
       case "lines": {
         const label = p.label !== undefined ? `<p class="label-line">${e(p.label)}</p>` : "";
-        const lines = p.lines.map((l) => `<div class="line"><span class="text">${p.shell === true ? commandLineHtml(l) : e(l)}</span></div>`).join("");
-        return `${label}<div class="${p.mono ? "codeblock" : "plainblock"}">${lines}</div>${more(p.hidden, "line")}`;
+        const lines = p.lines.map((l) => `<div class="line"><span class="text">${e(l)}</span></div>`).join("");
+        return `${label}<div class="${p.mono ? "codeblock" : "plainblock"}">${p.shell === true ? shellLinesHtml(p.lines) : lines}</div>${more(p.hidden, "line")}`;
       }
       case "rows": {
         const rows = p.rows.map((r) => `<div class="row"><span class="k">${e(r.label)}</span><span class="v">${valueHtml(sealedEscape(r.value))}</span></div>`).join("");
@@ -271,11 +264,9 @@ export function previewHtml(s: CardSummary): string {
  *  card, which draws the boxes, forward. Deny still answers from the part. */
 export const REVIEW_IN_MOSS_TEXT = "Review in MOSS";
 export const REVIEW_OPENED_TEXT = "Opened in MOSS's window: tick the boxes there.";
-export function buttonPage(input: { cardId: string; token: string; option: string; label: string; kind: "approve" | "deny"; review?: boolean; look?: "label" | "check" | "cross" | "open"; remember?: "always"; /** One of the card's other plain approves, beside its primary one: drawn quiet, so no two buttons look the same. */ secondary?: boolean; tokens?: Readonly<Record<string, TokenValue>> }): string {
-  const glyph = input.look !== undefined && input.look !== "label" ? GLYPHS[input.look] : undefined;
-  const body = `<button type="button" class="seal-button${glyph !== undefined ? " glyph" : ""}${input.remember === "always" || input.secondary === true ? " quiet" : ""}"${input.review === true ? ' data-review="yes"' : ""} data-option="${esc(input.option)}" data-kind="${esc(input.kind)}" aria-label="${esc(sealedEscape(input.label))}">${glyph ?? ""}
-  <span class="label">${esc(sealedEscape(input.label))}</span>
-</button>
+export function buttonPage(input: { cardId: string; token: string; option: string; label: string; kind: "approve" | "deny"; review?: boolean; look?: SealedLook; /** What a menu's row does, under its label. */ says?: string; remember?: "always"; /** One of the card's other plain approves, beside its primary one: drawn quiet, so no two buttons look the same. */ secondary?: boolean; tokens?: Readonly<Record<string, TokenValue>> }): string {
+  const glyph = input.look === "check" || input.look === "cross" || input.look === "open" ? GLYPHS[input.look] : undefined;
+  const body = `${sealedButtonHtml({ option: input.option, kind: input.kind, label: input.label, ...(input.look !== undefined ? { look: input.look } : {}), ...(glyph !== undefined ? { glyph } : {}), quiet: input.remember === "always" || input.secondary === true, ...(input.review === true ? { review: true } : {}), ...(input.says !== undefined ? { says: input.says } : {}), mac: process.platform === "darwin" })}
 <p class="state" data-state="waiting" role="status"></p>`;
   const script = `(() => {
   const b = window.mossSealed;
@@ -349,12 +340,9 @@ export function buttonPage(input: { cardId: string; token: string; option: strin
   mark();
   // Each press is told to the app by one word (never a text), so a press that did nothing leaves a line in its log: why.
   const say = (w, press) => { try { b.pressed?.(w, press); } catch (e) { /* going */ } };${FRESH_SCRIPT}
-  window.addEventListener("pointerdown", (e) => {
-    if (answering) { say("answering"); return; }
-    if (!e.isTrusted) { say("untrusted"); return; }
-    const press = numberPress(e);
-    const closest = e.target instanceof Element ? e.target.closest(".seal-button") : null;
-    if (closest === null) return;
+  // A press: the pointer's own, or the key the app itself saw go down in this window and hands to this page (from the main process
+  // alone: the page around has no way to it). Both go through the same checks.
+  const pressed = (press, closest) => {
     if (!isReady()) {
       say(!visible ? "not-visible" : Date.now() - openedAt < 400 ? "opening" : "settling");
       // Said without moving anything: the button pulses (a ring, no layout), its title says it, and the status line (which
@@ -396,7 +384,20 @@ export function buttonPage(input: { cardId: string; token: string; option: strin
         else refused(r);
       });
     }).catch(() => refused(null));
+  };
+  window.addEventListener("pointerdown", (e) => {
+    if (answering) { say("answering"); return; }
+    if (!e.isTrusted) { say("untrusted"); return; }
+    const press = numberPress(e);
+    const closest = e.target instanceof Element ? e.target.closest(".seal-button") : null;
+    if (closest === null) return;
+    pressed(press, closest);
   }, { capture: true });
+  b.onKey?.(() => {
+    const own = document.querySelector(".seal-button.split");
+    if (answering || own === null) return;
+    pressed({ load: loadId, n: ++pressSeq, kind: "key" }, own);
+  });
 })();`;
   return page({ ...input, tokens: input.tokens }, body, input.kind === "approve" ? "seal-approve" : "seal-deny", true, script);
 }
@@ -659,14 +660,14 @@ export function ownCardPage(input: {
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", wireReview); else wireReview();
 })();`;
   // Whether an app may be used: its icon, the question, a line where there is something to know, "Always allow", and the other answers behind
-  // "More options" (a closed `details`: opening it starts the page's wait over, as "show everything" does).
+  // "More options" (another answer in view is outlined; a closed `details`: opening it starts the page's wait over, as "show everything" does).
   if (input.access !== undefined) {
     const button = (o: (typeof input.options)[number], quiet: boolean): string => `<button type="button" class="seal-button"${quiet && o.kind === "approve" ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}">${`<span class="label">${esc(sealedEscape(labelOf(o.label)))}</span>`}</button>`;
     const { shown, more } = splitOptions(offered);
     return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<style>${ACCESS_CARD_CSS}</style>
 <main class="own own-access">
 <header class="own-head">${accessCardHtml(input.access, { escape: sealedEscape, esc, ...(input.icon !== undefined ? { icon: input.icon } : {}) })}</header>
-<div class="own-foot"><div class="access-answers">${more.length === 0 ? "" : `<details class="access-more"><summary>${esc(MORE_OPTIONS_TEXT)}</summary><div class="access-rest">${more.map((o) => button(o, true)).join("\n")}</div></details>`}${shown.map((o) => button(o, false)).join("\n")}</div>
+<div class="own-foot"><div class="access-answers">${more.length === 0 ? "" : `<details class="access-more"><summary>${esc(MORE_OPTIONS_TEXT)}</summary><div class="access-rest">${more.map((o) => button(o, true)).join("\n")}</div></details>`}<div class="access-shown">${shown.map((o) => button(o, o !== shown[0])).join("\n")}</div></div>
 <p class="state" data-state="waiting" role="status"></p></div>
 </main>`, "seal-own", true, script);
   }

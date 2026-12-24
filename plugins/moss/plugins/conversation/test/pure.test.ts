@@ -2,10 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterContentChange, distanceFromBottom, FOLLOW_THRESHOLD_PX, isAtBottom } from "../client/follow";
-import { basename, clip, dayKey, dayLabel, firstLine, formatDuration, formatTime, hostOf, minutesUntil } from "../client/format";
+import { basename, clip, dayKey, dayLabel, firstLine, formatAgo, formatDuration, formatTime, hostOf, minutesUntil } from "../client/format";
 import { safeLink, targetOf, wordsShowTarget } from "../client/links";
+import { toolFacts } from "../client/project";
 import { buildTimeline, streamingText } from "../client/timeline";
-import { formOf, runStatus, sharedComputer, splitPluginTool, stretches, shortenPaths, toolFragment, toolSentence } from "../client/tool-phrases";
+import { formOf, goingOn, runStatus, sharedComputer, splitPluginTool, stretches, shortenPaths, toolFragment, toolSentence } from "../client/tool-phrases";
 import type { ConversationItem, ToolCall } from "../client/types";
 import { at, bot, FORMAT, NOW, note, thinking, tool, user } from "../gallery/fixtures";
 
@@ -51,6 +52,8 @@ describe("format", () => {
   });
 
   test("durations", () => {
+    const m = 60_000;
+    expect([0, 59_999, m, 59 * m, 60 * m, 23 * 60 * m, 24 * 60 * m, 72 * 60 * m].map(formatAgo)).toEqual(["Just now", "Just now", "1 min", "59 min", "1 h", "23 h", "1 day", "3 days"]);
     expect(formatDuration(200)).toBe("1s");
     expect(formatDuration(4_200)).toBe("4s");
     expect(formatDuration(12 * 60_000)).toBe("12 min");
@@ -85,10 +88,19 @@ describe("tool phrases", () => {
     expect(toolFragment("Glob", 1)).toBe("looked for files");
     expect(toolFragment("Grep", 4)).toBe("searched files 4 times");
     expect(toolFragment("mcp__moss__WebSearch", 2)).toBe("searched the web 2 times");
-    expect(toolFragment("mcp__blender__Render", 1)).toBe("used Render (blender)");
-    expect(toolFragment("mcp__mcp-figma__Export", 2)).toBe("used Export (mcp-figma) 2 times");
-    expect(toolFragment("mcp__alpha__set_scene", 1)).toBe("used set scene (alpha)");
+    expect(toolFragment("mcp__blender__Render", 1)).toBe("used Blender's Render");
+    expect(toolFragment("mcp__mcp-figma__Export", 2)).toBe("used Figma's Export 2 times");
+    expect(toolFragment("mcp__alpha__set_scene", 1)).toBe("used Alpha's set scene");
     expect(toolFragment("Mystery", 1)).toBe("used Mystery");
+  });
+
+  test("computer use reads as what it does: the agent's own words where it gives them, else what its script works with", () => {
+    const js = (args: Record<string, unknown>, name = "mcp__opensky__js") => call(name, toolFacts(name, JSON.stringify(args)));
+    expect(toolSentence([js({ code: "await cua.getApp('Notes')", title: "find the shopping list" })])).toBe("Find the shopping list");
+    expect(toolSentence([js({ code: "const b = await cua.getBrowser('chrome')" })])).toBe("Used your browser");
+    expect(toolSentence([js({ code: "await app.click(4)" }), js({ code: "await app.type('x')" }), js({}, "opensky__js_reset")])).toBe("Used the computer 2 times and cleared its computer use");
+    // Another connector's title is what it works on, not what the step does.
+    expect(toolSentence([call("mcp__linear__create_issue", toolFacts("mcp__linear__create_issue", '{"title":"Fix the login"}'))])).toBe("Used Linear's create issue");
   });
 
   test("a run reads as one sentence, each kind of call counted once", () => {
@@ -99,17 +111,18 @@ describe("tool phrases", () => {
     expect(toolSentence(calls)).toBe("Read 3 files, looked for files, and ran 3 commands");
   });
 
-  test("a call still going reads in the present, a held one as waiting; done ones stay past", () => {
+  test("a call still going reads in the present, one whose card waits too; done ones stay past", () => {
     expect(formOf("running")).toBe("doing");
-    expect(formOf("waiting")).toBe("waiting");
+    expect(formOf("waiting")).toBe("doing");
     expect(formOf("failed")).toBe("done");
     expect(toolFragment("Bash", 1, "doing")).toBe("running a command");
-    expect(toolFragment("Bash", 1, "waiting")).toBe("waiting to run a command");
     expect(toolFragment("Edit", 2, "doing")).toBe("making 2 edits");
     expect(toolFragment("mcp__moss__WebSearch", 1, "doing")).toBe("searching the web");
-    expect(toolFragment("mcp__blender__Render", 1, "waiting")).toBe("waiting to use Render (blender)");
+    expect(toolFragment("mcp__blender__Render", 1, "doing")).toBe("using Blender's Render");
     expect(toolSentence([call("Bash"), call("Bash"), call("Bash", { status: "running" })])).toBe("Ran 2 commands and running a command");
-    expect(toolSentence([call("Bash", { status: "waiting" })])).toBe("Waiting to run a command");
+    expect(toolSentence([call("Bash", { status: "waiting" })])).toBe("Running a command");
+    expect(toolSentence([call("Bash", { status: "waiting", about: "create an empty test file in your home folder" })])).toBe("Creating an empty test file in your home folder");
+    expect(["Run the tests", "Commit it", "edit the page", "See what is there", "Get the log", "Rebuild it", "Nothing new"].map(goingOn)).toEqual(["running the tests", "committing it", "editing the page", "seeing what is there", "getting the log", "rebuilding it", "Nothing new"]);
     expect(toolSentence([call("Edit"), call("Bash", { status: "interrupted" })])).toBe("Made an edit and stopped running a command");
   });
 

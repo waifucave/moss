@@ -114,8 +114,8 @@ function pinsOf(tokens: Tokens, controlPin: string | null = "surface.control"): 
 }
 
 /** The theme file for the editor from the layer's tokens. The layer has one appearance's tokens; the other appearance's
- *  map holds only what the editor draws on its always-white sheet (its selection and focus), in a dark ink that reads
- *  there, so a sheet in dark mode never shows the upstream's own colours. */
+ *  map holds only what the editor draws on white paper (a page's selection and focus), in a dark ink that reads
+ *  there, so a page in dark mode never shows the upstream's own colours. */
 export function editorTheme(tokens: Tokens, o: { controlPin?: string | null } = {}): EditorTheme {
   const appearance = appearanceOf(tokens);
   const own = pinsOf(tokens, o.controlPin === undefined ? "surface.control" : o.controlPin);
@@ -168,4 +168,9 @@ export function sendTheme(canvas: HTMLCanvasElement, id: string, value: EditorTh
 
 export function commandKey(nav: { platform?: string; userAgentData?: { platform?: string } } = navigator): "Cmd" | "Ctrl" {
   return /^mac/i.test(nav.userAgentData?.platform || nav.platform || "") ? "Cmd" : "Ctrl";
+}
+
+/** A shortcut with the system's own command key as a menu writes it: `⇧⌘Z` on a Mac, `Ctrl+Shift+Z` elsewhere. */
+export function shortcut(key: string, shift = false, nav?: Parameters<typeof commandKey>[0]): string {
+  return commandKey(nav) === "Cmd" ? `${shift ? "⇧" : ""}⌘${key}` : `Ctrl+${shift ? "Shift+" : ""}${key}`;
 }

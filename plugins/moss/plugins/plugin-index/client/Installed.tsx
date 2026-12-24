@@ -1,43 +1,51 @@
-// The Plugins page's first tab: what is installed, grouped (what needs the user, what is on, what is off) and
-// searchable, and one plugin opened: what it is, where it came from, what its OK lets it do, the tools it gives, its
+// The Plugins page's front: what needs the person first, then their plugins, a few of them and the rest behind "Show all", narrowed by the
+// search and by what a plugin brings. And one plugin opened: what it is, where it came from, what its OK lets it do, the tools it gives, its
 // settings (a key only as saved or not, entered in the app's own key dialog), its sign-ins and its log. Removing it and
 // signing out ask on a sealed card the core raises; the page says so.
-import { useEffect, useState, type KeyboardEvent } from "react";
-import { MossMark, IconBack, IconPlugin, IconSearch } from "./icons";
+import { useEffect, useState, type ReactNode } from "react";
+import { useKept } from "@waifucave/moss-plugin-sdk/ui";
+import { PageButton, PageHead, PageIconButton, PageRow, PageSearch } from "@waifucave/moss-plugin-sdk/page";
+import type { MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { moveAmong, Segments, WithMenu } from "./controls";
+import { IconArrow, IconBack, IconMore, IconPlugin, IconSort, MossMark } from "./icons";
 import { withCode, withoutTicks } from "./inline-code";
 import { S } from "./strings";
-import type { DetailProps, DetailSetting, InstalledGroup, InstalledPlugin, InstalledProps } from "./types";
+import type { AddPart, DetailProps, DetailSetting, InstalledGroup, InstalledPlugin, InstalledProps, PluginSort } from "./types";
 
 const GROUP_OF: Record<InstalledPlugin["state"], InstalledGroup> = {
   found: "attention", refused: "attention", invalid: "attention", stopped: "attention",
   running: "on", waiting: "on", off: "off",
 };
-const GROUPS: InstalledGroup[] = ["attention", "on", "off"];
 
 /** The registry's reason for a plugin whose `platforms` leave this computer out ("Not for this computer: it supports …"). */
 const NOT_HERE = "Not for this environment";
 
-/** A state in words, with its reason when the reason says more ("Waiting for your OK: waiting for your OK" doesn't). */
+/** A state in words, with its reason when the reason says more ("Waiting for your OK: waiting for your OK" doesn't), and never the state's
+ *  own word twice ("Stopped after three crashes", "Stopped: it crashed three times"). */
 export function stateText(state: InstalledPlugin["state"], reason: string | undefined): string {
   const words = S.stateWords[state];
-  return reason && reason.trim().toLowerCase() !== words.toLowerCase() ? `${words}: ${reason}` : words;
+  const said = reason?.trim().replace(/^plugin (?=stopped\b)/i, "") ?? "";
+  if (said === "" || said.toLowerCase() === words.toLowerCase()) return words;
+  return said.toLowerCase().startsWith(words.toLowerCase()) ? said.charAt(0).toUpperCase() + said.slice(1) : `${words}: ${said}`;
 }
 
+/** The kinds the head row shows, by the label a plugin has for each (`contributionLabels`); the others are in the menu beside them. */
+const KINDS = ["Tools", "Skills", "Theme"] as const;
 /** What the plugins here bring, most common first: what the page can be narrowed to. */
 export function kindsOf(plugins: readonly InstalledPlugin[]): string[] {
   const count = new Map<string, number>();
   for (const p of plugins) for (const l of p.labels ?? []) count.set(l, (count.get(l) ?? 0) + 1);
-  return [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([l]) => l);
+  return [...count].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).map(([l]) => l);
 }
+const SORTS: readonly PluginSort[] = ["mine", "name"];
 
-/** The plugins that match a search (name or id, any case) and bring `kind`, by group; in each, what the person added first, then by name. */
-export function groupInstalled(plugins: readonly InstalledPlugin[], query: string, kind?: string): { group: InstalledGroup; plugins: InstalledPlugin[] }[] {
+/** The plugins that match a search (name or id, any case) and bring `kind`: those that need the person, and the rest, in order. */
+export function arrange(plugins: readonly InstalledPlugin[], { query = "", kind, sort = "mine" }: { query?: string; kind?: string | undefined; sort?: PluginSort } = {}): { needs: InstalledPlugin[]; rest: InstalledPlugin[] } {
   const q = query.trim().toLowerCase();
-  const hit = (p: InstalledPlugin) => (kind === undefined || p.labels?.includes(kind) === true) && (q === "" || p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q) || p.children.some((c) => c.toLowerCase().includes(q)));
-  return GROUPS.map((group) => ({
-    group,
-    plugins: plugins.filter((p) => GROUP_OF[p.state] === group && hit(p)).sort((a, b) => Number(a.bundled === true) - Number(b.bundled === true) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
-  })).filter((g) => g.plugins.length > 0);
+  const hit = (p: InstalledPlugin) => (q === "" || p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q) || p.children.some((c) => c.toLowerCase().includes(q)))
+    && (kind === undefined || p.labels?.includes(kind) === true);
+  const all = plugins.filter(hit).sort((a, b) => (sort === "mine" ? Number(a.bundled === true) - Number(b.bundled === true) : 0) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  return { needs: all.filter((p) => GROUP_OF[p.state] === "attention"), rest: all.filter((p) => GROUP_OF[p.state] !== "attention") };
 }
 
 /** A plugin's picture: its own (an image of its files), MOSS's mark for the app's tree, else the puzzle. */
@@ -47,7 +55,7 @@ export function PluginIcon({ icon }: { icon: InstalledPlugin["icon"] }) {
   const url = icon !== undefined && icon !== "moss" ? icon.url : undefined;
   const mayFail = icon !== undefined && icon !== "moss" && icon.mayFail === true;
   return (
-    <span className="cl-plugin-index__icon">
+    <span className="cl-plugin-index__icon" data-sign={icon !== "moss" && (url === undefined || failed === url) ? "" : undefined}>
       {icon === "moss" ? <MossMark /> : url !== undefined && failed !== url ? <img src={url} alt="" {...(mayFail ? { onError: () => setFailed(url) } : {})} /> : <IconPlugin />}
     </span>
   );
@@ -64,10 +72,10 @@ function StateBadge({ state }: { state: InstalledPlugin["state"] }) {
 }
 
 /** What a plugin brings, as small labels (derived from its contributions by the plugin SDK's `contributionLabels`). */
-function Labels({ labels }: { labels: readonly string[] | undefined }) {
+function Labels({ labels, plain }: { labels: readonly string[] | undefined; /** In one quiet line, as a row has them. */ plain?: boolean }) {
   if (labels === undefined || labels.length === 0) return null;
   return (
-    <span className="cl-plugin-index__labels" role="group" aria-label={S.brings}>
+    <span className={plain ? "cl-plugin-index__labels cl-plugin-index__line" : "cl-plugin-index__labels"} data-plain={plain || undefined} role="group" aria-label={S.brings}>
       {labels.map((l) => <span key={l} className="cl-plugin-index__label">{l}</span>)}
     </span>
   );
@@ -98,60 +106,101 @@ function AppPartsSwitch({ p, onChange }: { p: InstalledPlugin; onChange: ((on: b
   );
 }
 
-function Row({ p, onOpen, onAppParts }: { p: InstalledPlugin; onOpen: () => void; onAppParts?: (on: boolean) => void }) {
+/** The row's one quiet line: what the plugin is waiting for or why it isn't there, or else what it brings. */
+function RowLine({ p }: { p: InstalledPlugin }) {
+  if (p.partlyRemoved) return <span className="cl-plugin-index__line" data-tone="attention" data-partly-removed="">{S.partlyRemoved}</span>;
+  if (p.notYet) return <span className="cl-plugin-index__line" data-not-yet="">{S.notYet}</span>;
+  if (p.state === "off" && p.reason !== undefined && p.reason.startsWith(NOT_HERE)) return <span className="cl-plugin-index__line" data-tone="attention" data-not-here="">{p.reason}</span>;
+  if (GROUP_OF[p.state] === "attention" || p.state === "waiting") return <span className="cl-plugin-index__line" data-tone={p.state === "invalid" ? "danger" : "attention"} title={stateText(p.state, p.reason)}>{stateText(p.state, p.reason)}</span>;
+  if (p.notYetParts !== undefined && p.notYetParts.length > 0) return <span className="cl-plugin-index__line" data-not-yet-parts="">{S.notYetPartsLine(p.notYetParts.length)}</span>;
+  return p.labels !== undefined && p.labels.length > 0 ? <Labels labels={p.labels} plain /> : <span className="cl-plugin-index__line">{p.source}</span>;
+}
+
+function Row({ p, props }: { p: InstalledPlugin; props: InstalledProps }) {
+  const { onSwitch, onAppParts, onRemove } = props;
+  const chips = [p.bundled ? S.included : undefined, p.dev ? S.dev : undefined, p.state === "off" && !p.notYet ? S.stateWords.off : undefined].filter((c): c is string => c !== undefined);
+  const items: MenuItem[] = [
+    { id: "open", label: S.openButton, action: true, onPick: () => props.onOpen(p.id) },
+    ...(onSwitch !== undefined && p.state !== "found" && p.state !== "invalid" && !p.notYet ? [{ id: "switch", label: p.enabled ? S.turnOff : S.turnOn, action: true, onPick: () => onSwitch(p.id, !p.enabled) }] : []),
+    ...(onAppParts !== undefined && p.appParts !== undefined && p.enabled ? [{ id: "parts", label: S.appParts(p.appParts.bot ?? p.name), checked: p.appParts.enabled, onPick: () => onAppParts(p.id, !p.appParts!.enabled) }] : []),
+  ];
   return (
-    <li className="cl-plugin-index__result" data-state={p.state}>
-      <PluginIcon icon={p.icon} />
-      <div className="cl-plugin-index__text">
-        <span className="cl-plugin-index__name">
-          {p.name}
-          {p.dev && <span className="cl-plugin-index__badge" data-tone="attention">{S.dev}</span>}
-        </span>
-        <span className="cl-plugin-index__meta">
-          {[p.id, p.version, p.source, p.children.length > 0 ? S.children(p.children.length) : undefined].filter(Boolean).join(" · ")}
-        </span>
-        <Labels labels={p.labels} />
-        {p.description && <span className="cl-plugin-index__line" title={withoutTicks(p.description)}>{withCode(p.description)}</span>}
-        <AppPartsSwitch p={p} onChange={onAppParts} />
-        {p.notYet && <span className="cl-plugin-index__description" data-not-yet="">{S.notYet}</span>}
-        {!p.notYet && p.notYetParts !== undefined && p.notYetParts.length > 0 && <span className="cl-plugin-index__line" data-not-yet-parts="">{S.notYetPartsLine(p.notYetParts.length)}</span>}
-        {p.partlyRemoved && <span className="cl-plugin-index__description" data-tone="attention" data-partly-removed="">{S.partlyRemoved}</span>}
-        {p.state === "off" && !p.notYet && p.reason !== undefined && p.reason.startsWith(NOT_HERE) && (
-          <span className="cl-plugin-index__description" data-tone="attention" data-not-here="">{p.reason}</span>
-        )}
-        {(GROUP_OF[p.state] !== "on" && GROUP_OF[p.state] !== "off" || p.state === "waiting") && (
-          <span className="cl-plugin-index__description" data-tone={p.state === "invalid" ? "danger" : "attention"}>
-            {stateText(p.state, p.reason)}
+    <li className="cl-plugin-index__result cl-plugin-index__plugin" data-state={p.state} data-plugin={p.id}>
+      {/* The whole row opens it: the button lies over its picture and words, its menu beside them. */}
+      <button type="button" className="cl-plugin-index__open" aria-label={S.open(p.name)} title={p.description === undefined ? undefined : withoutTicks(p.description)} onClick={() => props.onOpen(p.id)}>
+        <PluginIcon icon={p.icon} />
+        <span className="cl-plugin-index__text">
+          <span className="cl-plugin-index__name">{p.name}</span>
+          <span className="cl-plugin-index__under">
+            {chips.map((c) => <span key={c} className="cl-plugin-index__chip">{c}</span>)}
+            <RowLine p={p} />
           </span>
-        )}
-      </div>
-      <div className="cl-plugin-index__action">
-        <button type="button" className="cl-plugin-index__button" aria-label={S.open(p.name)} onClick={onOpen}>
-          {S.openButton}
-        </button>
-      </div>
+        </span>
+      </button>
+      <WithMenu label={p.name} sections={[{ items }, ...(onRemove !== undefined && !p.notYet ? [{ items: [{ id: "remove", label: S.remove, action: true, danger: true, onPick: () => onRemove(p.id) }] }] : [])]}>
+        {(opener) => <PageIconButton {...opener} label={S.more(p.name)} icon={<IconMore />} />}
+      </WithMenu>
     </li>
   );
 }
 
+/** How many of the person's plugins stand on the page before "Show all"; one more than that is shown instead of the button. */
+export const FEW = 4;
+/** How many of the rest the line under them names. */
+const NAMED = 3;
+
+/** The head row's main button: where a plugin can come from. */
+export function AddMenu({ onAdd }: { onAdd: (part: AddPart) => void }) {
+  const item = (part: AddPart): MenuItem => ({ id: part, label: S.addFrom[part], action: true, onPick: () => onAdd(part) });
+  return (
+    <WithMenu label={S.addPlugin} sections={[{ items: [item("folder"), item("mcp"), item("npm"), item("index")] }, { items: [item("dev")] }]}>
+      {(opener) => <PageButton {...opener} main menu>{S.add}</PageButton>}
+    </WithMenu>
+  );
+}
+
 export function Installed(props: InstalledProps) {
-  const [picked, setPicked] = useState<string | undefined>(undefined);
+  const [picked, setPicked] = useKept<string>("plugins.kind", "");
   const kinds = kindsOf(props.plugins);
   // One that nothing here brings any more (its plugin was removed) narrows nothing.
-  const kind = picked !== undefined && kinds.includes(picked) ? picked : undefined;
-  const groups = groupInstalled(props.plugins, props.query, kind);
+  const kind = kinds.includes(picked) || (KINDS as readonly string[]).includes(picked) ? picked : undefined;
+  const others = kinds.filter((k) => !(KINDS as readonly string[]).includes(k));
+  const [sort, setSort] = useKept<PluginSort>("plugins.sort", "mine");
+  const [all, setAll] = useKept<boolean>("plugins.all", false);
+  const query = props.query.trim();
+  const { needs, rest } = arrange(props.plugins, { query, kind, sort });
+  const narrowed = query !== "" || kind !== undefined;
+  const folds = !narrowed && rest.length > FEW + 1;
+  const shown = folds && !all ? rest.slice(0, FEW) : rest;
+  const hidden = rest.slice(shown.length);
+  const list = (title: string, plugins: readonly InstalledPlugin[], end?: ReactNode, foot?: ReactNode) => plugins.length > 0 && (
+    <section aria-label={title}>
+      <div className="cl-plugin-index__section-head">
+        <h2 className="cl-plugin-index__subhead">{title}</h2>
+        {end}
+      </div>
+      <ul className="cl-plugin-index__results" aria-label={title}>
+        {plugins.map((p) => <Row key={p.id} p={p} props={props} />)}
+      </ul>
+      {foot}
+    </section>
+  );
   return (
     <>
-      <form className="cl-plugin-index__search" role="search" onSubmit={(e) => e.preventDefault()}>
-        <IconSearch />
-        <input className="cl-plugin-index__search-input" type="search" aria-label={S.installedSearch} placeholder={S.installedSearch} value={props.query} onChange={(e) => props.onQuery(e.target.value)} />
-      </form>
-      {kinds.length > 1 && (
-        <div className="cl-plugin-index__kinds" role="radiogroup" aria-label={S.kinds} onKeyDown={moveAmong}>
-          {[undefined, ...kinds].map((k) => (
-            <button key={k ?? ""} type="button" role="radio" aria-checked={k === kind} className="cl-plugin-index__option" onClick={() => setPicked(k)}>{k ?? S.kindAll}</button>
-          ))}
-        </div>
+      <PageRow start={<PageSearch wide label={S.installedSearch} value={props.query} onChange={props.onQuery} />}>
+        <Segments label={S.kindsLabel} options={[{ id: "", title: S.kindAll }, ...KINDS.map((id) => ({ id, title: S.kinds[id] }))]} on={kind ?? ""} onPick={setPicked} />
+        <WithMenu label={S.sort} sections={[
+          { items: SORTS.map((id) => ({ id, label: S.sorts[id], checked: sort === id, onPick: () => setSort(id) })) },
+          ...(others.length > 0 ? [{ title: S.only, items: others.map((k) => ({ id: `kind:${k}`, label: k, checked: kind === k, onPick: () => setPicked(kind === k ? "" : k) })) }] : []),
+        ]}>
+          {(opener) => <PageIconButton {...opener} label={S.sort} aria-pressed={kind !== undefined && others.includes(kind)} icon={<IconSort />} />}
+        </WithMenu>
+        {props.onAdd && <AddMenu onAdd={props.onAdd} />}
+      </PageRow>
+      {props.status && (
+        <p className="cl-plugin-index__status" data-tone={props.status.tone} role="status">
+          {props.status.text}
+        </p>
       )}
       {props.loading ? (
         <p className="cl-plugin-index__note" role="status">
@@ -159,19 +208,15 @@ export function Installed(props: InstalledProps) {
         </p>
       ) : props.plugins.length === 0 ? (
         <p className="cl-plugin-index__note">{S.installedEmpty}</p>
-      ) : groups.length === 0 ? (
-        <p className="cl-plugin-index__note">{S.installedNone(props.query.trim() || kind!)}</p>
+      ) : needs.length + rest.length === 0 ? (
+        <p className="cl-plugin-index__note">{query !== "" ? S.installedNone(query) : S.kindNone(kind === undefined ? "" : (S.kinds as Record<string, string>)[kind] ?? kind)}</p>
       ) : (
-        groups.map((g) => (
-          <section key={g.group} aria-label={S.groups[g.group]}>
-            <h2 className="cl-plugin-index__subhead">{S.groups[g.group]}</h2>
-            <ul className="cl-plugin-index__results" aria-label={S.groups[g.group]}>
-              {g.plugins.map((p) => (
-                <Row key={p.id} p={p} onOpen={() => props.onOpen(p.id)} {...(props.onAppParts ? { onAppParts: (on: boolean) => props.onAppParts!(p.id, on) } : {})} />
-              ))}
-            </ul>
-          </section>
-        ))
+        <>
+          {list(S.groups.attention, needs)}
+          {list(S.yours, shown, folds && (
+            <button type="button" className="cl-plugin-index__show-all" aria-expanded={all} onClick={() => setAll((a) => !a)}>{all ? S.showFewer : S.showAll}{!all && <IconArrow />}</button>
+          ), hidden.length > 0 && <p className="cl-plugin-index__rest">{S.andMore(hidden.slice(0, NAMED).map((p) => p.name), hidden.length - Math.min(NAMED, hidden.length))}</p>)}
+        </>
       )}
     </>
   );
@@ -184,17 +229,6 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       {children}
     </section>
   );
-}
-
-/** The arrow keys move between a group's buttons; choosing is the press (Enter or Space) on the one focused. */
-function moveAmong(e: KeyboardEvent<HTMLElement>): void {
-  const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-  if (step === 0) return;
-  const all = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
-  const at = all.indexOf(document.activeElement as HTMLButtonElement);
-  if (all.length === 0 || at < 0) return;
-  e.preventDefault();
-  all[(at + step + all.length) % all.length]!.focus();
 }
 
 /** A plain setting's control. A switch or a choice is saved on the user's click (a choice is a row of buttons in the page, never a native menu: its pick would not be a press in this page); text and a number on Save or Enter.
@@ -255,16 +289,7 @@ export function Detail(props: DetailProps) {
   const on = p.state === "running" || p.state === "waiting";
   return (
     <div className="cl-plugin-index__detail" data-plugin={p.id}>
-      <button type="button" className="cl-plugin-index__back" onClick={props.onBack}>
-        <IconBack />{S.back}
-      </button>
-      <header className="cl-plugin-index__head">
-        <div className="cl-plugin-index__title-row">
-          <PluginIcon icon={p.icon} />
-          <h1 className="cl-plugin-index__title">{p.name}</h1>
-          <StateBadge state={p.state} />
-        </div>
-      </header>
+      <PageHead title={p.name} mark={<><PageIconButton label={S.back} icon={<IconBack />} onClick={props.onBack} /><PluginIcon icon={p.icon} /></>} actions={<StateBadge state={p.state} />} />
       <div className="cl-plugin-index__actions">
         <div className="cl-plugin-index__action-group">
           {

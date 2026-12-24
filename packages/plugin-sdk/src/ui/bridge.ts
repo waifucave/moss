@@ -8,6 +8,7 @@
 // binds each document to its frame, so a layer can only resolve spots its own entries declare and only mount what the
 // core chose.
 import type { ShellAccount, ShellApp, ShellState, ShellTarget } from "../api/plugin-api";
+import type { SealedLook } from "../api/ui-api";
 import type { TokenValue } from "../catalogs/tokens";
 import type { StringTable } from "./strings";
 
@@ -181,6 +182,9 @@ export interface SpotView {
   undeclared?: boolean;
 }
 
+/** A session that waits for the person, in the bell's list. `open`: where a press goes (a side chat stands under its session's name). */
+export interface WaitingSession { id: string; open: string; title: string; since: number; side?: true; routine?: true }
+
 /** Messages from the main process to a layer document. */
 export type LayerMessage =
   /** A frame's props changed in its parent. */
@@ -230,8 +234,13 @@ export type LayerMessage =
   | { type: "shell-act"; act: ShellAct }
   /** The window's shell only: the sessions that are in windows of their own now (each shows there, and not as a tab of this window). */
   | { type: "session-windows"; sessions: readonly string[] }
-  /** The window's shell only: whether the engine has notices for the person. The app draws their bell itself; the shell only leaves it room. */
-  | { type: "notices"; any: boolean }
+  /** The window's shell only: what of a session's side panel floats in a small window now, why this system can't float anything
+   *  (`cannot`), and why the last press came to nothing (`problem`). */
+  | { type: "floating"; cannot?: string; now?: { session: string; of: PanelFloat }; problem?: string }
+  /** The window's shell only: whether the engine has notices for the person. The app draws their bell itself; the shell only leaves it room.
+   *  `waiting`: while an approval card waits anywhere the app draws nothing over the shell's frame, its bell neither, so MOSS's own shell
+   *  draws the bell at that same place, with the sessions that wait for the person. */
+  | { type: "notices"; any: boolean; waiting?: readonly WaitingSession[] }
   /** Where the window is now (`ShellState`), to the frames of the plugin whose bot's tab shows that hold `shell.read`. */
   | { type: "shell-state"; state: ShellState }
   /** Which essential handles the shown bot's own controls offer (`shell.provide`), to the `moss` shell only. */
@@ -250,15 +259,23 @@ export type LayerMessage =
   | { type: "app-view"; session: string; callId: string; height?: number; unavailable?: true };
 
 
+/** What the side panel shows live and can float: a tab of the browser, or another environment's screen. */
+export type PanelFloat =
+  | { kind: "page"; tab: string }
+  | { kind: "screen"; computer: string; display: { id: number; width: number; height: number; os?: "macos" | "windows" | "linux" } };
+
 /** What a window's shell asks of the app about a session in a window of its own: open it there (a shift-click, a menu's item),
  *  a tab let go after a drag (`outside`: the page saw it end outside its window), bring its window forward, move it back to the
- *  main window, bring the main window forward (at a session, or the start page), or the session window's title. */
+ *  main window, bring the main window forward (at a session, or the start page), or the session window's title. And about what the panel
+ *  shows live: float it in a small window above the other apps, or end that. */
 export type SessionWindowAsk =
   | { op: "open"; session: string }
   | { op: "drop"; session: string; outside?: boolean }
   | { op: "focus"; session: string }
   | { op: "back"; session: string }
   | { op: "main"; session?: string }
+  | { op: "float"; session: string; of: PanelFloat }
+  | { op: "unfloat" }
   | { op: "title"; title: string };
 
 /** An item of a menu the core shows for a part (it crosses frames, so the core draws it): data only. */
@@ -423,7 +440,7 @@ export interface LayerBridge {
   terminalInput(mount: string, terminalId: string, input: { kind: "key"; key: string } | { kind: "paste" }): Promise<void>;
   /** The user's own words from a `moss` surface's part, inside the key press or click that sends (`useUserSend`):
    *  the core carries them to the daemon as `user.send` only after it saw that input come to this window. */
-  userSend(mount: string, to: UserSendTarget, message: { text: string; images?: readonly { mediaType: string; data: Uint8Array }[]; files?: readonly { name: string; data: Uint8Array }[] }): Promise<{ seq?: number }>;
+  userSend(mount: string, to: UserSendTarget, message: { text: string; wait?: true; images?: readonly { mediaType: string; data: Uint8Array }[]; files?: readonly { name: string; data: Uint8Array }[] }): Promise<{ seq?: number }>;
   /** Offers data for a drag from the part `mount`: a token to put in the drag's `DRAG_GRANT_TYPE`. */
   dragOffer(mount: string, offer: DragOffer): Promise<{ token: string } | { error: string }>;
   /** Claims a dropped grant for the part `mount`. */
@@ -432,7 +449,12 @@ export interface LayerBridge {
    *  with the `approvals` capability places its `<Card>`'s fields and buttons inside iframes from the app's sealed
    *  scheme, which the part can position and style but never read. `option` names the option a button answers;
    *  undefined for a field. */
-  sealedFrame(mount: string, cardId: string, element: `field:${string}` | `button:${string}`, look?: "label" | "check" | "cross" | "open", tokens?: Readonly<Record<string, TokenValue>>): Promise<string | undefined>;
+  sealedFrame(mount: string, cardId: string, element: `field:${string}` | `button:${string}`, look?: SealedLook, tokens?: Readonly<Record<string, TokenValue>>): Promise<string | undefined>;
+  /** The person pressed the key that allows a card (Command or Ctrl with Return): asks the app to press that card's `key` button. The app
+   *  goes by the press it saw itself come to this frame, and the button by its own checks; a call without one does nothing. */
+  cardKey?(mount: string, cardId: string): Promise<boolean>;
+  /** What the person wrote to go with their answer to a card, kept by the app until they press one of its buttons; an empty text takes it back. */
+  cardNote?(mount: string, cardId: string, text: string): Promise<void>;
   /** MCP Apps (`<AppView call>`): where the page of a tool call goes, in this document's viewport (null: hidden). The core
    *  reads the page through the engine and draws it in a view of its own over that place; its answer is the state of the
    *  view now (`pending` until the page is read), and later changes arrive as `app-view` messages. Absent: no pages. */

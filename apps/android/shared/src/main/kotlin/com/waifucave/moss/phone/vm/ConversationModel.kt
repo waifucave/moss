@@ -667,10 +667,10 @@ class ConversationModel(
         return q
     }
 
-    /** A bot's question can be skipped (it stays open across turns until answered or skipped); a coding agent's can't. */
-    val canSkipQuestion: Boolean get() = source is Source.OfBot
+    /** Whether the open question can be skipped: a bot's always (it holds nobody), an agent's where its environment takes a skip. */
+    val canSkipQuestion: Boolean get() = source is Source.OfBot || question?.canSkip == true
 
-    /** Skips the question call the composer drew: the bot is told it was skipped, and the composer is back. */
+    /** Skips the question call the composer drew: whoever asked is told it was skipped, and the composer is back. */
     suspend fun skipQuestion(callId: String): Boolean {
         if (!canSkipQuestion) return false
         val q = drawn(callId) ?: return false

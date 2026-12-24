@@ -246,7 +246,7 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
         if (messages === undefined) return undefined;
         if (record.event.type === INPUTS_WITHDRAWN_EVENT) return { type: "message_delivery", ...envelope, messages, state: "taken" };
         const why = typeof record.event["why"] === "string" && record.event["why"] !== "" ? record.event["why"].slice(0, 500) : undefined;
-        return { type: "message_delivery", ...envelope, messages, state: "not_delivered", ...(why === undefined ? {} : { why }) };
+        return { type: "message_delivery", ...envelope, messages, state: "not_delivered", ...(why === undefined ? {} : { why }), ...(record.event["takenBack"] === true ? { takenBack: true } : {}) };
       }
       const acp = opts.kind === "agent" || opts.kind === "coding" ? acpRecordEvent(record.event, record.seq) : undefined;
       const event = acp ?? record.event;
@@ -312,7 +312,7 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
     case "task-notification":
       return {
         type: "agent_finished", ...envelope, agent: input.agent, backend: input.backend, stopReason: input.stopReason,
-        text: input.text, transcript: input.transcript, ...(input.usage === undefined ? {} : { usage: input.usage }),
+        text: input.text, transcript: input.transcript, ...(input.usage === undefined ? {} : { usage: input.usage }), ...(input.tookMs === undefined ? {} : { tookMs: input.tookMs }),
       };
     case "routine":
       if (opts.kind === "side-thread") {

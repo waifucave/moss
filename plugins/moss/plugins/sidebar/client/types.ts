@@ -78,6 +78,12 @@ export interface SidebarSession {
   changes?: number;
   added?: number;
   removed?: number;
+  /** The other environments it can move to, by name: none for one that can't. */
+  moveTo?: readonly string[];
+  /** Its agent can go on from an answer in a session of its own. */
+  branches?: true;
+  /** Archived: why, in the engine's words, when it wasn't the person's own press. */
+  why?: string;
   /** Its pull requests, the newest first. */
   prs?: { number: number; repo: string; title: string; url: string; state: "open" | "draft" | "merged" | "closed"; checks?: "running" | "passed" | "failed" }[];
   status: AgentStatus | "idle";
@@ -85,11 +91,17 @@ export interface SidebarSession {
   mood?: ShardMood;
   /** What waits for the user in it (lane B's `SessionView.needsYou`). */
   needsYou?: NeedsYou;
+  /** Its side chat that waits for the person, when the session itself doesn't: a press on the row goes to that one. */
+  asksIn?: string;
   backend?: string;
   look?: AgentMarkProps["backend"];
   computer?: string;
-  /** Started by the session above it: one step in. */
-  child?: boolean;
+  /** It came from a session above it: how many steps in it stands. It follows the one it came from. */
+  depth?: number;
+  /** No session: the name of a label, with the sessions that have it under it. */
+  heading?: true;
+  /** How much of its work its conversation shows; absent: the usual. */
+  transcript?: TranscriptView;
   /** Its approval level, by its name. */
   level?: string;
   /** Its folder is on this computer. */
@@ -98,6 +110,8 @@ export interface SidebarSession {
   archived?: boolean;
   /** Its environment can't be reached now. */
   offline?: boolean;
+  /** The app the person is using, which it waits for. */
+  waitsFor?: string;
 }
 
 /** A project folder and the sessions in it. */
@@ -157,6 +171,8 @@ export interface SidebarProps {
   /** New: a coding session (the shell's page that starts one). */
   onNew?: () => void;
   onSearch?: () => void;
+  /** The places before and after the one shown: two buttons after the one that hides the sidebar; one with nowhere to go is grey. */
+  places?: { back?: () => void; forward?: () => void };
   /** The files the bots made. */
   onOutputs?: () => void;
   /** Plugins and themes. */
@@ -179,22 +195,26 @@ export interface SidebarProps {
   windows?: readonly string[];
   /** A shift-click on a row: its session to a window of its own. */
   onOpenWindow?: (sessionId: string) => void;
-  /** The rest of the account's menu: the language, the help pages, a word to the makers. */
-  accountLinks?: { onLanguage?: () => void; onHelp?: () => void; onFeedback?: () => void };
+  /** The rest of the account's menu: the language, the devices, the keys and sign-ins, the help pages, a word to the makers. */
+  accountLinks?: { onLanguage?: () => void; onDevices?: () => void; onKeys?: () => void; onHelp?: () => void; onFeedback?: () => void };
   /** What a row's menu does (its three dots, or a secondary click); a part left out has no row there. Deleting asks: the engine's sealed
    *  card names what goes and decides. */
   sessionMenu?: {
     onWindow?: (id: string) => void;
     onOpenPr?: (id: string, url: string) => void;
-    onOrganize?: (id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean } | { unread: true }) => void;
+    onOrganize?: (id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean } | { transcript: TranscriptView } | { unread: true }) => void;
     onCopy?: (text: string) => void;
     onDelete?: (id: string) => void;
     /** Shows a session's folder on this computer. */
     onFolder?: (id: string, program?: string) => void;
     /** The programs a folder opens in here; asked for as the menu opens. */
     programs?: () => Promise<readonly { id: string; name: string }[]>;
-    /** Where permissions are changed. */
-    onLevel?: () => void;
+    /** Opens the page that moves a session to another environment. */
+    onMove?: (id: string, title: string, to: string) => void;
+    /** Where its permissions are changed. */
+    onLevel?: (id: string) => void;
+    /** Goes on from its last answer in a session of its own. */
+    onBranchOff?: (id: string) => void;
   };
   /** The sessions the person archived, folded at the list's end: each can be put back. */
   archived?: readonly SidebarSession[];
@@ -207,3 +227,6 @@ export interface PlanUse {
   usedPercent: number;
   resetsAt?: number;
 }
+
+/** `session.organize`'s: its answers with one line for the work before each, each run of steps on a line that opens, or every step open. */
+export type TranscriptView = "short" | "standard" | "all";

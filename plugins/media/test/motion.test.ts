@@ -2,7 +2,7 @@
 // the unsaved-work refusal and the discard, the renders written through MOSS's files (GIF and WebM; MP4 refused in words; a render that
 // fails says the editor's own reason), footage that opens missing, and the page hooks that keep a render from ever being downloaded.
 import { afterEach, describe, expect, test } from "bun:test";
-import { commandKey } from "../../../vendor/craft/host-theme";
+import { commandKey, editorTheme } from "../../../vendor/craft/host-theme";
 import { PanelController } from "../client/controller";
 import { EffectEditor } from "../client/effect-editor";
 import { pageHooks } from "../client/page-hooks";
@@ -297,7 +297,7 @@ describe("the page hooks: a download is never the browser's", () => {
     await new Promise((r) => setTimeout(r, 10));
   };
 
-  test("the bytes go to the caller that asked for that name; any other download is dropped, never written anywhere", async () => {
+  test("the bytes go to the caller that asked for that name; any other download is written nowhere", async () => {
     pageHooks.install("http://localhost/_x/media/effectcraft/");
     const want = pageHooks.expect((n) => n.endsWith(".gif"));
     await download("Other.txt", new Uint8Array([1]));
@@ -309,7 +309,29 @@ describe("the page hooks: a download is never the browser's", () => {
     want.cancel();
   });
 
-  test("a download nobody asked for after a wait ends is dropped", async () => {
+  test("what the person exports in the editor is kept for their Save as…; its log and a bot's late render are not", async () => {
+    const w = await motionWorld({});
+    await download("Opening title.webm", WEBM);
+    await settled(() => w.ctl.view.held !== undefined);
+    expect(w.ctl.view.held?.name).toBe("Opening title.webm");
+    expect(w.ctl.view.held?.bytes).toEqual(WEBM);
+    w.ctl.dismissHeld();
+    await download("Opening title RenderLog.txt", new Uint8Array([1]));
+    await download("render-1-m3x9.gif", GIF);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(w.ctl.view.held).toBeUndefined();
+  });
+
+  test("the panel's look reaches the editor when it is ready and with every change", async () => {
+    const w = await motionWorld({});
+    const seen: unknown[] = [];
+    w.editor.canvas.addEventListener("effectcraft:theme", (e) => seen.push((e as CustomEvent<{ appearance: string }>).detail.appearance));
+    w.editor.setTheme(editorTheme({ appearance: "dark" } as never));
+    w.editor.setTheme(editorTheme({ appearance: "light" } as never));
+    expect(seen).toEqual(["dark", "light"]);
+  });
+
+  test("a download nobody asked for after a wait ends goes to nobody who waited", async () => {
     pageHooks.install("http://localhost/_x/media/effectcraft/");
     const want = pageHooks.expect((n) => n.endsWith(".webm"));
     want.cancel();

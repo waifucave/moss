@@ -9,6 +9,8 @@ struct CodeSessionHeader: View {
     @State private var finish = false
     @State private var finishing = false
     @State private var finishFailed = false
+    private struct Side: Identifiable { let id = UUID(); let chat: String? }
+    @State private var side: Side?
     let session: SessionControls
 
     private func change(_ edit: SessionEdit) {
@@ -24,6 +26,7 @@ struct CodeSessionHeader: View {
 
     var body: some View {
         let row = session.row
+        VStack(spacing: 8) {
         // At 3× the leading disc starts at 60 px and spans 132 px. The title
         // starts at 228 px, leaving 12 pt after the disc on every phone width.
         HStack(spacing: 12) {
@@ -72,12 +75,26 @@ struct CodeSessionHeader: View {
                     Button("Changes", moss: .branch) { panel = .changes }
                     Button("Files", moss: .folder) { panel = .files }
                     Button("Options", moss: .gear) { panel = .options }
+                    if session.cards != nil, !sessions.beside.of(row.id).isEmpty {
+                        Button("Side chats", moss: .chat) { side = Side(chat: nil) }
+                    }
                 }
             } label: {
                 MossGlyph(.more, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44)
                     .glassEffect(.regular.interactive(), in: .circle)
             }
             .menuOrder(.fixed).buttonStyle(.plain).accessibilityLabel("Session actions").accessibilityIdentifier("session-more")
+        }
+        if session.cards != nil { SideChatWaits(session: row.id) { side = Side(chat: $0) } }
+        }
+        .sheet(item: $side) { item in
+            if let cards = session.cards { SideChatsSheet(session: row.id, cards: cards, chat: item.chat).environment(sessions) }
+        }
+        // Once the list that names it is there, too.
+        .onChange(of: sessions.openingSideChat.flatMap { sessions.beside.session(of: $0) == row.id ? $0 : nil }, initial: true) { _, chat in
+            guard let chat else { return }
+            sessions.openingSideChat = nil
+            side = Side(chat: chat)
         }
         .sheet(item: $panel) { item in
             CodePanelSheet(panel: item, session: row.id).environment(sessions)

@@ -1,9 +1,10 @@
 // Every composer state the gallery shows.
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Composer } from "../client/Composer";
 import { IconMic } from "../client/icons";
 import { MOSS_LEVELS, DEFAULT_LEVEL } from "../client/levels";
 import type { SlashCommand } from "../client/slash";
+import type { SlashEntry } from "../client/slash-rows";
 import type { ComposerAttachment, ComposerLevel, ComposerModelChoice, ComposerProps, ComposerSlash } from "../client/types";
 import { CURRENT_MODELS } from "./current-models";
 import type { Story } from "./story";
@@ -44,6 +45,46 @@ export const COMMANDS: SlashCommand[] = [
   { name: "weather.today", pluginId: "weather", pluginName: "Weather", description: "Today's forecast where you are", own: false },
 ];
 
+const ago = (name: string, about: string) => ({ id: `skill:${name}`, name, about, skill: true, takes: "what it should do", run: noop });
+/** What a coding session's agent and MOSS put in the menu. */
+const ENTRIES: SlashEntry[] = [
+  { id: "compact", name: "compact", title: "Compact session", about: "Free up context by turning the conversation so far into a summary", setting: true, run: noop },
+  { id: "diff", name: "diff", about: "What this session changed in its folder", run: noop },
+  { id: "tasks", name: "tasks", about: "What runs beside this session", run: noop },
+  { id: "agents", name: "agents", about: "The agents this session started", run: noop },
+  { id: "terminal", name: "terminal", about: "A terminal in the session's folder", run: noop },
+  { id: "btw", name: "btw", about: "Ask something on the side; the conversation doesn't see it", takes: "your question", run: noop },
+  { id: "fork", name: "fork", about: "Go on from here in a session of its own", run: noop },
+  { id: "rewind", name: "rewind", about: "Take the files back to how they were before one of your messages", choices: () => [{ rows: [] }] },
+  { id: "output-style", name: "output-style", about: "How the agent answers: its own way, or one of your styles", choices: () => [{ rows: [] }] },
+  { id: "add-dir", name: "add-dir", about: "Give this session another folder to work in", run: noop },
+  { id: "copy", name: "copy", about: "Copy the last answer", run: noop },
+  { id: "export", name: "export", about: "Save this conversation as a file", run: noop },
+  { id: "rename", name: "rename", about: "Give this session another name", takes: "the new name", run: noop },
+  { id: "command:commit", name: "commit", about: "Commit what changed with a message", agent: true, whose: "Claude Code", run: noop },
+  { id: "command:review", name: "review", about: "Review the changes in the working folder", agent: true, whose: "Claude Code", run: noop },
+  { id: "command:init", name: "init", about: "Write a first set of notes on this project", agent: true, whose: "Claude Code", run: noop },
+  ago("release-notes", "Write the notes for a release from the commits since the last one"), ago("charts", "Draw a chart from a table"), ago("slides", "Make a set of slides"), ago("tidy-imports", "Sort and clean a file's imports"),
+];
+const PLACE = { folder: { name: "moss", path: "~/projects/moss" }, branch: "main", computer: { name: "Studio" } };
+const coding = (over: Partial<ComposerSlash> = {}): ComposerSlash => ({ ...slashOf(), entries: ENTRIES, recent: ["charts"], ...over });
+const PLUGINS = ["Browser", "Calendar", "Computer use", "Issues", "Mochi Maker", "Office", "PDF", "Pictures", "Tarot", "Weather", "Writer"].map((name) => ({ id: name.toLowerCase(), name, needSignIn: name === "Issues", ...(name === "Tarot" ? { off: true } : {}) }));
+const WAITING = [
+  { id: "1", text: "Then write the changelog, and keep it to the parts a person would notice", attachments: 0, onSendNow: noop, onTakeBack: noop, onEdit: noop },
+  { id: "2", text: "This is how it should look", attachments: 1, onSendNow: noop, onTakeBack: noop },
+];
+/** The composer as a coding session has it, its menu opened by these keys, or by pressing these buttons and rows. */
+function Coding({ keys = [], press = [], ...props }: Partial<ComposerProps> & { initial?: string; keys?: string[]; press?: string[] }) {
+  const at = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const field = at.current?.querySelector("textarea");
+    for (const [i, key] of keys.entries()) setTimeout(() => { field?.setSelectionRange(field.value.length, field.value.length); field?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); }, 30 * (i + 1));
+    for (const [i, name] of press.entries()) setTimeout(() => { [...(at.current?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.getAttribute("aria-label") === name || b.querySelector(".cl-menu__label")?.textContent === name)?.click(); }, 60 * (i + 1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <div ref={at}><Demo botName="Fix the tabs" place={PLACE} context={{ used: 0.34, tokens: 340_000, window: 1_000_000 }} plugins={{ list: PLUGINS, onOpen: noop, onSwitch: noop }} onAddFolder={noop} slash={coding()} {...props} /></div>;
+}
+
 const slashOf = (result?: ComposerSlash["result"]): ComposerSlash => ({ commands: COMMANDS, onOpen: noop, onRun: noop, onDismissResult: noop, ...(result ? { result } : {}) });
 
 /** A composer holding its own draft, so the gallery page can be typed into. */
@@ -75,6 +116,8 @@ function Bottom({ children }: { children: ReactNode }) {
 
 const many: ComposerAttachment[] = Array.from({ length: 21 }, (_, i) => ({ id: `m${i}`, kind: "file", name: `scan-${i + 1}.pdf` }));
 
+const MIC = <button type="button" className="cl-composer__icon-button" aria-label="Hold to talk" title="Hold to talk"><IconMic /></button>;
+
 export const stories: Story[] = [
   { id: "composer/empty", title: "Empty", render: () => <Demo /> },
   {
@@ -83,11 +126,7 @@ export const stories: Story[] = [
     notes: "A voice plugin's button, handed to the composer as its microphone: with nothing to send it stands alone, and the first word or picture brings Send beside it.",
     render: () => (
       <Demo
-        mic={
-          <button type="button" className="cl-composer__icon-button" aria-label="Hold to talk" title="Hold to talk">
-            <IconMic />
-          </button>
-        }
+        mic={MIC}
       />
     ),
   },
@@ -162,6 +201,17 @@ export const stories: Story[] = [
     ),
   },
   {
+    id: "composer/environment-menu",
+    title: "Going on in another environment",
+    notes: "A press on the environment under the box: where the session works, the others with Continue on, and one that is off, greyed.",
+    render: () => (
+      <Bottom>
+        <Demo place={{ folder: { name: "web-app", path: "home/Studio/work/web-app" }, computer: { name: "Studio" }, branch: "main" }} initialMenu="environment"
+          environments={{ others: [{ name: "Laptop" }, { name: "Workshop", hasDisplay: false }, { name: "Attic", hasDisplay: false, off: "Off" }], onContinue: noop, onNew: noop }} />
+      </Bottom>
+    ),
+  },
+  {
     id: "composer/place",
     title: "Where the session works",
     notes: "The folder and the environment stand at the start of the row under the box, the model and the level at its end.",
@@ -183,22 +233,117 @@ export const stories: Story[] = [
   },
   {
     id: "composer/slash-menu",
-    title: "Typing / lists the plugins' commands",
-    notes: "The bot's own plugin's commands come first; two commands with one short name show by their full names. Enter runs the one picked with the rest of the line, for that plugin only.",
-    render: () => (
-      <Bottom>
-        <Demo initial="/" slash={slashOf()} />
-      </Bottom>
-    ),
+    title: "A / opens the menu",
+    notes: "The skills used last, the session's settings with what is set, and the way to every command. The box says it filters.",
+    height: 560,
+    render: () => <Bottom><Coding initial="/" /></Bottom>,
+  },
+  {
+    id: "composer/slash-commands",
+    title: "All commands, beside it, and the marked one's sentence",
+    notes: "The list goes soft where it has more. Two of one name say whose each is; what the agent brings always does.",
+    height: 560,
+    render: () => <Bottom><Coding initial="/" keys={["ArrowUp", "ArrowRight", ...Array.from({ length: 9 }, () => "ArrowDown")]} /></Bottom>,
+  },
+  {
+    id: "composer/slash-model",
+    title: "A setting's choices beside it",
+    height: 560,
+    render: () => <Bottom><Coding initial="/" keys={[...Array.from({ length: 5 }, () => "ArrowDown"), "ArrowRight"]} /></Bottom>,
   },
   {
     id: "composer/slash-filtered",
-    title: "The slash menu, filtered as you type",
+    title: "Typing narrows skills, settings and commands at once",
+    height: 420,
+    render: () => <Bottom><Coding initial="/co" /></Bottom>,
+  },
+  {
+    id: "composer/slash-narrow",
+    title: "The menus where the page is narrow",
+    notes: "The second menu lies over the end of the first, and the sentence stands as its last line.",
+    width: 460,
+    height: 560,
+    render: () => <Bottom><Coding initial="/" keys={["ArrowUp", "ArrowRight", "ArrowDown"]} /></Bottom>,
+  },
+  {
+    id: "composer/waiting",
+    title: "Messages that wait for the turn's end",
+    notes: "Over the box, each sent now, changed or taken back.",
+    height: 220,
+    render: () => <Bottom><Coding initial="Also run the slow tests" running whileRunning="joins" waiting={WAITING} /></Bottom>,
+  },
+  {
+    id: "composer/plugins-menu",
+    title: "The + menu's plugins",
+    notes: "A search, each with its picture and a switch for this session, and the way to all of them. One that waits for its sign-in says so.",
+    height: 520,
+    render: () => <Bottom><Coding hint="commands" mac mic={MIC} takesFiles press={["Add", "Plugins"]} /></Bottom>,
+  },
+  {
+    id: "composer/plan-note",
+    title: "The plan of the session's agent runs out early",
+    notes: "Over the box and over the messages that wait. A press opens Usage, the cross puts it away until the next period or a clearly worse state.",
+    height: 220,
+    render: () => <Bottom><Coding hint="commands" mac mic={MIC} running whileRunning="joins" planNote={{ note: { state: "pace", window: "weekly", used: 25, resetsAt: Date.UTC(2026, 11, 29, 18) }, onOpen: noop, onAway: noop }} waiting={WAITING.slice(0, 1)} /></Bottom>,
+  },
+  {
+    id: "composer/waits-only",
+    title: "An agent that takes nothing while it works",
+    render: () => <Bottom><Coding initial="Also run the slow tests" running whileRunning="waits" /></Bottom>,
+  },
+  {
+    id: "composer/hint-queue",
+    title: "While the agent works, nothing typed: the key that queues, the microphone and Stop",
+    render: () => <Bottom><Coding running whileRunning="joins" hint="queue" mac mic={MIC} level={{ ...LEVEL, level: "automatic", follows: "ask-risky" }} /></Bottom>,
+  },
+  {
+    id: "composer/hints",
+    title: "The empty box's hints, one at a time as the moment has it",
+    notes: "A new session's first; at rest; a context nearly full; while the agent works; an agent that takes nothing while it works, and the keys of another computer.",
+    height: 560,
     render: () => (
-      <Bottom>
-        <Demo initial="/dr three cards" slash={slashOf()} />
-      </Bottom>
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <Coding hint="commands" mac mic={MIC} />
+        <Coding hint="attach" mac mic={MIC} />
+        <Coding hint="rewind" mac mic={MIC} />
+        <Coding hint="compact" mac mic={MIC} context={{ used: 0.93, tokens: 930_000, window: 1_000_000 }} />
+        <Coding hint="btw" running whileRunning="joins" mac mic={MIC} />
+        <Coding hint="queue" running whileRunning="joins" mac={false} mic={MIC} />
+      </div>
     ),
+  },
+  {
+    id: "composer/slash-rewind",
+    title: "Before the files go back: what that does to each",
+    notes: "Asked over the box after a message is picked under /rewind, in the permission card's shape. Nothing changes before the yes.",
+    height: 560,
+    render: () => <Bottom><Coding slash={coding({ goBack: { to: "Rename the panel's tabs", busy: false, total: 4, after: 1, large: ["assets/intro.mov"], largeTotal: 1, onGo: noop, onLeave: noop, files: [
+      { path: "src/panel/Tabs.tsx", what: "changes", added: 12, removed: 48 }, { path: "src/panel/tab-names.ts", what: "goes", added: 0, removed: 31 },
+      { path: "src/panel/titles.ts", what: "comes-back", added: 22, removed: 0 }, { path: "docs/panel.md", what: "changes", added: 3, removed: 5, after: true },
+    ] } })} /></Bottom>,
+  },
+  {
+    id: "composer/slash-folders",
+    title: "/add-dir where the session runs on another environment: that one's folders",
+    height: 420,
+    render: () => <Bottom><Coding place={{ ...PLACE, computer: { name: "Laptop" } }} slash={coding({ folders: { environment: "Laptop", word: "", onWord: noop, onClose: noop,
+      recent: [{ name: "web-app", branch: "main", onAdd: noop }, { name: "site", onAdd: noop }],
+      inside: ["code", "Desktop", "Documents", "notes"].map((name) => ({ name, onOpen: noop })) } })} /></Bottom>,
+  },
+  {
+    id: "composer/slash-context",
+    title: "/context: how full it is, and with what",
+    height: 520,
+    render: () => <Bottom><Coding initial="/context" keys={["Enter"]} context={{ used: 0.34, tokens: 340_000, window: 1_000_000, compactAt: { now: 0.7, usual: 0.92, onChange: noop }, onCompact: noop, kinds: { messages: 6_200, answers: 41_000, tools: 254_000, rest: 38_800, summarized: false } }} /></Bottom>,
+  },
+  {
+    id: "composer/slash-points",
+    title: "/rewind lists the messages the files can go back to",
+    height: 420,
+    render: () => <Bottom><Coding initial="/rewind " slash={coding({ entries: ENTRIES.map((e) => (e.id !== "rewind" ? e : { ...e, choices: () => [{ rows: [
+      { key: "p4", label: "Now the same for the side panel", about: "Now the same for the side panel", value: "16:52", pick: noop }, { key: "p3", label: "Before you went back", value: "16:40", pick: noop },
+      { key: "p2", label: "Rename the panel's tabs", value: "16:21", pick: noop }, { key: "p1", label: "Look at how the tabs are named", value: "Dec 22", pick: noop },
+    ] }] })) })} /></Bottom>,
   },
   {
     id: "composer/slash-result",
