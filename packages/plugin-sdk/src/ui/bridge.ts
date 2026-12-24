@@ -27,7 +27,9 @@ export interface MountContext {
   safeMode: boolean;
   /** The window the part is in: `narrow` is the shell's own 900px rule (the window is narrower than 900 CSS pixels), kept live
    *  (`useMountContext()` re-renders on the change), so a page can fold its layout the way the shell folds its. */
-  window: { narrow: boolean; /** The app draws without graphics: what blurs the page beneath it is drawn opaque. Kept live too. */ opaque?: boolean };
+  window: { narrow: boolean };
+  /** The app draws without graphics: what blurs the page beneath it is drawn opaque. Kept live too. */
+  opaque?: boolean;
   /** The bots this computer knows, for the default shell until the plugin API's `bots` reaches layers (E-M2). */
   bots?: readonly { id: string; name: string }[];
 }

@@ -358,7 +358,7 @@ export class UiRuntime {
   }
 
   private opaque = false;
-  /** The app draws without graphics now, or with them again (`MountContext.window.opaque`): told to every frame. */
+  /** The app draws without graphics now, or with them again (`MountContext.opaque`): told to every frame. */
   setOpaque(opaque: boolean): void {
     if (opaque === this.opaque) return;
     this.opaque = opaque;
@@ -847,7 +847,8 @@ export class UiRuntime {
       os: m.ctx.os,
       material: w?.material ?? "none",
       safeMode: this.safeModeValue,
-      window: { narrow: w?.narrow ?? false, ...(this.opaque ? { opaque: true } : {}) },
+      window: { narrow: w?.narrow ?? false },
+      ...(this.opaque ? { opaque: true } : {}),
       bots,
     };
   }
