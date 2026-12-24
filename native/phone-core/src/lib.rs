@@ -80,6 +80,15 @@ impl std::fmt::Debug for PhoneCore {
 }
 
 impl PhoneCore {
+    async fn pairing(self: Arc<Self>, qr: String, app: PhoneApp, again: bool) -> Result<Arc<Pairing>, CoreError> {
+        runtime::spawn(async move {
+            let ep = self.endpoint().await?;
+            let open = pairing::OpenPairing::new(self.endpoints.open_pairings.clone());
+            pairing::begin(&ep, self.ident(), self.storage.clone(), &qr, app, self.endpoints.relays(), open, again).await.map(Arc::new)
+        })
+        .await
+    }
+
     fn ident(&self) -> Arc<identity::Identity> {
         self.identity.read().unwrap().clone()
     }
@@ -163,15 +172,15 @@ impl PhoneCore {
     }
 
     /// Starts pairing with the computer whose QR was scanned, for one of the two phone apps. Returns once both sides
-    /// show the four words. With a computer this core is paired with already the phone keeps its key there: only the pairing's own secrets are made
-    /// anew, once both confirmed. Refused when that key is out (or by an older MOSS, which takes no key twice): then another core's key pairs.
+    /// show the four words.
     pub async fn begin_pairing(self: Arc<Self>, qr: String, app: PhoneApp) -> Result<Arc<Pairing>, CoreError> {
-        runtime::spawn(async move {
-            let ep = self.endpoint().await?;
-            let open = pairing::OpenPairing::new(self.endpoints.open_pairings.clone());
-            pairing::begin(&ep, self.ident(), self.storage.clone(), &qr, app, self.endpoints.relays(), open).await.map(Arc::new)
-        })
-        .await
+        self.pairing(qr, app, false).await
+    }
+
+    /// Pairs again with an environment this core is paired with, by the key it has there: the phone stays the device it is, and only the pairing's own
+    /// secrets are made anew, once both confirmed. Refused when that key is out (or by an older MOSS, which takes no key twice): a new key pairs then.
+    pub async fn pair_again(self: Arc<Self>, qr: String, app: PhoneApp) -> Result<Arc<Pairing>, CoreError> {
+        self.pairing(qr, app, true).await
     }
 
     /// The computer a pairing code names, when this core is paired with it already: the code then says only where it is now,

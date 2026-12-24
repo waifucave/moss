@@ -1017,7 +1017,7 @@ class CoreEngineClient(
      *  doesn't take that key (it is out, or its MOSS is older): a new one is made then. */
     private suspend fun pairAgain(qr: String, slot: HostSlot): PairingProposal? {
         val own = lock.withLock { core?.takeIf { activePrefix == slot.prefix } } ?: openCore(slot.prefix)
-        val pairing = try { own.beginPairing(qr, coreApp) } catch (e: Exception) {
+        val pairing = try { own.pairAgain(qr, coreApp) } catch (e: Exception) {
             endKept(own)
             if (e is CoreException.Refused) return null
             throw if (e is CancellationException) e else pairingError(e)

@@ -134,9 +134,16 @@ fn phone(storage: Arc<MemStorage>) -> Arc<PhoneCore> {
 /// Pairs a fresh phone with the engine, the engine's person confirming `words` (the right ones when None) and
 /// approving (or denying) the card.
 async fn pair(engine: &mut Engine, core: &Arc<PhoneCore>, words: Option<Vec<String>>, approve: bool) -> (Result<moss_phone_core::PairedComputer, CoreError>, Vec<String>) {
+    pair_by(engine, core, words, approve, false).await
+}
+
+/// `again`: by the key the phone has with that environment.
+async fn pair_by(engine: &mut Engine, core: &Arc<PhoneCore>, words: Option<Vec<String>>, approve: bool, again: bool) -> (Result<moss_phone_core::PairedComputer, CoreError>, Vec<String>) {
     let begun = engine.ok(json!({ "cmd": "begin" })).await;
     let pairing_id = begun["pairingId"].as_str().unwrap().to_string();
-    let pairing = core.clone().begin_pairing(begun["qr"].as_str().unwrap().into(), PhoneApp::Moss).await.expect("the phone reached the words");
+    let (qr, phone) = (begun["qr"].as_str().unwrap().to_string(), core.clone());
+    let begun = if again { phone.pair_again(qr, PhoneApp::Moss).await } else { phone.begin_pairing(qr, PhoneApp::Moss).await };
+    let pairing = begun.expect("the phone reached the words");
     let shown: Vec<String> = serde_json::from_value(engine.ok(json!({ "cmd": "words", "pairingId": pairing_id })).await).unwrap();
     // Both show the same four words: the phone's are built from the same transcript as the engine's.
     assert_eq!(pairing.words(), shown);
@@ -669,10 +676,10 @@ async fn a_phone_paired_again_keeps_its_key_and_its_entry() {
     assert!(before.0 .1.is_number(), "{before:?}");
 
     // The person says no to the second pairing: the first one is whole.
-    assert!(pair(&mut studio, &core, None, false).await.0.is_err());
+    assert!(pair_by(&mut studio, &core, None, false, true).await.0.is_err());
     assert_eq!(core.paired_computers().unwrap().iter().map(|c| (c.id.clone(), c.pair_id.clone())).collect::<Vec<_>>(), [(first.id.clone(), first.pair_id.clone())]);
 
-    let again = pair(&mut studio, &core, None, true).await.0.expect("paired again");
+    let again = pair_by(&mut studio, &core, None, true, true).await.0.expect("paired again");
     assert_eq!((again.id.clone(), core.identity().device_id), (first.id.clone(), me.clone()));
     assert_ne!(again.pair_id, first.pair_id, "the pairing's own secrets are new");
     let conn = core.clone().connect(again.id, ConnectOptions { client_name: "paired again".into(), areas: vec!["devices".into()], call_timeout_ms: 30_000 }).await.unwrap();
@@ -684,7 +691,7 @@ async fn a_phone_paired_again_keeps_its_key_and_its_entry() {
     // Removed, that key is refused before any words, and the same code goes on waiting for a new one.
     studio.ok(json!({ "cmd": "revoke", "device": me })).await;
     let begun = studio.ok(json!({ "cmd": "begin" })).await;
-    let e = core.clone().begin_pairing(begun["qr"].as_str().unwrap().into(), PhoneApp::Moss).await.expect_err("a removed key");
+    let e = core.clone().pair_again(begun["qr"].as_str().unwrap().into(), PhoneApp::Moss).await.expect_err("a removed key");
     assert!(matches!(e, CoreError::Refused { .. }), "{e:?}");
     let new = phone(Arc::new(MemStorage::default()));
     let pairing = new.clone().begin_pairing(begun["qr"].as_str().unwrap().into(), PhoneApp::Moss).await.expect("a new key, by the same code");

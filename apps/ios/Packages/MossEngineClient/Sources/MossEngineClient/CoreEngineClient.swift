@@ -1036,7 +1036,7 @@ public actor CoreEngineClient: EngineClient {
     private func pairAgain(_ qr: String, _ slot: HostIndex.Slot) async throws -> PairingProposal? {
         guard let (own, close) = try? borrowed(slot.prefix) else { return nil }
         do {
-            let p = try await own.beginPairing(qr: qr, app: linkApp)
+            let p = try await own.pairAgain(qr: qr, app: linkApp)
             let id = UUID().uuidString
             pairings[id] = PendingPairing(slotId: slot.id, prefix: slot.prefix, core: own, link: p, kept: true)
             return PairingProposal(pairingId: id, computer: factory.visibleName(p.computerName), words: p.words)
