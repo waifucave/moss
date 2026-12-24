@@ -101,11 +101,13 @@ const start = async (w: World, prompt: string): Promise<{ id: string; folder: st
   return { id, folder: chatFolderOf(w.mossHome, id) };
 };
 const say = async (w: World, id: string, text: string): Promise<void> => {
-  // (At rest before its last turn's end is on the drive: that end would be counted as this message's.)
-  await (w.host as unknown as DurableSessionHost).settled(id);
-  const before = ends(w, id);
-  await w.host.sendUser(id, { text, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
-  await waitFor(() => ends(w, id) === before + 1, "the turn");
+  const clientMessageId = crypto.randomUUID();
+  await w.host.sendUser(id, { text, device: "d_user", clientMessageId, sentAt: w.clock.now() });
+  // The end of the turn that has it: the session may take a turn by itself just before or after (something in the background ended).
+  await waitFor(() => {
+    const log = w.host.history(id), at = log.findIndex((r) => r.type === "input" && (r.input as { clientMessageId?: string }).clientMessageId === clientMessageId);
+    return at >= 0 && log.slice(at).some((r) => r.type === "turn_ended") && w.host.get(id)?.status === "idle";
+  }, "the turn");
 };
 /** The message, after the `before` turns that ended, and its turn. */
 const turn = async (host: DurableSessionHost, w: World, id: string, before: number, text: string): Promise<void> => {
