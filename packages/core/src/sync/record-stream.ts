@@ -59,7 +59,8 @@ import type { DeviceChange, DeviceRecord } from "../contracts/device-registry";
 import type { LinkTransport } from "../contracts/link-transport";
 import { getOrCreateSecret, type SecretStore } from "../contracts/secret-store";
 import { type Bytes, fromBase64, toBase64, utf8 } from "../identity/bytes";
-import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
+import { queueFileWrite } from "../file-writes";
+import { readJson } from "../sessions/atomic-file";
 import type { LeftCopy } from "./left-copies";
 import { COUNTER_STEP, MAX_AHEAD_MS, MAX_COUNTER, isVv, leq, merge, type Vv, vvText } from "./memory";
 import { mountSyncStreams } from "./streams";
@@ -283,7 +284,7 @@ export class RecordStream<V> {
       if (!(await this.#ready()) || !validId(id) || !this.#o.source.accepts(id)) return;
       if ((await this.#o.source.read(id)) !== undefined) return;
       this.#version(id, undefined);
-      this.#save();
+      await this.#save();
       this.#mark(id, undefined);
       this.#emit([id]);
     }).catch((e: unknown) => this.#log(`looking at ${id}: ${errCode(e)}`));
@@ -388,7 +389,7 @@ export class RecordStream<V> {
         done.push(id);
       }
       if (done.length > 0) {
-        this.#save();
+        await this.#save();
         this.#emit(done);
       }
     });
@@ -406,7 +407,7 @@ export class RecordStream<V> {
       if (gone.length === 0) return true;
       keep(gone.map((id) => { const mac = this.#records.get(id)!.mac; return { id, ...(mac === undefined ? {} : { mac }) }; }));
       for (const id of gone) { const t = this.#records.get(id)!; this.#records.set(id, { cur: t.cur, ctx: t.ctx, quiet: "left" }); }
-      this.#save();
+      await this.#save();
       this.#emit(gone);
       return true;
     });
@@ -589,7 +590,7 @@ export class RecordStream<V> {
     }
     for (const s of skipped) this.#log(`${s.id} from ${from} skipped: ${s.reason}`);
     if (took > 0) {
-      this.#save();
+      await this.#save();
       this.#emit(changed);
     }
     return { ok: true, took, conflicts, ...(skipped.length > 0 ? { skipped } : {}) };
@@ -727,7 +728,7 @@ export class RecordStream<V> {
       this.#warn(`read:${errCode(e)}`, `the items can't be read now (${errCode(e)}); their changes wait`);
     } finally {
       if (made.length > 0) {
-        this.#save();
+        await this.#save();
         for (const id of made) this.#mark(id, undefined);
         this.#emit(made);
       }
@@ -841,10 +842,11 @@ export class RecordStream<V> {
     return true;
   }
 
-  #save(): void {
+  /** Resolves once the records are on the drive. Awaited inside the queue (`#serial`), so no version is sent, offered or answered for before it is kept. */
+  #save(): Promise<void> {
     // The signatures stay as they are: this file is in the person's own home on his own computer.
     const records = [...this.#records].filter(([, t]) => t.quiet !== "left").sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, t]) => ({ id, ...t.cur, ctx: t.ctx, ...(t.mac !== undefined ? { mac: t.mac } : {}), ...(t.quiet ? { quiet: t.quiet } : {}) }));
-    writeJsonAtomic(this.#file(), { v: 1, stream: this.stream, records, signed: this.#signed }, { mode: 0o600 });
+    return queueFileWrite(this.#file(), `${JSON.stringify({ v: 1, stream: this.stream, records, signed: this.#signed }, null, 2)}\n`, { mode: 0o600, flush: true, what: `sync ${this.stream}`, log: (l) => this.#log(l) });
   }
 
   #file(): string {

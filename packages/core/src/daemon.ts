@@ -77,7 +77,7 @@ import { launchApp } from "./host/world";
 import { DIST_BUILD, isCompiledBinary, missingProcessHolder } from "./build-kind";
 import { devCopyNoIsland, engineAbout } from "./dev-copy";
 import { randomBytes, randomUUID } from "node:crypto";
-import { bootstrapMossDir, resolveMossHome, isDefaultMossHome } from "./moss-dir";
+import { bootstrapMossDirLater, resolveMossHome, isDefaultMossHome } from "./moss-dir";
 import { assertNotOtherInstallHome, realPathOf } from "./other-installs";
 import { installMossProcessIdentity } from "./runtime-sdk/process-identity";
 import { acquireLock, type Lock } from "./lock";
@@ -277,7 +277,8 @@ import { treePathFor } from "./tree/tools";
 import { shellModeOf } from "./tree/route";
 import { attachedPhoneName, COMPUTER_TOOL_NAMES } from "./tree/computer-tools";
 import { VisitingSessions } from "./browser/visitors";
-import { homedir, hostname, tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
+import { machineName } from "./platform/machine-name";
 import { SystemClock } from "./clock/system-clock";
 import { DispatchChildren } from "./agent/dispatch-children";
 import { SessionMessaging } from "./agent/session-messaging";
@@ -374,7 +375,7 @@ import { HookRegistry, HookFacade } from "./plugins/hook-registry";
 import { HookRunner } from "./plugins/hook-runner";
 import { parseMcpToolName } from "./computers/mcp";
 import { pluginFenceAvailable } from "./registry/plugin-fence";
-import { ensurePluginRunFiles, pluginBun, verifyPluginBun, isTestKeychainService, type PluginRunGuard } from "./registry/plugin-run";
+import { ensurePluginRunFiles, lockPluginRunFolder, pluginBun, verifyPluginBun, isTestKeychainService, type PluginRunGuard } from "./registry/plugin-run";
 import { wrapperOpensNetwork } from "./registry/wrap";
 import { wrapperReads } from "./registry/wrap-reads";
 import { BashReviewer } from "./agent/reviewer";
@@ -1131,7 +1132,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
 
   // Whether this home is new under this build (no settings yet): the only home the old install's copy is offered on.
   const homeWasNew = !existsSync(join(home, "settings.json"));
-  let dirs = bootstrapMossDir(home);
+  machineName(); // asked before anyone waits on this engine
+  let dirs = await bootstrapMossDirLater(home);
   ensureHomeMarker(home);
   if (eraseResult !== undefined) writeEraseResult(home, eraseResult);
   const lock: Lock = await acquireLock(dirs.lockPath, dirs.socketPath);
@@ -1141,7 +1143,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   if (homeWasNew) markFresh(home, Date.now());
   try {
     if (applyStagedCopy(home, { log: (line) => console.error(line) }).kind === "swapped") {
-      dirs = bootstrapMossDir(home);
+      dirs = await bootstrapMossDirLater(home);
       ensureHomeMarker(home);
     }
   } catch (err) {
@@ -1917,6 +1919,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let grantRegistry: { get(id: string): unknown } | undefined;
   try {
     // 2g: a hook or MCP server of a plugin reaches the network only through its tree's proxy (none before the host starts).
+    await lockPluginRunFolder(dirs.runDir);
     const files = ensurePluginRunFiles(dirs.runDir, { mossHome, verifyAtLaunch: process.platform === "win32" });
     // Finish the streamed check before any hook or server can see the run folder.
     if (process.platform === "win32") await during("plugins: verify the startup Bun", () => verifyPluginBun(files));
@@ -4060,10 +4063,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const harnessDeps = process.platform !== "win32"
       ? { os: process.platform === "darwin" ? ("darwin" as const) : ("linux" as const), run: bunRunner }
       : await (async () => {
-        const { windowsUserSid } = await import("./platform/login/live");
+        const { engineRunner, windowsUserSid } = await import("./platform/login/live");
         const { system32 } = await import("./secrets/private-file");
-        const userSid = await windowsUserSid(system32(bunRunner));
-        return { os: "win32" as const, run: system32(bunRunner), ...(userSid ? { userSid } : {}) };
+        const userSid = await windowsUserSid(system32(engineRunner));
+        return { os: "win32" as const, run: system32(engineRunner), ...(userSid ? { userSid } : {}) };
       })();
     await writeHarnessTokenFile(dirs.runDir, tokens.harness, harnessDeps)
       .then(() => console.error("[pair] a test-marked build: the harness token is in run/harness.token too"))
@@ -4218,7 +4221,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     return desktop.wayland;
   };
   const appAccess = new AppAccess({
-    store: fileAccessStore(mossHome), icons: fileIconStore(mossHome), broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(hostname())) ?? "this environment",
+    store: fileAccessStore(mossHome), icons: fileIconStore(mossHome), broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(machineName())) ?? "this environment",
     now: () => Date.now(), standing: () => [APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER],
     about: (id) => (id === APP_ACCESS_FOREGROUND && waylandHere() ? "Bots and agents can't use them in this environment's Wayland session. Apps' own buttons and text fields still work." : undefined),
     tell: (session, text) => tellOfAccess(session, text),
@@ -4241,7 +4244,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** What the person can do when their own browser can't be used here, and the word that they have stopped using an app
    *  (approvals/browser-choice.ts). */
   const browserChoice = new BrowserChoice({
-    broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(hostname())) ?? "this environment",
+    broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(machineName())) ?? "this environment",
     screen: () => {
       const host = process.platform === "darwin" ? daemonParts?.screen?.host : undefined;
       return host === undefined ? undefined : {
@@ -4594,7 +4597,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // own apps' plan readings (the usage service's readers), named for this computer as the tree names it.
   Object.assign(mossLaneHandlers, laneMethodHandlers({
     ...archiveMethods({ store }),
-    ...(usage === undefined ? {} : usagePlansMethods({ readers: usage.service, computer: () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(hostname())) || "this-computer") })),
+    ...(usage === undefined ? {} : usagePlansMethods({ readers: usage.service, computer: () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(machineName())) || "this-computer") })),
   }));
   // M-M2: `update.status` and `update.apply` join the lanes' handlers (one map: the links, node and bot side add theirs).
   Object.assign(mossLaneHandlers, updateHandlers({
@@ -5375,7 +5378,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     projectWriteRegistry.current = opened;
     // D: a plugin's notifications (`notify.send`) and the bundled notifier's desktop door, among the router's own
     // handlers from the host's start (never `addApiHandlers`, which is the model plugins').
-    const hostComputer = computerNameFor(defaultDeviceName(hostname())) || "Computer";
+    const hostComputer = computerNameFor(defaultDeviceName(machineName())) || "Computer";
     const notify = new NotifyService({
       home: mossHome, computer: hostComputer, clock: { now: () => Date.now() }, registry: opened.registry, host: () => pluginHost?.host,
       // Which phone app each paired phone is, for where the core's own updates are pushed (protocol `phonesToWake`).
@@ -5434,7 +5437,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // `usage.*`: lane D's ledger (with the bot side) and this computer's plan readings.
         usage: () => ({
           ...(daemonParts?.usage ? { ledger: daemonParts.usage } : {}),
-          ...(usage === undefined ? {} : { plans: () => planReadings({ readers: usage.service, computer: () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(hostname())) || "this-computer") }) }),
+          ...(usage === undefined ? {} : { plans: () => planReadings({ readers: usage.service, computer: () => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(machineName())) || "this-computer") }) }),
         }),
       },
       // A host of its own that runs programs gets the picks in its fence, and starts again when they change.
@@ -5896,7 +5899,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     };
     return opened.registry;
   };
-  const thisComputer = (): string => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(hostname())) || "Computer");
+  const thisComputer = (): string => daemonParts?.node?.registry.self().name ?? (computerNameFor(defaultDeviceName(machineName())) || "Computer");
   /** The bots' plugin turn hooks, once the bot side makes them: the in-process agents' tool calls go through them too. */
   let agentTurnHooks: TurnHooks | undefined;
   /** Whether the plugins' hooks are to be waited for: plugins on, their registry open or still opening, and the
@@ -6883,6 +6886,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const links = daemonLinks;
     daemonLinks = undefined;
     if (links !== undefined) await tracked("the links' close", links.close());
+    // What the lists and the links wrote as they closed (when each device was last seen).
+    await tracked("the last small files' writes", fileWritesSettled()).catch(() => undefined);
   };
   /** A locked store: until it says it unlocked (its status event), a retry for a keyring that says nothing, or the stop. */
   // A store that can ask its keyring again (Linux) does so at each retry, and takes the key when the keyring has opened: no restart.
@@ -7181,7 +7186,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // A window that shows the tab may give it back (the person's "Give back" in MOSS's panel or MOSS Code's view).
           windowMayGiveBack: (conn, tab) => hostSupervision?.door.viewing(conn, tab) === true,
           hostInput: async (tab, events) => (await hostSupervision?.door.tabInput(tab, events)) === true,
-          computer: computerNameFor(defaultDeviceName(hostname())) || "Computer",
+          computer: computerNameFor(defaultDeviceName(machineName())) || "Computer",
           // The tabs' changes go to the app and to the layers of plugins holding `browser` (F5: by capability): the events
           // are a live view's way to hear them (a listener can't cross a layer's call), and no other plugin hears a tab.
           emit: (e) => {
@@ -7212,7 +7217,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               return undefined;
             },
             levelOf: (session) => daemonParts?.bots?.host.get(session)?.level as Level | undefined,
-            computer: computerNameFor(defaultDeviceName(hostname())) || "Computer",
+            computer: computerNameFor(defaultDeviceName(machineName())) || "Computer",
             scratch: mossHome,
           }),
           browserDrives,
