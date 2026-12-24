@@ -18,7 +18,7 @@ export const AGENT_PLACE_CALLS = ["agent.backends", "agent.options", "agent.fold
   "move.look", "move.pack", "move.read", "move.same", "move.plan", "move.begin", "move.write", "move.place", "move.keep", "move.drop", "move.session", "move.take", "move.settle", "session.act", "session.told", "session.begin", "session.file", "session.made", "session.delete",
   "projects.begin", "projects.get", "projects.states", "projects.follow", "projects.finish",
   "coderoutines.list", "coderoutines.get", "coderoutines.do",
-  "session.offer"] as const;
+  "session.offer", "session.cards"] as const;
 export type AgentPlaceCall = (typeof AGENT_PLACE_CALLS)[number];
 
 /** What the account's deletion still has waifucave confirm (services/accounts PROTOCOL.md, "Deleting the account"). */
