@@ -1226,6 +1226,25 @@ describe("setup's work on one account's profile (Repair beside bots' commands)",
     expect([w.profile!.folders.includes(OWN), w.denied.has(OWN), w.records.get(files.gen), w.held]).toEqual([true, true, "b".repeat(32), false]);
   });
 
+  test("a setup that ends at any of its steps, by an answer or by a throw, lets the account's lock go", async () => {
+    const { setUpAccountProfile } = await import("../../src/fence/win-sandbox");
+    const whole = (await repair()).w.steps.length;
+    expect(whole).toBeGreaterThan(8);
+    for (const how of ["answer", "throw"] as const) for (let at = 0; at < whole; at++) {
+      const w = world({});
+      let n = 0;
+      const stop = () => { if (n++ === at) { if (how === "throw") throw new Error("ended"); return true; } return false; };
+      const work = setUpAccountProfile({
+        run: async (argv) => (stop() ? { code: 9, out: "" } : w.run(argv)), store: { tryLock: w.tryLock }, files,
+        write: async () => { if (stop()) throw new Error("no room"); }, newGeneration: async () => "b".repeat(32), sidOf: async () => SID, profileOf: async () => ROOT,
+        launcher: "srt-win.exe", systemRoot: "C:\\Windows", principal: "moss-sb-abcdef-2", allowLoopback: true, realUserProfile: "C:\\Users\\sample", commonStartup: "C:\\ProgramData\\Startup",
+        say: () => undefined, sleep: async (ms) => { w.clock += ms; }, now: () => w.clock,
+      });
+      await work.catch(() => undefined);
+      expect([how, at, w.held]).toEqual([how, at, false]);
+    }
+  });
+
   test("an account held for three minutes is not worked on: setup says who has it", async () => {
     const w = world({});
     w.held = true;
