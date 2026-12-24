@@ -1,6 +1,6 @@
 # The Linux credential broker: the Secret Service inside the fence
 
-Lane LB, 2026-11-24. Spec §4 (the Linux Bash cell), §9.1, §14 items 8 and 76, the revision-18 defaults; the
+Written 24 November 2026. The broker is built; the card that would grant an item to a command is not. Spec §4 (the Linux Bash cell), §9.1, §14 items 8 and 76, the revision-18 defaults; the
 [S2/S8 report](archive/research/2026-11-05-s2-s8-fence-and-secrets.md) (S8.2) and its prototype
 (`spikes/s8-secrets/secret-broker.py`). Code: `packages/core/src/fence/linux-secret-broker.ts`,
 `dbus-wire.ts`, `linux-bus-relay.ts`; the fence's Linux leg in `fenced-process.ts` and `linux-bwrap.ts`.
@@ -16,7 +16,7 @@ Lane LB, 2026-11-24. Spec §4 (the Linux Bash cell), §9.1, §14 items 8 and 76,
 - The broker never hands over raw keys or stores. MOSS's own secrets, approval tokens and device keys are never
   served to a model's command.
 
-## What the code did before this lane
+## What the code did before
 
 `linux-bwrap.ts` mounted an empty tmpfs over `/run/user/<uid>` and blanked the system bus socket. Separately, the
 fence's seccomp filter (`seccomp.ts`) makes `socket(AF_UNIX)` fail inside the sandbox, so no Unix socket on the disk
@@ -50,7 +50,7 @@ carry over. Its method rules do.)
 3. **The real keyring is touched only by the engine**, over its own connection to the real session bus, with a fixed
    set of calls: SearchItems, the item's Attributes, Label and Locked, OpenSession("plain") and GetSecrets. It never
    calls Unlock, CreateItem, Delete, SetSecret or a Prompt. Unlock can raise a keyring password dialog, and the
-   owner's rules forbid such prompts.
+   product's rules forbid such prompts.
 4. **Items are judged by the real item's attributes, read by the engine at the moment of each request**, never by
    a path or a name the command sends. An item is served only when (a) it isn't MOSS's own and (b) a grant matches
    it. The command sees object paths the broker made for that connection alone (`/org/freedesktop/secrets/collection/login/<n>`),
@@ -96,7 +96,7 @@ for a search no grant could answer. It carries the attributes the command ASKED 
 looks at an item it has no grant for, so it can't tell the bot, or a card, what is in the keyring. Each distinct
 request is told once a run, and at most 4 a run, so a bot can't flood the person with cards.
 
-For the lane that builds the card (rules it must keep):
+Rules the card must keep, when it is built:
 - The card names the request ("<bot> asks for a saved login with server github.com, user octo"), and on Allow the
   engine turns it into a grant with `grantForQuery`. That grant is pinned to the one item's exact attributes. A
   request that names no item, several items, a locked one or MOSS's own makes no grant; say so on the card's answer,
@@ -110,10 +110,10 @@ For the lane that builds the card (rules it must keep):
 - A refused request reaches the card as the bot typed it: up to 32 attributes of up to 1 KiB each. The card cuts and
   cleans it (length, control characters, bidirectional marks) before showing any of it.
 
-The refused call fails at once with The refused call fails at once with
+The refused call fails at once with
 `org.freedesktop.DBus.Error.AccessDenied: moss: ...`, so the command does not hang past D-Bus's 25 s timeout. The bot
-runs it again after the answer. **The card itself is not built in this lane.** It needs a new card kind in the
-protocol, which belongs to the card and spine lanes. Until it lands, nothing grants an item, and fenced commands on
+runs it again after the answer. **The card itself is not built.** It needs a new card kind in the
+protocol. Until it lands, nothing grants an item, and fenced commands on
 Linux behave as before. This is question 1 below.
 
 ## ssh-agent
@@ -188,10 +188,10 @@ What the e2e shows, on ubuntu-24.04:
 - GDBus (libsecret) and sd-bus (busctl, systemd-run) both accept the `tcp:` address and the broker's EXTERNAL or
   ANONYMOUS answer, so the transport needs nothing from the clients.
 
-## Questions for the owner
+## Open questions
 
 1. **The card for a saved login.** Options: (a) a new card kind `credential`, per item and per session, with
-   "Allow for this session" and no "always". This is one protocol change, the spine's, and the safest choice.
+   "Allow for this session" and no "always". This is one protocol change, and the safest choice.
    (b) Reuse the tool card with a rule key, which brings an "always" with it, so a bot keeps the login for good after
    one yes. (c) Grants only in Settings, with no card. Recommendation: (a). The cost is a protocol edit and the
    window's rendering of the card.
@@ -205,4 +205,4 @@ What the e2e shows, on ubuntu-24.04:
 3. **Which bots' runs get the broker.** On Linux today, the bot's own Bash tool goes through the runtime, whose
    sandbox is macOS-only. This fence's Linux leg (`fencedSpawner`) runs the computer node's Bash and plugin hooks, so
    the broker serves those runs. When a bot's Bash moves onto `fencedSpawner` on Linux, it gets the broker with no
-   further change. That move belongs to another lane.
+   further change.

@@ -1,6 +1,6 @@
 # What a paired phone can do, and what a lost one can
 
-Owner: lane PH. Written with PH3's follow-up (2026-11-24). The facts here come from the remote role's list
+The facts here come from the remote role's list
 (`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 181 calls, among them `library.list`, `library.read`, `library.files`, `library.space` and `library.remove` (the library: its list and its files' bytes, and of the files it keeps whether they can be opened now, the space they take and what is still being copied, and deleting them, from a paired phone only), `device.samePhone` (the phone says that two of its paired keys are one phone), `device.replacesPhone` (a phone paired anew says which key it had before: that entry goes), `device.leave` (the phone leaves the person's devices) and `device.environments` (each environment it may link with: its key and where it is reached),  `routine.get`, `routine.edit` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
@@ -26,7 +26,7 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
   session that was never there, but it can make every message after that run on the dearest model the person has signed in to, so it can
   run up the person's provider bill.
 - Have a bot read a file and relay it. A phone can message any bot (`session.send`) and read the bot's conversation (`bot.conversation`); a
-  bot's file reads have no path limits by design (the owner's ruling), so it can open every file in the person's home but MOSS's secrets
+  bot's file reads have no path limits by design, so it can open every file in the person's home but MOSS's secrets
   and the files the engine guards. "Read ~/Documents/taxes.pdf and tell me what is in it" therefore moves a file's contents to the phone by messaging alone, with no
   card, no file transfer and nothing the file limits below bound.
 - Lower a computer's level, which decides what a session may do without a card (`computer.setLevel`). A raise is refused to every caller but
@@ -156,7 +156,7 @@ card is open. It takes that entry's id and nothing else, so a phone learns of no
 
 ## Settings' own pages
 
-The owner's ruling (2026-12-16): every setting is reachable from the phone. What the desktop's Settings does beside the list, a paired phone
+Every setting is reachable from the phone. What the desktop's Settings does beside the list, a paired phone
 does too, always on the environment it is linked to (none of these names another one):
 
 - Plugins: `plugin.list`; `plugin.setEnabled` with the id and on or off only; `plugin.settings.set` for a plain field that asks on a card
@@ -187,7 +187,7 @@ The remote role's list is the whole of it, and a test fails if a call is added t
 
 ## A lost phone
 
-A phone that is lost or stolen and still paired is, to the engine, the owner at the keyboard. Everything above is open to whoever holds it
+A phone that is lost or stolen and still paired is, to the engine, its owner at the keyboard. Everything above is open to whoever holds it
 and can unlock it, until the phone is removed. The engine does not and cannot tell the owner from a thief by what is asked. In plain words,
 a person holding a paired, unlocked phone can:
 

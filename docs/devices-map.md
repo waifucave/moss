@@ -1,4 +1,6 @@
-# Devices and computers: the map (lane DV, 2026-11-22)
+# Devices and computers: the map
+
+Begun on 22 November 2026, corrected on 24 December. How the parts work is in [claude/devices-and-environments.md](claude/devices-and-environments.md); this page keeps what proves each and what only real machines can show.
 
 What exists for spec §8 and §9.1 (C4 Devices, C5 Computers), what proves it today, and what stands between it and two real
 computers. "Live check" means only a person with two machines can show it.
@@ -18,8 +20,8 @@ computers. "Live check" means only a person with two machines can show it.
   once; wrong words; a late allow on a cancelled pairing; a removed device's signed answer refused); `test/ipc/core-events.test.ts`
   (words to role cli only); both Settings pages (`plugins/moss/plugins/settings/test/*`, `apps/moss/test/ma2-pages.test.tsx`).
 - Between it and two real computers: the link sidecar binary (`native/link`, a cargo build; CI's link job builds it) running on
-  both; a live check that a QR scanned on machine B reaches machine A over a real network. The short code needs the handshake
-  service deployed (`services/handshake`: a Cloudflare account, its route, no keys beyond the account's own).
+  both; a live check that a QR scanned on machine B reaches machine A over a real network. The short code goes through the
+  handshake service (`services/handshake`), which is deployed.
 
 ## The person's devices are one group (§8.1)
 - Exists: `devices/belong.ts` (the signed statements and how they are read) and `links/one-group.ts` (each environment keeps the whole set,
@@ -47,7 +49,7 @@ computers. "Live check" means only a person with two machines can show it.
   a dev build may still set them from either. `services/accounts` is the service behind it (not deployed). The project's
   Redirect URLs must allow `http://127.0.0.1:*/callback**`: the sign-in comes back to the app on a loopback port.
 
-## The device plugins (lane DV, 2026-11-24): what runs, what is parked and why
+## The device plugins: what runs, what is parked and why
 The forwarder and the webhook trigger run in this build; the six below are listed off as not available (the reason slug in
 each `moss.json` `availability`). Every bundled host half now reads only the plugin API's own members
 (`plugin-host/tests/bundled-host-members.test.ts`), except the web companion's.
@@ -59,38 +61,25 @@ each `moss.json` `availability`). Every bundled host half now reads only the plu
 | relay-cloudflare | parked (`device-id`, now stale: the id is `api.plugin.device` with `devices.read`) | the link sidecar takes only iroh relays (`RelayMode::Custom`) and `services/relay` speaks its own room protocol: either the Worker speaks iroh's relay protocol or `native/link` carries a link over a room. Not a deploy |
 | companion-web | parked (`pairing-registry`) | its host half needs a device registry `add`, a link adoption door and a pair store the plugin API doesn't have, and its pairing card would hold the four words in plugin text; the engine's own pairing for a browser is the shape it needs. The core calls no `companions` handler yet |
 | companion-ios | parked (`pairing-registry`) | the phone apps pair by scanning the engine's own QR and speak the `remote` role on the core's link (`native/phone-core`); the core calls no `companions` handler and the apps register no `moss://` scheme, so this plugin has nothing to do as it stands |
-| provider-gcp, provider-hetzner | parked (`cloud-computers`) | the cloud computers lane's |
-
-## For the deploy lane: revocation reaching push and the forwarder
-- **Today.** A device revoked on a computer that runs MOSS is cut off at once on that computer's links. Push learns of it only
-  through the moss/push plugin's sweep on the main computer (a phone or browser that leaves the device list and that the
-  registry holds as revoked: `DELETE /v1/devices/<id>`). The forwarder learns of nothing: it trusts the account token.
-  A device revoked by a path that skips every computer (the account page, or a computer that is off) reaches neither service.
-- **What a revoked device can still do meanwhile:** use the account tokens it already holds, each at most 5 minutes old
-  (`ACCOUNT_TOKEN_MAX_MS`), against push.waifucave.com and hooks.waifucave.com (register a push target, register or list
-  webhook routines, take held webhooks sealed to its own forwarder key). After its last token expires, nothing: the account
-  service mints no more for a revoked device.
-- **The binding to write** (the deploy lane owns `services/*/wrangler.jsonc`): give `services/accounts` service bindings to
-  `services/push` and `services/forwarder`, and have its device revocation call each one's revoke (push: `DELETE
-  /v1/devices/<id>`; the forwarder: drop the device's key and its routines' delivery to it) at the moment it revokes.
+| provider-gcp, provider-hetzner | parked (`cloud-computers`) | the image a machine starts from, and a live check |
 
 ## Known gaps in the plugin API's device doors
-- The parked mark (`availability: not-yet`, with its `note`) stays MOSS's own for the first release: a plugin outside the bundled `moss` tree is refused for it (the coordinator's ruling, 2026-11-24).
+- The parked mark (`availability: not-yet`, with its `note`) stays MOSS's own for the first release: a plugin outside the bundled `moss` tree is refused for it (decided 2026-11-24).
 - `api.plugin.device` (this device's id, for `devices.read` holders) is read when a host half starts: a grant of
   `devices.read` withdrawn later takes effect at the host's next start.
 - A development profile's local emulators can't take the account token yet: the daemon passes no `waifucaveTarget`
   (`runtime-sdk/model-plugins/start.ts` takes one), and an emulator's loopback origin would also need to be on the
   plugin's `network:` list.
 
-## Owner's ordered list (what to deploy, supply or check by hand)
+## What to deploy, supply or check by hand, in order
 1. Build the link sidecar (`cargo build --release` in `native/link`) on two Macs. Working: `moss-link` starts, two engines list each other after pairing by QR.
 2. Pair two real computers by QR from Settings (either app): the card appears on each by itself, the same four words show on both cards, both lists show both. Remove one: its card asks first.
-3. Deploy `services/handshake` (Cloudflare account, route) for the short code. Working: a short code from machine A joins on B with no QR.
+3. The short code goes through `services/handshake`. Working: a short code from machine A joins on B with no QR.
 4. Deploy `services/accounts` (the sign-in project's URL and public key are already in the build). Working: sign-in with Discord or Google from the Account card on two machines shows one account.
 5. Deploy `services/relay`, `services/push`, `services/forwarder`, `services/web` as each plugin above is wanted.
 6. Live check: with the relay page set to n0's relays, a pair across two networks connects; set to none, it connects only directly.
 
-## For the reviewer: who holds `devices.manage`, and what `pairing_changed` carries
+## Who holds `devices.manage`, and what `pairing_changed` carries
 - Held by one bundled plugin: `plugins/moss/plugins/settings/moss.json` (the Settings part), which also holds `devices.relay`. No other bundled plugin asks for either.
 - A third-party plugin may ask for it (`packages/plugin-sdk/src/catalogs/capabilities.ts`, `warns: true`). Its OK card says it pairs and
   removes your devices when you press its controls, and sees the step of a pairing and the other device's name; never the four words.
@@ -115,7 +104,7 @@ each `moss.json` `availability`). Every bundled host half now reads only the plu
   never first, last, doubled or beside another format character. Quotation marks are allowed: the add card draws the name as the whole value
   of a row of its own ("The name it gives itself"), never inside a sentence, so nothing in it can close or continue the engine's words.
   Subdivision flags (🏴 and the tag block) are refused with the tag block; flags of two regional indicators pass. The sealed frame draws
-  ZWJ and ZWNJ as the text `U+200D` and `U+200C` (`sealedEscape`, another lane's renderer): a name with one reads honestly, not as the emoji.
+  ZWJ and ZWNJ as the text `U+200D` and `U+200C` (`sealedEscape`): a name with one reads honestly, not as the emoji.
 - A pairing turned away over the other device's record (`PairRefusal`: name, kind, os, app, record) is said in plain words on both sides
   and never in the other device's text: the host's pairing keeps waiting and carries a note (`PairingState.note`, a `pairing_changed` on the
   `waiting` step with `reason`), the joiner gets a fixed code (`["refused", {reason, code}]`) and says it in its own words; the pages draw
@@ -129,7 +118,7 @@ each `moss.json` `availability`). Every bundled host half now reads only the plu
   failed as `expired` (the `expired` step the pages draw), its connection closed and its add card withdrawn, at whatever step it had reached
   (a pairing at its words with a card up included) except once both sides confirmed and the device is being written down. The timer is
   cleared when the pairing ends, is cancelled or the service closes.
-- Where in the diff: `packages/protocol/src/devices.ts` (`pairing_changed` roles and `capability`), `apps/desktop/src/main/ui/tree-calls.ts`
+- Where: `packages/protocol/src/devices.ts` (`pairing_changed` roles and `capability`), `apps/desktop/src/main/ui/tree-calls.ts`
   (`DEVICES_MANAGE`), `packages/plugin-sdk/src/catalogs/capabilities.ts`, `packages/core/src/devices/rpc.ts` (`askToAdd`, `drive`), `packages/core/src/ipc/core-events.ts` (`TERMINAL_ONLY_FIELDS`).
 - Proofs: see "Proven" under Pairing above. A live proof is owed for: a real network pair, the n0 relays, the short code through a
   deployed handshake service, and scanning the Settings QR with a real phone.
@@ -142,7 +131,7 @@ the plugins' tool.before (deny, rewrite, and an ask that raises the calling comp
 router's refusals; the run-later floor for a file tool's write; and a level never wider than the session's own, the bot's
 on its computer, or the holder's. No later deny can come: the bot session's hooks are all MOSS's (no settings' hooks), the
 hand-off is the last of them, the session never runs in plan mode, the computer's saved rules and Tools-tab settings don't
-cover built-in tools, and the approval check passes only a call the hand-off answered. (Lane XC; the code:
+cover built-in tools, and the approval check passes only a call the hand-off answered. (The code:
 `packages/core/src/runtime-sdk/turn-loop/driver.ts`, `#treeHandOff`.)
 
 **The level, a deliberate rule stricter than spec §9.1's wording.** A call on another computer is judged at the
@@ -180,7 +169,7 @@ A new key for a program the holder already holds is handled one of two ways:
   computer, which never sees or answers it. The card shows the new key's four words, which that computer's Settings
   show too. A yes takes the key; the person's no declines it for good.
 
-On the computer itself, a program whose key was lost (lane XC, xc-6b) asks on its own card. That card is answered by
+On the computer itself, a program whose key was lost asks on its own card. That card is answered by
 another of the person's devices' own keys (a phone, MOSS Code's key there, another computer's app), or on macOS also by
 the signed app's own press; never by the new key itself. `moss device key reset <program>` sends the person to that
 card. On Linux and Windows with nothing else to answer it, the terminal takes the key itself, and the card becomes an

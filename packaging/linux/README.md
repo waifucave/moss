@@ -4,7 +4,7 @@ MOSS ships a deb and an rpm (the main Linux packages, with the AppArmor profile 
 
 Where Ubuntu restricts unprivileged user namespaces (24.04 and later), the deb and the rpm also install two AppArmor profiles, each one file shared by MOSS and MOSS Code and removed with the last of them: `/etc/apparmor.d/moss-bwrap` lets `/usr/bin/bwrap`, the bots' sandbox, make its user namespace while everything it starts runs with no capabilities (Ubuntu's own `bwrap-userns-restrict`, under MOSS's names), removed by hand with `sudo apparmor_parser -R /etc/apparmor.d/moss-bwrap && sudo rm /etc/apparmor.d/moss-bwrap`; and `/etc/apparmor.d/moss-browser` lets only the bots' headless browser under `~/.moss/browser/run/` make its user namespace, so Chromium's own sandbox stays on, and confines nothing, removed by hand with `sudo apparmor_parser -R /etc/apparmor.d/moss-browser && sudo rm /etc/apparmor.d/moss-browser`.
 
-The repositories' address, `https://packages.waifucave.com`, is not final: hosting is the owner's decision. `REPO_BASE_URL` in `scripts/release/linux-repo.ts` is the one place that names it, and `linux-repo.test.ts` holds these lines to it.
+The repositories' address, `https://packages.waifucave.com`, is not final. `REPO_BASE_URL` in `scripts/release/linux-repo.ts` is the one place that names it, and `linux-repo.test.ts` holds these lines to it.
 
 ## Which package
 
@@ -44,9 +44,9 @@ The repository's metadata is signed and lists each package's SHA-256 (`repo_gpgc
 ## How a release fills them
 
 1. CI's release workflow builds the packages on each architecture and, in its `linux-repo` job, the repositories' unsigned metadata (`linux-repo.ts metadata`: apt-ftparchive, createrepo_c).
-2. On the owner's Mac, `linux-repo.ts sign --dir <the downloaded artifact>` signs apt's Release (InRelease and Release.gpg) and dnf's repomd.xml with the key in the login Keychain, after checking it is the committed one.
+2. On the Mac that holds the key, `linux-repo.ts sign --dir <the downloaded artifact>` signs apt's Release (InRelease and Release.gpg) and dnf's repomd.xml with the key in the login Keychain, after checking it is the committed one.
 3. `linux-repo.ts upload --dir <dir>` checks every signature against the committed key, then prints the upload (with the wrangler the repo pins); `--yes` runs it. Nothing else uploads, and `sign`, `refresh`, `upload` and `key` refuse to run in CI or off the Mac.
 
 apt's Release is valid for 30 days (`Valid-Until`, `RELEASE_VALID_DAYS`): within that window the repository must be signed and uploaded again, even with no new release, or apt stops accepting it. That needs no CI run: on the owner's Mac, `linux-repo.ts refresh --dir <the signed tree>` rewrites only `Date` and `Valid-Until` in each suite's Release (every hash it lists still holds) and signs the tree again, then `upload` sends it. For now that is the owner's hand step; whether the window grows or the refresh is automated is the owner's decision, still open.
 
-The key is made once, by the owner: `linux-repo.ts key --generate` keeps the private half in the login Keychain and writes the public half to `moss-archive-keyring.asc`, to commit. `key --check` confirms they match. The private half is never written anywhere else.
+The key is made once: `linux-repo.ts key --generate` keeps the private half in the login Keychain and writes the public half to `moss-archive-keyring.asc`, to commit. `key --check` confirms they match. The private half is never written anywhere else.

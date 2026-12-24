@@ -11,7 +11,7 @@ prebuilt disk image to publish: the cloud-init is the image. It:
   also keep the rule across boots and enable nftables, before any download or user service (loading it twice is
   harmless);
 - downloads MOSS's engine for Linux and Chrome for Testing's headless shell from pinned URLs and checks each one's
-  SHA-256 before anything is unpacked (lane M's release pins);
+  SHA-256 before anything is unpacked (the release's pins);
 - adds a `moss` user with no password, turns lingering on for it, and runs the daemon as a systemd user service, so
   it starts at boot with no login;
 - writes the computer's name and its join ticket to `/etc/moss/`, readable only by `moss`; the daemon pairs once with
@@ -37,7 +37,7 @@ pairing it began for a VM made from MOSS's own image, and only when the device t
 core, has no answer key, and calls itself that VM's computer. A folder that names any other image gets no ticket and no
 automatic confirming: the person pairs it themselves with the four words (the create card says so).
 
-Open before the live gate (the owner's list is in the lane's report):
+Open before the live gate :
 
 - `IMAGE_DAEMON_PIN` in `packages/core/src/computers/image.ts` is not set: no Linux build of the engine is published for
   a VM to download, so no cloud computer is created (and the two providers stay `availability: not-yet`);

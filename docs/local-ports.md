@@ -1,6 +1,6 @@
 # Local ports for a bot's commands
 
-The owner's decision of 2 December 2026: a bot's shell commands may use localhost ports, always, with no card and no setting. A tool often talks to itself over a localhost port (Gradle's daemon and its client, a dev server and `curl`, a test runner that starts a server, a language server, a browser's debugging port), and a thing a bot legitimately needs and cannot do inside the sandbox is a bug.
+Decided on 2 December 2026: a bot's shell commands may use localhost ports, always, with no card and no setting. A tool often talks to itself over a localhost port (Gradle's daemon and its client, a dev server and `curl`, a test runner that starts a server, a language server, a browser's debugging port), and a thing a bot legitimately needs and cannot do inside the sandbox is a bug.
 
 Everything else stays as it was: a command still reaches no other host, no name lookup, no UDP out, no broadcast and no Unix socket on the file system. Abstract Unix sockets (a name with no file, `@name`) belong to the network namespace, so on Linux a session's commands share those as they share loopback; another session's, and the computer's own, are not there.
 
