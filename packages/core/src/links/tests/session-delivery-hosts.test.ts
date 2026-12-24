@@ -105,6 +105,9 @@ async function until(done: () => boolean, ms = 5_000): Promise<void> {
   while (!done() && Date.now() < end) await Bun.sleep(20);
 }
 
+/** What a call was answered with, so a row that is red says it. */
+const answerOf = (err: unknown) => (err instanceof ContractError ? { code: err.code, message: err.message } : { code: undefined, message: err instanceof Error ? err.stack : JSON.stringify(err) ?? "nothing" });
+
 const fromAlpha = (text: string): DeliveredInput => ({ from: "session", session: "b_alpha", text, depth: 1 });
 
 describe("a session's message to a session another environment runs", () => {
@@ -360,8 +363,7 @@ describe("a session's message to a session another environment runs", () => {
   test("a stop to an environment whose doors aren't up is refused at the window's end, saying the session may still be running there; nothing is left", async () => {
     const w = await computers(["Studio", "Laptop"], { doors: { Studio: "none" } });
     const err = await w.laptop.host.stop("c_project1", "stopped").catch((e: unknown) => e);
-    expect(isContractError(err, "computer_offline")).toBe(true);
-    expect((err as Error).message).toBe("Not delivered: Studio is starting or stopping, so c_project1 wasn't stopped and may still be running there");
+    expect(answerOf(err)).toEqual({ code: "computer_offline", message: "Not delivered: Studio is starting or stopping, so c_project1 wasn't stopped and may still be running there" });
     expect(w.laptop.outbox.waiting).toBe(0);
   });
 
@@ -369,8 +371,7 @@ describe("a session's message to a session another environment runs", () => {
     const w = await twoComputers();
     w.c.net.partition(w.studio.dev.key.publicKey);
     const err = await w.laptop.host.stop("c_project1", "stopped").catch((e: unknown) => e);
-    expect(isContractError(err, "computer_offline")).toBe(true);
-    expect((err as Error).message).toBe("Not delivered: Studio is off, so c_project1 wasn't stopped and may still be running there");
+    expect(answerOf(err)).toEqual({ code: "computer_offline", message: "Not delivered: Studio is off, so c_project1 wasn't stopped and may still be running there" });
     expect(w.laptop.outbox.waiting).toBe(0);
     w.c.net.heal(w.studio.dev.key.publicKey);
     await Bun.sleep(500);
