@@ -279,7 +279,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     [A.agentClone.name]: asked(A.agentClone, "agent.clone"),
     [A.agentCloneStatus.name]: asked(A.agentCloneStatus, "agent.cloneStatus"),
     [A.agentCloneStop.name]: asked(A.agentCloneStop, "agent.cloneStop"),
-    ...Object.fromEntries([SESSIONS_METHODS.sessionMove, SESSIONS_METHODS.sessionMoveStatus, SESSIONS_METHODS.sessionMoveGo, SESSIONS_METHODS.sessionMoveCopy, SESSIONS_METHODS.sessionMoveStop].map((spec): [string, AgentMethod] => [spec.name, async (raw, ctx) => {
+    ...Object.fromEntries(MOVE_METHODS.map((spec): [string, AgentMethod] => [spec.name, async (raw, ctx) => {
       const { id } = parse(spec, raw);
       const mine = moves(ctx);
       await mine.settled(id);
@@ -396,6 +396,9 @@ export function pluginAgentDefinitions(registry: Pick<PluginRegistry, "entries">
   return out;
 }
 
+/** The calls that move a session: what answers them and what the engine serves are this one list. */
+const MOVE_METHODS = [SESSIONS_METHODS.sessionMove, SESSIONS_METHODS.sessionMoveStatus, SESSIONS_METHODS.sessionMoveGo, SESSIONS_METHODS.sessionMoveCopy, SESSIONS_METHODS.sessionMoveStop] as const;
+
 /** `agentMethods` over agents that start after the server and stop before it: each call reads them through the
  *  getter, and is refused while none run. A thrown `ContractError` becomes its JSON-RPC code (`toMethodError`). */
 export function lateAgentMethods(
@@ -408,7 +411,7 @@ export function lateAgentMethods(
     if (!m) made.set(a, (m = agentMethods({ manager: a.manager, backends: a.backends, computer: a.computer, localDevice: o.localDevice, ...(o.definitions ? { definitions: o.definitions } : {}), ...(o.definition ? { definition: o.definition } : {}), ...(o.looks ? { looks: o.looks } : {}), ...(o.startOptions ? { startOptions: o.startOptions } : {}), ...(o.now ? { now: o.now } : {}), ...(o.phoneMayStart ? { phoneMayStart: o.phoneMayStart } : {}), ...(o.place ? { place: o.place } : {}), ...(o.moves ? { moves: o.moves } : {}), ...(o.finishProject ? { finishProject: o.finishProject } : {}), ...(o.besides ? { besides: o.besides } : {}), ...(o.followed ? { followed: o.followed } : {}), ...(o.there ? { there: o.there } : {}), ...(o.startThere ? { startThere: o.startThere } : {}), ...(o.session ? { session: o.session } : {}) })));
     return m;
   };
-  const names = [AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.projectCreate.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.moves ? [SESSIONS_METHODS.sessionMove.name, SESSIONS_METHODS.sessionMoveStatus.name, SESSIONS_METHODS.sessionMoveGo.name, SESSIONS_METHODS.sessionMoveStop.name] : []), ...(o.besides ? [SESSIONS_METHODS.sessionSideChat.name, SESSIONS_METHODS.sessionBranch.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
+  const names = [AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.projectCreate.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.moves ? MOVE_METHODS.map((m) => m.name) : []), ...(o.besides ? [SESSIONS_METHODS.sessionSideChat.name, SESSIONS_METHODS.sessionBranch.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
   return Object.fromEntries(names.map((name) => [name, async (params: unknown, ctx: { caller: Caller }) => {
     const a = agents();
     if (!a) throw new MethodError(ERR.RETRY, "MOSS's agents aren't running on this environment yet: try again in a moment", { code: "not_yet" });

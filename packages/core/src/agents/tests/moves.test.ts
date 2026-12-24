@@ -17,7 +17,7 @@ import { MoveHalves } from "../move-halves";
 import { SessionMoves } from "../moves";
 import { Besides } from "../beside";
 import { AnyPlace, OlderPlace, StartPlaces } from "../places";
-import { agentMethods } from "../rpc";
+import { agentMethods, lateAgentMethods } from "../rpc";
 import { Handed, HandOver } from "../hand-over";
 import { markMoving, readAgentRecord } from "../records";
 import { SentFiles } from "../sent-files";
@@ -1647,4 +1647,13 @@ describe("a chat goes to another environment", () => {
     await waitFor(() => w.host.get(id)?.status === "prompting", "its turn");
     await expect(w.call("session.move", { id, computer: "Laptop" })).rejects.toThrow("This session is working.");
   });
+});
+
+test("the engine serves every call the agents' part answers", () => {
+  const part = { manager: {} as never, backends: () => [], computer: "Studio", localDevice: "d_1" };
+  const more = { moves: () => undefined, besides: () => undefined, place: () => undefined, startOptions: { recent: () => ({ roots: [] }) } } as never as object;
+  const served = Object.keys(lateAgentMethods(() => undefined, { localDevice: "d_1", ...more } as never));
+  const answered = Object.keys(agentMethods({ ...part, ...more } as never));
+  expect(answered.filter((name) => !served.includes(name))).toEqual([]);
+  expect(served).toContain("session.moveCopy");
 });
