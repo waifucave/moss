@@ -120,7 +120,7 @@ export const LIBRARY_METHODS = {
     doc: "Whether files of a conversation can be opened now, by the id their entries carry: asked when their cards are shown. The bytes are read with `session.replyFile`.",
   }),
   librarySpace: defineMethod({
-    name: "library.space", ...only, chat: NOT_A_SETTING.session,
+    name: "library.space", owner: "D", roles: ["app", "remote"], userOnly: true, capability: "conversation.*", chat: NOT_A_SETTING.session,
     params: z.object({}),
     result: z.object({
       /** The main environment, where they lie, and the space they take there. */
@@ -134,9 +134,9 @@ export const LIBRARY_METHODS = {
     doc: "How much space the library's kept files take, and what is still being copied to the main environment.",
   }),
   libraryRemove: defineMethod({
-    name: "library.remove", ...only, chat: NOT_A_SETTING.session,
+    name: "library.remove", owner: "D", roles: ["app", "remote"], userOnly: true, capability: "conversation.*", chat: NOT_A_SETTING.session,
     params: z.object({ files: z.array(KeptFileId).min(1).max(200) }),
     result: Ok,
-    doc: "Deletes files the library keeps, on every environment: a message that carried one says it was deleted. The original, where it still lies, isn't touched.",
+    doc: "Deletes files the library keeps, on every environment: a message that carried one says it was deleted. The original, where it still lies, isn't touched. A paired phone's too.",
   }),
 } as const;
