@@ -2903,7 +2903,8 @@
               "projects.finish",
               "coderoutines.list",
               "coderoutines.get",
-              "coderoutines.do"
+              "coderoutines.do",
+              "session.offer"
             ]
           },
           "params": {
