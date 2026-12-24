@@ -238,7 +238,7 @@ for (const service of [false, true]) {
       await allList([a, b], ["Studio", "Laptop", "Phone"]);
       await pair(b, c);
       await allList([a, b, c], ["Studio", "Laptop", "Server", "Phone"]);
-      expect([a, b, c].map((d) => mayAnswerCards(d.links.registry.get(idOf(phone))))).toEqual([true, true, true]);
+      expect([a, b, c].map((d) => mayAnswerCards(d.links.registry.get(idOf(phone))!))).toEqual([true, true, true]);
     }, 40_000);
 
     test("a device that leaves while no other is on is alone at once; the others list it until they reach it, or remove it by hand", async () => {
