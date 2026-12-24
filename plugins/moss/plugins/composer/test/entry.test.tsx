@@ -70,6 +70,14 @@ async function mount(s: SessionView = session({}), opts: { onComputers?: (l: () 
   return { core, approvals, sends, host };
 }
 
+/** The window loads anew: what the parts here hold stands ready in the document that leaves, beside this one. */
+function loadsAnew(): () => void {
+  const held = new Map((globalThis as { __mossCarried?: Map<string, () => unknown> }).__mossCarried);
+  const real = Object.getOwnPropertyDescriptor(window, "parent");
+  Object.defineProperty(window, "parent", { configurable: true, value: { length: 1, 0: { __mossLeaving: true, __mossCarried: held } } });
+  return () => { if (real !== undefined) Object.defineProperty(window, "parent", real); else delete (window as { parent?: unknown }).parent; };
+}
+
 describe("what the person might write next", () => {
   const code = (extra: Partial<SessionView> = {}) => session({ id: "code-1", kind: "coding", ...extra });
   const calls = { "session.nextMessages": () => ({ messages: ["Add a test", "Push it"] }) };
@@ -1328,6 +1336,8 @@ describe("the composer entry", () => {
   test("the draft outlives a reload of the window's document (a plugin with its own layer installed), per conversation", async () => {
     sessionStorage.clear();
     await mount(session({}));
+    // The box is one that takes keys on while the window loads anew.
+    expect(screen.getByRole("textbox", { name: "Message to Alpha" }).getAttribute("data-moss-types-on")).toBe("message:s_alpha");
     fireEvent.change(screen.getByRole("textbox", { name: "Message to Alpha" }), { target: { value: "half a thought" } });
     await act(() => settle());
     // The document goes with no unmount (a reload runs no cleanup): the window's session storage as it was.
@@ -1342,6 +1352,26 @@ describe("the composer entry", () => {
     restore();
     await mount(session({ id: "s_other" }));
     expect((screen.getByRole("textbox", { name: "Message to Alpha" }) as HTMLTextAreaElement).value).toBe("");
+  });
+
+  test("the files attached are there again when the window's document loads anew, as the bytes they are, and ride the send; another conversation has none", async () => {
+    await mount(session({ kind: "coding", bot: undefined }));
+    const field = () => document.querySelector<HTMLTextAreaElement>(".cl-composer textarea")!;
+    fireEvent.paste(field(), { clipboardData: { files: [new File([new Uint8Array([137, 80, 78, 71])], "shot.png", { type: "image/png" }), new File(["notes"], "notes.txt", { type: "text/plain" })], types: ["Files"], getData: () => "" } });
+    await act(() => settle());
+    const undo = loadsAnew();
+    try {
+      cleanup();
+      const { sends } = await mount(session({ kind: "coding", bot: undefined }));
+      expect([...document.querySelectorAll(".cl-composer__attachment")].map((e) => e.getAttribute("title")).sort()).toEqual(["notes.txt", "shot.png"]);
+      fireEvent.change(field(), { target: { value: "look" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      expect(sends).toMatchObject([{ message: { text: "look", images: [{ mediaType: "image/png", data: new Uint8Array([137, 80, 78, 71]) }], files: [{ name: "notes.txt", data: new TextEncoder().encode("notes") }] } }]);
+      cleanup();
+      await mount(session({ id: "s_other", kind: "coding", bot: undefined }));
+      expect(document.querySelector(".cl-composer__attachment")).toBeNull();
+    } finally { undo(); }
   });
 
   test("asked by the session's own menu, the level's menu opens under the box, once the level can be changed", async () => {

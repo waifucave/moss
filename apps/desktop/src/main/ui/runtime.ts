@@ -743,6 +743,7 @@ export class UiRuntime {
     const parent = this.mounts.get(doc.parent);
     const parentDoc = parent === undefined ? undefined : this.docOf(parent);
     if (parentDoc === undefined) return;
+    if (parentDoc.kind === "root") this.post(doc.id, { type: "leaving" });
     const url = this.reissue(doc);
     // The address is on its way: a load of the one it replaced that lands in the next second (the old document, still loading) must not
     // send it a second time, or the parent loads the same spent address twice and the second document can't bind (a window that "stopped

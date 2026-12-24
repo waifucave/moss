@@ -173,7 +173,7 @@ const rendered = new Map<string, (late: boolean) => void>();
  *  frame loads unseen and inert over the one showing (no input, no focus, nothing of it seen: a card it draws shows
  *  only once it is the page), and takes its place once nothing in it waits any more for what it shows (`child-drawn`: its
  *  sidebar, its page, its message box), so the window never shows an empty stage, a part filling in or a first page that isn't the
- *  user's (the parts keep their place with `useKept`). The old one is inert meanwhile: main let it go already. A new one that
+ *  user's (the parts keep their place with `useKept`). The old one is inert meanwhile, but for a field being typed in: main let it go already. A new one that
  *  takes too long takes the place anyway (main holds that limit and logs it), but never before it has loaded (a document that
  *  hasn't is the blank one). */
 function reloadIn(item: { mount: string; url: string; ref: string; name?: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): void {
@@ -182,7 +182,8 @@ function reloadIn(item: { mount: string; url: string; ref: string; name?: string
   for (const f of frames) if (f.dataset.mossPending !== undefined) f.remove();
   const old = frames.filter((f) => f.isConnected);
   if (old.length === 0) return mount(item);
-  for (const f of old) f.inert = true;
+  // The one the person types in keeps the keyboard: it makes itself inert but for that field (the SDK's hand-over.ts).
+  for (const f of old) f.inert = f !== document.activeElement;
   // The old document takes no press meanwhile (it is let go in main): the pointer says it is not ready, over the window as a whole
   // (nothing is faded or covered, so a sealed card frame inside it is drawn as it was).
   stage.style.cursor = "progress";
@@ -204,6 +205,12 @@ function reloadIn(item: { mount: string; url: string; ref: string; name?: string
     frame.style.opacity = "";
     frame.inert = false;
     delete frame.dataset.mossPending;
+    // The keyboard goes over before the old one is gone, or it would be nobody's.
+    // Only if the old one had it: somebody in one of the core's cards stays there. Its field takes the focus at this word (the SDK's hand-over.ts).
+    if (old.some((f) => f === document.activeElement)) {
+      frame.focus();
+      frame.contentWindow?.postMessage("moss:keyboard", "*");
+    }
     if (stage.querySelector("iframe[data-moss-pending]") === null) stage.style.cursor = "";
     for (const f of old) f.remove();
   };

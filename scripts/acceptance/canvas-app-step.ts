@@ -215,6 +215,48 @@ function checkMarks(s: Ctx, where: string, marks: MarkRow[]): string {
   return `${marks.length} agent rows with marks (${marks.map((m) => `${m.id}:${m.kind}`).join(", ")})`;
 }
 
+/** Words, a selection in them and a file attached on the start page: a plugin with a line in the status bar is put in, the window loads anew, and all three are
+ *  there again. */
+async function startPageKeeps(s: Ctx): Promise<void> {
+  const WORDS = "Half a task that isn't sent";
+  const page = await waitDoc(s, "the new session page", ".cv-start__field", 30_000);
+  await page.click(".cv-start__field");
+  await s.cdp.send("Input.insertText", { text: WORDS }, await page.session());
+  await page.eval(`(() => {
+    const field = document.querySelector(".cv-start__field");
+    const files = new DataTransfer();
+    files.items.add(new File(["notes"], "acceptance-notes.txt", { type: "text/plain" }));
+    field.dispatchEvent(new ClipboardEvent("paste", { clipboardData: files, bubbles: true, cancelable: true }));
+    field.setSelectionRange(7, 11);
+    return true;
+  })()`);
+  const NOW = `(() => { const f = document.querySelector(".cv-start__field"); return JSON.stringify([f?.value, f?.selectionStart, f?.selectionEnd, document.activeElement === f, [...document.querySelectorAll(".cv-start__remove")].map((b) => b.getAttribute("aria-label"))]); })()`;
+  const wanted = JSON.stringify([WORDS, 7, 11, true, ["Remove acceptance-notes.txt"]]);
+  await page.waitFor("the words and the file on the start page", `${NOW} === ${JSON.stringify(wanted)}`, 10_000);
+  const old = await page.session();
+  await s.x.installFixture(s.c, s.cdp, s.apps[0]!.log, "acceptance-line");
+  let last = "";
+  const anew = await s.x.until("the start page in a window that loaded anew, with its words, their selection and the file", 60_000, async () => {
+    if (await anyDoc(s, `iframe[data-moss-layer="acceptance-line"]`) === undefined) return undefined;
+    const d = await anyDoc(s, ".cv-start__field");
+    if (d === undefined || (await d.session()) === old) return undefined;
+    last = await d.eval<string>(NOW);
+    return last === wanted ? d : undefined;
+  }, 400).catch((err: unknown) => s.x.fail(`${err instanceof Error ? err.message : String(err)}: the page has ${last}, not ${wanted}`));
+  await anew.click(".cv-start__remove");
+  await anew.eval(`(() => { const f = document.querySelector(".cv-start__field"); f.focus(); f.select(); return true; })()`);
+  for (const type of ["keyDown", "keyUp"]) await s.cdp.send("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, await anew.session());
+  await anew.waitFor("the start page empty again", `document.querySelector(".cv-start__field").value === "" && document.querySelector(".cv-start__remove") === null`, 10_000);
+  const leaving = await anew.session();
+  await s.x.removeFixture(s.c, s.cdp, s.apps[0]!.log, "acceptance-line");
+  // That loads the window anew once more: the rows after press in the new one.
+  await s.x.until("the start page in a window without the plugin", 60_000, async () => {
+    if (await anyDoc(s, `iframe[data-moss-layer="acceptance-line"]`) !== undefined) return undefined;
+    const d = await anyDoc(s, ".cv-start__field");
+    return d !== undefined && (await d.session()) !== leaving ? true : undefined;
+  }, 400);
+}
+
 async function startRow(s: Ctx): Promise<string> {
   // A fresh home: the bundled canvas is the start page; the shell's own new-session page (the fallback) shows nowhere.
   const canvas = await waitDoc(s, "the canvas start page", "section.cv", 90_000);
@@ -232,6 +274,7 @@ async function startRow(s: Ctx): Promise<string> {
   await list.click(".cl-sidebar__action", "New session");
   await waitDoc(s, "the new session page", ".cv-start__field", 30_000);
   if (await anyDoc(s, "section.cv") !== undefined) s.x.fail("the canvas shows beside the new session page");
+  await startPageKeeps(s);
   await toStart("the start tab");
   await waitDoc(s, "the canvas again", "section.cv", 30_000);
   // The canvas switched off (the real plugin.setEnabled) and no other plugin filling `start`: the shell's own new-session
@@ -281,7 +324,7 @@ async function startRow(s: Ctx): Promise<string> {
   // A bot's face drawn by BotFace in MOSS Code (its own drawing of the same name, as MOSS draws hers: a canvas).
   const face = await page.eval<boolean>("!!document.querySelector('[data-canvas-bot-face] canvas')");
   if (!face) s.x.fail("BotFace drew no face in MOSS Code");
-  return `a fresh home: the canvas is the start page and the shell's own page shows nowhere, its + panel ${canvasNote}; the sidebar's New session opened the new session page and the start tab led back to the canvas; the canvas switched off: the shell's own new-session page, ${shellNote}, started ${started.id} in shell-work and the sidebar's New session came back to it; the fixture plugin's start entry installed: it is the start page, ${pluginNote}; an agent with no icon is the letter mark; BotFace drew a face${pictures.length > 0 ? `; pictures: ${pictures.length}` : ""}`;
+  return `a fresh home: the canvas is the start page and the shell's own page shows nowhere, its + panel ${canvasNote}; the sidebar's New session opened the new session page, whose words, selection and attached file were there again in a window that loaded anew, and the start tab led back to the canvas; the canvas switched off: the shell's own new-session page, ${shellNote}, started ${started.id} in shell-work and the sidebar's New session came back to it; the fixture plugin's start entry installed: it is the start page, ${pluginNote}; an agent with no icon is the letter mark; BotFace drew a face${pictures.length > 0 ? `; pictures: ${pictures.length}` : ""}`;
 }
 
 /** A render of the window in light and dark (a picture, never a check). */

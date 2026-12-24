@@ -1278,6 +1278,8 @@ describe("the E-M1 review's fixes", () => {
     s.rt.reportDrawn(at);
     expect([swaps(), later.length]).toEqual([[], 0]);
     refresh();
+    // The old one is told first, while it can still be reached.
+    expect(s.sent.slice(-2).map((x) => [x.to, x.m.type])).toEqual([[`${at.processId}:${at.routingId}`, "leaving"], [`${s.rootFrame.processId}:${s.rootFrame.routingId}`, "child-reload"]]);
     // Its size comes with the first thing it draws: not yet.
     bind();
     s.rt.reportSize(at, 820);

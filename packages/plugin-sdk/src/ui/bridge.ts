@@ -228,6 +228,8 @@ export type LayerMessage =
   /** A document that loads again stands there with all it draws (`reportDrawn`), so it may take the old one's place. `late`: it didn't say so in
    *  time, and takes the place all the same. */
   | { type: "child-drawn"; child: string; late?: true }
+  /** This document is loaded again in another: it stays on the screen until that one has drawn, and only the field the person types in goes on. */
+  | { type: "leaving" }
   /** A child frame holds unsaved work (`useHoldAwake`), or has none now: while it holds, or a frame under it does, the parent
    *  doesn't put it to sleep (§5.5). `survivesQuit`: every hold at or under it is one whose work comes back by itself, so
    *  nothing is asked before it closes. */

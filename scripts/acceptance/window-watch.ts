@@ -1,6 +1,6 @@
 // What a person sees of MOSS Code's window while its document loads again (a plugin put in, switched on or off): looked at over and over, only the document
 // that stands on the screen, and only what must not change under them: the sidebar with its sessions and the name at its foot, the bar's buttons, the
-// session's tab with its conversation, and the message box with what they were typing.
+// session's tab with its conversation, and the message box with what they were typing (but for digits: a row that types on meanwhile types those).
 import type { Cdp } from "./cdp";
 
 /** What stands on the screen now, in the words and counts a person would miss. */
@@ -10,7 +10,7 @@ const SEEN = `JSON.stringify({
   bar: document.querySelectorAll(".cl-window__bar button").length,
   tab: document.querySelectorAll(".cl-window__content .cl-agent-tab[data-place=main]").length,
   conversation: document.querySelectorAll(".cl-agent-tab .cl-conv, .cl-agent-tab iframe[data-moss-drawn]").length > 0 ? "drawn" : "nothing",
-  box: document.querySelector(".cl-composer textarea")?.value ?? "nothing",
+  box: document.querySelector(".cl-composer textarea")?.value.replace(/[0-9]+/g, "") ?? "nothing",
   foot: (document.querySelector(".cl-composer")?.innerText ?? "nothing").replace(/\\s+/g, " ").trim(),
   loading: /Loading…/.test(document.querySelector(".cl-window")?.innerText ?? "Loading…"),
 })`;

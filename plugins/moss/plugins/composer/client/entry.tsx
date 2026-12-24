@@ -28,7 +28,7 @@ import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { CHAT_LEVEL_WORDS, effortName, LEVEL_WORDS, modelName, type WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { MoveHere, useMoveSession } from "@waifucave/moss-plugin-sdk/move";
 import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
-import { Spot, useApprovals, useComposerHost, useDrawing, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useFill, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useApprovals, useCarried, useComposerHost, useDrawing, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useFill, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Composer } from "./Composer";
@@ -212,10 +212,15 @@ interface HeldFile {
   previewUrl?: string;
   /** Its bytes, read when it was attached (the send itself stays inside its key press or click). */
   bytes: Promise<Uint8Array>;
+  /** The same, once they are read. */
+  data?: Uint8Array;
   /** A part of a page: the page it is of, and what the page says there, a file of its own that goes along with the picture. */
   place?: string;
   words?: { name: string; data: Uint8Array };
 }
+
+/** One of them as another document can take it over. */
+type CarriedFile = Omit<HeldFile, "bytes" | "previewUrl" | "data"> & { data: Uint8Array };
 
 /** A part of a page the person pointed at in the browser panel (that panel's `PointedPart`). */
 export interface HandedPart { name: string; place: string; picture: Blob; words: { name: string; text: string } }
@@ -335,10 +340,13 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // What is attached with +, dropped or pasted: held here (bytes read at attach time, so the send stays inside its
   // own press), shown as chips by the composer, and sent with the words. Outside a coding session anything that is not a
   // PNG, JPEG or WebP picture is refused with a line; what is over the size or count bounds always is.
-  const [heldFiles, setHeldFiles] = useState<HeldFile[]>([]);
-  const held = useRef<HeldFile[]>([]);
+  // They are there again when the window loads anew.
+  const came = useCarried<CarriedFile[]>(`files:${props.session}`, () => held.current.flatMap(({ bytes: _, previewUrl: __, data, ...f }) => (data === undefined ? [] : [{ ...f, data }])));
+  const [heldFiles, setHeldFiles] = useState<HeldFile[]>(() => (came ?? []).map((f) => ({ ...f, bytes: Promise.resolve(f.data), ...(f.mediaType !== undefined ? { previewUrl: URL.createObjectURL(new Blob([f.data as Uint8Array<ArrayBuffer>], { type: f.mediaType })) } : {}) })));
+  const held = useRef<HeldFile[]>(heldFiles);
+  useEffect(() => { for (const f of heldFiles) if (f.data === undefined) void f.bytes.then((b) => { f.data = b; }, () => undefined); }, [heldFiles]);
   usePreviewUrls(heldFiles.map((f) => f.previewUrl));
-  const heldSeq = useRef(0);
+  const heldSeq = useRef(Math.max(0, ...heldFiles.map((f) => Number(f.id.split("-")[1]) || 0)));
   const takesFiles = kind === "coding";
   const [sending, setSending] = useState(false);
   const drop = useCallback((gone: (f: HeldFile) => boolean): void => {
@@ -899,6 +907,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       botName={props.bot.name}
       value={draft}
       fieldRef={field}
+      typesOn={`message:${props.session}`}
       onChange={(v) => { setNotice(undefined); setDraft(v); }}
       onSend={(message, o) => {
         // The user's own words, from inside this key press or click: the app's one door for them (`pill.send`).
