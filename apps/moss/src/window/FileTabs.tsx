@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { documentIcon } from "../../../../plugins/moss/plugins/shell/client/icons";
 import { bridge } from "./bridge";
+import { SoftEdge } from "./conversation/Conversation";
 import { FileView } from "./SideStrip";
 import type { Attachment, BotHomeView } from "../shared/view";
 
@@ -67,7 +68,7 @@ export function FilePage({ open, corner, strip }: { open: OpenFile; /** The bell
     <main className="file-page" aria-label={open.name}>
       {corner !== undefined ? <div className="conversation__actions">{corner}</div> : null}
       {strip}
-      {"file" in open ? <FileView bot={open.bot} file={open.file} /> : <HomeFile bot={open.bot} path={open.path} />}
+      {"file" in open ? <><FileView bot={open.bot} file={open.file} /><SoftEdge at="foot" /></> : <HomeFile bot={open.bot} path={open.path} />}
     </main>
   );
 }

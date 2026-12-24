@@ -25,6 +25,7 @@ import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/cl
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
 import { KeyCap, ReturnSign } from "../ReturnSign";
+import { documentIcon } from "../../../../../plugins/moss/plugins/shell/client/icons";
 import { FilePreview } from "../SideStrip";
 import { bubbleFill } from "./bubble";
 import { calm, JumpToEnd } from "./JumpToEnd";
@@ -40,7 +41,7 @@ import { bridge, dividerTime, shortTime } from "../bridge";
 import { MAC } from "../keys";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
-import type { Attached, BotRow, CardRow, Message, MossView } from "../../shared/view";
+import type { Attached, Attachment, BotRow, CardRow, Message, MossView } from "../../shared/view";
 import { MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "@waifucave/moss-protocol/status-line";
 import { lineChanged, play, shoot, type Shot } from "./motion";
@@ -460,7 +461,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
 }
 
 /** The soft edge of a conversation: what scrolls under it blurs a little more with each step (window.css). */
-const SoftEdge = ({ at }: { at: "top" | "foot" }) => <div className={`soft-edge soft-edge--${at}`} aria-hidden="true"><i /><i /><i /></div>;
+export const SoftEdge = ({ at }: { at: "top" | "foot" }) => <div className={`soft-edge soft-edge--${at}`} aria-hidden="true"><i /><i /><i /></div>;
 
 /** Older messages before the ones shown, each once (a message that came live while a page was read is not doubled). */
 export function merge(older: readonly Shown[], now: readonly Shown[]): Shown[] {
@@ -566,6 +567,36 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
   );
 });
 
+/** What the person sent with a message: pictures as pictures, files as cards, over the words. One with a picture of it opens (its tab). */
+function SentFiles({ files }: { files: readonly Attachment[] }) {
+  const open = useContext(FilePreview);
+  const pictures = files.filter((f) => f.kind === "image" && f.preview !== undefined), rest = files.filter((f) => !pictures.includes(f));
+  return (<>
+    {pictures.length > 0 ? (
+      <div className="sent-pictures" data-several={pictures.length > 1 || undefined}>
+        {pictures.map((f, i) => <button key={`${f.name}-${i}`} type="button" className="reply-files__picture" title={f.name} aria-label={`Open ${f.name}`} onClick={() => open?.(f)}><img className="reply-files__img" src={f.preview} alt={f.name} /></button>)}
+      </div>
+    ) : null}
+    {rest.map((f, i) => {
+      const inside = <><span className="attachment__icon" aria-hidden="true">{documentIcon(f.name, 20)}</span><span className="attachment__text"><span className="attachment__name">{f.name}</span><span className="attachment__kind">{kindOf(f.name)}</span></span></>;
+      return f.preview !== undefined && open !== undefined
+        ? <button key={`${f.name}-${i}`} type="button" className="reply-files__chip attachment" data-attachment={f.kind} title={f.name} aria-label={`Open ${f.name}`} onClick={() => open(f)}>{inside}</button>
+        : <div key={`${f.name}-${i}`} className="attachment" data-attachment={f.kind}>{inside}</div>;
+    })}
+  </>);
+}
+
+/** Something attached to the message that is being written: a picture small, a file by its kind and name, and the cross that takes it out. */
+function Staged({ item, onRemove }: { item: Attached; onRemove: () => void }) {
+  const picture = item.kind === "image" && item.preview !== undefined;
+  return (
+    <span className="staged__item" role="listitem" data-kind={picture ? "picture" : "file"} title={item.name} {...(item.kind === "file" ? { "data-attached-file": "" } : {})}>
+      {picture ? <img src={item.preview} alt={item.name} /> : <><span className="attachment__icon" aria-hidden="true">{documentIcon(item.name, 20)}</span><span className="attachment__text"><span className="attachment__name">{item.name}</span><span className="attachment__kind">{kindOf(item.name)}</span></span></>}
+      <button type="button" className="staged__remove" aria-label={`Remove ${item.name}`} title="Remove" onClick={onRemove}><MossIcon name="close" size={picture ? 14 : 20} /></button>
+    </span>
+  );
+}
+
 /** A bot's reply in its bubbles, one for each paragraph, its components between them. */
 const PIECES = [replyPieces];
 
@@ -581,17 +612,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
   return (<>
     {props.begins !== undefined ? <p className="messages__time">{props.begins}</p> : null}
     <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id} data-live={m.live || undefined} data-sent={m.sent || undefined}>
-      {m.from !== "bot" && m.files?.map((f, i) => (
-        <div key={`${f.name}-${i}`} className="attachment" data-attachment={f.kind}>
-          <span className="attachment__icon" aria-hidden="true">
-            <MossIcon name="file" size={20} />
-          </span>
-          <span className="attachment__text">
-            <span className="attachment__name">{f.name}</span>
-            <span className="attachment__kind">{kindOf(f.name)}</span>
-          </span>
-        </div>
-      ))}
+      {m.from !== "bot" && m.files !== undefined && m.files.length > 0 ? <SentFiles files={m.files} /> : null}
       {m.text !== "" && m.from === "bot"
         ? <AccentContext.Provider value={props.accent}><MarkdownText text={wholeTable(m.text)} rehypePlugins={PIECES} onOpenLink={openLink} renderFence={fence => fence.language === "moss-bot" ? <BasicReply fence={fence} message={m} bot={props.asker} {...(props.replied !== undefined ? { replied: props.replied } : {})} /> : fence.language?.startsWith(OWN) ? <CodeBlock fence={fence} /> : openUIFence(fence)} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider>
         : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <PersonAnswer m={m} />
@@ -890,8 +911,8 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_HEIGHT)}px`;
   }, [text]);
-  const [images, setImages] = useState<{ id: string; name: string }[]>([]);
-  const [files, setFiles] = useState<{ id: string; name: string }[]>([]);
+  const [images, setImages] = useState<Attached[]>([]);
+  const [files, setFiles] = useState<Attached[]>([]);
   const [why, setWhy] = useState<string | undefined>(undefined);
   const [holding, setHolding] = useState(false);
   /** The dimmed microphone was pressed: why it is dimmed stands above the box. */
@@ -990,7 +1011,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
           {said.settings === "voice" && props.onVoiceSettings !== undefined ? <>{" "}<button type="button" className="composer__why-open" onClick={props.onVoiceSettings}>Open Settings</button></> : null}
         </p>
       ) : why === undefined && dimmed && props.talk?.ready === false ? <p className="composer__why" role="status">{props.talk.why}</p> : null}
-      {images.length > 0 || files.length > 0 ? (
+      {props.compact && (images.length > 0 || files.length > 0) ? (
         <div className="composer__files">
           {images.map((i) => (
             <span key={i.id} className="file-chip">
@@ -1007,6 +1028,12 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
         </div>
       ) : null}
       <UltraThinMaterial surface="composer" className="composer__box">
+        {!props.compact && (images.length > 0 || files.length > 0) ? (
+          <div className="staged" role="list" aria-label="Attached">
+            {images.map((i) => <Staged key={i.id} item={i} onRemove={() => { drop(i.id); setImages((now) => now.filter((x) => x.id !== i.id)); }} />)}
+            {files.map((f) => <Staged key={f.id} item={f} onRemove={() => { drop(f.id); setFiles((now) => now.filter((x) => x.id !== f.id)); }} />)}
+          </div>
+        ) : null}
         <button type="button" className="icon-button" aria-label="Attach files" title="Attach files" onClick={() => void attach()}>
           <MossIcon name="plus" size={props.compact ? 17 : 24} />
         </button>

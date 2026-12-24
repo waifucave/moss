@@ -154,3 +154,16 @@ As on the iPad: a glass circle of 44 in the middle, 10 over the message box, onc
 ## Links (the owner's word, 2026-12-23)
 
 A link shows its words alone, underlined, on every surface; no address follows it. On the Mac the address shows under the pointer. The same holds for a card's rows and buttons that open a page. Two things still name the site, as it is their content: a card that is a list of links, and a coding reply's "Source" link.
+
+## Pictures and files the person sends (Mac)
+
+| What | How |
+|---|---|
+| In the message box | over the words, inside the box: one row, 6 apart, that scrolls when there are more than fit; the box grows by 64 and shrinks again when the last is taken out or sent |
+| A picture there | 56 square, corner 14 continuous, the cards' rim; the cross (14) in a dark circle of 20, 4 from its upper right corner |
+| A file there | 56 high, up to 280 wide: its sign, name and kind, and a cross of 20 in a square of 28; a longer name fades at its end |
+| Sent | over the words, at the right: pictures first, then files, 4 to 5 apart, then the bubble. One picture is 280 wide; several stand side by side, 150 high. Files are the same cards as a bot's. No bubble when there are no words |
+| Pressed | a sent picture or file opens as a tab in the top bar |
+| A file's page | the file runs on under Open and Show in folder and fades there as a chat does under the message box, never a cut edge; a picture stands whole in the middle. What the person sent has no buttons |
+
+To build: the app's main process gives no picture of an attached file yet (`Attached.preview`), nor the engine one of a sent file (`images[].preview`, `files[].preview` on `user_message`); without one, a picture shows as a card with its name. iPad and iPhone still have their attachments over the box, not in it. The menu bar's small box keeps its plain chips.

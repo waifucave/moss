@@ -45,6 +45,10 @@ const FOUND: Record<string, [hours: number, text: string, files: [name: string, 
 };
 /** A file with a long name in every bot's folder. */
 const LONG = "Everything we still have to buy before the weekend on the coast.md";
+const SAMPLES: [name: string, picture: string, kind: "image" | "file"][] = [["Lighthouse room.jpg", "lighthouse", "image"], ["Dune cabin.jpg", "dunes", "image"], ["Receipts December.csv", "receipts", "file"]];
+/** The bot the person sends pictures and files to; opening it also puts some in the message box (app.tsx). */
+const WITH_FILES = "wren";
+const small = async (picture: string): Promise<string> => Buffer.from(await Bun.file(`${import.meta.dir}/pictures/${picture}.jpg`).arrayBuffer()).toString("base64");
 /** The bot whose conversation has every component. */
 const ALL_OF_THEM = "fig";
 const ANSWERS = [
@@ -74,6 +78,21 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
   for (const [bot, talk] of Object.entries(MORE)) {
     for (const [who, text] of talk) fake.say(bot, who === "user" ? { type: "user_message", text, clientName: "MOSS" } : { type: "assistant_message", text });
   }
+  // What the person sends with a message: one picture, several, files, and both.
+  const mine = async (text: string, images: string[], files: [name: string, page: string][] = []): Promise<void> => {
+    fake.say(WITH_FILES, { type: "user_message", text, clientName: "MOSS",
+      ...(images.length > 0 ? { images: await Promise.all(images.map(async (p) => ({ path: `/sample/${p}.jpg`, preview: await small(p) }))) } : {}),
+      ...(files.length > 0 ? { files: await Promise.all(files.map(async ([name, page]) => ({ path: `/sample/${name}`, preview: await small(page) }))) } : {}) });
+  };
+  const back = (text: string): void => { fake.say(WITH_FILES, { type: "assistant_message", text }); };
+  await mine("Is this the house we stayed in last year?", ["harbour"]);
+  back("Yes, the harbour house. You had the room on the left.");
+  await mine("Which of these should go on the cover?", ["cover-one", "cover-two", "cover-three"]);
+  back("The second. The night sky leaves room for a title.");
+  await mine("Here are the receipts for December.", [], [["Receipts December.csv", "receipts"], ["Paper receipts.pdf", "scan"]]);
+  back("Got them. Everything adds up to **$412.60**.");
+  await mine("And this one belongs to the trip.", ["dunes"], [["Train tickets.pdf", "ticket"]]);
+  back("Filed with the trip.");
   // Every component a bot can put in a reply, in one conversation.
   const shots = await Promise.all(PICTURES.map(async ([name, picture], i) => ({ n: i + 1, name, kind: "picture", state: "ok", preview: Buffer.from(await Bun.file(`${import.meta.dir}/pictures/${picture}.jpg`).arrayBuffer()).toString("base64") })));
   const sheet = [{ n: 1, name: "Receipts December.csv", kind: "file", state: "ok" }];
@@ -120,6 +139,7 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
  *  microphone) does nothing here. */
 export function bridgeOver(engine: MossEngine, fake: FakeEngine): MossBridge {
   let turn = 0;
+  const attached = new Map<string, { path: string; preview: string }>();
   /** A bot that is stopped: its sample turn ends where it is. */
   const quiet = (bot: string): void => {
     turn++;
@@ -145,12 +165,24 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine): MossBridge {
   return {
     view: async () => engine.view(), onView: (fn) => engine.onView(fn), showing: () => {}, pendingShow: async () => undefined, onShow: none,
     conversation: (bot, before) => engine.conversation(bot, before), onMessage: (fn) => engine.onMessage(fn), onConversationReset: (fn) => engine.onConversationReset(fn),
-    send: async (bot, text) => {
-      const sent = await engine.send(bot, text.trim() === "" ? "(a file)" : text, crypto.randomUUID());
+    send: async (bot, text, images, files) => {
+      const those = (ids: readonly string[] | undefined) => (ids ?? []).flatMap((id) => attached.get(id) ?? []);
+      const pictures = those(images), papers = those(files);
+      if (pictures.length + papers.length > 0) {
+        fake.say(bot, { type: "user_message", text, clientName: "MOSS", ...(pictures.length > 0 ? { images: pictures } : {}), ...(papers.length > 0 ? { files: papers } : {}) });
+        void answerSoon(bot);
+        return { ok: true };
+      }
+      const sent = await engine.send(bot, text, crypto.randomUUID());
       if (sent.ok) void answerSoon(bot);
       return sent;
     },
-    pickAttachments: async () => [{ id: crypto.randomUUID(), name: "Receipts.pdf", kind: "file" }], dropAttachments: async () => [], releaseAttachments: () => {},
+    // The plus attaches the same samples each time.
+    pickAttachments: async () => Promise.all(SAMPLES.map(async ([name, picture, kind]) => {
+      const id = crypto.randomUUID(), preview = await small(picture);
+      attached.set(id, { path: `/sample/${name}`, preview });
+      return { id, name, kind, preview: `data:image/jpeg;base64,${preview}` };
+    })), dropAttachments: async () => [], releaseAttachments: (ids) => { for (const id of ids) attached.delete(id); },
     createBot: (name, model, face, effort, instructions) => engine.createBot(name, model, face, effort, instructions),
     markRead: (bot) => engine.markRead(bot, Date.now()), placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
     routines: (bot) => engine.routines(bot), routineInstructions: (bot, id) => engine.routineInstructions(bot, id), runRoutine: (id) => engine.runRoutine(id), editRoutine: (bot, id, patch) => engine.editRoutine(bot, id, patch),

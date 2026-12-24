@@ -11,7 +11,7 @@ const look = () => {
   const b = box();
   if (b) {
     const r = b.getBoundingClientRect();
-    const said = over ? { height: Math.max(46, b.querySelector("textarea")?.offsetHeight ?? 46) } : { x: r.x, y: r.y, w: r.width, h: r.height, bot: bot(), away: covered(b, r), side: document.querySelector(".window")?.hasAttribute("data-side") === true };
+    const said = over ? { height: Math.max(46, b.querySelector("textarea")?.offsetHeight ?? 46) + (b.querySelector(".staged")?.offsetHeight ?? 0) } : { x: r.x, y: r.y, w: r.width, h: r.height, bot: bot(), away: covered(b, r), side: document.querySelector(".window")?.hasAttribute("data-side") === true };
     const text = JSON.stringify(said);
     if (text !== last) { last = text; ipcRenderer.send(over ? "over" : "page", said); }
   }

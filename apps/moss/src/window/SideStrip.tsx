@@ -101,11 +101,11 @@ export function FileView({ bot, file }: { bot: string; file: Attachment }) {
       <div className="side__sheet" data-kind={file.kind}>
         {file.preview !== undefined ? <img src={file.preview} alt={file.name} /> : <None more="Open it to see it in its own app."><MossIcon name="file" size={44} />{kindOf(file.name)}</None>}
       </div>
-      <footer>
+      {file.n === undefined ? null : <footer>
         <button type="button" className="side__do" onClick={() => act("open")}>Open</button>
         <button type="button" className="side__do" onClick={() => act("reveal")}>Show in folder</button>
         {failed ? <p role="alert">It couldn’t be opened. It may have been moved.</p> : null}
-      </footer>
+      </footer>}
     </div>
   );
 }

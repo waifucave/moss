@@ -83,6 +83,12 @@ async function start(): Promise<void> {
   await Promise.all([styles(), connect()]);
   const { App } = await import("../src/window/App");
   createRoot(document.getElementById("mock")!).render(<App />);
+  // Wren's conversation shows what is attached to a message that is being written: opening it presses the plus once.
+  let pressed = false;
+  setInterval(() => {
+    const add = document.querySelector<HTMLButtonElement>(".conversation:not([hidden]) textarea[aria-label='Message Wren']")?.closest(".composer__box")?.querySelector<HTMLButtonElement>("[aria-label='Attach files']");
+    if (add == null) pressed = false; else if (!pressed) { pressed = true; add.click(); }
+  }, 300);
   window.parent.postMessage({ ready: true }, location.origin);
 }
 void start();
