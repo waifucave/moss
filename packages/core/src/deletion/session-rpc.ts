@@ -2,6 +2,7 @@
 // the engine's card) or their own terminal. The host deletes the transcript (and the sessions it started); what is kept
 // beside each goes after (`session-files.ts`); a bot's conversation then opens again, empty.
 import { SESSIONS_METHODS, type SessionView } from "@waifucave/moss-protocol";
+import { awayError } from "../links/away";
 import { ContractError } from "../contracts/common";
 import { handler, type CardOpener, type MethodHandler } from "../devices/rpc";
 import { byThePerson } from "./person";
@@ -40,7 +41,7 @@ export interface SessionDeletionMethodsDeps {
   computer?(): string;
   /** A coding session another environment keeps, deleted there (the link's `session.delete`): `up` whether that one can be reached
    *  now, `delete` deletes it; one that isn't there any more is fine. */
-  there?: { up(computer: string): boolean; delete(computer: string, id: string): Promise<void> };
+  there?: { up(computer: string): boolean; /** Whether it was one of the person's environments and isn't any more. */ out?(computer: string): boolean; delete(computer: string, id: string): Promise<void> };
   /** The computers that run agents for sessions kept here. */
   placed?: PlacedDeps;
   /** What was deleted, for whoever keeps a list of sessions' files. */
@@ -117,8 +118,6 @@ const filesOf = (deps: Pick<SessionDeletionMethodsDeps, "home" | "files" | "log"
 const keptByMoss: ReadonlySet<string> = new Set([MOSS_CODE_ID, IN_PROCESS_BACKEND_ID]);
 export const AGENT_KEEPS = "what an agent of another maker keeps in its own files";
 
-const notNow = (computer: string): string => `${computer} has this session and can't be reached now. Delete it when it is back.`;
-
 /** The keeper's side of `there.delete`: a coding session this computer keeps, which the person deleted on another of theirs. */
 export async function deleteKeptHere(deps: SessionDeletionMethodsDeps, id: string): Promise<{ ok: true }> {
   const v = deps.host.get(id);
@@ -149,7 +148,7 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
       }
       if (!main && deps.computer !== undefined && v.computer !== undefined && v.computer !== deps.computer()) {
         if (v.kind !== "coding" || deps.there === undefined || deps.host.runsElsewhere?.(p.id) !== true) throw new ContractError("refused", `this session runs on ${v.computer}: delete it there`);
-        if (!deps.there.up(v.computer)) throw new ContractError("computer_offline", notNow(v.computer));
+        if (!deps.there.up(v.computer)) throw awayError(v.computer, { out: deps.there.out, there: "this session is there", then: "Delete it when it is back." });
         kept = v.computer;
       }
       const name = (v.title ?? "").trim() || (main ? (v.bot ?? p.id) : p.id);

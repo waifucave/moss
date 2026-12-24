@@ -141,6 +141,9 @@ describe("a coding session's card on the person's other environment", () => {
     expect(await said()).toEqual(["Laptop", "Laptop"]);
     expect([w.app, w.itsPhone, w.onlyHere].map((c) => c.got.map((e) => e.type))).toEqual([["card_requested", "card_requested"], ["card_requested", "card_requested"], []]);
     expect(await w.call(w.app, "card.answer", await w.signed(card, w.yes(card)))).toEqual({ accepted: false, reason: "Laptop can't be reached now, and this is answered there. Try again when it is back." } as never);
+    w.link.paired = false;
+    expect(await w.call(w.app, "card.answer", await w.signed(card, w.yes(card)))).toEqual({ accepted: false, reason: "Laptop isn't one of your environments any more, and this is answered there." } as never);
+    w.link.paired = true;
     expect(await w.list()).toEqual([card.id]);
     // Back before anything happened there: it can be answered again, and says nothing any more.
     w.link.up = true;
