@@ -118,6 +118,11 @@ class CodeEndToEndTest {
             client.setSessionLevel(levelSession, "automatic", true)
             Log.i(TAG, "the level automatic was taken after the confirmation")
 
+            // A chat begun from the phone: the environment gives it a folder of its own.
+            val chatId = client.startSession(StartRequest("moss-code", client.sessions().first { it.id == levelSession }.computer, "", chat = true))
+            assertTrue(client.sessions().first { it.id == chatId }.chat)
+            Log.i(TAG, "a chat was begun")
+
             // Exercise the generated Kotlin binding and paired calls through the same engine as the desktop.
             val coding = client.sessions().first { it.id == levelSession }
             assertTrue(client.backends().any { it.id == "fake-agent" && it.canOrchestrate })

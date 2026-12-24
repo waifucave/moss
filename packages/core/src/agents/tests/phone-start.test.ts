@@ -212,7 +212,7 @@ describe("what a phone's start is not", () => {
     expect(coding(w)).toHaveLength(1);
   });
 
-  test("never another computer: a phone naming one is refused before anything opens; the desktop's own door to another environment is the desktop's", async () => {
+  test("another computer this one has no way to: a phone naming it is refused before anything opens", async () => {
     const { w, p, refusal } = await make({ otherComputers: { Laptop: "/nowhere" } });
     const named = await refusal(p.caller(), { computer: "Laptop", root: "home/Laptop/project1" });
     expect(named).toMatchObject({ code: "refused", message: expect.stringContaining("linked to (Studio)") });

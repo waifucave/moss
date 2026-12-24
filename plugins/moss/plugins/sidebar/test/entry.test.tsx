@@ -764,6 +764,8 @@ test("a session with no folder uses the same page, and a button opens it: Move h
   const page = screen.getByRole("dialog");
   expect(page.textContent).toContain("The whole conversation goes to Studio.");
   expect(page.textContent).not.toContain("folder");
+  // The shared window, with the keyboard in it.
+  expect([page.classList.contains("cl-over"), document.activeElement === page]).toEqual([true, true]);
   await act(async () => { fireEvent.click(within(page).getByRole("button", { name: "Move to Studio" })); await settle(); });
   expect(asked.find(([m]) => m === "session.moveGo")).toEqual(["session.moveGo", { id: "chat-1", take: [] }]);
 });

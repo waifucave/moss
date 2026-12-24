@@ -222,6 +222,10 @@ describe("the composer entry", () => {
     await mount(agent, { task: true });
     const said = () => [screen.getByRole<HTMLTextAreaElement>("textbox").placeholder, document.querySelector("[data-level]") !== null];
     expect(said()).toEqual(["Message this agent", false]);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
+    cleanup();
+    await mount({ ...agent, status: "prompting" }, { task: true });
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull(); // its head has it
     cleanup();
     await mount(agent);
     expect(said()[1]).toBe(true);
@@ -943,7 +947,7 @@ describe("the composer entry", () => {
         // The largest first, and none that is empty.
         ["Messages569.9K81.4%", "MCP tools22.5K3.2%", "System tools18.6K2.7%", "Memory files16.4K2.3%", "Skills10K1.4%", "Agents10K1.4%", "System prompt3.1K0.4%"],
         ["Auto-compact buffer33K4.7%", "Free space16.5K2.4%"],
-        ["MCP tools (when needed)466.2K\u2014", "System tools (when needed)17.8K\u2014"],
+        ["MCP tools (as needed)466.2K\u2014", "System tools (as needed)17.8K\u2014"],
       ]);
       expect(card().querySelector(".cl-composer__context-foot")!.textContent).toBe("Auto-compacts soonCompact session");
       const list = screen.getByRole("button", { name: /^MCP tools ?1$/, expanded: false });
