@@ -33,6 +33,7 @@ import { readReviewTree, REVIEW_CHANGED, type PluginReviews, type ReviewTree } f
 import { folderTreeHash } from "../registry/tree";
 import { manifestPathIn } from "../old-names";
 import { homedir } from "node:os";
+import { connectorList } from "../registry/connector-list";
 import { installWrapped } from "../registry/wrap";
 import { DataFolderBusy, forgetRemovedPlugin, hasRemovingMark, removingMarkIsBound, pendingRemovals, RemovalIncomplete, settleMarkedRemoval } from "../registry/leftovers";
 import { redactReadText } from "../computer-use/browser/http-read";
@@ -425,6 +426,7 @@ export function pluginRegistryMethods(o: {
       const partly = partlyRemovedIds(o.home, all);
       return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r), partlyRemoved: true as const } : summaryOf(r))), adultConfirmed: registry.adultConfirmed };
     }),
+    [M.pluginConnectorList.name]: handler(M.pluginConnectorList, () => ({ connectors: connectorList(registry.list()) })),
     [M.pluginGet.name]: handler(M.pluginGet, ({ id }) => {
       const r = must(id);
       const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id));
@@ -843,7 +845,7 @@ export const PLUGIN_METHOD_NAMES: readonly string[] = [
   "plugin.renameFolder", "plugin.confirmAdult", "plugin.dev.list", "plugin.dev.add", "plugin.dev.remove", "plugin.dev.renew",
   "plugin.index.list", "plugin.index.add", "plugin.index.remove", "plugin.index.search", "point.list", "point.active.list", "point.active.set", "command.list",
   "command.run", "glossary.query", "plugin.ui", "plugin.layer.api", "plugin.layer.call", "plugin.layer.watch", "plugin.layer.unwatch", "notify.send", "plugin.iconSource",
-  "plugin.review",
+  "plugin.review", "plugin.connector.list",
 ];
 
 /** What a method answers before the registry opens. */
@@ -855,6 +857,7 @@ export function beforePluginsOpen(method: string): unknown {
   if (method === "plugin.dev.list") return { folders: [] };
   if (method === "plugin.index.list") return { indexes: [] };
   if (method === "plugin.index.search") return { entries: [] };
+  if (method === "plugin.connector.list") return { connectors: connectorList([]) };
   if (method === "point.list") return { points: [] };
   if (method === "point.active.list") return { points: [] };
   if (method === "command.list") return { commands: [] };
