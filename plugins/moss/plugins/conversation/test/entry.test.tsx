@@ -49,6 +49,15 @@ describe("project", () => {
     expect(failed.items.find((i): i is ToolItem => i.kind === "tool")?.call.status).toBe("failed");
   });
 
+  test("a provider asked again is said from the second time on, and no longer once words come", () => {
+    const asked = (attempt: number) => ev("provider_retry", { attempt, maxRetries: 10, retryDelayMs: 1_000, status: null, message: "unknown" });
+    const begun = [ev("user_message", { text: "go" }), ev("turn_started")];
+    expect(project([...begun, asked(1)]).turn.phase).toBe("thinking");
+    expect(project([...begun, asked(1), asked(2)]).turn).toMatchObject({ running: true, phase: "retrying", retry: { attempt: 2, maxRetries: 10, status: null, forMs: 6_000 } });
+    expect(project([...begun, asked(2), ev("assistant_delta", { delta: "Yes" })]).turn.phase).toBe("working");
+    expect(project([...begun, ev("turn_completed", { stopReason: "end_turn" }), asked(3)]).turn.running).toBe(false);
+  });
+
   test("a session opened while it writes shows the answer from its first word, goes on in the same row, and is never shortened by the same news told again", () => {
     const said = (events: CoreEvent[]) => project(events).items.filter((i): i is BotItem => i.kind === "bot").map((i) => [i.text, i.streaming === true]);
     const opened = [ev("turn_started"), ev("reply_bubble", { first: true, text: "Year one. The shop" }), ev("assistant_delta", { delta: " opened" })];

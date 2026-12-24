@@ -1690,6 +1690,12 @@ export class DurableSessionHost implements SessionHost {
     if (this.graph.has(id)) this.graph.taskStarted(id, task);
   }
 
+  /** The provider is asked again for the turn that runs: told live to whoever follows, never recorded. */
+  retrying(id: string, retry: { attempt: number; maxRetries: number; retryDelayMs: number; status: number | null; message: string }): void {
+    const s = this.#sessions.get(id);
+    if (s?.running !== undefined) this.#emitLive(s, { type: "provider_retry", threadId: "main", ...retry });
+  }
+
   taskEnded(id: string, task: string, failed = false): void {
     this.#agentEnded(id, task, failed);
     this.tasks.ended(id, task, failed);

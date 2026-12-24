@@ -1036,6 +1036,17 @@ describe("approvals", () => {
     }
   });
 
+  test("a turn whose provider can't be reached says so, until the provider answers", async () => {
+    const turn = (attempt: number) => ({ running: true, phase: "retrying" as const, startedAt: 1_000, retry: { attempt, maxRetries: 10, status: null, forMs: 60 } });
+    const { container, rerenderWith } = await renderSettled({ items: [user(at(0, 1, 0), "Is the shop reachable")], turn: turn(3) });
+    const line = () => container.querySelector(".cl-conv-working")!.textContent;
+    expect(line()).toContain("Can't reach the provider, trying again (3 of 10)");
+    await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
+    expect(line()).not.toContain("trying again");
+    await rerenderWith({ items: [user(at(0, 1, 0), "Is the shop reachable")], turn: turn(4) });
+    expect(line()).toContain("trying again (4 of 10)");
+  });
+
   test("a card is seen once it is whole: held back until its last frame is in, then for good; one that never gets there is shown after a moment", async () => {
     const { container, unmount } = await renderSettled({ items: APPROVAL_PENDING });
     const card = () => container.querySelector<HTMLElement>('.cl-conv-approval[data-state="pending"]')!;

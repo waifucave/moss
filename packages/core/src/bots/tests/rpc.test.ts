@@ -357,6 +357,11 @@ describe("the sessions area's methods", () => {
     say(" in May.");
     await flush();
     expect(words(early).filter(([type]) => type === "reply_bubble")).toEqual([]);
+    // The provider asked again is told live to the window too, and the log has nothing of it.
+    b.host.retrying("s_code", { attempt: 2, maxRetries: 10, retryDelayMs: 800, status: null, message: "unknown" });
+    await flush();
+    for (const got of [late, page]) expect(got.at(-1)).toMatchObject({ type: "provider_retry", attempt: 2, maxRetries: 10, status: null });
+    expect((await call(M.sessionHistory, { id: "s_code", limit: 500 })).events.some((e) => e.type === "provider_retry")).toBe(false);
     for (const got of [late, page]) expect(words(got)).toEqual([["reply_bubble", "Year one. The shop opened"], ["assistant_delta", " in May."]]);
     d.emit({ type: "assistant_message", threadId: "main", text: "Year one. The shop opened in May." });
     await flush();

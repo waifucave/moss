@@ -92,6 +92,8 @@ function pictureUrl(e: CoreEvent): string | undefined {
 }
 
 /** The longest command a call keeps for its opened row. */
+/** After its wait an asked-again provider either fails again (the next word of it) or answers: with nothing said for this long, it answers. */
+const RETRY_ANSWERS_MS = 5_000;
 const COMMAND_MAX = 8_000;
 
 /** What a call's own arguments say of it: which known tool it is under an agent's name for it, what it is for, and its command. */
@@ -284,6 +286,13 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           streaming = item.id;
         }
         turn = { running: true, phase: "working" };
+        break;
+      }
+      // The provider is asked again. (The first time is over in a moment: only from the second on is it worth a word.)
+      case "provider_retry": {
+        const attempt = num(e.attempt), maxRetries = num(e.maxRetries);
+        if (!turn.running || attempt === undefined || attempt < 2 || maxRetries === undefined) break;
+        turn = { running: true, phase: "retrying", retry: { attempt, maxRetries, status: num(e.status) ?? null, forMs: (num(e.retryDelayMs) ?? 0) + RETRY_ANSWERS_MS } };
         break;
       }
       // The answer so far, told once as the window starts to follow a session that writes: what it holds from its first word. Never less than what

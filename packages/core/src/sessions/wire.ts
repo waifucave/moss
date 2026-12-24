@@ -184,9 +184,9 @@ export function readsSealed(caller: Caller): boolean {
   return caller.kind === "user" && caller.client !== "cli";
 }
 
-/** The streaming events a caller gets: everything for the user's own clients, only the reply's text otherwise. */
+/** The streaming events a caller gets: everything for the user's own clients, only the reply's text and that the provider is asked again otherwise. */
 export function transientFor(caller: Caller, type: string): boolean {
-  return readsSealed(caller) || type === "assistant_delta";
+  return readsSealed(caller) || type === "assistant_delta" || type === "provider_retry";
 }
 
 function turnCompletedStopReason(reason: TurnEnd["reason"]): "end_turn" | "aborted" | "error" {
