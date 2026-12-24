@@ -17,6 +17,8 @@ data class MessageBox(
     val waiting: List<Waiting> = emptyList(),
     /** How much of the context's window is used (0 to 1); `null` when the agent reports none. */
     val used: Double? = null,
+    /** The folders it works in beside its own; `null`: it can't be given any. */
+    val folders: List<String>? = null,
 ) {
     data class Command(val name: String, val description: String = "", val hint: String? = null, val skill: Boolean = false)
     /** `seq`: the place it was first shown at. */
@@ -40,6 +42,10 @@ sealed class BoxAct {
     data object Compact : BoxAct()
     /** A side chat beside the session; its id comes back. */
     data object SideChat : BoxAct()
+    /** Another version of a chat, up to the person's message at this place, which they write anew; its id comes back. */
+    data class Anew(val seq: Long) : BoxAct()
+    /** A folder of its environment's home it works in beside its own, given ([on]) or taken back; the folder itself is left as it is. */
+    data class Folder(val path: String, val on: Boolean) : BoxAct()
 }
 
 /** One line the box takes after a `/`. */
@@ -158,4 +164,6 @@ sealed class BoxPanel {
     data object Changes : BoxPanel()
     /** `unsent`: words that didn't go when it was begun; they wait in its box. */
     data class SideChat(val id: String, val unsent: String?) : BoxPanel()
+    /** Another version of this chat, at the message with this place. `unsent`: words that didn't go there. */
+    data class Version(val id: String, val at: Long?, val unsent: String?) : BoxPanel()
 }

@@ -49,6 +49,8 @@ code_pictures() {
     args+=("-only-testing:MOSSCodeUITests/CodeLayoutPictures/$test")
   done
   log="$DD/code-layout-$ap.log"
+  # End the picture drawn last before XCTest takes over the app: it can't always end one that simctl started.
+  xcrun simctl terminate "$SIM" "$CODE" 2>/dev/null || true
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "id=$SIM" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
     -parallel-testing-enabled NO "${args[@]}" > "$log" 2>&1 || {
@@ -76,6 +78,9 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-plus) test=testPlus ;;
       chats-menu) test=testChat ;;
       chats-choose) test=testChatChoice ;;
+      chats-move) test=testMove ;;
+      chats-move-ready) test=testMove ;;
+      chats-folders) test=testFolders ;;
       layout-changes) test=testChanges ;;
       layout-files) test=testFiles ;;
       layout-options) test=testOptions ;;
@@ -287,6 +292,9 @@ for AP in light dark; do
   shoot $AP code $CODE project-lead -screen session -open c5 -scenario projects
   shoot $AP code $CODE project-approval -screen session -open c2 -scenario projects
   shoot $AP code $CODE project-canvas -screen canvas -scenario projects
+  shoot $AP code $CODE card-held -screen session -open c1 -scenario heldCard
+  shoot $AP code $CODE card-away -screen session -open c1 -scenario cardAway
+  shoot $AP code $CODE card-there -screen session -open c1 -scenario answerThere
   shoot $AP code $CODE chats-list -screen sessions -scenario chats
   shoot $AP code $CODE chats-open -screen session -open chat1 -scenario chats
   shoot $AP code $CODE chats-start -screen home -scenario chats
@@ -294,7 +302,16 @@ for AP in light dark; do
   shoot $AP code $CODE chats-level -screen session -open chat1 -scenario chats -controls permission
   shoot $AP code $CODE chats-menu
   shoot $AP code $CODE chats-choose
+  if [ "$LABEL" = after ] || grep -q 'func testMove(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    shoot $AP code $CODE chats-move
+    shoot $AP code $CODE chats-move-ready
+  fi
+  if [ "$LABEL" = after ] || grep -q 'func testFolders(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+    shoot $AP code $CODE chats-folders
+  fi
   shoot $AP code $CODE chats-environments -screen environments -scenario chats
+  shoot $AP code $CODE chats-versions -screen session -open chat1b -scenario chatVersions
+  shoot $AP code $CODE chats-versions-list -screen sessions -scenario chatVersions
   shoot $AP code $CODE new-replies-line -screen session -open c1 -scenario newRepliesDone
   shoot $AP code $CODE new-replies-count -screen session -open c1 -scenario newReplies -scrollTo 'c1#2'
   shoot $AP code $CODE new-replies-done -screen session -open c1 -scenario newRepliesDone -scrollTo 'c1#2'

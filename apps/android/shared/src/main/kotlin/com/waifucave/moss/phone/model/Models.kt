@@ -329,6 +329,8 @@ data class SessionRow(
     val seen: Long? = null,
     /** A chat: it has a folder of its own that says nothing to the person, so none is shown and it is listed with the chats. */
     val chat: Boolean = false,
+    /** Another version of a chat, from a message the person wrote anew. */
+    val version: ChatVersion? = null,
 ) {
     /** What it is called while it has no title. */
     val untitled: String get() = if (chat) "New chat" else "Untitled"
@@ -410,6 +412,8 @@ data class Card(
      *  (`AccessCard`). */
     val access: String? = null,
     val accessRow: String? = null,
+    /** The environment that takes the answer, while it can't be reached. */
+    val away: String? = null,
 ) {
     /**
      * Why this card can't be approved here, in one line, or null. Only a card that is broken: no answer to give, an answer or a box
@@ -586,6 +590,8 @@ enum class StartError {
     notInstalled,
 }
 class StartException(val error: StartError) : Exception(error.name)
+/** An environment said why it didn't do it, in words for the person. */
+class EnvironmentRefused(val words: String) : Exception(words)
 
 // Composer
 

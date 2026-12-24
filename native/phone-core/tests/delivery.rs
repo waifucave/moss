@@ -94,12 +94,12 @@ fn a_turn_started_names_the_messages_it_starts_with() {
 #[test]
 fn a_refused_agent_start_decodes_and_a_bad_one_does_not() {
     let i = engine::session_item(&fixture("agent_start_refused")).expect("the fixture decodes");
-    let ItemKind::AgentStartRefused { backend, reason } = i.kind else { panic!("{:?}", i.kind) };
+    let ItemKind::AgentEnvironmentRefused { backend, reason } = i.kind else { panic!("{:?}", i.kind) };
     assert!(!backend.is_empty() && !reason.is_empty());
     let refused = |b: Value, r: Value| engine::session_item(&json!({ "type": "agent_start_refused", "seq": 2, "sessionId": "s1", "ts": 1, "backend": b, "reason": r })).map(|i| i.kind);
-    assert_eq!(refused(json!("codex"), json!("not allowed here")), Some(ItemKind::AgentStartRefused { backend: "codex".into(), reason: "not allowed here".into() }));
+    assert_eq!(refused(json!("codex"), json!("not allowed here")), Some(ItemKind::AgentEnvironmentRefused { backend: "codex".into(), reason: "not allowed here".into() }));
     assert!(matches!(refused(json!(1), json!("x")), Some(ItemKind::Other { .. })));
     assert!(matches!(refused(json!("codex"), json!("")), Some(ItemKind::Other { .. })));
-    let Some(ItemKind::AgentStartRefused { reason, .. }) = refused(json!("codex"), json!("r".repeat(9000))) else { panic!("decodes") };
+    let Some(ItemKind::AgentEnvironmentRefused { reason, .. }) = refused(json!("codex"), json!("r".repeat(9000))) else { panic!("decodes") };
     assert_eq!(reason.chars().count(), 2000);
 }

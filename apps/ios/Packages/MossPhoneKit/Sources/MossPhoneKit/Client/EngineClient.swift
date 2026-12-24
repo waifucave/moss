@@ -48,6 +48,10 @@ public protocol EngineClient: AnyObject, Sendable {
     /// `session.list`.
     func sessionConnections() async throws -> [SessionConnection]
     func environmentStates() async throws -> [CodeEnvironment]
+    /// How a session's move stands; `nil` when none was begun.
+    func moveStand(session: String) async throws -> MoveStand?
+    /// A refusal comes as `EnvironmentRefused`, in the environment's words. `.copy` gives the new session's id.
+    @discardableResult func move(session: String, _ act: MoveAct) async throws -> String?
     func changes(session: String) async throws -> SessionChanges
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
     func organize(session: String, edit: SessionEdit) async throws
@@ -83,8 +87,9 @@ public protocol EngineClient: AnyObject, Sendable {
 
     /// Starting a coding session (MOSS Code): `agent.backends`, `agent.options`, `agent.recent`, `agent.start`.
     /// `startSession` returns the new session's id; `sessions()` then lists it.
-    func backends() async throws -> [AgentBackend]
-    func startOptions(backend: String) async throws -> BackendOptions
+    /// `on`: another of the person's environments, which answers for itself; none: the one this phone is linked to.
+    func backends(on computer: String?) async throws -> [AgentBackend]
+    func startOptions(backend: String, on computer: String?) async throws -> BackendOptions
     func recentStart() async throws -> RecentStart
     func startSession(_ request: StartRequest) async throws -> String
     func finishProject(session: String) async throws
@@ -248,6 +253,8 @@ public extension EngineClient {
     func setBotOrder(_ order: BotOrder) async throws -> BotOrder? { nil }
     func sessionConnections() async throws -> [SessionConnection] { [] }
     func environmentStates() async throws -> [CodeEnvironment] { [] }
+    func moveStand(session: String) async throws -> MoveStand? { nil }
+    func move(session: String, _ act: MoveAct) async throws -> String? { throw EnvironmentRefused(words: "That didn't work.") }
     func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage { throw SessionPanelUnavailable() }
     func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
@@ -306,4 +313,9 @@ public extension EngineClient {
         await unpair()
         return nil
     }
+}
+
+public extension EngineClient {
+    func backends() async throws -> [AgentBackend] { try await backends(on: nil) }
+    func startOptions(backend: String) async throws -> BackendOptions { try await startOptions(backend: backend, on: nil) }
 }

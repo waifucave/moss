@@ -46,9 +46,21 @@ struct NewLine: View {
 /// as far as it takes to read there.
 @MainActor
 enum PersonColour {
-    static func line(for design: ShardDesign?) -> Color {
+    static func line(for design: ShardDesign?) -> Color { reads(UIColor(ShardLibrary.shared.accent(for: design))) }
+
+    /// The same for words to press. A blue seam stays in the shard itself: a link is never blue (Android's `codeAccent`).
+    static func link(for design: ShardDesign?) -> Color {
         let seam = UIColor(ShardLibrary.shared.accent(for: design))
-        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? readable(seam.resolvedColor(with: $0), on: 0.012, towards: 1) : readable(seam.resolvedColor(with: $0), on: 1, towards: 0) })
+        return reads(isBlue(seam) ? UIColor(red: 0xE7 / 255, green: 0x6F / 255, blue: 0x81 / 255, alpha: 1) : seam)
+    }
+    nonisolated static func isBlue(_ colour: UIColor) -> Bool {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        colour.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return b > r && b > g
+    }
+
+    private static func reads(_ seam: UIColor) -> Color {
+        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? readable(seam.resolvedColor(with: $0), on: 0.012, towards: 1) : readable(seam.resolvedColor(with: $0), on: 1, towards: 0) })
     }
 
     /// `colour` moved towards black or white until it stands 4.5 to 1 against a ground of this luminance.

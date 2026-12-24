@@ -46,13 +46,23 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
 
     var prompt by mutableStateOf("")
     private var recent = RecentStart()
-    /** A chat is begun, with MOSS's own agent on the environment this phone is linked to, not a session in a folder. */
+    /** A chat is begun, with MOSS's own agent, not a session in a folder. */
     var chat by mutableStateOf(places?.chatLast == true)
         private set
     /** The agent chosen before the chat, for a session again. */
     private var agentBefore: String? = null
-    /** Another environment than the linked one, for a session. */
+    /** Another environment than the linked one: it starts what is begun, with its own agents, models and folders. */
     var environment by mutableStateOf<String?>(null)
+        private set
+    private val place: String get() = environment ?: computer.ifEmpty { "your environment" }
+    /** The person chose the environment. */
+    suspend fun move(name: String?) {
+        val next = name.takeIf { it != computer }
+        if (next == environment || starting) return
+        environment = next
+        errorText = null; typedFolder = ""; pickedFolder = null
+        load()
+    }
     /** The level it gets once it is there; none: the environment's. */
     var permission by mutableStateOf<PermissionLevel?>(null)
 
@@ -70,10 +80,9 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
     /** A new session in this one's folder, or a new chat. */
     suspend fun beside(row: SessionRow) {
         begin(row.chat)
-        if (row.chat) return
-        typedFolder = ""
-        pickedFolder = row.root
         environment = row.computer.takeIf { it != computer }
+        if (!row.chat) { typedFolder = ""; pickedFolder = row.root }
+        load()
     }
     /** An environment without MOSS's own agent has no chats. */
     val canChat: Boolean get() = !creatingProject && backends.any { it.id == MOSS_CODE }
@@ -111,11 +120,16 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
 
     suspend fun load() {
         loading = true
+        val there = environment
         try {
-            val all = client.backends().filter { !creatingProject || it.canOrchestrate }
-            recent = client.recentStart()
+            val all = client.backends(there).filter { !creatingProject || it.canOrchestrate }
+            val last = client.recentStart()
+            // Another environment was chosen meanwhile: its own reading goes on.
+            if (there != environment) return
+            recent = last
             backends = all
-            folders = recent.roots.filter { !creatingProject || it.startsWith("home/$computer/") }
+            val own = if (creatingProject) computer else there
+            folders = recent.roots.filter { own == null || it.startsWith("home/$own/") }
             pickedFolder = pickedFolder ?: folders.firstOrNull()
             // Retry keeps the current agent while it is still offered.
             if (chat && all.none { it.id == MOSS_CODE }) chat = false
@@ -124,8 +138,8 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
             val keep = backend == start
             backend = start
             if (start.isNotEmpty()) loadOptions(keep)
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { loadFailed = true }
-        loading = false
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { if (there == environment) loadFailed = true }
+        if (there == environment) loading = false
     }
 
     /** The person picked another agent: its options load and its last model and effort are preselected. */
@@ -143,17 +157,18 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
 
     private suspend fun loadOptions(keep: Boolean = false) {
         val requested = backend
+        val there = environment
         if (!keep) { options = null; model = null; effort = null }
         try {
-            val o = client.startOptions(backend)
-            if (requested != backend) return
+            val o = client.startOptions(backend, there)
+            if (requested != backend || there != environment) return
             val picked = o.models.firstOrNull { it.id == model }
             options = o
             val mine = recent.byBackend.firstOrNull { it.backend == backend }
             model = picked?.id ?: mine?.model?.takeIf { m -> o.models.any { it.id == m } } ?: o.defaultModel ?: o.models.firstOrNull()?.id
             val candidate = if (picked != null) effort else mine?.effort ?: o.defaultEffort
             effort = candidate?.takeIf { it in efforts } ?: o.models.firstOrNull { it.id == model }?.defaultEffort
-        } catch (e: CancellationException) { throw e } catch (e: Exception) { if (requested == backend) loadFailed = true }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { if (requested == backend && there == environment) loadFailed = true }
     }
 
     private fun applyEffortDefault() {
@@ -168,23 +183,27 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
         if (!canStart) return null
         starting = true
         try {
-            val root = if (creatingProject && !folder.startsWith("home/")) "home/$computer/$folder" else folder
-            val id = client.startSession(StartRequest(backend, if (chat || creatingProject) computer else environment ?: computer, if (chat) "" else root, model, effort,
+            val root = pathOn(if (creatingProject) computer else environment)
+            val id = client.startSession(StartRequest(backend, if (creatingProject) computer else environment ?: computer, if (chat) "" else root, model, effort,
                 projectName = if (creatingProject) projectName.trim() else null, chat = chat))
             errorText = null
             return id
         } catch (e: StartException) {
             errorText = when (e.error) {
                 StartError.folderRefused -> if (chat) "Update MOSS on your environment to begin a chat from here." else "That folder can't be used. Choose a folder outside the MOSS directory on your environment."
-                StartError.notInstalled -> "That agent isn't installed on $computer."
+                StartError.notInstalled -> "That agent isn't installed on $place."
             }
+        } catch (e: EnvironmentRefused) { errorText = e.words
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             errorText = if (creatingProject) "The environment didn’t confirm the start. Check Projects before trying again."
-                else environment?.takeIf { !chat }?.let { "Couldn’t start it on $it. This phone starts sessions on $computer; switch to $it first." }
-                    ?: "Can't reach your environment. Nothing was started."
+                else if (environment != null) "Can't reach $place. Nothing was started." else "Can't reach your environment. Nothing was started."
         } finally { starting = false }
         return null
     }
+
+    /** The folder as the environment names it: one typed without its place is in that environment's home. */
+    private fun pathOn(place: String?): String =
+        if (place == null || folder.startsWith("home/") || folder.startsWith("/")) folder else "home/$place/" + folder.removePrefix("~/")
 }
 
 /** The first-run pairing: scan the code on the computer, show the four words, confirm. */

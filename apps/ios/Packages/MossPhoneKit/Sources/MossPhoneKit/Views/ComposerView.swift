@@ -116,7 +116,8 @@ struct ComposerView: View {
     private var offers: ComposerOffers { model.offers ?? ComposerOffers() }
     private var cameraAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
     /// The rows this conversation offers, in the old picker's order (a coding session's model and effort are its own label).
-    private var hasRows: Bool { offers.pictures || offers.files || !offers.commands.isEmpty || !offers.modes.isEmpty }
+    /// None for a message written anew: files are put into the chat it is sent to, which isn't there yet.
+    private var hasRows: Bool { model.anew == nil && (offers.pictures || offers.files || !offers.commands.isEmpty || !offers.modes.isEmpty) }
     private var text: String { model.draft }
     /// Something to send: text, a picture or a file (the send button shows only then).
     private var hasContent: Bool { !text.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty }
@@ -134,6 +135,11 @@ struct ComposerView: View {
                 QuoteStrip(text: reply.excerpt) { model.reply = nil }
                     .padding(.horizontal, 16)
                     .accessibilityIdentifier("reply-preview")
+            }
+            if model.anew != nil {
+                QuoteStrip(text: "Edit message", edits: true) { model.leaveAnew() }
+                    .padding(.horizontal, 16)
+                    .accessibilityIdentifier("edit-preview")
             }
             if let box = model.box, !box.waiting.isEmpty {
                 WaitingMessages(messages: box.waiting, joins: box.joins, sendNow: { m in Task { await model.sendNow(m) } }, takeBack: { m in Task { await model.takeBack(m) } })
@@ -155,6 +161,9 @@ struct ComposerView: View {
             if opens == .model { showModelSheet = true } else { showPermissionSheet = true }
         }
         .onChange(of: model.reply?.token, initial: true) { _, token in
+            if token != nil { focused = true }
+        }
+        .onChange(of: model.anew?.token) { _, token in
             if token != nil { focused = true }
         }
         .task {

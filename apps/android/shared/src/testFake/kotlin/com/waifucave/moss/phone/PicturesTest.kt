@@ -33,18 +33,21 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
@@ -112,6 +115,9 @@ val PICTURES = listOf(
     Picture("code-project-create", true, FakeLaunch.of(scenario = Scenario.projects).still(), press = "New project"),
     Picture("code-project-finish", true, FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5").still(), press = "finish-project"),
     moss("tab-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Routines"),
+    code("card-held", FakeLaunch.of(Screen.session, Scenario.heldCard, openID = "c1")),
+    code("card-away", FakeLaunch.of(Screen.session, Scenario.cardAway, openID = "c1")),
+    code("card-there", FakeLaunch.of(Screen.session, Scenario.answerThere, openID = "c1")),
     code("chats-list", FakeLaunch.of(Screen.search, Scenario.chats)),
     code("chats-open", FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1")),
     code("chats-start", FakeLaunch.of(scenario = Scenario.chats)),
@@ -122,6 +128,13 @@ val PICTURES = listOf(
     Picture("code-chats-start-agent", true, FakeLaunch.of().still(), press = "Agent, Claude Code"),
     Picture("code-chats-menu", true, FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1").still(), press = "Session actions"),
     code("chats-level", FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1", composer = FakeComposer(controls = "level"))),
+    code("chats-versions", FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b")),
+    code("chats-versions-list", FakeLaunch.of(Screen.search, Scenario.chatVersions)),
+    Picture("code-chats-move", true, FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b").still(), press = "move"),
+    Picture("code-chats-move-ready", true, FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b").still(), press = "move-ready"),
+    Picture("code-chats-move-session", true, FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "c1").still(), press = "move-session"),
+    Picture("code-chats-move-off", true, FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat2").still(), press = "move-off"),
+    Picture("code-chats-folders", true, FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b").still(), press = "folders"),
     Picture("code-chats-environments", true, FakeLaunch.of(scenario = Scenario.chats).still(), press = "Environments"),
     code("new-replies-line", FakeLaunch.of(Screen.session, Scenario.newRepliesDone, openID = "c1")),
     code("new-replies-count", FakeLaunch.of(Screen.session, Scenario.newReplies, scrollTo = "c1#2", openID = "c1")),
@@ -592,6 +605,24 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.onNodeWithText(if (it == "show-files") "Files" else "Changes").performClick()
                     compose.waitUntil(10_000) { compose.onAllNodesWithText("notes.md").fetchSemanticsNodes().isNotEmpty() }
                     if (it == "show-patch") compose.onNodeWithText("notes.md").performClick()
+                }
+                "move", "move-ready", "move-session", "move-off" -> {
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText("Move").performClick()
+                    val first = if (it == "move-off") hasText("Go on with a copy") else hasTestTag("move-to-Laptop")
+                    compose.waitUntil(10_000) { compose.onAllNodes(first).fetchSemanticsNodes().isNotEmpty() }
+                    if (it == "move-ready" || it == "move-session") {
+                        compose.onNodeWithTag("move-to-Laptop").performClick()
+                        if (it == "move-session") compose.onNodeWithText("Continue without asking").performClick()
+                        compose.waitUntil(10_000) { compose.onAllNodesWithText("Cancel").fetchSemanticsNodes().isNotEmpty() }
+                    }
+                }
+                "folders" -> {
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNode(hasText("Folders") and hasClickAction()).performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("folder-add")).fetchSemanticsNodes().isNotEmpty() }
+                    compose.onAllNodes(hasTestTag("folder-add"))[1].performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Remove").fetchSemanticsNodes().isNotEmpty() }
                 }
                 "show-options" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()

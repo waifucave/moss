@@ -6,13 +6,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.FakeComposer
@@ -244,6 +247,10 @@ class ComposerControlsUiTest {
             assertEquals(t == "level-ask-risky", selected == true, "only the level in force is ticked: $t")
         }
         assertTrue(compose.onAllNodesWithTag("level-follows", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("What may this session do without asking?", useUnmergedTree = true).assertExists()
+        assertTrue(compose.onAllNodesWithTag("level-more", useUnmergedTree = true).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("level-learn-more", useUnmergedTree = true).performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("level-more")
     }
 
     @Test fun aSessionWithNoLevelSaysItFollowsItsComputerAndTicksNone() {

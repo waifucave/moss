@@ -198,7 +198,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func pendingQuestion(session: String) async throws -> AskQuestion?
     func answerQuestion(session: String, callId: String, answers: [String: String]) async throws
     func skipQuestion(session: String, callId: String) async throws
-    func backends() async throws -> [AgentBackend]
+    func backends(computer: String?) async throws -> [AgentBackend]
     func startOptions(backend: String, computer: String?) async throws -> BackendOptions
     func recentStart() async throws -> RecentStart
     func startSession(_ request: StartRequest) async throws -> String

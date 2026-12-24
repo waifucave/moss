@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -47,20 +48,20 @@ internal fun Modifier.dismissOnDown(taps: Boolean = false, drags: Boolean = true
 }
 
 @Composable
-internal fun QuoteStrip(text: String, close: (() -> Unit)? = null) {
+internal fun QuoteStrip(text: String, edits: Boolean = false, close: (() -> Unit)? = null) {
     val c = MossTheme.colors
     Row(Modifier.fillMaxWidth().padding(horizontal = if (close == null) 0.dp else 16.dp, vertical = 4.dp)
         .background(c.softButton, RoundedCornerShape(14.dp)).padding(start = 12.dp, end = 4.dp)
-        .testTag(if (close == null) "quoted-message" else "reply-preview"),
+        .testTag(if (edits) "edit-preview" else if (close == null) "quoted-message" else "reply-preview"),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(3.dp).height(28.dp).background(c.secondary, RoundedCornerShape(2.dp)))
         FadingText(text, MossType.footnote, c.text, Modifier.weight(1f).padding(10.dp), maxLines = 2)
-        if (close != null) IconButton(onClick = close) { Icon(MossIcon.Close.vector, "Cancel reply", tint = c.text) }
+        if (close != null) IconButton(onClick = close) { Icon(MossIcon.Close.vector, if (edits) "Cancel edit" else "Cancel reply", tint = c.text) }
     }
 }
 
 @Composable
-internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, content: @Composable () -> Unit) {
+internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, /** A message of a chat the person can write anew. */ edit: (() -> Unit)? = null, content: @Composable () -> Unit) {
     if (message.role !in setOf(MessageRole.bot, MessageRole.user, MessageRole.agent) || message.text.isBlank()) {
         content()
         return
@@ -80,7 +81,7 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
         else context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newHtmlText("Message", plain, page))
     }
     Box(Modifier.semantics {
-            customActions = listOf(CustomAccessibilityAction("Reply") { startReply(message); true },
+            customActions = listOfNotNull(edit?.let { e -> CustomAccessibilityAction("Edit") { e(); true } }, CustomAccessibilityAction("Reply") { startReply(message); true },
                 CustomAccessibilityAction("Copy") { copy(); true },
                 CustomAccessibilityAction("Select text") { selecting = true; true })
         }
@@ -121,6 +122,7 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
         }) {
         Box(Modifier.graphicsLayer { translationX = offset }) { content() }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            if (edit != null) DropdownMenuItem(text = { Text("Edit") }, onClick = { menu = false; edit() })
             DropdownMenuItem(text = { Text("Reply") }, onClick = { menu = false; startReply(message) })
             DropdownMenuItem(text = { Text("Copy") }, onClick = { menu = false; copy() })
             DropdownMenuItem(text = { Text("Select text") }, onClick = { menu = false; selecting = true })
@@ -129,4 +131,24 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
     if (selecting) AlertDialog(onDismissRequest = { selecting = false }, title = { Text("Select text") },
         text = { SelectionContainer { Text(plain, Modifier.verticalScroll(rememberScrollState())) } },
         confirmButton = { TextButton(onClick = { selecting = false }) { Text("Done") } })
+}
+
+/** Under a message with versions: which of them is shown, with an arrow to each side. */
+@Composable
+internal fun VersionsLine(place: ChatVersions.Place, open: (String) -> Unit) {
+    val c = MossTheme.colors
+    @Composable fun arrow(icon: MossIcon, name: String, to: Int) {
+        val there = to in place.ids.indices
+        IconButton(onClick = { open(place.ids[to]) }, enabled = there) { Icon(icon.vector, name, tint = c.secondary.copy(alpha = if (there) 1f else 0.35f), modifier = Modifier.size(18.dp)) }
+    }
+    Column(Modifier.fillMaxWidth().testTag("versions"), horizontalAlignment = Alignment.End) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            arrow(MossIcon.ChevronLeft, "Version before", place.now - 1)
+            Text("${place.now + 1} / ${place.ids.size}", style = MossType.footnote, color = c.secondary,
+                modifier = Modifier.semantics { contentDescription = "Version ${place.now + 1} of ${place.ids.size}" })
+            arrow(MossIcon.ChevronRight, "Version after", place.now + 1)
+        }
+        if (place.files) Text("The files in this chat are as they are now, with what was changed after this message.", style = MossType.footnote, color = c.secondary,
+            textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.padding(start = 44.dp, bottom = 8.dp))
+    }
 }

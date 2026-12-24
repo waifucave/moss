@@ -1316,22 +1316,31 @@ public actor CoreEngineClient: EngineClient {
     public func act(session: String, _ act: BoxAct) async throws -> String? {
         struct Answer: Decodable { let text: String?; let id: String? }
         let c = try await link()
-        // A side chat whose answer never came is looked for among the session's own: never begun twice.
-        func beside() async throws -> [String] { try await c.sessions().filter { $0.sideOf == session }.map(\.id) }
-        let before = act == .sideChat ? try await beside() : []
+        // A side chat or a version whose answer never came is looked for among the session's own: never begun twice.
+        var makes = act == .sideChat
+        if case .anew = act { makes = true }
+        func beside() async throws -> [String] { try await c.sessions().filter { act == .sideChat ? $0.sideOf == session : $0.version?.from == session }.map(\.id) }
+        let before = makes ? try await beside() : []
         let method: String, more: [String: Any]
         switch act {
         case .takeBack(let seq): (method, more) = ("session.takeBack", ["seq": seq])
         case .sendNow(let seq): (method, more) = ("session.sendWaiting", ["seq": seq])
         case .compact: (method, more) = ("session.compact", [:])
         case .sideChat: (method, more) = ("session.sideChat", [:])
+        case .anew(let seq): (method, more) = ("session.branch", ["place": "folder", "instead": seq])
+        case .folder(let path, let on): (method, more) = (on ? "session.addFolder" : "session.removeFolder", ["folder": path])
         }
         let data: Data
         do { data = try await boxCall(method, more.merging(["id": session]) { $1 }, c) }
+        catch let e as MessageBoxNotOffered { if case .folder = act { throw EnvironmentRefused(words: "Update MOSS on your environment to change folders from here.") }; throw e }
+        catch LinkError.rpc(let code, let words, let data) {
+            if case .folder = act, !words.isEmpty { throw EnvironmentRefused(words: words) }
+            throw LinkError.rpc(code: code, words: words, dataJSON: data)
+        }
         catch LinkError.timeout(let why) {
             // A conversation is made short in its own time, longer than a call waits: it goes on there.
             if act == .compact { return nil }
-            let made = act == .sideChat ? try await beside().filter { !before.contains($0) } : []
+            let made = makes ? try await beside().filter { !before.contains($0) } : []
             if made.count == 1 { return made[0] }
             throw LinkError.timeout(why)
         }
@@ -1340,6 +1349,30 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func stop(session: String) async throws { try await link().stop(session: session) }
+
+    // MARK: Moving a session to another environment
+
+    private func moveCall(_ method: String, _ params: [String: Any]) async throws -> Data {
+        let c = try await link()
+        let body = String(decoding: try JSONSerialization.data(withJSONObject: params), as: UTF8.self)
+        do { return Data(try await c.hostCall(method: method, params: body).utf8) }
+        catch let e as LinkError where e.isNotOffered { throw EnvironmentRefused(words: "Update MOSS on your environment to move it from here.") }
+        catch LinkError.rpc(_, let words, _) where !words.isEmpty { throw EnvironmentRefused(words: words) }
+    }
+    public func moveStand(session: String) async throws -> MoveStand? {
+        try JSONDecoder().decode(MoveStand?.self, from: try await moveCall("session.moveStatus", ["id": session]))
+    }
+    @discardableResult
+    public func move(session: String, _ act: MoveAct) async throws -> String? {
+        struct Made: Decodable { let id: String }
+        switch act {
+        case .begin(let to, let asks): _ = try await moveCall("session.move", ["id": session, "computer": to].merging(asks ? [:] : ["ask": false]) { $1 })
+        case .go(let take): _ = try await moveCall("session.moveGo", ["id": session, "take": take])
+        case .stop: _ = try await moveCall("session.moveStop", ["id": session])
+        case .copy: return try JSONDecoder().decode(Made.self, from: try await moveCall("session.moveCopy", ["id": session])).id
+        }
+        return nil
+    }
 
     // MARK: Cards
 
@@ -1357,13 +1390,18 @@ public actor CoreEngineClient: EngineClient {
     }
 
     /// The cards read again from the engine's list (after events were missed): each one no longer pending is resolved on the
-    /// screens, and each new one is drawn.
+    /// screens, and each new one is drawn. One held already is read again too: its environment may have gone or come back meanwhile.
     private func cardsAgain() async {
-        let before = Set(shelf.order)
+        let held = shelf.held, before = Set(shelf.order)
         guard let now = try? await cards() else { return }
         let listed = Set(now.map(\.id))
         for id in before.subtracting(listed).sorted() { emit(.cardResolved(id: id)) }
         for card in now where !before.contains(card.id) { emit(.cardRequested(card)) }
+        guard let c = try? await link() else { return }
+        for card in now {
+            guard let old = held[card.id], let s = try? await c.fetchCard(card.id), shelf.held[card.id]?.shown === old.shown, s.card != old.card else { continue }
+            emit(.cardRequested(shelf.issue(s)))
+        }
     }
 
     public func answer(card: Card, option: CardOption, children: [String]) async throws {
@@ -1416,8 +1454,8 @@ public actor CoreEngineClient: EngineClient {
 
     // MARK: Starting a session
 
-    public func backends() async throws -> [AgentBackend] { try await link().backends() }
-    public func startOptions(backend: String) async throws -> BackendOptions { try await link().startOptions(backend: backend, computer: computer?.name) }
+    public func backends(on place: String?) async throws -> [AgentBackend] { try await link().backends(computer: place) }
+    public func startOptions(backend: String, on place: String?) async throws -> BackendOptions { try await link().startOptions(backend: backend, computer: place ?? computer?.name) }
     public func recentStart() async throws -> RecentStart { try await link().recentStart() }
     public func finishProject(session: String) async throws {
         try await link().finishProject(session: session)
@@ -1440,6 +1478,8 @@ public actor CoreEngineClient: EngineClient {
         let at = now()
         do { return try await c.startSession(r) } catch LinkError.rpc(let code, let words, let data) {
             if words.localizedCaseInsensitiveContains("not installed") { throw StartError.notInstalled }
+            // Another environment says in its own words why not: it can't be reached, or its MOSS is older.
+            if let here = computer?.name, r.computer != here, !words.isEmpty { throw EnvironmentRefused(words: words) }
             if code == -32602 { throw StartError.folderRefused }
             throw LinkError.rpc(code: code, words: words, dataJSON: data)
         } catch LinkError.timeout {

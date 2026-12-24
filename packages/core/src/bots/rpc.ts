@@ -749,7 +749,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ...offers, ...(sideChats === true && v.sideOf === undefined ? { sideChats } : {}), waiting: host.waitingMessages(id).slice(0, 200) };
     }),
     ...Object.fromEntries(([[M.sessionAddFolder, true], [M.sessionRemoveFolder, false]] as const).map(([m, on]) => [m.name, handler(m, async ({ id, folder }, ctx) => {
-      requireUser(ctx, "change a session's folders");
+      requirePairedPhone(requireUser(ctx, "change a session's folders"), deps.phoneMay, "change a session's folders");
       if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session takes more folders");
       if (deps.setAgentFolder === undefined) throw new ContractError("refused", "this session can't take more folders");
       await deps.setAgentFolder(id, folder, on);

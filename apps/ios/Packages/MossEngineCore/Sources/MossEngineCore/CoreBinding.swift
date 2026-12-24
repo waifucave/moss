@@ -144,7 +144,8 @@ enum Records {
                                        waiting: r.waiting.map { SessionWaiting(tasks: Int($0.tasks), children: Int($0.children), app: $0.app) }, archived: r.archived, pinned: r.pinned,
                                        icon: r.icon, level: r.level,
                                        codingProject: r.projectId.flatMap { id in r.projectName.map { CodingProject(id: id, name: $0) } },
-                                       failure: r.failure, sideOf: r.sideOf, seen: r.seen, chat: r.chat)
+                                       failure: r.failure, sideOf: r.sideOf, seen: r.seen, chat: r.chat,
+                                       version: r.version.map { ChatVersion(root: $0.root, from: $0.from, at: $0.at, files: $0.files) })
     }
     /// A log item as the conversation draws it: its id is the session and its place (the same in a page and live).
     static func item(_ i: MossPhoneCore.SessionItem) -> LinkItem {
@@ -192,7 +193,7 @@ enum Records {
             switch state { case .taken: change = .taken; case .waiting: change = .waiting; case .notDelivered: change = .notDelivered; case .takenBack: change = .takenBack }
             return .delivery(messages: messages, change: change, why: why)
         // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
-        case .agentStartRefused(let backend, let reason):
+        case .agentEnvironmentRefused(let backend, let reason):
             return .message(ChatMessage(id: i.id, role: .note, text: DeliveryWords.agentNotStarted(backend: AgentLook.of(backend).name, reason: reason), at: i.at))
         case .questionAsked(let q):
             // Where it was asked, as asked: every question of the call.
@@ -551,8 +552,8 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func skipQuestion(session: String, callId: String) async throws {
         try await mapped { try await c.skipQuestion(session: session, callId: callId) }
     }
-    func backends() async throws -> [MossPhoneKit.AgentBackend] {
-        try await mapped { try await c.backends().filter(\.userStartable).map { MossPhoneKit.AgentBackend(id: $0.id, name: $0.name, canOrchestrate: $0.canOrchestrate && $0.computers.contains { $0.installed }) } }
+    func backends(computer: String?) async throws -> [MossPhoneKit.AgentBackend] {
+        try await mapped { try await c.backends(computer: computer).filter(\.userStartable).map { MossPhoneKit.AgentBackend(id: $0.id, name: $0.name, canOrchestrate: $0.canOrchestrate && $0.computers.contains { $0.installed }) } }
     }
     func startOptions(backend: String, computer: String?) async throws -> MossPhoneKit.BackendOptions {
         try await mapped {

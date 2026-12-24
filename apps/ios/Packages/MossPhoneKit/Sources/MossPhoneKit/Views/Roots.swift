@@ -76,6 +76,10 @@ public struct AppLaunch {
             case "deviceAway": l.scenario = .deviceAway
             case "sideChats", "sideChatOpen": l.scenario = .sideChats; l.sideChat = args[i + 1] == "sideChatOpen" ? "side2" : nil
             case "chats": l.scenario = .chats
+            case "chatVersions": l.scenario = .chatVersions
+            case "heldCard": l.scenario = .heldCard
+            case "cardAway": l.scenario = .cardAway
+            case "answerThere": l.scenario = .answerThere
             case "newReplies": l.scenario = .newReplies
             case "newRepliesDone": l.scenario = .newRepliesDone
             case "messageBox": l.scenario = .messageBox
@@ -186,7 +190,7 @@ enum Fake {
     static var computerName: String { SampleData.computerName }
     static var phoneName: String { SampleData.phoneName }
     static var bots: [Bot] { SampleData.bots + SampleData.longNameBots }
-    static var sessions: [SessionRow] { SampleData.sessions + SampleData.chats + SampleData.longNameSessions + SampleData.manySessions(60) }
+    static var sessions: [SessionRow] { SampleData.sessions + SampleData.chats + SampleData.chatVersions.suffix(1) + SampleData.longNameSessions + SampleData.manySessions(60) }
     #else
     static func client(_ l: AppLaunch) -> any EngineClient { NoEngineClient() }
     static var pinned: [String] { [] }
@@ -747,11 +751,17 @@ public struct MossCodeRoot: View {
 
     /// A new session in this one's folder, or a new chat.
     private func startBeside(_ row: SessionRow) {
-        newSession.begin(chat: row.chat)
-        guard !row.chat else { return }
-        newSession.typedFolder = ""
-        newSession.pickedFolder = row.root
-        newSession.environment = row.computer
+        Task { await newSession.beside(row, linked: paired?.name) }
+    }
+
+    /// Another version of the chat on the screen, at the message that has versions.
+    private func openVersion(_ id: String, at: Int64?, unsent: String?) async {
+        if !sessions.sessions.contains(where: { $0.id == id }) { await sessions.load() }
+        guard let row = sessions.sessions.first(where: { $0.id == id }) else { return }
+        let model = bar.conversation(for: row)
+        model.startsAt = at
+        if let unsent { model.putBack(unsent) }
+        openRow(row)
     }
 
     private func openRow(_ row: SessionRow) {
@@ -823,6 +833,7 @@ public struct MossCodeRoot: View {
     @ViewBuilder private func conversation(_ s: SessionRow) -> some View {
         let model = s.id == path.last?.id ? bar.conversation(for: s, autoSend: launch.sendsOnOpen) : (bar.keptConversation(s.id) ?? bar.conversation(for: s))
         ConversationScreen(model: model, cards: cards)
+            .environment(\.linkedEnvironment, paired?.name)
             .accessibilityElement(children: sidebarOpen ? .ignore : .contain)
             .accessibilityHidden(sidebarOpen)
             .id("\(paired?.id ?? "")::\(s.id)")
@@ -830,9 +841,10 @@ public struct MossCodeRoot: View {
                 switch panel {
                 case .changes: sessions.openingChanges = s.id
                 case .sideChat(let chat, let unsent): sessions.unsent[chat] = unsent; sessions.openingSideChat = chat
+                case .version(let id, let at, let unsent): Task { await openVersion(id, at: at, unsent: unsent) }
                 case .model, .permissions: break
                 }
-            }))
+            }, client: client))
     }
 
     /// What follows the app's own life: the shown session, the keyboard, the app put away and brought back, the bar's start.

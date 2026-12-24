@@ -115,6 +115,35 @@ final class CodeLayoutPictures: XCTestCase {
         XCTAssertFalse(item("Changes").exists)
     }
 
+    /// A chat goes to another environment, and one whose environment is off goes on with a copy.
+    func testMove() throws {
+        try launch("session", session: "chat1b", scenario: "chatVersions")
+        app.buttons["session-more"].tap()
+        try ready(item("Move"))
+        item("Move").tap()
+        try capture("chats-move", when: identified("move-to-Laptop"))
+        XCTAssertFalse(identified("move-to-Workstation").isEnabled)
+        identified("move-to-Laptop").tap()
+        try capture("chats-move-ready", when: app.buttons["Move to Laptop"])
+        app.buttons["Move to Laptop"].tap()
+        try ready(app.buttons["Open the chat"])
+        app.buttons["Open the chat"].tap()
+        try ready(identified("session-title"))
+    }
+
+    /// The folders a chat works in beside its own.
+    func testFolders() throws {
+        try launch("session", session: "chat1b", scenario: "chatVersions")
+        app.buttons["session-more"].tap()
+        try ready(item("Folders"))
+        item("Folders").tap()
+        try ready(app.buttons["Add website"])
+        app.buttons["Add website"].tap()
+        try capture("chats-folders", when: app.buttons["Remove website"])
+        app.buttons["Remove website"].tap()
+        try ready(app.buttons["Add website"])
+    }
+
     /// Where a new one begins: in a chat, where the person was last, or in a folder.
     func testChatChoice() throws {
         app.launchArguments = ["-screen", "home", "-scenario", "chats", "-stillMotion"]

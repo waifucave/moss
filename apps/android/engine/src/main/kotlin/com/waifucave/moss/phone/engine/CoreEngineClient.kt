@@ -398,8 +398,8 @@ class CoreEngineClient(
                 val fresh: List<CardView>
                 synchronized(this) {
                     gone = issued.keys.filter { it !in now }
-                    // New, or the same id with other content (a new hash): either is shown afresh.
-                    fresh = e.cards.filter { v -> issued[v.id()]?.hash() != v.hash() }
+                    // New, or the same id and not the same card (another hash, or its environment went or came back): either is shown afresh.
+                    fresh = e.cards.filter { v -> CardsAgain.changed(issued[v.id()]?.let(::shownOf), shownOf(v)) }
                     issued.clear(); issued.putAll(now)
                 }
                 for (id in gone) events.tryEmit(EngineEvent.CardResolved(id))
@@ -528,6 +528,14 @@ class CoreEngineClient(
                 val v = try { io { conn.fetchCard(id) } } catch (e: CancellationException) { throw e } catch (e: Exception) { continue }
                 synchronized(this) { issued[id] = v }
                 events.tryEmit(EngineEvent.CardRequested(shownOf(v)))
+            }
+            // One held already is read again too: its environment may have gone or come back meanwhile.
+            for (id in plan.again) {
+                val old = synchronized(this) { issued[id] } ?: continue
+                val v = try { io { conn.fetchCard(id) } } catch (e: CancellationException) { throw e } catch (e: Exception) { continue }
+                if (!CardsAgain.changed(shownOf(old), shownOf(v))) continue
+                val still = synchronized(this) { (issued[id] === old).also { if (it) issued[id] = v } }
+                if (still) events.tryEmit(EngineEvent.CardRequested(shownOf(v)))
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             Log.w(tag, "re-reading the cards after missed events failed: ${e.javaClass.simpleName}")
@@ -1140,6 +1148,12 @@ class CoreEngineClient(
     override suspend fun sessionChanges(id: String) = io { calls.sessionChanges(id) }
     override suspend fun sessionFiles(id: String, path: String, offset: Long) = io { calls.sessionFiles(id, path, offset) }
     override suspend fun codeDirectory(): CodeDirectory = io { calls.codeDirectory() }
+    private suspend fun <T> moving(call: suspend () -> T): T = try { call() } catch (e: EngineRpcError) {
+        if (e.code == -32601L || e.code == -32010L || (e.code == -32001L && "may not call" in e.words)) throw EnvironmentRefused("Update MOSS on your environment to move it from here.")
+        throw if (e.words.isBlank()) e else EnvironmentRefused(e.words)
+    }
+    override suspend fun moveStand(session: String): MoveStand? = io { moving { calls.moveStand(session) } }
+    override suspend fun move(session: String, act: MoveAct): String? = io { moving { calls.move(session, act) } }
     override suspend fun sessions(): List<SessionRow> = io { c().sessions().map { Typed.session(it).also(::remember) } }
     override suspend fun history(session: String, before: Long?, limit: Int): MessagePage =
         io {
@@ -1166,12 +1180,15 @@ class CoreEngineClient(
         when (act) {
             // A conversation is made short in its own time, longer than a call waits: it goes on there.
             BoxAct.Compact -> try { boxed { calls.act(session, act) } } catch (e: CoreException.Timeout) { null }
-            // A side chat whose answer never came is looked for among the session's own: never begun twice.
-            BoxAct.SideChat -> {
-                suspend fun beside() = sessions().filter { it.sideOf == session }.map { it.id }
+            // A side chat or a version whose answer never came is looked for among the session's own: never begun twice.
+            BoxAct.SideChat, is BoxAct.Anew -> {
+                suspend fun beside() = sessions().filter { if (act == BoxAct.SideChat) it.sideOf == session else it.version?.from == session }.map { it.id }
                 val before = beside()
                 ReadBack.afterUncertain({ boxed { calls.act(session, act) } ?: throw MessageBoxNotOffered() }, ::uncertain) { beside().filter { it !in before }.singleOrNull() }
             }
+            is BoxAct.Folder -> try { boxed { calls.act(session, act) } }
+                catch (_: MessageBoxNotOffered) { throw EnvironmentRefused("Update MOSS on your environment to change folders from here.") }
+                catch (e: EngineRpcError) { throw if (e.words.isBlank()) e else EnvironmentRefused(e.words) }
             else -> boxed { calls.act(session, act) }
         }
     }
@@ -1261,8 +1278,8 @@ class CoreEngineClient(
 
     // Starting a session
 
-    override suspend fun backends(): List<AgentBackend> = io { c().backends().mapNotNull { Typed.backend(it, treeName) } }
-    override suspend fun startOptions(backend: String): BackendOptions = io { Typed.options(c().startOptions(backend, treeName)) }
+    override suspend fun backends(computer: String?): List<AgentBackend> = io { c().backends(computer).mapNotNull { Typed.backend(it, computer ?: treeName) } }
+    override suspend fun startOptions(backend: String, computer: String?): BackendOptions = io { Typed.options(c().startOptions(backend, computer ?: treeName)) }
     override suspend fun recentStart(): RecentStart = io { Typed.recent(c().recentStart()) }
     override suspend fun memberActivity(session: String): String? = io {
         c().history(session, null, 16u).items.asReversed().firstNotNullOfOrNull { item ->
@@ -1291,6 +1308,9 @@ class CoreEngineClient(
     } catch (e: CoreException.Rpc) {
         val w = e.computersWords.lowercase()
         throw when {
+            "not installed" in w || "isn't installed" in w -> StartException(StartError.notInstalled)
+            // Another environment says in its own words why not: it can't be reached, or its MOSS is older.
+            treeName != null && request.computer != treeName && w.isNotBlank() -> EnvironmentRefused(e.computersWords)
             "install" in w -> StartException(StartError.notInstalled)
             // Only an environment older than chats asks for a folder here; every other no is told in its own way below.
             request.chat -> if (e.code == -32602L) StartException(StartError.folderRefused) else e

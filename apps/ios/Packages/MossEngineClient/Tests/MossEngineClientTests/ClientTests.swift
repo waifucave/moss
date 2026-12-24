@@ -182,7 +182,10 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
             if !queue.isEmpty { let e = queue.removeFirst(); lock.unlock(); k.resume(returning: e) } else { waiter = k; lock.unlock() }
         }
     }
-    func fetchCard(_ id: String) async throws -> ShownCard { shown(id) }
+    /// What `card.get` gives for an id, when a test says so.
+    private var cardsNow: [String: ShownCard] = [:]
+    func isNow(_ card: ShownCard) { lock.withLock { cardsNow[card.id] = card } }
+    func fetchCard(_ id: String) async throws -> ShownCard { lock.withLock { cardsNow[id] } ?? shown(id) }
     var answerTimesOut = false
     var createTimesOut = false
     var creates = 0
@@ -250,7 +253,7 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     func pendingQuestion(session: String) async throws -> AskQuestion? { nil }
     func answerQuestion(session: String, callId: String, answers: [String: String]) async throws {}
     func skipQuestion(session: String, callId: String) async throws {}
-    func backends() async throws -> [AgentBackend] { [] }
+    func backends(computer: String?) async throws -> [AgentBackend] { [] }
     func startOptions(backend: String, computer: String?) async throws -> BackendOptions { BackendOptions(backend: backend, models: []) }
     func recentStart() async throws -> RecentStart { RecentStart() }
     func startSession(_ request: StartRequest) async throws -> String { "c1" }
@@ -402,6 +405,49 @@ final class ClientTests: XCTestCase {
         do { try await c.answer(card: card, option: card.options[0]); XCTFail("answered twice") } catch is CardNotShown {}
     }
 
+    /// Its environment goes and comes back: the same card, with the same hash, said again. The screens have it as it is now each time, also when
+    /// it is only read again after a reconnect or missed events, and it can be answered once it is back.
+    @MainActor
+    func testACardWhoseEnvironmentWentAndCameBackIsDrawnAsItIsAndAnswered() async throws {
+        func issue(away: Bool) -> ShownCard {
+            let json = cardJSON("card_gggggg")
+            return shown("card_gggggg", json: away ? json.replacingOccurrences(of: #""origin""#, with: #""away":"Laptop","origin""#) : json)
+        }
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = await c.pairedComputer
+        conn.push(.up)
+        var it = stream.makeAsyncIterator()
+        let screen = CardsModel(client: c, app: .moss)
+        func next() async -> Card? {
+            while let e = await it.next() { await screen.apply(e); if case .cardRequested(let card) = e { return card } }
+            return nil
+        }
+        conn.push(.pendingCards([issue(away: false)]))
+        var card = await next()
+        XCTAssertNil(card?.away)
+        conn.push(.cardRequested(issue(away: true)))
+        card = await next()
+        XCTAssertEqual(card?.away, "Laptop")
+        XCTAssertEqual(screen.cards.map(\.away), ["Laptop"])
+        conn.push(.pendingCards([issue(away: false)]))
+        card = await next()
+        XCTAssertEqual(screen.cards.count, 1)
+        XCTAssertNil(screen.cards.first?.away)
+        conn.push(.cardRequested(issue(away: true)))
+        _ = await next()
+        conn.answers["card.list"] = #"{"cards":[{"id":"card_gggggg"}]}"#
+        let back = issue(away: false)
+        conn.isNow(back)
+        conn.push(.lagged)
+        card = await next()
+        XCTAssertNil(screen.cards.first?.away)
+        let shownNow = try XCTUnwrap(screen.cards.first)
+        try await c.answer(card: shownNow, option: shownNow.options[0])
+        XCTAssertTrue(conn.answered.first?.0 === back)
+    }
+
     func testOnlyOneCompletionPerLiveTurnEvenWithDuplicateActivityAndLogEvents() async throws {
         let conn = FakeConnection()
         conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
@@ -480,7 +526,7 @@ final class ClientTests: XCTestCase {
         conn.answers["session.sideChat"] = #"{"id":"c9"}"#
         let (c, _) = client(conn)
         let box = try await c.messageBox(session: "c1")
-        XCTAssertEqual(box, MessageBox(joins: true, compacts: true, sideChats: true, commands: [.init(name: "review", description: "Look it over")], waiting: [.init(seq: 7, text: "then this", files: 1)], used: 0.93))
+        XCTAssertEqual(box, MessageBox(joins: true, compacts: true, sideChats: true, commands: [.init(name: "review", description: "Look it over")], waiting: [.init(seq: 7, text: "then this", files: 1)], used: 0.93, folders: []))
         let words = try await c.act(session: "c1", .takeBack(7)), chat = try await c.act(session: "c1", .sideChat)
         let none = try await c.act(session: "c1", .sendNow(8))
         try await c.act(session: "c1", .compact)

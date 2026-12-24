@@ -633,7 +633,7 @@ fun SessionsScreen(
     var archived by remember { mutableStateOf(false) }
     var restoreFailed by remember { mutableStateOf(false) }
     var restoring by remember { mutableStateOf(false) }
-    val rows = model.sessions.filter { it.bot == null && it.parent == null && (it.archived == true) == archived }.filter { row ->
+    val rows = model.rows.filter { it.bot == null && it.parent == null && (it.archived == true) == archived }.filter { row ->
         (environment == null || row.computer == environment) && (q.isEmpty() || listOf(row.title.orEmpty(), row.project, row.branch.orEmpty(), row.codingProject?.name.orEmpty()).any { it.contains(q, true) })
     }.sortedWith(compareByDescending<SessionRow> { it.pinned }.thenBy {
         when {

@@ -1024,16 +1024,16 @@ export const SESSIONS_METHODS = {
     doc: "What a coding session's message box can do now: whether a message joins the running turn, whether the conversation can be compacted, the agent's own commands and the plugins' skills, and the person's messages still waiting. Changes nothing.",
   }),
   sessionAddFolder: defineMethod({
-    name: "session.addFolder", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.addFolder", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, folder: TreePath }), result: Ok,
-    doc: "Gives a coding session another folder of its environment's home to work in beside its own (`home/<Environment>/…`), from its next turn on.",
+    doc: "Gives a coding session another folder of its environment's home to work in beside its own (`home/<Environment>/…`), from its next turn on. A paired phone's too, held to what `agent.start` holds a phone to.",
   }),
   sessionRemoveFolder: defineMethod({
-    name: "session.removeFolder", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.removeFolder", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, folder: TreePath }), result: Ok,
-    doc: "Takes back a folder `session.addFolder` gave a coding session, from its next turn on. The folder itself is left as it is.",
+    doc: "Takes back a folder `session.addFolder` gave a coding session, from its next turn on. The folder itself is left as it is. A paired phone's too.",
   }),
   sessionChangeFolder: defineMethod({
     name: "session.changeFolder", owner: "D", roles: ["app", "cli"], userOnly: true,
@@ -1660,7 +1660,7 @@ export const TurnStartedStamp = z.object({ messages: z.array(MessageSeq).min(1).
 
 /** A bot's `Agent` call MOSS refused before any agent started (lane M4, `approvals/bot-check.ts`): the backend as the call
  *  named it, and MOSS's own refusal, the words the model was given. Recorded in the bot's conversation for the person. */
-export const AgentStartRefusedEvent = sessionEvent("agent_start_refused", { backend: utf16(128), reason: utf16(4_000) });
+export const AgentEnvironmentRefusedEvent = sessionEvent("agent_start_refused", { backend: utf16(128), reason: utf16(4_000) });
 
 /** The files one `send_file` call showed the person, at the call's place in the conversation, mid-turn too.
  *  `caption` is the call's one short line, when it gave one; `threadId` is the thread the call ran on. Only
@@ -1798,7 +1798,7 @@ export const SetupChangedEvent = coreEvent("setup_changed", { setup: SetupState 
 
 export const MossSessionEvent = z.discriminatedUnion("type", [
   BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, RoutineNotificationEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
-  MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent, PicturePreviewEvent, TurnStepEvent, ReplyBubbleEvent,
+  MessageDeliveryEvent, AgentEnvironmentRefusedEvent, ReplyFilesEvent, PicturePreviewEvent, TurnStepEvent, ReplyBubbleEvent,
 ]);
 export type MossSessionEvent = z.infer<typeof MossSessionEvent>;
 
@@ -1901,8 +1901,8 @@ export const SESSIONS_EVENTS = {
     fixture: { type: "message_delivery", seq: 19, sessionId: "s_alpha", ts: 1781270007000, messages: [12, 15], state: "not_delivered", why: "its turn failed" },
     doc: "Messages already shown changed how they stand: taken by the model, waiting again for the next turn, or not delivered and why.",
   }),
-  agentStartRefused: defineEvent({
-    type: "agent_start_refused", owner: "K", roles: READERS, capability: "conversation.read", scope: "session", schema: AgentStartRefusedEvent,
+  agentEnvironmentRefused: defineEvent({
+    type: "agent_start_refused", owner: "K", roles: READERS, capability: "conversation.read", scope: "session", schema: AgentEnvironmentRefusedEvent,
     fixture: { type: "agent_start_refused", seq: 20, sessionId: "s_alpha", ts: 1781270008000, backend: "codex", reason: "The tool was refused: the person declined it." },
     doc: "A bot's agent start that MOSS refused before anything started, and why.",
   }),
