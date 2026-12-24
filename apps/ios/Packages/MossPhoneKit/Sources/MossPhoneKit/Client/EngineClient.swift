@@ -306,7 +306,7 @@ public extension EngineClient {
     func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }
     /// Single-host fallback for clients that do not track multiple hosts.
     func keptFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
-    func attachedFile(session: String, seq: Int64, file: String) async throws -> Data { throw NotAvailableYet("session.replyFile") }
+    func attachedFile(session: String, seq: Int64, file: String) async throws -> Data { throw NoEngineClient.NoEngine() }
     func hosts() async -> [PairedHost] {
         guard let c = await pairedComputer else { return [] }
         return [PairedHost(id: c.id, name: c.name, deviceName: c.deviceName, lastSeen: c.lastSeen, isActive: true)]
