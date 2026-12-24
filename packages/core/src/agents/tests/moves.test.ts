@@ -991,14 +991,15 @@ describe("a file the conversation of a moved session names", () => {
     return { seq: host.length(id) - 1, n: 1, computer };
   };
   const press = (w: W, side: "Studio" | "Laptop", id: string, name: object, action = "open", from: "app" | "phone" = "app") => (side === "Studio" ? w.press : w.there.press)("session.replyFileOpen", { id, ...name, action }, from);
-  /** Moved from Studio to Laptop, with files named before and after. */
-  async function set() {
+  /** Moved from Studio to Laptop, with files named before and after. `also`: what is there and named before it goes. */
+  async function set(also?: (o: { w: W; id: string; at(...p: string[]): string }) => void) {
     const w = world();
     const id = await session(w);
     const h = w.p.a.userHome;
     put(h, { "Downloads/left.txt": "left on Studio", "Downloads/Diary/x.txt": "x", "Downloads/tool.sh": "\x7fELF0000" });
     const at = (...p: string[]) => join(realpathSync(h), ...p);
     const before = { folder: shows(w.host, id, "Studio", at("project1", "a.txt")), chair: shows(w.host, id, "Studio", at("Downloads/chair.obj")), left: shows(w.host, id, "Studio", at("Downloads/left.txt")), hidden: shows(w.host, id, "Studio", at("Downloads/Diary/x.txt")), program: shows(w.host, id, "Studio", at("Downloads/tool.sh")), ignored: shows(w.host, id, "Studio", at("project1", ".env")) };
+    also?.({ w, id, at });
     const entry = ({ seq, n }: { seq: number; n: number }) => ({ seq, n });
     w.moves.start(id, "Laptop", false);
     const ready = await settled(w, id, "ready", "failed") as Extract<MoveState, { state: "ready" }>;
@@ -1038,6 +1039,26 @@ describe("a file the conversation of a moved session names", () => {
     expect(await press(w, "Laptop", id, { path: at("project1/.env") }, "stat")).toMatchObject({ exists: true });
     expect(w.box.asked).toEqual(["Studio look"]);
     expect(await press(w, "Laptop", id, { path: at("Downloads/other.txt") })).toBe("That file isn't named in this conversation.");
+  });
+
+  test("an old path in a reply's words opens where the thing is now, with the line it points at or its spaces as a link has them; a folder is shown, and one that stayed is said", async () => {
+    const { w, id, at } = await set(({ w, id, at }) => {
+      put(w.root, { "docs/plan b.md": "the plan" });
+      for (const written of [`${at("project1", "docs/plan b.md")}:12`, "docs/plan b.md", at("project1", "docs"), at("Downloads")]) shows(w.host, id, "Studio", written);
+    });
+    const now = (p: string) => join(realpathSync(w.p.b.userHome), "MOSS/project1", p), plan = { name: "plan b.md", exists: true, size: 8 };
+    for (const path of [`${at("project1", "docs/plan b.md")}:12`, `${at("project1", "docs/plan%20b.md")}:12`, `file://${at("project1", "docs/plan%20b.md")}:12`, "docs/plan%20b.md"]) {
+      expect([path, await press(w, "Laptop", id, { path })]).toEqual([path, plan]);
+      expect(w.box.opened.at(-1)).toEqual(["Laptop", "opened", now("docs/plan b.md")]);
+    }
+    await press(w, "Laptop", id, { path: at("project1", "docs") });
+    expect(w.box.opened.at(-1)).toEqual(["Laptop", "shown", now("docs")]);
+    const count = w.box.opened.length;
+    expect(await why(w, "Laptop", id, { path: at("Downloads") })).toBe("Downloads is a folder on Studio, so it can't be opened here.");
+    // Gone on both: said, not failed.
+    rmSync(now("docs/plan b.md")); rmSync(at("project1", "docs/plan b.md"));
+    expect(await press(w, "Laptop", id, { path: "docs/plan b.md" })).toEqual({ name: "plan b.md", exists: false });
+    expect(w.box.opened.length).toBe(count);
   });
 
   test("Studio's read rules hold, a program isn't fetched, and Studio away is said with its name", async () => {

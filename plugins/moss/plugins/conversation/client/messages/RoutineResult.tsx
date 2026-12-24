@@ -24,7 +24,7 @@ export function RoutineResult({ item, ctx }: { item: RoutineResultItem; ctx: Mes
       {item.trigger && <div className="cl-conv-event__sub">{item.trigger}</div>}
       <div className="cl-conv-md cl-conv-event__body">
         <Collapsible text={item.summary}>
-          <MarkdownText text={item.summary} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} />
+          <MarkdownText text={item.summary} onOpenLink={ctx.actions.onOpenLink} onOpenFile={ctx.actions.onOpenFile} onCopy={ctx.actions.onCopy} />
         </Collapsible>
       </div>
       {open && (
