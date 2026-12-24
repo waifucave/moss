@@ -28,6 +28,7 @@ pub mod computers;
 mod endpoint;
 pub mod engine;
 pub mod error;
+pub mod folder;
 pub mod group;
 pub mod identity;
 pub mod json;
@@ -71,6 +72,8 @@ pub struct PhoneCore {
     config: CoreConfig,
     /// The endpoint every pairing and link of this core shares (`endpoint.rs`).
     endpoints: Arc<endpoint::Endpoints>,
+    /// The folder of files this app serves (`serve_folder`).
+    folder: std::sync::RwLock<Option<Arc<folder::PhoneFolder>>>,
 }
 
 impl std::fmt::Debug for PhoneCore {
@@ -105,7 +108,7 @@ impl PhoneCore {
     #[uniffi::constructor]
     pub fn new(storage: Arc<dyn SecretStorage>, config: CoreConfig) -> Result<Arc<Self>, CoreError> {
         let identity = identity::Identity::load_or_create(&storage, config.device_name.clone(), config.holder, config.os)?;
-        Ok(Arc::new(PhoneCore { storage, identity: std::sync::RwLock::new(Arc::new(identity)), endpoints: endpoint::Endpoints::new(config.clone()), config }))
+        Ok(Arc::new(PhoneCore { storage, identity: std::sync::RwLock::new(Arc::new(identity)), endpoints: endpoint::Endpoints::new(config.clone()), config, folder: std::sync::RwLock::new(None) }))
     }
 
     pub fn identity(&self) -> PhoneIdentity {
@@ -198,12 +201,18 @@ impl PhoneCore {
         Ok(computers::list(&self.storage)?.into_iter().find(|c| c.id == id))
     }
 
+    /// The one folder of files this app serves to the paired computers' agents (`folder.rs`), on every connection made from now on; each
+    /// then says so in its hello. Without it none is served.
+    pub fn serve_folder(&self, folder: folder::PhoneFolder) {
+        *self.folder.write().unwrap() = Some(Arc::new(folder));
+    }
+
     /// Keeps a link to a paired computer and a client connection over it, from now until `close`.
     pub async fn connect(self: Arc<Self>, computer_id: String, options: ConnectOptions) -> Result<Arc<Connection>, CoreError> {
         runtime::spawn(async move {
             let c = computers::list(&self.storage)?.into_iter().find(|c| c.id == computer_id).ok_or_else(|| CoreError::invalid("not a paired computer"))?;
             self.endpoint().await?;
-            link::start(self.endpoints.clone(), self.storage.clone(), self.ident(), c, options)
+            link::start(self.endpoints.clone(), self.storage.clone(), self.ident(), c, options, self.folder.read().unwrap().clone())
         })
         .await
     }
