@@ -8,7 +8,7 @@ struct BubbleShape: InsettableShape {
     var inset: CGFloat
     /// How far a continuous corner reaches along its side, how deep it is at its middle, and how square one is at least that has too little
     /// room (1 is round, 1.7 as the continuous one).
-    private nonisolated static let reaches = 1.528, deep = 1 - 0.5.squareRoot(), least = 1.35
+    private nonisolated static let reaches = 1.528, deep = 1 - 0.5.squareRoot(), least = 1.2
 
     nonisolated init(radius: CGFloat = 24, inset: CGFloat = 0) { self.radius = radius; self.inset = inset }
     nonisolated func inset(by amount: CGFloat) -> BubbleShape { BubbleShape(radius: radius, inset: inset + amount) }

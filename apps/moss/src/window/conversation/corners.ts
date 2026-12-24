@@ -4,7 +4,7 @@
 // can't know a bubble's height, so this says for each how far its corner reaches and how square it is.
 const WITH = ".bubble, .attachment, .ask, .basic-session, .basic-reply[data-part=choices], .reply-files__img, .basic-photos__open, .basic-map__view";
 /** `LEAST`: how square a corner is at least (1 is round, 1.7 as the continuous one). */
-const RADIUS = 24, REACH = 1.528, LEAST = 1.35, DEPTH = 1 - Math.SQRT1_2;
+const RADIUS = 24, REACH = 1.528, LEAST = 1.2, DEPTH = 1 - Math.SQRT1_2;
 
 /** How far the corner reaches along the edge, and the exponent CSS's `superellipse()` takes (1 is round). */
 export function corner(width: number, height: number, radius = RADIUS): { reach: number; square: number } {
