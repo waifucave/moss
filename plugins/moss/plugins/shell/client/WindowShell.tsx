@@ -61,6 +61,6 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
   // Sessions in windows of their own: which are (the app says), and the asks about them. A session window's own session is the
   // `session` prop the app gives `app.root` in that window.
   const windows = useSessionWindows();
-  const shell: ShellProps = { ...props, ...(project ? { firstChoice: project, clearFirstChoice: () => setProject(undefined) } : {}), elsewhere: windows.elsewhere, notices: windows.notices, floating: windows.floating, ...(windows.waiting !== undefined ? { waiting: windows.waiting } : {}), onWindow: windows.ask, ...(escape > 0 ? { panelEscape: escape } : {}), held, report, provides, translucent: ctx.material !== "none", ...(asked !== undefined ? { asked } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
+  const shell: ShellProps = { ...props, ...(project ? { firstChoice: project, clearFirstChoice: () => setProject(undefined) } : {}), elsewhere: windows.elsewhere, notices: windows.notices, floating: windows.floating, ...(windows.waiting !== undefined ? { waiting: windows.waiting } : {}), onWindow: windows.ask, ...(escape > 0 ? { panelEscape: escape } : {}), held, report, provides, translucent: ctx.material !== "none", ...(ctx.opaque === true ? { opaque: true } : {}), ...(asked !== undefined ? { asked } : {}), ...(act !== undefined ? { act } : {}), ...(tabKey !== undefined ? { tabKey } : {}) };
   return <Shell props={shell} tokens={tokens} entry={entry} />;
 }
