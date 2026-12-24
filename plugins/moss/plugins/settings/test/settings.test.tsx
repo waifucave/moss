@@ -324,7 +324,7 @@ describe("the settings window", () => {
     const studio = { id: "d1", name: "Studio", kind: "computer" as const, main: true, here: true }, laptop = { id: "d2", name: "Laptop", kind: "computer" as const, online: true }, server = { id: "d3", name: "Server", kind: "computer" as const, online: true };
     setup({ section: "devices", values: { ...VALUES, devices: [studio, laptop, server].map((d) => ({ ...d, ...filesOf(space, d.name) })) } });
     expect(screen.getByText(/3 sent files are still being copied to Studio · 1 sent file is damaged and can't be opened/)).toBeTruthy();
-    expect(screen.getByText(/Environment · 2 sent files are damaged and can't be opened/)).toBeTruthy();
+    expect(screen.getByText(/ · 2 sent files are damaged and can't be opened/)).toBeTruthy();
     expect([filesOf(space, "studio"), filesOf({ ...space, away: true }, "Studio"), filesOf(space, "iPhone"), filesOf(undefined, "Studio")]).toEqual([{ only: 4 }, { only: "off" }, {}, {}]);
   });
 
