@@ -2,12 +2,12 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Doors, due, LOOK_EVERY_MS, type ManualRun, startDue, TARGETS, waitForSet } from "./full-run";
+import { type Doors, due, FIRST, followSet, landingsWaiting, LOOK_EVERY_MS, type ManualRun, startDue, TARGETS } from "./full-run";
 
 const NOW = new Date("2026-12-23T12:00:00Z");
 const FULL = TARGETS[0]!;
 const ago = (hours: number): string => new Date(NOW.getTime() - hours * 3_600_000).toISOString();
-const run = (hours: number, over: Partial<ManualRun> = {}): ManualRun => ({ path: ".github/workflows/ci.yml", display_title: "CI · all · all", head_sha: "old", status: "completed", conclusion: "success", created_at: ago(hours), ...over });
+const run = (hours: number, over: Partial<ManualRun> = {}): ManualRun => ({ id: 1, path: ".github/workflows/ci.yml", display_title: "CI · all · all", head_sha: "old", status: "completed", conclusion: "success", created_at: ago(hours), ...over });
 const asks = (runs: ManualRun[], event = "push", force = false) => due(FULL, runs, { tip: "tip", now: NOW, event, force }).start;
 
 describe("whether the full run is due", () => {
@@ -57,84 +57,123 @@ describe("whether the full run is due", () => {
   });
 });
 
-/** GitHub: it lists a started run only at the `lag`th look after it took it. */
-function github(lag = 0) {
-  const titles: Record<string, string> = { "ios.yml": "iOS apps · full" };
-  const runs: ManualRun[] = [];
-  const late: { run: ManualRun; looks: number }[] = [];
-  const dispatched: string[] = [], said: string[] = [];
+const TITLES: Record<string, string> = { "ios.yml": "iOS apps · full" };
+interface Landing { event: "merge_group" | "pull_request"; bases?: string[]; from: number; /** Its jobs have machines from this minute on. */ machines: number; until?: number }
+/** GitHub over time, in minutes from NOW: the runs on the branch (tip `tip2`) and those asked for, which have their machines after `machines` minutes, end after
+ *  `takes` and are listed only at the `lag`th look; the landings; the minutes in which it doesn't answer; and the workflows it refuses. */
+function github(o: { runs?: ManualRun[]; lag?: number; machines?: number; takes?: number; landings?: Landing[]; silent?: number[]; refuses?: string[] } = {}) {
+  let at = 0;
+  const begun: { run: ManualRun; from: number; looks: number }[] = [], started: string[] = [], said: string[] = [];
+  const machines = o.machines ?? 5, takes = o.takes ?? 60, time = (m: number) => new Date(NOW.getTime() + m * 60_000).toISOString();
+  const landings = (event: string) => (o.landings ?? []).map((l, i) => ({ ...l, id: 900 + i })).filter((l) => l.event === event && at >= l.from);
   const d: Doors = {
-    now: () => NOW, sleep: () => {}, say: (l) => { said.push(l); },
+    now: () => new Date(NOW.getTime() + at * 60_000), sleep: (ms) => { at += ms / 60_000; }, say: (l) => { said.push(l); },
     gh: (args) => {
-      if (args[1]?.includes("/git/ref/")) return "tip2\n";
       if (args[0] === "workflow") {
         const file = args[2]!, input = (k: string) => args.find((x) => x.startsWith(`${k}=`))?.slice(k.length + 1);
-        dispatched.push(file);
-        late.push({ looks: lag, run: { path: `.github/workflows/${file}`, display_title: file === "ci.yml" ? `CI · ${input("only")} · ${input("scope") ?? "all"}` : titles[file] ?? file, head_sha: "tip", status: "queued", conclusion: null, created_at: NOW.toISOString() } });
+        if (o.refuses?.includes(file)) throw new Error("HTTP 500");
+        started.push(`${file}@${Math.round(at)}`);
+        begun.push({ from: at, looks: o.lag ?? 0, run: { id: 100 + begun.length, path: `.github/workflows/${file}`, display_title: file === "ci.yml" ? `CI · ${input("only")} · ${input("scope") ?? "all"}` : TITLES[file] ?? file, head_sha: "tip2", status: "", conclusion: null, created_at: time(at) } });
         return "";
       }
-      for (const l of [...late]) if (l.looks-- <= 0) { runs.push(l.run); late.splice(late.indexOf(l), 1); }
-      return runs.map((r) => JSON.stringify(r)).join("\n");
+      if (o.silent?.includes(Math.round(at))) throw new Error("HTTP 502");
+      if (args.some((x) => x.includes("/git/ref/"))) return "tip2\n";
+      const id = Number(/runs\/(\d+)\/jobs/.exec(args.join(" "))?.[1]);
+      if (id >= 900) { const l = o.landings![id - 900]!; return JSON.stringify({ name: "names", completed_at: null, status: at >= l.machines ? "in_progress" : "queued", created_at: time(l.from) }); }
+      if (id >= 100) { const b = begun[id - 100]!; // (its first job has a machine at once and says after two minutes which others it asks for)
+        const first = JSON.stringify({ name: "changes", status: at >= b.from + 2 ? "completed" : "in_progress", created_at: time(b.from), completed_at: at >= b.from + 2 ? time(b.from + 2) : null });
+        return at < b.from + 2 ? first : `${first}\n${JSON.stringify({ name: "typecheck", status: at >= b.from + machines ? "in_progress" : "queued", created_at: time(b.from + 2), completed_at: null })}`; }
+      const event = args.find((x) => x.startsWith("event="))!.slice("event=".length);
+      if (event !== "workflow_dispatch") return landings(event).map((l) => JSON.stringify({ id: l.id, head_branch: `land-${l.id}`, status: l.until !== undefined && at >= l.until ? "completed" : "queued", created_at: time(l.from), bases: l.bases ?? (event === "pull_request" ? ["main"] : []) })).join("\n");
+      return [...(o.runs ?? []), ...begun.filter((b) => b.looks-- <= 0).map((b) => (at >= b.from + takes ? { ...b.run, status: "completed", conclusion: "success" } : { ...b.run, status: "in_progress" }))].map((r) => JSON.stringify(r)).join("\n");
     },
   };
-  return { d, dispatched, said };
+  return { d, started, said, minutes: () => Math.round(at) };
 }
+const setOf = (head_sha: string, over: Partial<ManualRun> = {}): ManualRun[] => TARGETS.map((t) => run(2, { path: `.github/workflows/${t.file}`, display_title: t.title ?? TITLES[t.file] ?? t.file, head_sha, ...over }));
+const ask = (g: ReturnType<typeof github>, event: string, force = false) => { const r = startDue(g.d, { repo: "o/r", event, force }); return [r.started.length, r.failed.length, r.follow]; };
+const follow = (g: ReturnType<typeof github>, minutes = 330) => followSet(g.d, { repo: "o/r", minutes });
+const REST = TARGETS.slice(1).map((t) => t.file);
+
+test("a set begins with its big run; the other kinds start once every job of it has a machine, and who follows waits for them all", () => {
+  const g = github({ runs: setOf("old"), machines: 8 });
+  expect(ask(g, "push")).toEqual([1, 0, true]);
+  expect(g.started).toEqual(["ci.yml@0"]);
+  expect(follow(g)).toEqual({ ended: true, failed: [] });
+  // (asked every three minutes: 9 is the first look after the machines came, and the last of them ends an hour later)
+  expect([g.started.slice(1), g.minutes()]).toEqual([REST.map((f) => `${f}@9`), 69]);
+  // The branch has not moved: nothing starts, and nobody waits.
+  expect(ask(g, "ended")).toEqual([0, 0, false]);
+});
 
 test("two pushes shortly after each other start one set: the first ends only when GitHub lists what it started", () => {
-  const g = github(3);
-  expect(startDue(g.d, { repo: "o/r", event: "push" })).toEqual({ started: [...TARGETS], failed: [], follow: true });
-  expect(startDue(g.d, { repo: "o/r", event: "push" })).toEqual({ started: [], failed: [], follow: false });
-  expect(g.dispatched).toEqual(TARGETS.map((t) => t.file));
+  const g = github({ runs: setOf("old"), lag: 3 });
+  expect([ask(g, "push"), ask(g, "push")]).toEqual([[1, 0, true], [0, 0, false]]);
   expect(g.said.filter((l) => l.includes("::"))).toEqual([]);
 });
 
-/** GitHub with these runs on the branch, whose tip is `tip2`; `answers`: what each look finds, the last one from then on. */
-function looks(answers: (ManualRun[] | Error)[]) {
-  const said: string[] = [], started: string[] = [];
-  let slept = 0, i = 0;
-  const d: Doors = {
-    now: () => new Date(NOW.getTime() + slept), sleep: (ms) => { slept += ms; }, say: (l) => { said.push(l); },
-    gh: (args) => {
-      if (args[1]?.includes("/git/ref/")) return "tip2\n";
-      if (args[0] === "workflow") { started.push(args[2]!); return ""; }
-      const a = answers[Math.min(i++, answers.length - 1)]!;
-      if (a instanceof Error) throw a;
-      return a.map((r) => JSON.stringify(r)).join("\n");
-    },
-  };
-  return { d, said, started, minutes: () => slept / 60_000 };
-}
-const setOf = (head_sha: string, over: Partial<ManualRun> = {}): ManualRun[] => TARGETS.map((t) => run(2, { path: `.github/workflows/${t.file}`, display_title: t.title ?? t.file, head_sha, ...over }));
-
-test("a set has ended: the next one starts on the tip when the branch has moved, all of it and somebody waits for it; when it has not, nothing starts and nobody waits", () => {
-  const moved = looks([setOf("old")]);
-  expect(startDue(moved.d, { repo: "o/r", event: "ended" })).toEqual({ started: [...TARGETS], failed: [], follow: true });
-  expect(moved.started).toEqual(TARGETS.map((t) => t.file));
-  const still = looks([setOf("tip2")]);
-  expect(startDue(still.d, { repo: "o/r", event: "ended" })).toEqual({ started: [], failed: [], follow: false });
+test("a set started by hand asks for all of it at once, whoever lands", () => {
+  const g = github({ landings: [{ event: "merge_group", from: 0, machines: 60 }] });
+  expect(ask(g, "workflow_dispatch")).toEqual([TARGETS.length, 0, true]);
+  expect(g.started).toEqual(TARGETS.map((t) => `${t.file}@0`));
 });
 
-test("a waiter that ran out of time asks too: nothing starts beside the set still going, and it is waited for on", () => {
-  const g = looks([[...setOf("old").slice(1), run(6, { status: "in_progress", conclusion: null })]]);
-  expect(startDue(g.d, { repo: "o/r", event: "ended" })).toEqual({ started: [], failed: [], follow: true });
-  expect(startDue(g.d, { repo: "o/r", event: "push" }).follow).toBe(false); // (a push leaves that to whoever waits already)
+describe("a landing goes first", () => {
+  test("while the queue's group, or a pull request into main, waits for a machine no set starts; whoever follows asks again when it has them", () => {
+    for (const event of ["merge_group", "pull_request"] as const) {
+      const g = github({ runs: setOf("old"), landings: [{ event, from: -5, machines: 20 }] });
+      expect([event, ask(g, "push"), g.started]).toEqual([event, [0, 0, true], []]);
+      expect([follow(g), g.minutes()]).toEqual([{ ended: true, failed: [] }, 21]);
+      expect(ask(g, "ended")).toEqual([1, 0, true]);
+    }
+  });
+
+  test("the kinds of a set not asked for yet wait behind one that comes meanwhile; what the set tests stays the same", () => {
+    const g = github({ machines: 4, landings: [{ event: "merge_group", from: 5, machines: 40, until: 90 }] });
+    ask(g, "push");
+    expect(follow(g).ended).toBe(true);
+    expect(g.started).toEqual(["ci.yml@0", ...REST.map((f) => `${f}@42`)]);
+    expect(g.said.filter((l) => l.startsWith("a landing goes first"))).toEqual([`a landing goes first: the merge queue's group land-900 (run 900) waits for machines; ${REST.length} kinds of the set wait behind it`]);
+  });
+
+  test("one with its machines, a pull request into another branch, one that ended, and one GitHub forgot hold nothing up", () => {
+    const one = (l: Partial<Landing>) => landingsWaiting(github({ landings: [{ event: "pull_request", from: -10, machines: 60, ...l }] }).d, "o/r").length;
+    expect([one({}), one({ machines: -8 }), one({ bases: ["cowork/output-integration"] }), one({ until: -1 }), one({ from: -7 * 60 })]).toEqual([1, 0, 0, 0, 0]);
+    // The seconds GitHub always takes to hand out a machine are no wait; a run whose base GitHub doesn't say is a landing.
+    expect([one({ from: 0 }), one({ bases: [] })]).toEqual([0, 1]);
+  });
+
+  test("GitHub doesn't say whether one waits: nothing starts, and it is asked again", () => {
+    const g = github({ runs: setOf("old"), landings: [] }), gh = g.d.gh;
+    g.d.gh = (args) => { if (args.includes("event=merge_group")) throw new Error("HTTP 502"); return gh(args); };
+    expect([ask(g, "push"), g.started]).toEqual([[0, 0, true], []]);
+  });
 });
 
-test("the waiter looks every three minutes until no run of the set is going; a look GitHub doesn't answer is no end; its time has a bound", () => {
-  const going = setOf("old", { status: "in_progress", conclusion: null }), one = [...setOf("old").slice(1), going[0]!];
-  const g = looks([going, new Error("HTTP 502"), one, one, setOf("old")]);
-  expect([waitForSet(g.d, { repo: "o/r", minutes: 330 }), g.minutes()]).toEqual([true, 12]);
-  expect(g.said.filter((l) => l.includes("still going"))).toHaveLength(2);
-  const long = looks([going]);
-  expect([waitForSet(long.d, { repo: "o/r", minutes: 30 }), long.minutes(), LOOK_EVERY_MS / 60_000, long.started]).toEqual([false, 30, 3, []]);
+test("a set whose second step was never taken gets it before a new one begins, but a kind that can't be started doesn't hold the next set up", () => {
+  const g = github({ runs: [run(1, { head_sha: "old" }), ...setOf("older", { created_at: ago(5) }).slice(1)] });
+  expect([ask(g, "push"), g.started]).toEqual([[0, 0, true], []]);
+  follow(g);
+  expect(g.started).toEqual(REST.map((f) => `${f}@0`));
+  const bad = github({ refuses: ["deb-mount.yml"] });
+  ask(bad, "push");
+  expect(follow(bad)).toEqual({ ended: true, failed: [TARGETS.find((t) => t.file === "deb-mount.yml")!] });
+  expect(bad.said.filter((l) => l.startsWith("::error::"))).toEqual(["::error::deb-mount.yml could not be started: HTTP 500"]);
+  expect(bad.started).toHaveLength(TARGETS.length - 1);
 });
 
-test("a workflow GitHub refuses to start is said, the others start, and the caller fails", () => {
-  const g = github();
-  const gh = g.d.gh;
-  g.d.gh = (args) => { if (args[0] === "workflow" && args[2] === "deb-mount.yml") throw new Error("HTTP 500"); return gh(args); };
-  const r = startDue(g.d, { repo: "o/r", event: "schedule" });
-  expect([r.failed.map((t) => t.file), r.started.length]).toEqual([["deb-mount.yml"], TARGETS.length - 1]);
+test("who follows looks every three minutes until no run of the set is going; a look GitHub doesn't answer is no end; its time has a bound, and then it is followed on", () => {
+  const g = github({ takes: 10, machines: 0, silent: [15] });
+  ask(g, "push");
+  expect([follow(g).ended, g.started.at(-1), g.minutes(), LOOK_EVERY_MS / 60_000]).toEqual([true, "local-model.yml@3", 18, 3]); // (over at 13, not answered at 15)
+  const long = github({ runs: setOf("old", { status: "in_progress", conclusion: null }) });
+  expect([follow(long, 30), long.minutes(), long.started]).toEqual([{ ended: false, failed: [] }, 30, []]);
+  expect([ask(long, "ended"), ask(long, "push")]).toEqual([[0, 0, true], [0, 0, false]]); // (a push leaves that to whoever follows already)
+});
+
+test("a workflow GitHub refuses to start is said, and the caller fails", () => {
+  const g = github({ refuses: ["deb-mount.yml"] });
+  expect(ask(g, "workflow_dispatch")).toEqual([TARGETS.length - 1, 1, true]);
   expect(g.said).toContain("::error::deb-mount.yml could not be started: HTTP 500");
 });
 
@@ -144,9 +183,11 @@ test("who started runs waits for their end in a job of its own and then asks as 
   const next = w.jobs["next-set"]!, start = w.jobs.dispatch!;
   expect([w.concurrency, start.concurrency, next.concurrency]).toEqual([undefined, { group: "full-run-lane-int", "cancel-in-progress": false }, { group: "full-run-lane-int-next", "cancel-in-progress": true }]);
   expect([next.needs, next.if]).toEqual(["dispatch", "${{ !cancelled() && needs.dispatch.outputs.follow == 'true' }}"]);
-  const wait = /--wait (\d+)/.exec(next.steps.at(-2)!.run!)!;
+  const wait = /--follow (\d+)/.exec(next.steps.at(-2)!.run!)!;
   expect(Number(wait[1])).toBeLessThan(next["timeout-minutes"] - 10);
   expect(next.steps.at(-1)!.run).toBe('gh workflow run nightly-lane-int.yml --repo "$REPO" --ref lane-int/moss -f ended=true');
+  expect((next.steps.at(-1) as { if?: string }).if).toBe("${{ !cancelled() }}");
+  expect(FIRST.title).toBe("CI · all · all");
   expect(Object.keys(w.on.workflow_dispatch.inputs)).toContain("ended");
   // Asked as `ended`, never as a manual run, which starts beside one still going.
   expect(start.steps.at(-1)!.env!.EVENT).toBe("${{ github.event.inputs.ended == 'true' && 'ended' || github.event_name }}");
@@ -158,6 +199,8 @@ test("everything the all-day workflow started before it asked here is still star
   expect(TARGETS.map((t) => `${t.file}${t.title?.startsWith("CI") ? ` ${t.title}` : ""}`)).toEqual([
     "ci.yml CI · all · all", "ci.yml CI · acceptance-windows · all", "ios.yml", "ios-engine.yml", "phone-core.yml", "wm-win-mount-rows.yml", "android.yml", "android-engine.yml",
     "deb-mount.yml", "fedora-mount.yml", "local-ports-apparmor.yml", "services-dry-run.yml", "screen-joined.yml",
+    // Since 2026-12-24: the model MOSS runs itself, it was red on every branch for hours with nobody told.
+    "local-model.yml",
   ]);
 });
 

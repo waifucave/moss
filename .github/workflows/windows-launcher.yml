@@ -1,0 +1,45 @@
+name: the Windows launcher in main's cache
+
+# GitHub keeps a cache per branch: a branch reads its own and main's, never another's. The sandbox's Windows launcher (srt-win.exe, built from its pinned source
+# in about 4 minutes) was in no cache of main's, so each new branch and each merge-queue group built it again in every job that needs it, and since the
+# fence's rows are shared out over two dozen jobs (2026-12-24) that is about 100 minutes of Windows machines a run. This builds it once on main when its
+# inputs changed; every job still compares the file with the pinned digest (scripts/ci/windows-fence/build-launcher.ps1). In no gate.
+on:
+  push:
+    branches: ["main"]
+    paths: ["packages/core/src/fence/windows-launcher.ts", "scripts/build-srt-win.ps1", "scripts/ci/windows-fence/**", "vendor/srt-win/patches/**", ".github/workflows/windows-launcher.yml"]
+  # A cache that got pushed out (the account's room is shared) comes back within a day.
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    name: the Windows launcher, built once for every branch
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      # The same key as in windows-fence.yml and ci.yml's Windows jobs (scripts/ci/windows-fence/launcher-cache.test.ts holds them together).
+      - name: Restore the pinned x64 launcher
+        id: launcher-cache
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: vendor/srt-win/srt-win.exe
+          key: srt-win-x64-v1-${{ hashFiles('packages/core/src/fence/windows-launcher.ts', 'scripts/build-srt-win.ps1', 'scripts/ci/windows-fence/build-launcher.ps1', 'scripts/ci/windows-fence/pinned-msvc.ps1', 'vendor/srt-win/patches/**') }}
+
+      - name: Build on a miss and check the launcher digest against the pin
+        env:
+          LAUNCHER_CACHE_HIT: ${{ steps.launcher-cache.outputs.cache-hit }}
+        run: scripts/ci/windows-fence/build-launcher.ps1

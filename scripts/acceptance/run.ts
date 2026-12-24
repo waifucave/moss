@@ -181,6 +181,7 @@ import { OUTSIDE_SPAWNS_STEP, outsideSpawnsStep } from "./outside-spawns-step";
 import { CODE_VOICE_STEP, codeVoiceStep } from "./code-voice-step";
 import { SESSION_FILES_STEP, sessionFilesStep } from "./session-files-step";
 import { AGENT_TERMINAL_STEP, agentTerminalStep } from "./agent-terminal-step";
+import { CARD_WHILE_HELD_STEP, cardWhileHeldStep } from "./card-while-held-step";
 import { CHAT_STEP, chatStep } from "./chat-step";
 import { CODE_SETTINGS_STEP, codeSettingsStep } from "./code-settings-step";
 import { CARD_ANSWERS_STEP, cardAnswersStep } from "./card-answers-step";
@@ -194,12 +195,13 @@ import { DISTRUST, OLD_HALF_STATE_STEPS, answerKeyFileFor, keepStateProblem, old
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
-import { MOVE_SESSION_STEP, MOVE_SESSION_STEPS, moveSessionStep, type MoveSessionDeps } from "./move-session-step";
+import { computersPart, computersRows } from "./computers-parts";
+import { MOVE_SESSION_STEP, moveSessionStep, type MoveSessionDeps } from "./move-session-step";
 import { PROJECT_SESSIONS_STEP, projectSessionsStep } from "./project-sessions-step";
-import { KEYS_ARRIVE_STEP, KEYS_REVOKE_STEP, KEYS_SIGN_IN_STEP, KEYS_SYNC_STEPS, keysArriveStep, keysRevokeStep, keysSignInStep, type AuthEntryView, type KeysDeps } from "./keys-sync-step";
-import { ENV_SHELL_BASH_STEP, ENV_SHELL_NO_BASH_STEP, ENV_SHELL_PS_REFUSED_STEP, ENV_SHELL_PS_STEP, ENV_SHELL_STEPS, envShellBashStep, envShellNoBashStep, envShellPsRefusedStep, envShellPsStep, type EnvShellDeps } from "./env-shell-step";
-import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, MOUNT_GIT_ROUTED_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP, startDiskWatch } from "./mount-step";
-import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_BOTH_RESTART_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_LAST_STEPS, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
+import { KEYS_ARRIVE_STEP, KEYS_REVOKE_STEP, KEYS_SIGN_IN_STEP, keysArriveStep, keysRevokeStep, keysSignInStep, type AuthEntryView, type KeysDeps } from "./keys-sync-step";
+import { ENV_SHELL_BASH_STEP, ENV_SHELL_NO_BASH_STEP, ENV_SHELL_PS_REFUSED_STEP, ENV_SHELL_PS_STEP, envShellBashStep, envShellNoBashStep, envShellPsRefusedStep, envShellPsStep, type EnvShellDeps } from "./env-shell-step";
+import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, MOUNT_GIT_ROUTED_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP, startDiskWatch } from "./mount-step";
+import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_BOTH_RESTART_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
 import { placeOAuthFixture, startFakeOAuth, type FakeOAuth } from "./fake-oauth";
@@ -4735,7 +4737,7 @@ async function computersRun(): Promise<void> {
   // its link sidecar and its mount helper by its own layout, takes its link through the test build's variables
   // (packages/core/src/ipc/test-build-links.ts) and lets this run say hello as the app (MOSS_TEST_APP_PEER_PID).
   const packaged = packagedComputers();
-  const unitSteps: readonly string[] = packaged === undefined ? [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...ENV_SHELL_STEPS, ...MOVE_SESSION_STEPS, ...KEYS_SYNC_STEPS] : PACKAGED_COMPUTERS_STEPS;
+  const unitSteps: readonly string[] = packaged === undefined ? computersRows() : PACKAGED_COMPUTERS_STEPS;
   const runs = (name: string) => unitSteps.includes(name);
   if (packaged !== undefined && "problem" in packaged) {
     for (const s of unitSteps) record(row(s), "BLOCKED", packaged.problem);
@@ -7307,6 +7309,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     // A talk with a session, aloud (the fixture voice and a generated clip, never the microphone).
     [TALK_STEP, () => talkStep(ctx)],
     [AGENT_TERMINAL_STEP, () => agentTerminalStep(ctx)],
+    [CARD_WHILE_HELD_STEP, () => cardWhileHeldStep(ctx)],
   ] as const;
 }
 
@@ -10694,6 +10697,8 @@ rows.splice(0, rows.length, ...finishTable(rows, STEPS, craftOut !== undefined ?
 if (shardUnits !== undefined) rows.splice(0, rows.length, ...rows.filter((r) => runs(unitOf(r.name))));
 // The computers unit's packaged form runs its own rows (mount-step.ts PACKAGED_COMPUTERS_STEPS): the others are its source form's.
 if (shardUnits !== undefined && packagedComputers() !== undefined) rows.splice(0, rows.length, ...rows.filter((r) => unitOf(r.name) !== "computers" || (PACKAGED_COMPUTERS_STEPS as readonly string[]).includes(r.name)));
+// A run that takes one part of the unit (computers-parts.ts, the Windows job) shows that part's rows: the others are the other part's.
+if (shardUnits !== undefined && packagedComputers() === undefined && computersPart() !== undefined) rows.splice(0, rows.length, ...rows.filter((r) => unitOf(r.name) !== "computers" || computersRows().includes(r.name)));
 if (rowsOut !== undefined) writeFileSync(rowsOut, JSON.stringify(rows));
 // The old half leaves state behind; what it can't do of the new build's is not a failure of the upgrade.
 // A FAIL in any step but the ones whose state the upgrade reads (OLD_HALF_STATE_STEPS) is not asserted on the old build.

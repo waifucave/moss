@@ -6,7 +6,7 @@
 // rule on a file still refuses it); the rest is printed. A bot is offered Write and Edit (BOT_BUILTIN_TOOLS); NotebookEdit and MultiEdit are not offered to it, and the test host
 // has no NotebookEdit, so those rows read "no such tool" here and are covered by `win-file-tools-fence.test.ts`. Every file holds a dummy value; it writes a throwaway MOSS home in
 // the test user's profile (`.moss-tj`) and a folder standing for the person's own files (`tj-person`), and removes both.
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
@@ -24,8 +24,11 @@ import type { TurnControl, TurnInput } from "../../src/contracts/session-host";
 import { BotSessionDriver, botFileFence, botSandbox, withBotKeyReads, withSecretReads, type BotDriverDeps } from "../../src/runtime-sdk/turn-loop/driver";
 import { createEmbeddedSessionHost, EMBEDDED_SHUTDOWN_BUDGET_MS, type EmbeddedSessionHost } from "../../src/runtime-sdk/embedded";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
+import { partRows } from "./win-parts";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
+/** This run's part of the rows (win-parts.ts says which). */
+const test = partRows("tool-junction");
 setDefaultTimeout(240_000);
 const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
 const moss = join(home, ".moss-tj");

@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { units } from "./acceptance/shards";
 import { NOT_ON_GITHUB, ON_GITHUB } from "./ci/acceptance-units";
-import { COVERED } from "./ci/lane-runs";
+import { COVERED, coveredPaths } from "./ci/lane-runs";
 import { TARGETS } from "./ci/full-run";
 import { fullInclude, planFor, planForFiles, planForOwn } from "./ci/plan";
 import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, effectiveScope, isKnown, matches, matchesAny, OWN_MAC_OUTPUTS, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea, windowsUnitsFor } from "./ci-changes";
@@ -131,6 +131,8 @@ describe("ci-changes", () => {
     type Event = "pull_request" | "merge_group" | "workflow_dispatch" | "push";
     const can = (j: Job, event: Event): boolean => {
       const cond = j.if ?? "";
+      // The trial that says whether a landing's content has been tested already: a landing's two runs, and nobody waits for it.
+      if (cond === "github.event_name == 'merge_group' || github.event_name == 'pull_request'") return event === "merge_group" || event === "pull_request";
       // Only `scope=own` prints this output, and only a manual run can be one.
       if (cond.includes("needs.changes.outputs.own == 'true' &&") && event !== "workflow_dispatch") return false;
       // The acceptance run and the lane gate: a push to an integration branch and a manual run only; with `|| merge_group`, a queue group too.
@@ -151,7 +153,7 @@ describe("ci-changes", () => {
     // (`core-linux-own` and `parity-mac` are an own run's: the core's Linux shards and the parity rows' macOS leg under ids of their own)
     const OWN_ONLY = ["core-linux-own", "parity-mac"];
     const LANE_ONLY = ["lane-gate", "acceptance-windows", "win-peer-probe", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade"];
-    expect(on("pull_request")).toEqual(["changes", "core-linux", "lockfiles", "names", "protocol-codegen", "scripts", "test-extension", "typecheck", "workspaces-pr"]);
+    expect(on("pull_request")).toEqual(["already-tested", "changes", "core-linux", "lockfiles", "names", "protocol-codegen", "scripts", "test-extension", "typecheck", "workspaces-pr"]);
     for (const id of on("pull_request")) expect([id, runners(jobs[id]!).every((r) => r.startsWith("ubuntu-24.04") && !r.endsWith("-arm"))]).toEqual([id, true]);
     // The merge queue: every job a change can take, but the PR-only one, the dispatch-only ones and the lane's two.
     expect(on("merge_group")).toEqual(Object.keys(jobs).filter((id) => !["gate", "workspaces-pr", "swift", "swift-cowork-launcher", "libkrun-queue", ...OWN_ONLY, ...LANE_ONLY].includes(id)).sort());
@@ -181,7 +183,7 @@ describe("ci-changes", () => {
     const gate = jobs.gate!;
     expect(gate.if).toBe("always()");
     const needs = new Set(Array.isArray(gate.needs) ? gate.needs : [gate.needs]);
-    const ran = new Set([...on("pull_request"), ...on("merge_group"), ...on("workflow_dispatch")].filter((id) => !["swift-cowork-launcher", "libkrun-queue", ...LANE_ONLY].includes(id)));
+    const ran = new Set([...on("pull_request"), ...on("merge_group"), ...on("workflow_dispatch")].filter((id) => !["already-tested", "swift-cowork-launcher", "libkrun-queue", ...LANE_ONLY].includes(id)));
     expect([...ran].filter((id) => !needs.has(id))).toEqual([]);
     // Everything the queue's full run adds is in `gate`, so a red one holds the landing.
     for (const id of QUEUE_FULL) expect([id, needs.has(id)]).toEqual([id, true]);
@@ -296,7 +298,7 @@ describe("ci-changes", () => {
     // (and what an own run prints to turn a job ON: `workspaces-pr` on a manual run, the parity workflow for its own sources, the jobs only an own run has)
     expect([...new Set(gated)].sort()).toEqual([...CI_AREA_NAMES, "workspaceslinux", "parity_rows", "own"].sort());
     const gateNeeds = jobs.gate?.needs;
-    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade"].includes(id));
+    const all = Object.keys(jobs).filter((id) => !["gate", "already-tested", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade"].includes(id));
     expect([...(Array.isArray(gateNeeds) ? gateNeeds : [])].sort()).toEqual(all.sort());
   });
 });
@@ -905,7 +907,7 @@ describe("the shape of the full run", () => {
     const body = text("nightly-lane-int.yml");
     expect(body).toContain('bun scripts/ci/full-run.ts --repo "$REPO" --event "$EVENT" $FORCE');
     expect(TARGETS.filter((t) => t.file === "ci.yml")).toEqual([{ file: "ci.yml", title: "CI · all · all", inputs: { only: "all", scope: "all" } }, { file: "ci.yml", title: "CI · acceptance-windows · all", inputs: { only: "acceptance-windows" } }]);
-    const left = ["ios.yml", "ios-engine.yml", "phone-core.yml", "wm-win-mount-rows.yml", "android.yml", "android-engine.yml", "deb-mount.yml", "fedora-mount.yml", "local-ports-apparmor.yml", "services-dry-run.yml", "screen-joined.yml"];
+    const left = ["ios.yml", "ios-engine.yml", "phone-core.yml", "wm-win-mount-rows.yml", "android.yml", "android-engine.yml", "deb-mount.yml", "fedora-mount.yml", "local-ports-apparmor.yml", "services-dry-run.yml", "screen-joined.yml", "local-model.yml"];
     expect(TARGETS.map((t) => t.file).filter((f) => f !== "ci.yml")).toEqual(left);
     for (const f of left) {
       expect([f, TARGETS.find((t) => t.file === f)!.inputs]).toEqual([f, undefined]);
@@ -943,14 +945,14 @@ describe("the shape of the full run", () => {
       const push = doc.on?.push;
       return push !== undefined && push !== null && (push.branches === undefined || push.branches.some((b) => b === "lane/**" || b === "**" || b === "lane/*"));
     };
-    expect(COVERED).toEqual(["local-ports-apparmor.yml"]);
+    expect(COVERED).toEqual(["local-ports-apparmor.yml", "local-model.yml"]);
     for (const f of COVERED) {
       expect([f, onLane(f)]).toEqual([f, false]);
-      // ...and it still runs where it did: a push to main, the merge queue (its paths), the weekly schedule, by hand, and the all-day run.
-      const doc = Bun.YAML.parse(text(f)) as { on: { push: { branches: string[] }; merge_group: { paths: string[] }; schedule: unknown[]; workflow_dispatch: unknown } };
+      // ...and it runs on a push to main, by hand and in the all-day run; the stock Ubuntu one in the merge queue (its paths) and weekly too.
+      const doc = Bun.YAML.parse(text(f)) as { on: { push: { branches: string[] }; merge_group?: { paths: string[] }; schedule?: unknown[]; workflow_dispatch: unknown } };
       expect(doc.on.push.branches).toEqual(["main"]);
-      expect(doc.on.merge_group.paths.length).toBeGreaterThan(0);
-      expect(doc.on.schedule.length).toBe(1);
+      expect(coveredPaths(f)).toContain(`.github/workflows/${f}`);
+      expect([f, (doc.on.merge_group?.paths.length ?? 0) > 0, doc.on.schedule?.length ?? 0]).toEqual([f, f === "local-ports-apparmor.yml", f === "local-ports-apparmor.yml" ? 1 : 0]);
       expect("workflow_dispatch" in doc.on).toBe(true);
       expect(TARGETS.map((t) => t.file)).toContain(f);
     }
