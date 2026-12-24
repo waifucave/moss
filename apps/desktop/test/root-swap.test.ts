@@ -28,7 +28,7 @@ test("the old document stays until the new one has drawn, a second load takes th
   await import(`../src/core/root${"?swap"}`);
   await new Promise((r) => setTimeout(r, 100));
   /** The window's frames, the one a person sees first with no mark. */
-  const frames = () => [...document.querySelectorAll<HTMLIFrameElement>("#moss-stage iframe")].map((f) => `${f.src.split("?")[1]}${f.style.opacity === "0" ? " unseen" : ""}${f.inert ? " inert" : ""}`);
+  const frames = () => [...document.querySelectorAll<HTMLIFrameElement>("#moss-stage iframe")].map((f) => `${f.src.split("?")[1]}${Number(f.style.opacity || 1) < 0.01 ? " unseen" : ""}${f.inert ? " inert" : ""}`);
   const again = (name: string) => tell({ type: "child-reload", child: "m-1", url: `about:blank?${name}` });
   expect(frames()).toEqual(["first"]);
   again("second");

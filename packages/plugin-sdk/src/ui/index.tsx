@@ -322,9 +322,14 @@ function tellDrawn(): void {
   if (drawnTold || drawing > 0) return;
   clearTimeout(drawnTimer);
   drawnTimer = setTimeout(() => {
-    if (drawnTold || drawing > 0) return;
-    drawnTold = true;
-    runtime?.bridge.reportDrawn?.();
+    // It is there: said once it is on the picture too, two frames on (or, where the browser gives this document none, a moment later).
+    const say = () => {
+      if (drawnTold || drawing > 0) return;
+      drawnTold = true;
+      runtime?.bridge.reportDrawn?.();
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => requestAnimationFrame(say));
+    setTimeout(say, MEASURE_FALLBACK_MS);
   }, DRAWN_SETTLE_MS);
 }
 

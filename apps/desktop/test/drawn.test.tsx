@@ -29,7 +29,7 @@ test("a document says it has drawn once its spots are answered, a plugin's frame
   ui.configureLayer({ bridge, modules: { p: { Page } }, sleepAfterMs: 60_000 });
   render(h(ui.LayerRoot, { info: { mount: "m1", pluginId: "p", entryId: "page", component: "Page", spot: "app.root", props: {}, tokens: {}, context, css: [] } }));
   /** Twice: what the first changes is drawn as it ends, and the word comes a moment after. */
-  const pass = async (fn: () => void = () => undefined) => { for (const f of [fn, () => undefined]) await act(async () => { f(); await new Promise((r) => setTimeout(r, 120)); }); };
+  const pass = async (fn: () => void = () => undefined) => { for (const f of [fn, () => undefined]) await act(async () => { f(); await new Promise((r) => setTimeout(r, 400)); }); };
   await pass();
   expect(drawn).toBe(0);
   await pass(() => read(true));

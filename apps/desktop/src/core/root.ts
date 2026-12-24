@@ -189,7 +189,8 @@ function reloadIn(item: { mount: string; url: string; ref: string; name?: string
   const frame = frameFor(item);
   // Seen through, not hidden: the browser draws nothing in the frames of a hidden one, and a plugin's frame made in there stayed undrawn, and heard
   // no animation frame, after the change (macOS: the conversation of a plugin showed no new message). Nothing see-through counts as visible to a sealed button.
-  frame.style.opacity = "0";
+  // Not quite nothing: at 0 the compositor skips it, and the first picture after the change was an older one of it (macOS: the message box out of its place).
+  frame.style.opacity = "0.001";
   frame.inert = true;
   frame.dataset.mossPending = "";
   let swapped = false;
