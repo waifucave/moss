@@ -4,6 +4,8 @@
 //
 // * The file goes to `home/<Computer>/.moss/routines/<bot>/<name>.md`: here, written directly; on another computer,
 //   through the folder tree (`writeRemote`, lane J's), and that computer's engine loads it.
+// * One made from inside a routine's run that works at a lower level than its computer gets at most that level (the owner's rule for every agent: what it
+//   makes goes by its session's level, never above it). The person can raise it by hand, as any.
 // * A level above that computer's waits for the user's OK on a card before the routine runs at it, as the result says.
 // * A webhook trigger's URL comes back; its key stays in the credential store and never reaches the model.
 // * The system prompt's advice holds: a routine that must always run belongs on an always-on computer.
@@ -12,6 +14,7 @@ import { dirname } from "node:path";
 import { LEVELS, levelAbove, type Level } from "@waifucave/moss-protocol";
 import { isContractError } from "../contracts/common";
 import { botSegment } from "../sessions/ids";
+import { strictestLevel } from "../contracts/approval-broker";
 import type { CoreToolDef } from "../bots/tools";
 import { routineFilePath, WEBHOOKS_UNAVAILABLE, type RoutineEngine } from "./engine";
 import { mintRoutineId, parseRoutine, routineFileName, serializeRoutine } from "./file";
@@ -34,7 +37,7 @@ function fail(text: string): { text: string; isError: true } {
   return { text, isError: true };
 }
 
-export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string }): CoreToolDef {
+export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string; /** The level of the routine's run that calls, now. */ level?: () => Level | undefined }): CoreToolDef {
   return {
     name: "Routine",
     description: [
@@ -57,7 +60,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string }): 
         webhook: { type: "boolean", description: "Also run it when its webhook URL is called (the URL comes back)." },
         computer: { type: "string", description: "The environment that runs it; this one by default." },
         timezone: { type: "string", description: "An IANA time zone for the schedule; the user's by default." },
-        level: { type: "string", enum: [...LEVELS], description: "Its approval level; the environment's by default. One above the environment's waits for the user's OK." },
+        level: { type: "string", enum: [...LEVELS], description: "Its approval level; the environment's by default. One above the environment's waits for the user's OK. Made while you work at a lower level than the environment, it gets at most yours." },
         missed: { type: "string", enum: ["run-once", "skip"], description: "Runs missed while the environment was off: run once on wake (default) or skip." },
         offline: { type: "string", enum: [...ROUTINES_OFFLINE], description: "A run with no internet: wait and run once when it is back, run on the small local model, or skip; the person's setting by default." },
         model: { type: "string", description: "The model its runs go on (its full tag, such as `anthropic/claude-sonnet-5-5`), stronger or weaker than yours; yours by default. If it isn't available, the run falls back to yours and says so." },
@@ -88,8 +91,8 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string }): 
       }
       const timezone = typeof i["timezone"] === "string" ? i["timezone"] : undefined;
       if (timezone !== undefined && !isTimeZone(timezone)) return fail(`"${timezone}" isn't a time zone (try Europe/London or America/New_York).`);
-      const level = typeof i["level"] === "string" ? (i["level"] as Level) : undefined;
-      if (level !== undefined && !(LEVELS as readonly string[]).includes(level)) return fail(`The level is one of ${LEVELS.join(", ")}.`);
+      const asked = typeof i["level"] === "string" ? (i["level"] as Level) : undefined;
+      if (asked !== undefined && !(LEVELS as readonly string[]).includes(asked)) return fail(`The level is one of ${LEVELS.join(", ")}.`);
       const missed = i["missed"] === "skip" ? "skip" : "run-once";
       const offline = ROUTINES_OFFLINE.find((r) => r === i["offline"]);
       const model = typeof i["model"] === "string" ? i["model"].trim() : undefined;
@@ -100,6 +103,9 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string }): 
       const computer = typeof i["computer"] === "string" ? i["computer"] : deps.computer;
       const target = computers.find((c) => c.name === computer) ?? (computer === deps.computer ? { name: deps.computer, level: "ask-risky" as Level } : undefined);
       if (target === undefined) return fail(`There is no environment ${computer}; the environments are ${computers.map((c) => c.name).join(", ")}.`);
+      // The run that makes it works at a lower level than this environment: the new one's level stands in its file, so it doesn't follow the environment's.
+      const mine = caller.level?.(), here = computers.find((c) => c.name === deps.computer)?.level ?? "ask-risky";
+      const level = mine === undefined || !levelAbove(here, mine) ? asked : strictestLevel([asked ?? target.level, mine])!;
       const fileName = routineFileName(name);
       const id = mintRoutineId();
       const text = serializeRoutine({
@@ -135,6 +141,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string }): 
         return fail(`The routine wasn't created: ${err instanceof Error ? err.message : String(err)}${isContractError(err) ? ` (${err.code})` : ""}`);
       }
       if (level !== undefined && levelAbove(level, target.level)) notes.push(`It asks for ${level}, above ${target.name}'s level (${target.level}): it waits for the user's OK on a card before it runs at it.`);
+      if (level !== asked && level === mine) notes.push(`It runs at ${level}, the level you work at now.`);
       return { text: [`Created the routine ${id} in ${treePath}, run by ${target.name}.`, ...notes].join(" "), isError: false };
     },
   };
