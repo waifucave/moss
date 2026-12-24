@@ -10,6 +10,17 @@ while sleep 1; do
   asked=$(grep -aE '^IW AUDIT com\.' "$log" | wc -l | tr -d ' ')
   done_=$(grep -aE '^IW audit time ' "$log" | wc -l | tr -d ' ')
   if [ "$asked" != "$seen" ]; then seen=$asked; at=$(date +%s); was=$done_; took=0; fi
+  still=$(( $(date +%s) - $(stat -f %m "$log") ))
+  if [ "$still" -ge 45 ] && [ "$(stat -f %z "$log")" != "${quiet:-}" ]; then
+    quiet=$(stat -f %z "$log"); n=$((n + 1)); pid=$(app)
+    echo "SAMPLE == nothing said for $still s, MOSS is pid ${pid:-gone}, after: $(tail -1 "$log" | cut -c1-120)"
+    for w in "$pid" "$(pgrep -x SpringBoard | head -1)" "$(pgrep -x testmanagerd | head -1)"; do
+      [ -n "$w" ] || continue
+      echo "SAMPLE -- $(ps -o %cpu=,state=,time=,comm= -p "$w" | cut -c1-160)"
+      sample "$w" 2 -file "$out/$n-quiet-$w.txt" > /dev/null 2>&1 && main_thread "$out/$n-quiet-$w.txt" | head -60
+    done
+    ps -Ao %cpu,comm -r | head -12 | sed 's/^/SAMPLE cpu /'
+  fi
   [ "${at:-0}" -gt 0 ] && [ "$done_" = "$was" ] || continue
   for_=$(( $(date +%s) - at ))
   if { [ "$took" = 0 ] && [ "$for_" -ge 9 ]; } || { [ "$took" = 1 ] && [ "$for_" -ge 60 ]; }; then
