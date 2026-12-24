@@ -13,6 +13,8 @@ const UI_SPOT_LABELS: Readonly<Record<string, string>> = {
   "bot.editor.section": "Editor section",
   "file.preview": "File preview",
   "file.open": "Open files",
+  "file.view": "Show files",
+  "file.edit": "Edit files",
   "conversation.message": "Message look",
   "conversation.message.extra": "Message look",
   "conversation.message.action": "Message action",
@@ -20,7 +22,7 @@ const UI_SPOT_LABELS: Readonly<Record<string, string>> = {
 };
 
 /** The stock right panels (the same list as `STOCK_PANEL_KEYS` in the spot catalog; kept here so the labels import nothing). */
-const STOCK_PANELS: readonly string[] = ["session", "terminal", "diff", "browser", "files", "tasks", "agent"];
+const STOCK_PANELS: readonly string[] = ["session", "terminal", "diff", "browser", "files", "tasks", "agent", "members", "project"];
 
 /** The order the labels appear in, so a row reads the same everywhere. */
 export const CONTRIBUTION_LABEL_ORDER = [

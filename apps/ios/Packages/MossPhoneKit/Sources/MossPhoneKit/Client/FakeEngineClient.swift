@@ -56,6 +56,8 @@ public actor FakeEngineClient: EngineClient {
         /// run commands, the mouse and keyboard).
         case appAccess
         case appAccessAll
+        /// Paired; Alpha asks for the person's own browser, or can't use it: refused, or macOS's permissions missing.
+        case browserAsks, browserRefused, browserPermissions
         /// Paired; a card of a kind, fields, shapes and an answer this phone has never heard of, at the foot of Alpha's conversation.
         case inventedCard
         /// Paired; a change another bot wanted, at the foot of Alpha's conversation, and a plugin's OK card it wanted (no bot's, MOSS Code's).
@@ -103,6 +105,12 @@ public actor FakeEngineClient: EngineClient {
         case projects
         /// Paired; the coding session c1 has two side chats, one with a question for the person.
         case sideChats
+        /// Paired; the coding session c1 went on while the person was away: two answers came since they saw it. At work still, or done.
+        case newReplies, newRepliesDone
+        /// Paired; two chats among the sessions, one still without a title.
+        case chats
+        /// Paired; the coding session c1 works, and two messages wait for its turn's end.
+        case messageBox
         case longNames
         /// Paired; MOSS Code's tab bar the person made his own, seven long, and sixty more sessions on three computers.
         case tabBarMany
@@ -361,6 +369,9 @@ public actor FakeEngineClient: EngineClient {
         case .appAccess, .appAccessAll:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = scenario == .appAccess ? [SampleData.accessCards[0]] : SampleData.accessCards
+        case .browserAsks, .browserRefused, .browserPermissions:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.browserCards[scenario == .browserAsks ? 0 : scenario == .browserRefused ? 1 : 2]]
         case .inventedCard:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.inventedCard]
@@ -448,6 +459,28 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             sessionList = SampleData.sessions.map { var r = $0; r.needsYou = nil; return r } + SampleData.sideChats
             for chat in SampleData.sideChats { conversations[chat.id] = SampleData.sideChatMessages(for: chat.id) }
+        case .chats:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.chats + SampleData.sessions.map { var r = $0; r.needsYou = nil; return r }
+            conversations["chat1"] = SampleData.chatMessages
+        case .newReplies, .newRepliesDone:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.sessions.map { row in
+                var r = row
+                r.needsYou = nil
+                if r.id == "c1" { r.title = "Settings as forms"; r.seen = SampleData.newRepliesSeen; r.status = scenario == .newReplies ? .prompting : .idle }
+                return r
+            }
+            conversations["c1"] = SampleData.newReplies
+            if scenario == .newReplies { statusLines["c1"] = "Working" }
+        case .messageBox:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.sessions.map { var r = $0; r.needsYou = nil; return r }
+            statusLines["c1"] = "Running the tests"
+            waiting["c1"] = SampleData.boxWaiting
         case .longNames:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -769,6 +802,22 @@ public actor FakeEngineClient: EngineClient {
         }
     }
 
+    /// How far the person has seen each coding session, as it was told; an older environment keeps nothing of it.
+    public private(set) var markedSeen: [(session: String, upTo: Int64)] = []
+    public var keepsSeen = true
+    public func keepNoSeen() { keepsSeen = false }
+    public func markSeen(session: String, upTo: Int64) async throws {
+        try await maybeFail()
+        markedSeen.append((session, upTo))
+        if keepsSeen { seeElsewhere(session: session, upTo: upTo) }
+    }
+    /// The person saw a session up to here on another device.
+    public func seeElsewhere(session: String, upTo: Int64) {
+        guard let i = sessionList.firstIndex(where: { $0.id == session }), upTo > sessionList[i].seen ?? -1 else { return }
+        sessionList[i].seen = upTo
+        emit(.sessionChanged(sessionList[i]))
+    }
+
     /// What this environment keeps of the person's order; `nil`, an older one that keeps none.
     public private(set) var keptOrder: BotOrder? = BotOrder()
     public private(set) var orderCalls: [BotOrder] = []
@@ -896,6 +945,61 @@ public actor FakeEngineClient: EngineClient {
         let line = isBot ? "\(botList.first { $0.mainSession == session }?.name ?? "Bot") is thinking" : "Working"
         statusLines[session] = line
         emit(.statusLine(subject: session, line: line))
+    }
+
+    // MARK: The message box
+
+    private var waiting: [String: [MessageBox.Waiting]] = [:]
+    private var nextSeq: Int64 = 1000
+    /// What `messageBox` says beside the messages that wait; `nil`: an older MOSS, which has none of it.
+    private var boxSays: MessageBox? = MessageBox(joins: true, compacts: true, sideChats: true, commands: SampleData.boxCommands)
+    public func setBox(_ b: MessageBox?) { boxSays = b }
+    public private(set) var acts: [BoxAct] = []
+
+    public func messageBox(session: String) async throws -> MessageBox {
+        guard var box = boxSays, let row = sessionList.first(where: { $0.id == session }) else { throw MessageBoxNotOffered() }
+        box.sideChats = box.sideChats && row.sideOf == nil
+        box.waiting = waiting[session] ?? []
+        return box
+    }
+    public func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
+        guard boxSays != nil, statusLines[session] != nil else { return try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files) }
+        try await maybeFail()
+        if sent.contains(where: { $0.clientMessageId == clientMessageId }) { return }
+        sent.append((session, text, clientMessageId))
+        nextSeq += 1
+        waiting[session, default: []].append(.init(seq: nextSeq, text: text, images: images.count, files: files.count))
+        let m = ChatMessage(id: "\(session)#\(nextSeq)", role: .user, text: text, at: clock(), delivery: .queued)
+        conversations[session, default: []].append(m)
+        emit(.message(subject: session, m))
+    }
+    @discardableResult
+    public func act(session: String, _ act: BoxAct) async throws -> String? {
+        try await maybeFail()
+        guard boxSays != nil else { throw MessageBoxNotOffered() }
+        acts.append(act)
+        func leaves(_ seq: Int64, _ mark: Delivery) throws -> MessageBox.Waiting {
+            guard let i = waiting[session]?.firstIndex(where: { $0.seq == seq }), let m = waiting[session]?.remove(at: i) else { throw Failure("that message isn't waiting any more") }
+            let id = "\(session)#\(seq)"
+            if mark == .takenBack { conversations[session]?.removeAll { $0.id == id } }
+            else if let at = conversations[session]?.firstIndex(where: { $0.id == id }) { conversations[session]?[at].delivery = mark }
+            emit(.delivered(subject: session, id: id, mark: mark))
+            return m
+        }
+        switch act {
+        case .takeBack(let seq): return try leaves(seq, .takenBack).text
+        case .sendNow(let seq): _ = try leaves(seq, .taken); return nil
+        case .compact: return nil
+        case .sideChat:
+            nextSeq += 1
+            let id = "side\(nextSeq)", row = sessionList.first { $0.id == session }
+            let chat = SessionRow(id: id, computer: row?.computer ?? SampleData.computerName, status: .idle, startedAt: clock(), updatedAt: clock(),
+                                  backend: row?.backend, model: row?.model, root: row?.root, level: "read-only", sideOf: session)
+            sessionList.append(chat)
+            conversations[id] = []
+            emit(.sessionChanged(chat))
+            return id
+        }
     }
 
     // MARK: Composer

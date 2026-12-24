@@ -20,7 +20,9 @@ const SESSION: Caller = { kind: "session", sessionId: "s_1", sessionKind: "bot" 
 const HOST_JS = `
 let started = 0;
 let atStart;
-export function start(api) { started++; atStart = api.plugin; }
+const heard = [];
+export function start(api) { started++; atStart = api.plugin; api.sessions.watch((v) => heard.push(v)); }
+export const heardSoFar = () => heard;
 export async function self(args, ctx) { const p = ctx.api.plugin; return { types: [typeof p, typeof p.version, typeof p.computer], here: structuredClone(p), atStart: structuredClone(atStart) }; }
 export async function hello(args, ctx) { return { hi: args.name, started, computer: ctx.computer, caller: ctx.caller, deadline: ctx.deadline > 0 }; }
 export async function* count(args) { for (let i = 0; i < args.n; i++) yield i; return "done"; }
@@ -54,7 +56,7 @@ afterAll(() => {
   for (const p of processes) p.kill();
 });
 
-function realHost(o: { logs?: string[][] } = {}) {
+function realHost(o: { logs?: string[][]; sessionsWatch?: (listener: (v: unknown) => void) => () => void } = {}) {
   const folder = plugin();
   const records = new Map<string, HostedRecord>([["tarot", { id: "tarot", source: "local", folder, entry: "host/index.js", dataFolder: join(folder, "data"), self: { namespace: "tarot", version: "1.2.3" } }]]);
   const links = new Map<string, RpcPeer>();
@@ -74,6 +76,7 @@ function realHost(o: { logs?: string[][] } = {}) {
     log: (id, lines) => o.logs?.push([id, ...lines]),
   });
   host.serveApi(async (call) => {
+    if (call.path === "sessions.watch") return o.sessionsWatch?.(call.args[0] as (v: unknown) => void) ?? (() => {});
     if (call.path === "storage.synced.get" && call.args[0] === "boom") throw new ContractError("not_found", "tarot has no item boom");
     return call.path === "storage.synced.get" ? { [String(call.args[0])]: call.caller } : undefined;
   });
@@ -102,6 +105,21 @@ describe("a real plugin-host process", () => {
     expect(values).toEqual([0, 1, 2]);
     const e = (await host.invoke({ pluginId: "tarot", handler: "nope", args: null, caller: USER }).catch((x: unknown) => x)) as ContractError;
     expect(e.code).toBe("not_installed");
+  }, 30_000);
+
+  test("a watch a plugin opens at its start, while the engine's side is still coming up, is asked for again until it is, and then heard", async () => {
+    let asks = 0;
+    const host = realHost({
+      sessionsWatch: (listener) => {
+        if (++asks < 3) throw new ContractError("not_yet", "the bot side isn't running on this environment yet");
+        setTimeout(() => listener({ id: "s_new" }), 20);
+        return () => {};
+      },
+    });
+    const heard = () => host.invoke({ pluginId: "tarot", handler: "heardSoFar", args: null, caller: USER });
+    expect(await heard()).toEqual([]);
+    for (let i = 0; i < 100 && ((await heard()) as unknown[]).length === 0; i++) await Bun.sleep(100);
+    expect([asks, await heard()]).toEqual([3, [{ id: "s_new" }]]);
   }, 30_000);
 
   test("api.plugin is plain data in the worker, at start and in a handler: strings a plugin can send, never a call (J's review)", async () => {

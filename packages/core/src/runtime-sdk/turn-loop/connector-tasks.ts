@@ -234,8 +234,11 @@ export class ConnectorTasks {
 
   async #look(h: Held): Promise<void> {
     if (this.#closed || h.gone === true) return;
-    const view = this.#o.host()?.get(h.session);
-    // Its session is deleted, or the person stopped it: nobody is left to tell.
+    const host = this.#o.host();
+    // The sessions aren't up yet, or are going down: that says nothing about this one.
+    if (host === undefined) return this.#later(h, this.#pace(h));
+    const view = host.get(h.session);
+    // Its session is deleted, or the person stopped it: nobody is left to tell. (A restart leaves a session at rest, never stopped.)
     if (view === undefined || view.status === "stopped" || view.status === "failed") return this.#left(h.session);
     if (h.end !== undefined) return this.#tell(h);
     if (h.call !== undefined) {

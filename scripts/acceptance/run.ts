@@ -136,8 +136,8 @@ import { ACP_BACKEND_STEP, acpBackendStep } from "./acp-backend-step";
 import { CANVAS_PROJECT_STEP, canvasProjectStep, CANVAS_BOT_REACH_STEP, canvasBotReachStep, CANVAS_CROSS_SESSION_STEP, canvasCrossSessionStep, CANVAS_CHILD_STEP, CANVAS_SUBAGENT_STEP, CANVAS_TITLE_STEP, CANVAS_WAITING_STEP, canvasChildStep, canvasSubagentStep, canvasTitleStep, canvasWaitingStep } from "./canvas-step";
 import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
-import { OFFICE_KEY_STEP, officeKeyStep, OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
-import { CREATIVE_KEY_STEP, creativeKeyStep, CREATIVE_STROKE_STEP, creativeStrokeStep, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
+import { OFFICE_KEY_STEP, officeKeyStep, OFFICE_LIBRARY_STEP, officeLibraryStep, OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
+import { CREATIVE_KEY_STEP, creativeKeyStep, CREATIVE_STROKE_STEP, creativeStrokeStep, CREATIVE_VIEW_STEP, creativeViewStep, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
 import { EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_OPEN_STEP, EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP, EDITOR_STATE_SET_STEP, editorEditStep, editorFolderStep, editorOpenStep } from "./editor-step";
 import { editorStateBackStep, editorStateBackupStep, editorStateSetStep } from "./editor-state-step";
 import { PANEL_CLOSE_HANG_STEP, panelCloseHangStep } from "./panel-close-hang-step";
@@ -162,7 +162,7 @@ import { streamsClause } from "./streams-step";
 import { ASKS_ALL_PAGE, asksAllWrong, ONCE_MOSS_OWN, writeAsksAll, AGENTS_ONLY_REAL, AGENTS_ONLY_SHORT, BOT_COMMAND, BOT_PARTS_BOT, BOT_PARTS_CHECKBOX, BOT_PARTS_LINES, BOT_SIDEBAR_REFUSAL, botPartsWrong, CLAUDE_SKILL, oldSidebarTaken, OWN_BOT_ITEMS, OWN_BOT_MARK, ownBotWrong, writeOldSidebarTheme, writeRefusals, HELPER_REFUSAL, MANIFEST_FIELDS_STEP, NODE_REFUSAL, offerWrong, writeBotOnSidebar, writeBotParts, writeClaudePlugin, writeElsewhere, writeFields, writeReach, writeRefused } from "./manifest-fields-step";
 import { pluginOnce } from "./plugin-once";
 import { APP_ACCESS_STEP, appAccessStep } from "./app-access-step";
-import { BROWSER_STEP, DEVICE_STEP, OPENsky_BROWSER_STEP, browserDeviceStep, browserStep, openskyBrowserStep, type PanelLink, startBrowserFixture, type BrowserFixture } from "./browser-step";
+import { BROWSER_STEP, DEVICE_STEP, OPENsky_BROWSER_STEP, browserDeviceStep, browserStep, floatingPictureStep, openskyBrowserStep, type PanelLink, startBrowserFixture, type BrowserFixture } from "./browser-step";
 import { parseOnlyUi, UI_FIRST_ROW, uiRowNumbers } from "./steps";
 import { bundleCode, downloadVerdict, FEED_DOWNLOAD_STEP, FEED_FIND_STEP, FEED_INSTALL_STEP, FEED_NOT_PROVEN, FEED_STEPS, foundVerdict, installVerdict, serveFeed, updateFailure } from "./feed-update-step";
 import { shipItRefusal } from "../try/ship-it";
@@ -180,6 +180,7 @@ import { CODE_VOICE_STEP, codeVoiceStep } from "./code-voice-step";
 import { SESSION_FILES_STEP, sessionFilesStep } from "./session-files-step";
 import { CODE_SETTINGS_STEP, codeSettingsStep } from "./code-settings-step";
 import { CARD_ANSWERS_STEP, cardAnswersStep } from "./card-answers-step";
+import { CONTEXT_CARD_STEP, contextCardStep } from "./context-card-step";
 import { SESSION_LEVEL_STEP, sessionLevelStep, UNIT_QUESTION_FILE } from "./session-level-step";
 import { CONVERSATION_COPY_STEP, conversationCopyStep } from "./conversation-copy-step";
 import { STAGE_COPY_STEP, stageCopyStep } from "./stage-copy-step";
@@ -201,6 +202,7 @@ import { startFakeOpenAi, type FakeOpenAi } from "./fake-openai";
 import { holdMachine } from "./exclusive";
 import { listProcesses, nameLeftovers, reap, rootForms, runProcesses, type ReapResult } from "./reaper";
 import { ownTurnEvents } from "./turn-end";
+import { firstTurn } from "./own-jobs";
 import { oldLayoutMarkers } from "../../packages/core/src/migration/migrate-c";
 import { AgentTranscript } from "../../packages/core/src/agents/transcript";
 import { APP_NEWER, APP_OLDER, ENGINE_NEWER, ENGINE_OLDER, RELEASE_AHEAD_STEP, RELEASE_BEHIND_STEP, RELEASE_INSTALL_STEP, WORDS as RELEASE_WORDS } from "./release-step";
@@ -655,6 +657,8 @@ function baseEnv(): Record<string, string> {
     // The bus is the run's own (scripts/with-private-secret-service.sh); the engine takes the OS store only while the two
     // addresses are one (test-isolation.ts `privateBus`), so a developer's own session bus never counts.
     ...(process.platform === "linux" ? Object.fromEntries(["SHELL", "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "MOSS_PRIVATE_SECRET_SERVICE", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE"].filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]!])) : {}),
+    // A thread beside the engine's main one, so a held main thread is told from a machine with no turn to give (loop-witness.ts).
+    MOSS_LOOP_WITNESS: "1",
     // A CI runner: the daemon says when its own loop ran late (daemon.ts), beside the stall watch on each app (stall-watch.ts).
     ...(diagnosing() ? { MOSS_ACCEPT_DIAGNOSE: "1" } : {}),
     // Windows: the system's own variables the children cannot start without, and the user's folders inside the run's user home
@@ -1687,7 +1691,8 @@ async function bundledMcpStep(n = stepNo("each boot lists the bundled web tools"
       // A routine the old build left fires on its own on the upgrade's boot (upgrade-kept-step.ts): its side thread's turn is
       // not the person's first turn, so it isn't the one judged.
       const keptTag = upgrade ? kept?.routine?.tag : undefined;
-      const firstAt = (fake?.requests ?? []).findIndex((r, i) => i >= judgedFrom && r.path.endsWith("/messages") && r.keyMatched && (keptTag === undefined || !r.lastUserText.includes(keptTag)));
+      // A turn, not one of MOSS's own small jobs: a coding session on screen asks for its next messages as soon as the app is back.
+      const firstAt = firstTurn(fake?.requests ?? [], judgedFrom, (r) => keptTag === undefined || !r.lastUserText.includes(keptTag));
       const first = firstAt < 0 ? undefined : fake!.requests[firstAt];
       // A worker that went under a listing is forgiven when that server listed again before the judged turn, or its plugin was removed or
       // switched off before it (bundled-failed.ts); a forgiven line falls through to the web listing and "Tools still loading" checks below.
@@ -7172,6 +7177,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [OFFICE_GUARD_STEP, () => officeGuardStep(ctx)],
     [OFFICE_SAVE_AS_STEP, () => officeSaveAsStep(ctx)],
     [OFFICE_KEY_STEP, () => officeKeyStep(ctx)],
+    [OFFICE_LIBRARY_STEP, () => officeLibraryStep(ctx)],
     // The Creative plugin: its PDF and Vector panels (the engine's downloads on the runner), the save rules, the preview, the close question.
     [CREATIVE_PDF_STEP, () => creativePdfStep(ctx)],
     [CREATIVE_VECTOR_STEP, () => creativeVectorStep(ctx)],
@@ -7181,6 +7187,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CREATIVE_PREVIEW_STEP, () => creativePreviewStep(ctx)],
     [CREATIVE_CLOSE_STEP, () => creativeCloseStep(ctx)],
     [CREATIVE_KEY_STEP, () => creativeKeyStep(ctx)],
+    [CREATIVE_VIEW_STEP, () => creativeViewStep(ctx)],
     [CREATIVE_STROKE_STEP, () => creativeStrokeStep(ctx)],
     [OFFICE_HEADLESS_NO_STEP, () => officeHeadlessNoStep(ctx)],
     [OFFICE_HEADLESS_SHEETS_STEP, () => officeHeadlessSheetsStep(ctx)],
@@ -7256,6 +7263,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CARD_ANSWERS_STEP, () => cardAnswersStep(ctx)],
     // MOSS Code's Settings window: Escape, a press beside it, a text not kept yet, its search, a narrow window.
     [CODE_SETTINGS_STEP, () => codeSettingsStep(ctx)],
+    // Its context card: the numbers, the size and Compact session.
+    [CONTEXT_CARD_STEP, () => contextCardStep(ctx)],
   ] as const;
 }
 
@@ -7954,7 +7963,7 @@ async function browserOnlyRun(app: { exe: string; args: string[] }, o: { withHos
       history: (s2) => history(rpc, s2),
       setMainFront: (front: boolean) => writeFileSync(frontFile, front ? "front" : "back"),
     };
-    record(n, "PASS", `${o.row === "surface-copy" ? await surfaceCopyStep(ctx, alphaConversation ?? session) : await browserStep(ctx, session, browserFixture, panelOpener(rpc))}${o.withHost === true ? `; with the host running: ${hostPresses} card(s) pressed on the host's island, ${windowPresses} in the window, the pages in the host` : ""}`);
+    record(n, "PASS", `${o.row === "surface-copy" ? await surfaceCopyStep(ctx, alphaConversation ?? session) : await browserStep(ctx, session, browserFixture, panelOpener(rpc))}${o.withHost === true ? `; ${await floatingPictureStep(ctx, session, browserFixture)}` : ""}${o.withHost === true ? `; with the host running: ${hostPresses} card(s) pressed on the host's island, ${windowPresses} in the window, the pages in the host` : ""}`);
   } catch (err) {
     record(n, statusOf(err), why(err));
   } finally {

@@ -257,6 +257,8 @@ pub struct NeedsYou {
 pub struct Waiting {
     pub tasks: i64,
     pub children: i64,
+    /// The app the person is using, which the session waits for.
+    pub app: Option<String>,
 }
 
 /// A session's row (`SessionView`, from `session.list`, `session.get` and `session_changed`).
@@ -303,6 +305,13 @@ pub struct SessionRow {
     /// `SIDE_CHATS_FEATURE`.
     #[uniffi(default = None)]
     pub side_of: Option<String>,
+    /// The last of its events (`seq`) the person has seen, on whichever device (`SessionView.seen`): what came after it is new.
+    /// `None`: they never opened it, or an older engine, which doesn't keep it.
+    #[uniffi(default = None)]
+    pub seen: Option<i64>,
+    /// A chat (`SessionView.chat`): a session in a folder of its own that says nothing to a person. The apps show it as a chat, with no folder.
+    #[uniffi(default = false)]
+    pub chat: bool,
 }
 
 /// Named in `protocol.hello`'s features: this app shows side chats under their session (`packages/protocol/src/roles.ts`).
@@ -344,6 +353,8 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         project_id,
         project_name,
         side_of: raw_str(v, "sideOf").filter(|id| is_session_id(id)).map(str::to_string),
+        seen: int(v, "seen").filter(|n| *n >= 0),
+        chat: get(v, "chat").is_some_and(Value::is_object),
         kind,
         bot: raw_str(v, "bot").filter(|b| is_bot_id(b)).map(str::to_string),
         parent: raw_str(v, "parent").filter(|p| is_session_id(p)).map(str::to_string),
@@ -360,7 +371,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         branch: text(v, "branch", 256),
         changes: int(v, "changes"),
         needs_you: get(v, "needsYou").map(|n| NeedsYou { cards: int(n, "cards").unwrap_or(0), questions: int(n, "questions").unwrap_or(0) }),
-        waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0) }),
+        waiting: get(v, "waiting").map(|w| Waiting { tasks: int(w, "tasks").unwrap_or(0), children: int(w, "children").unwrap_or(0), app: text(w, "app", 200) }),
         archived: boolean(v, "archived").unwrap_or(false),
         pinned: boolean(v, "pinned").unwrap_or(false),
         icon: raw_str(v, "icon").filter(|i| is_session_icon(i)).map(str::to_string),
@@ -668,12 +679,13 @@ pub enum Disposition {
 }
 
 /// How messages already shown stand now (`message_delivery`'s `state`): `Taken` by the model, `Waiting` for the next
-/// turn again, or `NotDelivered` (its `why` says why).
+/// turn again, `NotDelivered` (its `why` says why), or `TakenBack` by the person, who has its words again: no message.
 #[derive(Clone, Debug, PartialEq, uniffi::Enum)]
 pub enum DeliveryState {
     Taken,
     Waiting,
     NotDelivered,
+    TakenBack,
 }
 
 /// The longest list of messages one `message_delivery` or `turn_started` names (the protocol's).
@@ -877,6 +889,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
             let state = match raw_str(v, "state") {
                 Some("taken") => DeliveryState::Taken,
                 Some("waiting") => DeliveryState::Waiting,
+                Some("not_delivered") if boolean(v, "takenBack") == Some(true) => DeliveryState::TakenBack,
                 Some("not_delivered") => DeliveryState::NotDelivered,
                 _ => return other_item(v, kind_name, session, seq),
             };
@@ -1405,6 +1418,14 @@ pub async fn conversation(c: &impl Caller, bot_id: &str, before: Option<i64>, n:
 pub async fn mark_read(c: &impl Caller, bot_id: &str, at: i64) -> Result<(), CoreError> {
     need_bot(bot_id)?;
     c.call_json("bot.markRead", json!({ "id": bot_id, "at": at })).await.map(|_| ())
+}
+
+/// The person has seen this coding session up to the event `up_to` (`session.read`): it is no longer unread on any device, and its
+/// `seen` moves there, never back. An older engine takes only that it was read.
+pub async fn session_seen(c: &impl Caller, session: &str, up_to: i64) -> Result<(), CoreError> {
+    need_session(session)?;
+    if up_to < 0 { return Err(CoreError::invalid("not a place in a log")); }
+    c.call_json("session.read", json!({ "id": session, "upTo": up_to })).await.map(|_| ())
 }
 
 pub async fn sessions(c: &impl Caller) -> Result<Vec<SessionRow>, CoreError> {

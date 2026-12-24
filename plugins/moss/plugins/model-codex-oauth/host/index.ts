@@ -16,8 +16,9 @@ export const CODEX_ORIGINATOR = "moss";
 /** This plugin's one `models[]` entry. */
 export const ENTRY = manifest.contributes.models[0] as unknown as ModelEntry;
 
-/** The adapter, as a `ModelAdapter` (this plugin's conformance runs on it). */
-export const modelAdapter = familyModelAdapter({ pluginId: PLUGIN_ID, entry: ENTRY, catalogFile, codexOriginator: CODEX_ORIGINATOR, credential: { keyed: { name: "chatgpt", material: "oauth" } } });
+/** The adapter, as a `ModelAdapter` (this plugin's conformance runs on it). Its turns go over HTTP: the adapter would keep a
+ *  socket per conversation where the host has `net.socket`, which MOSS's turns haven't been tried on. */
+export const modelAdapter = familyModelAdapter({ pluginId: PLUGIN_ID, entry: ENTRY, catalogFile, websocket: { enabled: false }, codexOriginator: CODEX_ORIGINATOR, credential: { keyed: { name: "chatgpt", material: "oauth" } } });
 
 /** The handler the core calls. */
 export const adapter = modelAdapterHandlers(modelAdapter);

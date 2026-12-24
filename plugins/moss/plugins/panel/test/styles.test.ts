@@ -12,12 +12,17 @@ const LEAVES: string[] = [
   ".cl-session__name",
   ".cl-tasks__name",
   ".cl-tasks__note",
-  ".cl-panel-icon"
+  ".cl-members__title",
+  ".cl-panel-icon",
+  ".cl-library__name",
+  ".cl-library__from",
+  ".cl-library__beside-name",
+  ".cl-library__paper",
 ];
 
 /** Nothing in the panel leaves the flow. */
-/** Create PR's and a pull request's menu hang under their button, inside the column. */
-const POSITIONED: string[] = [".cl-session__own-menu"];
+/** Create PR's and a pull request's menu and the filter of a project's sessions hang under their buttons, inside the panel. */
+const POSITIONED: string[] = [".cl-session__own-menu", ".cl-members__menu", ".cl-members__tile > :last-child"];
 
 describe("the panel stylesheet", () => {
   test("uses exactly the tokens tokens.ts names", () => {
@@ -41,7 +46,7 @@ describe("the panel stylesheet", () => {
   test("positions only its listed elements out of the flow, and none reaches outside the part", () => {
     const positioned = positionedRules(css);
     expect(positioned.map((p) => p.selector).sort()).toEqual([...POSITIONED].sort());
-    expect(positioned.filter((p) => p.escapes).map((p) => p.selector)).toEqual([".cl-session__own-menu"]);
+    expect(positioned.filter((p) => p.escapes).map((p) => p.selector)).toEqual([".cl-session__own-menu", ".cl-members__menu"]);
   });
 
   test("animations stop for reduced motion", () => {

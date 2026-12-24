@@ -11,16 +11,25 @@ export const S = {
   seconds: (n: number) => `${n}s`,
   minutes: (n: number) => `${n} min`,
   hours: (n: number) => `${n} h`,
+  days: (n: number) => (n === 1 ? "1 day" : `${n} days`),
+  justNow: "Just now",
+  took: (time: string) => `took ${time}`,
 
+  startedSession: "Started a session",
+  startingSession: "Starting a session",
+  needsYou: "Needs you",
   empty: (bot: string) => `This is the start of your conversation with ${bot}.`,
   showEarlier: "Show earlier messages",
   earlierFailed: "Earlier messages couldn't be loaded.",
   showLater: "Show later messages",
   turns: "Conversation turns",
-  turn: (n: number, prompt: string, saved: boolean) => `Turn ${n}${saved ? ", bookmarked" : ""}: ${prompt}`,
+  turn: (n: number, prompt: string, saved: boolean) => `Turn ${n}${saved ? ", pinned" : ""}: ${prompt}`,
   attachmentTurn: "Attachment",
-  bookmark: "Bookmark turn",
+  pin: "Pin",
+  unpin: "Unpin",
   jumpToLatest: "Jump to latest",
+  newReplies: (n: number) => (n === 1 ? "1 new reply" : `${n} new replies`),
+  newLine: "New",
   conversationLabel: (bot: string) => `Conversation with ${bot}`,
 
   // The turn's own status line.
@@ -33,6 +42,8 @@ export const S = {
   tokens: (count: string) => `${count} tokens`,
   tasksRunning: (count: number) => n(count, "1 task running", "# tasks running"),
   agentsWorking: (count: number) => n(count, "1 agent working", "# agents working"),
+  /** The person is using an app the agent needs: it goes on by itself when they stop. */
+  waitsForApp: (app: string) => `Waiting until you stop using ${app}`,
   commandsRunning: (count: number) => n(count, "1 background command running", "# background commands running"),
   turnRetrying: (attempt: number, max: number) => `Provider busy, retrying (${attempt} of ${max})`,
 
@@ -81,6 +92,8 @@ export const S = {
   toolOnComputer: (computer: string) => `on ${computer}`,
   toolNoOutput: "No output",
   /** A finished call's result, counted, beside its title in a card (a theme shows it: `.cl-conv-tools__meta`). */
+  /** The name of a computer use call, where a tool's own name would stand. */
+  computerUse: "Computer",
   toolLines: (count: number) => n(count, "1 line", "# lines"),
   toolMoreLines: (count: number) => n(count, "1 more line", "# more lines"),
   toolMore: (count: number) => n(count, "1 more", "# more"),
@@ -169,6 +182,9 @@ export const S = {
   showLess: "Show less",
 
   // Agent reports.
+  messageFromNested: "Message from nested session",
+  agentEnds: "Agent",
+  openNamed: (name: string) => `Open ${name}`,
   messageFrom: { agent: "Message from agent", bot: "Message from bot", plugin: "Message from plugin", session: "Message from session" } as const,
   reportAgent: (backend?: string) => (backend ? `${backend} agent` : "agent"),
   reportBot: "bot",
@@ -182,6 +198,7 @@ export const S = {
   noteHookFrom: "Hook from",
   /** The failed turn's note: send the message that began it again. */
   tryAgain: "Try again",
+  editMessage: "Edit in a new chat",
   tryAgainSending: "Sending\u2026",
   tryAgainRefused: "It could not be sent again: send it from the composer.",
 

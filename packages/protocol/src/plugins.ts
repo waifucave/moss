@@ -1114,6 +1114,71 @@ export const PLUGINS_METHODS = {
     result: Ok,
     doc: "The plugin let go of a fetch (an abort, a cancelled body): the daemon aborts it upstream.",
   }),
+  // A plugin's `net.socket` (§5.4 "The keyed socket") across the plugin host. The core opens it, holds its limits and its
+  // key; its messages go one by one within a window each way (packages/core/src/plugin-host/socket-wire.ts).
+  pluginHostSocketOpen: defineMethod({
+    name: "pluginHost.socketOpen", owner: "B", roles: ["plugin-host"],
+    params: z.object({
+      /** Stamped by the plugin host from its worker table (review S3). */
+      pluginId: AnyPluginId,
+      /** The worker's id for this socket, which its other messages name. One the daemon has open is refused. */
+      socketId: utf16(128, 1),
+      url: utf16(16_384, 1),
+      headers: z.array(z.tuple([utf16(16_384), utf16(65_536)])).max(256),
+      protocols: z.array(utf16(64, 1)).max(16),
+      /** The keyed socket's options (`auth`, `idleTimeoutMs`, `bytes`). */
+      options: z.object({ auth: z.union([utf16(256), z.literal(false)]).optional(), idleTimeoutMs: z.number().optional(), bytes: z.boolean().optional() }).optional(),
+      invocation: utf16(128, 1).optional(),
+    }),
+    /** The sub-protocol the server agreed to ("" for none): nothing else of its answer. */
+    result: z.object({ protocol: utf16(256) }),
+    doc: "A plugin's net.socket: opens a WebSocket to a host its OK names (§5.4).",
+  }),
+  pluginHostSocketSend: defineMethod({
+    name: "pluginHost.socketSend", owner: "B", roles: ["plugin-host"],
+    /** One whole message, a text or bytes, of at most 1 MiB. */
+    params: z.object({ pluginId: AnyPluginId, socketId: utf16(128, 1), text: z.string().optional(), bytes: z.instanceof(Uint8Array).optional() }),
+    result: Ok,
+    doc: "A plugin's message to the server, within the window.",
+  }),
+  pluginHostSocketSent: defineMethod({
+    name: "pluginHost.socketSent", owner: "B", roles: ["plugin-host"], direction: "from-daemon",
+    params: z.object({ socketId: utf16(128, 1), bytes: z.number().int().min(1) }),
+    result: Ok,
+    doc: "That much of what the plugin sent is on its way to the server: the window has room for it again.",
+  }),
+  pluginHostSocketMessage: defineMethod({
+    name: "pluginHost.socketMessage", owner: "B", roles: ["plugin-host"], direction: "from-daemon",
+    params: z.object({ socketId: utf16(128, 1), text: z.string().optional(), bytes: z.instanceof(Uint8Array).optional() }),
+    result: Ok,
+    doc: "The server's next message, a text or bytes, within the window.",
+  }),
+  pluginHostSocketRead: defineMethod({
+    name: "pluginHost.socketRead", owner: "B", roles: ["plugin-host"],
+    params: z.object({ pluginId: AnyPluginId, socketId: utf16(128, 1), bytes: z.number().int().min(1) }),
+    result: Ok,
+    doc: "The plugin took that much of what the server sent: the window has room for it again.",
+  }),
+  pluginHostSocketClose: defineMethod({
+    name: "pluginHost.socketClose", owner: "B", roles: ["plugin-host"],
+    params: z.object({ pluginId: AnyPluginId, socketId: utf16(128, 1), code: z.number().int().min(1000).max(4999).optional(), reason: utf16(123).optional() }),
+    result: Ok,
+    doc: "The plugin closes its socket, or lets go of one still opening.",
+  }),
+  pluginHostSocketClosed: defineMethod({
+    name: "pluginHost.socketClosed", owner: "B", roles: ["plugin-host"], direction: "from-daemon",
+    params: z.object({
+      socketId: utf16(128, 1),
+      code: z.number().int(),
+      reason: utf16(2000),
+      /** It was open as long as a socket may be, and nothing is wrong: another can be opened. */
+      time: z.literal(true).optional(),
+      /** It didn't close cleanly (the keyed socket's code in `detail.fetch`). */
+      error: z.object({ code: utf16(64), message: utf16(2000), detail: z.record(z.string(), z.unknown()).optional() }).optional(),
+    }),
+    result: Ok,
+    doc: "The socket ended: its last message.",
+  }),
   pluginHostUnwatch: defineMethod({
     name: "pluginHost.unwatch", owner: "B", roles: ["plugin-host"],
     params: z.object({ pluginId: AnyPluginId, subscription: utf16(128, 1) }), result: Ok,

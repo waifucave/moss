@@ -43,7 +43,8 @@ import { smallSession } from "./local-model/small-session";
 import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/bot-child";
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./approvals/edit-folders";
-import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore, phoneAccessLine } from "./approvals/app-access";
+import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore, phoneAccessLine, type AccessAsker } from "./approvals/app-access";
+import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, FreeNotice } from "./approvals/browser-choice";
 import { AccessLink, callRunsOn, peerSession } from "./approvals/app-access-link";
 import { ConnectorTasks } from "./runtime-sdk/turn-loop/connector-tasks";
 import { ConnectorSignInCards } from "./approvals/connector-sign-in-card";
@@ -225,6 +226,11 @@ import { filePluginSettings } from "./plugin-host/api/settings";
 import { startSettingsSync, type SettingsSync } from "./sync/settings";
 import { startIconSync, type IconSync } from "./sync/icons";
 import { SessionIcons, sessionIconsPath } from "./sessions/session-icons";
+import { projectMethods } from "./projects/rpc";
+import { codeRoutineMethods } from "./code-routines/rpc";
+import { projectsPath, ProjectStore } from "./projects/store";
+import { projectSuggester } from "./projects/suggest";
+import { startProjectSync, type ProjectSync } from "./projects/sync";
 import { personGh } from "./sessions/work/github";
 import { startBotSync, type BotSync } from "./sync/bots";
 import { PluginReviews } from "./registry/plugin-review";
@@ -4159,6 +4165,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (host === undefined || view === undefined || view.kind === "side-thread" || view.status === "stopped" || view.status === "failed") return;
     void host.deliver(session, { from: "notice", label: "App access", text }).catch((err: unknown) => console.error(`[app access] ${session} wasn't told of an answer: ${err instanceof Error ? err.message : String(err)}`));
   };
+  const waitsForApp = (session: string, app: string | undefined): void => { daemonParts?.bots?.host.waitsForApp(session, app); };
   /** Linux: whether the desktop the person is signed in to is a Wayland one, where OpenSky has no mouse and keyboard. Read again when the
    *  list is, at most once a minute, as the desktop can start after the engine. */
   const desktop = { wayland: false, readAt: Number.NEGATIVE_INFINITY };
@@ -4177,9 +4184,23 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const appAccess = new AppAccess({
     store: fileAccessStore(mossHome), icons: fileIconStore(mossHome), broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(hostname())) ?? "this environment",
     now: () => Date.now(), standing: () => [APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER],
-    about: (id) => (id === APP_ACCESS_FOREGROUND && waylandHere() ? "OpenSky can't use them in this environment's Wayland session. Apps' own buttons and text fields still work." : undefined),
+    about: (id) => (id === APP_ACCESS_FOREGROUND && waylandHere() ? "Bots and agents can't use them in this environment's Wayland session. Apps' own buttons and text fields still work." : undefined),
     tell: (session, text) => tellOfAccess(session, text),
     changed: () => settingsListWire.settingsChanged(), log: (line) => console.error(line),
+  });
+  /** What the person can do when their own browser can't be used here, and the word that they have stopped using an app
+   *  (approvals/browser-choice.ts). */
+  const browserChoice = new BrowserChoice({
+    broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(hostname())) ?? "this environment",
+    screen: () => {
+      const host = process.platform === "darwin" ? daemonParts?.screen?.host : undefined;
+      return host === undefined ? undefined : {
+        allowed: async () => { const p = await host.permissions(); return !p.available || (p.screenRecording && p.accessibility); },
+        guide: async () => { await host.ask(); },
+        watch: (fn) => host.watchGuide(fn),
+      };
+    },
+    readOnly: (session) => appAccess.readOnly(session), tell: (session, text) => tellOfAccess(session, text), waits: waitsForApp, log: (line) => console.error(line),
   });
   /** The two ends of such a question between the person's environments (approvals/app-access-link.ts), while the links are up. */
   let accessLink: AccessLink | undefined;
@@ -4242,10 +4263,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return server.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" });
     },
     plugins: () => partsRegistry?.registry.list() ?? [],
-    pluginChoices: async (pluginId, key) => {
+    pluginChoices: async (pluginId, key, bot) => {
       const handler = partsRegistry?.registry.get(pluginId)?.manifest?.settings?.[key]?.choices;
       const host = pluginHostForProxy()?.host;
-      return handler === undefined || host === undefined ? undefined : host.invoke({ pluginId, handler, ui: true, args: {}, caller: { kind: "core" }, timeoutMs: 20_000 });
+      return handler === undefined || host === undefined ? undefined : host.invoke({ pluginId, handler, ui: true, args: bot !== undefined ? { bot } : {}, caller: { kind: "core" }, timeoutMs: 20_000 });
     },
     attach: () => computersModeFrom(settings),
     toolType: (bot) => toolTypeFrom(settings, bot),
@@ -4405,6 +4426,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const sessionIcons = new SessionIcons(sessionIconsPath(mossHome));
   /** The icons' own record stream (sync/icons.ts): it needs the links only, and never shares a cap with the settings'. */
   let iconSync: IconSync | undefined;
+  /** What the person says about their projects (`projects.edit`), and its own record stream (projects/sync.ts). */
+  const projectStore = new ProjectStore(projectsPath(mossHome));
+  let projectSync: ProjectSync | undefined;
+  let projectSyncStarting = false;
   let iconSyncStarting = false;
   let settingsSyncStarting = false;
   /** Stops the announcing of origin changes to the sign-in rows (below, where the plugin sign-ins are made). */
@@ -4574,9 +4599,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     followed: (made, computer) => { const f = daemonParts?.followed; if (f === undefined) throw new ContractError("refused", "MOSS isn't ready for this yet. Try again in a moment."); return f(made, computer); },
     keeper: (id) => { const host = daemonParts?.bots?.host, v = host?.get(id); return v?.kind === "coding" && host!.runsElsewhere(id) ? v.computer : undefined; },
     startThere: () => daemonParts?.startThere,
+    finishProject: (id) => { const p = daemonParts?.projects; return p === undefined ? Promise.reject(new ContractError("refused", "MOSS isn't ready for projects yet. Try again in a moment.")) : p.finish(id); },
     sendThere: (computer, session, m) => { const now = Date.now(); return daemonParts!.bots!.bots.sendUserToSession(computer, session, { ...m, sentAt: now }, { text: m.text, clientMessageId: m.clientMessageId, sentAt: now }); },
     session: (id) => daemonParts?.bots?.host.get(id),
   });
+  Object.assign(mossLaneHandlers, laneMethodHandlers(projectMethods(() => daemonParts?.projects)));
+  Object.assign(mossLaneHandlers, laneMethodHandlers(codeRoutineMethods(() => daemonParts?.codeRoutines)));
   Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps));
   Object.assign(mossLaneHandlers, cardMethods(() => daemonParts?.broker, (pluginId) => grantsInForce(partsRegistry?.registry.get(pluginId)), {
     log: (line) => console.error(`[approvals] ${line}`),
@@ -4866,6 +4894,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     busy: () => updateGate.verdict().busy,
     tabs: () => daemonParts?.browser?.service.tabs({ kind: "user" }) ?? [],
     releaseTab: (id) => { daemonParts?.browser?.service.hold(id, false); },
+    away: () => daemonParts?.browser?.service.awayTabs,
     quitEverything: () => { if (pairSide) pairSide.pair.quit("quit"); else if (!stopping) { server.stopAccepting(); setTimeout(() => resolvePairStopped("quit everything"), 50); } },
     // Lane RL's one source of the app that carries the host (its records, checked against the bundles, with its grace).
     source: () => releaseHome.hostSource(),
@@ -4996,6 +5025,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let clientBuilds: ClientBuilds | undefined;
   let stopRegistryEvents: (() => void) | undefined;
   let partsStopping = false;
+  /** Until the start of the parts has ended, however it ends: a call for a side of theirs is held on it (`createApiRouter`). */
+  const partsStart = Promise.withResolvers<void>();
+  let partsStarted = false;
+  const partsStartEnded = (): void => { partsStarted = true; partsStart.resolve(); };
   const maybeStartIconSync = (): void => {
     const links = daemonLinks?.links ?? undefined;
     if (iconSync !== undefined || iconSyncStarting || partsStopping || links === undefined) return;
@@ -5011,8 +5044,24 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       (err: unknown) => { console.error(`[icons sync] not started (${err instanceof Error ? err.name : "error"})`); },
     ).finally(() => { iconSyncStarting = false; });
   };
+  const maybeStartProjectSync = (): void => {
+    const links = daemonLinks?.links ?? undefined;
+    if (projectSync !== undefined || projectSyncStarting || partsStopping || links === undefined) return;
+    projectSyncStarting = true;
+    void startProjectSync({
+      store: projectStore,
+      stream: { home: dirs.home, self: links.key.id, key: links.key, store: contractSecrets, transport: links.transport, registry: links.registry, now: () => links.clock.now(), scanEveryMs: 60_000, log: (line) => console.error(line) },
+    }).then(
+      (s) => {
+        if (partsStopping || (daemonLinks?.links ?? undefined) !== links) s.stop();
+        else projectSync = s;
+      },
+      (err: unknown) => { console.error(`[projects sync] not started (${err instanceof Error ? err.name : "error"})`); },
+    ).finally(() => { projectSyncStarting = false; });
+  };
   const maybeStartSettingsSync = (): void => {
     maybeStartIconSync();
+    maybeStartProjectSync();
     const links = daemonLinks?.links ?? undefined;
     const host = pluginHost;
     if (settingsSync !== undefined || settingsSyncStarting || partsStopping || links === undefined || host === undefined) return;
@@ -5238,6 +5287,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       log: (line) => console.error(line), emit: (event) => void mossServer?.coreEvent(event),
       // The API's areas on the other lanes' services, which come up with the links after this: read at each call.
       areas: {
+        starting: () => (partsStarted ? undefined : partsStart.promise),
         bots: () => daemonParts?.bots, node: () => daemonParts?.node, links: () => daemonLinks?.links ?? undefined, browser: () => daemonParts?.browser?.service,
         browserDrives: browserDrives,
         emitToApp: (event) => void mossServer?.coreEvent(event, { to: (conn) => conn.role === "app" }),
@@ -5613,8 +5663,21 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // OpenSky's question whether a session may use an app (`approvals/app-access.ts`): the person's kept answer, or one card. A
       // bot's turn doesn't wait on the card; a coding agent's call does.
       appAccess: {
-        meta: ACCESS_META, version: ACCESS_VERSION,
+        meta: ACCESS_META, version: ACCESS_VERSION, takes: BROWSER_CHOICE_TAKES,
+        notice: (said) => { const free = FreeNotice.safeParse(said); if (free.success) browserChoice.free(free.data); },
+        gone: (sessions) => browserChoice.gone(sessions),
         answer: async (question, { as, session, icon }) => {
+          const blocked = BlockedQuestion.safeParse(question);
+          const busy = blocked.success ? undefined : BusyQuestion.safeParse(question);
+          if (blocked.success || busy?.success === true) {
+            if (attachedPhone(session) !== undefined) return "decline";
+            const there = as.kind === "peer" && accessLink?.with(as.device) === true ? await accessLink.asker(as.device, session) : undefined;
+            if (as.kind === "peer" && there === undefined) return "decline";
+            const bot = as.kind === "session" ? as.bot : undefined;
+            const who: AccessAsker = there ?? { session, ...(bot === undefined ? {} : { bot }), waits: !(as.kind === "session" && (as.sessionKind === "bot" || as.sessionKind === "side-thread")) };
+            // A routine's own run is over by the time the person has stopped, and nobody reads in it.
+            return blocked.success ? browserChoice.blocked(blocked.data, who) : browserChoice.busy(busy!.data!, who, !(as.kind === "session" && as.sessionKind === "side-thread"));
+          }
           const q = AccessQuestion.safeParse(question);
           if (!q.success) return "cancel";
           if (as.kind === "peer" && accessLink?.with(as.device) === true) {
@@ -5723,8 +5786,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // Archived or removed lets the bot go: its kept shell grants, its waiting command cards and its socket disk go. One
           // only switched off (its plugin disabled or not loading) keeps them, and has them back as it was.
           const letGo = e.type === "bot_removed" && e.reason !== "off";
-          if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); appAccess.botGone(e.id); accessLink?.botGone(e.id); }
-          if (e.type === "session_removed") { waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
+          if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); appAccess.botGone(e.id); browserChoice.botGone(e.id); accessLink?.botGone(e.id); }
+          if (e.type === "session_removed") { waitingCommands?.forgetSession(e.id); appAccess.sessionEnded(e.id); browserChoice.sessionEnded(e.id); accessLink?.sessionEnded(e.id); }
           if (letGo || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
           if (e.type === "bot_deleted") { shellGrants?.forgetBot(e.id); void partsBroker.then((b) => b?.forgetBot(e.id)); }
@@ -5732,10 +5795,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         endGrantsWhenSessionStops(side.host, editFolderGrants);
         const offEnded = side.host.watch((view) => {
           // An app allowed once is over with the turn that used it.
-          if (view.status === "idle") { appAccess.turnEnded(view.id); accessLink?.turnEnded(view.id); }
+          if (view.status === "idle") { appAccess.turnEnded(view.id); browserChoice.turnEnded(view.id); accessLink?.turnEnded(view.id); }
           if (view.status !== "stopped" && view.status !== "failed") return;
           shellGrants?.forgetSession(view.id);
           appAccess.sessionEnded(view.id);
+          browserChoice.sessionEnded(view.id);
           accessLink?.sessionEnded(view.id);
           void pluginHost?.preview?.ended(view.id);
           sessionSockets.end(view.id); // the sockets its commands made (`fence/socket-table.ts`) end with it
@@ -5752,6 +5816,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // family (the default's when its provider can't serve it), never when the person turned titles off.
       ...(internalRouter === null ? {} : { titles: mossSessionTitles(internalRouter, () => settings), lightWriter: mossLightWriter(internalRouter, () => settings) }),
       icons: sessionIcons,
+      projects: projectStore,
+      ...(internalRouter === null ? {} : { projectSuggest: projectSuggester(internalRouter, () => settings) }),
       // The drop: the folders bots made in the plugins folder that the registry hasn't recorded yet (the fence lets their
       // sessions go on writing inside them).
       drops: { pending: (bot: string) => partsRegistry?.folders.pendingDrops(bot) ?? [] },
@@ -6617,6 +6683,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     settingsSync = undefined;
     iconSync?.stop();
     iconSync = undefined;
+    projectSync?.stop();
+    projectSync = undefined;
     stopPresence?.();
     stopPresence = undefined;
     settingsListWire.linksDown();
@@ -7041,6 +7109,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       console.error("[parts] the environment node, the browser and the agents are up");
       point("parts: the environment node, the browser and the agents are up");
       const startedParts = daemonParts;
+      // What was held for these sides goes on now; the rest of the start is about other things.
+      partsStart.resolve();
       // What another of the person's environments may ask before it starts a session here: these agents and their models.
       const byPerson = { caller: { kind: "user" as const, client: "app" as const } };
       startedParts.place?.answersFor({
@@ -7055,7 +7125,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       blocking("parts: app access over the links", () => {
         accessLink?.close();
         accessLink = new AccessLink({
-          transport: links.transport, access: appAccess, broker: () => daemonParts?.broker, tell: tellOfAccess, log: (line) => console.error(line),
+          transport: links.transport, access: appAccess, choice: browserChoice, broker: () => daemonParts?.broker, tell: tellOfAccess, waits: waitsForApp, log: (line) => console.error(line),
           mayCall: (device) => { const d = links.registry.get(device); return d !== undefined && d.runsCore && d.revokedAt === undefined; },
           features: (device) => links.transport.links().find((v) => v.peer === device && v.up)?.features,
           nameOf: (device) => daemonParts?.node?.registry.byDevice(device)?.name,
@@ -7181,7 +7251,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       console.error(`[parts] the environment node and bot side not started: ${(err as Error).message}`);
     }
   })().catch((err: unknown) => { console.error(`[links] not started: ${(err as Error).message}`); })
-    .finally(() => blocking("parts: the doors let in", () => { settleSignInGate(); partsBrokerSettled(daemonParts?.broker); partsDoorsIn(); }));
+    .finally(() => blocking("parts: the doors let in", () => { settleSignInGate(); partsBrokerSettled(daemonParts?.broker); partsStartEnded(); partsDoorsIn(); }));
   // The old install's home, offered once on a fresh home (or the notice after its copy), on the parts' broker: the core's
   // own card, no plugin's. Only where `oldHomeFor` names one: the real profile, or a test's or the acceptance run's override.
   {
@@ -7212,6 +7282,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   };
   const closeParts = async (): Promise<void> => {
     partsStopping = true;
+    partsStartEnded();
     tokenWait.stop();
     stopRequested();
     let timer: ReturnType<typeof setTimeout> | undefined;

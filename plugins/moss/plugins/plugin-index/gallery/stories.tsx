@@ -6,7 +6,8 @@ import { Add } from "../client/Add";
 import { Detail, Installed } from "../client/Installed";
 import { Indexes, Updates } from "../client/Manage";
 import { PluginIndex } from "../client/PluginIndex";
-import type { InstallState } from "../client/types";
+import { S } from "../client/strings";
+import type { AddWay, InstallState } from "../client/types";
 import { CHOICE_SETTINGS, ENTRIES, INDEXES, INSTALLED, INSTALLED_LOG, INSTALLED_SETTINGS, installedDetail, NOW } from "./fixtures";
 import type { Story } from "./story";
 
@@ -43,11 +44,9 @@ export function InstalledDemo({ query = "" }: { query?: string }) {
   const [q, setQ] = useState(query);
   return (
     <Page title="Plugins">
-      <div className="cl-plugin-index__tabs" role="tablist" aria-label="Plugins">
-        <button type="button" role="tab" className="cl-plugin-index__tab" aria-selected>Installed</button>
-        <button type="button" role="tab" className="cl-plugin-index__tab" aria-selected={false}>Find plugins</button>
+      <div className="cl-plugin-index__view">
+        <Installed plugins={toInstalled(INSTALLED)} query={q} onQuery={setQ} onOpen={noop} onSwitch={noop} onAppParts={noop} onRemove={noop} onAdd={noop} />
       </div>
-      <Installed plugins={toInstalled(INSTALLED)} query={q} onQuery={setQ} onOpen={noop} />
     </Page>
   );
 }
@@ -61,10 +60,10 @@ export function DetailDemo({ id, status, okFrom, settings }: { id: string; statu
   );
 }
 
-export function AddDemo({ picked, status }: { picked?: boolean; status?: { tone: "info" | "danger"; text: string } }) {
+export function AddDemo({ picked, status, way = "folder" }: { way?: AddWay; picked?: boolean; status?: { tone: "info" | "danger"; text: string } }) {
   return (
-    <Page>
-      <Add {...(picked ? { picked: { kind: "folder" as const, token: "pick-1", name: "tarot-panel" } } : {})} onPick={noop} onInstall={noop} onFind={noop} {...(status ? { status } : {})} />
+    <Page title={S.addFrom[way]}>
+      <Add way={way} devFolders={[]} {...(picked ? { picked: { kind: "folder" as const, token: "pick-1", name: "tarot-panel" } } : {})} onPick={noop} onInstall={noop} {...(status ? { status } : {})} />
     </Page>
   );
 }
@@ -79,9 +78,9 @@ const health = (i: { lastCheckedAt?: number; error?: string }) => (i.error ? `It
 export const pluginIndexStories: Story[] = [
   { id: "plugin-index/updates", title: "Updates", notes: "What is newer; nothing updates on its own. Apply one at a time (it asks on a card), Hold back pins it here.", width: 900, height: 600, render: () => <Page><Updates updates={UPDATES} onCheck={noop} onApply={noop} onPin={noop} /></Page> },
   { id: "plugin-index/indexes", title: "Indexes", notes: "The indexes you added with their health, and adding one by its address.", width: 900, height: 700, render: () => <Page><Indexes indexes={[INDEXES[1]!, { url: "https://broken.example.com/index.json", error: "it answered 404" }]} health={health} onAdd={noop} onRemove={noop} /></Page> },
-  { id: "plugin-index/add", title: "Adding a plugin", notes: "From a folder (main's own picker: the page never sees the path), npm, a pasted MCP config or address, or an index. A zip: unzip it first.", width: 900, height: 1000, render: () => <AddDemo /> },
+  ...(["folder", "npm", "mcp", "dev"] as const).map((way): Story => ({ id: way === "folder" ? "plugin-index/add" : `plugin-index/add-${way}`, title: `Adding a plugin: ${S.addFrom[way]}`, notes: "The one way picked in the Add menu, a sentence, and the rest behind the question mark.", width: 900, height: 420, render: () => <AddDemo way={way} /> })),
   { id: "plugin-index/add-sign-in", title: "A connector that asks for a sign-in", notes: "Added by its address and answered with yes: Sign in stands right there. Below, the sign-in runs in the browser, and one that is done.", width: 900, height: 1000, render: () => (
-    <Add onPick={noop} onInstall={noop} onFind={noop} onSignIn={noop} signIns={[{ id: "mcp-notes", index: 0, name: "Notes", state: "signed-out" }, { id: "mcp-calendar", index: 0, name: "Calendar", state: "refreshing" }, { id: "mcp-design", index: 0, name: "Design files", state: "signed-in" }]} />
+    <Add way="mcp" onPick={noop} onInstall={noop} onSignIn={noop} signIns={[{ id: "mcp-notes", index: 0, name: "Notes", state: "signed-out" }, { id: "mcp-calendar", index: 0, name: "Calendar", state: "refreshing" }, { id: "mcp-design", index: 0, name: "Design files", state: "signed-in" }]} />
   ) },
   { id: "plugin-index/add-picked", title: "A folder chosen", notes: "The chosen folder's name and its Install; the card then asks for its OK.", width: 900, height: 1000, render: () => <AddDemo picked status={{ tone: "info", text: "Answer the card: it asks for the plugin's OK before it runs." }} /> },
   { id: "plugin-index/installed", title: "Installed plugins", notes: "What is installed, by what needs you, what is on and what is off; a plugin's parts are under it, not rows of their own.", width: 900, height: 900, render: () => <InstalledDemo /> },

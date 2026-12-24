@@ -8,7 +8,7 @@
 import { NOW } from "./clock";
 import { type TestEntry as UiEntry, type TestRuntime as UiRuntime, card, catalogSpot, computerView, deviceView, emitLayerMessage, fakeApi, pluginDetail, pluginSummary, runtimeWith } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ActivityView, BotView, CardMeta, ComputerView, DeviceView, PluginApi, PluginSummary, PointEntry, SessionView } from "@waifucave/moss-plugin-sdk";
-import type { CoreClient } from "@waifucave/moss-plugin-sdk/ui";
+import type { CodeRoutineView, CoreClient, ProjectView } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
 
 /** A running plugin's UI as `plugin.ui` lists it: its themes and string tables, the rest left plain. */
@@ -27,7 +27,7 @@ import conversationManifest from "../../conversation/moss.json";
 import * as conversationClient from "../../conversation/client/index";
 import type { CoreEvent } from "../../conversation/client/project";
 import type { ConversationItem } from "../../conversation/client/types";
-import { APPROVAL_PENDING_CARD, SEALED_CARDS, WAITING_CARDS } from "../../conversation/gallery/fixtures";
+import { ACCESS_CARDS, APPROVAL_PENDING_CARD, SEALED_CARDS, WAITING_CARDS } from "../../conversation/gallery/fixtures";
 import { mockRuntime } from "../../conversation/gallery/mock-runtime";
 import panelDiffManifest from "../../panel-diff/moss.json";
 import * as panelDiffClient from "../../panel-diff/client/index";
@@ -42,6 +42,7 @@ import * as panelTerminalClient from "../../panel-terminal/client/index";
 import { FEED } from "../../panel-terminal/gallery/fixtures";
 import panelManifest from "../../panel/moss.json";
 import * as panelClient from "../../panel/client/index";
+import { CHAT_FILES, FILES as LIBRARY_FILES, NOW as LIBRARY_NOW, previewOf as libraryPreview, textOf as libraryText } from "../../panel/gallery/library-fixtures";
 import { SESSION as SESSION_COLUMN, TASK_INSIDE, TASKS } from "../../panel/gallery/fixtures";
 import pluginIndexManifest from "../../plugin-index/moss.json";
 import * as pluginIndexClient from "../../plugin-index/client/index";
@@ -110,6 +111,11 @@ export const BUNDLED: { pluginId: string; capabilities: string[]; entries: UiEnt
   entries: entriesOf(`moss/${p.dir}`, p.manifest),
   client: p.client,
 }));
+
+/** The library's sample files, at the world's own time. */
+const LIBRARY = [...LIBRARY_FILES, ...CHAT_FILES].map((f) => ({ ...f, at: f.at - LIBRARY_NOW + NOW }));
+/** A world with chats has what they made in the library too. */
+export const WITH_CHAT_FILES: Handlers = { "library.list": ({ query }) => ({ items: LIBRARY.filter((f) => !query || f.name.includes(query)).sort((a, b) => b.at - a.at), more: false, asking: false }) };
 
 // -------------------------------------------------------------------------------------------------
 // In flight
@@ -209,14 +215,16 @@ const DEVICES: DeviceView[] = SETTINGS.devices.map((d, i) =>
 );
 
 const SOURCE_OF: Record<string, PluginSummary["source"]> = { Bundled: "bundled", "From the plugin index": "index" };
-const dataPlugin = (id: string, name: string, source: PluginSummary["source"]): PluginSummary => pluginSummary(id, name, { source, class: "data" });
+const dataPlugin = (id: string, name: string, source: PluginSummary["source"], labels: string[]): PluginSummary => pluginSummary(id, name, { source, class: "data", labels });
+/** What the ones Settings lists too bring. */
+const BRINGS: Record<string, string[]> = { moss: ["Tools", "Skills", "Theme", "Settings section"], "tarot-panel": ["Tools", "Panel"], "story-mode": ["Panel"] };
 const PLUGINS: PluginSummary[] = [
-  ...SETTINGS.plugins.map((p) => pluginSummary(p.id, p.name, { state: p.state, enabled: p.enabled, ...(p.reason ? { reason: p.reason } : {}), source: SOURCE_OF[p.source] ?? "local" })),
+  ...SETTINGS.plugins.map((p) => pluginSummary(p.id, p.name, { state: p.state, enabled: p.enabled, ...(p.reason ? { reason: p.reason } : {}), source: SOURCE_OF[p.source] ?? "local", ...(BRINGS[p.id] !== undefined ? { labels: BRINGS[p.id]! } : {}) })),
   // The bot, the avatar packs and the theme the bot editor's screen shows.
-  dataPlugin("alpha", "Alpha", "bundled"),
-  dataPlugin("chibi-pack", "Chibi pack", "index"),
-  dataPlugin("paper-dolls", "Paper dolls", "index"),
-  dataPlugin("midnight", "Midnight", "index"),
+  dataPlugin("alpha", "Alpha", "bundled", ["Tools", "App page"]),
+  dataPlugin("chibi-pack", "Chibi pack", "index", ["Bot"]),
+  dataPlugin("paper-dolls", "Paper dolls", "index", ["Skills"]),
+  dataPlugin("midnight", "Midnight", "index", ["Theme"]),
 ];
 const CAPABILITIES: Record<string, { capabilities: string[]; networkHosts: string[] }> = {
   moss: { capabilities: ["conversation.read", "bots.read", "approvals", "files", "terminal"], networkHosts: [] },
@@ -237,7 +245,10 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
   for (const it of items) {
     switch (it.kind) {
       case "user":
-        push("user_message", it.at, { text: it.text, ...(it.device ? { device: it.device.id } : {}) });
+        push("user_message", it.at, {
+          text: it.text, ...(it.device ? { device: it.device.id } : {}),
+          ...(it.attachments ? { files: it.attachments.filter((a) => a.kind === "file").map(({ n, path }) => ({ n, path })), images: it.attachments.filter((a) => a.kind === "image").map(({ n, path }) => ({ n, path })) } : {}),
+        });
         break;
       case "bot":
         push("assistant_message", it.at, { text: it.text });
@@ -247,13 +258,18 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
         break;
       case "tool": {
         const c = it.call;
-        push("tool_call", it.at, { callId: c.callId, name: c.name, ...(c.detail ? { argsJson: JSON.stringify({ [c.edits !== undefined ? "file_path" : "command"]: c.detail, ...(c.about ? { description: c.about } : {}) }) } : {}), ...(c.computer ? { computer: c.computer } : {}) });
+        if (c.started !== undefined) {
+          push("tool_call", it.at, { callId: c.callId, name: c.name, argsJson: JSON.stringify({ role: c.started.title }) });
+          if (c.started.session !== undefined) push("tool_result", it.at, { callId: c.callId, output: JSON.stringify({ member: c.started.session }), isError: false });
+          break;
+        }
+        push("tool_call", it.at, { callId: c.callId, name: c.name, ...(c.detail ? { argsJson: JSON.stringify({ [c.edits !== undefined ? "file_path" : c.name === "mcp__opensky__js" ? "title" : "command"]: c.detail, ...(c.about ? { description: c.about } : {}) }) } : {}), ...(c.computer ? { computer: c.computer } : {}) });
         if (c.status === "succeeded" || c.status === "failed") push("tool_result", it.at, { callId: c.callId, output: c.output ?? "", isError: c.status === "failed", ...(c.diff ? { fileDiff: c.diff } : {}), ...(c.edits ? { edits: c.edits } : {}), ...(c.sites ? { siteIcons: c.sites } : {}) });
         if (c.picture) push("picture_preview", it.at, { callId: c.callId, name: c.picture.name, preview: c.picture.url.slice(c.picture.url.indexOf(",") + 1) });
         break;
       }
       case "approval":
-        push("card_pending", it.at, { card: { id: it.cardId, kind: it.cardKind ?? "tool", computer: it.computer ?? null, options: it.options ?? [], issuedAt: it.at } });
+        push("card_pending", it.at, { card: { id: it.cardId, kind: it.cardKind ?? "tool", ...(it.access ? { access: it.access } : {}), computer: it.computer ?? null, options: it.options ?? [], issuedAt: it.at } });
         if (it.state !== "pending") push("card_resolved", it.at, { id: it.cardId, outcome: it.state });
         break;
       case "question":
@@ -268,7 +284,7 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
         else push("plugin_message", it.at, { from: { pluginId: it.from.id }, text: it.text });
         break;
       case "task-notification":
-        if (it.task.kind === "agent") push("agent_finished", it.at, { agent: it.task.agentId, ...(it.task.backend ? { backend: it.task.backend } : {}), stopReason: it.status === "stopped" ? "aborted" : it.status === "failed" ? "error" : it.status === "stalled" ? "stalled" : "end_turn", ...(it.report ? { text: it.report } : {}) });
+        if (it.task.kind === "agent") push("agent_finished", it.at, { agent: it.task.agentId, ...(it.durationMs === undefined ? {} : { tookMs: it.durationMs }), ...(it.task.backend ? { backend: it.task.backend } : {}), stopReason: it.status === "stopped" ? "aborted" : it.status === "failed" ? "error" : it.status === "stalled" ? "stalled" : "end_turn", ...(it.report ? { text: it.report } : {}) });
         break;
       default:
         break;
@@ -295,9 +311,11 @@ export interface WorldOptions {
   /** Each session's transcript, and whether its turn is still going. */
   transcripts?: Record<string, { items: readonly ConversationItem[]; running?: boolean }>;
   /** What the sessions' agent (Codex) can do beside a session, as `agent.backends` says it: with none the window offers neither. */
-  beside?: { branches: "answer" | "end"; sideChats?: true };
+  beside?: { branches: "answer" | "end"; sideChats?: true; /** Which agent: Codex, or this one. */ id?: string };
   /** Cards waiting now. */
   cards?: CardMeta[];
+  /** What each of these sessions waits for, instead of its usual. */
+  waiting?: Record<string, SessionView["waiting"]>;
   /** Sessions this world lists beyond the usual ones (a screen's own, so no other screen changes). */
   extraSessions?: SessionView[];
   /** Live activity states per session id (for the shards' five moods). */
@@ -319,9 +337,18 @@ export interface WorldOptions {
   changes?: typeof FILES;
   /** The session keeps the lines of its edits: one turn's changes can be shown (`changes`' own lines). */
   keepsTurns?: boolean;
+  /** The pinned answers of the session shown, by how they begin. */
+  pins?: string[];
   /** What the light model suggests to write next. */
   nextMessages?: string[];
+  /** Of a session's transcript, how many of its last things come only once `arrivals` says so. */
+  comes?: { session: string; items: number };
   /** Plugins beyond MOSS's own: their entries and components. */
+  /** The projects the core lists, and what one of them could hand over first. */
+  projects?: readonly ProjectView[];
+  /** The coding routines the core lists. */
+  routines?: readonly CodeRoutineView[];
+  suggestions?: readonly { title: string; text: string }[];
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
 
@@ -404,18 +431,34 @@ const coreHandlers: Handlers = {
     const matching = ARCHIVED.filter((s) => !query || (s.title ?? "").toLowerCase().includes(query.toLowerCase()));
     return { sessions: matching, more: false };
   },
+  "library.list": ({ query, kinds, from }) => ({ items: LIBRARY.filter((f) => from !== "own" && f.chat !== true && (!query || f.name.includes(query)) && (!kinds || kinds.includes(f.kind))), more: false, asking: false }),
+  "library.preview": ({ id }) => libraryPreview(LIBRARY.find((f) => f.id === id)!),
+  "library.read": ({ id }) => { const f = LIBRARY.find((x) => x.id === id)!; return { name: f.name, ...(libraryText(f.name) === undefined ? {} : { text: libraryText(f.name)! }) }; },
   "archive.history": ({ id }) => ({ events: id === "w-1" ? ARCHIVE_HISTORY : [] }),
 };
+
+/** What a world's session still has to say (`comes`), said now. */
+export const arrivals = new WeakMap<object, () => void>();
 
 /** A world's runtime: the bundled parts plus any extra plugins, over the mock core and API. */
 const TOKENS = {};
 
 export function world(options: WorldOptions = {}): UiRuntime {
   const transcripts = options.transcripts ?? {};
-  const events = (id: string) => {
+  const all = (id: string) => {
     const t = transcripts[id];
     return t ? toEvents(t.items, t.running) : [];
   };
+  /** How many of a session's events are there when it opens. */
+  const cut = (id: string) => {
+    const t = transcripts[id];
+    if (t === undefined || options.comes?.session !== id) return Infinity;
+    const items = t.items.slice(0, -options.comes.items);
+    // Without the word that ends a finished turn.
+    return toEvents(items, t.running).length - (t.running ? 0 : 1);
+  };
+  const events = (id: string) => all(id).slice(0, cut(id));
+  const follows = new Map<string, (e: CoreEvent) => void>();
   let cards = options.cards ?? [];
   const listeners = new Set<() => void>();
   const raise = (id: string) => {
@@ -425,8 +468,13 @@ export function world(options: WorldOptions = {}): UiRuntime {
   };
   // A session with a card waiting carries its count, as the core's session list does (the sidebar's badge, the tab's mark).
   const waitingCards = (id: string) => (options.cards ?? []).filter((c) => c.session === id).length;
-  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s));
+  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s)).map((s) => (options.waiting?.[s.id] === undefined ? s : { ...s, waiting: options.waiting[s.id] }));
 
+  const answers: Handlers = {
+    "coderoutines.list": () => ({ routines: options.routines ?? [] }),
+    "projects.list": () => ({ projects: options.projects ?? [] }),
+    "projects.get": ({ id }) => ({ project: options.projects?.find((p) => p.id === id), sessions: sessions.filter((s) => s.project?.id === id && s.id !== id), suggestions: options.suggestions ?? [] }),
+  };
   /** The lines of the calls' edits, as this world's changes have them. */
   const keptOf = (calls: readonly string[]) => Object.values(transcripts).flatMap((t) => t.items).flatMap((i) => (i.kind === "tool" ? [i.call] : []))
     .flatMap((c) => (calls.includes(c.callId) ? (c.edits ?? []).flatMap((e) => { const f = options.changes?.find((x) => x.path === e.path); return f === undefined ? [] : [{ call: c.callId, path: e.path, ...(f.hunks === undefined ? {} : { hunks: f.hunks }) }]; }) : []));
@@ -444,11 +492,12 @@ export function world(options: WorldOptions = {}): UiRuntime {
       const handler = (method === "account.status" && options.accountName !== undefined
         ? () => ({ signedIn: true, provider: "email", user: { id: "u1", name: options.accountName } })
         : method === "agent.backends" && options.beside !== undefined
-          ? () => ({ backends: [{ id: "Codex", name: "Codex", computers: [], ...options.beside }] })
+          ? () => ({ backends: [{ id: "Codex", name: options.beside!.id ?? "Codex", computers: [], ...options.beside }] })
         : method === "session.diff" && options.changes !== undefined ? () => ({ ...(coreHandlers[method]!({}) as object), files: options.changes, notice: undefined })
+        : method === "session.pins" ? (p: unknown) => ({ pins: (events((p as { id: string }).id) as { type: string; seq: number; ts: number; text?: string }[]).filter((e) => e.type === "assistant_message" && options.pins?.some((t) => e.text!.startsWith(t)) === true).map((e) => ({ seq: e.seq, at: e.ts, text: e.text!.split("\n")[0]! })) })
         : method === "session.nextMessages" ? () => ({ messages: options.nextMessages ?? [] })
         : method === "session.turnChanges" ? (p: unknown) => ({ edits: options.keepsTurns === true ? keptOf((p as { calls: string[] }).calls) : [], dropped: false })
-        : options.answers?.[method] ?? coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
+        : answers[method] ?? options.answers?.[method] ?? coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
       if (!handler) return fail(`no such method: ${method}`, method);
       try {
         const result = handler(params) as { applied?: boolean; card?: string };
@@ -513,7 +562,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
               get: (id: string) => (sessions.find((s) => s.id === id && (s.kind === "coding" || s.kind === "agent")) ? later(sessions.find((s) => s.id === id)!) : fail("no session")),
               watch: () => () => undefined,
               history: (id: string) => later({ events: events(id), hasMore: false }),
-              follow: () => () => undefined,
+              follow: (id: string, fn: (e: CoreEvent) => void) => { follows.set(id, fn); return () => undefined; },
             },
           }
         : {}),
@@ -585,7 +634,8 @@ export function world(options: WorldOptions = {}): UiRuntime {
   };
 
   // What the cards' sealed frames say (the mock core's words).
-  const said = mockRuntime({ cards: { ...SEALED_CARDS, ...WAITING_CARDS, ...REMOVAL_CARD, [SEARCH_CARD]: SEALED_CARDS[APPROVAL_PENDING_CARD]! } }).sealedText!;
+  const mock = mockRuntime({ cards: { ...SEALED_CARDS, ...WAITING_CARDS, ...REMOVAL_CARD, [SEARCH_CARD]: SEALED_CARDS[APPROVAL_PENDING_CARD]! }, access: ACCESS_CARDS });
+  const said = mock.sealedText!;
   const sealedText = (id: string, element: string) => (id === REMOVAL_CARD_ID && element === "button:approve" ? "Remove" : id === REMOVAL_CARD_ID && element === "button:deny" ? "Keep it" : said(id, element));
   const approvals = {
     cards: () => cards,
@@ -595,7 +645,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
     },
   };
 
-  return runtimeWith({
+  const runtime = runtimeWith({
     spot: catalogSpot,
     entries: plugins.flatMap((p) => p.entries),
     component: (pluginId, name) => plugins.find((p) => p.pluginId === pluginId)?.client[name] as EntryComponent | undefined,
@@ -608,12 +658,15 @@ export function world(options: WorldOptions = {}): UiRuntime {
     tokens: () => TOKENS,
     approvals,
     sealedText,
+    sealedIcon: mock.sealedIcon!,
     titledCards: [REMOVAL_CARD_ID],
     ...(options.sendRefusedBecause !== undefined
       ? { userSend: () => async () => { throw new Error(`Error invoking remote method 'moss:user-send': LayerError: the engine said: ${options.sendRefusedBecause}`); } }
       : {}),
     os: "macos",
   });
+  arrivals.set(runtime, () => { const c = options.comes; if (c !== undefined) for (const e of all(c.session).slice(cut(c.session))) follows.get(c.session)?.(e); });
+  return runtime;
 }
 
 /** The push's card once more, under the search window: every world on the page shares its cards by id, and the conversation's gallery holds that one with no session. */

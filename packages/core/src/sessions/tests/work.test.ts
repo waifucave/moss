@@ -378,7 +378,7 @@ function hostOf(views: SessionView[], records: Record<string, SessionRecord[]> =
     history: (id, o) => (records[id] ?? []).filter((r) => r.seq > o.afterSeq).slice(0, o.limit), length: (id) => (records[id] ?? []).length,
     tasks, tasksClearedAt: (id) => cleared.get(id) ?? 0, clearTasks: (id) => { tasks.clear(id); cleared.set(id, 1_000); }, stop: async (id) => { stopped.push(id); },
   };
-  return { host, work, branches, stopped, tasks, say: (id: string, patch: Partial<SessionView>) => { const v = views.find((x) => x.id === id)!; Object.assign(v, patch); for (const fn of watchers) fn({ ...v }); } };
+  return { host, work, branches, stopped, tasks, record: (record: SessionRecord) => { for (const fn of taps) fn({ record, view: views.find((v) => v.id === record.sessionId)! }); }, say: (id: string, patch: Partial<SessionView>) => { const v = views.find((x) => x.id === id)!; Object.assign(v, patch); for (const fn of watchers) fn({ ...v }); } };
 }
 const until = async (ok: () => boolean) => { for (let i = 0; i < 400 && !ok(); i++) await Bun.sleep(10); expect(ok()).toBe(true); };
 
@@ -403,6 +403,24 @@ describe("a session's row", () => {
     git(dir, "switch", "-q", "main");
     await until(() => h.work.get("s_code")?.branch === "main");
     expect(h.work.get("s_code")!.prs?.map((p) => p.number)).toEqual([9]);
+    feed.close();
+  });
+
+  test("a tool call's change waits for the next reading's time; a turn's end and a switch made in a terminal don't", async () => {
+    const { dir } = clone();
+    const h = hostOf([view()]);
+    const feed = new WorkFeed({ host: h.host, pulls: new PullRequests({ gh: ghStandIn().gh, changed: () => {} }), folderOf: () => dir, firstLookMs: 0, gapMs: 60_000, settleMs: 5 });
+    feed.start();
+    await until(() => h.work.get("s_code")?.changes === 1);
+    h.say("s_code", { status: "prompting" });
+    writeFileSync(join(dir, "more.txt"), "1\n2\n");
+    h.record(driver(1, { type: "tool_result" }));
+    await Bun.sleep(100);
+    expect(h.work.get("s_code")!.changes).toBe(1);
+    h.say("s_code", { status: "idle" });
+    await until(() => h.work.get("s_code")?.changes === 2);
+    git(dir, "switch", "-q", "main");
+    await until(() => h.work.get("s_code")?.branch === "main");
     feed.close();
   });
 
@@ -499,7 +517,7 @@ describe("the calls", () => {
     const { dir } = clone();
     const s = service({ dir });
     for (const caller of [{ kind: "session", sessionId: "s_code", sessionKind: "coding" }, { kind: "session", sessionId: "b_a", sessionKind: "bot", bot: "a" }, { kind: "plugin", pluginId: "acme/x" }, { kind: "peer", device: "d", asKind: "user" }]) {
-      for (const [m, p] of [["session.switchBranch", { branch: "main" }], ["session.createPr", {}], ["session.markSeen", { path: "a.txt", mark: "m", seen: true }], ["session.stopTask", {}], ["session.clearTasks", {}], ["session.points", {}], ["session.pointLook", { point: "p1" }], ["session.goBack", { point: "p1", now: "x" }]] as const) await expect(s.call(m, p, { caller } as never)).rejects.toThrow("only the user");
+      for (const [m, p] of [["session.switchBranch", { branch: "main" }], ["session.createPr", {}], ["session.openPage", { url: "http://localhost:5173/" }], ["session.markSeen", { path: "a.txt", mark: "m", seen: true }], ["session.stopTask", {}], ["session.clearTasks", {}], ["session.points", {}], ["session.pointLook", { point: "p1" }], ["session.goBack", { point: "p1", now: "x" }]] as const) await expect(s.call(m, p, { caller } as never)).rejects.toThrow("only the user");
     }
     expect([git(dir, "branch", "--show-current"), s.gh.made().length]).toEqual(["fix", 0]);
   });
@@ -627,7 +645,8 @@ describe("the calls", () => {
 // the one that started them, and are proven with real managers and hosts in agents/tests/remote-work.test.ts.
 describe("a copy of a session another computer keeps and runs", () => {
   /** Two computers with one link between them, as `mountSessionWork` and `askComputer` use it: Laptop looks, Studio runs it. */
-  function pair(dir: string, o: { level?: string; paired?: boolean; gh?: ReturnType<typeof ghStandIn> } = {}) {
+  const TAB = { id: "tab_1", computer: "Studio", owner: { kind: "session" as const, session: "s_code" }, partition: "p", url: "", title: "", place: "headless" as const, viewport: { width: 1280, height: 800 }, loading: false, heldByUser: false };
+  function pair(dir: string, o: { level?: string; paired?: boolean; gh?: ReturnType<typeof ghStandIn>; more?: Partial<SessionWorkDeps> } = {}) {
     const doors = new Map<string, Map<string, (p: unknown, from: string) => unknown>>([["studio", new Map()], ["laptop", new Map()]]);
     const transport = (self: string, peer: string) => ({
       handle: (m: string, fn: (p: unknown, from: string) => unknown) => { doors.get(self)!.set(m, fn); return () => { doors.get(self)!.delete(m); }; },
@@ -641,7 +660,7 @@ describe("a copy of a session another computer keeps and runs", () => {
     const pulls = new PullRequests({ gh: gh.gh, changed: () => {} });
     const feed = new WorkFeed({ host: studio.host, pulls, folderOf: () => dir });
     const home = temp("home");
-    const there = sessionWork({ home, view: studio.host.get, localFolder: () => ({ path: dir }), self: () => "Studio", host: studio.host, feed, pulls, gh: gh.gh });
+    const there = sessionWork({ home, view: studio.host.get, localFolder: () => ({ path: dir }), self: () => "Studio", host: studio.host, feed, pulls, gh: gh.gh, ...o.more });
     mountSessionWork({ transport: transport("studio", "laptop"), registry, self: () => "Studio", level: () => o.level ?? "ask-risky", view: studio.host.get, setWork: studio.host.setWork, watchViews: studio.host.watch, service: there, feed, gatherMs: 0 });
     const laptop = hostOf([view(), { ...view(), id: "s_here", computer: "Laptop" }]);
     const nothing = new WorkFeed({ host: laptop.host, pulls: new PullRequests({ gh: gh.gh, changed: () => {} }), folderOf: () => undefined });
@@ -687,12 +706,27 @@ describe("a copy of a session another computer keeps and runs", () => {
     expect(() => heard({ computer: "Laptop", sessions: [] }, "studio")).toThrow("names another environment");
   });
 
+  test("an address the person opens in the session's browser goes to the environment that runs it, web pages only; one that is read only refuses", async () => {
+    const { dir } = clone();
+    const opened: unknown[] = [];
+    const openPage = async (...a: unknown[]) => { opened.push(a); return { ...TAB, url: (a[1] as { url: string }).url }; };
+    const p = pair(dir, { more: { openPage } });
+    expect((await p.call("session.openPage", { url: "http://localhost:5173/" })).tab.url).toBe("http://localhost:5173/");
+    expect((await p.call("session.openPage", { url: "https://example.test/", tab: "tab_1" })).tab.id).toBe("tab_1");
+    expect(opened).toEqual([["s_code", { url: "http://localhost:5173/" }, "laptop"], ["s_code", { url: "https://example.test/", tab: "tab_1" }, "laptop"]]);
+    for (const url of ["file:///etc/hosts", "about:blank", "chrome://version", "localhost:5173"]) await expect(p.call("session.openPage", { url })).rejects.toThrow("Only a web page opens here");
+    await expect(pair(dir, { level: "read-only", more: { openPage } }).call("session.openPage", { url: "http://localhost:5173/" })).rejects.toThrow("Studio is set to read only");
+    await expect(pair(dir).call("session.openPage", { url: "http://localhost:5173/" })).rejects.toThrow("Studio has no browser now.");
+    expect(opened).toHaveLength(2);
+  });
+
   test("an environment whose MOSS doesn't know a call yet says so in a sentence, not as a failure", async () => {
     const { dir } = clone();
     const p = pair(dir);
     p.doors.get("studio")!.set("link.session.work", () => { throw new ContractError("invalid", "not a call about a session's folder"); });
     expect(await p.call("session.servers")).toEqual({ servers: [], notice: "Studio's MOSS is older and can't show this here. Update MOSS there." });
     await expect(p.call("session.stopTask", { task: "x" })).rejects.toThrow("Studio's MOSS is older and can't do this from here. Update MOSS there.");
+    await expect(p.call("session.openPage", { url: "http://localhost:5173/" })).rejects.toThrow("Studio's MOSS is older and can't do this from here. Update MOSS there.");
   });
 
   test("while it can't be reached the reads are empty, the changes panel says why, and a press is refused", async () => {

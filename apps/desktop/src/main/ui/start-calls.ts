@@ -27,11 +27,11 @@ const COMPUTER = /^[^\u0000-\u001f/\\]{1,64}$/;
 const REPO = /^(?:(?:https?:\/\/)?(?:www\.)?github\.com\/|git@github\.com:)?([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?\/?$/i;
 const USER_SEND = "user.send";
 
-interface Folder { token: string; name: string; repository?: true; branch?: string }
-interface Refused { refused: { about: StartAbout; why: string; folder?: Folder } }
+export interface Folder { token: string; name: string; repository?: true; branch?: string }
+export interface Refused { refused: { about: StartAbout; why: string; folder?: Folder } }
 
 /** The engine's refusal as the page is told it: its sentence and what it is about. */
-function refusedOf(err: unknown, about: StartAbout, fallback: string): Refused {
+export function refusedOf(err: unknown, about: StartAbout, fallback: string): Refused {
   const said = err instanceof RpcCallError ? obj(err.data).about : undefined;
   return { refused: { about: (START_ABOUT as readonly unknown[]).includes(said) ? (said as StartAbout) : about, why: sentenceOf(err) ?? fallback } };
 }
@@ -40,6 +40,23 @@ function sentenceOf(err: unknown): string | undefined {
   const own = engineSentence(err);
   if (own !== undefined) return own;
   return err instanceof RpcCallError && typeof obj(err.data).about === "string" ? neutralised(err.message, 240) || undefined : undefined;
+}
+
+/** A token's folder as a tree path (of `computer`, when one is named), or why it can't be one. The token is spent. */
+export async function redeemFolder(r: TreeRoute, part: string, token: unknown, computer?: string, use: PickUse = "agent.start"): Promise<{ root: string; name: string } | Refused> {
+  const path = r.tokens?.redeem(token, part, use);
+  if (path === undefined) return { refused: { about: "folder", why: "Choose the folder again." } };
+  let root = path;
+  if (isAbsolute(path)) {
+    const listed = obj(await r.request("computer.list", {}));
+    const self = (Array.isArray(listed.computers) ? listed.computers : []).map(obj).find((x) => x.link === "self");
+    if (typeof self?.name !== "string" || (computer !== undefined && self.name.toLowerCase() !== computer.toLowerCase())) return { refused: { about: "folder", why: `That folder isn't on ${computer ?? "this environment"}.` } };
+    const tree = homeTreePathOf(path, self.name, homedir());
+    if (tree === undefined) return { refused: { about: "folder", why: "A session works in a folder of this environment's home: pick one inside it." } };
+    root = tree;
+  }
+  if (computer !== undefined && root.split("/")[1]?.toLowerCase() !== computer.toLowerCase()) return { refused: { about: "folder", why: `That folder isn't on ${computer}.` } };
+  return { root, name: root.split("/").at(-1) ?? "" };
 }
 
 export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: (cap: string) => boolean): Promise<unknown> {
@@ -61,22 +78,7 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
   };
   const foldersOf = (v: unknown): Folder[] => (Array.isArray(v) ? v : []).flatMap((x) => { const f = folderOf(x); return f === undefined ? [] : [f]; });
 
-  /** A token's folder as a tree path of `computer`, or why it can't be one. The token is spent. */
-  const redeem = async (token: unknown): Promise<{ root: string; name: string } | Refused> => {
-    const path = tokens.redeem(token, part, use);
-    if (path === undefined) return { refused: { about: "folder", why: "Choose the folder again." } };
-    let root = path;
-    if (isAbsolute(path)) {
-      const listed = obj(await r.request("computer.list", {}));
-      const self = (Array.isArray(listed.computers) ? listed.computers : []).map(obj).find((x) => x.link === "self");
-      if (typeof self?.name !== "string" || self.name.toLowerCase() !== computer.toLowerCase()) return { refused: { about: "folder", why: `That folder isn't on ${computer}.` } };
-      const tree = homeTreePathOf(path, self.name, homedir());
-      if (tree === undefined) return { refused: { about: "folder", why: "A session works in a folder of this environment's home: pick one inside it." } };
-      root = tree;
-    }
-    if (root.split("/")[1]?.toLowerCase() !== computer.toLowerCase()) return { refused: { about: "folder", why: `That folder isn't on ${computer}.` } };
-    return { root, name: root.split("/").at(-1) ?? "" };
-  };
+  const redeem = (token: unknown) => redeemFolder(r, part, token, computer, use);
 
   switch (r.method) {
     case "agent.backends":
@@ -87,8 +89,11 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
       if (typeof raw.backend !== "string") throw r.refuse("which agent?");
       try { return await r.request("agent.options", { backend: raw.backend, computer }); } catch (err) { return refusedOf(err, "agent", `${computer} didn't answer.`); }
     case "agent.folders": {
-      keys("at", "for");
-      const at = raw.at === undefined ? undefined : await redeem(raw.at);
+      keys("at", "for", "library");
+      // The folder of the person's own library files, which only this environment names.
+      const own = raw.library === true ? obj(await r.request("library.own", {})).root : undefined;
+      if (raw.library === true && typeof own !== "string") return { refused: { about: "folder", why: "The library has no folder here yet." } };
+      const at = typeof own === "string" ? await redeem(tokens.issue(part, own, "agent.start")) : raw.at === undefined ? undefined : await redeem(raw.at);
       if (at !== undefined && "refused" in at) return at;
       try {
         const got = obj(await r.request("agent.folders", { computer, ...(at === undefined ? {} : { root: at.root }) }));
@@ -138,9 +143,12 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
   }
 
   async function start(): Promise<unknown> {
-    keys("backend", "root", "model", "effort", "prompt", "projectName", "worktree", "images", "files");
+    keys("backend", "root", "chat", "model", "effort", "prompt", "projectName", "worktree", "images", "files");
     const worktree = raw.worktree === undefined ? undefined : obj(raw.worktree);
     if (raw.worktree !== undefined && (raw.worktree === null || typeof raw.worktree !== "object" || Object.keys(worktree!).some((k) => k !== "base") || (worktree!.base !== undefined && (typeof worktree!.base !== "string" || worktree!.base === "" || worktree!.base.length > 256)))) throw r.refuse("a worktree names the branch it starts from, or nothing");
+    // A chat has a folder of its own, made at its start (`agent.start` with `chat`).
+    const chat = raw.chat === true;
+    if (raw.chat !== undefined && (!chat || raw.root !== undefined || raw.worktree !== undefined || raw.projectName !== undefined)) throw r.refuse("a chat names no folder");
     // The person's first message: the same right as a send of its own.
     const images = sendImages(raw.images);
     const files = sentFiles(raw.files);
@@ -155,19 +163,19 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
       if (err instanceof RpcCallError) return refusedOf(err, "agent", `${computer} didn't answer.`);
       throw err;
     }
-    const at = await redeem(raw.root);
-    if ("refused" in at) return at;
+    const at = chat ? undefined : await redeem(raw.root);
+    if (at !== undefined && "refused" in at) return at;
     // With pictures or files the words go with them, right after the start; words alone go with the start itself.
     const { prompt, ...rest } = checked;
     const attached = pictures.length > 0 || files.length > 0;
     let session: string;
     try {
-      const got = obj(await r.request("agent.start", { ...rest, computer, root: at.root, ...(worktree === undefined ? {} : { worktree }), ...(attached || prompt === undefined ? {} : { prompt }) }));
+      const got = obj(await r.request("agent.start", { ...rest, computer, ...(at === undefined ? { chat: true } : { root: at.root }), ...(worktree === undefined ? {} : { worktree }), ...(attached || prompt === undefined ? {} : { prompt }) }));
       if (typeof got.session !== "string") return { refused: { about: "agent", why: "The session didn't start." } };
       session = got.session;
     } catch (err) {
       const no = refusedOf(err, "agent", "The session didn't start.");
-      return { refused: { ...no.refused, ...(no.refused.about === "folder" ? {} : { folder: folderOf(at) }) } };
+      return { refused: { ...no.refused, ...(at === undefined || no.refused.about === "folder" ? {} : { folder: folderOf(at) }) } };
     }
     r.openSession?.(c.windowId, session);
     if (!attached) return { session };

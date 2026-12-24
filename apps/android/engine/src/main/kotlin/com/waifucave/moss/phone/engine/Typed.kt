@@ -87,8 +87,8 @@ object Typed {
         id = r.id, kind = kind(r.kind), bot = r.bot, parent = r.parent, computer = r.computer, title = r.title, status = status(r.status),
         startedAt = r.startedAt, updatedAt = r.updatedAt, backend = r.backend, model = r.model, root = r.root, branch = r.branch,
         changes = r.changes?.toInt(), needsYou = r.needsYou?.let { NeedsYou(it.cards.toInt(), it.questions.toInt()) },
-        waiting = r.waiting?.let { SessionWaiting(it.tasks.toInt(), it.children.toInt()) }, archived = r.archived, pinned = r.pinned,
-        sideOf = r.sideOf,
+        waiting = r.waiting?.let { SessionWaiting(it.tasks.toInt(), it.children.toInt(), it.app) }, archived = r.archived, pinned = r.pinned,
+        sideOf = r.sideOf, seen = r.seen, chat = r.chat,
         level = r.level, // the core keeps only the five ids it knows; none (an older engine) means the session follows its computer's level
         icon = r.icon, // the person's pick (`SessionIcon`'s form is checked by the core); one this phone doesn't draw falls back to the default pick
     )
@@ -197,6 +197,7 @@ object Typed {
             CDeliveryState.TAKEN -> DeliveryChange.taken
             CDeliveryState.WAITING -> DeliveryChange.waiting
             CDeliveryState.NOT_DELIVERED -> DeliveryChange.notDelivered
+            CDeliveryState.TAKEN_BACK -> DeliveryChange.takenBack
         }, k.why, i.seq.toLong())
         else -> emptyList()
     }

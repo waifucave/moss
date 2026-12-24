@@ -111,6 +111,18 @@ val PICTURES = listOf(
     host("settings", code = true),
     Picture("code-project-create", true, FakeLaunch.of(scenario = Scenario.projects).still(), press = "New project"),
     Picture("code-project-finish", true, FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5").still(), press = "finish-project"),
+    moss("tab-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Routines"),
+    code("chats-list", FakeLaunch.of(Screen.search, Scenario.chats)),
+    code("chats-open", FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1")),
+    Picture("code-chats-environments", true, FakeLaunch.of(scenario = Scenario.chats).still(), press = "Environments"),
+    code("new-replies-line", FakeLaunch.of(Screen.session, Scenario.newRepliesDone, openID = "c1")),
+    code("new-replies-count", FakeLaunch.of(Screen.session, Scenario.newReplies, scrollTo = "c1#2", openID = "c1")),
+    code("new-replies-done", FakeLaunch.of(Screen.session, Scenario.newRepliesDone, scrollTo = "c1#2", openID = "c1")),
+    code("box-hint", FakeLaunch.of(Screen.session, Scenario.quiet, openID = "c3")),
+    code("box-commands", FakeLaunch.of(Screen.session, Scenario.quiet, openID = "c3", composer = FakeComposer("/", focus = true))),
+    code("box-found", FakeLaunch.of(Screen.session, Scenario.quiet, openID = "c3", composer = FakeComposer("/re", focus = true))),
+    code("box-waiting", FakeLaunch.of(Screen.session, Scenario.messageBox, openID = "c1")),
+    code("box-working", FakeLaunch.of(Screen.session, Scenario.messageBox, openID = "c1", composer = FakeComposer("Use the short name", focus = true))),
     code("side-chats-list", FakeLaunch.of(Screen.search, Scenario.sideChats)),
     code("side-chats-session", FakeLaunch.of(Screen.session, Scenario.sideChats, openID = "c1")),
     Picture("code-side-chats-panel", true, FakeLaunch.of(Screen.session, Scenario.sideChats, openID = "c1").still(), press = "side-chats"),
@@ -212,6 +224,9 @@ val PICTURES = listOf(
     moss("60-card-app", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess)),
     moss("60-card-app-more", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess), press = "More options"),
     moss("60-card-app-all", FakeLaunch.of(Screen.cards, scenario = Scenario.appAccessAll)),
+    moss("60-card-browser", FakeLaunch.of(Screen.conversation, scenario = Scenario.browserAsks)),
+    moss("60-card-browser-refused", FakeLaunch.of(Screen.conversation, scenario = Scenario.browserRefused)),
+    moss("60-card-browser-permissions", FakeLaunch.of(Screen.conversation, scenario = Scenario.browserPermissions)),
     moss("60-card-invented", FakeLaunch.of(Screen.conversation, scenario = Scenario.inventedCard)),
     moss("60-card-invented-list", FakeLaunch.of(Screen.cards, scenario = Scenario.inventedCard)),
     moss("60-card-edit-bot", FakeLaunch.of(Screen.conversation, scenario = Scenario.editBot)),
@@ -590,7 +605,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.mainClock.advanceTimeBy(300)
                 }
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-                "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Canvas", "Environments" -> {
+                "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Routines", "Canvas", "Environments" -> {
                     // The page is there once the environment has answered, which idle doesn't wait for.
                     compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(it).fetchSemanticsNodes().isNotEmpty() }
                     compose.onNodeWithContentDescription(it).performClick()

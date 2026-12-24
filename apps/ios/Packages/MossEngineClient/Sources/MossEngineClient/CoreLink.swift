@@ -160,7 +160,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func cardOutcome(id: String) async throws -> LinkCardOutcome
     /// Signs and sends the answer to the card the core issued (`answer_card`): `card.handle` goes back as it came.
     func answer(_ card: ShownCard, option: String, children: [String]) async throws -> (accepted: Bool, reason: String?)
-    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws -> UInt64
+    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String)
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String
     /// A file a reply listed (`session.replyFile`): the full bytes, fetched in chunks by the core.
@@ -172,6 +172,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func botSummaries() async throws -> [BotSummary]
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
     func markRead(bot: String, at: Int64) async throws
+    /// The person has seen a coding session up to this event (`session.read`).
+    func markSeen(session: String, upTo: Int64) async throws
     /// `nil`: an engine that keeps no order.
     func botOrder() async throws -> BotOrder?
     func setBotOrder(_ order: BotOrder) async throws -> BotOrder?
@@ -259,6 +261,8 @@ public extension ConnectionLink {
     func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
     /// A link without screens reads as an engine that doesn't offer them.
     func screenDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
+    /// A link that doesn't know the call keeps nothing.
+    func markSeen(session: String, upTo: Int64) async throws {}
     /// A link that doesn't know icons can't keep one.
     func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
     /// A link that doesn't know the call can't set a level.

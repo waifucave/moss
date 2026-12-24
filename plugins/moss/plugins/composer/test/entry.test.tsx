@@ -3,6 +3,8 @@ import { card, computerView, fakeApi, fakeApprovals, fakeCore, fakeFiles, settle
 import type { BotView, ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
+import { useFill } from "@waifucave/moss-plugin-sdk/ui";
+import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ComposerEntry, type ComposerEntryProps, MAX_FILE_BYTES, writtenPath, lastAnswer } from "../client/entry";
 import type { SlashCommand } from "../client/slash";
@@ -13,7 +15,7 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { settings?: Record<string, unknown>; openLevel?: number; onNewSession?: (at: { computer: string; folder: string }) => void; onOpenSession?: (id: string) => void; options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenMemory?: () => void; onOpenPlugins?: (id?: string) => void; actions?: ComposerEntryProps["actions"]; onActions?: ComposerEntryProps["onActions"]; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
+async function mount(s: SessionView = session({}), opts: { lead?: true; fill?: { text: string; n: number }; settings?: Record<string, unknown>; openLevel?: number; onNewSession?: (at: { computer: string; folder: string }) => void; onOpenSession?: (id: string) => void; options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenMemory?: () => void; onOpenPlugins?: (id?: string) => void; actions?: ComposerEntryProps["actions"]; onActions?: ComposerEntryProps["onActions"]; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
   const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }), ...opts.calls });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
@@ -61,7 +63,7 @@ async function mount(s: SessionView = session({}), opts: { settings?: Record<str
   });
   render(
     <TestLayer runtime={runtime} spot="composer">
-      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id, ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}), ...(opts.onOpenMemory ? { onOpenMemory: opts.onOpenMemory } : {}), ...(opts.actions ? { actions: opts.actions } : {}), ...(opts.onActions ? { onActions: opts.onActions } : {}), ...(opts.onOpenSession ? { onOpenSession: opts.onOpenSession } : {}), ...(opts.onNewSession ? { onNewSession: opts.onNewSession } : {}), ...(opts.openLevel !== undefined ? { openLevel: opts.openLevel } : {}) }} />
+      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id, ...(opts.fill ? { fill: opts.fill } : {}), ...(opts.lead ? { lead: true } : {}), ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}), ...(opts.onOpenMemory ? { onOpenMemory: opts.onOpenMemory } : {}), ...(opts.actions ? { actions: opts.actions } : {}), ...(opts.onActions ? { onActions: opts.onActions } : {}), ...(opts.onOpenSession ? { onOpenSession: opts.onOpenSession } : {}), ...(opts.onNewSession ? { onNewSession: opts.onNewSession } : {}), ...(opts.openLevel !== undefined ? { openLevel: opts.openLevel } : {}) }} />
     </TestLayer>,
   );
   await act(() => settle());
@@ -372,6 +374,22 @@ describe("the composer entry", () => {
     expect([box.selectionStart, box.selectionEnd]).toEqual([13, 13]);
   });
 
+  test("words the window puts in the box stay there to be changed, and nothing is sent", async () => {
+    const { sends } = await mount(session({}), { fill: { text: "Have a session read the code.", n: 1 } });
+    const box = screen.getByRole("textbox", { name: "Message to Alpha" }) as HTMLTextAreaElement;
+    expect(box.value).toBe("Have a session read the code.");
+    fireEvent.change(box, { target: { value: "Something else" } });
+    await act(() => settle());
+    expect(box.value).toBe("Something else");
+    expect(sends).toEqual([]);
+  });
+
+  test("a project's main agent is asked in words of its own, without a key's hint in their place", async () => {
+    await mount(session({ kind: "coding", bot: undefined, title: "Shop" }), { lead: true });
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).placeholder).toBe("Ask Codex a question or start a task");
+    expect(document.querySelector(".cl-composer__hint")).toBeNull();
+  });
+
   test("at rest there is no Send, with a microphone or without; it comes with the first word", async () => {
     await mount(session({}), { component: () => null, entries: [{ pluginId: "any-voice", id: "talk", spot: "composer.action", key: "voice", component: "Talk", source: "installed", enabledAt: 1 }] });
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
@@ -513,6 +531,41 @@ describe("the composer entry", () => {
     open();
     fireEvent.click(screen.getByRole("menuitem", { name: "Manage plugins" }));
     expect(opened).toEqual(["issues", undefined]);
+  });
+
+  test("words the window puts into the box come once; what the person wrote there stays, after them", () => {
+    const n = Date.now() + 10_000;
+    let write!: (text: string) => void;
+    function Box({ fill }: { fill?: { text: string; n: number } }) {
+      const [words, setWords] = useState("");
+      write = setWords;
+      useFill(fill, setWords);
+      return <p data-words="">{words}</p>;
+    }
+    const words = () => document.querySelector("[data-words]")!.textContent;
+    const r = render(<Box fill={{ text: "And per day?", n }} />);
+    expect(words()).toBe("And per day?");
+    act(() => write("mine"));
+    r.rerender(<Box fill={{ text: "And per day?", n }} />);
+    expect(words()).toBe("mine");
+    r.rerender(<Box fill={{ text: "Again", n: n + 1 }} />);
+    expect(words()).toBe("Again\n\nmine");
+    r.unmount();
+    render(<Box fill={{ text: "Again", n: n + 1 }} />);
+    expect(words()).toBe("");
+  });
+
+  test("a chat's box says Reply, and its levels are told by what they do there", async () => {
+    await mount(session({ id: "c1", kind: "coding", bot: undefined, chat: {}, level: "ask-risky" }), { calls: { "session.context": () => null } });
+    expect(screen.getByRole("textbox").getAttribute("placeholder")).toBe("Reply");
+    fireEvent.click(screen.getByText("Ask when needed"));
+    expect(screen.getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Read only", "Ask before every tool", "Ask when needed", "Fully automatic"]);
+  });
+
+  test("a chat's own folder isn't shown: only where it runs", async () => {
+    await mount(session({ id: "c1", kind: "coding", bot: undefined, chat: {}, root: "home/Studio/.moss-chats/c1" }), { calls: { "session.context": () => null } });
+    expect(document.querySelector('[data-place="environment"]')?.textContent).toBe("Studio");
+    expect(document.querySelector('[data-place="folder"]')).toBeNull();
   });
 
   test("the folder's menu: shown here, its repository, its path; on another environment there is no file manager to show it in", async () => {
@@ -846,45 +899,137 @@ describe("the composer entry", () => {
       expect(screen.getAllByRole("option").length).toBeGreaterThan(0);
     });
 
-    test("the context card says what fills it, read only as it opens", async () => {
-      const asked: unknown[] = [];
-      const kinds = { messages: 6_200, answers: 41_000, tools: 254_000, rest: 38_800, summarized: true };
-      await mount(CODING, { commands: [], calls: calls({}, { "session.context": (p: { kinds?: true }) => { asked.push(p); return { used: 0.34, tokens: 340_000, window: 1_000_000, ...(p.kinds ? { kinds } : {}) }; } }) });
-      expect(asked).toEqual([{ id: "code-1" }]);
-      await type("/context");
-      await enter();
-      expect(asked.at(-1)).toEqual({ id: "code-1", kinds: true });
-      const card = screen.getByRole("dialog", { name: "Context" });
-expect([...card.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["Your messages6.2K0.6%", "The agent's answers41K4.1%", "Files and commands254K25.4%", "Instructions, tools and the summary38.8K3.9%", "Free space660K66.0%"]);
-      // An agent that takes no such limit has no row for it, and one that can't be compacted no button.
-      expect([...card.querySelectorAll("button")]).toEqual([]);
+    const PLACES = [1_000_000, 700_000, 500_000, 400_000, 300_000].map((limit) => ({ limit, room: 33_000 }));
+    const AUTO = { limit: 1_000_000, room: 80_000 };
+    const FILL = {
+      parts: { messages: 569_900, systemPrompt: 3_100, systemTools: 18_600, mcpTools: 22_500, memoryFiles: 16_400, skills: 10_000, mcpInstructions: 0, agents: 10_000 },
+      deferred: { systemTools: 17_800, mcpTools: 466_200 },
+      items: { mcpTools: [{ server: "issues", name: "find", tokens: 22_500 }], deferredMcpTools: [], memoryFiles: [{ name: "~/projects/moss/AGENTS.md", tokens: 16_400 }], agents: [], skills: [{ name: "charts", tokens: 10_000 }] },
+    };
+    /** A core whose session holds so many tokens, at a size that can be chosen. */
+    const contextCore = (o: { tokens: number; size?: number | null; fill?: typeof FILL; compact?: () => Promise<unknown> } & Record<string, unknown>) => {
+      const did: { method: string; params: unknown }[] = [];
+      let size = o.size === undefined ? 700_000 : o.size;
+      const now = { ...o };
+      const all = { ...calls({}, {
+        "session.context": (p: { parts?: true }) => { did.push({ method: "context", params: p }); const place = size === null ? AUTO : PLACES.find((x) => x.limit === size)!; return { used: now.tokens / 1_000_000, tokens: now.tokens, window: 1_000_000, place, measured: now.measured ?? true, at: Date.now(), ...(p.parts && now.fill ? { fill: now.fill } : {}), ...(now.compactedAt ? { compactedAt: now.compactedAt } : {}), ...(now.compacting ? { compacting: now.compacting } : {}) }; },
+        "session.setCompactAt": (p: unknown) => { did.push({ method: "size", params: p }); size = (p as { size: number | null }).size; return { ok: true }; },
+        "session.compact": (p: unknown) => { did.push({ method: "compact", params: p }); return o.compact?.() ?? { ok: true }; },
+      }), "session.offers": () => ({ joins: true, compacts: true, commands: [], waiting: [], compactAt: { size, auto: AUTO, sizes: PLACES } }) } as Parameters<typeof fakeCore>[0];
+      return { all, did, now };
+    };
+    const card = () => screen.getByRole("dialog", { name: "Context" });
+    const rows = () => [...card().querySelectorAll("ul")].map((l) => [...l.querySelectorAll("li")].map((r) => r.textContent));
+
+    test("the context card: against the size chosen, what fills it by size, what is left, what is loaded when needed, and the lists that open; read only as it opens", async () => {
+      const { all, did } = contextCore({ tokens: 650_500, fill: FILL });
+      const [memory, plugins] = [[] as number[], [] as unknown[]];
+      await mount(CODING, { commands: [], calls: all, onOpenMemory: () => memory.push(1), onOpenPlugins: (id) => plugins.push(id) });
+      expect(did.map((d) => d.params)).toEqual([{ id: "code-1" }]);
+      await tick(() => { fireEvent.click(screen.getByRole("button", { name: "Context: 93% used" })); });
+      expect(did.at(-1)!.params).toEqual({ id: "code-1", parts: true });
+      expect(card().querySelector(".cl-composer__context-line")!.textContent).toBe("93% used650.5K / 700K");
+      expect(rows()).toEqual([
+        // The largest first, and none that is empty.
+        ["Messages569.9K81.4%", "MCP tools22.5K3.2%", "System tools18.6K2.7%", "Memory files16.4K2.3%", "Skills10K1.4%", "Agents10K1.4%", "System prompt3.1K0.4%"],
+        ["Auto-compact buffer33K4.7%", "Free space16.5K2.4%"],
+        ["MCP tools (when needed)466.2K\u2014", "System tools (when needed)17.8K\u2014"],
+      ]);
+      expect(card().querySelector(".cl-composer__context-foot")!.textContent).toBe("Auto-compacts soonCompact session");
+      const list = screen.getByRole("button", { name: /^MCP tools ?1$/, expanded: false });
+      fireEvent.click(list);
+      expect(rows().at(-1)).toEqual(["issues \u00b7 find22.5K"]);
+      expect(list.getAttribute("aria-expanded")).toBe("true");
+      // A name that leads somewhere goes there, and the card with it.
+      fireEvent.click(within(card()).getByRole("button", { name: "Memory files" }));
+      expect([memory.length, screen.queryByRole("dialog")]).toEqual([1, null]);
     });
 
-    test("the context card: when it is summarized by itself is chosen there, and it can be done now", async () => {
-      const did: unknown[] = [];
-      let now = 0.92;
-      const calls2 = { ...calls({}, { "session.context": () => ({ used: 0.34, tokens: 340_000, window: 1_000_000 }), "session.setCompactAt": (p: unknown) => { did.push(p); now = (p as { at: number | null }).at ?? 0.92; return { ok: true }; }, "session.compact": (p: unknown) => { did.push(p); return { ok: true }; } }), "session.offers": () => ({ joins: true, compacts: true, commands: [], waiting: [], compactAt: { now, usual: 0.92 } }) } as Parameters<typeof fakeCore>[0];
-      await mount(CODING, { commands: [], calls: calls2 });
-      fireEvent.click(screen.getByRole("button", { name: "Context: 34% used" }));
-      expect(screen.getByRole("dialog").textContent).toContain("580K until auto-compact");
-      fireEvent.click(screen.getByRole("button", { name: "Auto-compact at 920K" }));
-      expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["500K", "600K", "700K", "800K", "920KUsual"]);
-      await tick(() => { fireEvent.click(screen.getByRole("radio", { name: "500K" })); });
-      expect(did).toEqual([{ id: "code-1", at: 0.5 }]);
+    test("before a session's first answer the size can be chosen, and no number is made up", async () => {
+      const { all, did } = contextCore({ tokens: 0, size: null });
+      await mount(CODING, { commands: [], calls: { ...all, "session.context": () => ({ reported: false }) } });
+      fireEvent.click(screen.getByRole("button", { name: "Context" }));
+      expect(card().textContent).toBe("ContextAuto-compact atAutoLower uses less of your limit. Older messages are summarized sooner.Counted with the next answer");
+      expect(card().querySelector("[role=meter]")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Auto-compact at Auto" }));
+      await tick(() => { fireEvent.click(screen.getByRole("menuitemradio", { name: "500K" })); });
+      expect(did.at(-1)).toEqual({ method: "size", params: { id: "code-1", size: 500_000 } });
+      expect(card().textContent).toContain("Auto-compact at500K");
+    });
+
+    test("the sizes: a menu over the card, by keys too; the one chosen counts at once, and Escape leaves the card", async () => {
+      const { all, did } = contextCore({ tokens: 231_100 });
+      await mount(CODING, { commands: [], calls: all });
+      fireEvent.click(screen.getByRole("button", { name: "Context: 33% used" }));
+      expect(card().textContent).toContain("435.9K until auto-compact");
+      const button = screen.getByRole("button", { name: "Auto-compact at 700K" });
+      fireEvent.click(button);
+      const options = screen.getAllByRole("menuitemradio");
+      expect(options.map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["Auto", "false"], ["1M", "false"], ["700K", "true"], ["500K", "false"], ["400K", "false"], ["300K", "false"]]);
+      expect(document.activeElement).toBe(options[2]!);
+      fireEvent.keyDown(options[2]!, { key: "Escape" });
+      expect([screen.queryByRole("menu"), screen.queryByRole("dialog") !== null, document.activeElement === button]).toEqual([null, true, true]);
+      fireEvent.click(button);
+      fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+      expect(document.activeElement!.textContent).toBe("500K");
+      fireEvent.keyDown(document.activeElement!, { key: "End" });
+      fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+      expect(document.activeElement!.textContent).toBe("Auto");
+      // Before the engine has answered.
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "300K" }));
+      expect(card().querySelector(".cl-composer__context-line")!.textContent).toBe("77% used231.1K / 300K");
+      await act(() => settle());
+      expect(did.filter((d) => d.method === "size").map((d) => d.params)).toEqual([{ id: "code-1", size: 300_000 }]);
+      expect(card().querySelector(".cl-composer__context-line")!.textContent).toBe("77% used231.1K / 300K");
+      expect(card().textContent).not.toContain("next turn on");
+      fireEvent.click(screen.getByRole("button", { name: "Auto-compact at 300K" }));
+      await tick(() => { fireEvent.click(screen.getByRole("menuitemradio", { name: "Auto" })); });
+      expect(did.filter((d) => d.method === "size").at(-1)!.params).toEqual({ id: "code-1", size: null });
+      expect(card().textContent).toContain("231.1K / 1M");
       // The box taking its focus back leaves the card; Tab past its last button closes it.
       act(() => document.querySelector("textarea")!.focus());
-      expect(screen.queryByRole("dialog")).not.toBeNull();
-      screen.getByRole("button", { name: "Auto-compact at 500K" }).focus();
-      fireEvent.keyDown(document.activeElement!, { key: "Tab" });
       expect(screen.queryByRole("dialog")).not.toBeNull();
       screen.getByRole("button", { name: "Compact session" }).focus();
       fireEvent.keyDown(document.activeElement!, { key: "Tab" });
       expect(screen.queryByRole("dialog")).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Context: 34% used" }));
-      expect(screen.getByRole("dialog").textContent).toContain("160K until auto-compact");
+    });
+
+    test("while the agent works the card says how old its numbers are, that a size counts from the next turn, and that the session is made short after this one", async () => {
+      const { all } = contextCore({ tokens: 231_100, compact: () => new Promise(() => undefined) });
+      await mount({ ...CODING, status: "prompting" }, { commands: [], calls: all });
+      fireEvent.click(screen.getByRole("button", { name: "Context: 33% used" }));
+      expect(card().textContent).toContain("Last updated just now. Refreshes when this turn ends.");
+      fireEvent.click(screen.getByRole("button", { name: "Auto-compact at 700K" }));
+      await tick(() => { fireEvent.click(screen.getByRole("menuitemradio", { name: "500K" })); });
+      expect(card().textContent).toContain("from its next turn on");
       await tick(() => { fireEvent.click(screen.getByRole("button", { name: "Compact session" })); });
-      expect(did.at(-1)).toEqual({ id: "code-1" });
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(card().querySelector(".cl-composer__context-foot")!.textContent).toBe("Compacts when this turn endsCompact session");
+    });
+
+    test("Compact session runs from the card, which says so, and then the smaller number", async () => {
+      let done!: (v: unknown) => void;
+      const core = contextCore({ tokens: 650_500, compact: () => new Promise((r) => { done = r; }) });
+      await mount(CODING, { commands: [], calls: core.all });
+      fireEvent.click(screen.getByRole("button", { name: "Context: 93% used" }));
+      const press = () => screen.getByRole("button", { name: "Compact session" });
+      await tick(() => { fireEvent.click(press()); });
+      expect(card().querySelector(".cl-composer__context-foot")!.textContent).toBe("Compacting\u2026Compact session");
+      // A second press while it runs asks for nothing more.
+      await tick(() => { fireEvent.click(press()); });
+      expect(core.did.filter((d) => d.method === "compact").map((d) => d.params)).toEqual([{ id: "code-1" }]);
+      Object.assign(core.now, { tokens: 58_900, measured: false, compactedAt: Date.now() });
+      await tick(() => { done({ ok: true }); });
+      expect(card().querySelector(".cl-composer__context-line")!.textContent).toBe("8% usedAbout 58.9K / 700K");
+      expect(card().querySelector(".cl-composer__context-foot")!.textContent).toBe("Compacted just nowCompact session");
+    });
+
+    test("a compaction that couldn't be done says why", async () => {
+      const { all } = contextCore({ tokens: 9_000, compact: () => Promise.reject(new Error("The conversation is still too short to compact.")) });
+      await mount(CODING, { commands: [], calls: all });
+      fireEvent.click(screen.getByRole("button", { name: "Context: 1% used" }));
+      await tick(() => { fireEvent.click(screen.getByRole("button", { name: "Compact session" })); });
+      expect(document.querySelector(".cl-composer__slash-result")!.textContent).toContain("still too short to compact");
+      expect(card().textContent).toContain("until auto-compact");
     });
 
     test("an agent that can't be compacted has no such row", async () => {
@@ -1138,6 +1283,12 @@ expect([...card.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["You
       expect(rows[2]!.textContent).toContain("Off");
       fireEvent.click(rows[2]!);
       expect(screen.queryByRole("dialog", { name: /Move/ })).toBeNull();
+    });
+
+    test("a chat's says only where it runs: it can't go on elsewhere yet, and its folder starts no other session", async () => {
+      await mount(mine({ chat: {} }), { computers: THREE, calls, onOpenSession: () => undefined, onNewSession: () => undefined });
+      expect(document.querySelector('[data-place="environment"]')?.textContent).toBe("Studio");
+      expect(screen.queryByRole("button", { name: /Studio/, expanded: false })).toBeNull();
     });
 
     test("Continue on opens the page that moves it, and nothing is asked of the session before a press there", async () => {

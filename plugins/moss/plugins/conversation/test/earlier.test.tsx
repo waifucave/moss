@@ -9,6 +9,15 @@ import type { CoreEvent } from "../client/project";
 import { S } from "../client/strings";
 
 const SIGHT = 500, LINE = 30;
+/** `act`, for one row alone. A row that ran out of its time goes on by itself, and an act of its still open keeps every drawing after it waiting, in the files after this
+ *  one too: once the row is over it is waited for, and that row starts no other. */
+let over = false, running: Promise<unknown> = Promise.resolve();
+const acted = (run: () => Promise<void>): Promise<void> => {
+  if (over) throw new Error("this row is over");
+  const done = act(run);
+  running = Promise.resolve(done).catch(() => undefined);
+  return done;
+};
 /** A turn: the question, two steps and the answer, six events. */
 const turn = (t: number): CoreEvent[] => [
   { type: "user_message", seq: t * 6, ts: 1_000 + t, text: `question ${t}.` },
@@ -28,8 +37,12 @@ const viewportOf = () => document.querySelector<HTMLElement>(".cl-conv__viewport
 const parts = () => [...viewportOf().querySelectorAll(".cl-conv__column > *")];
 const whole = () => parts().reduce((sum, el) => sum + heightOf(el), 0);
 let scrolled = 0;
+/** Where the view's own upper edge stands in the window. */
+let edge = 0;
 beforeEach(() => {
+  over = false;
   scrolled = 0;
+  edge = 0;
   const isView = (el: HTMLElement) => el.classList.contains("cl-conv__viewport");
   const set = (name: string, get: (this: HTMLElement) => number, put?: (this: HTMLElement, v: number) => void) => Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get, ...(put ? { set: put } : {}) });
   set("clientHeight", function () { return isView(this) ? SIGHT : 0; });
@@ -37,14 +50,17 @@ beforeEach(() => {
   set("scrollTop", function () { return isView(this) ? Math.min(scrolled, Math.max(0, whole() - SIGHT)) : 0; }, function (v) { if (isView(this)) scrolled = Math.max(0, Math.min(v, whole() - SIGHT)); });
   HTMLElement.prototype.getBoundingClientRect = function () {
     const at = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 600, width: 600, x: 0, y: top, toJSON() {} }) as DOMRect;
-    if (isView(this)) return at(0, SIGHT);
-    let top = -viewportOf().scrollTop;
+    if (isView(this)) return at(edge, SIGHT);
+    let top = edge - viewportOf().scrollTop;
     for (const el of parts()) { if (el === this) return at(top, heightOf(el)); top += heightOf(el); }
     return at(0, 0);
   };
   HTMLElement.prototype.scrollIntoView = function () { viewportOf().scrollTop += this.getBoundingClientRect().top; };
 });
-afterEach(() => {
+afterEach(async () => {
+  over = true;
+  await running;
+  await new Promise((done) => setTimeout(done, 0));
   cleanup();
   HTMLElement.prototype.getBoundingClientRect = own.rect; HTMLElement.prototype.scrollIntoView = own.into;
   for (const [name, was] of sizes) {
@@ -55,8 +71,8 @@ afterEach(() => {
 
 const rowOf = (words: string) => parts().find((el) => el.classList.contains("cl-conv__unit") && el.textContent!.includes(words));
 const placeOf = (words: string) => (rowOf(words) as HTMLElement).getBoundingClientRect().top;
-const beat = () => act(async () => { await new Promise((done) => setTimeout(done, 20)); });
-const scrollTo = async (top: number) => { await act(async () => { viewportOf().scrollTop = top; fireEvent.scroll(viewportOf()); }); };
+const beat = () => acted(async () => { await new Promise((done) => setTimeout(done, 20)); });
+const scrollTo = async (top: number) => { await acted(async () => { viewportOf().scrollTop = top; fireEvent.scroll(viewportOf()); }); };
 
 /** The part over a session of `turns` turns, served as the engine serves it; pages before the first wait until `come` lets them in. */
 async function open(turns: number, props: Record<string, unknown> = {}, o: { all?: CoreEvent[]; transcript?: string } = {}) {
@@ -78,8 +94,8 @@ async function open(turns: number, props: Record<string, unknown> = {}, o: { all
     <ConversationEntry props={{ bot: { id: "moss", name: "MOSS" }, session: "agent_1", now: 2_000, ...props, ...more } as never} /></TestLayer>;
   const r = render(draw());
   await beat(); await beat();
-  return { r, asked, hold: () => { hold = true; }, come: async (fail?: boolean) => { await act(async () => { waiting.shift()!(fail); }); await beat(); }, waits: () => waiting.length,
-    push: async (e: CoreEvent) => { await act(async () => push(e)); await beat(); }, again: async (more: Record<string, unknown>) => { r.rerender(draw(more)); await beat(); await beat(); } };
+  return { r, asked, hold: () => { hold = true; }, come: async (fail?: boolean) => { await acted(async () => { waiting.shift()!(fail); }); await beat(); }, waits: () => waiting.length, next: () => waiting.shift()!(),
+    push: async (e: CoreEvent) => { await acted(async () => push(e)); await beat(); }, again: async (more: Record<string, unknown>) => { r.rerender(draw(more)); await beat(); await beat(); } };
 }
 
 test("a session opens at its end, and nothing more is read while the reader is there", async () => {
@@ -106,6 +122,43 @@ test("near the top the page before comes by itself, and what is being read stays
   expect(parts().length).toBeGreaterThan(rows);
   expect(seen.filter((el) => el.isConnected).map((el) => el.getBoundingClientRect().top)).toEqual(before.filter((_, i) => seen[i]!.isConnected));
   expect(seen.at(-1)!.isConnected).toBe(true);
+});
+
+// One row for each moment between the page's answer and its drawing, in turns of the microtask queue; a transcript of a page and a little more, so each is quick.
+for (const steps of [0, 1, 2, 3, 4]) {
+  test(`a page that has come and isn't drawn yet isn't asked for again, however the reader scrolls meanwhile (${steps} turns on)`, async () => {
+    const s = await open(130);
+    s.hold();
+    await scrollTo(400);
+    expect(s.waits()).toBe(1);
+    await acted(async () => {
+      s.next();
+      for (let i = 0; i < steps; i++) await undefined;
+      fireEvent.scroll(viewportOf());
+      fireEvent.scroll(viewportOf());
+    });
+    await beat();
+    const questions = parts().map((el) => /question (\d+)\./.exec(el.textContent ?? "")?.[1]).filter((n) => n !== undefined);
+    expect([s.asked.length, s.waits(), new Set(questions).size === questions.length]).toEqual([2, 0, true]);
+    // The next one is, once the reader is near the top again.
+    await scrollTo(0);
+    expect(s.waits()).toBe(1);
+  });
+}
+
+test("what is read stays at its point of the view, also when the view itself moves in the window as the page comes in", async () => {
+  const s = await open(300);
+  s.hold();
+  await scrollTo(400);
+  const row = parts().find((el) => el.classList.contains("cl-conv__unit") && (el as HTMLElement).getBoundingClientRect().top > 0 && (el as HTMLElement).getBoundingClientRect().top < SIGHT) as HTMLElement;
+  const before = row.getBoundingClientRect().top;
+  // The view stands 700 px higher once its new rows are in: what is around it moved.
+  const was = HTMLElement.prototype.getBoundingClientRect, rows = parts().length;
+  HTMLElement.prototype.getBoundingClientRect = function () { edge = parts().length > rows ? -700 : 0; return was.call(this); };
+  await s.come();
+  HTMLElement.prototype.getBoundingClientRect = was;
+  expect(edge).toBe(-700);
+  expect(row.getBoundingClientRect().top - edge).toBe(before);
 });
 
 test("scrolled up again and again, the reader comes to the first message, each event once and in its order", async () => {
@@ -142,7 +195,7 @@ test("a page that can't be read says so, isn't asked for by itself again, and th
   expect(s.waits()).toBe(0);
   const button = document.querySelector<HTMLButtonElement>(".cl-conv__earlier")!;
   expect(button.textContent).toBe(S.showEarlier);
-  await act(async () => { button.click(); });
+  await acted(async () => { button.click(); });
   await s.come();
   expect(document.querySelector("[role=alert]")).toBeNull();
   expect(rowOf("question 190.")).toBeDefined();

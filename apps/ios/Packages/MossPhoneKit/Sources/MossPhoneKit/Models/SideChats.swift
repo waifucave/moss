@@ -40,5 +40,7 @@ extension SessionRow {
 
 extension ConversationModel {
     /// A side chat only reads: it has no approval level to choose.
+    /// A chat: no work is done in a folder of the person's, so its box names no environment.
+    var isChat: Bool { if case .session(let s) = source { return s.chat } else { return false } }
     var isSideChat: Bool { if case .session(let s) = source { return s.sideOf != nil } else { return false } }
 }

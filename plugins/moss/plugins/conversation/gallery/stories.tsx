@@ -104,13 +104,20 @@ function ReadBack() {
     return [{ ...items.find((i) => i.kind === "user")!, id: "first", text: "The first message." } as ConversationItem, ...items];
   });
   const [from, setFrom] = useState(all.length - 20);
-  const asked = useRef(false);
+  // Each page once, as the app's own reading does: what has come and isn't drawn yet isn't asked for again. It comes after a moment; where the check holds it
+  // (`data-hold`), when the check says so (`read-on`), so nothing of it hangs on how fast the machine is.
+  const asked = useRef<number | undefined>(undefined);
+  const at = useRef<HTMLDivElement>(null);
   const earlier = () => {
-    if (asked.current) return;
-    asked.current = true;
-    setTimeout(() => { asked.current = false; setFrom((n) => Math.max(0, n - 15)); }, 300);
+    const el = at.current;
+    if (asked.current === from || el === null) return;
+    asked.current = from;
+    const come = () => { delete el.dataset.asked; setFrom(Math.max(0, from - 15)); };
+    if (el.dataset.hold === undefined) return void setTimeout(come, 300);
+    el.dataset.asked = "";
+    el.addEventListener("read-on", come, { once: true });
   };
-  return <View items={all.slice(from)} hasEarlier={from > 0} onLoadEarlier={earlier} />;
+  return <div ref={at} data-read-from={from} style={{ display: "contents" }}><View items={all.slice(from)} hasEarlier={from > 0} onLoadEarlier={earlier} /></div>;
 }
 
 /** Message parts on their own, in the conversation's column, for states a whole view cannot hold
@@ -267,7 +274,7 @@ export const stories: Story[] = [
     id: "conversation/questions",
     title: "Questions waiting for an answer",
     notes: "One choice; several questions with chips and a multi-select; free text with a deadline.",
-    render: () => <View items={[QUESTION_SINGLE, QUESTION_MULTI, QUESTION_FREE]} turn={{ running: true, phase: "waiting" }} />,
+    render: () => <View items={[QUESTION_SINGLE, QUESTION_MULTI, QUESTION_FREE, EVENTS.find((e) => e.id === "ar-4")!]} turn={{ running: true, phase: "waiting" }} background={{ agents: 14, commands: 2 }} onOpenTasks={() => undefined} />,
   },
   {
     id: "conversation/questions-pages",

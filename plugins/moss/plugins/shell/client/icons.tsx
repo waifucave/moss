@@ -19,6 +19,8 @@ export const IconMore = iconComponent("more", 18, "cl-panel-icon");
 export const IconClose = iconComponent("close", 18, "cl-panel-icon");
 export const IconExpand = iconComponent("expand", 16, "cl-panel-icon");
 export const IconCollapse = iconComponent("collapse", 16, "cl-panel-icon");
+/** What the panel shows live, in a small window above the other apps. */
+export const IconFloat = iconComponent("float", 16, "cl-panel-icon");
 export const IconPlugin = iconComponent("plugin", 18, "cl-panel-icon");
 /** The glyph of a panel a plugin adds when it names no icon the shell can draw. */
 export const IconOwnPanel = iconComponent("window", 18, "cl-panel-icon");
@@ -26,7 +28,10 @@ export const IconOwnPanel = iconComponent("window", 18, "cl-panel-icon");
 export const IconMenuMark = iconComponent("chevron-down", 8, "cl-panel-toggle__mark");
 /** The "Other panels" button: more panels than the bar had room for (not the ⋯ of More). */
 export const IconOtherPanels = iconComponent("grid", 18, "cl-panel-icon");
+export const IconProject = iconComponent("project", 18, "cl-panel-icon");
+export const IconRoutine = iconComponent("routine", 18, "cl-panel-icon");
 export const IconArchive = iconComponent("archive", 18, "cl-panel-icon");
+export const IconLibrary = iconComponent("library", 18, "cl-panel-icon");
 /** The bell, the size of the app's own (apps/desktop/src/core/notices.ts), whose place it takes. */
 export const IconBell = iconComponent("bell", 20, "cl-panel-icon cl-bell__icon");
 export const IconSidebar = iconComponent("sidebar", 20, "cl-panel-icon");
@@ -43,8 +48,6 @@ export const IconTabClose = iconComponent("close", 12, "cl-tab__icon");
 
 /** What the search window's rows are. */
 export const IconFindSession = iconComponent("code", 18, "cl-panel-icon");
-export const IconRoutine = iconComponent("routine", 18, "cl-panel-icon");
-export const IconProject = iconComponent("project", 18, "cl-panel-icon");
 export const IconAction = iconComponent("bolt", 18, "cl-panel-icon");
 export const IconGear = iconComponent("gear", 18, "cl-panel-icon");
 export const IconNewSession = iconComponent("plus", 18, "cl-panel-icon");

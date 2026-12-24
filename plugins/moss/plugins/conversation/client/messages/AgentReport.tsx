@@ -27,9 +27,9 @@ export function AgentReport({ item, ctx }: { item: AgentReportItem; ctx: Message
   return (
     <section className="cl-conv-report" data-kind="agent-report" data-from={from.kind}>
       <Folded
-        title={<>{S.messageFrom[from.kind]} <bdi className="cl-conv-folded__name">{from.name}</bdi></>}
+        title={from.nested === true ? S.messageFromNested : S.messageFrom[from.kind]}
+        name={{ text: from.name, ...(openAgent ? { onOpen: () => openAgent(from.id) } : {}) }}
         facts={facts.join(" · ")}
-        {...(openAgent ? { foot: <button type="button" className="cl-conv-link-button" onClick={() => openAgent(from.id)}>{S.taskOpenTab}</button> } : {})}
       >
         {from.kind === "plugin" ? (
           // A plugin wrote it, so it shows as the plain text it is, as a plugin's note does.

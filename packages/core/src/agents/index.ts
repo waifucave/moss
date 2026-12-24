@@ -110,6 +110,7 @@ export interface AgentsOptions {
   /** What an agent here offers to start with (`agent.options`), for a bot on another environment that means this one. */
   startOptions?: AgentManagerOptions["startOptions"];
   outputStyles?: AgentManagerOptions["outputStyles"];
+  contextWindowOf?: AgentManagerOptions["contextWindowOf"];
   /** The plugins' turn hooks (the bots' `pluginHooks`), read at each call: an agent's permission requests meet
    *  `tool.before` (the manager), and an in-process delegation's tool calls run them in its runtime. */
   hooks?: HookSource;
@@ -145,7 +146,7 @@ export interface AgentsOptions {
   pause?: AgentPauseGate;
   /** MOSS's own coding agent (`moss-code`) on the embedded runtime: lane A's embedded-session seam
    *  (`embeddedSessionOptions`, `fillProvider`) and the user's default model. Without it the backend isn't offered. */
-  mossCode?: Pick<MossCodeDeps, "execTool" | "local" | "ended" | "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "readRules" | "questions" | "routing">;
+  mossCode?: Pick<MossCodeDeps, "execTool" | "local" | "ended" | "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "readRules" | "questions" | "routing" | "chatFiles">;
   /** Agents on other computers (K-M3, remote.ts), over lane J's link: the transport, the computers' devices, who may
    *  call, and this computer's lease fence (#237). Without it, an agent runs only here. */
   peers?: Pick<AgentPeersOptions, "transport" | "computer" | "mayCall" | "fence">;
@@ -256,6 +257,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.glossary ? { glossary: o.glossary } : {}),
     ...(o.startOptions ? { startOptions: o.startOptions } : {}),
     ...(o.outputStyles ? { outputStyles: o.outputStyles } : {}),
+    ...(o.contextWindowOf ? { contextWindowOf: o.contextWindowOf } : {}),
     ...(o.hooks ? { hooks: o.hooks } : {}),
     ...(o.levelOf ? { levelOf: o.levelOf } : {}),
     ...(o.watchLevels ? { watchLevels: o.watchLevels } : {}),

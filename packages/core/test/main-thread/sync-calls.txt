@@ -399,7 +399,7 @@ bots/service.ts | mkdirSync | 2 | NOT YET JUDGED (LS)
 bots/service.ts | rmSync | 1 | NOT YET JUDGED (LS)
 bots/staged-files.ts | closeSync | 7 | NOT YET JUDGED (LS)
 bots/staged-files.ts | fstatSync | 2 | NOT YET JUDGED (LS)
-bots/staged-files.ts | lstatSync | 8 | NOT YET JUDGED (LS)
+bots/staged-files.ts | lstatSync | 9 | NOT YET JUDGED (LS)
 bots/staged-files.ts | mkdirSync | 8 | NOT YET JUDGED (LS)
 bots/staged-files.ts | openSync | 5 | NOT YET JUDGED (LS)
 bots/staged-files.ts | readFileSync | 1 | NOT YET JUDGED (LS)
@@ -459,6 +459,8 @@ cli-path/link.ts | renameSync | 1 | kept sync: touches only <MOSS home>/bin/moss
 cli-path/link.ts | rmSync | 2 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
 cli-path/link.ts | symlinkSync | 1 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
 cli-path/link.ts | writeFileSync | 1 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
+code-routines/service.ts | mkdirSync | 1 | kept sync: once per press of Create, <MOSS home>/settings/code-routines (engine-owned, never a live folder)
+code-routines/service.ts | writeFileSync | 1 | kept sync: once per press of Create, one small file in <MOSS home>/settings/code-routines (engine-owned)
 computer-use/adapters/apps/finder.ts | accessSync | 1 | NOT YET JUDGED (LS)
 computer-use/adapters/apps/finder.ts | existsSync | 1 | NOT YET JUDGED (LS)
 computer-use/adapters/apps/finder.ts | lstatSync | 1 | NOT YET JUDGED (LS)
@@ -1441,6 +1443,9 @@ plugins/supervisor.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 plugins/supervisor.ts | unlinkSync | 1 | NOT YET JUDGED (LS)
 plugins/supervisor.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 project-settings.ts | lstatSync | 1 | NOT YET JUDGED (LS)
+projects/service.ts | existsSync | 1 | the suggestions file under MOSS's home, read once and kept; never a live folder
+projects/store.ts | existsSync | 1 | the projects file under MOSS's home, read once and kept; never a live folder
+projects/store.ts | readFileSync | 1 | the projects file under MOSS's home, read once and kept; never a live folder
 providers/manager.ts | statSync | 1 | NOT YET JUDGED (LS)
 providers/role-health.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 providers/role-health.ts | readFileSync | 1 | NOT YET JUDGED (LS)
@@ -1605,6 +1610,7 @@ routines/engine.ts | openSync | 1 | NOT YET JUDGED (LS)
 routines/engine.ts | readFileSync | 2 | NOT YET JUDGED (LS)
 routines/engine.ts | readdirSync | 3 | NOT YET JUDGED (LS)
 routines/engine.ts | renameSync | 1 | NOT YET JUDGED (LS)
+routines/engine.ts | rmSync | 2 | kept sync: once per press of Delete, the routine's file and its list of runs in the MOSS home
 routines/engine.ts | unlinkSync | 3 | NOT YET JUDGED (LS)
 routines/engine.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 routines/engine.ts | writeSync | 1 | NOT YET JUDGED (LS)
@@ -1716,7 +1722,7 @@ runtime-sdk/process-group-ledger.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/project-keys-worker.ts | existsSync | 2 | off the main thread: the project keys and member setup worker (runtime-sdk/project-keys-worker.ts)
 runtime-sdk/project-keys.ts | existsSync | 1 | kept sync: one stat of a folder an RPC or an agent names, before its roots are asked off the loop (a live folder or a known one never reaches it)
 runtime-sdk/project-keys.ts | realpathSync | 1 | kept sync: the temp key is the folder's real path (no repository question); a live folder never reaches it
-runtime-sdk/protected-paths.ts | realpathSync | 3 | NOT YET JUDGED (LS)
+runtime-sdk/protected-paths.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 runtime-sdk/run-home-input.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 runtime-sdk/runtimes-doctor.ts | existsSync | 1 | NOT YET JUDGED (LS)
 runtime-sdk/runtimes-doctor.ts | readFileSync | 2 | NOT YET JUDGED (LS)
@@ -1838,6 +1844,9 @@ sessions/atomic-file.ts | unlinkSync | 1 | NOT YET JUDGED (LS)
 sessions/atomic-file.ts | writeSync | 1 | NOT YET JUDGED (LS)
 sessions/bash-edits.ts | statSync | 1 | NOT YET JUDGED (LS)
 sessions/cleaner-log.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
+sessions/context-kept.ts | mkdirSync | 1 | kept sync: the session's own folder under MOSS's home, once as a turn ends; never a live folder
+sessions/context-kept.ts | readFileSync | 1 | kept sync: one small file (counts and names) under MOSS's home, at a look at the card; never a live folder
+sessions/context-kept.ts | rmSync | 1 | kept sync: the same small file, once as a turn ends whose agent said nothing
 sessions/diff.ts | closeSync | 1 | NOT YET JUDGED (LS)
 sessions/diff.ts | fstatSync | 1 | NOT YET JUDGED (LS)
 sessions/diff.ts | lstatSync | 1 | NOT YET JUDGED (LS)

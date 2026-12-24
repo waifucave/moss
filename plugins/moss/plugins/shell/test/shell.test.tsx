@@ -97,9 +97,11 @@ const COMPONENTS: Record<string, EntryComponent> = {
       <button type="button" onClick={() => (props.onOpenPanel as (k: string) => void)("diff")}>open the changes</button>
       <button type="button" onClick={() => (props.onOpenAgent as (id: string) => void)("agent-1")}>open the agent</button>
       <button type="button" onClick={() => (props.onOpenAddress as (url: string) => void)("http://localhost:5173/")}>open the server</button>
+      <button type="button" onClick={() => (props.onShowMessage as (seq: number) => void)(42)}>go to the answer</button>
     </>
   ),
   Settings: stub("main:settings"),
+  Editing: () => <iframe data-moss-mount="m-term" title="an editor on a page" />,
   Browser: stub("panel:browser"),
   // A browser view that tells the shell's page host which pages the session's browser holds (a bot opened two).
   BrowserPages: ({ props }) => {
@@ -274,6 +276,8 @@ describe("the shell's session list when the window opens before the core answers
       expect(title()).toBe("Untitled session");
       await act(async () => deliver!({ ...code, title: "Named later" }));
       expect(title()).toBe("Named later");
+      await act(async () => deliver!({ ...code, chat: {}, title: "" }));
+      expect(title()).toBe("New chat");
     });
   });
 
@@ -756,7 +760,10 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(frontView()).toBe("terminal");
     // With the panel open the shortcuts are not drawn, in the bar or in the panel's row.
     expect(terminal()).toBeNull();
-    expect(toggles()).toEqual(["Session", "Panel"]);
+    expect(toggles()).toEqual(["Session"]);
+    // The panel's sign stands last in the panel's own row now, and only there.
+    expect(panel().closest(".cl-panel-tabs")).toBe(document.querySelector(".cl-panel-tabs"));
+    expect([...document.querySelectorAll(".cl-panel-tabs button")].at(-1)).toBe(panel());
     await openOption("sheets#sheets");
     expect(frontView()).toBe("sheets#sheets");
     // The panel button hides the whole panel and keeps the tabs; the shortcuts come back.
@@ -765,6 +772,13 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(document.querySelector(".cl-panel")).toBeNull();
     expect(panel().getAttribute("aria-pressed")).toBe("false");
     expect(toggles()).toEqual(["Session", "Terminal", "Panel"]);
+    // By keyboard the focus goes over with the sign, both ways, so the next press takes the last one back.
+    panel().focus();
+    fireEvent.click(panel());
+    await waitFor(() => expect([document.activeElement === panel(), panel().closest(".cl-panel-tabs") !== null]).toEqual([true, true]));
+    fireEvent.click(screen.getByRole("button", { name: "Fill the window with the panel" }));
+    fireEvent.click(panel());
+    await waitFor(() => expect([document.activeElement === panel() || document.activeElement === document.body, document.querySelector(".cl-panel")]).toEqual([true, null]));
     // A shortcut never closes: it shows the panel with its tab in front, and the other tabs stay.
     fireEvent.click(terminal()!);
     expect(tabRow()).toEqual(["Terminal", "Sheets"]);
@@ -904,6 +918,18 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(browserHost!.focus).toBe(false);
   });
 
+  test("a pinned answer in the column is gone to in the conversation beside it, each press anew; another tab, and it is not gone to again", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["session"] }, [
+      entry("moss/linked", "panel", "LinkedColumn", { key: "session", when: { session: "coding" }, enabledAt: 5, source: "installed" }),
+    ]);
+    const press = async () => { fireEvent.click(screen.getByRole("button", { name: "go to the answer", hidden: true })); await act(() => settle(20)); };
+    expect(stubText("conversation")).not.toContain('"at"');
+    await press();
+    expect(stubText("conversation")).toContain('"at":{"seq":42,"ask":1}');
+    await press();
+    expect(stubText("conversation")).toContain('"at":{"seq":42,"ask":2}');
+  });
+
   test("the column opens a server's address in a browser tab of its own; the tab already on that server comes forward", async () => {
     const now = () => ({ tab: browserHost?.tab, page: browserHost?.page, address: browserHost?.address });
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["session"] }, [
@@ -918,6 +944,41 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     await act(() => settle(20));
     await press();
     expect(now()).toEqual({ tab, page: "p9", address: undefined });
+    expect(tabRow().length).toBe(1);
+  });
+
+  test("the sign that floats what a tab shows: dim with nothing live in the tab, a press asks the app for the page, pressed again it ends", async () => {
+    const asks: unknown[] = [];
+    const host = entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" });
+    const opened = await mount({ route: { route: "agent", params: { session: "code-1" } } }, [host], undefined, undefined, { floating: {}, onWindow: (a: unknown) => asks.push(a) });
+    const sign = () => document.querySelector("[data-panel-float]") as HTMLButtonElement;
+    await openOption("browser");
+    expect([sign().disabled, sign().title]).toEqual([true, "Nothing here to show in a small window"]);
+    // The first of the signs at the row's end, before the one that fills the area.
+    expect(sign().nextElementSibling?.hasAttribute("data-panel-expand")).toBe(true);
+    await act(async () => { browserHost!.onPage(browserHost!.tab!, "p9"); browserHost!.onInfo({ p9: { title: "App", url: "http://localhost:5173/", loading: false, held: false } }); });
+    await act(() => settle(20));
+    expect(sign().disabled).toBe(false);
+    asks.length = 0;
+    fireEvent.click(sign());
+    const of = { kind: "page", tab: "p9" };
+    expect(asks).toEqual([{ op: "float", session: "code-1", of }]);
+    await opened.send({ floating: { now: { session: "code-1", of } }, onWindow: (a: unknown) => asks.push(a) });
+    expect(sign().getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(sign());
+    expect(asks.at(-1)).toEqual({ op: "unfloat" });
+    // What the last press came to is said, and where the system keeps no window above others the sign is dim and says that.
+    await opened.send({ floating: { problem: "The page gave no picture." }, onWindow: () => {} });
+    expect(document.querySelector(".cl-panel-tabs__problem")?.textContent).toBe("The page gave no picture.");
+    await opened.send({ floating: { cannot: "Not on this system." }, onWindow: () => {} });
+    expect([sign().disabled, sign().title]).toEqual([true, "Not on this system."]);
+  });
+
+  test("the small window's press leads back to its session with that page's tab in front", async () => {
+    const host = entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" });
+    const opened = await mount({ route: { route: "start", params: {} } }, [host]);
+    await opened.send({ asked: { n: 1, route: { route: "agent", params: { session: "code-1" } }, panel: { view: "browser", page: "p9" } } });
+    expect([frontView(), browserHost!.page]).toEqual(["browser", "p9"]);
     expect(tabRow().length).toBe(1);
   });
 
@@ -972,6 +1033,17 @@ describe("the shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Leave anyway" }));
     await act(() => settle(20));
     expect(route()).toContain('"route":"plugins"');
+  });
+
+  test("a page that edits a file asks before another one takes its place", async () => {
+    await mount({ route: { route: "library", params: { title: "Library" } } }, [{ pluginId: "moss/panel", id: "library", spot: "main", key: "library", component: "Editing", source: "bundled" } as UiEntry]);
+    await hold(true);
+    fireEvent.click(screen.getByRole("button", { name: "go plugins" }));
+    expect(screen.getByRole("alertdialog").textContent).toContain("Leave this tab? Library has changes that aren't saved.");
+    expect(document.querySelector('iframe[title="an editor on a page"]')).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Leave anyway" }));
+    await act(() => settle(20));
+    expect(document.querySelector('iframe[title="an editor on a page"]')).toBeNull();
   });
 
   test("closing the shown tab from the sidebar with a held panel asks; Keep open keeps it, Close anyway closes it", async () => {
@@ -1079,7 +1151,7 @@ describe("the shell", () => {
   test("a toggle is offered only for a panel something fills; an open panel whose filler is gone closes, not a placeholder", async () => {
     // Session and terminal are filled; the changes, the browser and the files are not.
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["session", "terminal", "browser"] });
-    expect(toggles()).toEqual(["Session", "Panel"]);
+    expect(toggles()).toEqual(["Session"]);
     expect(rowShortcuts()).toEqual([]);
     expect(plusTypes()).toEqual(["Terminal"]);
     expect(stubText("panel:session")).toContain('"sessionKind":"coding"');
@@ -1089,7 +1161,7 @@ describe("the shell", () => {
     cleanup();
     // With a plugin behind it the toggle is there, and the panel stays.
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["session", "browser"] }, [entry("moss/browser-view", "panel", "Browser", { key: "browser" })]);
-    expect(toggles()).toEqual(["Session", "Panel"]);
+    expect(toggles()).toEqual(["Session"]);
     expect(rowShortcuts()).toEqual([]);
     expect(plusTypes()).toEqual(["Browser", "Terminal"]);
     expect(stubText("panel:browser")).toContain('"app":"browser"');
@@ -1669,7 +1741,8 @@ describe("the panel filling the area", () => {
     const main = document.querySelector(".cl-window__main") as HTMLElement;
     main.scrollTop = 33;
     expect(filled()).toBe(false);
-    expect(document.querySelector(".cl-panel-tabs")?.lastElementChild).toBe(fillButton());
+    // Before the last sign, which hides the panel.
+    expect([...document.querySelectorAll(".cl-panel-tabs button")].slice(-2)[0] === fillButton()).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Fill the window with the panel" }));
     expect(filled()).toBe(true);
     expect(document.querySelector("[data-stub='conversation']")).toBe(conversation);
@@ -1780,54 +1853,74 @@ test("the first project offers installed agents and starts only with a picked fo
   expect(starts).toEqual(["new"]);
 });
 
-test("the project tab shows live member work and opens the member's conversation and back", async () => {
-  const project = { id: "store", name: "Store" };
-  const lead = s("store", { kind: "coding", title: "Store", project });
-  const ui = s("ui", { kind: "coding", title: "Design", project, status: "prompting" });
-  const listeners: ((s: SessionView) => void)[] = [];
-  await mount({ route: { route: "agent", params: { session: lead.id } } }, [], [lead, ui, ...SESSIONS], (l) => listeners.push(l), {}, {}, {
-    history: async () => ({ events: [{ type: "session_message", text: "Check layout" }], hasMore: false }),
+const STORE = { id: "store", name: "Store" };
+const projectView = (more: object = {}) => ({ id: "store", name: "Storefront", icon: "leaf", colour: "teal", computer: "Studio", root: "home/Studio/store", backend: "moss-code", createdAt: 1, updatedAt: 1, here: true, ...more });
+
+test("a project's main conversation: its mark and name on the tab, its menu and tools in the bar, its sessions and context beside it", async () => {
+  const lead = s("store", { kind: "coding", title: "Store", project: STORE, needsYou: { cards: 1, questions: 0 } });
+  const ui = s("ui", { kind: "coding", title: "Design", project: STORE, status: "prompting" });
+  const { core } = await mount({ route: { route: "agent", params: { session: lead.id } } }, [entry("moss/panel", "panel", "Column", { key: "members", when: { session: "coding" } }), entry("moss/panel", "panel", "Column", { key: "project", when: { session: "coding" } })], [lead, ui, ...SESSIONS], undefined, {}, {
+    "projects.list": () => ({ projects: [projectView()] }), "projects.edit": () => ({ ok: true }), "projects.get": () => ({ project: projectView(), sessions: [ui], suggestions: [] }),
   });
-  const members = screen.getByRole("navigation", { name: "Project members" });
-  expect(members.textContent).toContain("DesignWorkingCheck layout");
-  expect(members.querySelectorAll("button")).toHaveLength(1);
-  await act(async () => { for (const l of listeners) l({ ...ui, status: "idle" }); await settle(); });
-  expect(members.textContent).toContain("Done");
-  fireEvent.click(members.querySelector("button")!);
+  const tab = document.querySelector('[data-tab="store"]')!;
+  expect(tab.querySelector("[data-project-mark]")!.getAttribute("data-project-mark")).toBe("teal");
+  expect(tab.querySelector(".cl-tab__dot")!.getAttribute("data-status")).toBe("needs-you");
+  expect(document.querySelector(".cl-window")!.getAttribute("data-split")).toBe("conversation");
+  expect([...document.querySelectorAll('[data-panel-tab] [role="tab"]')].map((t) => t.closest("[data-panel-tab]")!.getAttribute("data-panel-tab"))).toEqual(["members", "project"]);
+  expect(document.querySelector('[data-panel-tab="members"] [role="tab"]')!.getAttribute("aria-selected")).toBe("true");
+  expect(document.querySelector(".cl-project")).toBeNull();
+  const pick = (name: string) => { fireEvent.click(screen.getByRole("button", { name: "More for Storefront" })); fireEvent.click(screen.getByRole("menuitem", { name })); };
+  pick("Pin project");
   await act(() => settle(20));
-  expect(stubText("sidebar")).toContain('"session":"ui"');
-  fireEvent.click(screen.getByRole("button", { name: "Back to Store" }));
+  expect(core.calls.filter((c) => c.method === "projects.edit").map((c) => c.params)).toEqual([{ id: "store", patch: { pinned: true } }]);
+  fireEvent.click(screen.getByRole("button", { name: "Tell every session" }));
+  await act(() => settle(20));
+  expect(stubText("composer")).toContain('"text":"Tell every session of this project: "');
+  expect(stubText("composer")).toContain('"lead":true');
+  expect(core.calls.some((c) => c.method === "user.send")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Project settings" }));
+  await act(() => settle(20));
+  expect(stubText("sidebar")).toContain('"route":"projects","params":{"edit":"store"}');
+});
+
+test("a session of a project leads back to its main conversation", async () => {
+  const lead = s("store", { kind: "coding", title: "Store", project: STORE });
+  await mount({ route: { route: "agent", params: { session: "ui" } } }, [], [lead, s("ui", { kind: "coding", title: "Design", project: STORE }), ...SESSIONS], undefined, {}, { "projects.list": () => ({ projects: [projectView()] }) });
+  fireEvent.click(screen.getByRole("button", { name: "Back to Storefront" }));
   await act(() => settle(20));
   expect(stubText("sidebar")).toContain('"session":"store"');
 });
 
-test("failed, stopped and blocked members remain openable and finishing keeps sessions", async () => {
-  const project = { id: "store", name: "Store" };
-  const sessions = [
-    s("store", { kind: "coding", title: "Store", project }),
-    s("design", { kind: "coding", title: "Design", project, failure: "crashed" }),
-    s("api", { kind: "coding", title: "API", project, status: "stopped" }),
-    s("schema", { kind: "coding", title: "Schema", project, status: "prompting", needsYou: { cards: 1, questions: 0 } }),
-  ];
-  const { core } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], sessions, undefined, {}, {
-    "agent.finishProject": () => ({ ok: true }),
+test("finishing a project asks first, once, and keeps every session", async () => {
+  const { core } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE })], undefined, {}, {
+    "agent.finishProject": () => ({ ok: true }), "projects.list": () => ({ projects: [projectView()] }),
   });
-  const nav = screen.getByRole("navigation", { name: "Project members" });
-  expect(nav.textContent).toContain("DesignCrashed");
-  expect(nav.textContent).toContain("APIStopped");
-  const row = screen.getByRole("button", { name: /Schema Approval needed/ });
-  fireEvent.click(row);
-  await act(() => settle(20));
-  expect(stubText("sidebar")).toContain('"session":"schema"');
-  fireEvent.click(screen.getByRole("button", { name: "Back to Store" }));
-  await act(() => settle(20));
-  const finish = () => fireEvent.click(screen.getByRole("button", { name: "Finish project" }));
-  finish();
-  expect(screen.getByText(/Members continue independently/)).toBeDefined();
+  const choose = () => { fireEvent.click(screen.getByRole("button", { name: "More for Storefront" })); fireEvent.click(screen.getByRole("menuitem", { name: "Finish project" })); };
+  choose();
+  expect(screen.getByText(/Every session stays/)).toBeDefined();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(core.calls.some((c) => c.method === "agent.finishProject")).toBe(false);
-  finish();
-  finish();
+  choose();
+  const finish = screen.getByRole("button", { name: "Finish project" });
+  fireEvent.click(finish);
+  fireEvent.click(finish);
   await act(() => settle(20));
   expect(core.calls.filter((c) => c.method === "agent.finishProject")).toEqual([{ method: "agent.finishProject", params: { session: "store" } }]);
+});
+
+test("a new project's welcome says it is looking, then what could come first; a press puts it in the composer and sends nothing", async () => {
+  let got: object = { suggestions: [], looking: true };
+  const { ProjectOpening, useOpening } = await import("../client/ProjectHeader");
+  const Welcome = () => { const opened = useOpening("store"); return opened === undefined ? null : <ProjectOpening opened={opened} onTake={(t) => taken.push(t)} />; };
+  const taken: string[] = [], core = fakeCore({ "projects.get": () => ({ project: projectView({ createdAt: new Date(2026, 5, 1, 10, 20).getTime() }), sessions: [], ...got }) });
+  render(<TestLayer runtime={runtimeWith({ core: () => core })}><Welcome /></TestLayer>);
+  await act(() => settle(20));
+  expect(document.querySelector(".cl-opening__day")!.textContent).toContain("Jun 1 at 10:20 AM");
+  expect(screen.getByText(/^Welcome to Storefront/)).toBeDefined();
+  expect(screen.getByRole("status").textContent).toContain("Suggestions follow");
+  got = { suggestions: [{ title: "Read the code", text: "Have a session read the code." }] };
+  await act(async () => { core.emit("projects_changed", { type: "projects_changed" }); await settle(20); });
+  expect(screen.queryByRole("status")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Read the code/ }));
+  expect(taken).toEqual(["Have a session read the code."]);
 });

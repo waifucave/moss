@@ -2,10 +2,11 @@
 // at once that it runs, the engine stops and starts again in between, the server's question is answered as one of the session's, and the
 // end reaches the bot as a turn of its own. The server is made up and runs on this computer; dummy values.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, type Card, type WritableSocket } from "@waifucave/moss-protocol";
+import { readAgentRecord } from "../../../src/agents/records";
 import { FileSecretStore } from "../../../src/auth/secret-store";
 import { startDaemon, type RunningDaemon } from "../../../src/daemon";
 import { MemoryNetwork } from "../../../src/links/memory-wire";
@@ -61,6 +62,7 @@ describeWithEmbeddedRuntime("a connector's long work, on the engine", () => {
     server = startCurrentServer();
     root = realpathSync(mkdtempSync(join(tmpdir(), "moss-connector-work-")));
     home = join(root, "Studio");
+    mkdirSync(join(root, "Studio-user", "work"), { recursive: true });
     const net = new MemoryNetwork();
     const contractSecrets = new MossSecretStore({ home, values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } });
     start = async () => {
@@ -97,7 +99,8 @@ describeWithEmbeddedRuntime("a connector's long work, on the engine", () => {
   const kept = () => JSON.parse(readFileSync(join(home, "run", "connector-tasks.json"), "utf8")) as { tasks: unknown[] };
 
   test("the bot goes on at once; over a restart the work is still there; its question and its end reach the session", async () => {
-    await app.request("tool.setPermission", { server: "mcp-localhost-localhost", tool: "slow", permission: "allow" });
+    // The server was asked for its tools; the engine has them a moment later.
+    await until("its tools at the engine", async () => app.request("tool.setPermission", { server: "mcp-localhost-localhost", tool: "slow", permission: "allow" }).then(() => true, () => undefined));
     await say("Glossary", { load: TOOL });
     await say(TOOL);
     expect(JSON.stringify(log())).toContain("works on this in the background as task connector-");
@@ -133,4 +136,42 @@ describeWithEmbeddedRuntime("a connector's long work, on the engine", () => {
     const host = daemon.mossParts.bots()!.host;
     await until("the bot at rest", () => host.turnOrigin(session) === undefined && host.get(session)?.status === "idle");
   }, 150_000);
+
+  // A bot's work over a restart is the row above. A coding session's: nobody writes in it after the start.
+  for (const at of ["at rest", "at work"] as const) {
+    test(`a coding session ${at} when MOSS starts again: its connector's work goes on, and its end reaches it`, async () => {
+      const host = () => daemon.mossParts.bots()!.host;
+      const ends = (id: string) => host().history(id).filter((r) => r.type === "turn_ended").length;
+      const cancelled = server.cancelled.length, had = new Set(server.tasks.keys());
+      const call = (tool: string, input: unknown) => `CALL ${tool} ${JSON.stringify(input)}`;
+      const id = (await app.request("agent.start", { backend: "moss-code", computer: "Studio", root: "home/Studio/work", model: "winter-test/calls", prompt: call("Glossary", { load: TOOL.slice(5) }), clientMessageId: `c-${at}-1` })).session as string;
+      const send = (text: string, n: number) => app.request("session.send", { id, message: { text, clientMessageId: `c-${at}-${n}` } });
+      await until("its first turn", () => ends(id) >= 1);
+      // Its tools come through MOSS's own server, whose name is the session's.
+      await send(call(`mcp__${readAgentRecord(home, id)!.bridge}__${TOOL.slice(5)}`, {}), 2);
+      await until("its second turn", () => ends(id) >= 2);
+      const task = [...server.tasks.keys()].find((t) => !had.has(t))!;
+      expect(task).toBeDefined();
+      if (at === "at work") {
+        await send(call("AskUserQuestion", { questions: [{ question: "Which one?", header: "One", multiSelect: false, options: [{ label: "A", description: "a" }, { label: "B", description: "b" }] }] }), 3);
+        await until("it asks and waits", () => host().get(id)?.status === "prompting" && host().openQuestions(id).length === 1);
+      }
+
+      app.close();
+      await daemon.stop();
+      await start();
+      app = await windowOf(daemon.socketPath, readFileSync(join(home, "run", "app.token"), "utf8"));
+      expect(["idle", "ready"]).toContain(host().get(id)!.status);
+      const looks = () => server.seen.filter((q) => q.method === "tasks/get").length;
+      const before = looks();
+      await until("looked at after the start", () => looks() > before + 1);
+      expect(server.cancelled).toHaveLength(cancelled);
+      expect(kept().tasks).toHaveLength(1);
+
+      server.tasks.set(task, { status: "completed", result: { content: [{ type: "text", text: `Ready, ${at}.` }] } });
+      await until("its end", () => host().history(id).some((r) => r.type === "input" && (r.input as { from: string }).from === "task" && JSON.stringify(r.input).includes(`Ready, ${at}.`)));
+      await until("let go", () => kept().tasks.length === 0);
+      await until("at rest", () => host().get(id)?.status === "idle");
+    }, 150_000);
+  }
 });

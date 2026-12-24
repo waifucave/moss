@@ -23,6 +23,7 @@ const core = join(repo, "packages/core");
 const { startDaemon } = await import(join(core, "src/daemon"));
 const { FileSecretStore } = await import(join(core, "src/auth/secret-store"));
 const { Drivers } = await import(join(core, "src/bots/tests/fixtures"));
+const { FakeSessionDriver } = await import(join(core, "src/contracts/fakes/session-host"));
 const { FakePluginRegistry } = await import(join(core, "src/contracts/fakes/plugin-registry"));
 const { catalogPointDecl } = await import(join(repo, "packages/plugin-sdk/src/catalogs/index"));
 const { decode, encode } = await import(join(core, "src/links/codec"));
@@ -134,6 +135,8 @@ const advertise = (qr: string, host: string): string => {
 };
 
 const decisions = new Map<string, Promise<unknown>>();
+/** The coding sessions opened for a test: each one's agent holds its turn until it is stopped. */
+const coding = new Map<string, InstanceType<typeof FakeSessionDriver>>();
 async function run(cmd: Record<string, unknown>): Promise<unknown> {
   switch (cmd.cmd) {
     case "begin": {
@@ -205,6 +208,19 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
     }
     case "decision":
       return decisions.get(cmd.cardId as string);
+    case "openCoding": {
+      const id = `c_phone${coding.size}`;
+      const agent = new FakeSessionDriver({ canFold: false });
+      daemon.mossParts.bots()!.host.open({ id, kind: "coding", computer: "Studio" }, agent);
+      coding.set(id, agent);
+      return { id };
+    }
+    case "agentGot": {
+      // What began each of the agent's turns, once it has had so many.
+      const agent = coding.get(cmd.session as string)!;
+      await until("the agent's turns", () => agent.turns.length >= (cmd.turns as number));
+      return agent.turns.map((t: { input: { text?: string } }) => t.input.text);
+    }
     case "revoke": {
       const r = await ok<{ applied: boolean; card?: string }>("device.revoke", { id: cmd.device });
       if (!r.applied && r.card) await answerHere(r.card, "approve");

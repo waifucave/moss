@@ -45,6 +45,9 @@ export type SessionStarter = z.infer<typeof SessionStarter>;
 export const SessionWaiting = z.object({
   tasks: z.number().int().nonnegative(),
   children: z.number().int().nonnegative(),
+  /** The app the person is using themselves, by the name they call it ("Chrome"): the session goes on with it by itself once they have
+   *  stopped. Nobody has to answer anything, so it is no `needsYou`. */
+  app: utf16(200, 1).optional(),
 });
 export type SessionWaiting = z.infer<typeof SessionWaiting>;
 
@@ -58,7 +61,7 @@ export function sessionMotion(view: { status: string; waiting?: SessionWaiting |
   if (view.status === "stopped" || view.status === "failed") return "ended";
   if (view.status === "starting" || view.status === "prompting" || view.status === "cancelling") return "running";
   const w = view.waiting;
-  return w !== undefined && w.tasks + w.children > 0 ? "waiting" : "still";
+  return w !== undefined && (w.tasks + w.children > 0 || w.app !== undefined) ? "waiting" : "still";
 }
 
 // -------------------------------------------------------------------------------------------------

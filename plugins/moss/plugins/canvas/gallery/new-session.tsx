@@ -11,7 +11,7 @@ const RECENT = [folder("web-app", { repository: true, branch: "main" }), folder(
 const HOME = [...RECENT.map((f) => folder(f.name)), folder("garden-planner"), folder("mobile-app"), folder("recipes"), folder("weather-widget")];
 const calls: Record<string, (p: { at?: string; backend?: string }) => unknown> = {
   "computer.list": () => ({ computers: [{ name: "Studio", link: "self" }, { name: "Laptop", state: "online" }, { name: "Workshop PC", state: "offline" }] }),
-  "agent.backends": () => ({ backends: BACKENDS }),
+  "agent.backends": () => ({ backends: BACKENDS.map((b) => ({ ...b, canOrchestrate: b.id === "moss-code" || b.id === "claude-code" })) }),
   "agent.recent": () => ({ backend: "moss-code", model: "anthropic/claude-opus-5-5", effort: "high", computer: "Studio" }),
   "agent.options": (p) => OPTIONS[p.backend!] ?? { backend: p.backend, known: false, models: [] },
   "agent.folders": (p) => (p.at === undefined
@@ -20,8 +20,10 @@ const calls: Record<string, (p: { at?: string; backend?: string }) => unknown> =
   "agent.repositories": () => ({ signedIn: true, more: false, repositories: [{ repo: "acme/web-app", folder: RECENT[0] }, { repo: "acme/api-server", private: true }, { repo: "acme/design-tokens" }, { repo: "acme/status-page" }] }),
 };
 
-export function NewSessionSample({ menu, words = "", belowRef, compose }: { compose?: { words: string; onWords: (words: string) => void }; menu?: StartMenu; words?: string; belowRef?: (el: HTMLElement | null) => void }) {
-  const [source] = useState(() => startSource(async (method, params) => { const c = calls[method]; if (c === undefined) throw new Error(`the sample has no ${method}`); return c(params as never); }));
+export const SAMPLE_DOOR = async (method: string, params: unknown): Promise<unknown> => { const c = calls[method]; if (c === undefined) throw new Error(`the sample has no ${method}`); return c(params as never); };
+
+export function NewSessionSample({ menu, words = "", chat, windows = false, belowRef, compose }: { compose?: { words: string; onWords: (words: string) => void }; menu?: StartMenu; words?: string; chat?: boolean; windows?: boolean; belowRef?: (el: HTMLElement | null) => void }) {
+  const [source] = useState(() => startSource(SAMPLE_DOOR));
   const [draft, setDraft] = useState(words);
-  return <NewSessionPage mic={() => <SampleMicrophone />} belowRef={belowRef} source={source} draft={compose?.words ?? draft} onDraft={compose?.onWords ?? setDraft} {...(compose !== undefined ? { compose: { onPage: () => undefined } } : {})} onStarted={() => undefined} onSend={async () => undefined} onAddEnvironment={() => undefined} greeting="What shall we build?" {...(menu !== undefined ? { initialMenu: menu } : {})} />;
+  return <NewSessionPage mic={() => <SampleMicrophone />} belowRef={belowRef} source={source} draft={compose?.words ?? draft} onDraft={compose?.onWords ?? setDraft} {...(compose !== undefined ? { compose: { onPage: () => undefined } } : {})} onStarted={() => undefined} onProject={() => undefined} onSend={async () => undefined} onAddEnvironment={() => undefined} greeting="What shall we build?" personName="Sam" hour={20} windows={windows} {...(menu !== undefined ? { initialMenu: menu } : {})} {...(chat ? { initialChat: true } : {})} />;
 }

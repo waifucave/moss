@@ -1,6 +1,6 @@
 // The sidebar's props contract: plain data and callbacks the host routes back (spec §5.5).
 import type { ReactNode } from "react";
-import type { AgentMarkProps, ShardMood } from "@waifucave/moss-plugin-sdk/ui";
+import type { AgentMarkProps, ProjectColour, ShardMood } from "@waifucave/moss-plugin-sdk/ui";
 
 /** What `main` shows (the shell's `main` spot is keyed by these routes, spec §5.5). */
 export type SidebarRoute =
@@ -104,12 +104,25 @@ export interface SidebarSession {
   transcript?: TranscriptView;
   /** Its approval level, by its name. */
   level?: string;
+  /** The main conversation of a project: its icon and colour. The row stands for the whole project. */
+  mark?: { icon?: string; colour?: ProjectColour };
+  /** That project's other sessions: the row is the chosen one while one of them shows. */
+  of?: readonly string[];
+  /** Its conversation isn't kept on this environment yet: opening the row brings it here. */
+  away?: true;
   /** Its folder is on this computer. */
   here?: boolean;
   pinned?: boolean;
+  /** The person's own word for it: it stands with the others that have it. */
+  label?: string;
+  /** A chat (`SessionView.chat`); `elsewhere`: the environment it runs on, when it isn't this one. */
+  chat?: true;
+  elsewhere?: string;
   archived?: boolean;
   /** Its environment can't be reached now. */
   offline?: boolean;
+  /** The app the person is using, which it waits for. */
+  waitsFor?: string;
 }
 
 /** A project folder and the sessions in it. */
@@ -125,8 +138,8 @@ export interface OutsideRow {
 
 export interface SidebarProject {
   outside?: OutsideRow[];
-  /** Named projects own their sessions across folders. */
-  lead?: string;
+  /** The runs of one routine, the newest first: folded until the person looks, but for one that needs them. */
+  routine?: true;
   id: string;
   name: string;
   /** Its tree path (`home/<Computer>/…`). */
@@ -155,6 +168,13 @@ export interface SidebarProps {
     list(backend: string): void;
     open(token: string): void;
   };
+  /** Which side the window is on, and the switch at the top; none: no switch, everything in one list. */
+  side?: "chat" | "code";
+  onSide?: (side: "chat" | "code") => void;
+  /** The other side has something that waits for the person. */
+  sideWaits?: "chat" | "code";
+  /** The chats' side: the chats that aren't pinned, the newest first, in place of the folders. */
+  chats?: readonly SidebarSession[];
   /** `sidebar.app` buttons. */
   apps?: SidebarApp[];
   /** Draws an app button's own badge: its `sidebar.app` entry's component (§5.4: a UI spot's entry carries one), in
@@ -176,6 +196,8 @@ export interface SidebarProps {
   /** Plugins and themes. */
   onPlugins?: () => void;
   onMore?: () => void;
+  /** Offers the Projects and the Routines page. */
+  projectsPage?: boolean;
   /** A new session in one project. */
   onNewSession?: (projectId: string) => void;
   /** Close a finished agent's or session's tab. */
@@ -200,7 +222,7 @@ export interface SidebarProps {
   sessionMenu?: {
     onWindow?: (id: string) => void;
     onOpenPr?: (id: string, url: string) => void;
-    onOrganize?: (id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean } | { transcript: TranscriptView } | { unread: true }) => void;
+    onOrganize?: (id: string, edit: { title: string } | { pinned: boolean } | { label: string | null } | { archived: boolean } | { transcript: TranscriptView } | { unread: true }) => void;
     onCopy?: (text: string) => void;
     onDelete?: (id: string) => void;
     /** Shows a session's folder on this computer. */

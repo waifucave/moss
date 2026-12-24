@@ -33,7 +33,7 @@ interface Loaded {
   session?: Session;
   computers: ComputerView[];
   changes?: Changes;
-  outputs?: { items: { id: string; name: string; kind: "page" | "file" | "image" }[]; more: number };
+  outputs?: { items: { id: string; name: string; kind: "page" | "file" | "image" }[]; more: number; /** The environment that has them, off now. */ away?: string };
   connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; off?: boolean }[] };
 }
 
@@ -98,8 +98,23 @@ export interface ColumnProps {
   onOpenPanel?: (key: string) => void;
   /** Opens an address in the panel's browser. */
   onOpenAddress?: (url: string) => void;
+  /** Goes to a message of the conversation, by its event's number. */
+  onShowMessage?: (seq: number) => void;
   /** Where `main` goes: the shell's (a question for B, as for the sidebar). */
   navigate?: (route: { route: string; params: Record<string, string> }) => void;
+}
+
+/** The session's pinned answers, read again when its view says they changed; a side chat has none. */
+function usePins(core: CoreClient | undefined, s: Session | undefined): { seq: number; text: string }[] {
+  const [pins, setPins] = useState<{ of: string; pins: { seq: number; text: string }[] } | undefined>(undefined);
+  const id = s?.sideOf === undefined ? s?.id : undefined, changed = s?.pins;
+  useEffect(() => {
+    if (core === undefined || id === undefined || changed === undefined) return setPins(undefined);
+    let live = true;
+    core.call("session.pins", { id }).then((r) => { if (live) setPins({ of: id, pins: r.pins }); }, () => undefined);
+    return () => { live = false; };
+  }, [core, id, changed]);
+  return pins !== undefined && pins.of === id ? pins.pins : [];
 }
 
 /** A coding session's or an agent's column: `panel` keyed `session`. */
@@ -110,6 +125,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const kind = props.sessionKind ?? "coding";
   const [data, again, moreOutputs, reconnect] = useColumn(api, core, props.session, kind === "coding");
   const beside = useTasks(api, core, props.session, kind === "coding" || kind === "bot", kind === "bot");
+  const pins = usePins(core, kind === "coding" ? data.session : undefined);
   const openLink = useOpenLink();
   const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState<string | undefined>(undefined);
@@ -130,7 +146,8 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
     computer: s.computer,
     here: computer?.link === "self",
     ...(core && kind === "coding" ? { awake: { on: s.awake === true, onSwitch: (on: boolean) => void core.call("session.keepAwake", { id: s.id, on }).catch(() => undefined) } } : {}),
-    folders: s.root ? [folder(s.root)] : [],
+    // A chat's own folder is MOSS's, under a name that says nothing.
+    folders: s.root && s.chat === undefined ? [folder(s.root)] : [],
     ...(repositories.length > 0 ? { repositories } : {}),
     ...(own && props.navigate ? { onInstructions: () => codingAt("coding.instructions"), onMemory: () => codingAt("coding.memory") } : {}),
     ...(s.branch ? { branch: s.branch } : {}),
@@ -162,6 +179,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
       {...(props.onOpenAddress ? { onOpenAddress: props.onOpenAddress } : {})}
       {...(props.onOpenAgent ? { onOpenAgent: props.onOpenAgent } : {})}
       environment={environment}
+      {...(core && pins.length > 0 ? { pins: { items: pins, ...(props.onShowMessage ? { onShow: props.onShowMessage } : {}), onUnpin: (seq: number) => void core.call("session.pin", { id: s.id, seq, on: false }).catch(() => undefined) } } : {})}
       {...(data.connectors ? { connectors: { ...data.connectors, ...(core && kind === "coding" ? { onSwitch: (plugin: string, on: boolean) => void core.call("session.setPlugin", { id: s.id, plugin, on }).catch(() => undefined).then(reconnect) } : {}), ...(props.navigate ? { onOpen: (id?: string) => props.navigate!({ route: "plugins", params: id === undefined ? {} : { id } }) } : {}),
         ...(core ? { onSignIn: (plugin: string) => { setSigningIn(S.signInRuns); core.call("session.connectorSignIn", { id: s.id, plugin }).catch((err: unknown) => setSigningIn(err instanceof Error ? err.message : String(err))); } } : {}),
         ...(signingIn !== undefined ? { note: signingIn } : {}) } } : {})}
@@ -169,7 +187,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
         outputs: {
           items: data.outputs.items,
           onOpen: (output: string) => void core?.call("session.outputOpen", { id: s.id, output, action: "open" }).then(() => setUnopened(undefined), (err: unknown) => setUnopened(err instanceof Error ? err.message : String(err))),
-          ...(unopened === undefined ? {} : { problem: unopened }),
+          ...(unopened !== undefined ? { problem: unopened } : data.outputs.away !== undefined ? { problem: S.outputsAway(data.outputs.away) } : {}),
           ...(data.outputs.more ? { more: data.outputs.more, onShowMore: () => moreOutputs(100) } : {}),
         },
       } : {})}

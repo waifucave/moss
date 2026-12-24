@@ -2,7 +2,7 @@
 // utterance at a time in the device's speech turn, a bot's new reply replacing its own at once (in the same turn), an
 // asked one waiting, two bots first come first served, the user's stop and hold, the mute, and the mouth's cues.
 import { describe, expect, test } from "bun:test";
-import { SpeechPlayer, END_SLACK_MS, type AudioContextLike, type AudioSourceLike, type DeviceTurn } from "../src/player";
+import { SpeechPlayer, END_SLACK_MS, STALL_MS, WRITTEN_STALL_MS, type AudioContextLike, type AudioSourceLike, type DeviceTurn } from "../src/player";
 import { mergeLevels, measure, SpeechCues, SPEECH_FRAMES_MAX, FLUSH_MS } from "../src/levels";
 
 class FakeAudio implements AudioContextLike {
@@ -121,6 +121,37 @@ describe("the player", () => {
     await h.tick(1000);
     // Then the asked one, in a turn of its own.
     expect(h.log).toEqual(["grant alpha", "done alpha", "grant alpha"]);
+  });
+
+  test("more of the same reply waits for what sounds, and goes with it when the person talks over it", async () => {
+    const h = harness();
+    h.player.begin({ bot: "alpha", id: "u1", written: true });
+    await h.settle();
+    h.player.push("u1", tone(0.3));
+    h.player.end("u1");
+    h.player.begin({ bot: "alpha", id: "u2", next: true, written: true });
+    h.player.push("u2", tone(5));
+    expect(h.player.counters().cut).toBe(0);
+    await h.tick(1000);
+    expect([h.player.gone("u1"), h.player.speaking("alpha")]).toEqual([true, true]);
+    h.player.begin({ bot: "alpha", id: "u3", next: true, written: true });
+    h.player.hold("ptt1", true);
+    h.player.hold("ptt1", false);
+    await h.settle();
+    expect([h.player.gone("u2"), h.player.gone("u3"), h.holder]).toEqual([true, true, undefined]);
+  });
+
+  test("a reply whose writer stops to think is waited for longer than one that is whole", async () => {
+    for (const [written, waits] of [[false, false], [true, true]]) {
+      const h = harness();
+      h.player.begin({ bot: "alpha", id: "u1", written });
+      await h.settle();
+      h.player.push("u1", tone(0.1));
+      await h.tick(STALL_MS + 1000);
+      expect(!h.player.gone("u1")).toBe(waits!);
+      await h.tick(WRITTEN_STALL_MS);
+      expect(h.player.gone("u1")).toBe(true);
+    }
   });
 
   test("two bots: the second waits for the first, first come first served; never two at once", async () => {

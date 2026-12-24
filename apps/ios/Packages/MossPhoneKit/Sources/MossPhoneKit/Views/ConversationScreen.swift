@@ -54,6 +54,8 @@ public struct ConversationScreen: View {
     /// The person's finger is moving the conversation (or it is coasting from it).
     @State private var userScrolling = false
     @State private var leftInitialPosition = false
+    /// The place asked for (`scrollTarget`) was gone to: until then what passes by isn't read.
+    @State private var atTarget = false
     private var followsEnd: Bool {
         atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil)) && waitingCards.isEmpty
     }
@@ -109,7 +111,17 @@ public struct ConversationScreen: View {
         }
         return out
     }
-    private var jumpKind: JumpToEnd.Kind { writing ? .thinking : unseenAnswer ? .answer : .arrow }
+    /// A coding session counts what came instead (`newReplies`).
+    private var jumpKind: JumpToEnd.Kind { writing ? .thinking : unseenAnswer && model.fresh == nil ? .answer : .arrow }
+    /// The answers of a coding session the person hasn't read yet.
+    private var newReplies: Int { model.fresh?.shown.count ?? 0 }
+    /// What the marks of what is new go by (`SessionFresh`).
+    private struct FreshLook: Equatable { var count: Int, first, last: String?, earlier, running, here, atEnd: Bool }
+    private var freshLook: FreshLook {
+        FreshLook(count: model.messages.count, first: model.messages.first?.id, last: model.messages.last?.id, earlier: model.hasEarlier, running: model.isRunning,
+                  here: scene == .active && (scrollTarget == nil || atTarget || leftInitialPosition) && model.loaded && cards.loaded && !composerCovering && watching == nil && linked == nil && shareFile == nil,
+                  atEnd: atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil)))
+    }
 
     private var botMood: BotFaceView.Mood {
         (topBot?.state ?? .idle).mood(
@@ -308,6 +320,9 @@ public struct ConversationScreen: View {
                 proxy.scrollTo(row, anchor: .top)
                 await FrameClock.presented()
                 if !Task.isCancelled { proxy.scrollTo(row, anchor: .top) }
+                // The rows that were in view before it say that they went.
+                for _ in 0..<3 { await FrameClock.presented() }
+                atTarget = true
             }
             // Never scrolled by itself while a card's buttons are on screen: nothing moves under the person's finger.
             // The person's own message always brings the end into view; anything else (an answer, a status line) only when
@@ -367,8 +382,13 @@ public struct ConversationScreen: View {
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
                     if !atEnd, !endVisible, model.loaded, cards.loaded {
-                        JumpToEnd(kind: jumpKind) {
+                        JumpToEnd(kind: jumpKind, session: topBot == nil, replies: newReplies) {
                             leftInitialPosition = true
+                            if newReplies > 0, let shown = model.fresh?.shown, let next = shown.next {
+                                // To the first new thing, with the line over it when it stands there: from there on they read down.
+                                withAnimation(movement) { proxy.scrollTo(shown.line == next ? NewLine.id : next, anchor: .top) }
+                                return
+                            }
                             atEnd = true; unseenAnswer = false
                             withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
                         }
@@ -430,6 +450,12 @@ public struct ConversationScreen: View {
                 headerPose = (portrait, pose)
             }
         }
+        // The panels a command opens that are the session's, not the composer's.
+        .onChange(of: model.opens) { _, opens in
+            guard let opens, opens != .model, opens != .permissions else { return }
+            model.opens = nil
+            sessionControls?.opens(opens)
+        }
         .toolbar(.hidden, for: .navigationBar)
         .modifier(KeepsSessions(model: model))
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
@@ -461,6 +487,13 @@ public struct ConversationScreen: View {
         .task { if topBot == nil { model.start() } }
         .onPreferenceChange(ComposerCoveringKey.self) { composerCovering = $0 }
         .onDisappear { if topBot == nil { model.stopListening() } }
+        // On the whole screen: the conversation itself takes the loading picture's place, which leaves then.
+        .onChange(of: freshLook, initial: true) { _, now in
+            model.fresh?.look(model.messages, hasEarlier: now.earlier, running: now.running, here: now.here, atEnd: now.atEnd)
+        }
+        // The list was read again after a gap: what another device saw meanwhile.
+        .onChange(of: sessionControls?.row.seen) { _, upTo in model.fresh?.saw(upTo) }
+        .onDisappear { model.fresh?.leaves() }
     }
 
     /// The places of a block's own rows: none for a block out of sight, which then stays as it is.
@@ -520,6 +553,8 @@ struct TurnBubble: View {
 struct ThinkingDots: View {
     var size: CGFloat = 8
     var rise: CGFloat = 0.45
+    /// The person's own, over a coding session's end (the desktop's values); without one, ink.
+    var colour: Color?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var still: Bool { reduceMotion || Motion.stillForTests }
     var body: some View {
@@ -528,7 +563,7 @@ struct ThinkingDots: View {
             HStack(spacing: size * 0.6) {
                 ForEach(0..<3, id: \.self) { i in
                     let up = still ? 0 : max(0, sin((t * 1.3 - Double(i) * 0.16) * 2 * .pi))
-                    Circle().fill(Color.primary.opacity(0.4 + 0.45 * up))
+                    Circle().fill(colour.map { $0.opacity(still ? 1 : 0.4 + 0.6 * up) } ?? Color.primary.opacity(0.4 + 0.45 * up))
                         .frame(width: size, height: size)
                         .offset(y: -size * rise * up)
                 }
@@ -542,28 +577,43 @@ struct ThinkingDots: View {
 struct JumpToEnd: View {
     enum Kind { case arrow, thinking, answer }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.personalShard) private var design
     let kind: Kind
+    /// A coding session's: while its agent works, the dots wear the person's colour and the rim a faint tone of it.
+    var session = false
+    /// A coding session's new answers below: the control says how many.
+    var replies = 0
     let action: () -> Void
+    private var colour: Color? { session && kind == .thinking ? PersonColour.line(for: design) : nil }
+    private var words: String { replies == 1 ? "1 new reply" : "\(replies) new replies" }
     var body: some View {
         Button(action: action) {
             Group {
-                switch kind {
+                if replies > 0 {
+                    HStack(spacing: 9) {
+                        if kind == .thinking { ThinkingDots(size: 5.5, rise: 0.25, colour: colour) } else { MossGlyph(.arrowDown, size: 21) }
+                        Text(words).contentTransition(.numericText())
+                    }
+                    .font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(minHeight: 44)
+                } else { switch kind {
                 case .arrow:
                     MossGlyph(.arrowDown, size: 21).frame(width: 44, height: 44)
                 case .thinking:
                     // Small, and they hardly rise.
-                    ThinkingDots(size: 5.5, rise: 0.25).padding(.horizontal, 18).frame(height: 44)
+                    ThinkingDots(size: 5.5, rise: 0.25, colour: colour).padding(.horizontal, 18).frame(height: 44)
                 case .answer:
                     HStack(spacing: 6) { Text("Answer"); MossGlyph(.arrowDown, size: 21) }
                         .font(.subheadline.weight(.semibold)).padding(.horizontal, 18).frame(height: 44)
-                }
+                } }
             }
             .foregroundStyle(.primary)
             .glassEffect(.regular.interactive(), in: .capsule)
+            .overlay { if let colour { Capsule().strokeBorder(colour.opacity(0.26), lineWidth: 1).allowsHitTesting(false) } }
         }
         .buttonStyle(.plain)
         .animation(reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.2), value: kind)
-        .accessibilityLabel(kind == .answer ? "Answer ready, go to the end" : kind == .thinking ? "Thinking, go to the end" : "Go to the end")
+        .animation(reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.26), value: replies)
+        .accessibilityLabel(replies > 0 ? words : kind == .answer ? "Answer ready, go to the end" : kind == .thinking ? "Thinking, go to the end" : "Go to the end")
         .accessibilityIdentifier("jump-to-end")
     }
 }

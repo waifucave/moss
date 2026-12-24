@@ -479,6 +479,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "session.outputs": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.context": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.nextMessages": { needs: ["sessions.work"], gesture: false },
+  "session.pins": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.connectors": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "session.offers": { needs: ["sessions.read", "conversation.read"], gesture: false },
   "ui.set": { needs: ["app.settings"], gesture: true },
@@ -496,8 +497,13 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
   ...Object.fromEntries(["session.changes", "session.diffLines", "session.turnChanges", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput", "session.servers", "session.points", "session.pointLook"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
-  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.connectorSignIn", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.removeFolder", "session.goBack", "session.setStyle", "session.setCompactAt", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.connectorSignIn", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.removeFolder", "session.goBack", "session.setStyle", "session.setCompactAt", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.pin", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
+  "library.list": { needs: ["sessions.read"], gesture: false },
+  "library.own": { needs: ["sessions.read"], gesture: false },
+  "library.place": { needs: ["sessions.work"], all: ["files"], gesture: false },
+  ...Object.fromEntries(["library.preview", "library.read"].map((m) => [m, { needs: ["sessions.read"], all: ["files"], gesture: false }])),
+  "library.open": { needs: ["sessions.work"], gesture: true },
   "session.programs": { needs: ["sessions.work"], gesture: false },
   "session.read": { needs: ["sessions.read"], gesture: false },
   "account.delete": { needs: ["data.delete"], gesture: true },
@@ -544,6 +550,19 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "agent.adoptOutside": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "agent.finishProject": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "agent.folders": { needs: ["sessions.start"], gesture: false },
+  "projects.list": { needs: ["sessions.read"], gesture: false },
+  "projects.get": { needs: ["sessions.read"], gesture: false },
+  "projects.openSession": { needs: ["sessions.read"], gesture: false },
+  "projects.create": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "projects.edit": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "coderoutines.list": { needs: ["sessions.read"], gesture: false },
+  "coderoutines.get": { needs: ["sessions.read"], gesture: false },
+  "coderoutines.openRun": { needs: ["sessions.read"], gesture: false },
+  "coderoutines.create": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "coderoutines.edit": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "coderoutines.delete": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "coderoutines.runNow": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "coderoutines.stop": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "session.export": { needs: ["sessions.read"], gesture: true },
   "session.move": { needs: ["sessions.work"], gesture: true },
   "session.moveStatus": { needs: ["sessions.read"], gesture: false },
@@ -598,7 +617,14 @@ const WORST: Record<string, Worst> = {
   "ui.settings": "read", // the app's settings as the parts show them
   "session.diff": "read", // a session's changes in its folder: git read only (no optional locks, no fsmonitor, no external diff or textconv), bounded
   "session.outputs": "read", // the names of the files in a session's outputs folder
+  "library.list": "read", // names, sizes and times of what the coding sessions made
+  "library.own": "read", // the folder the person's own library files lie in
+  "library.place": "harmless change", // makes that folder and gives a new file a free name in it; nothing is written
+  "library.preview": "read", // a small picture or the first lines of one of them
+  "library.read": "read", // one of them, to show beside the list
+  "library.open": "user's permission press", // opens one of them in its usual app, as a double-click would; the engine checks the read rules again
   "session.context": "read", // a session's last measured prompt size against its model's window
+  "session.pins": "read", // a session's pinned answers, each with its first line
   "session.nextMessages": "read", // up to three short lines the light model wrote after an answer; nothing is sent or changed
   "session.connectors": "read", // counts of the plugin MCP servers a session gets and of those waiting for a sign-in
   "session.offers": "read", // the names of an agent's commands, and the person's own messages still waiting in that conversation
@@ -630,6 +656,7 @@ const WORST: Record<string, Worst> = {
   "session.replyFileOpen": "user's permission press", // opens a file a reply listed in its usual app, as a double-click would; the engine checks the entry and the read rules again
   "session.folderOpen": "user's permission press", // shows the session's own folder in this computer's file manager, as opening it by hand would
   "session.programs": "read", // the names of the editors and terminals installed on this environment
+  "session.pin": "harmless change", // an answer pinned in the person's own overview, or taken off
   "session.organize": "harmless change", // a session's name and place in the person's list; it goes on as it was, and archiving is taken back the same way
   "session.read": "harmless change", // takes the unread mark off the session the person has open
   "session.keepAwake": "harmless change", // the environment doesn't sleep while the session isn't archived; the same press takes it back
@@ -719,6 +746,19 @@ const WORST: Record<string, Worst> = {
   "agent.cloneStop": "harmless change",
   "agent.adoptOutside": "user's permission press",
   "agent.finishProject": "user's permission press", // ends idle coordination, keeping every session
+  "projects.list": "read", // the person's projects; MOSS's own parts only, as each of these
+  "projects.get": "read",
+  "projects.openSession": "read", // a copy here of a session another of the person's environments keeps
+  "projects.create": "starts a model turn", // as agent.start, with what the person says about the project
+  "projects.edit": "harmless change", // what the person says about a project
+  "coderoutines.list": "read", // the person's coding routines; MOSS's own parts only, as each of these
+  "coderoutines.get": "read",
+  "coderoutines.openRun": "read", // a copy here of a run's session another of the person's environments keeps
+  "coderoutines.create": "starts a model turn", // at its times, as agent.start would, in a folder the person picked
+  "coderoutines.edit": "starts a model turn",
+  "coderoutines.delete": "harmless change", // the routine only: the sessions of its runs stay
+  "coderoutines.runNow": "starts a model turn",
+  "coderoutines.stop": "harmless change", // ends the run going on; its session stays, as with a stopped task
   "agent.start": "starts a model turn", // a coding session in a folder the person picked in main's dialog; a first message too with user.send
   "app.openSetup": "main-owned dialog", // the app's own setup guide page; the part is told only that it opened
   "app.openIn": "harmless change", // opens a bot's conversation or the window in MOSS (the other program), starting it if needed; the place is data, the person's own press
@@ -801,6 +841,7 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
     case "session.outputs":
     case "session.context":
     case "session.nextMessages":
+    case "session.pins":
     case "session.connectors":
     case "session.offers":
     case "session.startOver":
@@ -942,6 +983,14 @@ describe("the door, table by table: what each entry needs, with what press", () 
             expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Moving a session is MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
             continue;
           }
+          if (method.startsWith("coderoutines.")) {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Coding routines are MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
+          if (method.startsWith("projects.")) {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Projects are MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
           if (method === "session.skipQuestion") {
             expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Skipping a question is MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
             const own = route({ tree: { windowId: 1, pluginId: CONVERSATION_PART }, method, params: { id: "s_code", callId: "c1" }, gesture, request: async (m, p) => JSON.stringify([m, p]) });
@@ -992,7 +1041,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen", "session.skipQuestion"],
       [SHELL_PART]: ["session.search", "account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
       "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize", "session.read", "session.programs"],
-      "moss/panel": ["session.outputs", "session.context", "session.connectors", "session.keepAwake", "session.setPlugin", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.connectorSignIn", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen"],
+      "moss/panel": ["session.outputs", "session.context", "session.connectors", "session.keepAwake", "session.setPlugin", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.connectorSignIn", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen", "library.list", "library.preview", "library.read", "library.own", "library.place", "library.open"],
       "moss/browser-view": ["session.servers"],
       "moss/panel-diff": ["session.diff", "session.diffLines", "session.turnChanges", "session.markSeen"],
       "moss/archive": ["archive.list", "archive.history"],

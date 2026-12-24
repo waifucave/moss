@@ -35,6 +35,8 @@
 // map to `turn_started` and `turn_completed`; `driver` records are the runtime's own events (tool calls, text,
 // thinking). A session's view carries its needs-you counts (`SessionView.needsYou`): its pending cards and its
 // unanswered questions.
+import type { ProjectStore } from "../projects/store";
+import type { SessionIcons } from "../sessions/session-icons";
 import {
   SENT_AT_WINDOW_MS, type CommandApprovalNote, type SessionFailure, type SessionStarter, type SessionKind, type SessionStatus, type SessionView, type TurnOrigin, type UserMessageInput,
   userMessageHashInput, userMessageSigningInput,
@@ -79,7 +81,8 @@ type DeliveredBody =
   /** Another session's `SendMessage` to a session the person started (spec revision 20, §9.5, lane CM), from any session, a
    *  bot's too: the sending session is recorded (`session_message`); its turn is never the person's. */
   | { from: "session"; session: string; text: string; depth?: number }
-  | { from: "task-notification"; agent: string; backend: string; stopReason: AgentStopReason; text: string; transcript: string; usage?: { inputTokens: number; outputTokens: number } }
+  | { from: "task-notification"; agent: string; backend: string; stopReason: AgentStopReason; text: string; transcript: string; usage?: { inputTokens: number; outputTokens: number };
+      /** How long the turn it reports took. Kept here: it never goes over a link, where an older receiver refuses what it doesn't know. */ tookMs?: number }
   /** `failed`, on a result posted to the bot's conversation: the run didn't finish well (an error, a timeout, a
    *  refusal, stopped or cut off). `notify`, on a result given to the bot's conversation as a notification the person
    *  does not see: it starts (or folds into) a turn like any other message, and the bot writes it up in its own words;
@@ -175,6 +178,8 @@ export interface SessionSpec {
   /** The session's own approval level (`SessionView.level`), recorded when an agent or coding session is first made: its computer's
    *  level then, or its parent's. A later open of the same session never changes it; `update` does. */
   level?: string;
+  /** A chat (`SessionView.chat`), recorded when the session is first made. */
+  chat?: SessionView["chat"];
 }
 
 export interface TurnEnd {
@@ -247,8 +252,11 @@ export interface SessionDriver {
    *  user's message or interrupt, which abort it. A driver without it (an ACP agent, which compacts itself) is never
    *  asked. While a turn runs a driver may compact on its own when the context fills, and says so with `compaction`
    *  records (`{ type: "compaction", phase: "started" | "ended", reason: "full" }`). */
-  compact?(req: { reason: CompactReason; signal: AbortSignal }): Promise<{ compacted: boolean }>;
+  compact?(req: { reason: CompactReason; signal: AbortSignal }): Promise<Compacted>;
 }
+
+/** What came of it. `nothing`: there was nothing to summarize yet. `fill`: what fills the context now (`context-kept.ts`), or null for not known. */
+export interface Compacted { compacted: boolean; nothing?: true; fill?: unknown }
 
 /** Why a session compacts (§6.3): `cache`, just before the cached prompt expires; `full`, the context window is full;
  *  `user`, the user's `session.compact`. */
@@ -306,10 +314,15 @@ export interface SessionHost {
   /** Last delivered report, indexed alongside the lead's inputs, never a scan of a member's history. */
   projectReport?(lead: string, member: string): { reason: string; text: string } | undefined;
   finishProject?(lead: string): Promise<void>;
+  /** What the person says about their projects (projects/store.ts). */
+  readonly projects?: ProjectStore;
+  /** The icons the person chose for their sessions. */
+  readonly icons?: SessionIcons;
   history(id: string, opts?: { afterSeq?: number; limit?: number }): SessionRecord[];
   subscribe(id: string, fn: (record: SessionRecord) => void): Unsubscribe;
   watch(fn: (view: SessionView) => void): Unsubscribe;
 }
 
-/** The stop reasons after which a message starts the agent again: a stop by the person or a bot, or its outside client's going. */
-export const RESUMABLE_STOP_REASONS: ReadonlySet<string> = new Set(["stopped", "stopped by the user"]);
+/** The stop reasons after which a message starts the agent again: a stop by the person or a bot, its outside client's going, or the end of a
+ *  coding routine's run. */
+export const RESUMABLE_STOP_REASONS: ReadonlySet<string> = new Set(["stopped", "stopped by the user", "the run ended"]);

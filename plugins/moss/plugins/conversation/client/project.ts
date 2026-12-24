@@ -13,7 +13,7 @@
 import { coarseStatus, endOfReason, type EndedItem } from "./agent-end";
 import { readEdits } from "./edits";
 import { S } from "./strings";
-import { knownTool, splitPluginTool } from "./tool-phrases";
+import { computerUse, knownTool, splitPluginTool } from "./tool-phrases";
 import type {
   AgentReportItem, ApprovalItem, ApprovalState, BotItem, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView, RoutineResultItem,
   ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
@@ -24,6 +24,8 @@ export type CoreEvent = Record<string, unknown>;
 export interface Projection {
   items: ConversationItem[];
   turn: TurnState;
+  /** The event (`seq`) each item came with, by the item's id; a step's by its call's too. */
+  came: ReadonlyMap<string, number>;
   /** The session's title, once the core gave it one. */
   title?: string;
 }
@@ -33,6 +35,8 @@ export interface ProjectOptions {
   name?: (kind: "bot" | "agent" | "plugin" | "device" | "session", id: string) => string | undefined;
   /** An agent backend's display name by id; the id when absent. */
   backend?: (id: string) => string | undefined;
+  /** Whether the session shown started this one. */
+  nested?: (id: string) => boolean;
   /** The person's waiting messages stand over the message box (a coding session): the conversation has each once a turn takes it, there. */
   waitingAbove?: boolean;
 }
@@ -59,6 +63,15 @@ export function toolHint(argsJson: string | undefined): string | undefined {
   return undefined;
 }
 
+/** What a project's main agent starts a session with, and the session it got. An agent of another make says the tool in its own way
+ *  ("Tool: moss/ProjectCreate") and may put its arguments one step in. */
+const STARTS = /(^|__|[/.: ])ProjectCreate$/;
+const readObject = (json: string | undefined): Record<string, unknown> => {
+  try { const v: unknown = JSON.parse(json ?? ""); return typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {}; } catch { return {}; }
+};
+const inside = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
+const roleOf = (args: Record<string, unknown>): unknown => args["role"] ?? inside(args["arguments"])["role"] ?? inside(inside(args["invocation"])["arguments"])["role"];
+
 /** A preview's address, one string for one event: a transcript is projected again as it grows, and a picture that is the very same string
  *  isn't compared letter by letter, nor drawn again. */
 const pictureUrls = new WeakMap<CoreEvent, string>();
@@ -76,7 +89,7 @@ function pictureUrl(e: CoreEvent): string | undefined {
 const COMMAND_MAX = 8_000;
 
 /** What a call's own arguments say of it: which known tool it is under an agent's name for it, what it is for, and its command. */
-export function toolFacts(name: string, argsJson: string | undefined): Pick<ToolCall, "tool" | "about" | "command" | "loads"> {
+export function toolFacts(name: string, argsJson: string | undefined): Pick<ToolCall, "tool" | "does" | "about" | "command" | "loads"> {
   let args: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(argsJson ?? "{}");
@@ -87,10 +100,13 @@ export function toolFacts(name: string, argsJson: string | undefined): Pick<Tool
   const command = str(args.command);
   const known = knownTool(name) ?? (command !== undefined && splitPluginTool(name) === null ? "Bash" : undefined);
   const shell = known === "Bash" || known === "PowerShell";
-  const about = shell ? oneLine(args.description, 120) : undefined;
+  const does = computerUse(name, args);
+  // Only where the field is made for it: another connector's `title` is what it works on (an issue's), not what the step does.
+  const about = shell ? oneLine(args.description, 120) : does !== undefined ? oneLine(args.title, 120) : undefined;
   return {
     ...(known !== undefined && known !== name ? { tool: known } : {}),
     ...((known ?? name) === "Glossary" && args.load !== undefined ? { loads: true as const } : {}),
+    ...(does ? { does } : {}),
     ...(about ? { about } : {}),
     ...(shell && command !== undefined && command.trim() !== "" ? { command: command.slice(0, COMMAND_MAX) } : {}),
   };
@@ -164,9 +180,13 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   // Keep nested calls in the working list until results, stops and approvals have updated them.
   const nested = new Set<ToolCall>();
   const byId = new Map<string, ConversationItem>();
+  const came = new Map<string, number>();
+  let from: number | undefined;
   const add = <T extends ConversationItem>(item: T): T => {
     items.push(item);
     byId.set(item.id, item);
+    if (from !== undefined) came.set(item.id, from);
+    if (from !== undefined && item.kind === "tool") came.set(item.call.callId, from);
     return item;
   };
   let turn: TurnState = { running: false };
@@ -225,6 +245,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
     const type = str(e.type);
     const at = num(e.ts) ?? num(e.at) ?? 0;
     const seq = num(e.seq);
+    from = seq;
     const key = seq !== undefined ? String(seq) : `${at}-${items.length}`;
     switch (type) {
       case "user_message": {
@@ -308,6 +329,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         Object.assign(call, toolFacts(call.name, str(e.argsJson)));
         const hint = toolHint(str(e.argsJson));
         if (hint) call.detail = hint;
+        const role = STARTS.test(call.name) ? oneLine(roleOf(readObject(str(e.argsJson))), 120) : undefined;
+        if (role) call.started = { title: role };
         const computer = str(e.computer);
         if (computer) call.computer = computer;
         const picture = pictures.get(`c${callId}`);
@@ -331,6 +354,11 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         // The core's own result for a call cut off (a stop, a restart, a takeover) reads as interrupted, not failed.
         item.call.status = e.interrupted === true ? "interrupted" : e.isError === true ? "failed" : "succeeded";
         item.call.output = str(e.output) ?? "";
+        if (item.call.started !== undefined) {
+          const member = str(readObject(item.call.output)["member"]);
+          if (member !== undefined && e.isError !== true) item.call.started = { ...item.call.started, session: member };
+          else delete item.call.started;
+        }
         const shown = readDisplay(e.display);
         if (shown) item.call.display = shown;
         const diff = e.fileDiff as { path?: string; added?: number; removed?: number; diffId?: string } | undefined;
@@ -460,7 +488,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "session_message": {
         // Another session's message (spec §9.5), drawn like a report, never as the person's words.
         const from = str(e.fromSession) ?? "session";
-        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "session", id: from, name: name("session", from) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "session", id: from, name: name("session", from), ...(options.nested?.(from) === true ? { nested: true as const } : {}) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
         break;
       }
       case "plugin_message": {
@@ -482,6 +510,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
           status: coarseStatus(end),
           end,
           ...(str(e.text) ? { report: str(e.text)! } : {}),
+          ...(typeof e.tookMs === "number" && e.tookMs >= 0 ? { durationMs: e.tookMs } : {}),
           ...(str(e.transcript) ? { transcriptPath: str(e.transcript)! } : {}),
         }), seq, e);
         break;
@@ -545,5 +574,5 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) failedNote.retry = true;
   const waits = (item: ConversationItem) => options.waitingAbove === true && item.kind === "user" && item.delivery?.state === "queued";
   const visible = nested.size || options.waitingAbove ? items.filter((item) => !waits(item) && (item.kind !== "tool" || !nested.has(item.call))) : items;
-  return { items: visible, turn: turn.running && startedAt !== undefined ? { ...turn, startedAt } : turn, ...(title ? { title } : {}) };
+  return { items: visible, came, turn: turn.running && startedAt !== undefined ? { ...turn, startedAt } : turn, ...(title ? { title } : {}) };
 }

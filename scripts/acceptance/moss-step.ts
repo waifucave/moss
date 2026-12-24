@@ -12,6 +12,7 @@
 // placed off MOSS while it isn't in front, the side panel's live picture and routines, the Plugins page's tool setting,
 // a bot's instructions edited in Settings, making bots (the person's and a bot's MakeBot), and archive and bring back.
 // Kept apart from run.ts: run.ts gives it the run's helpers (`MossUnitCtx`) and records its rows.
+import { HEARD, LISTEN, missed, type Landed } from "./press-landed";
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -297,7 +298,10 @@ class MossWindow {
     // A person presses what is there when they press: once the page has no read on its way (`data-loading`, MOSS's
     // Settings pages: a card that fills in above a button moves it from under a press measured a moment before, row 107's
     // miss), the target's point is measured until it holds still across two readings and the element at it is the target.
+    // The pointer is on it before it is pressed, and it is measured once more under the pointer: a card in the conversation stands still from
+    // then on (card-hold.ts), and until then what comes in may still push it.
     let last: { x: number; y: number } | undefined;
+    let on: { x: number; y: number } | undefined;
     let moved = 0;
     let loading = false;
     const at = await this.x.until(`the window's ${selector}${text !== undefined ? ` "${text}"` : ""}, holding still with nothing loading`, 20_000, async () => {
@@ -310,11 +314,22 @@ class MossWindow {
       last = p;
       if (!steady) return undefined;
       const hit = await this.eval<boolean>(`((x, y, sel, text) => { const t = document.elementFromPoint(x, y); const el = t && t.closest(sel); return !!el && (text === null || (el.innerText || el.getAttribute('aria-label') || '').includes(text)); })(${p.x}, ${p.y}, ${JSON.stringify(selector)}, ${JSON.stringify(text ?? null)})`).catch(() => false);
-      return hit ? p : undefined;
+      if (!hit) return undefined;
+      if (on !== undefined && Math.abs(on.x - p.x) < 1 && Math.abs(on.y - p.y) < 1) return p;
+      on = p;
+      await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x, y: p.y }, s);
+      return undefined;
     }, 150);
     if (moved > 0) console.error(`acceptance: MOSS click: ${selector}${text !== undefined ? ` "${text}"` : ""} moved ${moved} time(s) before it held still; pressed where it settled`);
+    const what = `${selector}${text !== undefined ? ` "${text}"` : ""}`;
+    await this.eval(LISTEN(selector, text)).catch(() => undefined);
     await this.cdp.click(s, at.x, at.y);
     await sleep(150);
+    // A press that opened another page leaves nothing to ask.
+    const landed = await this.eval<Landed | null>(HEARD).catch(() => null);
+    const miss = missed(what, at, landed);
+    if (miss !== undefined) this.x.fail(miss);
+    if (landed?.hit === true && !landed.clicked) console.error(`acceptance: MOSS click: the press came down on ${what}, and no click came of it there`);
   }
 
   /** Types into a field the way the keyboard does (focused by a click, its old text selected, the new text inserted). */
@@ -1809,6 +1824,35 @@ async function questionRow(s: UnitState): Promise<string> {
   await sendInMoss(s, "MOSS", `${u} ${ask(u)}`);
   await s.w.waitFor("the second question, pending", `[...document.querySelectorAll(${JSON.stringify(pendingSel)})].some((q) => q.textContent.includes(${JSON.stringify(u)}))`, 120_000);
   await s.w.waitFor("her turn ended with the second question open", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 120_000);
+  // Her words after the question come in under the open card and push it up: a press measured before them lands where Skip had just been.
+  await s.w.waitFor("her words after the second question, under its card", `(() => { const q = [...document.querySelectorAll(${JSON.stringify(pendingSel)})].find((x) => x.textContent.includes(${JSON.stringify(u)})); return q !== undefined && [...document.querySelectorAll('.messages .bubble--bot')].some((b) => b.textContent.includes('ACCEPTANCE-DONE') && (q.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0) ? 'said' : null; })()`, 60_000);
+  // With the pointer on Skip, more that comes in under the card leaves it where it is; the pointer gone, the conversation follows its end again.
+  const skipAt = () => s.w.eval<{ x: number; y: number; end: boolean } | null>(`(() => { const r = document.querySelector(${JSON.stringify(`${pendingSel} [data-question-skip]`)})?.getBoundingClientRect(), m = document.querySelector('.messages'); return r === undefined ? null : { x: r.left + r.width / 2, y: r.top + r.height / 2, end: m.scrollHeight - m.clientHeight - m.scrollTop <= 12 }; })()`);
+  const pointer = async (x: number, y: number) => s.w.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, await s.w.main());
+  // What the page hears of the pointer and does with the view meanwhile, for a card that moved after all.
+  await s.w.eval(`(() => {
+    const at = performance.now(), m = document.querySelector('.messages'), seen = window.__cardSeen = [];
+    const say = (what) => { const r = document.querySelector(${JSON.stringify(`${pendingSel} [data-question-skip]`)})?.getBoundingClientRect(); seen.push(Math.round(performance.now() - at) + " " + what + " skip " + (r ? Math.round(r.top) : "-") + " view " + Math.round(m.scrollTop) + "/" + (m.scrollHeight - m.clientHeight)); if (seen.length > 60) seen.shift(); };
+    const name = (t) => t instanceof Element ? t.tagName.toLowerCase() + "." + [...t.classList].slice(0, 2).join(".") : String(t);
+    for (const k of ["pointerover", "pointerleave", "pointercancel"]) m.addEventListener(k, (e) => say(k + " " + name(e.target)), true);
+    for (const k of ["focus", "blur"]) window.addEventListener(k, (e) => { if (e.target === window) say("window " + k); });
+    m.addEventListener("scroll", () => say("scroll"));
+    new MutationObserver((all) => { const n = all.flatMap((x) => [...x.addedNodes]).filter((x) => x instanceof Element); if (n.length > 0) say("came " + n.map(name).join(",")); }).observe(m, { childList: true, subtree: true });
+    say("start");
+    return true;
+  })()`);
+  let rest = await skipAt();
+  await s.x.until("the pointer on Skip (still sliding, perhaps: it stops there)", 20_000, async () => { const now = await skipAt(); if (now === null) return undefined; if (rest !== null && Math.abs(rest.y - now.y) < 1) { await pointer(now.x, now.y); return true; } rest = now; return undefined; }, 400);
+  await sleep(300);
+  const held = await skipAt() ?? s.x.fail("the second question has no Skip");
+  const v = tag("UNDER");
+  await s.c.request("session.send", { id: a.mainSession, message: { text: v, clientMessageId: randomUUID() } }, 30_000);
+  await s.w.waitFor("her answer to a message from elsewhere, under the open card", `[...document.querySelectorAll('.messages .bubble--bot')].some((b) => b.textContent.includes(${JSON.stringify(v)})) ? 'said' : null`, 60_000);
+  await sleep(600);
+  const still = await skipAt() ?? s.x.fail("the second question went while the pointer was on it");
+  if (Math.abs(still.y - held.y) > 1) s.x.fail(`with the pointer on Skip the card moved from ${Math.round(held.y)} to ${Math.round(still.y)} when an answer came in under it; the page: ${(await s.w.eval<string[]>("window.__cardSeen ?? []")).join(" | ")}`);
+  await pointer(2, 2);
+  await s.x.until("the conversation at its end again once the pointer left the card", 10_000, async () => ((await skipAt())?.end === true ? true : undefined));
   const skipped0 = s.x.fake.requests.length;
   await s.w.click(`${pendingSel} [data-question-skip]`);
   await s.w.waitFor("the second question skipped", `[...document.querySelectorAll('.bubble--user[data-answer]')].some((b) => b.textContent.trim() === 'Skipped' && b.previousElementSibling?.matches('[data-quoted]') && b.previousElementSibling.textContent.includes(${JSON.stringify(u)})) ? 'skipped' : null`, 60_000)
@@ -1836,21 +1880,36 @@ async function tryAgainRow(s: UnitState): Promise<string> {
   await openBot(s, "alpha", "MOSS");
   const id = randomBytes(3).toString("hex").toUpperCase();
   const words = `ACCEPTANCE-FAIL-${id}`;
+  // Where the button is drawn, picture by picture from the first one it is in, until it is pressed: a button that slides away in its
+  // first moment takes the person's press nowhere.
+  await s.w.eval(`(() => {
+    const at = window.__tryAgainAt = [];
+    let last;
+    const look = () => {
+      const b = document.querySelector('.messages [data-try-again]');
+      if (b) { const y = Math.round(b.getBoundingClientRect().top); if (last === undefined || Math.abs(y - last) > 1) { at.push(y); last = y; } }
+      if (window.__tryAgainAt === at) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+    return true;
+  })()`);
   await sendInMoss(s, "MOSS", words);
   await s.w.waitFor("the failed turn's Try again in her conversation", "!!document.querySelector('.messages [data-try-again]')", 120_000);
   const sentBefore = (await s.c.request<{ events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 })).events.filter((e) => e.type === "user_message" && e.text === words).length;
   s.x.fake.heal(id);
   await s.w.click(".messages [data-try-again]");
+  const places = await s.w.eval<number[]>("(() => { const at = window.__tryAgainAt; delete window.__tryAgainAt; return at; })()");
   const said = await botSaid(s, `ACCEPTANCE-REPLY-OK ${words}`, 120_000).catch(async (err) => {
     // What the press did: how many times the words are in her conversation now, whether the button is still there, and the app's last lines.
     const now = (await s.c.request<{ events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 }).catch(() => ({ events: [] }))).events.filter((e) => e.type === "user_message" && e.text === words).length;
     const still = await s.w.eval<boolean>("!!document.querySelector('.messages [data-try-again]')").catch(() => "?");
-    return s.x.fail(`${String((err as Error).message).slice(0, 200)} [the words are in her conversation ${now} time(s) (sent before the press: ${sentBefore}); Try again still shown: ${String(still)}]`);
+    return s.x.fail(`${String((err as Error).message).slice(0, 200)} [the words are in her conversation ${now} time(s) (sent before the press: ${sentBefore}); Try again still shown: ${String(still)}; drawn before the press at ${places.slice(0, 40).join(", ")} px from the top]`);
   });
   await s.w.waitFor("Try again gone", "!document.querySelector('.messages [data-try-again]') ? 'gone' : null", 15_000);
   const page = await s.c.request<{ session: string; events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 });
   const sent = page.events.filter((e) => e.type === "user_message" && e.text === words).length;
   if (sentBefore !== 1 || sent !== 2) s.x.fail(`the words were in her conversation ${sentBefore} time(s) before the press and ${sent} after (want 1, then 2: sent once more)`);
   if (page.session !== a.mainSession) s.x.fail("Try again went to another session");
+  if (places.length > 1) s.x.fail(`Try again moved while it could be pressed: drawn at ${places.slice(0, 40).join(", ")} px from the top`);
   return `her turn failed and MOSS showed Try again; one press sent the same words once more (in her conversation 1, then 2 times), the next turn completed ("${said.slice(0, 50)}"), and the button went`;
 }

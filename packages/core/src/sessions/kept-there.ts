@@ -21,7 +21,7 @@ export const KEPT_ACTS: Readonly<Record<string, "id" | "session">> = {
   [M.sessionCompact.name]: "id", [M.sessionAnswer.name]: "id", [M.sessionResend.name]: "session", [M.sessionComposerOffers.name]: "id", [M.modelsList.name]: "session",
   [M.sessionOffers.name]: "id", [M.sessionTakeBack.name]: "id", [M.sessionSendWaiting.name]: "id",
   [M.sessionAddFolder.name]: "id", [M.sessionRemoveFolder.name]: "id", [M.sessionSetStyle.name]: "id", [M.sessionSetCompactAt.name]: "id",
-  [M.sessionKeepAwake.name]: "id", [M.sessionSetPlugin.name]: "id", [M.sessionConnectors.name]: "id",
+  [M.sessionKeepAwake.name]: "id", [M.sessionSetPlugin.name]: "id", [M.sessionConnectors.name]: "id", [M.sessionContext.name]: "id",
 };
 /** One act for the keeper. `phone`: it came from the person's phone, which may choose only what its composer offers. */
 export const KeptAct = z.object({ method: z.string().max(64), params: z.record(z.string(), z.unknown()), phone: z.literal(true).optional() });
@@ -72,8 +72,8 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
 const At = z.number().finite().nonnegative();
 const Told = z.object({
   id: SessionId,
-  title: z.string().max(400).optional(), titleBy: z.enum(["user", "spawn", "engine"]).optional(), pinned: z.boolean().optional(), transcript: z.enum(["short", "all"]).optional(), archived: z.boolean().optional(), archivedWhy: z.string().max(300).optional(),
-  at: z.object({ title: At.optional(), pinned: At.optional(), archived: At.optional(), transcript: At.optional() }),
+  title: z.string().max(400).optional(), titleBy: z.enum(["user", "spawn", "engine"]).optional(), pinned: z.boolean().optional(), label: z.string().max(200).optional(), transcript: z.enum(["short", "all"]).optional(), pins: z.array(z.number().int().nonnegative()).max(50).optional(), seen: z.number().int().nonnegative().optional(), archived: z.boolean().optional(), archivedWhy: z.string().max(300).optional(),
+  at: z.object({ title: At.optional(), pinned: At.optional(), archived: At.optional(), transcript: At.optional(), pins: At.optional(), label: At.optional() }),
   settings: z.object({ model: z.string().max(256).optional(), effort: z.string().max(128).optional(), level: z.string().max(32).optional(), awake: z.literal(true).optional() }).optional(),
 });
 /** Sessions told in one call. */

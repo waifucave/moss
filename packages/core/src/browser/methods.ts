@@ -147,7 +147,7 @@ export function browserStreamDataHandlers(getService: () => BrowserService | und
       const p = BROWSER_METHODS.browserStreamData.params.safeParse(raw);
       if (!p.success) throw new MossRpcError(ERR.INVALID_PARAMS, "browser.stream.data takes a stream and a chunk");
       const service = getService();
-      if (service === undefined) throw new MossRpcError(ERR.RETRY, "the browser isn't up yet");
+      if (service === undefined) throw new MossRpcError(ERR.RETRY, "the browser isn't up yet", { code: "not_yet" });
       const chunk = chunkOf(p.data.chunk);
       if (chunk === undefined) throw new MossRpcError(ERR.INVALID_PARAMS, "the chunk isn't what its kind says");
       service.streamData(p.data.stream, chunk);

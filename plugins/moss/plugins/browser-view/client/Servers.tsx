@@ -1,5 +1,5 @@
 // "Preview your app instead?" on an empty page: looks for the session's web servers once the person asks, and lists them. One of this environment opens with a press;
-// one that can't be opened from here says where it is and why.
+// one of another environment too, as the live picture of its page there, and says where it runs. One only the session's commands reach can't be opened, and says so.
 import { useEffect, useRef, useState } from "react";
 import { S } from "./strings";
 
@@ -10,7 +10,7 @@ export interface Found { servers: readonly FoundServer[]; notice?: string }
 /** An address as a person says it: `localhost:5173`. */
 export const addressOf = (url: string): string => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
-export function Servers({ look, onOpen }: { look: () => Promise<Found>; onOpen: (url: string) => void }) {
+export function Servers({ look, onOpen }: { look: () => Promise<Found>; onOpen: (server: FoundServer) => void }) {
   const [state, setState] = useState<Found | "looking" | undefined>(undefined);
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -25,9 +25,9 @@ export function Servers({ look, onOpen }: { look: () => Promise<Found>; onOpen: 
       {found !== undefined && found.servers.length > 0 && (
         <ul className="cl-browser__server-list" aria-label={S.servers.list}>
           {found.servers.map((s) => {
-            const why = s.elsewhere !== undefined ? S.servers.elsewhere(s.elsewhere) : s.inside === true ? S.servers.inside : undefined;
-            const words = <><span className="cl-browser__server-address">{addressOf(s.url)}</span><span className="cl-browser__server-title">{why ?? s.title}</span></>;
-            return <li key={s.url}>{why === undefined ? <button type="button" className="cl-browser__server" onClick={() => onOpen(s.url)}>{words}</button> : <div className="cl-browser__server">{words}</div>}</li>;
+            const about = s.inside === true ? S.servers.inside : s.elsewhere !== undefined ? S.servers.elsewhere(s.title, s.elsewhere) : s.title;
+            const words = <><span className="cl-browser__server-address">{addressOf(s.url)}</span><span className="cl-browser__server-title">{about}</span></>;
+            return <li key={s.url}>{s.inside !== true ? <button type="button" className="cl-browser__server" onClick={() => onOpen(s)}>{words}</button> : <div className="cl-browser__server">{words}</div>}</li>;
           })}
         </ul>
       )}

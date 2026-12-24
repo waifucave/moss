@@ -251,6 +251,13 @@ describe("the browser's views and frames", () => {
     const o = (await t.call(code.c, "browser.view.open", { tab: "own-tab", ...vp })) as { stream: string };
     await t.call(code.c, "browser.view.close", { stream: o.stream });
     expect(released).toEqual(["bot-tab"]);
+    // A view that only watches (a small window above other apps) is nobody's hold: its end gives nothing back, and it takes no input.
+    held.add("own-tab");
+    const w = (await t.call(code.c, "browser.view.open", { tab: "own-tab", ...vp, watch: true })) as { stream: string };
+    await expect(t.call(code.c, "browser.view.input", { stream: w.stream, events: [] })).rejects.toThrow();
+    await t.call(code.c, "browser.view.close", { stream: w.stream });
+    expect(released).toEqual(["bot-tab"]);
+    held.delete("own-tab");
     // The window goes (closed, or the app quit): a held tab it showed is given back.
     held.add("bot-tab");
     await t.call(moss.c, "browser.view.open", { tab: "bot-tab", ...vp });

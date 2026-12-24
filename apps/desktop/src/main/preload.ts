@@ -50,6 +50,19 @@ if (isRoot && location.pathname === "/menu.html") {
     open: id => ipcRenderer.invoke("moss:code-menu", { action: "open", active: active(), id }),
   };
   contextBridge.exposeInMainWorld("codeMenu", menu);
+} else if (isRoot && location.pathname === "/float.html") {
+  // The floating picture's page (float/): its picture and its few signs, and nothing else of the app.
+  const paused = (on: unknown): void => { document.documentElement?.toggleAttribute("data-moss-paused", on === true); document.dispatchEvent(new Event("moss:visibilitychange")); };
+  ipcRenderer.on("moss:window-paused", (_event, on: unknown) => paused(on));
+  const bridge: import("../float").FloatBridge = {
+    ownCorner: process.platform !== "win32",
+    say: (m) => ipcRenderer.send("moss:float", m),
+    onMessage: (fn) => { ipcRenderer.on("moss:float", (_event, m) => fn(m)); },
+    watch: () => ipcRenderer.invoke("moss:float-watch"),
+    write: (session, bytes) => ipcRenderer.invoke("moss:float-write", session, bytes),
+    consumed: (session, bytes) => ipcRenderer.send("moss:float-consumed", session, bytes),
+  };
+  contextBridge.exposeInMainWorld("mossFloat", bridge);
 } else if (isRoot || isLayer) {
   const markPaused = (paused: unknown): void => {
     const on = paused === true;
@@ -107,7 +120,7 @@ if (isRoot && location.pathname === "/menu.html") {
     terminalInput: (mount, terminalId, input) => ipcRenderer.invoke("moss:terminal-input", { mount, terminalId, input }),
     dragOffer: (mount, offer) => ipcRenderer.invoke("moss:drag-offer", { mount, offer }),
     dragClaim: (mount, token) => ipcRenderer.invoke("moss:drag-claim", { mount, token }),
-    appView: (mount, call, rect) => ipcRenderer.invoke("moss:app-view", { mount, session: call.session, callId: call.callId, rect }),
+    appView: (mount, call, rect, gone) => ipcRenderer.invoke("moss:app-view", { mount, session: call.session, callId: call.callId, rect, ...(gone === true ? { gone } : {}) }),
     sealedFrame: (mount, cardId, element, look, tokens) => ipcRenderer.invoke("moss:sealed-frame", { mount, cardId, element, ...(look !== undefined ? { look } : {}), ...(tokens !== undefined ? { tokens } : {}) }),
     cardKey: (mount, cardId) => ipcRenderer.invoke("moss:card-key", { mount, cardId }),
     cardNote: (mount, cardId, text) => ipcRenderer.invoke("moss:card-note", { mount, cardId, text }),

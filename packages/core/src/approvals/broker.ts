@@ -87,9 +87,9 @@ export interface MossApprovalRequest extends ApprovalRequest {
   headlineByBot?: string;
   /** A question whether the asker may use an app, or the person's mouse and keyboard (`app-access.ts`): the card's mark, the
    *  app's row in Settings, and its one question, which the broker words with the bot's name as the user sees it ("Allow Alpha
-   *  to use TextEdit?"). `who`: the asker's name where it is no bot; `on`: the app's environment, when it isn't the conversation's. Never from a
+   *  to use TextEdit?"). `who`: the asker's name where it is no bot; `title`: the whole question, where the card asks something else about that app (browser-choice.ts); `on`: the app's environment, when it isn't the conversation's. Never from a
    *  requester outside the core. */
-  access?: { kind: AccessKind; row: string; name: string; who?: string; on?: string };
+  access?: { kind: AccessKind; row: string; name: string; who?: string; on?: string; title?: string };
 }
 
 /** A bot's name as the user sees it: in the app's language when the name has one, else its English, the usual
@@ -142,6 +142,8 @@ export interface MossApprovalBrokerOptions {
   /** The kind a paired device was recorded with at pairing (`registry.get(id)?.kind`): what decides who is a computer for a
    *  computers-only card. Without it no paired device is one. */
   deviceKind?: (device: string) => string | undefined;
+  /** Whether a session is a run of the person's own coding routine, whose cards wait for them (rule 6, `codingRoutineRun`). */
+  routineRun?: (session: string) => boolean;
   /** Whether the person answers approvals on their phones too (Settings, on unless they turned it off): off, no phone is sent a card or answers one. */
   phonesAnswer?: () => boolean;
   log?: (line: string) => void;
@@ -187,6 +189,7 @@ export class MossApprovalBroker implements ApprovalBroker {
   readonly #localDevice: string | undefined;
   readonly #deviceKind: ((device: string) => string | undefined) | undefined;
   readonly #phonesAnswer: (() => boolean) | undefined;
+  readonly #routineRun: ((session: string) => boolean) | undefined;
   readonly #store: RuleStore | undefined;
   readonly #log: (line: string) => void;
   /** The bot side's names (`setBotNames`), for a headline that names the bot. */
@@ -200,6 +203,7 @@ export class MossApprovalBroker implements ApprovalBroker {
   readonly #listeners = new Listeners<ApprovalEvent>();
 
   constructor(opts: MossApprovalBrokerOptions) {
+    this.#routineRun = opts.routineRun;
     this.#clock = opts.clock;
     this.#levels = opts.levels ?? (() => DEFAULT_LEVEL);
     this.#fence = opts.fence;
@@ -446,6 +450,7 @@ export class MossApprovalBroker implements ApprovalBroker {
 
   /** "Allow Alpha to use TextEdit?", or "… on Laptop?" for an app on another environment: the whole question of a card about an app. */
   #accessQuestion(req: ApprovalRequest, access: NonNullable<MossApprovalRequest["access"]>): string {
+    if (access.title !== undefined) return plainOf(access.title.toWellFormed());
     const who = access.who ?? (req.bot === undefined ? "MOSS Code" : this.#botName(req.bot));
     return plainOf(`Allow ${who.toWellFormed()} to use ${access.name.toWellFormed()}${access.on === undefined ? "" : ` on ${access.on.toWellFormed()}`}?`);
   }
@@ -504,7 +509,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     const issuedAt = this.#clock.now();
     // rule 6; `waitsForUser` holds only for a sensitive change (the cloud cards): a plugin's `confirm` always expires.
     // A held card (`raiseHeld`) never does: nothing waits on it, and the person answers whenever they like.
-    const expires = held ? false : req.kind === "change" && (req as MossApprovalRequest).waitsForUser === true ? false : cardExpires(req.kind, req.origin);
+    const expires = held ? false : req.kind === "change" && (req as MossApprovalRequest).waitsForUser === true ? false : cardExpires(req.kind, req.origin, req.session !== undefined && this.#routineRun?.(req.session) === true);
     const once = ALWAYS_CARD_KINDS.includes(req.kind) || req.binds !== undefined || req.boundCard !== undefined; // rules 1 and 9
     const access = (req as MossApprovalRequest).access;
     const folderOffer = this.#outsideRoots(req) ? (req as MossApprovalRequest).folderOffer : undefined;

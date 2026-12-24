@@ -55,7 +55,7 @@ import { DEFAULT_BOT_ID } from "./default-bot";
 import { registerBotOwnership } from "../runtime-sdk/turn-loop/only-backends";
 import { TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-loop/input";
 import { brokerCardOpener, type CardOpener } from "../devices/rpc";
-import { sessionDeletionMethods } from "../deletion/session-rpc";
+import { deleteKeptHere, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
 import { botDeletionMethods } from "../deletion/bot-rpc";
 import { finishSessionDeletions } from "../deletion/session-files";
 import { mossSessions } from "../runtime-sdk/sessions";
@@ -88,7 +88,7 @@ export interface AgentHooks {
   /** `session.setStyle`. */
   setAgentStyle?(id: string, style: string): Promise<void>;
   /** `session.setCompactAt`. */
-  setAgentCompactAt?(id: string, at: number | null): Promise<void>;
+  setAgentCompactAt?(id: string, size: number | null): Promise<void>;
   /** `session.setLevel` on an agent or coding session: says when the new level applies. */
   setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
   /** A session's own plugins changed. */
@@ -169,6 +169,8 @@ export interface BotSideOptions {
   replyRefusal?: (sessionId: string, realPath: string) => Promise<string | undefined>;
   /** The person's session icons, the one store the daemon also gives the settings sync. */
   icons?: DurableSessionHostOptions["icons"];
+  /** What the person says about their projects, the one store the daemon also gives its sync. */
+  projects?: DurableSessionHostOptions["projects"];
   /** The provider check for bots' plugin-chosen models (provider-consent.ts); by default one over this side's grants,
    *  which refuses a plugin's provider when there's no broker to ask. A test's seam. */
   providerConsent?: BotProviderConsent;
@@ -212,7 +214,9 @@ export interface BotSide {
   /** `SendMessage` and `ListAgents` for one bot's session (or an agent's, through the bridge), with K's agent rows. */
   tools(sessionId: string): CoreToolDef[];
   /** Lane D's sessions methods, with K's `setAgentModel`. */
-  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "pictureThere" | "fileThere" | "actThere" | "askFile" | "settled" | "opened">> & { composer?: ComposerSources }): Record<string, MethodHandler>;
+  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "pictureThere" | "fileThere" | "actThere" | "askFile" | "settled" | "opened">> & { composer?: ComposerSources; deletion?: Pick<SessionDeletionMethodsDeps, "there" | "gone"> }): Record<string, MethodHandler>;
+  /** The person deleted a session this computer keeps, on another of theirs (`deleteKeptHere`). */
+  deleteKept(id: string): Promise<{ ok: true }>;
   /** Starts the bots (`BotService.start`). */
   start(): Promise<void>;
   /** Detaches everything, leaving it dormant on disk (a shutdown). */
@@ -397,6 +401,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.titles === undefined ? {} : { titles: o.titles }),
     ...(o.replyFiles === undefined ? {} : { replyFiles: o.replyFiles }),
     ...(o.icons === undefined ? {} : { icons: o.icons }),
+    ...(o.projects === undefined ? {} : { projects: o.projects }),
     ...(o.log === undefined ? {} : { log: o.log }),
     // An update's restart holds every turn (lane M's gate); what waits starts on its reopen, below.
     // No internet: what waits for the connection isn't started again before it is back, or the local model may answer.
@@ -558,6 +563,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       o.warn?.(`closing ${view.id}'s terminals failed: ${err instanceof Error ? err.message : String(err)}`);
     }
   });
+  let deletion: SessionDeletionMethodsDeps | undefined;
   return {
     gate, host, compaction, bots,
     ...(agents === undefined ? {} : { agents }),
@@ -604,6 +610,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       }
       return defs;
     },
+    deleteKept: async (id) => { if (deletion === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment."); return deleteKeptHere(deletion, id); },
     methods: (deps) => {
       const sessions = sessionsMethods({
         ...(deps.composer ? { composerModels: deps.composer.models } : {}),
@@ -644,7 +651,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       // Bots as engine data (lane BT): `bot.move.status` always; the record methods with records as the source.
       ...botRecordMethods({ bots, host, capHome: { home: o.home, now: () => o.clock.now() }, ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }), ...(o.pluginSettings?.views === undefined ? {} : { pluginSettingViews: o.pluginSettings.views.bind(o.pluginSettings) }) }),
       // The deletion lane: the person deletes a session or a bot's conversation (`session.delete`).
-      ...sessionDeletionMethods({ home: o.home, host, bots, computer: () => o.computer, now: () => o.clock.now(), openCard: deletionCards(o.approvals), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) }),
+      ...sessionDeletionMethods(deletion = { home: o.home, host, bots, computer: () => o.computer, now: () => o.clock.now(), openCard: deletionCards(o.approvals), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}), ...(deps.deletion ?? {}) }),
       // And a bot, listed or archived (`bot.delete`), beside the archive.
       ...botDeletionMethods({
         home: o.home, now: () => o.clock.now(), openCard: deletionCards(o.approvals), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}),

@@ -281,7 +281,8 @@ fun foldQuestions(messages: List<ChatMessage>): List<ChatMessage> {
 
 enum class SessionStatus { starting, ready, prompting, cancelling, idle, stopped, failed }
 
-data class SessionWaiting(val tasks: Int, val children: Int)
+/** [app]: the app the person is using, which the session waits for; nobody has to answer anything. */
+data class SessionWaiting(val tasks: Int, val children: Int, val app: String? = null)
 
 data class NeedsYou(val cards: Int, val questions: Int) {
     val total: Int get() = cards + questions
@@ -294,7 +295,7 @@ fun sessionMotion(status: SessionStatus, waiting: SessionWaiting?): SessionMotio
     SessionStatus.stopped, SessionStatus.failed -> SessionMotion.ended
     SessionStatus.starting, SessionStatus.prompting, SessionStatus.cancelling -> SessionMotion.running
     SessionStatus.ready, SessionStatus.idle ->
-        if (waiting != null && waiting.tasks + waiting.children > 0) SessionMotion.waiting else SessionMotion.still
+        if (waiting != null && (waiting.tasks + waiting.children > 0 || waiting.app != null)) SessionMotion.waiting else SessionMotion.still
 }
 
 /** A session as `session.list` serves it (`SessionView`, the fields the phone draws). */
@@ -324,11 +325,19 @@ data class SessionRow(
     val codingProject: CodingProject? = null,
     /** A side chat: the coding session it stands beside. It is that session's, shown there and in no list of sessions. */
     val sideOf: String? = null,
+    /** The last of its events the person has seen, on any device: what came after it is new. `null`: never opened, or an older environment. */
+    val seen: Long? = null,
+    /** A chat: it has a folder of its own that says nothing to the person, so none is shown and it is listed with the chats. */
+    val chat: Boolean = false,
 ) {
+    /** What it is called while it has no title. */
+    val untitled: String get() = if (chat) "New chat" else "Untitled"
+    /** What stands beside its environment: its folder, or that it is a chat. */
+    val place: String get() = if (chat) "Chat" else project
     val isProjectLead: Boolean get() = codingProject?.id == id
     val motion: SessionMotion get() = sessionMotion(status, waiting)
-    /** The working folder's last component, independent of membership in a named project. */
-    val project: String get() = root?.split("/")?.lastOrNull { it.isNotEmpty() } ?: ""
+    /** The working folder's last component, independent of membership in a named project. A chat has none. */
+    val project: String get() = root.takeUnless { chat }?.split("/")?.lastOrNull { it.isNotEmpty() } ?: ""
 }
 
 // Cards

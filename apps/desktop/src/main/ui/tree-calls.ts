@@ -30,6 +30,8 @@ import { sessionExport } from "./session-export";
 import { startOver } from "./start-over";
 import { BESIDE_CALLS, besideCall } from "./beside-calls";
 import { MOVE_CALLS, moveCall } from "./move-calls";
+import { PROJECT_CALLS, projectCall } from "./project-calls";
+import { ROUTINE_CALLS, routineCall } from "./routine-calls";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
@@ -153,6 +155,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.outputs": SESSION_READ,
   "session.context": SESSION_READ,
   // Made for the person by the light model, nothing sent and nothing changed; it costs a little, so only a part that works on sessions asks.
+  "session.pins": SESSION_READ,
   "session.nextMessages": { disposition: READ, needs: SESSIONS_WORK },
   "session.connectors": SESSION_READ,
   // What the session's message box can do: its agent's commands, whether a message joins the running turn, what still waits.
@@ -191,6 +194,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.clearTasks": press(SESSIONS_WORK),
   // The person's own list: a session renamed, pinned, archived or taken back.
   "session.organize": press(SESSIONS_WORK),
+  // An answer pinned under it, or taken off.
+  "session.pin": press(SESSIONS_WORK),
   // The session the person has open is read; it changes nothing but its mark in the list, and comes without a press.
   "session.read": read(SESSIONS_READ),
   // One session's own switches: its environment stays awake for it, a plugin off for it.
@@ -202,6 +207,14 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // A file a reply listed: opened or shown in its folder at the press; whether it is still there is a read (`listing` below).
   "session.replyFileOpen": press(SESSIONS_WORK),
   "session.folderOpen": press(SESSIONS_WORK),
+  // The library, over every coding session: its list, a small preview and one file to show are reads (what is in a file asks for
+  // `files` too); a file is opened at the press.
+  "library.list": { ...read(SESSIONS_READ), chat: NOT_A_SETTING.session },
+  "library.preview": { ...read(SESSIONS_READ), needsAll: ["files"], chat: NOT_A_SETTING.session },
+  "library.read": { ...read(SESSIONS_READ), needsAll: ["files"], chat: NOT_A_SETTING.session },
+  "library.own": { ...read(SESSIONS_READ), chat: NOT_A_SETTING.session },
+  "library.place": { ...read(SESSIONS_WORK), needsAll: ["files"], chat: NOT_A_SETTING.session },
+  "library.open": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.session },
   "session.programs": read(SESSIONS_WORK),
   // The session as a file, where the person puts it in main's own save dialog (`session-export.ts`): what a reader of it sees.
   "session.export": { ...press(SESSIONS_READ), chat: NOT_A_SETTING.session },
@@ -241,6 +254,21 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "agent.listOutside": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   "agent.adoptOutside": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   "agent.finishProject": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  // The person's coding projects (`project-calls.ts`): made and changed by their own press; a folder comes as a pick token.
+  "projects.list": read(SESSIONS_READ),
+  "projects.get": read(SESSIONS_READ),
+  "projects.openSession": read(SESSIONS_READ),
+  "projects.create": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "projects.edit": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  // Their coding routines (`routine-calls.ts`), the same way.
+  "coderoutines.list": read(SESSIONS_READ),
+  "coderoutines.get": read(SESSIONS_READ),
+  "coderoutines.openRun": read(SESSIONS_READ),
+  "coderoutines.create": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "coderoutines.edit": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "coderoutines.delete": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "coderoutines.runNow": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "coderoutines.stop": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   // What a start page offers before a session exists (spec revision 20, §9.5): the models and efforts of an agent, and what
   // the person started last (the folders never reach the page: `ui.pick {recent}` gives them as tokens).
   // "Open in MOSS" (spec revision 20, §9.5): the person's press opens a place in the other program (this app is MOSS Code; the
@@ -789,6 +817,14 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   if (START_CALLS.has(r.method) && obj(r.params).computer !== undefined && part.startsWith(MOSS_TREE + "/")) return startCall(r, part, c, has);
   if (START_CALLS.has(r.method) && !["agent.start", "agent.backends", "agent.options"].includes(r.method)) throw r.refuse(part.startsWith(MOSS_TREE + "/") ? "which environment?" : "Choosing an environment's folders is MOSS Code's own new session page's.");
   if (r.method === "agent.start") return agentStart(r, part, c);
+  if (PROJECT_CALLS.has(r.method)) {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Projects are MOSS Code's own.");
+    return projectCall(r, part, c);
+  }
+  if (ROUTINE_CALLS.has(r.method)) {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Coding routines are MOSS Code's own.");
+    return routineCall(r, part, c);
+  }
   if (BESIDE_CALLS.has(r.method)) {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Side chats and branches are MOSS Code's own.");
     return besideCall(r, has);

@@ -4,7 +4,7 @@
 import type { ActivityState, BotFace, ChatReach, ToolAvailability } from "@waifucave/moss-protocol";
 import type { AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
 import { modelEnds } from "@waifucave/moss-plugin-sdk/session-words";
-import type { RemoteScreenPort } from "./remote-screen";
+import type { RemoteScreenPort } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import type { TabTakeOver } from "./take-over";
 
 /** A face's pinned traits (§6.9, lane BT's record): shape, colour, eyes and temper, each optional, the rest from the name. */
@@ -393,7 +393,8 @@ export interface BotSetting {
   type: "string" | "number" | "boolean" | "enum" | "color" | "secret";
   title: string;
   description?: string;
-  options?: { value: string; title: string }[];
+  /** `detail`: a few words beside it, such as its price; `help`: a sentence shown while it is the one picked. */
+  options?: { value: string; title: string; detail?: string; help?: string }[];
   min?: number;
   max?: number;
   value?: unknown;

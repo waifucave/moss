@@ -2893,7 +2893,17 @@
               "session.act",
               "session.told",
               "session.begin",
-              "session.file"
+              "session.file",
+              "session.made",
+              "session.delete",
+              "projects.begin",
+              "projects.get",
+              "projects.states",
+              "projects.follow",
+              "projects.finish",
+              "coderoutines.list",
+              "coderoutines.get",
+              "coderoutines.do"
             ]
           },
           "params": {
@@ -2964,7 +2974,8 @@
               "session.servers",
               "session.points",
               "session.pointLook",
-              "session.goBack"
+              "session.goBack",
+              "session.openPage"
             ]
           },
           "params": {
