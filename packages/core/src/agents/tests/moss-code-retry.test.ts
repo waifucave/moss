@@ -1,6 +1,6 @@
-// A provider that can't be reached (no internet, a server that is down): MOSS's coding agent asks it again by itself, and whoever has the session open
-// is told. The real runtime against an address nobody answers at, then one that does. (clover-sdk 0.0.143 tells the first time at once and keeps the others
-// back until the provider answered, `retryEvents` in its Anthropic adapter: once it tells them as they come, this row can ask for more than one.)
+// A provider that can't be reached (no internet, a server that is down): MOSS's coding agent asks it again by itself, and the session is told how often.
+// The real runtime against an address nobody answers at, then one that does. (clover-sdk 0.0.143 keeps its word of it back until the provider answered,
+// `retryEvents` in its Anthropic adapter; once it says each as it comes, `told` can be asked for before the server is there.)
 import { afterEach, expect, test } from "bun:test";
 import type { Options, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import { MOSS_CODE_ID, MossCodeBackend, type ProviderRetry } from "../moss-code/backend";
@@ -48,16 +48,17 @@ function make(spawn: SpawnClaudeCodeProcess, url: string, told: [string, Provide
 }
 
 describeWithEmbeddedRuntime("MOSS's coding agent and a provider that can't be reached", (spawn) => {
-  test("that it is asked again is told, with no status when nobody answered; once it answers the turn goes on", async () => {
+  test("it is asked again by itself and the turn goes on once it answers; the session is told of it, with no status where nobody answered", async () => {
     const port = serve(0).port!;
     await server!.stop(true);
     const told: [string, ProviderRetry][] = [];
     const w = make(spawn, `http://127.0.0.1:${port}`, told);
     const id = (await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello" })).sessionId;
-    await waitFor(() => told.length >= 1, "it is asked again", 30_000);
-    expect(told[0]).toMatchObject([id, { attempt: 1, maxRetries: 10, status: null }]);
+    await Bun.sleep(1_500);
+    expect(w.host.history(id).some((r) => r.type === "turn_ended")).toBe(false);
     serve(port);
     await waitFor(() => w.host.history(id).some((r) => r.type === "turn_ended"), "the answer", 60_000);
     expect(w.host.history(id).flatMap((r) => (r.type === "turn_ended" ? [r.end] : []))[0]).toMatchObject({ reason: "end_turn", text: "It answers." });
+    expect(told[0]).toMatchObject([id, { attempt: 1, maxRetries: 10, status: null }]);
   }, 120_000);
 });
