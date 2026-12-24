@@ -527,6 +527,36 @@ async function zoom(s: Ctx, canvas: Doc, delta: number): Promise<void> {
   await sleep(150);
 }
 
+/** The blocks' boxes in the window, and what the canvas's own box is scrolled by: the browser's doing, never the canvas's. */
+const whereItStands = (canvas: Doc) => canvas.eval<string>(`(() => { const v = document.querySelector('.cv-viewport'); const r = v.getBoundingClientRect(); const t = document.querySelector('.cv-world').style.transform;
+  return 'the box ' + [r.left, r.top, r.right, r.bottom].map(Math.round) + ' scrolled by ' + Math.round(v.scrollLeft) + ',' + Math.round(v.scrollTop) + ', the canvas at ' + t + ', blocks at ' + [...document.querySelectorAll('.cv-node')].map((n) => { const b = n.getBoundingClientRect(); return Math.round(b.left) + ',' + Math.round(b.top); }).join(' '); })()`);
+
+/** The keyboard goes to a block below the window, and the canvas is zoomed out: the block is shown, and the sessions stay in view (they once
+ *  all left it: the browser had scrolled the canvas's box to the block, which the canvas knew nothing of). Then the zoom as it was. */
+async function focusFarBlock(s: Ctx, canvas: Doc): Promise<string> {
+  const { x } = s;
+  const ends = () => canvas.eval<{ first: string; last: string; top: number; rows: number }>(`(() => { const n = [...document.querySelectorAll('.cv-node')].map((e) => ({ id: e.dataset.block, top: e.getBoundingClientRect().top })).sort((a, b) => a.top - b.top);
+    return { first: n[0].id, last: n[n.length - 1].id, top: n[0].top, rows: n[n.length - 1].top - n[0].top }; })()`);
+  const doc = await canvas.session();
+  const vp = (await s.cdp.centerOf(doc, ".cv-viewport"))!;
+  const height = await canvas.eval<number>("innerHeight");
+  // The first block low in the window, every other one below it.
+  for (let i = 0; i < 20; i++) {
+    const { top } = await ends();
+    if (Math.abs(top - (height - 170)) <= 2) break;
+    await s.cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...vp, deltaX: 0, deltaY: Math.max(-400, Math.min(400, Math.round(top - (height - 170)))) }, doc);
+    await sleep(150);
+  }
+  const { last, rows } = await ends();
+  if (rows < 400) x.fail(`the blocks stand too close for one to be out of view below (${Math.round(rows)} px)`);
+  await canvas.eval(`document.querySelector('[data-block="${last}"] .cv-head').focus()`);
+  await canvas.waitFor("the block the keyboard is on, brought into view", inView(last), 5_000).catch(async () => x.fail(`the block the keyboard went to isn't in view (${await whereItStands(canvas)})`));
+  for (let i = 0; i < 12; i++) await zoom(s, canvas, 15);
+  if (!(await canvas.eval<boolean>(inView(last)))) x.fail(`the canvas zoomed out shows nothing of the block the keyboard is on (${await whereItStands(canvas)})`);
+  for (let i = 0; i < 8; i++) await zoom(s, canvas, -15);
+  return "the keyboard on a block below the window brought it into view, and it stayed there zoomed out";
+}
+
 /** Drags `upper` to a place free of every other block, with room above for its open card, and `lower` right under it (14 of the
  *  canvas's own pixels between them). Both are in view first (zoomed out as far as that takes), and where each came to rest is read. */
 async function stack(s: Ctx, canvas: Doc, upper: string, lower: string): Promise<void> {
@@ -555,11 +585,14 @@ async function stack(s: Ctx, canvas: Doc, upper: string, lower: string): Promise
       if (!rects.some((r) => r.left < x + w && x - 30 * k < r.right && r.top < y + below && y - above < r.bottom)) return { x, y };
     return null; })()`);
   let at: { x: number; y: number } | null = null;
+  const out: string[] = [];
   for (let i = 0; i < 12; i++) {
-    if ((await canvas.eval<boolean>(inView(upper))) && (await canvas.eval<boolean>(inView(lower))) && (at = await free()) !== null) break;
+    out.length = 0;
+    for (const id of [upper, lower]) if (!(await canvas.eval<boolean>(inView(id)))) out.push(id);
+    if (out.length === 0 && (at = await free()) !== null) break;
     await zoom(s, canvas, 15);
   }
-  if (at === null) s.x.fail("no free place on the canvas for two blocks, however far it is zoomed out");
+  if (at === null) s.x.fail(`${out.length > 0 ? `${out.join(" and ")} not in view` : "both blocks in view, but no free place for them"}, however far the canvas is zoomed out (${await whereItStands(canvas)})`);
   await drag(upper, at!.x, at!.y);
   const u = await boxOf(upper);
   const k = u.w / 252;
@@ -606,6 +639,8 @@ async function blockRow(s: Ctx, cp: CpState): Promise<string> {
   // The bot's block right under the other one, both dragged there: the open card then has no room below and rises, and the block
   // under it must still take its press.
   const bot = await canvas.waitFor<string>("a bot's block", "document.querySelector('.cv-node[data-type=bot]')?.getAttribute('data-block') ?? null", 30_000);
+  const far = await focusFarBlock(s, canvas);
+  await bringIntoView(s, canvas, cp.other!);
   await stack(s, canvas, cp.other!, bot);
   await canvas.click(`[data-block="${cp.other}"] .cv-head`);
   await canvas.type(`[data-block="${cp.other}"] .cv-composer__field`, "CANVAS-COMPOSER: from the canvas");
@@ -626,7 +661,7 @@ async function blockRow(s: Ctx, cp: CpState): Promise<string> {
   const mossDoc = new Doc(x, s.mossCdp!, (u) => u.startsWith("moss-app://app/"), "MOSS's window");
   const botId = bot.replace(/^bot:/, "");
   await mossDoc.waitFor("MOSS showing the bot's conversation", `!!document.querySelector('[data-bot-row="${botId}"][aria-current=true]')`, 60_000);
-  return `after a real drag of ${cp.made}'s block one press opened ${cp.other}'s, and Enter on a focused block opened it; the composer of ${cp.other}'s block sent as the user (${said.type}); ${bot}'s block's Open in MOSS showed ${botId}'s conversation in MOSS`;
+  return `after a real drag of ${cp.made}'s block one press opened ${cp.other}'s, and Enter on a focused block opened it; ${far}; the composer of ${cp.other}'s block sent as the user (${said.type}); ${bot}'s block's Open in MOSS showed ${botId}'s conversation in MOSS`;
 }
 
 /** The sidebar's glass must let at least this much of a magenta ground through (the mean of R−G and B−G, 0 to 255): a 70%
