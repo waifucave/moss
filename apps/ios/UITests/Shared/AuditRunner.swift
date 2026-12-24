@@ -267,13 +267,18 @@ enum AuditRunner {
 
     /// Scrolls the boxes the element stands in until it is wholly in view, as a finger would. Nil when it can't be brought there.
     static func bringIntoView(_ element: XCUIElementSnapshot, _ app: XCUIApplication) throws -> XCUIElementSnapshot? {
-        var last: CGRect?
+        var last: CGRect?, still = 0
         for _ in 0..<8 {
             guard let found = find(element, near: last, in: try app.snapshot()) else { return nil }
             let now = found.element
             guard let box = boxCutting(now, within: found.within) else { return now }
-            // The box didn't move: it doesn't scroll, or not that far.
-            if let last, abs(last.minX - now.frame.minX) < 1, abs(last.minY - now.frame.minY) < 1 { return nil }
+            // Three drags that didn't move it: it doesn't scroll, or not that far. One alone says less: it once moved nothing in a box that scrolls
+            // (run 51649771785), and the next try's drag did.
+            if let last, abs(last.minX - now.frame.minX) < 1, abs(last.minY - now.frame.minY) < 1 {
+                still += 1
+                print("IW AUDIT DRAG \(firstLine(element.label)): not moved by \(still) of 3")
+                if still == 3 { return nil }
+            } else { still = 0 }
             guard let way = pull(now.frame, into: box) else { return nil }
             last = now.frame
             let screen = app.frame.insetBy(dx: 4, dy: 4)
@@ -282,6 +287,7 @@ enum AuditRunner {
             corner.withOffset(CGVector(dx: way.from.x, dy: way.from.y))
                 .press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: to.x, dy: to.y)), withVelocity: .slow, thenHoldForDuration: 0.3)
             Thread.sleep(forTimeInterval: 0.5)
+            settle(app, name: "drag", size: nil)
         }
         return nil
     }
