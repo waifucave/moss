@@ -27,30 +27,30 @@ const HALF_HOUR = 1_800_000;
 /** In the order a part runs them. */
 export const FENCE_FILES: readonly FenceFile[] = [
   // Lane PW: no placeholder folders in the home (srt-win patch 0006), first in its part, on the home as setup left it.
-  { path: e2e("win-no-placeholders"), marker: "no-placeholders", timeoutMs: HALF_HOUR, fails: "the home's no-placeholder rows failed", slices: [{ part: "rows-a" }] },
+  { path: e2e("win-no-placeholders"), marker: "no-placeholders", timeoutMs: HALF_HOUR, fails: "the home's no-placeholder rows failed", slices: [{ part: "home" }] },
   // Lane PW: a folder made in the home after the engine started is readable to the next command (srt-win patch 0008).
-  { path: e2e("win-new-folders"), marker: "new-folders", timeoutMs: HALF_HOUR, fails: "the new-folder rows failed", slices: [{ part: "rows-a" }] },
+  { path: e2e("win-new-folders"), marker: "new-folders", timeoutMs: HALF_HOUR, fails: "the new-folder rows failed", slices: [{ part: "home" }] },
   // Lane PW: a bot's Bash at the fully automatic level, on the account as it is.
-  { path: e2e("win-automatic-level"), marker: "automatic-level", timeoutMs: HALF_HOUR, fails: "a bot's Bash at the fully automatic level failed", slices: [{ part: "rows-a" }] },
+  { path: e2e("win-automatic-level"), marker: "automatic-level", timeoutMs: HALF_HOUR, fails: "a bot's Bash at the fully automatic level failed", slices: [{ part: "home" }] },
   // Lane PW: the folder of the sessions without a bot (`scratch\_`) is written only by its own session.
-  { path: e2e("win-store-scratch"), marker: "store-scratch", timeoutMs: HALF_HOUR, fails: "the folder of the sessions without a bot was written by a bot's command, or its rows failed,", slices: [{ part: "rows-a" }] },
+  { path: e2e("win-store-scratch"), marker: "store-scratch", timeoutMs: HALF_HOUR, fails: "the folder of the sessions without a bot was written by a bot's command, or its rows failed,", slices: [{ part: "home" }] },
   // Lane PW3: the person's Read deny rules in the shells of bots, their children, a routine and another environment.
-  { path: e2e("win-bots-read-rules"), marker: "bots-read-rules", timeoutMs: HALF_HOUR, fails: "the Read rules in bots' shells failed", slices: [{ part: "rows-a" }] },
+  { path: e2e("win-bots-read-rules"), marker: "bots-read-rules", timeoutMs: HALF_HOUR, fails: "the Read rules in bots' shells failed", slices: [{ part: "bots" }] },
   // Lane M16: a bot's command the person allowed, run by MOSS in the background, writes in the bot's folder and is refused outside its reach.
-  { path: "test/fence/approved-run-fence.test.ts", marker: "approved-run", timeoutMs: HALF_HOUR, fails: "a command the person allowed didn't write in the bot's folder, or wasn't refused outside its reach,", slices: [{ part: "rows-a" }] },
+  { path: "test/fence/approved-run-fence.test.ts", marker: "approved-run", timeoutMs: HALF_HOUR, fails: "a command the person allowed didn't write in the bot's folder, or wasn't refused outside its reach,", slices: [{ part: "bots" }] },
+  // Lane PW2: a pool account's loopback.
+  { path: e2e("win-loopback"), marker: "loopback", timeoutMs: HALF_HOUR, fails: "a bot's loopback rows failed", slices: [{ part: "bots" }] },
   // Lane PW: a fenced command's PATH and tools, and the write roots' run-later folders, links and forgets.
-  { path: e2e("win-path"), marker: "win-path", timeoutMs: HALF_HOUR, fails: "the PATH and write-root rows failed", slices: [{ part: "rows-b" }] },
+  { path: e2e("win-path"), marker: "win-path", timeoutMs: HALF_HOUR, fails: "the PATH and write-root rows failed", slices: [{ part: "path" }] },
   // Lane PW2: the person's Read deny rules in a coding session's Bash.
-  { path: e2e("win-read-rules"), marker: "read-rules", timeoutMs: HALF_HOUR, fails: "the person's Read deny rules failed in a coding session's Bash", slices: [{ part: "rows-b" }] },
+  { path: e2e("win-read-rules"), marker: "read-rules", timeoutMs: HALF_HOUR, fails: "the person's Read deny rules failed in a coding session's Bash", slices: [{ part: "rules" }] },
   // Lane PW3: a bot's file tools at a path that goes through a junction in its scratch.
-  { path: e2e("win-tool-junction"), marker: "tool-junction", timeoutMs: HALF_HOUR, fails: "the file tools through a junction rows failed", slices: [{ part: "rows-b" }] },
+  { path: e2e("win-tool-junction"), marker: "tool-junction", timeoutMs: HALF_HOUR, fails: "the file tools through a junction rows failed", slices: [{ part: "rules" }] },
   // The suite itself. Its rows run in the administrator's job too (`e2e` in the workflow), in the same parts.
   { path: e2e("win-fenced"), marker: "win-fenced", timeoutMs: 900_000, fails: "the fenced suite failed", slices: [
     { part: "suite-a" },
     { from: "the heal's mechanics on a real runner", part: "suite-b" },
   ] },
-  // Lane PW2: a pool account's loopback.
-  { path: e2e("win-loopback"), marker: "loopback", timeoutMs: HALF_HOUR, fails: "a bot's loopback rows failed", slices: [{ part: "suite-b" }] },
 ];
 
 /** Every part, in the files' order. */

@@ -219,7 +219,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [rows-a, rows-b, suite-a, suite-b]
+        part: [home, bots, path, rules, suite-a, suite-b]
     defaults:
       run:
         shell: pwsh
@@ -246,7 +246,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [rows-a, rows-b, suite-a, suite-b]
+        part: [home, bots, path, rules, suite-a, suite-b]
     defaults:
       run:
         shell: pwsh
