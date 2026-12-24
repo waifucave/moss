@@ -52,6 +52,7 @@ const basic = process.env.MOSS_RENDER_SCENES === "bot-blocks";
 const visual = process.env.MOSS_RENDER_SCENES === "openui-transcript";
 const tables = process.env.MOSS_RENDER_SCENES === "bot-tables";
 const screens = tables || process.env.MOSS_RENDER_SCENES?.startsWith("environment-screen") === true;
+const sentFiles = process.env.MOSS_RENDER_SCENES === "bot-files";
 const neutral = process.env.MOSS_RENDER_SCENES === "face-ink";
 const meals = [
   "Can you plan three quick dinners for two? I have about $40 for groceries.",
@@ -301,6 +302,13 @@ if (tables) {
 const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_TEST_FRONT: "1" };
 delete env.MOSS_PROFILE;
 delete env.ELECTRON_RUN_AS_NODE;
+// A bot's files that lie on other environments: one to be got, one whose environment is off, one deleted from the library, one here.
+if (sentFiles) {
+  engine.setTalk("maple", []);
+  engine.say("maple", { type: "user_message", text: "Can you send me the plan and the samples?", clientName: "MOSS" });
+  engine.say("maple", { type: "reply_files", caption: "The plan, the samples, and the first draft.", files: ["garden-plan.pdf", "soil-samples.xlsx", "first-draft.md", "beds.svg"].map((name, i) => ({ n: i + 1, name, kind: "file", state: "ok" })) });
+  engine.files.set(1, { on: "Studio" }).set(2, { exists: undefined, on: "Laptop", state: "away", why: "soil-samples.xlsx is on Laptop, which can't be reached now. Try again when it is back." }).set(3, { exists: undefined, state: "deleted", why: "first-draft.md was deleted from the library." });
+}
 const dir = resolve(out);
 const child = spawn(electron, [root, `--moss-render=${dir}`, ...(twice ? ["--moss-render-scale=2"] : [])], { env, stdio: ["ignore", "inherit", "inherit"] });
 pid = child.pid;

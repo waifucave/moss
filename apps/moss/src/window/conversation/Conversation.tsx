@@ -452,7 +452,7 @@ export function withoutAnsweredCards(messages: readonly Shown[]): Shown[] {
  *  offers "Show in folder". A file that is gone — the door's `stat` says so, or an open found it gone — shows its
  *  name greyed with "not found". One on another environment has the sign that a click gets it from there; the card says when that one
  *  is off, and when the person deleted the file from the library. */
-const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files"]; bot: string; seq?: number; caption?: string }) {
+export const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files"]; bot: string; seq?: number; caption?: string }) {
   const files = props.files ?? [];
   const open = bridge().openReplyFile;
   const [gone, setGone] = useState<ReadonlySet<number>>(() => new Set());
