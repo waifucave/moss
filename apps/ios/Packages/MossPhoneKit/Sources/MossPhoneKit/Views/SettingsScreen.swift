@@ -234,7 +234,7 @@ public struct SettingsScreen: View {
         CardList {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 Section {
-                    tabLink(.phone, symbol: .phone, title: SettingsModel.phoneTabTitle, line: model.phoneLine, id: "settings-tab-phone")
+                    tabLink(.phone, symbol: pad ? .tablet : .phone, title: thisDevice, line: model.phoneLine, id: "settings-tab-phone")
                     if model.app == .code { shardRow }
                     if !model.olderMoss, model.environments.count > 1 { environmentPicker }
                 }
@@ -303,6 +303,8 @@ public struct SettingsScreen: View {
         default: return ""
         }
     }
+    private var pad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+    private var thisDevice: String { pad ? "This iPad" : SettingsModel.phoneTabTitle }
     private var environmentPicker: some View {
         HStack(spacing: 14) {
             MossGlyph(.laptop, size: 24).frame(width: 28).accessibilityHidden(true)
@@ -342,12 +344,12 @@ public struct SettingsScreen: View {
             Section {
                 if let c = model.computer {
                     FadingDetailRow(label: "Environment", value: c.name)
-                    FadingDetailRow(label: "This phone", value: c.deviceName)
+                    FadingDetailRow(label: thisDevice, value: c.deviceName)
                     FadingDetailRow(label: "Status", value: model.lastSeenText(now: nowMs))
                 } else {
                     Text("Not paired").foregroundStyle(Theme.subtle)
                 }
-            } header: { FormHeader("This phone") }
+            } header: { FormHeader(thisDevice) }
 
             if let c = model.computer {
                 Section {
@@ -367,7 +369,7 @@ public struct SettingsScreen: View {
             } footer: { Text("This phone forgets the environment. To use \(appName) again, pair it once more. To cut off a lost phone, remove it in the environment's Settings; unpairing here only affects this phone.").foregroundStyle(Theme.subtle).cardNote() }
         }
         .contentMargins(.top, 8, for: .scrollContent)
-        .navigationTitle(SettingsModel.phoneTabTitle)
+        .navigationTitle(thisDevice)
         .navigationBarTitleDisplayMode(.inline)
     }
 

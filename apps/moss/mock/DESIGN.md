@@ -64,7 +64,7 @@ A row to swipe, 8 apart; no arrows, no count (a mouse pulls it). Each photo is a
 
 ## Files in the Mac's top bar (the owner's word, 2026-12-24)
 
-A file that is pressed (in a reply, a photo, the right sidebar's Files, the bot's folder) opens as a tab in the top bar and fills the page. Only files stand in the bar, no bot and no chat: they are simple file viewers. The chat is there again when a bot is chosen, on Escape, on a press on the tab in front, or when the last file is closed. The files are the window's: they stay while bots are switched. A file that is open already comes to the front instead of opening twice.
+A file that is pressed (in a reply, a photo, the right sidebar's Library, the bot's folder) opens as a tab in the top bar and fills the page. Only files stand in the bar, no bot and no chat: they are simple file viewers. The chat is there again when a bot is chosen, on Escape, on a press on the tab in front, or when the last file is closed. The files are the window's: they stay while bots are switched. A file that is open already comes to the front instead of opening twice.
 
 | | |
 |---|---|
@@ -81,7 +81,7 @@ Windows and Linux have no such bar yet: there a file still shows in the right si
 
 ## No row of pages on the Mac (the owner's word, 2026-12-24)
 
-The row at the foot (Chat, Routines, Files) is the iPad's and the iPhone's alone. The desktop window has none: the message box stands 16 over the page's foot, and routines and files are in the right sidebar. Its Files shows what the bot sent ("Sent to you") and under it the bot's own folder ("Luna's folder"), which the row's page used to show.
+The row at the foot (Chat, Routines, Files) is the iPad's and the iPhone's alone. The desktop window has none: the message box stands 16 over the page's foot, and routines and files are in the right sidebar. Its Library shows what the bot sent ("Sent to you") and under it the bot's own folder ("Luna's folder"), which the row's page used to show.
 
 ## Message bubbles (the owner's word, 2026-12-24)
 
@@ -247,3 +247,24 @@ On the Mac it is a little smaller: the bar 278 by 46 with emojis at 23 in 38, 8 
 
 On the iPad and the iPhone a pull to the left still replies; its arrow stands at the middle of the bubble, whatever line, word or reaction the message has. Photos and questions can't be held. To build: nothing keeps a reaction yet (the engine has no such record), the engine is being built for it. What the bot learns of it (the controlling session's choice, told to the owner, 2026-12-24): one on its latest message reaches it after a few seconds, and it may act on it or not; one on an older message comes with the person's next message; none answers a permission card. Android doesn't have this.
 
+## The blocks behind the grid (iPhone, the owner's word and pictures, 2026-12-24)
+
+The iPhone's bar ends in our grid sign (filled while it is chosen). Its page holds what belongs to the bot beside its chat, as blocks: Plugins, Routines, Computer (was "Another computer"), Memory, Agents, Library (was "Files"), Screen.
+
+| What | How |
+|---|---|
+| A block | two in a row, 15 apart, 22 from the sides; 110 high, corner 26, continuous, the bots' bubble grey; its name 17 medium at the top, our sign 26 in the bot's own colour at the foot |
+| A press | opens its page in the tab, with the arrow back |
+| A hold | Apple's own menu: Reorder, Pin to tab bar (or Unpin). The bar holds the chat, up to three pinned ones and the grid; Routines and Library are pinned to begin with. In Reorder the blocks are dragged and the check at the top ends it |
+| The top | the bots' button left, the gear right: Settings |
+| The foot | the search over all bots, a glass pill where the message box stands on the chat's page |
+
+iPad and Mac have no such page: the right sidebar has all seven, Plugins new, Computer and Library under their new names (signs: laptop, books). A plugin pressed there opens in Settings.
+
+Routines are cards (corner 24, the rim): a clock, the name, when it runs, the three dots; over them Active, Paused, Completed; the plus goes to the chat, where the bot is asked for one.
+
+## Settings on iPhone and iPad (the owner's word and pictures, 2026-12-24)
+
+Cards on black (white on light): corner 25, the rim, 19 from the sides, rows of 54 with a thin line between them that begins where the words do; our sign 24, the name 17, a short grey value where one says something, an arrow. No line of explanation under a name any more; words about a card stand under it in 13. A cross left, "i" right (version and build), the search at the foot (on the iPad at the top, where the system puts it). The cards: this phone or iPad (and the environment); account, keys, devices; appearance, notifications; plugins, tools, OpenSky; private files, approval level; what plugins add. MOSS Code's Settings on the phones are the same page, so they change with it.
+
+Open: the Mac's Settings (one page with MOSS Code's on every desktop) are as they were. To build: tests that look for "Files", "Another computer", "Done" and the old rows; the engine's card for removing a plugin over the Plugins page; Android.
