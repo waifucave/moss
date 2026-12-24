@@ -40,8 +40,8 @@ by itself. Each sign-in was begun once on 2026-12-24 from a CI machine, with nob
 draw it). Nobody has signed in through MOSS yet. A new one is begun the same way before it is in the list: `packages/core/scripts/connector-sign-ins.ts <id>`, or the
 workflow "connector sign-ins".
 
-What the maker's page calls the app comes from the agent SDK, not from here: "Winter" where the service reads the app's published description (seen at Cal.com), "Clover" where
-it registers the app.
+What the maker's page calls the app comes from the agent SDK, not from here, and is one of MOSS's earlier names: one where the service reads the app's published description
+(seen at Cal.com), another where it registers the app.
 
 ## Set up once by the person: Google and GitHub
 
