@@ -421,9 +421,8 @@ jobs:
           TALL_CARD_REPEAT: ${{ inputs.tall_card_repeat }}
         run: |
           log="$RUNNER_TEMP/repeat.log"; : > "$log"
-          Scripts/sample-slow-audit.sh "$log" "$RUNNER_TEMP/samples" & watcher=$!
-          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSS_*.xctestrun)" -destination "id=$SIM" -only-testing:MOSSUITests/MOSSAudits/testLargestAccessibilitySize_composer -only-testing:MOSSUITests/MOSSAudits/testLargestAccessibilitySize_conversation -test-iterations "$TALL_CARD_REPEAT" -run-tests-until-failure -resultBundlePath "$RUNNER_TEMP/cardgate.xcresult" 2>&1 | tee "$log" | awk '/Test Case|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)|IW / { print substr($0, 1, 400); fflush() }'
-          rc=${PIPESTATUS[0]}; sleep 12; kill $watcher; exit $rc
+          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSS_*.xctestrun)" -destination "id=$SIM" -only-testing:MOSSUITests/ContrastTimesUITests -test-iterations "$TALL_CARD_REPEAT" -resultBundlePath "$RUNNER_TEMP/cardgate.xcresult" 2>&1 | tee "$log" | awk '/Test Case|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)|IW / { print substr($0, 1, 400); fflush() }'
+          exit ${PIPESTATUS[0]}
       - name: Keep the samples
         if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -433,7 +432,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Keep its results (screenshot and view hierarchy at the failure)
-        if: ${{ failure() }}
+        if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cardgate-xcresult
