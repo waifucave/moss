@@ -15,7 +15,6 @@ import { liveAgents, type AgentStatus } from "./agents";
 import { KeepPlace, nearTop } from "./earlier";
 import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
 import { CodeColours } from "@waifucave/moss-plugin-sdk/code-colours";
-import { IconArrowDown } from "./icons";
 import { formatTokens } from "./format";
 import { Elapsed, RunningDots } from "./Running";
 import { TurnNavigator } from "./TurnNavigator";
@@ -27,6 +26,7 @@ import { NoteMessage } from "./messages/NoteMessage";
 import { CodeQuestion } from "./messages/CodeQuestion";
 import { RoutineResult } from "./messages/RoutineResult";
 import { TaskNotification } from "./messages/TaskNotification";
+import { askedOf } from "./messages/asked";
 import { branchableOf, SendMarked } from "./messages/beside";
 import { ThinkingRow } from "./messages/ThinkingRow";
 import { EditsBox } from "./messages/EditsBox";
@@ -36,7 +36,9 @@ import { AccentContext } from "./openui/block-context";
 import type { ReplyAccent } from "./openui/palette";
 import { VisualPressContext } from "./openui/press";
 import { S } from "./strings";
-import { buildTimeline, keepUnchanged, sameData, shortened, streamingText, withEdits, type MessageItem, type Unit } from "./timeline";
+import { buildTimeline, keepUnchanged, sameData, shortened, streamingText, withEdits, type MessageItem, type Unit, countOn, type TokenCount, writtenSince } from "./timeline";
+import { goSmoothly, NewLine, useFresh, type Fresh } from "./fresh";
+import { JumpButton } from "./JumpButton";
 import type {
   AgentReportItem,
   ApprovalItem,
@@ -88,7 +90,7 @@ export interface ConversationViewProps extends ConversationActions {
   /** Agent sessions started from this one, by session id, from the sessions area (live status for the agent cards). */
   agentStatus?: Readonly<Record<string, AgentStatus>>;
   /** What goes on in the background, as counts: agents at work and commands still running. */
-  background?: { agents: number; commands: number };
+  background?: { agents: number; commands: number; /** The app the person is using, which it waits for. */ app?: string };
   /** Where a new session can go on from: any finished reply, or the last one only. */
   branchFrom?: "answer" | "end";
   /** Opens the panel that lists them; none: the count is words alone. */
@@ -98,6 +100,8 @@ export interface ConversationViewProps extends ConversationActions {
   turn?: TurnState;
   /** The tokens the running turn's model has written so far. */
   turnTokens?: number;
+  /** How far the person has seen this session, where the host keeps it: what came after is marked as new. */
+  fresh?: Fresh;
   /** The session tab already names a waiting turn above its composer. */
   waitingStatus?: boolean;
   /** The shared clock's now, for deadlines and day labels. */
@@ -125,6 +129,10 @@ export interface ConversationViewProps extends ConversationActions {
   earlierFailed?: boolean;
   /** The reader is at the end again, after they were further up. */
   onBackAtEnd?: () => void;
+  /** The pinned answers (`MessageContext.pinned`). */
+  pinned?: ReadonlySet<number>;
+  /** The environment the session runs on (`MessageContext.environment`). */
+  environment?: string;
   /** A message to go to, by its event's number, once it is among the items; `ask` tells one asking from the next. */
   goTo?: { seq: number; ask: number };
   /** Later items exist beyond what the host has handed over (a transcript read from its start, as the archive's is):
@@ -321,6 +329,8 @@ function showWaiting(unit: HTMLElement): void {
   unit.querySelector<HTMLElement>(".cl-conv-approval__buttons")?.scrollIntoView?.({ block: "nearest" });
 }
 
+const NONE_PINNED: ReadonlySet<number> = new Set();
+
 export function ConversationView(props: ConversationViewProps) {
   const {
     bot,
@@ -354,7 +364,10 @@ export function ConversationView(props: ConversationViewProps) {
     onTryAgain,
     onSideChat,
     onBranch,
+    onAgain,
+    onEditMessage,
     onSendOn,
+    onPin,
     agentStatus,
   } = props;
   // The clock the view was opened at, when the host passes none: never a new one per render.
@@ -377,7 +390,7 @@ export function ConversationView(props: ConversationViewProps) {
   }, [items, now, format.locale, format.timeZone, editsLive, show]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef(props);
   latest.current = props;
-  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onSendOn };
+  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onAgain, onEditMessage, onSendOn, onPin };
   const present = (Object.keys(handlers) as (keyof typeof handlers)[]).filter((k) => handlers[k] !== undefined).join(",");
   const actions = useMemo<ConversationActions>(() => {
     const out: Record<string, unknown> = {};
@@ -399,9 +412,11 @@ export function ConversationView(props: ConversationViewProps) {
   const running = turn?.running === true;
   const branchKey = onBranch === undefined ? undefined : JSON.stringify(branchableOf(items, running, props.branchFrom));
   const branchable = useMemo(() => (branchKey === undefined ? undefined : (JSON.parse(branchKey) as NonNullable<MessageContext["branchable"]>)), [branchKey]);
+  const askedKey = onAgain === undefined && onEditMessage === undefined ? undefined : JSON.stringify(askedOf(items, running, props.hasEarlier === true));
+  const asked = useMemo(() => (askedKey === undefined ? undefined : (JSON.parse(askedKey) as NonNullable<MessageContext["asked"]>)), [askedKey]);
   const ctx = useMemo<MessageContext>(
-    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(agents.length > 0 ? { agents } : {}), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
-    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, actions, agents, messageActions, mic, keyCard, branchable],
+    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(agents.length > 0 ? { agents } : {}), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
+    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.pinned, actions, agents, messageActions, mic, keyCard, branchable, asked],
   );
 
   // A finished reply's add-ons go in its actions row when the theme asks: only where that row shows (its last word in a
@@ -591,6 +606,7 @@ export function ConversationView(props: ConversationViewProps) {
       if (frame !== undefined) cancel(frame);
     };
   }, [pendingKey]);
+  const freshLook = useRef<(() => void) | undefined>(undefined);
   const onScroll = () => {
     const el = viewport.current;
     if (!el) return;
@@ -599,6 +615,7 @@ export function ConversationView(props: ConversationViewProps) {
     if (following.current) setShowJump(false);
     else if (!pendingKey && el.closest('.cl-agent-tab[data-place="main"]')) setShowJump(true);
     if (hasLater && onLoadLater && nearEnd(el)) onLoadLater();
+    freshLook.current?.();
     if (away && following.current) props.onBackAtEnd?.();
     readBack();
   };
@@ -608,6 +625,12 @@ export function ConversationView(props: ConversationViewProps) {
   // A step that runs now is its own running line: it carries the dots and the seconds.
   const stepRuns = lastUnit?.type === "tools" && lastUnit.since !== undefined;
   const plain = turn?.running === true && turn.startedAt !== undefined && (turn.phase === "thinking" || turn.phase === "working" || turn.phase === undefined);
+  // Kept over the moments the line isn't there (a step has the clock), so the count goes on where it was.
+  const counted = useRef<TokenCount | undefined>(undefined);
+  if (turn?.running === true && turn.startedAt !== undefined && props.turnTokens !== undefined) counted.current = countOn(counted.current, turn.startedAt, props.turnTokens, writtenSince(items, turn.startedAt));
+  const tokens = props.turnTokens === undefined ? undefined : counted.current?.shown;
+  // An answer being written shows by itself that work goes on; with a count to tell, the line stays under it, so the count is seen to go on.
+  const counts = plain && tokens !== undefined && lastUnit?.type === "message" && lastUnit.item.kind === "bot";
   const agentsOn = props.background?.agents ?? 0;
   const commandsOn = props.background?.commands ?? 0;
   const beside = turn?.running === true
@@ -620,8 +643,30 @@ export function ConversationView(props: ConversationViewProps) {
   // A question waits: the line under it says so, in place of the running line, and the step that asked it says nothing of its own.
   const asks = turn?.phase === "waiting" && units.some((u) => u.type === "message" && u.item.kind === "question" && u.item.state === "pending");
   const onlyAsks = (u: Unit) => asks && u.type === "tools" && u.calls.every((c) => c.name === "AskUserQuestion" && (c.status === "running" || c.status === "waiting"));
-  // The way back to the end: never while a card waits (its place and its buttons come first).
-  const jump = showJump && pendingKey === "";
+  // A card waits under the step it is about, which goes on over it with its own dots: a second line would say the same again.
+  const stepWaits = turn?.phase === "waiting" && units.some((u) => u.type !== "day" && isWaitingCard(u)) && units.some((u) => u.type === "tools" && u.calls.some((c) => c.status === "running" || c.status === "waiting"));
+  // The way back to the end: never while a card or a question waits (its place and its buttons come first).
+  const jump = showJump && pendingKey === "" && !asks;
+  const fresh = useFresh({ session: props.session, units, fresh: props.fresh, running, hasEarlier: hasEarlier === true, viewport, following });
+  freshLook.current = fresh.look;
+  const goOn = () => {
+    const el = viewport.current;
+    if (!el) return;
+    const next = fresh.count === 0 ? undefined : [...el.querySelectorAll<HTMLElement>(".cl-conv__column > .cl-conv__unit")].find((r) => r.dataset.key === fresh.next);
+    if (next !== undefined) {
+      // To the first new thing, with the line over it when it stands there: from there on they read down.
+      following.current = false;
+      pinnedTop.current = -1;
+      goSmoothly(el, next.previousElementSibling?.classList.contains("cl-conv-new") ? (next.previousElementSibling as HTMLElement) : next);
+    } else {
+      following.current = true;
+      toBottom(el);
+      setShowJump(false);
+      fresh.look();
+    }
+    // The button goes away under the focus: the transcript takes it, so the keyboard stays in the conversation.
+    el.focus({ preventScroll: true });
+  };
   // The card that keeps its words when the stack's room is short: the one the person opened, else the oldest still waiting.
   const [openCard, setOpenCard] = useState<string | undefined>(undefined);
   const stackedKeys = units.flatMap((u) => (u.type !== "day" && isWaitingCard(u) ? [u.key] : []));
@@ -684,7 +729,9 @@ export function ConversationView(props: ConversationViewProps) {
               <div key={unit.key} className="cl-conv-day" role="separator" aria-label={unit.label}>
                 <span className="cl-conv-day__label">{unit.label}</span>
               </div>
-            )) : isWaitingCard(unit) || onlyAsks(unit) ? null : (
+            )) : isWaitingCard(unit) || onlyAsks(unit) ? null : unit.key === fresh.line ? (
+              <Fragment key={unit.key}><NewLine />{renderRow(unit)}</Fragment>
+            ) : (
               renderRow(unit)
             ),
           )}
@@ -700,13 +747,16 @@ export function ConversationView(props: ConversationViewProps) {
               {beside !== undefined && besideShown}
             </div>
           )}
-          {status && !asks && !stepRuns && !(turn?.phase === "waiting" && props.waitingStatus) && (
+          {(status || counts) && !asks && !stepRuns && !stepWaits && !(turn?.phase === "waiting" && props.waitingStatus) && (
             <div className="cl-conv-working" data-phase={turn?.phase ?? "thinking"}>
               <RunningDots />
               {plain ? <Elapsed key={turn!.startedAt} since={turn!.startedAt!} now={now} /> : <span className="cl-conv-working__text">{status}</span>}
-              {plain && props.turnTokens !== undefined && <span className="cl-conv-working__tokens" aria-hidden="true">{formatTokens(props.turnTokens)}</span>}
+              {plain && tokens !== undefined && <span className="cl-conv-working__tokens" aria-hidden="true">{formatTokens(tokens)}</span>}
               {beside !== undefined && besideShown}
             </div>
+          )}
+          {turn?.running !== true && !asks && props.background?.app !== undefined && (
+            <div className="cl-conv-working" data-phase="background"><span className="cl-conv-working__beside">{S.waitsForApp(props.background.app)}</span></div>
           )}
           {turn?.running !== true && beside !== undefined && (
             <div className="cl-conv-working" data-phase="background">{besideShown}</div>
@@ -732,7 +782,7 @@ export function ConversationView(props: ConversationViewProps) {
         )}
       </div>
       {props.navigateTurns && props.session && !pendingKey && (
-        <TurnNavigator key={props.session} session={props.session} units={units} viewport={viewport}
+        <TurnNavigator key={props.session} units={units} {...(onPin !== undefined ? { pinned: props.pinned ?? NONE_PINNED, onPin } : {})} viewport={viewport}
           onJump={() => { following.current = false; pinnedTop.current = -1; }} />
       )}
       {onSendOn !== undefined && <SendMarked root={viewport} send={sendOn} />}
@@ -741,21 +791,8 @@ export function ConversationView(props: ConversationViewProps) {
         <span className="cl-conv__announce" role="status">
           {status ?? ""}
         </span>
-        {/* The way back to the end (the look reference of 2026-12-22 has it again; it was away from 2026-12-20): round, one arrow, and
-            the running dots while the session works. */}
-        {jump && (
-          <button type="button" className="cl-conv__jump" aria-label={S.jumpToLatest} title={S.jumpToLatest} onClick={() => {
-            const el = viewport.current;
-            if (!el) return;
-            following.current = true;
-            toBottom(el);
-            setShowJump(false);
-            // The button goes away under the focus: the transcript takes it, so the keyboard stays in the conversation.
-            el.focus({ preventScroll: true });
-          }}>
-            {turn?.running === true ? <RunningDots /> : <IconArrowDown />}
-          </button>
-        )}
+        <span className="cl-conv__announce" aria-live="polite">{jump && fresh.count > 0 ? S.newReplies(fresh.count) : ""}</span>
+        <JumpButton shown={jump} count={fresh.count} running={running} onPress={goOn} />
       </div>
     </div>
     </CodeColours.Provider>

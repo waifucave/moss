@@ -10,7 +10,7 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeSessionDriver } from "../../src/contracts/fakes/session-host";
 import type { DeliveredInput } from "../../src/contracts/session-host";
 import { BrowserService, type TabOwner, type TabView } from "../../src/browser";
-import { HANDBACK_LABEL, oneLine, tabClosedWhileHeldText, tabGivenBackText, tabHandback, tabTakenText } from "../../src/browser/handback";
+import { HANDBACK_LABEL, oneLine, pageOpenedText, tabClosedWhileHeldText, tabGivenBackText, tabHandback, tabTakenText } from "../../src/browser/handback";
 import { DurableSessionHost } from "../../src/sessions/durable-host";
 import { FakeApp } from "./fakes";
 
@@ -193,6 +193,25 @@ describe("telling the bot", () => {
     h.tabEvent({ type: "tab_changed", tab });
     await h.settled();
     expect(told).toEqual(["notice"]);
+  });
+});
+
+describe("a page the person opens in a session's browser", () => {
+  test("its agent is told with the page it no longer has, as at a take: read at its next step, starting no turn of its own", async () => {
+    const w = world();
+    w.service.onPersonOpened((tab, page) => w.handback.opened(tab, page));
+    const tab = await w.service.openForPerson("s_code", { url: "http://localhost:5173/" });
+    moved(w, tab.id, { url: "http://localhost:5173/" });
+    await w.service.openForPerson("s_code", { url: "https://example.test/", tab: tab.id });
+    await w.handback.settled();
+    expect(w.told).toEqual([
+      { to: "s_code", input: { from: "note", label: HANDBACK_LABEL, text: "The person opened a new tab in your browser, at http://localhost:5173/.", by: { kind: "core" } } },
+      { to: "s_code", input: { from: "note", label: HANDBACK_LABEL, text: pageOpenedText({ url: "https://example.test/", was: "http://localhost:5173/" }), by: { kind: "core" } } },
+    ]);
+    expect(pageOpenedText({ url: "https://example.test/", was: "http://localhost:5173/" })).toBe("The person opened https://example.test/ in your browser tab that was at http://localhost:5173/. Read the page again before acting.");
+    // Only a tab of that very session.
+    const other = await w.service.open(asAlpha, { owner: alpha, url: "https://a.example/" });
+    await expect(w.service.openForPerson("s_code", { url: "https://b.example/", tab: other.id })).rejects.toThrow("there's no tab");
   });
 });
 

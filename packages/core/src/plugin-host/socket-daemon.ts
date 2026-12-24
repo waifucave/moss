@@ -1,0 +1,222 @@
+// The daemon's end of a plugin's `net.socket` (socket-wire.ts has the messages): one per plugin-host process
+// connection, beside `fetchChannel`. The socket is opened through the same router as every plugin-API call (B's gate:
+// the plugin is on and running, its OK granted the host) and held here, with every limit: the worker is the plugin's
+// code, and is trusted for none.
+import { PLUGINS_METHODS, type HostProcess } from "@waifucave/moss-protocol";
+import type { HostKeyedSocket } from "@waifucave/clover-provider-runtime";
+import { ContractError } from "../contracts/common";
+import type { ApiRouter } from "../contracts/plugin-host";
+import { handler, type MethodHandler } from "../rpc/handler";
+import { fetchFailure } from "./fetch-wire";
+import type { InvocationTable } from "./invocations";
+import { errorToWire } from "./link";
+import { fits, messageCost, messageField, SOCKET_LIMITS } from "./socket-wire";
+
+export interface SocketChannelOptions {
+  process: HostProcess;
+  router: ApiRouter;
+  invocations: InvocationTable;
+  send(method: string, params: unknown): void;
+  /** Whether a plugin runs in this connection's process (as `FetchChannelOptions.owns`). */
+  owns?: (pluginId: string) => boolean;
+  /** Tests only: smaller limits. */
+  limits?: Partial<{ -readonly [K in keyof typeof SOCKET_LIMITS]: number }>;
+}
+
+export interface SocketChannel {
+  methods: Record<string, MethodHandler>;
+  /** The connection closed: every socket is closed. */
+  closeAll(): void;
+  readonly open: number;
+}
+
+type Closed = Parameters<NonNullable<HostKeyedSocket["onclose"]>>[0];
+
+interface Open {
+  pluginId: string;
+  /** Ends the opening. */
+  abort: AbortController;
+  socket?: HostKeyedSocket;
+  /** From the plugin, not yet on its way to the server; and what of it the plugin wasn't told of yet. */
+  unsent: number;
+  owed: number;
+  timer?: ReturnType<typeof setInterval>;
+  /** To the plugin, not yet taken; and what waits behind it. */
+  unread: number;
+  queue: (string | Uint8Array)[];
+  held: boolean;
+  /** The socket ended; told once the plugin has what came before. */
+  ended?: Closed;
+  leftover?: ReturnType<typeof setTimeout>;
+  /** The plugin closed it: it takes nothing more. */
+  letGo: boolean;
+  done: boolean;
+}
+
+export function socketChannel(o: SocketChannelOptions): SocketChannel {
+  const L = { ...SOCKET_LIMITS, ...(o.limits ?? {}) };
+  const M = PLUGINS_METHODS;
+  const opens = new Map<string, Open>();
+
+  /** Its slot is free, and nothing more of it is told. */
+  const finish = (id: string, s: Open) => {
+    s.done = true;
+    s.queue = [];
+    clearInterval(s.timer);
+    clearTimeout(s.leftover);
+    if (opens.get(id) === s) opens.delete(id);
+  };
+
+  const tellEnd = (id: string, s: Open, end: Closed) => {
+    finish(id, s);
+    o.send(M.pluginHostSocketClosed.name, {
+      socketId: id, code: end.code, reason: end.reason,
+      ...(end.time === true ? { time: true } : {}), ...(end.error !== undefined ? { error: errorToWire(fetchFailure(end.error)) } : {}),
+    });
+  };
+
+  /** Hands the plugin what fits, and stops reading the server while something waits. */
+  const pump = (id: string, s: Open) => {
+    while (!s.done && s.queue.length > 0 && fits(s.unread, messageCost(s.queue[0]!), L.window)) {
+      const m = s.queue.shift()!;
+      s.unread += messageCost(m);
+      o.send(M.pluginHostSocketMessage.name, { socketId: id, ...messageField(m) });
+    }
+    if (s.done) return;
+    if (s.ended !== undefined) {
+      if (s.queue.length === 0) return tellEnd(id, s, s.ended);
+      s.leftover ??= setTimeout(() => {
+        if (!s.done) tellEnd(id, s, { ...s.ended!, error: Object.assign(new Error("the socket ended, and the plugin didn't take its last messages"), { code: "idle_timeout" }) as unknown as NonNullable<Closed["error"]> });
+      }, L.leftoverMs);
+      return;
+    }
+    const hold = s.queue.length > 0;
+    if (hold !== s.held) {
+      s.held = hold;
+      if (hold) s.socket?.pause();
+      else s.socket?.resume();
+    }
+  };
+
+  /** Tells the plugin its messages are on their way, once the connection has room again. */
+  const settle = (id: string, s: Open) => {
+    if (s.done || s.owed === 0) return;
+    if ((s.socket?.waiting ?? 0) >= L.window) {
+      s.timer ??= setInterval(() => settle(id, s), 20);
+      return;
+    }
+    clearInterval(s.timer);
+    s.timer = undefined;
+    const bytes = s.owed;
+    s.owed = 0;
+    s.unsent -= bytes;
+    o.send(M.pluginHostSocketSent.name, { socketId: id, bytes });
+  };
+
+  /** Ends a socket whose plugin broke a rule. */
+  const cutOff = (id: string, s: Open, why: string) => {
+    s.socket?.close(1008, "refused");
+    tellEnd(id, s, { code: 1008, reason: why, error: new ContractError("refused", why) as unknown as NonNullable<Closed["error"]> });
+  };
+
+  const mine = (p: { pluginId: string; socketId: string }): Open | undefined => {
+    const s = opens.get(p.socketId);
+    return s !== undefined && s.pluginId === p.pluginId && !s.done ? s : undefined;
+  };
+  const ok = { ok: true as const };
+
+  const methods: Record<string, MethodHandler> = {
+    [M.pluginHostSocketOpen.name]: handler(M.pluginHostSocketOpen, async (p) => {
+      if (o.owns !== undefined && !o.owns(p.pluginId)) throw new ContractError("refused", `${p.pluginId} doesn't run in this plugin host`);
+      if (opens.has(p.socketId)) throw new ContractError("refused", "a socket with this id is open");
+      if ([...opens.values()].filter((s) => s.pluginId === p.pluginId).length >= L.perPlugin) throw new ContractError("refused", `${p.pluginId} has ${L.perPlugin} sockets open, the most one plugin may`);
+      if (opens.size >= L.perProcess) throw new ContractError("refused", `this plugin host has ${L.perProcess} sockets open, the most one process may`);
+      const headerBytes = p.headers.reduce((n, [k, v]) => n + Buffer.byteLength(k) + Buffer.byteLength(v), 0);
+      if (headerBytes > L.headerBytes) throw new ContractError("invalid", `a socket's headers are at most ${L.headerBytes} bytes`);
+      const caller = o.invocations.callerFor(p.pluginId, p.invocation);
+      const s: Open = { pluginId: p.pluginId, abort: new AbortController(), unsent: 0, owed: 0, unread: 0, queue: [], held: false, letGo: false, done: false };
+      opens.set(p.socketId, s);
+      const { auth, bytes, idleTimeoutMs } = p.options ?? {};
+      let socket: HostKeyedSocket;
+      try {
+        socket = (await o.router({
+          pluginId: p.pluginId, process: o.process, path: "net.socket", caller,
+          args: [
+            p.url,
+            { headers: Object.fromEntries(p.headers), protocols: p.protocols, signal: s.abort.signal },
+            { ...(auth !== undefined ? { auth } : {}), ...(bytes === true ? { bytes } : {}), idleTimeoutMs: Math.min(L.idleMs, idleTimeoutMs ?? L.idleMs) },
+          ],
+        })) as HostKeyedSocket;
+      } catch (err) {
+        finish(p.socketId, s);
+        throw fetchFailure(err);
+      }
+      if (s.done || s.letGo) {
+        finish(p.socketId, s);
+        socket.close();
+        throw new ContractError("cancelled", "the plugin let go of the socket");
+      }
+      s.socket = socket;
+      const take = (m: string | Uint8Array) => {
+        if (s.done || s.letGo) return;
+        s.queue.push(m);
+        pump(p.socketId, s);
+      };
+      socket.onmessage = take;
+      socket.onbytes = take;
+      // Last: one that spoke and closed before now hands over its words first.
+      socket.onclose = (end) => {
+        if (s.done) return;
+        s.ended = end;
+        pump(p.socketId, s);
+      };
+      return { protocol: socket.protocol };
+    }, { link: true }),
+    [M.pluginHostSocketSend.name]: handler(M.pluginHostSocketSend, (p) => {
+      const s = mine(p);
+      const m = p.text ?? p.bytes;
+      if (s?.socket === undefined || s.letGo || s.ended !== undefined || m === undefined) return ok;
+      const cost = messageCost(m);
+      if (cost > L.messageBytes) return cutOff(p.socketId, s, `a message is at most ${L.messageBytes} bytes`), ok;
+      if (!fits(s.unsent, cost, L.window)) return cutOff(p.socketId, s, "the plugin sent more at once than its window"), ok;
+      s.unsent += cost;
+      s.owed += cost;
+      // False: it is closing, which `onclose` tells.
+      if (typeof m === "string") s.socket.send(m);
+      else s.socket.sendBytes(m);
+      settle(p.socketId, s);
+      return ok;
+    }),
+    [M.pluginHostSocketRead.name]: handler(M.pluginHostSocketRead, (p) => {
+      const s = mine(p);
+      if (s === undefined) return ok;
+      s.unread = Math.max(0, s.unread - p.bytes);
+      pump(p.socketId, s);
+      return ok;
+    }),
+    [M.pluginHostSocketClose.name]: handler(M.pluginHostSocketClose, (p) => {
+      const s = mine(p);
+      if (s === undefined) return ok;
+      s.letGo = true;
+      s.queue = [];
+      if (s.socket === undefined) s.abort.abort();
+      else if (s.ended !== undefined) tellEnd(p.socketId, s, s.ended);
+      else s.socket.close(p.code, p.reason);
+      return ok;
+    }),
+  };
+
+  return {
+    methods,
+    closeAll() {
+      for (const [id, s] of [...opens]) {
+        s.abort.abort();
+        s.socket?.close(1001, "going away");
+        finish(id, s);
+      }
+    },
+    get open() {
+      return opens.size;
+    },
+  };
+}

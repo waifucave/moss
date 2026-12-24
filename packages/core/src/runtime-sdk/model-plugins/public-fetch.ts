@@ -5,7 +5,7 @@
 //
 // * No key, ever: a request that names an `auth` entry is refused (keys go only to the plugin's declared hosts, through
 //   the keyed fetch), and every request header that could carry one is dropped (`authorization`,
-//   `proxy-authorization`, `cookie`, and the keyed fetch's placements `x-api-key`, `api-key`, `x-goog-api-key`).
+//   `proxy-authorization`, `cookie`, and the keyed fetch's placements `x-api-key`, `api-key`, `x-goog-api-key`, `xi-api-key`).
 // * The URL is the model's, so hostile: `https:` only, no user name or password, the default port only, at most
 //   `PUBLIC_URL_MAX_CHARS`, and not on the dangerous-domain list (`checkDangerousDomain`, with the user's
 //   additions). Each redirect hop is checked the same way and followed by hand, at most `PUBLIC_MAX_HOPS`.
@@ -33,7 +33,7 @@ export const PUBLIC_IDLE_MS = 30_000;
 export const PUBLIC_TOTAL_MS = 60_000;
 
 /** Request headers dropped on the way to a public host: any that could carry a key or a session. */
-export const PUBLIC_DROPPED_HEADERS = ["authorization", "proxy-authorization", "cookie", "x-api-key", "api-key", "x-goog-api-key"] as const;
+export const PUBLIC_DROPPED_HEADERS = ["authorization", "proxy-authorization", "cookie", "x-api-key", "api-key", "x-goog-api-key", "xi-api-key"] as const;
 
 export interface PublicFetchOptions {
   /** The pinned fetch (public addresses only). */

@@ -281,7 +281,9 @@ class SessionsListModel(private val client: EngineClient) {
     /** The side chat to show once its session is on the screen: a notification or a card led to it. */
     var openingSideChat by mutableStateOf<String?>(null)
     /** A side chat's conversation, read and answered as any session's. */
-    fun conversation(chat: SessionRow) = ConversationModel(ConversationModel.Source.OfSession(chat), client)
+    fun conversation(chat: SessionRow) = ConversationModel(ConversationModel.Source.OfSession(chat), client).also { m -> unsent.remove(chat.id)?.let { m.draft = it } }
+    /** Words for a side chat that didn't go when it was begun: they wait in its box. */
+    val unsent = mutableMapOf<String, String>()
 
     var loaded by mutableStateOf(false)
         private set

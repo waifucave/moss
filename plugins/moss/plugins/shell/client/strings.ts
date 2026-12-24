@@ -3,6 +3,7 @@ import { END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 export const S = {
   /** A session with no title yet (the canvas's wording, as the sidebar shows it). */
   untitled: "Untitled session",
+  untitledChat: "New chat",
   bell: "Notices",
   bellWaiting: (n: number) => `Needs you (${n})`,
   needsYou: "Needs you",
@@ -26,6 +27,60 @@ export const S = {
   showSidebar: "Show the sidebar",
   hideSidebar: "Hide the sidebar",
   statusBar: "Status",
+  /** The first row's two buttons, and the search window. */
+  back: "Back",
+  forward: "Forward",
+  search: "Search",
+  closeSearch: "Close search",
+  searchIn: "What to search",
+  searchAll: "All",
+  searchEverything: "Search all",
+  results: "Results",
+  found: { session: "Sessions", project: "Projects", file: "Files", routine: "Scheduled", setting: "Settings", action: "Actions" },
+  latest: "Recents",
+  working: "Working",
+  paused: "Paused",
+  archived: "Archived",
+  beforeMoss: "From before MOSS",
+  yours: "Yours",
+  isOffline: (name: string) => `${name} is offline`,
+  youSaid: (text: string) => `You: ${text}`,
+  nothingFound: "No results",
+  nothingIn: (kind: string) => `No results in ${kind}`,
+  stillLooking: "Still looking",
+  keyClose: "Close",
+  keyKind: "Change type",
+  keyFilters: "Filters",
+  keyActions: "Actions",
+  keyCompose: "Compose",
+  keySend: "Send",
+  keyAttach: "Add files or photos",
+  filterGroups: { state: "State", environment: "Environment", project: "Project" },
+  takeFilterOff: (name: string) => `Don't filter by ${name}`,
+  rowActions: (name: string) => `Actions for ${name}`,
+  openRow: "Open",
+  pin: "Pin",
+  unpin: "Unpin",
+  archive: "Archive",
+  putBack: "Put back",
+  openInApp: "Open in its app",
+  showInFolder: "Show in its folder",
+  goToSession: "Go to its session",
+  /** What the window can do (`WindowAction`): each with its sentence. */
+  newSessionAbout: "Start a session with a coding agent.",
+  openPanel: (name: string) => `Open the ${name.toLowerCase()}`,
+  openPanelAbout: (name: string) => `Shows the ${name.toLowerCase()} beside the conversation.`,
+  showSidebarAbout: "Brings the list of sessions back.",
+  hideSidebarAbout: "Gives the conversation the whole window.",
+  openInWindowAbout: "Shows this session in a window of its own.",
+  settingsAbout: "MOSS Code's settings.",
+  pluginsAbout: "What is installed, and what can be added.",
+  openPage: (name: string) => `Opens ${name}.`,
+  projects: "Projects",
+  routines: "Routines",
+  library: "Library",
+  findSession: "Find a session",
+  findSessionAbout: "Search the sessions by name and by what was said in them.",
   dialogHeld: "Answer the waiting card first, then open it again.",
   // The panel host and its toggles.
   views: {
@@ -48,6 +103,9 @@ export const S = {
   close: (title: string) => `Close ${title}`,
   /** The panel's full-area button: what a press does. */
   panelFill: "Fill the window with the panel",
+  float: "Show in a small window above other apps",
+  unfloat: "Close the small window",
+  floatNothing: "Nothing here to show in a small window",
   panelSplit: "Back to the conversation and the panel",
   /** While an approval or a question waits, the conversation stays in view. */
   panelFillBlocked: "A question is waiting in the conversation",
@@ -137,6 +195,7 @@ export const S = {
   nothingHereDetail: "No plugin fills this page. Find one that does, and it opens here.",
   loading: "Loading…",
   // An agent's live tab.
+  waitsForApp: (app: string) => `Waiting until you stop using ${app}`,
   agentStatus: {
     starting: "Starting",
     ready: "Ready",
@@ -150,3 +209,6 @@ export const S = {
   stop: "Stop",
   agentOn: (backend: string, computer: string) => `${backend} on ${computer}`,
 };
+
+/** A session's title as the window shows it; one with none yet is named by what it is. */
+export const titleOfSession = (s: { title?: string; chat?: unknown } | undefined): string => (s?.title?.trim() ? s.title : s?.chat !== undefined ? S.untitledChat : S.untitled);

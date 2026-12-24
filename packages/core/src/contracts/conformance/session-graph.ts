@@ -42,6 +42,19 @@ export function runSessionGraphConformance(make: SessionGraphFactory): void {
       expect(g.fields("s_d").waiting).toBeUndefined();
     });
 
+    test("the app the person is using: it waits for it until they stop, and its end ends it", () => {
+      const g = make(() => 1);
+      g.started("s_d", "coding", user);
+      g.waitsForApp("s_d", "Chrome");
+      expect(g.fields("s_d").waiting).toEqual({ tasks: 0, children: 0, app: "Chrome" });
+      expect(sessionMotion({ status: "idle", waiting: g.fields("s_d").waiting })).toBe("waiting");
+      g.waitsForApp("s_d", undefined);
+      expect(g.fields("s_d").waiting).toBeUndefined();
+      g.waitsForApp("s_d", "Chrome");
+      g.ended("s_d");
+      expect(g.fields("s_d").waiting).toBeUndefined();
+    });
+
     // 2026-11-22 (backlog 522): an agent that finished its turn and waits for its next message is idle, not waited for.
     test("an idle child is not waited for; its next turn makes it a child to wait for again; ended is still ended", () => {
       const g = make(() => 1);

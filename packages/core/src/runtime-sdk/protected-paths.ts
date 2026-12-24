@@ -129,10 +129,10 @@ export function protectedWriteDeniedMessage(toolName: string, path: string, mode
 }
 
 /** Every spelling of a directory this module compares against: literal and realpath, lowercased. */
-function spellings(dir: string): string[] {
+function spellings(dir: string, folders?: Map<string, string>): string[] {
   const out = new Set<string>([foldedSpelling(resolve(dir))]);
-  try { out.add(foldedSpelling(realpathSync(dir))); } catch { /* not created yet: the literal spelling stands */ }
-  try { out.add(foldedSpelling(canonicalizeForWrite(resolve(dir)))); } catch { /* ditto */ }
+  // The real path where it is there, else its nearest folder's with the rest after it. `folders`: what one question has read.
+  try { out.add(foldedSpelling(canonicalizeForWrite(resolve(dir), folders === undefined ? {} : { folders }))); } catch { /* the literal spelling stands */ }
   return [...out];
 }
 
@@ -172,8 +172,11 @@ export function homeWriteDenial(toolName: string, input: unknown, ctx: { home: s
     return [...out];
   };
   const { dirs, files } = targetsOf(ctx.protected);
-  const allowSpell = (p: string): string[] => (process.platform === "darwin" || process.platform === "win32" ? spellings(p) : (() => { const out = new Set([resolve(p)]); try { out.add(realpathSync(p)); } catch { /* not there */ } return [...out]; })());
-  const prot = [...dirs.flatMap(allowSpell).map((d) => ({ d, dir: true })), ...files.flatMap(allowSpell).map((d) => ({ d, dir: false }))];
+  const folders = new Map<string, string>();
+  const allowSpell = (p: string): string[] => (process.platform === "darwin" || process.platform === "win32" ? spellings(p, folders) : (() => { const out = new Set([resolve(p)]); try { out.add(realpathSync(p)); } catch { /* not there */ } return [...out]; })());
+  // Asked only of a target inside the home: a write anywhere else reads none of their real paths here.
+  let read: { d: string; dir: boolean }[] | undefined;
+  const prot = () => (read ??= [...dirs.flatMap(allowSpell).map((d) => ({ d, dir: true })), ...files.flatMap(allowSpell).map((d) => ({ d, dir: false }))]);
   const under = (t: string, d: string) => t === d || t.startsWith(`${d}/`);
   for (const p of writeTargetPathsIn(input)) {
     for (const t of targetSpellings(p, ctx.cwd ?? "")) {
@@ -181,7 +184,7 @@ export function homeWriteDenial(toolName: string, input: unknown, ctx: { home: s
       if (!homes.some((h) => under(t, h))) continue;
       // Own only when every spelling of the target lies in an own place.
       if (ownTargets(p).every((u) => own.some((o) => under(u, o)))) continue;
-      if (ownTargets(p).every((u) => prot.some(({ d, dir }) => (dir ? under(u, d) : u === d)))) continue;
+      if (ownTargets(p).every((u) => prot().some(({ d, dir }) => (dir ? under(u, d) : u === d)))) continue;
       const mine = ctx.own.length === 0 ? "nothing" : ctx.own.join(", ");
       return `${toolName} was not run — ${p} is inside MOSS's own folder (${ctx.home}), which this session's tools don't write; there it may write only ${mine}.`;
     }

@@ -79,6 +79,8 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   /** The scroll height and position before something came or went above the reader (older messages, the line that says they are
    *  being read): the same message stays under the eye. */
   const anchor = useRef<{ height: number; top: number } | undefined>(undefined);
+  /** Such a change is on its way: its place is taken right before it is drawn (`take`), so a scroll made until then isn't undone by it. */
+  const keeps = useRef(false);
   const followEnd = useCallback(() => {
     const el = scroller.current;
     if (el && following.current) {
@@ -108,6 +110,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   const leaving = useRef(0);
   const take = useCallback(() => {
     const el = scroller.current;
+    if (keeps.current && el !== null) anchor.current = { height: el.scrollHeight, top: el.scrollTop };
     shot.current = el !== null && following.current && performance.now() >= settled.current && typeof el.animate === "function"
       && document.visibilityState !== "hidden" && !(faceMotion.calm ?? matchMedia("(prefers-reduced-motion: reduce)").matches) ? shoot(el) : undefined;
   }, []);
@@ -177,6 +180,9 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
         }
       }
       if (m.from === "bot" && m.stood !== true) { moved.current = true; think.current((line, now) => line.said(now)); }
+      // A failed turn's note takes the thinking bubble's place in the same drawing. With the bubble still under it for a moment, the
+      // note would slide down once the bubble goes, and a press on its Try again would land where the button had just been.
+      else if (m.failed === true) think.current((line, now) => line.said(now));
       const sent = m.from === "user" && m.answers === undefined && leaving.current > 0;
       if (sent) leaving.current--;
       // A question comes again with the same id when it is answered (here or elsewhere), runs out or is withdrawn, and a message when a
@@ -210,15 +216,13 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
     bridge().markRead(id);
     return () => { live = false; clearTimeout(wake); clearTimeout(next); showAll.current = () => undefined; off(); };
   }, [id, rereads]);
-  /** Said just before a change above the reader is drawn; `stayInPlace` puts the scroll right once it is. */
-  const keepPlace = (): void => {
-    const el = scroller.current;
-    anchor.current = el !== null ? { height: el.scrollHeight, top: el.scrollTop } : undefined;
-  };
+  /** Said when a change above the reader is asked for; `stayInPlace` puts the scroll right once it is drawn. */
+  const keepPlace = (): void => { keeps.current = true; };
   /** The message that was under the eye stays there (the browser's own anchoring is off here: the end is followed by hand). False when there was no place to keep. */
   const stayInPlace = (): boolean => {
     const el = scroller.current, a = anchor.current;
     anchor.current = undefined;
+    keeps.current = false;
     if (el === null || a === undefined || following.current) return false;
     el.scrollTop = el.scrollHeight - a.height + a.top;
     return true;
@@ -281,8 +285,8 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   const [replied, setReplied] = useState<string | undefined>(undefined);
   useEffect(() => {
     setReplied(undefined);
-    // Only a message the conversation did not hold yet is a reply (a replayed one is not).
-    return bridge().onMessage((b, m) => { if (b === id && m.from === "bot" && m.coming !== true && !known.current.has(m.id)) setReplied(runKeyRef.current); });
+    // Only a message the conversation did not hold yet is a reply (a replayed one is not). The note of a failed turn ends it as well.
+    return bridge().onMessage((b, m) => { if (b === id && (m.from === "bot" || m.failed === true) && m.coming !== true && !known.current.has(m.id)) setReplied(runKeyRef.current); });
   }, [id]);
   // A reply hides the line only for the state it came in: once the feed moves on, the next turn shows its line again.
   useEffect(() => { if (replied !== undefined && replied !== runKey) setReplied(undefined); }, [runKey, replied]);

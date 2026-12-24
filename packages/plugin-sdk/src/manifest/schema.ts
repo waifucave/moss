@@ -67,10 +67,10 @@ const declares = { declares: DeclaresSchema.optional() };
 // -------------------------------------------------------------------------------------------------
 
 /** Where the keyed fetch puts this entry's key (`api/keyed-fetch.ts`): `authorization` with a scheme (`Bearer` when
- *  none is named), `x-api-key`, `api-key` or `x-goog-api-key`. Left out: `Authorization: Bearer`. */
+ *  none is named), `x-api-key`, `api-key`, `x-goog-api-key` or `xi-api-key`. Left out: `Authorization: Bearer`. */
 export const KeyPlacementSchema = z.discriminatedUnion("header", [
   z.strictObject({ header: z.literal("authorization"), scheme: z.string().regex(AUTH_SCHEME_RE).optional() }),
-  z.strictObject({ header: z.enum(["x-api-key", "api-key", "x-goog-api-key"]) }),
+  z.strictObject({ header: z.enum(["x-api-key", "api-key", "x-goog-api-key", "xi-api-key"]) }),
 ]);
 
 /** The sign-in flows the core runs itself (`method: "core"`). */

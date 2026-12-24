@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
-import { PAGE_CSS, SIZE_SCRIPT, commandLineHtml, esc, sealedEscape, sealedPage, tokenCss } from "../src/sealed-look";
+import { PAGE_CSS, SIZE_SCRIPT, commandLineHtml, commandLinesHtml, esc, sealedEscape, sealedPage, tokenCss } from "../src/sealed-look";
 
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -44,6 +44,12 @@ describe("a command on a card", () => {
       "  if true; then ls; fi",
       "",
     ]) expect(plain(commandLineHtml(line))).toBe(esc(sealedEscape(line)));
+  });
+  test("the lines of one command are read together, and say the same letters as each alone", () => {
+    const lines = ["git commit -m 'one", "", "<b>\u202etwo' && ls"];
+    expect(commandLinesHtml(lines).map(plain)).toEqual(lines.map((l) => plain(commandLineHtml(l))));
+    expect(commandLinesHtml(lines)[2]).toStartWith('<span data-code="string">&lt;b&gt;');
+    expect(commandLinesHtml(["a\nb", "c"])).toEqual([commandLineHtml("a\nb"), commandLineHtml("c")]);
   });
   test("a command's word, a string and a variable are told apart", () => {
     const html = commandLineHtml(`git commit -m "one" $NAME`);

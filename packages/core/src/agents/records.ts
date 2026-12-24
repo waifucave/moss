@@ -26,6 +26,18 @@ export interface DaemonAgentRecord {
   computer: string;
   /** The root's tree path. */
   root: string;
+  /** The folders the person gave the session beside it (`session.addFolder`), as tree paths. */
+  folders?: string[];
+  /** They changed since the agent was last told of them: its next prompt says which they are now. */
+  foldersUntold?: true;
+  /** The person took the folder's files back since the agent last heard from them (`session.goBack`): its next prompt says so. */
+  wentBack?: true;
+  /** The answer style the person chose for the session (`session.setStyle`), by name; none: the agent's own way. */
+  style?: string;
+  /** It changed since the agent last heard from them. */
+  styleUntold?: true;
+  /** Where the agent makes the conversation short by itself, where the person chose it (`session.setCompactAt`). */
+  compactAt?: number;
   /** A routine's raised level the delegation runs at (§7). */
   level?: Level;
   /** The approval level the person chose for a session run here for another computer (`session.setLevel`), which keeps the
@@ -40,6 +52,8 @@ export interface DaemonAgentRecord {
   first?: string;
   /** The plugin agent definition it started from, `<plugin>:<id>`. */
   definition?: string;
+  /** A chat (`agents/chat.ts`): it sees its own folder alone. */
+  chat?: true;
   /** The person opened it from MOSS's own window (`agent.start` from the app), which draws what an agent writes in
    *  OpenUI Lang: its instructions carry the visual answers section, at each start of the session (a reattach too). */
   visual?: true;

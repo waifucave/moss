@@ -2,7 +2,7 @@
 // back: a reply, or the words marked in it, sent to the main conversation as the person's message. Nothing goes there by itself.
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import type { MessageContext } from "../context";
-import { IconCheck, IconSendOn } from "../icons";
+import { IconCheck, IconPin, IconSendOn } from "../icons";
 import { S } from "../strings";
 import type { ConversationItem } from "../types";
 
@@ -21,6 +21,15 @@ export function branchableOf(items: readonly ConversationItem[], running: boolea
 export function canBranch(b: MessageContext["branchable"], seq: number | undefined): boolean {
   if (b === undefined || seq === undefined) return false;
   return (b.only === undefined || b.only === seq) && (b.before === undefined || seq < b.before);
+}
+
+/** Pins an answer, to find it again in the session's overview, or takes the pin off. */
+export function Pin({ seq, on, pin, onNote }: { seq: number; on: boolean; pin: (seq: number, on: boolean) => Promise<unknown>; onNote: (note: string | undefined) => void }) {
+  const press = () => {
+    onNote(undefined);
+    pin(seq, !on).catch((err: unknown) => onNote(err instanceof Error && err.message !== "" ? err.message : S.actionFailed));
+  };
+  return <button type="button" className="cl-conv-action" data-pin="" aria-pressed={on} aria-label={on ? S.unpin : S.pin} title={on ? S.unpin : S.pin} onClick={press}><IconPin selected={on} /></button>;
 }
 
 /** Sends words on, once per press; says so where it stood. */

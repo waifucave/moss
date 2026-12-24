@@ -14,6 +14,7 @@
 // | `outputs/<id>/`, `diffs/<id>/`                            | its outputs and captured diffs               |
 // | `<tmp>/<id>/` (`sessionTmpDirPath`)                       | pictures staged for it before they were kept |
 // | `<home>-received/<id>/` (`receivedRootOf`)                | files and pictures the person sent it (beside the home) |
+// | `<home>-chats/<id>/` (`chatFolderOf`)                     | a chat's own folder (beside the home)        |
 // | `runtime-state.db`                                        | its runtime rows (the runtime's own §16 deletion) |
 //
 // A bot's scratch folder and memory are the bot's, not one conversation's: they stay (deleting the bot removes them).
@@ -28,11 +29,12 @@ import { meanwhilePath } from "../local-model/meanwhile";
 import { forgetReading, readingPaths } from "../local-model/reading";
 import { transcriptPaths } from "../agents/transcript";
 import { agentRecordPath } from "../agents/records";
+import { pointsDir } from "../sessions/work/points";
 import { sessionTmpDirPath } from "../agent/session-tmp";
 import { outdirPath } from "../sessions/outdir";
 import { diffDirPath } from "../diffs/store";
 import { transcriptsDir } from "../sessions/ids";
-import { receivedRootOf } from "../bots/staged-files";
+import { chatFolderOf, receivedRootOf } from "../bots/staged-files";
 import { runtimeStderrPath } from "../runtime-sdk/turn-loop/runtime-stderr";
 
 export interface DeletedSession {
@@ -109,9 +111,11 @@ export function sessionSidePaths(home: string, s: DeletedSession): string[] {
   tryAdd(() => transcriptPaths(home, s.id, s.bot).dir);
   // A stopped agent's daemon record (`run/agents/<id>.json`, which a stop leaves for a later message to resume it by).
   tryAdd(() => agentRecordPath(home, s.id));
+  tryAdd(() => pointsDir(home, s.id));
   tryAdd(() => sessionTmpDirPath(s.id));
   // A coding session's files from a paired phone, in their folder beside the home (lane PH's `staged-files.ts`).
   if (/^[A-Za-z0-9_-]{1,96}$/.test(s.id)) tryAdd(() => join(receivedRootOf(home), s.id));
+  if (s.bot === undefined) tryAdd(() => chatFolderOf(home, s.id));
   if (s.bot === undefined) tryAdd(() => sessionScratchDir(home, { id: s.id }));
   return paths;
 }

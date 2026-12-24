@@ -47,7 +47,7 @@ export { faceAccentPaint, FaceCanvas, makeBot, MOODS, faceMotion, type FaceCanva
 export { UltraThinMaterial, type UltraThinMaterialProps } from "./UltraThinMaterial";
 export { conversationChrome, ConversationEdge, useConversationDock } from "./conversation-chrome";
 export { ModelChoice } from "./daybreak/choices";
-export { placeWords, useWordsAtCursor } from "./words-at-cursor";
+export { placeWords, useFill, useWordsAtCursor } from "./words-at-cursor";
 export { ShardCreator } from "./shards/ShardCreator";
 export { SessionShard, sessionShardState, shardMotion, ShardProvider, useShard, readShard, shardBot, SHARD_KEY, SHARD_ID, DEFAULT_SHARD, type ShardDesign, type SessionShardProps, type SessionShardStateInput, type ShardAttention, type ShardMood } from "./shards";
 // Mouth levels from speech (./mouth), for any part that moves a mouth: the five vowel weights from a speech feed, and
@@ -898,11 +898,14 @@ const asking = new Map<string, AreaAsk>();
 /** Asks the core to send this plugin's connection the events of `area`. `onLate` is called when the answer comes only after
  *  a failed ask (what the area carries may have been missed meanwhile); the returned function takes it back. */
 function subscribe(mount: string, pluginId: string, area: string, onLate?: () => void): () => void {
-  const areas = subscribed.get(pluginId) ?? new Set<string>();
-  subscribed.set(pluginId, areas);
+  // The browser's events are kept for the parts that asked, one by one, and end with the last of them (`BrowserAreaFrames` in the
+  // app): each part asks for itself, or one that joined another's would hear nothing once that one is gone.
+  const own = area === "browser", whose = own ? `${pluginId}\n${mount}` : pluginId;
+  const areas = subscribed.get(whose) ?? new Set<string>();
+  subscribed.set(whose, areas);
   const nothing = (): void => undefined;
   if (areas.has(area)) return nothing;
-  const key = `${pluginId}\n${area}`;
+  const key = `${whose}\n${area}`;
   const joined = asking.get(key);
   if (joined !== undefined) {
     if (onLate === undefined) return nothing;
@@ -932,7 +935,7 @@ function subscribe(mount: string, pluginId: string, area: string, onLate?: () =>
         // Through the mount that asked while it is still there (an area may be judged per mount: `browser` is refused from a
         // background part); another mount of the plugin only when the asker's is gone.
         const mounts = mountedParts.get(pluginId);
-        const via = mounts?.has(ask.mount) ? ask.mount : mounts?.values().next().value;
+        const via = mounts?.has(ask.mount) ? ask.mount : own ? undefined : mounts?.values().next().value;
         if (via === undefined) asking.delete(key);
         else send(via);
       }, retryWaitMs(ask.retries++));
@@ -1705,21 +1708,27 @@ export function useShellReport(): (report: { state: ShellState; apps: readonly S
   return useCallback((report) => rt().bridge.shellReport(part.mount, report), [part.mount]);
 }
 
+/** What floats of the side panel, as the app last said (`floating`). */
+export type FloatingNow = Omit<Extract<LayerMessage, { type: "floating" }>, "type">;
+
 /** The window's shell only (the part in `app.root`): sessions in windows of their own. `ask` sends one ask to the app
  *  (`SessionWindowAsk`); `elsewhere` is the sessions in windows of their own now, as the app last said (`session-windows`);
+ *  `floating`: what of a session's panel floats in a small window now, and whether this system can;
  *  `notices`: the engine has notices for the person, whose bell the app draws in the window's first row (`notices`); `waiting`: there while
  *  the shell draws that bell itself, with what it lists. */
-export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; waiting?: readonly WaitingSession[] } {
+export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; floating: FloatingNow; waiting?: readonly WaitingSession[] } {
   const part = usePart();
   const [elsewhere, setElsewhere] = useState<readonly string[]>([]);
   const [notices, setNotices] = useState(false);
   const [waiting, setWaiting] = useState<readonly WaitingSession[] | undefined>(undefined);
+  const [floating, setFloating] = useState<FloatingNow>({});
   useLayerMessage((m) => {
+    if (m.type === "floating") { const { type: _type, ...now } = m; setFloating((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now)); }
     if (m.type === "notices") { setNotices(m.any); setWaiting(m.waiting); }
     if (m.type === "session-windows") setElsewhere((was) => (was.length === m.sessions.length && was.every((s, i) => s === m.sessions[i]) ? was : [...m.sessions]));
   });
   const ask = useCallback((a: SessionWindowAsk) => rt().bridge.sessionWindow?.(part.mount, a), [part.mount]);
-  return { ask, elsewhere, notices, ...(waiting !== undefined ? { waiting } : {}) };
+  return { ask, elsewhere, notices, floating, ...(waiting !== undefined ? { waiting } : {}) };
 }
 
 /** The user's own words, sent from inside the key press or click that sends them (lane B's `useUserSend`; the
@@ -2150,6 +2159,8 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
   const [box, setBox] = useState<{ width?: number; height?: number }>({});
   // The page itself leaves something out (a shortened preview): one flag beside its size.
   const [short, setShort] = useState(false);
+  // The page never said its size and the wait gave it a few lines: nobody knows that its words are whole.
+  const [guessed, setGuessed] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const frame = useRef<HTMLIFrameElement | null>(null);
   // How the frame got its size, for a reading of a frame that took no room: the page said it, or the wait gave it a few lines.
@@ -2187,6 +2198,7 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
       // A reading of no size at all is no reading: the frame waits for the next one (or the fallback), never stays at nothing.
       if (kind === "button" && (width === 0 || height === 0)) return;
       byPage.current = true;
+      setGuessed(false);
       setShort(said.short === true);
       setBox((b) => (b.width === width && b.height === height ? b : { ...(width !== undefined ? { width } : {}), ...(height !== undefined ? { height } : {}) }));
     };
@@ -2198,7 +2210,7 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
   useEffect(() => {
     if (src === undefined || !loaded || box.height !== undefined) return;
     // A label button with no word of its size gets a width too (a frame with a height and no width is a button nobody can press).
-    const t = setTimeout(() => setBox((b) => (b.height !== undefined ? b : { ...b, height: Math.ceil(fontPx * 1.4 * (kind === "field" ? Math.min(lines ?? 3, 3) : 2)), ...(kind === "button" && b.width === undefined ? { width: Math.ceil(fontPx * 8) } : {}) })), 1200);
+    const t = setTimeout(() => { if (!byPage.current) setGuessed(true); setBox((b) => (b.height !== undefined ? b : { ...b, height: Math.ceil(fontPx * 1.4 * (kind === "field" ? Math.min(lines ?? 3, 3) : 2)), ...(kind === "button" && b.width === undefined ? { width: Math.ceil(fontPx * 8) } : {}) })); }, 1200);
     return () => clearTimeout(t);
   }, [src, loaded, box.height, kind, lines, fontPx]);
   const ready = src !== undefined && loaded && box.height !== undefined;
@@ -2207,7 +2219,7 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
     return () => onReady?.(true);
   }, [absent, ready]); // eslint-disable-line react-hooks/exhaustive-deps
   const cap = kind === "field" && lines !== undefined ? Math.ceil(lines * fontPx * 1.38) + 2 : undefined;
-  const cut = !absent && (short || (cap !== undefined && box.height !== undefined && box.height > cap));
+  const cut = !absent && (short || guessed || (cap !== undefined && box.height !== undefined && box.height > cap));
   useEffect(() => { onCut?.(cut); }, [cut]); // eslint-disable-line react-hooks/exhaustive-deps
   if (absent || src === undefined) return null;
   const style: CSSProperties = { border: "none", display: "block", colorScheme: "light dark" };

@@ -7,7 +7,7 @@
 // * + asks for the last start and the recent folders (`agent.recent`, `ui.pick` with `recent`), the agent's models and
 //   efforts (`agent.options`), the folder dialog (`ui.pick`) and starts the session (`agent.start`), then opens its tab.
 // Until lanes CA and CG serve them, the calls that aren't served yet fail soft: the agent's own default, the dialog.
-import { MossIcon, SessionShard, Spot, useKept, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, SessionShard, Spot, useFill, useKept, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { barLink, useBar, type BarLink } from "./bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, type CanvasProps, type View } from "./Canvas";
@@ -33,12 +33,18 @@ export interface CanvasStartProps {
   clearFirstChoice?: () => void;
   route?: string;
   /** `session`: the block to bring into view (the fixed canvas tab). `computer` and `folder`: where the new session page opens (a session's own menu). */
-  params?: { session?: string; computer?: string; folder?: string };
+  params?: { session?: string; computer?: string; folder?: string; /** The new page starts a chat. */ chat?: string };
+  /** The person's name, for a chat's greeting. */
+  personName?: string;
+  /** Words to begin with, in a box that is empty: a new number is a new ask. */
+  fill?: { text: string; n: number };
   navigate?: (route: ShellRoute) => void;
   /** The window's bar's height (the shell's, since this plugin fills `page.bar`): the page runs up under it. */
   barHeight?: number;
   /** The new session page's empty place under its box, for what the window says there (sessions that wait). */
   belowRef?: (el: HTMLElement | null) => void;
+  /** Only the box, with the search window's words in it. */
+  compose?: { words: string; onWords: (words: string) => void };
   /** The gallery's pictures only. */
   initial?: CanvasProps["initial"];
 }
@@ -165,7 +171,13 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   const coreRef = useRef(core);
   coreRef.current = core;
   const send = useUserSend();
-  const [draft, setDraft] = useKept<string>("new.draft", "");
+  const [kept, setKept] = useKept<string>("new.draft", "");
+  useFill(props.fill, setKept);
+  // In the search window the words are the window's; the page keeps them too (closing the search then loses nothing), unless words of its own wait there.
+  const empty = useRef(kept === "");
+  const { compose } = props;
+  const draft = compose === undefined ? kept : compose.words;
+  const setDraft = compose === undefined ? setKept : (words: string) => { compose.onWords(words); if (empty.current) setKept(words); };
   const source = useMemo(() => startSource((method, params) => (coreRef.current === undefined ? Promise.reject(new Error("MOSS isn't running")) : Promise.resolve(coreRef.current.call(method, params)))), []);
   // The voice plugin's button, as the composer has it (its `voice` key): dictation works before there is a session.
   const mics = useSpotEntries("composer.action", "*", {}).entries.filter((e) => e.key === "voice");
@@ -174,7 +186,10 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
       {...(mics.length > 0
         ? { mic: (insert: (words: string) => void) => mics.map((e) => <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ insert }} />) }
         : {})}
+      initialChat={props.params?.chat !== undefined} {...(props.personName !== undefined ? { personName: props.personName } : {})}
+      {...(props.navigate !== undefined && compose === undefined ? { onChat: (chat: boolean) => props.navigate!({ route: "new", params: chat ? { chat: "1" } : {} }) } : {})}
       source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
+      {...(compose !== undefined ? { compose: { onPage: () => { setKept(draft); props.navigate?.({ route: "new", params: {} }); } } } : {})}
       {...(props.params?.computer !== undefined ? { at: { computer: props.params.computer, ...(props.params.folder !== undefined ? { folder: props.params.folder } : {}) } } : {})}
       onStarted={(session) => {
         if (props.firstChoice) props.clearFirstChoice?.();

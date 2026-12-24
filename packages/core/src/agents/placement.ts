@@ -12,6 +12,8 @@ export type HookEvent = "tool.before" | "tool.after" | "message.in" | "message.o
 export interface PluginParts {
   /** Skill folders, each holding a `SKILL.md`. */
   skills: { name: string; pluginId: string; dir: string }[];
+  /** Those skills as the session's Glossary names them, each with its sentence: for the person's menu (`session.offers`). */
+  skillNames?: { name: string; description: string }[];
   /** Claude-style agent files (`agents/*.md`, front matter and instructions). */
   agents: { name: string; pluginId: string; markdown: string }[];
   /** Hooks with a `command`, which speaks Claude Code's hook protocol (§5.3). */

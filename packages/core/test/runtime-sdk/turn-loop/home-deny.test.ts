@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CONFIG_COPY_FILES, homeDenyRead, homeNamedDenials, homeWriteExcept } from "../../../src/runtime-sdk/turn-loop/home-deny";
+import { CONFIG_COPY_FILES, everythingBut, homeDenyRead, homeNamedDenials, homeWriteExcept } from "../../../src/runtime-sdk/turn-loop/home-deny";
 import { RUN_FOLDER_CONFIG_FILES } from "../../../src/runtime-sdk/mode-options";
 import { deniedBy, deniedWithAllows } from "../../helpers/sandbox-glob";
 
@@ -15,6 +15,19 @@ const temp = (prefix: string) => {
   temps.push(d);
   return d;
 };
+
+describe("everythingBut", () => {
+  test("all of a folder but the kept places, one whose name starts with a dot too; the folders on the way are open themselves", () => {
+    const h = temp("moss-but-");
+    const kept = [join(h, ".chats", "c_1"), join(h, ".tool", "bin")];
+    const rules = everythingBut(h, kept, "darwin");
+    const denied = (p: string) => deniedBy(rules, p === "" ? h : join(h, p), "darwin");
+    for (const p of ["", ".chats", ".chats/c_1", ".chats/c_1/a.txt", ".tool/bin/x"]) expect([p, denied(p)]).toEqual([p, false]);
+    for (const p of ["Documents/a.txt", ".ssh", ".chats/c_2/a.txt", ".chats/c_10", ".chats/c", ".tool/config", ".tools"]) expect([p, denied(p)]).toEqual([p, true]);
+    // `.` would be the folder itself.
+    expect(rules.filter((r) => r.endsWith("/.") || r.endsWith("/.."))).toEqual([]);
+  });
+});
 
 describe("homeDenyRead", () => {
   test("one deny, the kept folders allowed in it, an `only` folder denied inside a kept one with its names allowed, extra denies", () => {
