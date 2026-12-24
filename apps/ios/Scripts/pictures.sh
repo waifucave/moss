@@ -49,6 +49,8 @@ code_pictures() {
     args+=("-only-testing:MOSSCodeUITests/CodeLayoutPictures/$test")
   done
   log="$DD/code-layout-$ap.log"
+  # End the picture drawn last before XCTest takes over the app: it can't always end one that simctl started.
+  xcrun simctl terminate "$SIM" "$CODE" 2>/dev/null || true
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "id=$SIM" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
     -parallel-testing-enabled NO "${args[@]}" > "$log" 2>&1 || {
