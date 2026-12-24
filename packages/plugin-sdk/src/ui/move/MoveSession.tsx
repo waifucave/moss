@@ -5,7 +5,8 @@
 // leave the folder's part out. `useMoveSession` is the page for whatever opens it (a menu, a button), `MoveButton` the button.
 import { Answer, Answers } from "../answers";
 import { MossIcon } from "../icons";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { WindowOver } from "../window-over";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { S } from "./strings";
 
 /** One thing that may go along (`MoveThing`), with the door's own id for it. */
@@ -111,7 +112,6 @@ function Things({ things, taken, onToggle }: { things: readonly MoveItem[]; take
 }
 
 export function MovePage({ title, to, stand, refused, busy = false, onPrepare, onGo, onStop, onCopy, onOpen, onClose }: MovePageProps) {
-  const heading = useId();
   const box = useRef<HTMLDivElement>(null);
   const things = stand?.state === "ready" ? stand.things : [];
   const key = things.map((t) => t.id).join("|");
@@ -181,14 +181,9 @@ export function MovePage({ title, to, stand, refused, busy = false, onPrepare, o
   }
   return (
     <div className="cl-move" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={box} className="cl-move__box" role="dialog" aria-modal="true" aria-labelledby={heading} tabIndex={-1} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
-        <header className="cl-move__head">
-          <h2 id={heading}>{S.moveTitle(title, where)}</h2>
-          <button type="button" className="cl-move__close" aria-label={S.moveClose} title={S.moveClose} onClick={onClose}><MossIcon name="close" size={16} /></button>
-        </header>
+      <WindowOver ref={box} className="cl-move__window" title={S.moveTitle(title, where)} closeLabel={S.moveClose} onClose={onClose} {...(foot !== null ? { foot: <Answers>{foot}</Answers> } : {})}>
         <div className="cl-move__body">{body}{refused !== undefined && <p className="cl-move__refused" role="alert">{refused}</p>}</div>
-        {foot !== null && <footer className="cl-move__foot"><Answers>{foot}</Answers></footer>}
-      </div>
+      </WindowOver>
     </div>
   );
 }

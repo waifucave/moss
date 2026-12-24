@@ -51,6 +51,8 @@ export interface AreaServices {
   /** While these services are still coming up: settles when their start has ended. Undefined once it has. */
   starting?(): Promise<unknown> | undefined;
   node(): ComputerNode | undefined;
+  /** Brings the conversation of a session that is only listed here, which the person opens in a page (`KeptThere.whole`). */
+  whole?(session: string): Promise<void>;
   links(): DeviceLinks | undefined;
   /** The MOSS Browser (the bundled Browser tool's `browser.*`), once the daemon's parts have started it. */
   browser?(): BrowserService | undefined;
@@ -229,12 +231,13 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       const host = side().host;
       return watch(ctx, () => host.watch((view) => { if (dataKindOfSession(view) === kind) listener(view); }));
     },
-    history: (ctx, args) => {
+    history: async (ctx, args) => {
       const id = stringArg(args, 0, "the session");
       const page = opt(args[1]);
       const limit = typeof page.limit === "number" && page.limit >= 1 ? Math.min(Math.floor(page.limit), HISTORY_PAGE_MAX) : 50;
       const host = side().host;
       const v = sessionOfKind(id);
+      if (page.opened === true && ctx.process === "ui") await s.whole?.(id);
       const opts = { kind: v.kind, sealed: sealedFor(ctx), pictures: true };
       // What this computer set aside and waits to be copied back is shown after the log's own (`conversationPage`).
       return conversationPage(host, id, { ...(typeof page.before === "number" ? { before: page.before } : {}), limit }, opts, HISTORY_SCAN_STEP);

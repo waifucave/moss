@@ -155,7 +155,7 @@ interface ChannelAsks {
   takes?: Readonly<Record<string, boolean>>;
   answer(question: unknown): Promise<"accept" | "decline" | "cancel">;
   /** A notification that carries something under that name. */
-  notice?(said: unknown): void;
+  notice?(said: unknown, ask: (method: string, params: Record<string, unknown>) => Promise<unknown>): void;
   /** The channel is gone, and what was waited for with it. */
   gone?(): void;
 }
@@ -319,7 +319,7 @@ class ChannelClient {
     if (typeof m.method !== "string") return false;
     const asks = this.asks;
     const question = isObject(m.params) && isObject(m.params._meta) && asks !== undefined ? m.params._meta[asks.meta] : undefined;
-    if (asks !== undefined && question !== undefined && m.id === undefined && m.method.startsWith("notifications/")) { asks.notice?.(question); return true; }
+    if (asks !== undefined && question !== undefined && m.id === undefined && m.method.startsWith("notifications/")) { asks.notice?.(question, (method, params) => this.#send(channel, method, params, undefined, undefined, LIST_TIMEOUT_MS)); return true; }
     if (asks === undefined || m.method !== "elicitation/create" || (typeof m.id !== "number" && typeof m.id !== "string") || question === undefined) return true;
     void asks.answer(question).catch(() => "cancel" as const).then((action) => {
       try { if (!channel.closed) channel.send({ jsonrpc: "2.0", id: m.id, result: { action } }); } catch { /* the server went */ }
@@ -460,7 +460,7 @@ export interface PluginMcpOptions {
     takes?: Readonly<Record<string, boolean>>;
     answer(question: unknown, call: { as: Caller; session: string; icon(id: string): Promise<string | null> }): Promise<AppAccessReply>;
     /** The server's word about a session that asked before; no call of it runs now. */
-    notice?(said: unknown): void;
+    notice?(said: unknown, ask: (method: string, params: Record<string, unknown>) => Promise<unknown>): void;
     /** The server these sessions asked is gone. */
     gone?(sessions: readonly string[]): void;
   };
@@ -664,7 +664,7 @@ export class PluginMcp {
       const probe = type !== "host" && !(record !== undefined && isBundledMoss(record));
       const asked = new Set<string>();
       const client: ChannelClient = new ChannelClient(() => door.openMcp(plugin, name), this.#o.listTimeoutMs ?? LIST_TIMEOUT_MS, access === undefined ? undefined : {
-        meta: access.meta, version: access.version, ...(access.takes === undefined ? {} : { takes: access.takes }), notice: (said) => access.notice?.(said), gone: () => { access.gone?.([...asked]); asked.clear(); },
+        meta: access.meta, version: access.version, ...(access.takes === undefined ? {} : { takes: access.takes }), notice: (said, ask) => access.notice?.(said, ask), gone: () => { access.gone?.([...asked]); asked.clear(); },
         answer: async (question) => {
           // The session is one the server heard from this side; the caller is this side's own record of the call that runs for it now.
           const session = isObject(question) && typeof question.session === "string" ? question.session : undefined;
