@@ -268,12 +268,13 @@ export class LeaseCoordinator {
       if (!this.lease.hasScope() && scope !== "local") this.#peerScopes.set(from, scope);
       this.peerEpoch(epoch, scope, from);
     }));
-    this.#offs.push(t.handle(LEASE_LINK.handBack, async (p, from) => {
+    this.#offs.push(t.handle(LEASE_LINK.handBack, (p, from) => {
       const at = (p as { at?: unknown } | undefined)?.at;
       // A claim sets the choice only: the claimant is the runner once it really holds or announces the bots, never on its word.
       if (typeof at === "number" && this.#isComputer(from)) this.choice.acceptClaim(from, at);
       if (!this.#isComputer(from) || from !== this.choice.current()) throw new ContractError("refused", "only the main environment asks for the bots back");
-      await this.choice.kept();
+      // Begun and answered at once, whatever the drive takes for the choice: the main tells it again with each link. An answer that came after the lease
+      // is gone would say "no", and the main would take over what it was just given.
       if (!this.lease.holds()) return { ok: false };
       void this.#handBackTo(from);
       return { ok: true };
@@ -473,6 +474,9 @@ export class LeaseCoordinator {
         }
       }
       await this.#leadIfNeeded();
+      // The holder may have let go before it was asked (it hears the choice too), and this environment holds it by now.
+      await this.lease.refresh().catch(() => undefined);
+      if (this.lease.holds()) return this.lease.state();
       return this.lease.takeOver();
     }
     if (!this.lease.hasScope() && !this.lease.holds() && this.#canRun !== undefined && !this.#canRun() && this.#otherComputers().some((d) => this.#linkUp(d.id))) {
@@ -889,7 +893,7 @@ export class LeaseCoordinator {
       if (this.#takes !== takes) return 0;
       this.#takeNow = false;
       this.#takeFrom = undefined;
-      if (this.choice.isSelf() && k.holder !== null && k.holder !== this.#o.self) await this.#askBack(k.holder, k.epoch);
+      if (this.choice.isSelf() && k.holder !== null && k.holder !== this.#o.self) this.#askBack(k.holder, k.epoch);
       // Read again as it's due to run out.
       return Math.min(this.#o.readEveryMs ?? 15_000, Math.max(250, k.expiresAt! - now + 250));
     }
@@ -1039,17 +1043,14 @@ export class LeaseCoordinator {
     return this.#handingBack;
   }
 
-  /** This computer is the main and another holds the lease: ask it, once per holder and epoch, to hand back. */
-  async #askBack(holder: string, epoch: number): Promise<void> {
+  /** This computer is the main and another holds the lease: ask it, once per holder and epoch, to hand back. Not waited for: the holder may let go and say
+   *  so (`link.lease.take`) before its answer is here, and the loop has to hear that. */
+  #askBack(holder: string, epoch: number): void {
     const key = `${holder}@${epoch}`;
     if (this.#askedBack === key || !this.#linkUp(holder)) return;
     this.#askedBack = key;
-    try {
-      const link = await this.#o.transport.connect(holder);
-      await link.request(LEASE_LINK.handBack, {}, { timeoutMs: 10_000 });
-    } catch {
-      // It hands back by itself when it sees this computer's link (`#maybeHandBack`).
-    }
+    // (Unanswered: it hands back by itself when it sees this computer's link, `#maybeHandBack`.)
+    void this.#o.transport.connect(holder).then((link) => link.request(LEASE_LINK.handBack, {}, { timeoutMs: 10_000 })).catch(() => undefined);
   }
 
   // ---- helpers ----

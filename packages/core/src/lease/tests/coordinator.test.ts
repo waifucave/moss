@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SystemClock } from "../../clock/system-clock";
 import { ContractError } from "../../contracts/common";
-import { makeLinkCluster, type ClusterDevice } from "../../links/testing";
+import { makeLinkCluster, slowDrive, type ClusterDevice } from "../../links/testing";
 import { startMainComputer, type MainComputerHandle } from "../main";
 import { MemoryLeaseService } from "../testing";
 
@@ -500,6 +500,21 @@ describe("the main environment", () => {
     // Handed back, not taken: the studio's lease was released, so one new epoch.
     expect(w.service.record.epoch).toBe(from + 1);
   }, 20_000);
+
+  for (const late of [30, 300]) test(`with a drive that takes ${late} ms longer for every flush: the holder lets go once, the chosen main has it once, and it stays there`, async () => {
+    stops.push(slowDrive(late));
+    const w = await computers(["Studio", "Laptop", "Server"]);
+    await w.n("Studio").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct() && ["Laptop", "Server"].every((n) => w.n(n).mc.choice.current() === w.id("Studio")), 15_000);
+    const from = w.service.record.epoch, said = w.service.log.length;
+    await w.n("Laptop").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Laptop" && w.n("Laptop").mc.lease.canAct(), 15_000);
+    // Longer than another environment waits before it takes a lease that was let go.
+    await Bun.sleep(1_500);
+    expect(w.holder()).toBe("Laptop");
+    expect(w.service.record.epoch).toBe(from + 1);
+    expect(w.service.log.slice(said).filter((l) => /release|takeover/.test(l))).toEqual([`${w.id("Studio")} release`]);
+  }, 40_000);
 
   test("a hand-back on its way to the automatic main stops when the user makes the holder the main meanwhile", async () => {
     const w = await computers(["Studio", "Laptop"]);

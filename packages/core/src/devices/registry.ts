@@ -471,7 +471,9 @@ export class FileDeviceRegistry implements DeviceRegistry {
     return child ? [root, child.id] : [root];
   }
 
-  async add(device: Omit<DeviceRecord, "addedAt" | "addedBy" | "revokedAt">, proof: PairingProof): Promise<DeviceRecord> {
+  /** `member`: the key it takes into this device's group, bound in the same step it comes into the list: whoever removes it from then on has it removed from
+   *  the group too, also while its pairing is still being written down. */
+  async add(device: Omit<DeviceRecord, "addedAt" | "addedBy" | "revokedAt">, proof: PairingProof, member?: string): Promise<DeviceRecord> {
     const existing = this.#find(device.id);
     if (existing && existing.revokedAt === undefined) throw new ContractError("conflict", `${device.id} is already paired`);
     if (existing?.revokedAt !== undefined) throw new ContractError("refused", `${device.id} was revoked; pair it again with a new key`);
@@ -502,9 +504,11 @@ export class FileDeviceRegistry implements DeviceRegistry {
       record.name = first.name;
     }
     this.#state.devices.push(record);
+    const bound = member !== undefined && this.#state.group !== undefined && this.#state.group.members[record.id] === undefined && this.addGroupMember(record.id, member);
     try {
       await this.#save();
     } catch (err) {
+      if (bound) this.#unbind(record.id, member!);
       // The person hears that it isn't paired, so it isn't: a link it has made meanwhile is cut.
       const known = record.revokedAt !== undefined;
       this.#state.devices = this.#state.devices.filter((x) => x !== record);
@@ -1085,6 +1089,14 @@ export class FileDeviceRegistry implements DeviceRegistry {
     ever[device] = [...new Set([...(ever[device] ?? []), key])];
     void this.#save();
     return true;
+  }
+
+  /** A binding made for a device that didn't come in after all. */
+  #unbind(device: string, key: string): void {
+    const g = this.#state.group;
+    if (g?.members[device]?.key === key) delete g.members[device];
+    const ever = g?.keysEver?.[device]?.filter((k) => k !== key);
+    if (ever !== undefined) { if (ever.length > 0) g!.keysEver![device] = ever; else delete g!.keysEver![device]; }
   }
 
   /** Binds a device's new key in place of one the service no longer lists (it was dropped there, and joined again). */

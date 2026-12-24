@@ -748,7 +748,8 @@ export class PairingService {
         if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
       } else {
         this.#o.registry.clearRemoved(peer.record.id);
-        await this.#o.registry.add(peer.record, p.proof!);
+        // The host admitted it with its confirm: its key belongs to this group from here.
+        await this.#o.registry.add(peer.record, p.proof!, this.#groupExchange(p) && !this.#isNewcomer(p) ? toBase64Url(peer.groupKey) : undefined);
       }
       if (this.#needsPair(p)) {
         const keys = this.#pairKeys(p);
