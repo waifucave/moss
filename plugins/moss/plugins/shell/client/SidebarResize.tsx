@@ -21,7 +21,7 @@ export const defaultSidebarWidth = (win: number): number =>
 /** The least and the most a kept width may be (moss.json holds the same range). */
 const KEPT_MIN = 200;
 export const SIDEBAR_MAX = 480;
-/** The least it is drawn at, whatever is kept: the bell and its dot (98 to 126 after the window's own 80) stand inside its edge. */
+/** The least it is drawn at, whatever is kept: the bell and its dot (90 to 118 after the window's own 80) stand inside its edge. */
 export const SIDEBAR_MIN = 208;
 /** The sidebar never takes more than this share of the window. */
 export const SIDEBAR_MAX_SHARE = 0.4;

@@ -10,7 +10,7 @@ import { CORE_CSP, IMPORT_MAP, connectionAllowlist, layerCsp, layerDocument, lay
 import { appShortcut, fallbackMayShow, fallbackOnVisibility, sealedInputAllowed } from "../src/main/shortcuts";
 import { builtClientFile, builtClientUrl, mediaType, pluginFile } from "../src/main/ui/files";
 import { pairStatusLine, trayMenu } from "../src/main/tray-menu";
-import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, webPreferences, windowsHasAcrylic } from "../src/main/window";
+import { linuxSession, mainWindowPlan, windowButtons, windowColours, surfaceDrawsOffscreen, surfaceWindowPlan, webPreferences, windowsHasAcrylic } from "../src/main/window";
 
 describe("documents and headers (S9, decision 94)", () => {
   test("a layer document: its import map is the one script CSP allows inline, by hash", () => {
@@ -174,6 +174,18 @@ describe("the windows (decision 86)", () => {
     expect(old.options.backgroundMaterial).toBeUndefined();
     expect(windowsHasAcrylic("10.0.22621")).toBe(true);
     expect(windowsHasAcrylic("10.0.19045")).toBe(false);
+  });
+
+  test("the window's own buttons follow the look: what an open window is told is what a new one is made with", () => {
+    for (const at of [{ platform: "win32", acrylic: true }, { platform: "win32", acrylic: false }, { platform: "linux", acrylic: false }] as const) {
+      for (const dark of [true, false]) {
+        const told = windowButtons({ ...at, ...windowColours(dark) });
+        expect(told).toEqual(mainWindowPlan({ ...at, title: "MOSS Code", dark, ...windowColours(dark), webPreferences: prefs }).options.titleBarOverlay as typeof told);
+        expect(told?.symbolColor).toBe(dark ? "#F2F2F2" : "#1F1F1F");
+      }
+    }
+    expect(windowButtons({ platform: "darwin", acrylic: false, ...windowColours(true) })).toBeUndefined();
+    expect(windowButtons({ platform: "linux", acrylic: false, wayland: true, ...windowColours(true) })).toBeUndefined();
   });
 
   test("Linux: a solid colour", () => {

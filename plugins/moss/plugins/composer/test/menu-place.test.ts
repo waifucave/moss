@@ -13,6 +13,11 @@ test("a menu opens over the word that was pressed, its foot 4 above it", () => {
   expect(at({ left: 900, right: 980 }, "end", 280)).toEqual({ left: 300, right: 1060 - 1504, bottom: 34, room: 904, onward: true });
 });
 
+test("a row's own menu opens at the right only where the widest of them fits beside the first, else at the left", () => {
+  expect(at({ left: 1100, right: 1182 }, "end", 280).onward).toBe(true);
+  expect(at({ left: 1100, right: 1183 }, "end", 280).onward).toBe(false);
+});
+
 test("beside a panel it stays in its own column, and a row's own menu opens at the left", () => {
   const narrow = { ...column, right: 1090 };
   expect(at({ left: 900, right: 980 }, "end", 280, narrow)).toMatchObject({ left: 274 - 400, right: 80, onward: false });

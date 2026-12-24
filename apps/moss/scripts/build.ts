@@ -59,6 +59,7 @@ if (testBuild) cpSync(join(root, "../desktop/src/core/menu.css"), join(windowOut
 writeFileSync(join(windowOut, "window.css"), [
   readFileSync(join(root, "src/window/window.css"), "utf8"),
   readFileSync(join(root, "../../packages/plugin-sdk/src/ui/ultra-thin-material.css"), "utf8"),
+  readFileSync(join(root, "../../packages/plugin-sdk/src/ui/over-waits.css"), "utf8"),
 ].join("\n"));
 // The pages' own styles (lane MA2's: the side panel, Plugins and Settings), after the window's.
 cpSync(join(root, "src", "window", "pages.css"), join(windowOut, "pages.css"));

@@ -33,8 +33,8 @@
 }
 
 /* The first row: the window's own controls draw over its start (`--cl-safe-left`, their reach: the traffic lights on macOS, nothing on
-   Windows and Linux), and the window is taken hold of by it wherever no button stands. At least 40 px between its buttons stay free at every
-   width of the sidebar (the reference has 76 at 320), and the bell has its place 98 px after the window's controls, 28 wide, which the app
+   Windows and Linux), and the window is taken hold of by it wherever no button stands. At least 32 px stay free between two of its buttons, the bell
+   aside (the reference has 76 at 320), and the bell has its place 90 px after the window's controls, 28 wide, 8 at least from the switch, which the app
    draws it in whatever the sidebar's width: under 290 the buttons go closer; under 262 the two arrows go (their keys stay) and the switch
    shows only the side to go to, right after the sidebar's button. */
 .cl-sidebar__top {
@@ -551,6 +551,8 @@
   display: grid;
   grid-template-rows: 0fr;
   min-width: 0;
+  /* Not seen, so it doesn't widen the name's place either: the arrow after the name would stand away from it. */
+  contain: inline-size;
 }
 
 .cl-sidebar__where > * {

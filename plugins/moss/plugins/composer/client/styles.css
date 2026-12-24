@@ -772,6 +772,11 @@
   width: 320px;
 }
 
+/* A sentence over the rows goes over more lines instead of widening the menu, so it fits beside the first one (320 in the owner's picture 117). */
+.cl-composer__menu-place .cl-menus > .cl-menu:has(.cl-menu__intro) {
+  width: 320px;
+}
+
 .cl-composer__menu-place[data-onward] .cl-menus {
   flex-direction: row;
   align-self: flex-start;

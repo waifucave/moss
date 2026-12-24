@@ -5,6 +5,7 @@
 // leave the folder's part out. `useMoveSession` is the page for whatever opens it (a menu, a button), `MoveButton` the button.
 import { Answer, Answers } from "../answers";
 import { MossIcon } from "../icons";
+import { useOverWaits } from "../over-waits";
 import { WindowOver } from "../window-over";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { S } from "./strings";
@@ -158,6 +159,8 @@ export function MovePage({ title, to, stand, refused, busy = false, chat, projec
   useEffect(() => { setTaken(new Set(things.filter((t) => t.ticked).map((t) => t.id))); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const [noted, setNoted] = useState(false);
   useEffect(() => { box.current?.focus(); }, []);
+  const ground = useRef<HTMLDivElement>(null);
+  const over = useOverWaits(ground);
   const where = stand?.computer ?? to;
   const button = (label: string, on: () => void, main = false) => <Answer main={main} keyed={main} disabled={busy} onPress={on}>{label}</Answer>;
 
@@ -220,10 +223,11 @@ export function MovePage({ title, to, stand, refused, busy = false, chat, projec
       break;
   }
   return (
-    <div className="cl-move" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div ref={ground} className="cl-move" hidden={over.aside} onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <WindowOver ref={box} className="cl-move__window" title={S.moveTitle(title, where)} closeLabel={S.moveClose} onClose={onClose} {...(foot !== null ? { foot: <Answers>{foot}</Answers> } : {})}>
         <div className="cl-move__body">{body}{refused !== undefined && <p className="cl-move__refused" role="alert">{refused}</p>}</div>
       </WindowOver>
+      {over.line}
     </div>
   );
 }

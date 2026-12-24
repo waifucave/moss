@@ -125,6 +125,8 @@
   font-size: var(--moss-font-size-control);
 }
 
+/* The tick wears the person's colour in every row, one that isn't a choice too (the environment a session works in). */
+.cl-menu__end > [data-moss-icon="check"],
 .cl-menu__item[aria-checked="true"] > .cl-menu__end {
   color: var(--cl-person-line, var(--moss-color-text));
 }
