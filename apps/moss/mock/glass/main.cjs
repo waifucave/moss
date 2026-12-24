@@ -54,6 +54,17 @@ app.whenReady().then(async () => {
   win.on("move", lay);
   let bot;
   ipcMain.on("page", (_e, m) => { at = m; lay(); setTimeout(lay, 50); if (m.bot && m.bot !== bot) { bot = m.bot; over.webContents.send("bot", bot); } });
+  let small = "";
+  ipcMain.on("page", (_e, m) => { const now = JSON.stringify([m.small, m.about]); if (now !== small) { small = now; over.webContents.send("small", m.small, m.about); } });
+  over.webContents.on("did-finish-load", () => { small = ""; });
+  let dragged;
+  ipcMain.on("drag", async (e, said) => {
+    const path = await (await fetch("http://127.0.0.1:4178/copy", { method: "POST", body: said })).text();
+    dragged = { said, path };
+    e.sender.startDrag({ file: path, icon: await app.getFileIcon(path, { size: "normal" }) });
+  });
+  // One let go of over the small view is the page's to take: it knows which conversation is open.
+  ipcMain.handle("dropped", (e, path) => { const said = dragged?.path === path ? dragged.said : undefined; if (said && e.sender === over.webContents) win.webContents.send("dropped", said); return said; });
   let side;
   ipcMain.on("page", (_e, m) => { if (m.side !== side) { side = m.side; over.webContents.send("side", side); } });
   // The page takes the key; what it opens (a search, a dialog) keeps the keyboard, otherwise the box has it back.
@@ -69,7 +80,7 @@ app.whenReady().then(async () => {
   ipcMain.on("over", (_e, m) => win.webContents.send("height", m.height));
   for (const c of [win.webContents, over.webContents]) c.on("console-message", (e) => { if (e.level === "error") console.log(e.message); });
   // What each view hides is put in at every load: the mockup reloads both when it starts again, and a style put in once goes with the old page.
-  const hides = [[win, "[data-glass] .conversation[data-floating] .composer__box { background: none !important; backdrop-filter: none !important; box-shadow: none !important; height: var(--glass-box, 46px) } [data-glass] .composer__box > * { visibility: hidden } [data-glass] { --glass: 1 } [data-on-glass] { background: none !important; backdrop-filter: none !important; box-shadow: none !important } [data-on-glass] > * { visibility: hidden } .round-button[data-on-glass]:hover { background: var(--hover) !important }"], [over, "html, body, #mock, .window, .middle { background: transparent !important; box-shadow: none !important } body * { visibility: hidden } .composer__box, .composer__box * { visibility: visible } .conversation[data-floating] .composer__box { position: fixed !important; inset: 0; background: none !important; backdrop-filter: none !important; box-shadow: none !important } textarea:placeholder-shown { height: 46px !important }"]];
+  const hides = [[win, "[data-glass] .conversation[data-floating] .composer__box { background: none !important; backdrop-filter: none !important; box-shadow: none !important; height: var(--glass-box, 46px) } [data-glass] .conversation[data-floating] > .composer[data-small] .composer__box { background: color-mix(in srgb, var(--bot-bg) 90%, transparent) !important } [data-glass] .composer__box > * { visibility: hidden } [data-glass] { --glass: 1 } [data-on-glass] { background: none !important; backdrop-filter: none !important; box-shadow: none !important } [data-on-glass] > * { visibility: hidden } .round-button[data-on-glass]:hover { background: var(--hover) !important }"], [over, "html, body, #mock, .window, .middle { background: transparent !important; box-shadow: none !important } body * { visibility: hidden } .composer__box, .composer__box * { visibility: visible } .conversation[data-floating] .composer__box { position: fixed !important; inset: 0; background: none !important; backdrop-filter: none !important; box-shadow: none !important } textarea:placeholder-shown { height: 46px !important }"]];
   for (const [view, css] of hides) view.webContents.on("dom-ready", () => void view.webContents.insertCSS(css));
   // A reloaded page says again where its box stands; the small view goes to the open bot again.
   over.webContents.on("did-finish-load", () => { if (bot) over.webContents.send("bot", bot); lay(); });

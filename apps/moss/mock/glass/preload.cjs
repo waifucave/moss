@@ -1,17 +1,20 @@
 // Runs in both views of the glass window. The page says where its message box stands and which bot is open; the view over the glass
 // (process.argv: --over) says how high its box has grown and follows the page's bot.
-const { ipcRenderer } = require("electron");
+const { ipcRenderer, webUtils } = require("electron");
 const over = process.argv.includes("--over");
 const box = () => document.querySelector(".composer__box");
 const bot = () => document.querySelector('[data-bot-row][aria-current], [data-bot-row][aria-pressed="true"], [data-bot-row][aria-selected="true"], [data-bot-row].is-on')?.getAttribute("data-bot-row");
 // A dialog, a menu or another page lies over the box: the page draws its own box again until it is free.
 const covered = (b, r) => { const on = r.width > 0 ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null; const away = on === null || !b.contains(on); document.documentElement.toggleAttribute("data-glass", !away); return away; };
-let last = "";
+let last = "", smallBox = false;
 const look = () => {
   const b = box();
   if (b) {
     const r = b.getBoundingClientRect();
-    const said = over ? { height: Math.max(46, b.querySelector("textarea")?.offsetHeight ?? 46) + (b.querySelector(".staged")?.offsetHeight ?? 0) } : { x: r.x, y: r.y, w: r.width, h: r.height, bot: bot(), away: covered(b, r), side: document.querySelector(".window")?.hasAttribute("data-side") === true };
+    const small = over ? smallBox : b.closest(".composer")?.hasAttribute("data-small") === true;
+    // The view over the glass wears the page's size.
+    if (over) b.closest(".composer")?.toggleAttribute("data-small", smallBox);
+    const said = over ? { height: (small && b.querySelector("textarea")?.value === "" ? 40 : Math.max(small ? 40 : 46, b.querySelector("textarea")?.offsetHeight ?? 46)) + (b.querySelector(".staged")?.offsetHeight ?? 0) } : { x: r.x, y: r.y, w: r.width, h: r.height, bot: bot(), small, about: small ? document.querySelector(".top-tab[data-front]")?.getAttribute("data-file") ?? undefined : undefined, away: covered(b, r), side: document.querySelector(".window")?.hasAttribute("data-side") === true };
     const text = JSON.stringify(said);
     if (text !== last) { last = text; ipcRenderer.send(over ? "over" : "page", said); }
   }
@@ -94,4 +97,31 @@ window.addEventListener("keydown", (e) => {
   ipcRenderer.send(to, { key: e.key, code: e.code, meta: e.metaKey, alt: e.altKey });
 }, true);
 ipcRenderer.on("bot", (_e, id) => { const go = () => { const row = document.querySelector(`[data-bot-row="${id}"]`); if (row) row.click(); else setTimeout(go, 100); }; go(); });
+// On a file's page: the box is small, and what is written there goes with that file.
+ipcRenderer.on("small", (_e, on, about) => {
+  smallBox = on;
+  if (about === undefined) delete document.documentElement.dataset.about; else document.documentElement.dataset.about = about;
+  // The words are measured again at the new size.
+  requestAnimationFrame(() => { const t = document.querySelector(".composer__box textarea"); t?.closest(".composer").toggleAttribute("data-small", on); if (t) { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px`; } });
+});
+// A file dragged out of the window is a file for the system: main starts the drag with a copy of it. Coming back over the window it is one
+// too, and the page is told which of its own it is.
+const FILE = "application/x-moss-file";
+window.addEventListener("DOMContentLoaded", () => { document.documentElement.dataset.mossGlass = ""; });
+window.addEventListener("dragstart", (e) => {
+  const said = e.isTrusted ? e.dataTransfer?.getData(FILE) : "";
+  if (!said) return;
+  e.preventDefault();
+  ipcRenderer.send("drag", said);
+});
+const letGo = (el, said) => { const d = new DataTransfer(); d.setData(FILE, said); el?.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: d })); };
+window.addEventListener("drop", (e) => {
+  if (!e.isTrusted || !e.dataTransfer?.types.includes("Files")) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const el = e.target, path = e.dataTransfer.files[0] ? webUtils.getPathForFile(e.dataTransfer.files[0]) : "";
+  document.querySelector("[data-drop]")?.removeAttribute("data-drop");
+  void ipcRenderer.invoke("dropped", path).then((said) => { if (said && !over) letGo(el, said); });
+}, true);
+ipcRenderer.on("dropped", (_e, said) => letGo(document.querySelector(".middle .composer") ?? document.querySelector(".middle"), said));
 ipcRenderer.on("height", (_e, h) => { document.documentElement.style.setProperty("--glass-box", `${h}px`); });

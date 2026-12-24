@@ -8,6 +8,8 @@ import { decode, encode, type ToPage } from "./wire";
 const page = document.documentElement;
 let setup: Setup = { theme: new URLSearchParams(location.search).get("look") === "dark" ? "dark" : "light" };
 let version = 0;
+/** The file the last message from the glass window's small view was about. */
+let lastAbout: string | undefined;
 
 // ---- The look: this device's own, whatever the computer's is ----
 const looks = new Set<EventTarget>();
@@ -56,7 +58,7 @@ function connect(): Promise<void> {
         for (const name of m.hello) {
           bridge[name] = name.startsWith("on")
             ? (fn: (...args: unknown[]) => void) => { const all = heard.get(name) ?? new Set(); heard.set(name, all); all.add(fn); return () => all.delete(fn); }
-            : name === "send" ? (...args: unknown[]) => { const about = page.dataset.about; return call(name, about === undefined || args[4] !== undefined ? args : [args[0], args[1], args[2] ?? [], args[3] ?? [], JSON.parse(about)]); }
+            : name === "send" ? (...args: unknown[]) => { const looked = page.dataset.about, about = looked === lastAbout ? undefined : looked; lastAbout = looked; return call(name, about === undefined || args[4] !== undefined ? args : [args[0], args[1], args[2] ?? [], args[3] ?? [], JSON.parse(about)]); }
             : (...args: unknown[]) => call(name, args);
         }
         bridge.onShow = (fn: (what: ShowWhat) => void) => { shows.add(fn); return () => shows.delete(fn); };
