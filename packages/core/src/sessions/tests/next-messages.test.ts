@@ -27,7 +27,7 @@ describe("the messages suggested after an answer", () => {
     const w = world(TURN);
     expect(await w.next.of("s")).toEqual(["Add a test", "Push it"]);
     expect(await w.next.of("s")).toEqual(["Add a test", "Push it"]);
-    expect(w.asked).toEqual([{ model: "anthropic/claude-opus-5-5", instructions: NEXT_MESSAGES_INSTRUCTION, content: "LAST MESSAGE\nPERSON: Fix the cart\n\nANSWER\nAGENT: Fixed. Shall I add a test, or push it?", max: WRITTEN_CHARS }]);
+    expect(w.asked).toEqual([{ model: "anthropic/claude-opus-5-5", instructions: NEXT_MESSAGES_INSTRUCTION, content: "LAST MESSAGE\nPERSON: Fix the cart\n\nANSWER\nAGENT: Fixed. Shall I add a test, or push it?\n\n(End of the conversation. Now the one word, then what the PERSON sends next, if anything.)", max: WRITTEN_CHARS }]);
     for (const b of [user("Push it"), said("Pushed."), ended()]) w.push(b);
     await w.next.of("s");
     expect(w.asked).toHaveLength(2);
@@ -40,13 +40,13 @@ describe("the messages suggested after an answer", () => {
     const w = world([...talk, user("Now what I asked first"), said("I don't know what you asked first. What is the task?"), ended()], { view: { title: "Bird list" } });
     await w.next.of("s");
     expect(w.asked[0]!.content).toBe(["EARLIER", "ABOUT: Bird list", "PERSON: Build a page that lists the birds I saw", "AGENT: The page is there.", "(more in between)",
-      ...[4, 5, 6, 7, 8, 9].flatMap((i) => [`PERSON: Change ${i}`, `AGENT: Did change ${i}.`]), "", "LAST MESSAGE", "PERSON: Now what I asked first", "", "ANSWER", "AGENT: I don't know what you asked first. What is the task?"].join("\n"));
+      ...[4, 5, 6, 7, 8, 9].flatMap((i) => [`PERSON: Change ${i}`, `AGENT: Did change ${i}.`]), "", "LAST MESSAGE", "PERSON: Now what I asked first", "", "ANSWER", "AGENT: I don't know what you asked first. What is the task?", "", "(End of the conversation. Now the one word, then what the PERSON sends next, if anything.)"].join("\n"));
   });
 
   test("a message stays known when its turn made more calls than are read at once", async () => {
     const w = world([user("Fix the cart"), ...Array.from({ length: 450 }, () => said("")), said("Fixed."), ended()]);
     await w.next.of("s");
-    expect(w.asked[0]!.content).toBe("LAST MESSAGE\nPERSON: Fix the cart\n\nANSWER\nAGENT: Fixed.");
+    expect(w.asked[0]!.content).toBe("LAST MESSAGE\nPERSON: Fix the cart\n\nANSWER\nAGENT: Fixed.\n\n(End of the conversation. Now the one word, then what the PERSON sends next, if anything.)");
   });
 
   test("however long it is, no more than a little is sent: the answer's start and end", async () => {
@@ -54,7 +54,7 @@ describe("the messages suggested after an answer", () => {
     await w.next.of("s");
     const sent = w.asked[0]!.content;
     expect(sent.length).toBeLessThanOrEqual(SENT_CHARS);
-    expect([sent.includes("AGENT: start"), sent.endsWith(" end"), sent.includes("middle")]).toEqual([true, true, false]);
+    expect([sent.includes("AGENT: start"), sent.includes(`${"a".repeat(1_000)} end\n\n(End`), sent.includes("middle")]).toEqual([true, true, false]);
   });
 
   test("none where only the person can know, where nothing is left, and where the model doesn't say how it stands", async () => {
@@ -93,6 +93,10 @@ describe("the messages suggested after an answer", () => {
     w.push(user("Something else"));
     expect(await asked).toEqual([]);
   });
+});
+
+test("a name in marks at a line's end keeps them; a line in quotes loses them", () => {
+  expect(messagesOf("OPEN\nRun `bun test`\n`bun test`\n“Push it”")).toEqual(["Run `bun test`", "bun test", "Push it"]);
 });
 
 test("a model's lines as messages: list marks, quotes and doubles gone, three at most, a sentence too long left out", () => {
