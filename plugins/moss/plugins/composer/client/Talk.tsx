@@ -45,28 +45,29 @@ function Words({ who, text }: { who: string; text: string }) {
   return <span ref={at} className="cl-talk__words" data-who={who} data-cut={cut || undefined} title={text}><bdi>{text}</bdi></span>;
 }
 
-export function Talk({ with: other, phase, since, now, words, muted, why, costUsd, onEnd, onMicrophone, onHush, onSettings, onAway }: ComposerTalkNow) {
+export function Talk({ with: other, movedFrom, phase, since, now, words, muted, why, costUsd, onEnd, onMicrophone, onHush, onSettings, onAway }: ComposerTalkNow) {
   if (phase === "over") {
     return (
       <div className="cl-talk" data-phase="over" role="status">
         <TalkWave />
-        <span className="cl-talk__line"><span className="cl-talk__state">{why ?? S.talk.over}</span>{why === undefined && costUsd !== undefined && <span className="cl-talk__more">{S.talk.cost(costUsd)}</span>}</span>
+        <span className="cl-talk__line" role={why !== undefined ? "alert" : undefined}><span className="cl-talk__state">{why ?? S.talk.over}</span>{why === undefined && costUsd !== undefined && <span className="cl-talk__more">{S.talk.cost(costUsd)}</span>}</span>
         {why !== undefined && onSettings !== undefined && <button type="button" className="cl-talk__press" onClick={onSettings}>{S.talk.settings}</button>}
         <button type="button" className="cl-talk__icon" aria-label={S.dismiss} title={S.dismiss} onClick={onAway}><IconCross /></button>
       </div>
     );
   }
   const quiet = muted === true && phase === "listening";
-  const state = other !== undefined ? S.talk.with : quiet ? S.talk.off : phase === undefined ? S.talk.on : S.talk.phase[phase];
+  const state = other !== undefined ? (other.name === undefined ? S.talk.elsewhere : S.talk.with) : quiet ? S.talk.off : phase === undefined ? S.talk.on : S.talk.phase[phase];
   return (
     <div className="cl-talk" data-phase={phase} data-muted={muted || undefined} role="group" aria-label={S.talk.on}>
       <TalkWave {...(quiet || phase === undefined ? {} : { moves: phase })} />
       <span className="cl-talk__line">
         <span className="cl-talk__state" role="status">{state}</span>
-        {other !== undefined
-          ? <button type="button" className="cl-talk__with" onClick={other.onGo}>{other.name}</button>
-          : why !== undefined ? <span className="cl-talk__why" role="alert">{why}</span>
-          : words !== undefined && words.text !== "" && <Words {...words} />}
+        {other?.name !== undefined && <button type="button" className="cl-talk__with" disabled={other.onGo === undefined} onClick={other.onGo}>{other.name}</button>}
+        {why !== undefined ? <span className="cl-talk__why" role="alert">{why}</span>
+          : other !== undefined ? null
+          : words !== undefined && words.text !== "" ? <Words {...words} />
+          : movedFrom !== undefined && <span className="cl-talk__more">{S.talk.moved(movedFrom)}</span>}
       </span>
       <Running since={since} {...(now !== undefined ? { now } : {})} />
       {other === undefined && phase === "speaking" && onHush !== undefined && <button type="button" className="cl-talk__icon" aria-label={S.talk.hush} title={S.talk.hush} onClick={onHush}><IconSpeakerOff /></button>}
@@ -75,7 +76,7 @@ export function Talk({ with: other, phase, since, now, words, muted, why, costUs
           {muted ? <IconMicOff /> : <IconMicSmall />}
         </button>
       )}
-      <button type="button" className="cl-talk__press" onClick={onEnd}>{S.talk.end}</button>
+      {onEnd !== undefined && <button type="button" className="cl-talk__press" onClick={onEnd}>{S.talk.end}</button>}
     </div>
   );
 }

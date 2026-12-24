@@ -499,6 +499,8 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   ...Object.fromEntries(["session.changes", "session.diffLines", "session.turnChanges", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput", "session.servers", "session.points", "session.pointLook"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
   ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.removeFolder", "session.goBack", "session.setStyle", "session.setCompactAt", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.pin", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
+  "talk.list": { needs: ["sessions.read"], gesture: false },
+  "talk.end": { needs: ["sessions.work"], gesture: true },
   "library.list": { needs: ["sessions.read"], gesture: false },
   "library.own": { needs: ["sessions.read"], gesture: false },
   "library.place": { needs: ["sessions.work"], all: ["files"], gesture: false },
@@ -617,6 +619,8 @@ const WORST: Record<string, Worst> = {
   "ui.settings": "read", // the app's settings as the parts show them
   "session.diff": "read", // a session's changes in its folder: git read only (no optional locks, no fsmonitor, no external diff or textconv), bounded
   "session.outputs": "read", // the names of the files in a session's outputs folder
+  "talk.list": "read", // whether the person speaks with a session aloud, with which, and since when
+  "talk.end": "harmless change", // that talk is over: nothing listens or speaks any more
   "library.list": "read", // names, sizes and times of what the coding sessions made
   "library.own": "read", // the folder the person's own library files lie in
   "library.place": "harmless change", // makes that folder and gives a new file a free name in it; nothing is written

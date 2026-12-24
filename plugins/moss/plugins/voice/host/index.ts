@@ -1007,6 +1007,8 @@ export const ui = {
   async talkNow(): Promise<Record<string, unknown> | null> { return talkHost.state() ?? null; },
   /** The person's press: the voice stops speaking now. */
   talkHush(args: unknown): { ok: true } { talkHost.hush((args as { talk?: unknown } | null)?.talk); return { ok: true }; },
+  /** The person closed the line that says why it ended. */
+  talkAway(args: unknown): { ok: true } { talkHost.away((args as { talk?: unknown } | null)?.talk); return { ok: true }; },
   /** The person's press: their microphone off (`on: false`) or on again. The talk goes on. */
   talkMicrophone(args: unknown): { ok: true } {
     const p = args as { talk?: unknown; on?: unknown } | null;

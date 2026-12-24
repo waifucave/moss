@@ -109,7 +109,7 @@ darwinTest("a talk opens for a plugin that may send as the person, every window 
   expect(talk).toMatchObject({ session: "s_talk", environment: "Studio", plugin: "moss/voice" });
   await until(() => other.talks().length === 1);
   expect(other.talks()).toEqual([["s_talk"]]);
-  expect((await other.request("talk.list", {}))["result"]).toEqual({ talks: [talk] });
+  expect((await other.request("talk.list", {}))["result"]).toEqual({ talks: [talk], on: true });
   expect((await open("moss/quiet"))["error"]).toMatchObject({ message: expect.stringContaining("may not send messages as you") });
   app.close();
   await until(() => other.talks().length === 2);
@@ -153,5 +153,5 @@ darwinTest("what the plugin hears the person say is the person's own message, sp
 darwinTest("until it is switched on, a talk is refused", async () => {
   const app = await (await start(false))();
   expect((await app.request("talk.open", { session: "s_talk", plugin: "moss/voice", window: "1" }))["error"]).toMatchObject({ message: "Talking with a session aloud isn't switched on yet." });
-  expect((await app.request("talk.list", {}))["result"]).toEqual({ talks: [] });
+  expect((await app.request("talk.list", {}))["result"]).toEqual({ talks: [], on: false });
 });

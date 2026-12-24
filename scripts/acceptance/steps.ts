@@ -43,6 +43,7 @@ import { CODE_SETTINGS_STEP } from "./code-settings-step";
 import { SESSION_LEVEL_STEP } from "./session-level-step";
 import { CARD_ANSWERS_STEP } from "./card-answers-step";
 import { CONTEXT_CARD_STEP } from "./context-card-step";
+import { TALK_STEP } from "./talk-step";
 import { CONVERSATION_COPY_STEP } from "./conversation-copy-step";
 import { STAGE_COPY_STEP } from "./stage-copy-step";
 import { API_AREAS_STEP } from "./api-areas-step";
@@ -223,6 +224,8 @@ export const FULL_STEPS = [
   CODE_SETTINGS_STEP,
   // Its context card (context-card-step.ts; the `plugin-app` unit): likewise.
   CONTEXT_CARD_STEP,
+  // A talk with a session, aloud (talk-step.ts; the `plugin-app` unit): likewise.
+  TALK_STEP,
   // The upgrade pair's old half leaves a bot's memory note, a routine on a schedule and a pairing (upgrade-kept-step.ts; the
   // chain's, recorded "not run" in any run but --keep-state): just before the idle row, which stays last.
   ...KEEP_STEPS,

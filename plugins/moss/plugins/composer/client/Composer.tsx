@@ -29,7 +29,7 @@ import {
 } from "react";
 import { ChoiceMenu, type MenuItem, type MenuSection, effortName, LEVEL_WORDS, modelName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
-import { IconArrowUp, IconAttach, IconBack, IconBranch, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconServer, IconShield, IconSlash, IconStop, IconWave } from "./icons";
+import { IconArrowUp, IconAttach, IconBack, IconBranch, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
 import { ContextCard, Meter, percent } from "./ContextCard";
 import { canSend, keyAction } from "./keys";
 import { slashLine } from "./slash";
@@ -122,6 +122,7 @@ export function Composer(props: ComposerProps) {
     renderAction,
     added,
     mic,
+    wave,
     talk,
     slash,
     initialMenu,
@@ -467,15 +468,10 @@ export function Composer(props: ComposerProps) {
       : null;
   // The microphone stands beside them, whatever is in the box. Send comes with the first word or picture: at rest there is nothing to send
   // and no button for it (a plugin's own in its place says itself when it shows).
-  // While a talk is open its strip has the microphone. The wave in the box ends one with this session, and else opens one (in place of another's).
-  const open = talk?.now !== undefined && talk.now.phase !== "over";
-  const talking = open && talk.now!.with === undefined;
-  const wave = talking || talk?.onOpen !== undefined ? (
-    <button key="talk" type="button" className="cl-composer__icon-button cl-composer__talk" data-on={talking || undefined} aria-pressed={talking} aria-label={talking ? S.talk.endLong : S.talk.open} title={talking ? S.talk.endLong : S.talk.open} onClick={talking ? talk.now!.onEnd : talk!.onOpen}>
-      <IconWave />
-    </button>
-  ) : null;
-  const micPlace = mic === undefined && wave === null ? null : <span key="mic" className="cl-composer__mic">{wave}{!open && mic}</span>;
+  // While a talk is open its line has the microphone, and the box's own gives way.
+  const talks = talk !== undefined && talk.phase !== "over";
+  const micPlace = wave === undefined && (mic === undefined || talks) ? null
+    : <span key="mic" className="cl-composer__mic">{wave !== undefined && <span className="cl-composer__wave" data-alone={talks || mic === undefined || undefined}>{wave}</span>}{!talks && mic}</span>;
   const sendButton = action(
     "send",
     empty ? null : (
@@ -709,7 +705,7 @@ export function Composer(props: ComposerProps) {
       {slash?.goBack && <GoBack {...slash.goBack} keyed={empty} />}
       {slashResult}
       {planNote && <PlanNoteLine {...planNote} />}
-      {talk?.now && <Talk {...talk.now} />}
+      {talk && <Talk {...talk} />}
       {waiting.length > 0 && <Waiting messages={waiting} joins={whileRunning === "joins"} />}
       {next && (
         <div className="cl-composer__next" role="group" aria-label={S.next}>

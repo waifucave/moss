@@ -40,11 +40,14 @@ interface Kept { talk: OpenTalk; window: string; conn: number; device?: string; 
 
 export class Talks {
   #open: Kept | undefined;
+  /** The switch as the windows last heard of it. */
+  #was: boolean;
   readonly #watchers = new Set<(talks: OpenTalk[]) => void>();
   readonly #now: () => number;
 
   constructor(private readonly o: TalksDeps) {
     this.#now = o.now ?? Date.now;
+    this.#was = o.on();
   }
 
   /** The person's press. `conn`: the app's connection it came over, with which it ends. */
@@ -68,6 +71,9 @@ export class Talks {
     this.#told();
     return talk;
   }
+
+  /** Whether one can be opened: the person's switch. */
+  get on(): boolean { return this.o.on(); }
 
   list(plugin?: string): OpenTalk[] {
     this.#due();
@@ -114,7 +120,11 @@ export class Talks {
 
   /** A plugin, or the switch, changed. */
   look(): void {
+    const on = this.o.on(), turned = on !== this.#was;
+    this.#was = on;
+    const had = this.#open;
     if (this.#open !== undefined && (!this.o.on() || !this.o.mayTalk(this.#open.talk.plugin))) this.#over("off");
+    if (turned && had === this.#open) this.#told();
   }
 
   /** Hears those that are open, each time one begins or ends. */

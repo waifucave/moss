@@ -146,7 +146,7 @@
       }
     },
     "talk.list": {
-      "doc": "The talks that are open now.",
+      "doc": "The talks that are open now, and whether one can be opened at all (`on`, the person's switch).",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -211,10 +211,14 @@
               ],
               "additionalProperties": false
             }
+          },
+          "on": {
+            "type": "boolean"
           }
         },
         "required": [
-          "talks"
+          "talks",
+          "on"
         ],
         "additionalProperties": false
       }
@@ -10840,13 +10844,15 @@
   },
   "events": {
     "talks_changed": {
-      "doc": "A talk began or ended: all that are open now. The window shows on the session that it listens, and a press there ends it.",
+      "doc": "A talk began or ended, or the switch was turned: all that are open now, and whether one can be opened. The window shows on the session that it listens, and a press there ends it.",
       "owner": "D",
       "scope": "core",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "layer"
       ],
+      "capability": "sessions.read",
       "schema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -10908,12 +10914,16 @@
                 "until"
               ]
             }
+          },
+          "on": {
+            "type": "boolean"
           }
         },
         "required": [
           "type",
           "ts",
-          "talks"
+          "talks",
+          "on"
         ]
       }
     },

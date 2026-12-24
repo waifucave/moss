@@ -6,25 +6,25 @@ import type { ComposerTalkNow } from "../client/types";
 
 afterEach(cleanup);
 
-function setup(now?: Partial<ComposerTalkNow>, more: { onOpen?: () => void } = {}) {
+function setup(now?: Partial<ComposerTalkNow>, wave = true) {
   const does = { onEnd: mock(() => undefined), onMicrophone: mock((_on: boolean) => undefined), onHush: mock(() => undefined), onAway: mock(() => undefined), onSettings: mock(() => undefined) };
   render(
     <Composer
       botName="Fix the tabs" value="" onChange={() => undefined} onSend={() => undefined} mic={<button type="button">Dictate</button>}
-      talk={{ ...more, ...(now !== undefined ? { now: { since: 0, now: 134_000, ...does, ...now } } : {}) }}
+      {...(wave ? { wave: <button type="button">Wave</button> } : {})} {...(now !== undefined ? { talk: { since: 0, now: 134_000, ...does, ...now } } : {})}
     />,
   );
   return does;
 }
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
-test("each phase says itself, with the newest words and the time; End and the wave in the box end it", () => {
+test("each phase says itself, with the newest words and the time; End ends it", () => {
   for (const [phase, word] of [["starting", "Starting"], ["listening", "Listening"], ["thinking", "Thinking"], ["speaking", "Speaking"]] as const) {
     const does = setup({ phase, words: { who: "person", text: "Run the tests" } });
     for (const said of [word, "Run the tests", "2:14"]) expect(screen.getByText(said)).toBeDefined();
     press("End");
-    press("End the talk");
-    expect(does.onEnd).toHaveBeenCalledTimes(2);
+    expect(does.onEnd).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Wave")).toBeDefined();
     // The strip has the microphone; the voice can be stopped while it speaks.
     expect(screen.queryByText("Dictate")).toBeNull();
     expect(screen.queryByRole("button", { name: "Stop speaking" }) !== null).toBe(phase === "speaking");
@@ -74,12 +74,22 @@ test("ended by itself it says why and leads to Settings; ended, what it cost; bo
   expect(screen.queryByRole("button", { name: "Open Settings" })).toBeNull();
 });
 
-test("the wave opens one, and isn't there where none can be opened", () => {
-  setup();
-  expect(screen.queryByRole("button", { name: "Talk with the agent" })).toBeNull();
+test("moved here, it says from where until there are words; refused, what it says stands beside the other's name", () => {
+  setup({ phase: "starting", movedFrom: "Relay retries" });
+  expect(screen.getByText("Moved here from \u201cRelay retries\u201d")).toBeDefined();
   cleanup();
-  const onOpen = mock(() => undefined);
-  setup(undefined, { onOpen });
-  press("Talk with the agent");
-  expect(onOpen).toHaveBeenCalledTimes(1);
+  setup({ phase: "listening", movedFrom: "Relay retries", words: { who: "person", text: "Go on" } });
+  expect(screen.queryByText(/Moved here/)).toBeNull();
+  cleanup();
+  setup({ with: { name: "Relay retries" }, why: "This session runs on Laptop." });
+  expect([screen.getByText("Relay retries"), screen.getByText("This session runs on Laptop.")]).toHaveLength(2);
+});
+
+test("the wave stands beside the microphone, and alone while a talk has it", () => {
+  setup();
+  expect([screen.getByText("Wave"), screen.getByText("Dictate")]).toHaveLength(2);
+  cleanup();
+  setup(undefined, false);
+  expect(screen.queryByText("Wave")).toBeNull();
+  expect(screen.getByText("Dictate")).toBeDefined();
 });

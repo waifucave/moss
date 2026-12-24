@@ -181,6 +181,7 @@ import { SESSION_FILES_STEP, sessionFilesStep } from "./session-files-step";
 import { CODE_SETTINGS_STEP, codeSettingsStep } from "./code-settings-step";
 import { CARD_ANSWERS_STEP, cardAnswersStep } from "./card-answers-step";
 import { CONTEXT_CARD_STEP, contextCardStep } from "./context-card-step";
+import { TALK_STEP, talkStep } from "./talk-step";
 import { SESSION_LEVEL_STEP, sessionLevelStep, UNIT_QUESTION_FILE } from "./session-level-step";
 import { CONVERSATION_COPY_STEP, conversationCopyStep } from "./conversation-copy-step";
 import { STAGE_COPY_STEP, stageCopyStep } from "./stage-copy-step";
@@ -7265,6 +7266,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CODE_SETTINGS_STEP, () => codeSettingsStep(ctx)],
     // Its context card: the numbers, the size and Compact session.
     [CONTEXT_CARD_STEP, () => contextCardStep(ctx)],
+    // A talk with a session, aloud (the fixture voice and a generated clip, never the microphone).
+    [TALK_STEP, () => talkStep(ctx)],
   ] as const;
 }
 

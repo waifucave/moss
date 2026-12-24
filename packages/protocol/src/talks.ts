@@ -46,20 +46,20 @@ export const TALK_METHODS = {
   }),
   talkList: defineMethod({
     name: "talk.list", owner: "D", roles: ["app", "cli"], chat: NOT_A_SETTING.talk,
-    params: z.object({}), result: z.object({ talks: z.array(OpenTalk).max(8) }),
-    doc: "The talks that are open now.",
+    params: z.object({}), result: z.object({ talks: z.array(OpenTalk).max(8), on: z.boolean() }),
+    doc: "The talks that are open now, and whether one can be opened at all (`on`, the person's switch).",
   }),
 } as const;
 
-export const TalksChangedEvent = coreEvent("talks_changed", { talks: z.array(OpenTalk).max(8) });
+export const TalksChangedEvent = coreEvent("talks_changed", { talks: z.array(OpenTalk).max(8), on: z.boolean() });
 
 export const TALK_EVENTS = {
   talksChanged: defineEvent({
-    type: "talks_changed", owner: "D", roles: ["app", "cli"], schema: TalksChangedEvent,
+    type: "talks_changed", owner: "D", roles: ["app", "cli", "layer"], capability: "sessions.read", schema: TalksChangedEvent,
     fixture: {
-      type: "talks_changed", ts: 1781270000000,
+      type: "talks_changed", ts: 1781270000000, on: true,
       talks: [{ id: "talk_1", session: "s_code_1", environment: "Studio", plugin: "moss/speaker", since: 1781270000000, until: 1781273900000 }],
     },
-    doc: "A talk began or ended: all that are open now. The window shows on the session that it listens, and a press there ends it.",
+    doc: "A talk began or ended, or the switch was turned: all that are open now, and whether one can be opened. The window shows on the session that it listens, and a press there ends it.",
   }),
 } as const;

@@ -4310,7 +4310,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     log: (line) => console.error(line),
   });
-  talks.watch((open) => void mossServer?.coreEvent({ type: "talks_changed", ts: Date.now(), talks: open }));
+  talks.watch((open) => void mossServer?.coreEvent({ type: "talks_changed", ts: Date.now(), talks: open, on: talks.on }));
   settingsChangeListeners.add(() => talks.look());
   Object.assign(mossLaneHandlers, talkMethods(() => talks));
   // The engine's notices for the person (`notices.*`, the person's window alone) and the door the engine's own sources call.

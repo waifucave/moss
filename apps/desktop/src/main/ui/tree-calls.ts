@@ -181,6 +181,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.compact": press(SESSIONS_WORK),
   "session.takeBack": press(SESSIONS_WORK),
   "session.sendWaiting": press(SESSIONS_WORK),
+  // The talk that is open (the person speaks with a session aloud): the box and the session's row show it, and a press there ends it.
+  "talk.list": read(SESSIONS_READ),
+  "talk.end": press(SESSIONS_WORK),
   // Another folder for the session to work in, picked in main's own dialog (`addFolder`); and one of those taken back.
   "session.addFolder": press(SESSIONS_WORK),
   // How its agent answers, by the name of a style there is.

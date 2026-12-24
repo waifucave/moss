@@ -384,6 +384,12 @@
         "key": "voice",
         "id": "talk",
         "component": "TalkButton"
+      },
+      {
+        "spot": "composer.action",
+        "key": "conversation",
+        "id": "wave",
+        "component": "WaveButton"
       }
     ]
   }

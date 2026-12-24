@@ -62,6 +62,22 @@ describe("a talk", () => {
     expect(w.talks.list()).toHaveLength(1);
   });
 
+  test("every window hears when the switch is turned, and a talk that is open then is over", () => {
+    const w = world({ on: false });
+    const heard: boolean[] = [];
+    w.talks.watch(() => heard.push(w.talks.on));
+    w.talks.look();
+    expect(heard).toEqual([]);
+    w.on = true;
+    w.talks.look();
+    w.talks.look();
+    expect(heard).toEqual([true]);
+    w.open("s1");
+    w.on = false;
+    w.talks.look();
+    expect([heard, w.talks.list()]).toEqual([[true, true, false], []]);
+  });
+
   test("another plugin, an old talk and an empty turn send nothing", async () => {
     const w = world(), talk = w.open("s1");
     await expect(w.talks.say("other/voice", talk.id, { text: "Hi" })).rejects.toThrow("This talk is over.");
@@ -116,13 +132,13 @@ describe("the doors", () => {
   test("the window's: opened with its connection, listed, ended; only for the person", async () => {
     const w = world(), m = talkMethods(() => w.talks), me = conn({ kind: "user", device: "dev-9" }, 4);
     const { talk } = (await m["talk.open"]!(me, { session: "s1", plugin: VOICE, window: "7" })) as { talk: { id: string } };
-    expect(await m["talk.list"]!(me, {})).toEqual({ talks: [talk] });
+    expect(await m["talk.list"]!(me, {})).toEqual({ talks: [talk], on: true });
     await w.talks.say(VOICE, talk.id, { text: "Hi" });
     expect(w.sent[0]!.device).toBe("dev-9");
     await expect(Promise.resolve(m["talk.open"]!(conn({ kind: "plugin", pluginId: VOICE }), { session: "s1", plugin: VOICE, window: "7" }))).rejects.toThrow("only the user");
     await m["talk.end"]!(me, { id: talk.id });
     expect(await m["talk.end"]!(me, { id: talk.id })).toEqual({ ok: true });
-    expect(await m["talk.list"]!(me, {})).toEqual({ talks: [] });
+    expect(await m["talk.list"]!(me, {})).toEqual({ talks: [], on: true });
   });
 
   test("a plugin's: it hears of its own talks alone, says what was said with what was cut, and closes it", async () => {

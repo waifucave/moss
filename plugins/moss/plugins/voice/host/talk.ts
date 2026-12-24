@@ -17,6 +17,8 @@ export const TALK_RATE = 24_000;
 /** What is heard lies this far behind what was sent: the way to the player and its own lead. */
 const PLAYED_LATER_MS = 150;
 const OPEN_MS = 10 * 60_000, CALL_MS = 20_000;
+/** What a talk cost is shown for so long; why one ended, until the person closes it. */
+const ENDED_MS = 8_000;
 const HISTORY = 12, LINE_MAX = 1_000;
 
 interface Model { id: string; title: string; detail?: string; help?: string; words: "agent" | "itself" }
@@ -47,6 +49,7 @@ interface Live { talk: OpenTalk; talking: Talking; out?: WritableStreamDefaultWr
 export class TalkHost {
   #live: Live | undefined;
   #state: Record<string, unknown> | undefined;
+  #ended: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private readonly d: TalkHostDeps) {}
 
@@ -65,6 +68,16 @@ export class TalkHost {
   /** What the person can do in the window while it is on, beside ending it (the engine's `talk.end`). */
   hush(talk: unknown): void { if (this.#live?.talk.id === talk) this.#live!.talking.hush(); }
   mute(talk: unknown, on: boolean): void { if (this.#live?.talk.id === talk) this.#live!.talking.mute(on); }
+
+  /** The person closed the line of one that ended. */
+  away(talk: unknown): void { if (this.#state?.talk === talk && this.#state?.phase === "over") this.#gone(); }
+
+  #gone(): void {
+    const was = this.#state;
+    clearTimeout(this.#ended);
+    this.#state = undefined;
+    if (was !== undefined) this.#send({ talk: was.talk, session: was.session, phase: "over", gone: true });
+  }
 
   /** For a part that has just come: what is on. */
   state(): Record<string, unknown> | undefined { return this.#state; }
@@ -197,14 +210,24 @@ export class TalkHost {
   #over(talk: OpenTalk, why?: string, tell = true): void {
     if (this.#live?.talk.id === talk.id) { const { out } = this.#live; this.#live = undefined; void out?.close().catch(() => undefined); }
     if (tell) this.#told(talk, { phase: "over", ...(why !== undefined ? { why } : {}) });
+    // Whether that is for the person to set up: the line then leads to Settings.
+    if (why !== undefined) void (async () => this.#holder(await this.#holders(), await this.#chosen()))().catch(() => {
+      if (this.#state?.talk === talk.id && this.#state.phase === "over") { this.#state = { ...this.#state, setUp: true }; this.#send(this.#state); }
+    });
     if (why !== undefined) this.d.log(`the talk is over: ${why}`);
     void this.d.api().talks?.close(talk.id).catch(() => undefined);
   }
 
   #told(talk: OpenTalk, s: TalkState): void {
+    // The last word of one that another has taken the place of.
+    if (this.#live !== undefined && this.#live.talk.id !== talk.id) return;
+    clearTimeout(this.#ended);
     this.#state = { talk: talk.id, session: talk.session, ...s, ...(s.words !== undefined ? { words: { who: s.words.who, text: s.words.text.slice(-500) } } : {}) };
-    try { this.d.api().ui.send("talk", this.#state); } catch { /* no part to tell */ }
+    this.#send(this.#state);
+    if (s.phase === "over" && s.why === undefined) { this.#ended = setTimeout(() => this.#gone(), ENDED_MS); (this.#ended as { unref?(): void }).unref?.(); }
   }
+
+  #send(state: Record<string, unknown>): void { try { this.d.api().ui.send("talk", state); } catch { /* no part to tell */ } }
 
   async #mic(stream: ReadableStream<Uint8Array>, meta: Record<string, unknown>): Promise<void> {
     const reader = stream.getReader();

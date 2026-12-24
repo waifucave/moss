@@ -5,7 +5,6 @@ export const IconArrowUp = iconComponent("arrow-up", 16, "cl-composer-icon");
 /** The square of the look reference: 12 wide, its corners 3. */
 export const IconStop = () => <span className="cl-composer__square" aria-hidden="true" />;
 export const IconMic = iconComponent("microphone", 18, "cl-composer-icon");
-export const IconWave = iconComponent("waveform", 18, "cl-composer-icon");
 export const IconMicSmall = iconComponent("microphone", 17, "cl-composer-icon");
 export const IconMicOff = iconComponent("microphone-off", 17, "cl-composer-icon");
 export const IconSpeakerOff = iconComponent("mute", 17, "cl-composer-icon");

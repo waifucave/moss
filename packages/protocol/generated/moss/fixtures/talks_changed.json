@@ -1,6 +1,7 @@
 {
   "type": "talks_changed",
   "ts": 1781270000000,
+  "on": true,
   "talks": [
     {
       "id": "talk_1",

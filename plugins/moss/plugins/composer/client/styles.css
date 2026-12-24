@@ -1105,13 +1105,13 @@
 .cl-talk:is([data-phase="over"]) > .cl-talk__icon { color: var(--moss-color-text-muted); }
 .cl-talk__icon:hover, .cl-talk__press:hover { background: var(--moss-color-hover); color: var(--moss-color-text); }
 
-/* 36 from the microphone, as Stop is on its other side. */
-.cl-composer__talk + * {
-  margin-left: 4px;
+/* The wave stands 36 from the microphone, as Stop does on its other side. */
+.cl-composer__wave {
+  display: contents;
 }
 
-.cl-composer__talk[data-on] {
-  background: color-mix(in srgb, var(--cl-person, var(--moss-composer-text)) 18%, transparent);
+.cl-composer__wave:not([data-alone]) + * {
+  margin-left: 4px;
 }
 
 /* The messages that wait for the turn's end: one quiet line each, over the box. */

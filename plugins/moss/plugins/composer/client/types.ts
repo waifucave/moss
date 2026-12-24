@@ -279,8 +279,10 @@ export interface ComposerProps {
   /** The microphone button (a voice plugin's `composer.action` entry, handed here by the entry): it stands before Stop and Send,
    *  whatever is in the box, and with nothing to send it stands alone. */
   mic?: ReactNode;
-  /** Speaking with the agent aloud: the button beside the microphone (`onOpen`), and while one is open its strip over the box. */
-  talk?: { onOpen?: () => void; now?: ComposerTalkNow };
+  /** The wave (a voice plugin's button, handed here by the entry) beside the microphone: it opens a talk with this session, and ends it. */
+  wave?: ReactNode;
+  /** The talk that is open, or has just ended: its line over the box. */
+  talk?: ComposerTalkNow;
   /** The slash menu of plugin commands; without it a `/` is just text. */
   slash?: ComposerSlash;
   /** Open a menu at first (the gallery's still frame of it). */
@@ -294,8 +296,10 @@ export interface ComposerProps {
 
 /** The talk that is open. From the engine: that there is one, with whom and since when. From the voice plugin: the rest. */
 export interface ComposerTalkNow {
-  /** It is with another session than this one: its name, and the way there. */
-  with?: { name: string; onGo: () => void };
+  /** It is with another session than this one: its name, where this window knows it, and the way there. */
+  with?: { name?: string; onGo?: () => void };
+  /** The session it was with until a press moved it here. */
+  movedFrom?: string;
   since: number;
   /** The time the strip shows, fixed (the gallery's). */
   now?: number;
@@ -308,7 +312,7 @@ export interface ComposerTalkNow {
   why?: string;
   /** What the voices cost, once it is known. */
   costUsd?: number;
-  onEnd: () => void;
+  onEnd?: () => void;
   onMicrophone?: (on: boolean) => void;
   /** The voice stops; the talk goes on. */
   onHush?: () => void;

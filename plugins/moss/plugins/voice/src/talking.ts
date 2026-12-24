@@ -129,7 +129,11 @@ export class Talking {
       }, this.d.renewMs ?? RENEW_MS);
       const { end, frames: had } = await this.#read(stream);
       clearTimeout(renew);
-      if (this.#over) return;
+      if (this.#over) {
+        // What the last conversation cost is known once its provider let go of it.
+        if (typeof end?.costUsd === "number" && end.costUsd > 0) { this.#spent += end.costUsd; this.#show({}); }
+        return;
+      }
       // The stream ended, or broke off; the conversation didn't.
       if (end === undefined) {
         empty = had ? 0 : empty + 1;
@@ -214,12 +218,13 @@ export class Talking {
     let had = false;
     try {
       for await (const { kind, body } of frames(stream)) {
-        if (this.#over) break;
+        if (this.#over && kind !== EVENT) continue;
         had = true;
         if (kind === SOUND) { this.d.sound(frame(SOUND, body)); continue; }
         if (kind !== EVENT) continue;
         const e = JSON.parse(new TextDecoder().decode(body)) as Event;
         if (e.type === "end") return { end: e, frames: had };
+        if (this.#over) continue;
         this.#told(e);
       }
     } catch (err) {

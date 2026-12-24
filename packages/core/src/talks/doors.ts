@@ -21,7 +21,7 @@ export function talkMethods(talks: () => Talks): Record<string, MossHandler> {
       talks().end({ ...(id !== undefined ? { id } : {}), ...(window !== undefined ? { window } : {}), ...(sleep !== undefined ? { sleep } : {}) });
       return { ok: true as const };
     })(params, { caller: conn.caller }),
-    [M.talkList.name]: (conn, params) => handler(M.talkList, () => ({ talks: talks().list() }))(params, { caller: conn.caller }),
+    [M.talkList.name]: (conn, params) => handler(M.talkList, () => ({ talks: talks().list(), on: talks().on }))(params, { caller: conn.caller }),
   };
 }
 

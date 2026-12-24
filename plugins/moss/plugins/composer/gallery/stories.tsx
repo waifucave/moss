@@ -6,6 +6,7 @@ import { MOSS_LEVELS, DEFAULT_LEVEL } from "../client/levels";
 import type { SlashCommand } from "../client/slash";
 import type { SlashEntry } from "../client/slash-rows";
 import type { ComposerAttachment, ComposerContext, ComposerLevel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerTalkNow } from "../client/types";
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { CURRENT_MODELS } from "./current-models";
 import type { Story } from "./story";
 
@@ -140,10 +141,14 @@ const TALKS = [
 ];
 const TALKS_ELSE = [
   talkNow({ with: { name: "Split the panel host", onGo: noop }, phase: "listening" }),
+  talkNow({ phase: "starting", now: 0, movedFrom: "Relay retries" }),
   talkNow({ onMicrophone: undefined, onHush: undefined }),
   talkNow({ phase: "over", why: "Fish Audio didn't take your key.", onSettings: noop }),
   talkNow({ phase: "over", costUsd: 0.12 }),
 ];
+
+/** A voice plugin's wave, in the look MOSS Voice gives it. */
+const WAVE = (on = false) => <button type="button" className="cl-composer__icon-button" {...(on ? { style: { background: "color-mix(in srgb, var(--cl-person, currentColor) 18%, transparent)" } } : {})} aria-label={on ? "End the talk" : "Talk with the agent"}><MossIcon name="waveform" size={18} /></button>;
 
 /** The composer at the bottom of a frame, where it lives. */
 function Bottom({ children }: { children: ReactNode }) {
@@ -327,7 +332,7 @@ export const stories: Story[] = [
     title: "A talk can be opened",
     notes: "The wave beside the microphone, as in the look reference's picture 169.",
     height: 220,
-    render: () => <Bottom><Coding hint="commands" mac mic={MIC} running whileRunning="joins" talk={{ onOpen: noop }} /></Bottom>,
+    render: () => <Bottom><Coding hint="commands" mac mic={MIC} running whileRunning="joins" wave={WAVE()} /></Bottom>,
   },
   {
     id: "composer/talk",
@@ -336,18 +341,18 @@ export const stories: Story[] = [
     height: 860,
     render: () => (
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        {TALKS.map((now, i) => <Coding key={i} hint="commands" mac mic={MIC} running={now.phase === "thinking" || now.phase === "speaking"} whileRunning="joins" talk={{ now }} />)}
+        {TALKS.map((now, i) => <Coding key={i} hint="commands" mac mic={MIC} running={now.phase === "thinking" || now.phase === "speaking"} whileRunning="joins" wave={WAVE(true)} talk={now} />)}
       </div>
     ),
   },
   {
     id: "composer/talk-else",
     title: "A talk with another session, one without word from the voice, and its ends",
-    notes: "In every other session the strip says with whom, and ends it too; what the app knows alone (no word from the voice plugin); ended by itself with why, and the way to Settings; ended, with what the voices cost.",
-    height: 620,
+    notes: "In every other session the line says with whom, and ends it too; just moved here by a press on the wave; what the app knows alone (no word from the voice plugin); ended by itself with why, and the way to Settings; ended, with what the voices cost.",
+    height: 770,
     render: () => (
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        {TALKS_ELSE.map((now, i) => <Coding key={i} hint="commands" mac mic={MIC} talk={{ onOpen: noop, now }} />)}
+        {TALKS_ELSE.map((now, i) => <Coding key={i} hint="commands" mac mic={MIC} wave={WAVE(now.phase !== "over" && now.with === undefined)} talk={now} />)}
       </div>
     ),
   },

@@ -104,6 +104,48 @@ describe("a talk's host half", () => {
     }
   });
 
+  test("ended by the person, what it cost comes once the provider let go of it, and goes by itself; a reason stays until it is closed", async () => {
+    const w = world();
+    w.talks([TALK]);
+    await until(() => w.calls.length === 1);
+    w.event({ type: "ready", words: "agent" });
+    await until(() => w.sent.at(-1)?.phase === "listening");
+    w.talks([]);
+    expect(w.host.state()).toMatchObject({ phase: "over" });
+    expect(w.host.state()!.costUsd).toBeUndefined();
+    w.event({ type: "end", why: "closed", costUsd: 0.12 });
+    await until(() => w.sent.at(-1)?.costUsd === 0.12);
+    w.host.away("talk_old");
+    expect(w.host.state()).toMatchObject({ phase: "over", costUsd: 0.12 });
+    w.host.away("talk_1");
+    expect([w.host.state(), w.sent.at(-1)]).toEqual([undefined, { talk: "talk_1", session: "s_1", phase: "over", gone: true }]);
+
+    const failed = world({ notReady: { "moss/fish-audio": "add your Fish Audio key in Settings first" } });
+    failed.talks([TALK]);
+    // It leads to Settings, as it is his to set up.
+    await until(() => failed.sent.at(-1)?.setUp === true);
+    expect(failed.host.state()).toMatchObject({ phase: "over", why: "Fish Audio: add your Fish Audio key in Settings first." });
+    const off = world();
+    off.talks([TALK]);
+    await until(() => off.calls.length === 1);
+    off.host.failed("talk_1", "MOSS may not use the microphone.");
+    await Bun.sleep(20);
+    expect(off.host.state()!.setUp).toBeUndefined();
+  });
+
+  test("moved to another session, the last word of the old one doesn't cover the new one's", async () => {
+    const w = world();
+    w.talks([TALK]);
+    await until(() => w.calls.length === 1);
+    const old = w.out;
+    w.talks([{ ...TALK, id: "talk_2", session: "s_2" }]);
+    await until(() => w.calls.filter((c) => c[1] === "open").length === 2);
+    old.enqueue(frame(0, new TextEncoder().encode(JSON.stringify({ type: "end", why: "closed", costUsd: 0.2 }))));
+    await Bun.sleep(20);
+    expect(w.host.state()).toMatchObject({ talk: "talk_2", session: "s_2", phase: "starting" });
+    w.talks([]);
+  });
+
   test("the choices name each with its price, why one can't, and the one used now", async () => {
     const w = world({ notReady: { "moss/model-openai": "add your OpenAI key in Settings first" } });
     expect(await w.host.choices()).toEqual([
