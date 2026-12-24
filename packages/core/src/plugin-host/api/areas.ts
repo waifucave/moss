@@ -6,7 +6,8 @@
 // the user unless the call came through the app's layer path (`plugin.layer.api`).
 //
 // The services start after the plugin host (the bot side and the computer node come up with the links, `daemon-parts`),
-// so each is read when a call arrives: a call whose service isn't running here is refused with why.
+// so each is read when a call arrives: a call whose service isn't running here is refused with why, and one whose service is still
+// coming up with `not_yet` (the router holds such a call from a page, and every watch, until it is).
 //
 // * `conversation.*`: list, get and history are D's `session.*` reads, with the sealed rule for the caller; `follow`
 //   replays from `since` and then streams, as `session.attach` does; `note` and `send` post into the session as the
@@ -47,6 +48,8 @@ import { listenerArg, stringArg, type ApiCallContext, type ApiHandler, type ApiH
 /** Where each service is, read when a call arrives (undefined while it isn't running here). */
 export interface AreaServices {
   bots(): BotSide | undefined;
+  /** While these services are still coming up: settles when their start has ended. Undefined once it has. */
+  starting?(): Promise<unknown> | undefined;
   node(): ComputerNode | undefined;
   links(): DeviceLinks | undefined;
   /** The MOSS Browser (the bundled Browser tool's `browser.*`), once the daemon's parts have started it. */
@@ -95,9 +98,6 @@ export function noteLabel(pluginId: string, raw: unknown): string {
 }
 
 const opt = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
-const notRunning = (what: string): never => {
-  throw new ContractError("refused", `${what} isn't running on this environment`);
-};
 
 /** The handlers for the six areas. */
 export function areasApi(s: AreaServices): ApiHandlers {
@@ -107,6 +107,11 @@ export function areasApi(s: AreaServices): ApiHandlers {
 /** The handlers, and `forget`, which closes and drops what a stopped or removed plugin had open (its terminals). */
 export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(pluginId: string): Promise<void> } {
   const now = s.now ?? Date.now;
+  const notRunning = (what: string): never => {
+    if (s.starting?.() !== undefined) throw new ContractError("not_yet", `${what} isn't running on this environment yet`);
+    // Its start is over without it: other words than an engine before `not_yet` had for both, which a page asks again (the SDK's NOT_OPEN_YET).
+    throw new ContractError("refused", s.starting !== undefined ? `${what} didn't come up on this environment` : `${what} isn't running on this environment`);
+  };
   const side = () => s.bots() ?? notRunning("the bot side");
   const node = () => s.node() ?? notRunning("the environment node");
   const links = () => s.links() ?? notRunning("the device links");
@@ -624,7 +629,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
   };
   return {
     // The Browser tool's `browser.*` (bundled `moss` tree, `browser` capability): the browser read at each call.
-    handlers: { ...handlers, ...browserApiHandlers(() => s.browser?.(), s.browserDrives) },
+    handlers: { ...handlers, ...browserApiHandlers(() => s.browser?.(), s.browserDrives, () => notRunning("the MOSS Browser")) },
     async forget(pluginId) {
       for (const [id, t] of [...terminals]) {
         if (t.pluginId !== pluginId) continue;

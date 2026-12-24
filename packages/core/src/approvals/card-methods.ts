@@ -36,7 +36,7 @@ const REASONS: Record<Exclude<AnswerResult, "accepted">, string> = {
 };
 
 function notRunning(): MossRpcError {
-  return new MossRpcError(ERR.RETRY, "MOSS's approval broker isn't running on this environment yet: try again in a moment");
+  return new MossRpcError(ERR.RETRY, "MOSS's approval broker isn't running on this environment yet: try again in a moment", { code: "not_yet" });
 }
 
 /** The device a device link (`remote`, `peer`) authenticated; none for a connection on this computer. */
