@@ -2,31 +2,51 @@
 
 The model MOSS offers by itself: somebody with no key and no subscription signs in to a MOSS account and starts, free, up to a daily allowance. It answers on Claude Haiku 5.5. [PROTOCOL.md](PROTOCOL.md) says how it works; this page is for whoever runs it. Nothing here is deployed by a build or a test.
 
-## Before anything: whose key it is
+## The steps
 
-The upstream is Anthropic's API, or anything that speaks its messages dialect; the address, the model's id there and the key are settings. One account pays for everybody, so:
+About ten minutes, where the account service is set up already (`docs/services-deploy.md`; its sign-in with Discord or Google is what people use here). `~/moss-services.env` is the env file of all the services: mode 600, outside the repository.
 
-- **The key and the credit stay here.** The key belongs only in the deploy's secret: not in MOSS, not on a device, not in a file of the repository. Nobody is ever given it, or a part of the credit; all requests go through this service.
-- **It stays free.** A credit that comes with a plan is for its holder's own applications, not for sale: no paid tier on it.
-- **The upstream's usage policy and its list of supported regions hold for the people who use MOSS Cloud too.** The docs' setup page says so; keep it there.
+1. **At Anthropic** (platform.claude.com): make a workspace only for this, set its **spend limit to 190 dollars**, make a key in it, and turn **auto-reload off**. Note the day of the month your credit is new.
+2. **The two secrets this service makes up**, into a new file:
 
-## Setting it up
+   ```sh
+   scripts/pinned-bun scripts/services/deploy.ts --generate MOSS_CLOUD_PERSON_KEY,MOSS_CLOUD_STATUS_KEY --out ~/moss-cloud.env
+   ```
 
-1. At the upstream: a **workspace of its own** for this service, a key made in it, and a **spend limit on that workspace** a little above the month's ceiling here (190 dollars for the 180 below). Auto-reload of credit **off**. That limit is the one no bill passes: the ceiling here counts what the upstream says it used, at the prices set here, and reckons a request that is still running by its size.
-2. Everything else goes into the env file the other services use (`docs/services-deploy.md`, mode 600, outside the repository): `MOSS_CLOUD_UPSTREAM_URL` (`https://api.anthropic.com`, without `/v1/messages`), `MOSS_CLOUD_UPSTREAM_MODEL` (`claude-haiku-5-5`) and `MOSS_CLOUD_UPSTREAM_KEY`.
-3. `MOSS_CLOUD_MONTH_STARTS_ON`: the day of the month on which the upstream's credit is new, 1 to 28. The month here then begins with it.
-4. `MOSS_CLOUD_STATUS_KEY`: `scripts/pinned-bun scripts/services/deploy.ts --generate MOSS_CLOUD_STATUS_KEY --out <new file>` makes one.
-5. `MOSS_CLOUD_ACCOUNTS` and `MOSS_CLOUD_OWNERS`: your own account's id (the user id in the sign-in project's list of users).
-6. `MOSS_SUPABASE_SERVICE_ROLE_KEY`, if it isn't there yet: the sign-in project's service-role key, from its settings page, API section. **It is a secret** that can do everything in that project; only the account service gets it, to delete a person's sign-in when they delete their account. Without it no account can be deleted, and so nothing of theirs here either.
-7. The dry run, which names every setting that is missing, then the deploy. The account service goes first, since it hands out the tokens for this one:
+3. **In `~/moss-services.env`**, those two lines and:
+
+   ```sh
+   MOSS_CLOUD_UPSTREAM_URL=https://api.anthropic.com
+   MOSS_CLOUD_UPSTREAM_MODEL=claude-haiku-5-5
+   # The key from step 1. Nowhere else.
+   MOSS_CLOUD_UPSTREAM_KEY=
+   # The day from step 1, 1 to 28.
+   MOSS_CLOUD_MONTH_STARTS_ON=
+   # Your account's id, from the sign-in project's list of users: only you are served.
+   MOSS_CLOUD_ACCOUNTS=
+   # The same id: your MOSS also shows everybody's month.
+   MOSS_CLOUD_OWNERS=
+   # If it isn't there yet: the sign-in project's settings, API. It deletes an account's sign-in.
+   MOSS_SUPABASE_SERVICE_ROLE_KEY=
+   ```
+
+4. **The dry run**, which names what is missing, then the deploy, which shows its plan and asks you to type the confirmation:
 
    ```sh
    scripts/pinned-bun scripts/services/deploy.ts --env-file ~/moss-services.env --only accounts,cloud
    scripts/pinned-bun scripts/services/deploy.ts --env-file ~/moss-services.env --only accounts,cloud --deploy
    ```
 
-   The second shows the plan and asks for the typed confirmation, as for the other services. An ordinary deploy without `--only` never includes this one.
-8. Try it with the dev copy of MOSS (`bun run dev:copy`), which has MOSS Cloud already. A release doesn't show it until the `availability` lines come out of `plugins/moss/plugins/model-moss-cloud/moss.json`, so that nobody meets a button that leads nowhere.
+5. **Try it** with the dev copy of MOSS (`bun run dev:copy`), which has MOSS Cloud already: Settings, Keys and sign-ins, Use MOSS Cloud. Then the first test below.
+
+A release shows MOSS Cloud only once the `availability` lines are out of `plugins/moss/plugins/model-moss-cloud/moss.json`, so that nobody meets a button that leads nowhere. An ordinary deploy without `--only` never includes this service.
+
+## What has to stay so
+
+- **The key and the credit stay here.** All requests go through this service; the key is in the deploy's secret alone, never in MOSS, on a device or in the repository.
+- **It stays free.** A credit that comes with a plan is for its holder's own applications and not for sale: no paid tier on it.
+- **The upstream's usage policy and its list of supported regions hold for the people who use MOSS Cloud too.** The docs' setup page says so; keep it there.
+- **The spend limit there is the one no bill passes.** The ceiling here counts what the upstream says it used, at the prices set here, and reckons a request that is still running by its size.
 
 ## The first test: is the input cached?
 

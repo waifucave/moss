@@ -145,7 +145,7 @@ export function namesFor(ids: readonly ServiceId[]): Map<string, boolean> {
   // The accounts Worker names MOSS Cloud among its audiences where that is set up.
   if (has("accounts")) for (const n of ["MOSS_CLOUD_HOST", "MOSS_CLOUD_UPSTREAM_URL"]) add(n, false);
   if (has("cloud")) {
-    for (const n of ["MOSS_CLOUD_UPSTREAM_URL", "MOSS_CLOUD_UPSTREAM_MODEL", "MOSS_CLOUD_UPSTREAM_KEY", "MOSS_CLOUD_STATUS_KEY"]) add(n);
+    for (const n of ["MOSS_CLOUD_UPSTREAM_URL", "MOSS_CLOUD_UPSTREAM_MODEL", "MOSS_CLOUD_UPSTREAM_KEY", "MOSS_CLOUD_PERSON_KEY", "MOSS_CLOUD_STATUS_KEY"]) add(n);
     for (const { name } of ENV_NAMES) if (name.startsWith("MOSS_CLOUD_")) add(name, false);
   }
   if (has("relay")) for (const n of ["MOSS_RELAY_ORIGIN", "MOSS_RELAY_KEY"]) add(n);

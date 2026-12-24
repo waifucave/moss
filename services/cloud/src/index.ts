@@ -8,7 +8,7 @@
 // What is asked and answered is never written down: not in a log, not in an error, not beside the amounts. An error's own words are ours, never the
 // upstream's, which may quote the request.
 import { bearerToken, type AccountIdentity } from "../../shared/account-token";
-import { b64u, sha256, utf8 } from "../../shared/encoding";
+import { b64u, hmacSha256, sha256, utf8 } from "../../shared/encoding";
 import { json, readBodyCapped, TooLarge } from "../../shared/http";
 import { verifyAccountTokenFrom, verifyEraseTokenFrom } from "../../shared/jwks";
 import { addressKey } from "../../shared/web";
@@ -53,6 +53,8 @@ function usedUp(code: "usage_limit_reached" | "usage_limit_exceeded", message: s
 }
 
 const hashed = async (what: string): Promise<string> => b64u(await sha256(utf8(what)));
+/** What the upstream knows an account by, so that one person's misuse is theirs alone: the same as long as the secret stays, and nothing can be read from it. */
+const personNumber = async (account: string, key: string): Promise<string> => b64u((await hmacSha256(key, utf8(`cloud-person|${account}`))).subarray(0, 16));
 const accountObject = async (env: Env, account: string): Promise<DurableObjectStub<AccountUseDO>> => env.USE.getByName(await hashed(`cloud-account|${account}`));
 const allObject = (env: Env): DurableObjectStub<AllUseDO> => env.ALL.getByName("all");
 
@@ -105,7 +107,7 @@ async function answer(request: Request, env: Env, ctx: ExecutionContext, c: Conf
     return err instanceof TooLarge ? refusal(413, "request_too_large", "The request is too large.") : refusal(400, "bad_request", "The request can't be read.");
   }
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return refusal(400, "bad_request", "The request can't be read.");
-  const p = prepare(raw as Record<string, unknown>, c);
+  const p = prepare(raw as Record<string, unknown>, c, await personNumber(who.account, c.upstream.personKey));
   if ("refused" in p) return refusal(p.refused === "model_not_found" ? 404 : 400, p.refused, p.message);
 
   const now = Date.now(), id = crypto.randomUUID();

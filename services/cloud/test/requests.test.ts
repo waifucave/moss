@@ -1,5 +1,6 @@
 // What goes in, what goes on to the upstream and what comes back.
 import { beforeEach, describe, expect, it } from "vitest";
+import { b64u, sha256, utf8 } from "../../shared/encoding";
 import { nextMonth } from "../src/money";
 import { accountToken, counts, errorOf, forget, frames, plan, said, service, turn, uniqueAccount, upstream } from "./helpers";
 
@@ -30,9 +31,21 @@ describe("a request", () => {
     expect([sent.length, counted.length]).toEqual([1, 0]);
     expect(sent[0]!.url).toBe("https://upstream.test/v1/messages");
     expect(sent[0]!.headers["x-api-key"]).toBe("made-up-upstream-key");
-    expect(sent[0]!.body).toEqual({ ...turn(), model: "vendor-haiku" });
+    expect(sent[0]!.body).toEqual({ ...turn(), model: "vendor-haiku", metadata: { user_id: expect.stringMatching(/^[\w-]{22}$/) } });
     for (const h of ["x-other", "x-moss-session", "anthropic-beta", "authorization"]) expect(sent[0]!.headers[h]).toBeUndefined();
     expect(JSON.stringify(sent[0])).not.toContain(mine);
+  });
+
+  it("names an account by a number alone: the same each time, another for another account and under another secret, and not the account's id or a hash of it", async () => {
+    const [ada, ben] = [uniqueAccount(), uniqueAccount()], s = service();
+    for (const [at, account] of [[s, ada], [s, ada], [s, ben], [service({ PERSON_KEY: "A".repeat(43) }), ada]] as const) await at.ask(await accountToken({ account }), { metadata: { user_id: "mine" } });
+    const { sent } = await upstream();
+    const ids = sent.map((x) => (x.body.metadata as { user_id: string }).user_id);
+    expect(ids[1]).toBe(ids[0]!);
+    expect(new Set(ids).size).toBe(3);
+    expect(Object.keys(sent[0]!.body.metadata as object)).toEqual(["user_id"]);
+    expect(JSON.stringify(sent)).not.toContain(ada);
+    for (const plain of [ada, `cloud-person|${ada}`, `cloud-account|${ada}`]) expect(b64u(await sha256(utf8(plain))).startsWith(ids[0]!.slice(0, 8))).toBe(false);
   });
 
   it("leaves its beginning as it came, MOSS's marks for the cache too: the tools, instructions and messages of a second request start with the first's, byte for byte", async () => {
@@ -106,7 +119,7 @@ describe("a request", () => {
     expect((await s.ask(t, near)).status).toBe(200);
     const { sent, counted } = await upstream();
     expect([sent.length, counted.length]).toEqual([1, 2]);
-    const { max_tokens: _m, stream: _s, output_config: _o, ...read } = sent[0]!.body;
+    const { max_tokens: _m, stream: _s, output_config: _o, metadata: _u, ...read } = sent[0]!.body;
     expect(counted[1]!.body).toEqual(read);
     // Refused before it cost anything, and nothing stays set aside.
     expect(await s.status()).toMatchObject({ day: { requests: 1 }, running: { heldDollars: 0 } });
@@ -139,7 +152,7 @@ describe("who is served", () => {
   });
 
   it("nobody while a setting is missing or makes no sense, and the answer says no more than that", async () => {
-    for (const missing of [{ UPSTREAM_KEY: "" }, { UPSTREAM_URL: "http://elsewhere.test/v1" }, { UPSTREAM_URL: "" }, { PRICE_OUTPUT: "" }, { PRICE_LONG_TIMES: "" }, { MONTH_FOR_ALL: "a lot" }, { MONTH_STARTS_ON: "31" }, { DAY_SPREAD: "0" }, { MAX_EFFORT: "all" }]) {
+    for (const missing of [{ UPSTREAM_KEY: "" }, { PERSON_KEY: "" }, { PERSON_KEY: "short" }, { UPSTREAM_URL: "http://elsewhere.test/v1" }, { UPSTREAM_URL: "" }, { PRICE_OUTPUT: "" }, { PRICE_LONG_TIMES: "" }, { MONTH_FOR_ALL: "a lot" }, { MONTH_STARTS_ON: "31" }, { DAY_SPREAD: "0" }, { MAX_EFFORT: "all" }]) {
       const r = await service(missing).ask(await token());
       expect([r.status, errorOf(r).code]).toEqual([503, "not_configured"]);
     }

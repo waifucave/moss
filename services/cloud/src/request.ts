@@ -141,7 +141,8 @@ export function effortOf(asked: unknown, most: Effort): Effort {
   return at < 0 ? most : EFFORTS[Math.min(at, EFFORTS.indexOf(most))]!;
 }
 
-export function prepare(raw: Obj, c: Config): Prepared | Refused {
+/** `person`: the number the account goes by at the upstream (`personNumber`). */
+export function prepare(raw: Obj, c: Config, person: string): Prepared | Refused {
   if (raw.model !== c.model) return { refused: "model_not_found", message: `MOSS Cloud serves ${c.model} only.` };
   if (raw.stream !== true) return bad("MOSS Cloud answers as a stream only.");
   if (!Array.isArray(raw.messages) || raw.messages.length === 0) return bad("The request has no messages.");
@@ -158,7 +159,7 @@ export function prepare(raw: Obj, c: Config): Prepared | Refused {
       ...(tools.length === 0 ? {} : { tools, ...(raw.tool_choice === undefined ? {} : { tool_choice: toolChoice(raw.tool_choice) }) }),
       thinking: thinking(raw.thinking),
     };
-    body = JSON.stringify({ ...read, output_config: { effort: effortOf(isObj(raw.output_config) ? raw.output_config.effort : undefined, c.maxEffort) }, max_tokens: output, stream: true });
+    body = JSON.stringify({ ...read, output_config: { effort: effortOf(isObj(raw.output_config) ? raw.output_config.effort : undefined, c.maxEffort) }, max_tokens: output, stream: true, metadata: { user_id: person } });
   } catch (err) {
     if (err instanceof Bad) return bad(`${err.message[0]!.toUpperCase()}${err.message.slice(1)}.`);
     throw err;

@@ -1,7 +1,7 @@
 // MOSS Cloud's tests run inside workerd through @cloudflare/vitest-plugin. Every outbound request the Worker makes goes to the made-up upstream
 // (test/node/upstream.ts); nothing reaches a network. All keys are made fresh for the run, in memory.
 
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
@@ -23,6 +23,7 @@ export default defineConfig({
           UPSTREAM_URL: UPSTREAM,
           UPSTREAM_MODEL: "vendor-haiku",
           UPSTREAM_KEY: "made-up-upstream-key",
+          PERSON_KEY: randomBytes(32).toString("base64url"),
           STATUS_KEY: "made-up-status-key",
           TEST_SIGNING_KEYS: JSON.stringify({ es256: { ...es256.privateKey.export({ format: "jwk" }), kid: "test-es256" } }),
         },

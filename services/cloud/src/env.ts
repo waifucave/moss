@@ -34,6 +34,8 @@ export interface Env {
   UPSTREAM_MODEL: string;
   /** Secret: the key for the upstream. */
   UPSTREAM_KEY?: string;
+  /** Secret, 32 random bytes as base64url: makes the number an account goes by at the upstream, so that it can't be worked out from the account's id. */
+  PERSON_KEY?: string;
 
   /** Dollars per million tokens there. */
   PRICE_INPUT: string;
@@ -77,7 +79,7 @@ export type Effort = (typeof EFFORTS)[number];
 
 export interface Config {
   model: string;
-  upstream: { url: string; model: string; key: string };
+  upstream: { url: string; model: string; key: string; personKey: string };
   prices: Prices;
   person: { day: number; least: number; grace: number; perMinute: number; atOnce: number };
   all: { month: number; monthStartsOn: number; daySpread: number; shareSpread: number };
@@ -131,9 +133,10 @@ export function configOf(env: Env): Config | { missing: string } {
   if (!env.UPSTREAM_URL || !fetchableUrl(env.UPSTREAM_URL)) return { missing: "UPSTREAM_URL" };
   if (!env.UPSTREAM_MODEL) return { missing: "UPSTREAM_MODEL" };
   if (!env.UPSTREAM_KEY) return { missing: "UPSTREAM_KEY" };
+  if (!/^[\w-]{43}$/.test(env.PERSON_KEY ?? "")) return { missing: "PERSON_KEY" };
   return {
     model: env.MODEL,
-    upstream: { url: env.UPSTREAM_URL.replace(/\/+$/, ""), model: env.UPSTREAM_MODEL, key: env.UPSTREAM_KEY },
+    upstream: { url: env.UPSTREAM_URL.replace(/\/+$/, ""), model: env.UPSTREAM_MODEL, key: env.UPSTREAM_KEY, personKey: env.PERSON_KEY! },
     prices: { input: price.PRICE_INPUT!, write: price.PRICE_WRITE!, writeHour: price.PRICE_WRITE_HOUR!, cached: price.PRICE_CACHED!, output: price.PRICE_OUTPUT!, long: { from: longFrom, times: longTimes } },
     person: { day: money.DAY_PER_PERSON!, least: money.DAY_PER_PERSON_LEAST!, grace: money.TURN_GRACE!, perMinute: counts.REQUESTS_PER_MINUTE!, atOnce: counts.REQUESTS_AT_ONCE! },
     all: { month: money.MONTH_FOR_ALL!, monthStartsOn, daySpread, shareSpread },

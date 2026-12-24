@@ -136,7 +136,7 @@ describe("rendering and order", () => {
     expect((renderConfig(REPO_ROOT, SERVICES[0]!, s).config as { vars: Record<string, string> }).vars.AUDIENCES).toBe("hooks.example.test,push.example.test,handshake.example.test,cloud.example.test");
     expect(settingsProblems(resolveSettings(fixtureEnv({ MOSS_CLOUD_UPSTREAM_URL: "http://x", MOSS_CLOUD_MONTH_STARTS_ON: "31", MOSS_CLOUD_ACCESS: "all" }))).join()).toMatch(/MOSS_CLOUD_UPSTREAM_URL.*MOSS_CLOUD_MONTH_STARTS_ON.*MOSS_CLOUD_ACCESS/);
     // What a real deploy of it asks for.
-    expect(nameStates({}, ["cloud"]).filter((n) => n.required).map((n) => n.name)).toEqual(["MOSS_SERVICES_DOMAIN", "MOSS_CLOUD_UPSTREAM_URL", "MOSS_CLOUD_UPSTREAM_MODEL", "MOSS_CLOUD_UPSTREAM_KEY", "MOSS_CLOUD_STATUS_KEY"]);
+    expect(nameStates({}, ["cloud"]).filter((n) => n.required).map((n) => n.name)).toEqual(["MOSS_SERVICES_DOMAIN", "MOSS_CLOUD_UPSTREAM_URL", "MOSS_CLOUD_UPSTREAM_MODEL", "MOSS_CLOUD_UPSTREAM_KEY", "MOSS_CLOUD_PERSON_KEY", "MOSS_CLOUD_STATUS_KEY"]);
   });
 
   test("bad host names and a bad sign-in address are named without being echoed", () => {
@@ -521,7 +521,7 @@ describe("generated secrets", () => {
     expect(await main(["--generate", "all", "--out", out], {}, f.io)).toBe(0);
     expect(statSync(out).mode & 0o777).toBe(0o600);
     const values = parseEnvFile(readFileSync(out, "utf8"));
-    expect(Object.keys(values).sort()).toEqual(["MOSS_ACCOUNT_ID_KEY", "MOSS_CLOUD_STATUS_KEY", "MOSS_FORWARDER_TICKET_SECRET", "MOSS_HANDSHAKE_TICKET_SECRET", "MOSS_SIGNING_JWKS", "MOSS_TAG_KEYS", "MOSS_VAPID_PRIVATE_KEY", "MOSS_VAPID_PUBLIC_KEY"]);
+    expect(Object.keys(values).sort()).toEqual(["MOSS_ACCOUNT_ID_KEY", "MOSS_CLOUD_PERSON_KEY", "MOSS_CLOUD_STATUS_KEY", "MOSS_FORWARDER_TICKET_SECRET", "MOSS_HANDSHAKE_TICKET_SECRET", "MOSS_SIGNING_JWKS", "MOSS_TAG_KEYS", "MOSS_VAPID_PRIVATE_KEY", "MOSS_VAPID_PUBLIC_KEY"]);
     const printed = f.out.join("\n");
     for (const v of Object.values(values)) expect(printed).not.toContain(v.slice(0, 12));
     expect(printed).toContain("MOSS_SIGNING_JWKS");

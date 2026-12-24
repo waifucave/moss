@@ -42,7 +42,7 @@ While it is on, whatever runs on its model goes to a WaifuCave server, `cloud.wa
 
 - **The server keeps none of it.** It passes each request on to Anthropic, whose model it is, and the answer back, and writes neither down, also not in a log or with an error.
 - **It keeps what you used**: for each day, how much, as an amount and a number of requests, under a number made from your account. That goes after 60 days, and at once when you delete your account. It also keeps how large the last 50 answers of everybody together were, with no account.
-- **It sees** your account's id and your environment's IP address, as every request brings them. Neither goes on to Anthropic: it gets the messages and the tools, with nothing beside them that says who asked.
+- **It sees** your account's id and your environment's IP address, as every request brings them. Neither goes on to Anthropic: it gets the messages and the tools, and a random-looking number for each account, with no name and no address, so that misuse by one account can be told apart from everybody else's use.
 - **What Anthropic does with a request** is for its own [commercial terms](https://www.anthropic.com/legal/commercial-terms) to say; they hold between Anthropic and WaifuCave, not with you.
 
 Your environment asks the server how much of your day is used, at most once a minute while something shows it and every half hour otherwise. Turn MOSS Cloud off in Settings under **Keys and sign-ins**, and nothing goes there any more.

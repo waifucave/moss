@@ -1,6 +1,6 @@
 // Starts test/node/serve.mjs from Bun with a made-up upstream beside it, both on this computer's loopback, for other packages' end-to-end tests; import it as
 // "@waifucave/moss-service-cloud/harness". Every key is made here, in memory, for this run.
-import { generateKeyPairSync, sign } from "node:crypto";
+import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { existsSync, rmdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -45,7 +45,7 @@ export async function startCloud(options: { vars?: Record<string, string> } = {}
           ACCOUNT_ISSUER: ISSUER, ACCOUNT_JWKS: JSON.stringify({ keys: [{ ...publicKey.export({ format: "jwk" }), kid, alg: "ES256", use: "sig" }] }), CLOUD_AUDIENCE: AUDIENCE,
           UPSTREAM_URL: `http://127.0.0.1:${upstream.port}`, UPSTREAM_MODEL: "vendor-haiku", ...options.vars,
         },
-        secrets: { UPSTREAM_KEY, STATUS_KEY: "made-up-status-key" },
+        secrets: { UPSTREAM_KEY, PERSON_KEY: randomBytes(32).toString("base64url"), STATUS_KEY: "made-up-status-key" },
       }),
     },
     stdin: "pipe", stdout: "pipe", stderr: "inherit",

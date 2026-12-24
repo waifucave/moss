@@ -54,6 +54,7 @@ export const ENV_NAMES: readonly EnvName[] = [
   { name: "MOSS_CLOUD_UPSTREAM_URL", kind: "var", required: false },
   { name: "MOSS_CLOUD_UPSTREAM_MODEL", kind: "var", required: false },
   { name: "MOSS_CLOUD_UPSTREAM_KEY", kind: "secret", required: false },
+  { name: "MOSS_CLOUD_PERSON_KEY", kind: "secret", required: false, generate: "random" },
   { name: "MOSS_CLOUD_STATUS_KEY", kind: "secret", required: false, generate: "random" },
   { name: "MOSS_CLOUD_ACCESS", kind: "var", required: false },
   { name: "MOSS_CLOUD_ACCOUNTS", kind: "var", required: false },
@@ -247,7 +248,7 @@ export const SERVICES: readonly ServiceSpec[] = [
     group: "by-name",
     after: ["accounts"],
     why: "binds to the accounts Worker for its keys, and the accounts Worker hands out tokens for it once its address is among the audiences (deploy both: --only accounts,cloud)",
-    secrets: [secret("UPSTREAM_KEY", "MOSS_CLOUD_UPSTREAM_KEY"), secret("STATUS_KEY", "MOSS_CLOUD_STATUS_KEY")],
+    secrets: [secret("UPSTREAM_KEY", "MOSS_CLOUD_UPSTREAM_KEY"), secret("PERSON_KEY", "MOSS_CLOUD_PERSON_KEY"), secret("STATUS_KEY", "MOSS_CLOUD_STATUS_KEY")],
     vars: (s) => ({
       ACCOUNT_ISSUER: s.issuer,
       ACCOUNT_JWKS_URL: s.jwksUrl,

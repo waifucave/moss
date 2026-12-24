@@ -28,7 +28,7 @@ Only these fields are read, and the request that goes on is built anew from them
 - `cache_control` where MOSS sets it, for five minutes or an hour.
 - `stream` has to be `true`.
 
-The parts keep their order and their text: the upstream's cache of what it read already works on the unchanged beginning of a request. No header of the client's goes on, and nothing that says who asked or in which conversation.
+The parts keep their order and their text: the upstream's cache of what it read already works on the unchanged beginning of a request. No header of the client's goes on. The upstream gets one number per account (`metadata.user_id`), so that one person's misuse is told apart from everybody else's: made from the account's id with a secret only this service has (`PERSON_KEY`) and cut short, it stays the same and says nothing about who it is.
 
 The answer's events pass as they come, under the model's name here. One that breaks off at the upstream ends with an `error` event in this service's own words.
 
