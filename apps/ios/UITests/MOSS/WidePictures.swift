@@ -16,7 +16,7 @@ final class WidePictures: XCTestCase {
     }
     private func shot(_ name: String) throws {
         Thread.sleep(forTimeInterval: 1)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("moss-wide-\(name)-\(look).png")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("moss-\(UIDevice.current.userInterfaceIdiom == .pad ? "wide" : "tall")-\(name)-\(look).png")
         try XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
     }
 
@@ -42,6 +42,24 @@ final class WidePictures: XCTestCase {
                 let row = identified("side-\(entry)")
                 if row.waitForExistence(timeout: 5) { row.tap(); try shot("strip-\(entry.lowercased())") }
             }
+        }
+    }
+
+    /// A thread of replies: the chat with its lines, the whole thread one opens, and what a hold on a message offers. On whichever device runs it.
+    func testThreads() throws {
+        continueAfterFailure = true
+        for look in ["light", "dark"] {
+            self.look = look
+            app.launchArguments = ["-screen", "conversation", "-open", "ember", "-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+            app.launch()
+            XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
+            let line = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reply to: '")).firstMatch
+            XCTAssertTrue(line.waitForExistence(timeout: 40))
+            Thread.sleep(forTimeInterval: 3)
+            try shot("replies")
+            line.tap()
+            XCTAssertTrue(identified("reply-thread").waitForExistence(timeout: 10))
+            try shot("thread")
         }
     }
 }
