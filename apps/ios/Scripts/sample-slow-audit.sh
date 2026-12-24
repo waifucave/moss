@@ -8,10 +8,13 @@ main() { awk '/^Call graph:/ { on = 1 } /^Total number/ { on = 0 } on { print "S
 while sleep 0.5; do
   asked=$(grep -acE '^IW AUDIT com\.' "$log"); over=$(grep -acE '^IW audit time ' "$log")
   if [ "$asked" != "$seen" ]; then
-    seen=$asked; at=$(date +%s); was=$over; xcrun simctl io "$SIM" screenshot "$out/$asked.png" > /dev/null 2>&1
+    seen=$asked; at=$(date +%s); was=$over
+    [ "$asked" -le 6 ] && (xcrun simctl io "$SIM" screenshot "$out/$asked.png" > /dev/null 2>&1 &)
+    continue
   fi
   [ "$seen" -gt 0 ] && [ "$over" = "$was" ] && [ $(( $(date +%s) - at )) -ge 9 ] || continue
-  tool=$(pgrep -x testmanagerd | while read -r p; do ps -o %cpu=,pid= -p "$p"; done | sort -rn | awk 'NR == 1 { print $2 }'); pid=$(pgrep -f 'MOSS\.app/MOSS( |$)' | head -1)
+  # The simulator's own, never this Mac's.
+  tool=$(pgrep -f 'RuntimeRoot/usr/libexec/testmanagerd' | head -1); pid=$(pgrep -f 'MOSS\.app/MOSS( |$)' | head -1)
   echo "SAMPLE == audit $asked hangs: $(grep -aE '^IW AUDIT com\.' "$log" | tail -1 | cut -c1-90)"
   for p in "$tool" "$pid"; do echo "SAMPLE -- $(ps -o %cpu=,state=,comm= -p "$p" | sed 's|/private.*/||')"; done
   sample "$tool" 1 -file "$out/tool.txt" > /dev/null 2>&1; main "$out/tool.txt" 160
