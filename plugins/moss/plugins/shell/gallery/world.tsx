@@ -316,6 +316,8 @@ export interface WorldOptions {
   cards?: CardMeta[];
   /** What each of these sessions waits for, instead of its usual. */
   waiting?: Record<string, SessionView["waiting"]>;
+  /** What each of these sessions' views says besides its usual (its agent's terminals, what it shows). */
+  sessionExtras?: Record<string, Partial<SessionView>>;
   /** Sessions this world lists beyond the usual ones (a screen's own, so no other screen changes). */
   extraSessions?: SessionView[];
   /** Live activity states per session id (for the shards' five moods). */
@@ -471,7 +473,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
   };
   // A session with a card waiting carries its count, as the core's session list does (the sidebar's badge, the tab's mark).
   const waitingCards = (id: string) => (options.cards ?? []).filter((c) => c.session === id).length;
-  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s)).map((s) => (options.waiting?.[s.id] === undefined ? s : { ...s, waiting: options.waiting[s.id] }));
+  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s)).map((s) => (options.waiting?.[s.id] === undefined ? s : { ...s, waiting: options.waiting[s.id] })).map((s) => ({ ...s, ...options.sessionExtras?.[s.id] }));
 
   const answers: Handlers = {
     "coderoutines.list": () => ({ routines: options.routines ?? [] }),
@@ -622,8 +624,11 @@ export function world(options: WorldOptions = {}): UiRuntime {
                 terminals.set(id, 0);
                 return later({ terminalId: id });
               },
+              // A tab the session's agent opened, whose program asks the person something.
+              join: () => later({ data: "$ bunx wrangler login\r\n\u001b[1mSign in to deploy the shop\u001b[0m\r\n\r\n  1  In the browser\r\n  2  With a token\r\n\r\nWhich one? " }),
               input: () => later(undefined),
               onData: (_id: string, fn: (data: string) => void) => {
+                if (_id.startsWith("tab_")) return () => undefined;
                 // The PTY's first output: the feed the terminal's own stories show.
                 void later(undefined).then(() => fn(FEED.map((c) => c.text).join("")));
                 return () => undefined;

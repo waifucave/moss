@@ -177,6 +177,8 @@ export interface ToolCall {
   edits?: FileEdit[];
   /** The project session it started: what that one is for, and its id once it is there. */
   started?: { title: string; session?: string };
+  /** The terminal it opened beside the conversation: its name, and which tab it is. */
+  opened?: { title: string; tab: string };
   /** Sites a web tool's result named, with the icon the tool reported. */
   /** The sites a web tool named. `icon` is an asset the host resolved (never a web URL): see `links.ts`. */
   sites?: { url: string; icon?: string }[];
@@ -430,6 +432,8 @@ export interface ConversationActions {
   /** Pins an answer, or takes the pin off; refused with a sentence. */
   onPin?: (seq: number, on: boolean) => Promise<unknown>;
   onOpenChanges?: (files: readonly string[], file?: string, made?: readonly MadeEdit[]) => void;
+  /** Brings a terminal the agent opened to the front. */
+  onOpenTerminal?: (tab: string) => void;
   /** Open a routine run's side thread. */
   onOpenThread?: (threadId: string) => void;
   /** Open a background agent's live tab (spec §9.3). */

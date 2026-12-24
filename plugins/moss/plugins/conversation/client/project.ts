@@ -361,6 +361,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         }
         const shown = readDisplay(e.display);
         if (shown) item.call.display = shown;
+        const tab = shown?.kind === "terminal" && e.isError !== true ? /^(tab_[A-Za-z0-9_]{1,60}) /.exec(item.call.output)?.[1] : undefined;
+        if (tab !== undefined) item.call.opened = { title: shown!.value, tab };
         const diff = e.fileDiff as { path?: string; added?: number; removed?: number; diffId?: string } | undefined;
         if (diff?.path && diff.diffId) item.call.diff = { path: diff.path, added: diff.added ?? 0, removed: diff.removed ?? 0, diffId: diff.diffId };
         const edits = readEdits(e.edits);

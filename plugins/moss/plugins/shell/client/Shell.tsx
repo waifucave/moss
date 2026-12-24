@@ -830,7 +830,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
                 <Spot name="panel" spotKey="tasks" props={{ ...panelProps(tabKind), setTitle: tabTitles.setterFor(id), onTranscript: (of: string, title: string, stop?: () => void) => setInTasks({ of: tabSession!, session: of, title, ...(stop !== undefined ? { stop } : {}) }), tools: usedLast && taskShown === undefined ? tools : null, ...(filled.has("browser") ? { onOpenAddress: openAddress } : {}) }} fallback={empty} />
               </TasksView>
             ) : (
-              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), ...(tabKind === "screen" ? screenLinks() : {}), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
+              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), ...(tabKind === "screen" ? screenLinks() : {}), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) }, ...((of) => (of === undefined ? {} : { agentTab: { id: of.id, title: of.title } }))(session?.terminals?.find((x) => x.id === mine[0]!.terminal)) } : {}) }} fallback={empty} />
             ),
           };
         })
@@ -930,10 +930,17 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // What the session's agent asked to have shown beside it (`SessionView.shows`): each ask once. A closed panel stays closed, its button wearing a
   // sign until the person opens it; one they are working in changes once they have left it. The focus stays where it is.
   const [shownAsks, setShownAsks] = useKept<Record<string, { n: number; tab?: string }>>("shell.agentShows", {});
+  const agentTabs = session?.kind === "coding" ? (session.terminals ?? []).map((t) => t.id) : [];
+  const agentTabsKey = agentTabs.join(" ");
+  useEffect(() => {
+    if (session?.kind === "coding" && filled.has("terminal")) setModel((m) => T.agentTerminals(m, agentTabs));
+  }, [agentTabsKey, key, session?.id, filled.has("terminal")]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Brings a terminal of the agent's to the front, the panel with it. */
+  const frontTerminal = (id: string) => setModel((m) => { const all = T.agentTerminals(m, agentTabs); const tab = all.tabs.find((t) => t.terminal === id); return tab === undefined ? all : T.front(all, tab.id); });
   const askOf = (s: SessionView | undefined) => {
     const a = s?.kind === "coding" ? s.shows : undefined;
     if (a === undefined || s === undefined || (shownAsks[s.id]?.n ?? 0) >= a.n) return undefined;
-    const view = a.what === "file" ? "files" : a.what === "changes" ? "diff" : a.what === "tasks" ? "tasks" : undefined;
+    const view = a.what === "file" ? "files" : a.what === "changes" ? "diff" : a.what === "tasks" ? "tasks" : a.what === "terminal" ? "terminal" : undefined;
     return a.what === "nothing" ? { ...a, view: undefined } : view !== undefined && filled.has(view) ? { ...a, view } : undefined;
   };
   const agentAsk = askOf(session);
@@ -942,6 +949,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (agentAsk === undefined || session === undefined) return;
     const was = shownAsks[session.id]?.tab;
     const { view, path, n } = agentAsk;
+    if (view === "terminal") {
+      // Its tab is in the row with the session's terminals already, or is put there now.
+      setShownAsks((all) => ({ ...all, [session.id]: { n } }));
+      if (agentAsk.tab !== undefined) frontTerminal(agentAsk.tab);
+      return;
+    }
     setShownAsks((all) => ({ ...all, [session.id]: { n, ...(view !== undefined && (was === view || !model.tabs.some((t) => t.id === view)) ? { tab: view } : {}) } }));
     if (view === undefined) {
       if (was !== undefined && model.tabs.some((t) => t.id === was)) { const left = T.closeTab(model, was); setModel(() => (left.tabs.length === 0 ? T.setShown(left, false) : left)); }
@@ -1119,7 +1132,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       <RecentFiles ask={core.call as (m: string, p: unknown) => Promise<unknown>} onFile={(item) => navigate({ route: "library", params: { item, title: S.library } })} onAll={() => navigate({ route: "library", params: { title: S.library } })} />, below)}
     </>
   ) : (
-    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask, ...(found.later ? { later: true as const } : {}) } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
+    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask, ...(found.later ? { later: true as const } : {}) } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}), ...(kind === "coding" && filled.has("terminal") ? { terminals: agentTabs, onOpenTerminal: (id: string) => { showAskNow.current(); frontTerminal(id); } } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
 
   const tokens = useTokens();

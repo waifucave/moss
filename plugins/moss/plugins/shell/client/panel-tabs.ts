@@ -16,6 +16,8 @@ export interface PanelTab {
   page?: string;
   /** The side chat a `side-chat` tab shows; none: the page to begin one. */
   chat?: string;
+  /** A terminal the session's agent opened (`SessionView.terminals`), by its id; none: one of the person's own. */
+  terminal?: string;
   /** Opaque request id for the file waiting in the plugin host. */
   documentId?: string;
   /** A browser tab the person just opened: its address line takes the focus once (never kept, so a restored or a bot's tab has none). */
@@ -230,6 +232,18 @@ export function adoptPages(s: PanelTabs, pages: readonly string[]): PanelTabs {
   return { ...s, tabs: [...s.tabs, ...added], seq };
 }
 
+/** The row's tabs of the terminals the session's agent has open now (`open`, their ids): a new one joins at the end, behind the tabs there, with the
+ *  front and the panel's visibility as they were; one that is gone goes. The person's own terminals stay. */
+export function agentTerminals(s: PanelTabs, open: readonly string[]): PanelTabs {
+  const gone = s.tabs.filter((t) => t.terminal !== undefined && !open.includes(t.terminal));
+  const left = gone.reduce((acc, t) => closeTab(acc, t.id), s);
+  const fresh = open.filter((id) => !left.tabs.some((t) => t.terminal === id));
+  if (fresh.length === 0) return left;
+  let seq = left.seq;
+  const added = fresh.map((terminal): PanelTab => ({ id: `terminal:${++seq}`, kind: "terminal", terminal }));
+  return { ...left, tabs: [...left.tabs, ...added], seq };
+}
+
 /** The tabs whose page the browser no longer holds go (`held` is the browser's list of this session's pages, once it has
  *  answered). A tab with no page yet stays. */
 export function dropPages(s: PanelTabs, held: readonly string[]): PanelTabs {
@@ -261,13 +275,13 @@ export function sanitize(raw: unknown, live = false): PanelTabs {
   const tabs: PanelTab[] = [];
   for (const t of r.tabs.slice(0, 64)) {
     if (typeof t !== "object" || t === null) continue;
-    const { id, kind, page, documentId, address, ask, chat } = t as Record<string, unknown>;
+    const { id, kind, page, documentId, address, ask, chat, terminal } = t as Record<string, unknown>;
     if (typeof id !== "string" || typeof kind !== "string" || id === "" || kind === "" || id.length > 200 || kind.length > 200 || seen.has(id)) continue;
     seen.add(id);
     // Every render and every tab change reads the kept model through this
     // path, including the first render before the editor connects.
     const request = DOCUMENT_KINDS.includes(kind) && typeof documentId === "string" && /^[a-zA-Z0-9-]{1,64}$/.test(documentId) ? { documentId } : {};
-    tabs.push({ id, kind, ...request, ...(kind === "side-chat" && typeof chat === "string" && /^[\w-]{1,128}$/.test(chat) ? { chat } : {}), ...(typeof page === "string" && page !== "" && page.length <= 200 ? { page } : kind === "browser" && typeof address === "string" && address.length <= 2000 && /^https?:\/\//.test(address) ? { address } : live && kind === "browser" && ask === true ? { ask: true as const } : {}) });
+    tabs.push({ id, kind, ...request, ...(kind === "terminal" && typeof terminal === "string" && /^[\w.:-]{1,128}$/.test(terminal) ? { terminal } : {}), ...(kind === "side-chat" && typeof chat === "string" && /^[\w-]{1,128}$/.test(chat) ? { chat } : {}), ...(typeof page === "string" && page !== "" && page.length <= 200 ? { page } : kind === "browser" && typeof address === "string" && address.length <= 2000 && /^https?:\/\//.test(address) ? { address } : live && kind === "browser" && ask === true ? { ask: true as const } : {}) });
   }
   const front = typeof r.front === "string" && seen.has(r.front) ? r.front : null;
   const anchor = front === null && typeof r.anchor === "string" && seen.has(r.anchor) ? r.anchor : undefined;

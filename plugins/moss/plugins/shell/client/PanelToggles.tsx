@@ -80,7 +80,7 @@ const Slot = ({ what }: { what: string }) => <span className="cl-panel-toggle cl
 /** The one sign that shows and hides the side panel: at the bar's end while the panel is closed, at the end of the panel's row while it is open. */
 export function PanelButton({ shown, news = false, onPress }: { shown: boolean; news?: boolean; onPress: () => void }) {
   return (
-    <button type="button" className="cl-panel-toggle" data-panel-button="" aria-pressed={shown} aria-label={news ? S.panelNews : S.panel} title={news ? S.panelNews : S.panelButton(shown)} {...(news ? { "data-news": "" } : {})} onClick={onPress}>
+    <button type="button" className="cl-panel-toggle" data-panel-button="" aria-pressed={shown} aria-label={S.panel} title={news ? S.panelNews : S.panelButton(shown)} {...(news ? { "data-news": "", "aria-description": S.panelNews } : {})} onClick={onPress}>
       <IconPanel />
       {news && <span className="cl-panel-toggle__news" aria-hidden="true" />}
     </button>

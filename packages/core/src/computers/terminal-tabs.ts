@@ -101,7 +101,7 @@ export class TerminalTabs {
         // Cut at a line's start, so no half line or half escape stands first.
         const cut = t.raw.slice(-TAB_KEPT_CHARS);
         const line = cut.indexOf("\n");
-        t.raw = line < 0 ? cut : cut.slice(line + 1);
+        t.raw = line < 0 || line > cut.length / 2 ? cut : cut.slice(line + 1);
       }
     }
     if (o.exited !== undefined) t.exited = { code: o.exited.code };

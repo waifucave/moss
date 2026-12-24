@@ -16,6 +16,7 @@ export const S = {
   took: (time: string) => `took ${time}`,
 
   startedSession: "Started a session",
+  openedTerminal: (title: string) => `Opened a terminal: ${title}`,
   startingSession: "Starting a session",
   needsYou: "Needs you",
   empty: (bot: string) => `This is the start of your conversation with ${bot}.`,

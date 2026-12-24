@@ -937,6 +937,29 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     box.remove();
   });
 
+  test("a terminal the agent opened: in the row behind what is there, the sign on the closed panel, in front when asked for, and gone with it", async () => {
+    let tell: ((v: SessionView) => void) | undefined;
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [], SESSIONS, (l) => { tell = l; });
+    const mine = SESSIONS.find((x) => x.id === "code-1")!;
+    const now = async (extra: Partial<SessionView>) => { act(() => tell!({ ...mine, ...extra })); await act(() => settle(20)); };
+    const tab = { id: "tab_1_a", title: "Dev server", running: true };
+    const watch = { id: "tab_2_b", title: "Watch", running: true };
+    await now({ terminals: [tab], shows: { n: 1, what: "terminal", tab: tab.id } });
+    expect(document.querySelector(".cl-window__panel")).toBeNull();
+    fireEvent.click(document.querySelector("[data-panel-button][data-news]")!);
+    await act(() => settle(20));
+    expect(tabRow()).toHaveLength(1);
+    expect(document.querySelector(".cl-panel")!.textContent).toContain('"agentTab":{"id":"tab_1_a","title":"Dev server"}');
+    // One more without being asked for joins behind; the front stays.
+    await now({ terminals: [tab, watch], shows: { n: 1, what: "terminal", tab: tab.id } });
+    expect(tabRow()).toHaveLength(2);
+    expect(document.querySelectorAll(".cl-panel-tabs [role=tab]")[0]!.getAttribute("aria-selected")).toBe("true");
+    await now({ terminals: [watch] });
+    expect(tabRow()).toHaveLength(1);
+    await now({});
+    expect(tabRow()).toHaveLength(0);
+  });
+
   test("a shortcut pressed while the sign is on opens what was pressed, the agent's behind it", async () => {
     let tell: ((v: SessionView) => void) | undefined;
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/panel-files", "panel", "Files", { key: "files", when: { session: "coding" }, enabledAt: 5, source: "installed" })], SESSIONS, (l) => { tell = l; });

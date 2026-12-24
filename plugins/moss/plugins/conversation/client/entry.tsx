@@ -65,6 +65,9 @@ export interface ConversationEntryProps {
   onOpenFile?: (path: string) => void;
   /** Open the session's changes at files its steps changed, or at one of them. */
   onOpenChanges?: (files: readonly string[], file?: string, made?: readonly MadeEdit[]) => void;
+  /** The terminals the agent opened that are still there, and what brings one to the front. */
+  terminals?: readonly string[];
+  onOpenTerminal?: (tab: string) => void;
   /** A file a reply listed, by its entry: the host's own door when given; otherwise the part calls the engine's
    *  (`session.replyFileOpen`), which checks the entry again and opens or reveals it on this computer. */
   onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<{ exists?: boolean; size?: number } | void>;
@@ -643,6 +646,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         show={show}
         showEdits={shownKind === "coding" || shownKind === "agent"}
         {...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {})}
+        {...(props.onOpenTerminal !== undefined ? { terminals: props.terminals ?? [], onOpenTerminal: props.onOpenTerminal } : {})}
         {...(props.onReplyFile !== undefined || archived || core === undefined
           ? (props.onReplyFile !== undefined ? { onReplyFile: props.onReplyFile } : {})
           : { onReplyFile: openReplyFile })}
