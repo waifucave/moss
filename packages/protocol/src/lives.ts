@@ -101,8 +101,8 @@ const LINES: Lines = [
   [{ of: "session", key: "id", first: "press", older: "put", writes: true }, "session.stageImage"],
   [{ of: "session", key: "id", first: "press", older: "put", writes: true, paired: "send a file" }, "session.stageFile"],
   [{ of: "session", key: "id", first: "press", older: "put", writes: true, paired: "send a picture" }, "session.stagePicture"],
-  [{ of: "session", key: "id", by: "files" }, "session.replyFile library.preview"],
-  [{ of: "session", key: "id", by: "files", paired: "look at the library" }, "library.read"],
+  [{ of: "session", key: "id", by: "files" }, "session.replyFile"],
+  [{ of: "session", key: "id", by: "files", paired: "look at the library" }, "library.read library.preview"],
   // (The list of what was made is kept here, and so is the last one known of a session whose environment is away.)
   [{ of: "session", by: "copy" }, "session.outputs"],
   [{ of: "session", by: "copy", paired: "look at the library" }, "library.list"],

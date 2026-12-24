@@ -233,11 +233,8 @@ struct LibraryView: View {
     }
 }
 
-/// A picture's small preview, drawn from the picture itself (the engine gives a phone no ready-made one): of one that is here already, or that isn't
-/// large, each once while the app runs.
+/// A picture's small preview: of the picture itself when it is on this device, else the one its environment makes. Each once while the app runs.
 @MainActor enum LibraryPreviews {
-    /// A larger one shows its sign until it was opened.
-    static let most: Int64 = 3_000_000
     private static let had = NSCache<NSString, UIImage>()
     static func of(_ item: LibraryItem, client: any EngineClient) async -> UIImage? {
         guard item.kind == "picture" else { return nil }
@@ -250,14 +247,6 @@ struct LibraryView: View {
     }
     private static func bytes(_ item: LibraryItem, _ client: any EngineClient) async -> Data? {
         if let here = FetchedFiles.at(LibraryModel.key(item)) { return try? Data(contentsOf: here) }
-        guard !item.off, let size = item.size, size <= most else { return nil }
-        var data = Data(), at: Int64 = 0
-        while true {
-            guard !Task.isCancelled, let piece = try? await client.filePiece(.library(id: item.id), offset: at), piece.size <= most else { return nil }
-            data += piece.bytes
-            guard let next = piece.next else { return data }
-            guard next > at else { return nil }
-            at = next
-        }
+        return item.off ? nil : try? await client.libraryPreview(item.id)
     }
 }

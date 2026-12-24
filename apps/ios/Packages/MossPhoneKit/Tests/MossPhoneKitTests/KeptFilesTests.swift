@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import MossPhoneKit
 
@@ -254,6 +255,21 @@ final class KeptFilesTests: XCTestCase {
         sent.state = "ok"
         XCTAssertNil(kept.word(sent))
         XCTAssertFalse(kept.shut(sent))
+    }
+
+    /// Its environment makes the small picture, whatever the picture's own size; a file that is no picture and one that lies on an environment that is
+    /// off are not asked for.
+    func testTheLibraryAsksForASmallPictureOfALargeOne() async {
+        let client = FakeEngineClient(scenario: .keptFiles), size = CGSize(width: 40, height: 30)
+        let drawn = UIGraphicsImageRenderer(size: size).pngData { c in UIColor.red.setFill(); c.fill(CGRect(origin: .zero, size: size)) }
+        let large = LibraryItem(id: "k.large", name: "Harbour.jpg", kind: "picture", at: 1, size: 48_000_000, on: "Studio", of: "Alpha")
+        await client.setLibraryBytes("k.large", drawn)
+        let small = await LibraryPreviews.of(large, client: client)
+        XCTAssertNotNil(small)
+        _ = await LibraryPreviews.of(LibraryItem(id: "k.off", name: "Away.jpg", kind: "picture", at: 1, size: 100, on: "Laptop", off: true, of: "Alpha"), client: client)
+        _ = await LibraryPreviews.of(LibraryItem(id: "k.pdf", name: "Trip plan.pdf", kind: "document", at: 1, size: 100, on: "Studio", of: "Alpha"), client: client)
+        let asked = await client.previewsAsked
+        XCTAssertEqual(asked, ["k.large"])
     }
 
     func testANameNeverMakesAPath() {

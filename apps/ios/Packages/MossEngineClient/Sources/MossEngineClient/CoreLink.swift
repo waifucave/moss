@@ -195,6 +195,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String
     /// A file a reply listed (`session.replyFile`): the full bytes, fetched in chunks by the core.
     func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece
+    func libraryPreview(_ id: String) async throws -> Data?
     /// Whether files of a conversation can be opened now (`library.files`).
     func libraryFiles(_ ids: [String]) async throws -> [KeptFile]
     func library(_ query: String, cursor: String?) async throws -> LibraryPage
@@ -349,6 +350,7 @@ public extension ConnectionLink {
     func libraryFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
     func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func librarySpace() async throws -> LibrarySpace { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+    func libraryPreview(_ id: String) async throws -> Data? { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func memory(bot: String) async throws -> [BotMemoryFile] { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func memoryText(bot: String, path: String) async throws -> String { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func removeFromLibrary(_ files: [String]) async throws { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
