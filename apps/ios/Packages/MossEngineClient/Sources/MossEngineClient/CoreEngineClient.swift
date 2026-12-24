@@ -375,7 +375,7 @@ public actor CoreEngineClient: EngineClient {
 
     /// The link's plain lines into the phone's own log, where they are found the next time it doesn't connect.
     private func keepLog() {
-        for line in conn?.takeLog() ?? [] { log.notice("\(line, privacy: .public)") }
+        for line in conn?.takeLog() ?? [] { log.notice("\(line, privacy: .public)"); print("IW link \(Date().timeIntervalSince1970) \(line)") }
     }
 
     private func link() async throws -> ConnectionLink {

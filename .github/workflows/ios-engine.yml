@@ -109,10 +109,13 @@ jobs:
         env:
           TEST_RUNNER_MOSS_IW_ENGINE: "1"
         run: |
-          for n in 1 2 3 4 5 6; do
+          # (The simulator's first test takes minutes of its own: that is not what is looked for.)
+          xcodebuild test-without-building -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -project MOSSPhone.xcodeproj -scheme MOSSCodeEngineTests -only-testing:MOSSCodeEngineTests/MOSSCodeEngineFlowTests/testKeychainStoreIsReal -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" 2>&1 | grep -E "Test Case|Executed" ; red=0
+          for n in 1 2 3 4 5 6 7; do
             echo "== time $n, $(uptime)"
-            xcodebuild test-without-building -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -project MOSSPhone.xcodeproj -scheme MOSSCodeEngineTests -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/code$n.xcresult" 2>&1 | grep --line-buffered -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW |VISUAL " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0 || exit 1
+            xcodebuild test-without-building -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -project MOSSPhone.xcodeproj -scheme MOSSCodeEngineTests -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/code$n.xcresult" 2>&1 | grep --line-buffered -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW |VISUAL " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0 || red=1
           done
+          exit $red
       - name: Logs
         if: always()
         run: |
