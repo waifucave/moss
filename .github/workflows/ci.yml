@@ -367,6 +367,13 @@ jobs:
     steps: &machine-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # The image's own PowerShell toolkits off the machine's module folders: with them each Windows PowerShell an engine or a test starts
+      # spends 25 to 39 s looking for its first cmdlet (the numbers are in the script). Runner only.
+      - name: The image's PowerShell toolkits off the module folders (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -644,6 +651,13 @@ jobs:
         include: ${{ fromJSON(contains(needs.changes.outputs.mac_off, 'sealed-core') && '[{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"}]' || '[{"target":"darwin-arm64","runner":"macos-latest"},{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"}]') }}
     steps: &sealed-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The image's own PowerShell toolkits off the machine's module folders: with them each Windows PowerShell an engine or a test starts
+      # spends 25 to 39 s looking for its first cmdlet (the numbers are in the script). Runner only.
+      - name: The image's PowerShell toolkits off the module folders (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -1300,6 +1314,13 @@ jobs:
     steps: &installers-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # The image's own PowerShell toolkits off the machine's module folders: with them each Windows PowerShell an engine or a test starts
+      # spends 25 to 39 s looking for its first cmdlet (the numbers are in the script). Runner only.
+      - name: The image's PowerShell toolkits off the module folders (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -1476,6 +1497,13 @@ jobs:
         with:
           persist-credentials: false
 
+      # The image's own PowerShell toolkits off the machine's module folders: with them each Windows PowerShell an engine or a test starts
+      # spends 25 to 39 s looking for its first cmdlet (the numbers are in the script). Runner only.
+      - name: The image's PowerShell toolkits off the module folders (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -1627,6 +1655,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+
+      # The image's own PowerShell toolkits off the machine's module folders: with them each Windows PowerShell an engine or a test starts
+      # spends 25 to 39 s looking for its first cmdlet (the numbers are in the script). Runner only.
+      - name: The image's PowerShell toolkits off the module folders (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -2349,6 +2384,13 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The image's own PowerShell toolkits off the machine's module folders: with them each Windows PowerShell an engine or a test starts
+      # spends 25 to 39 s looking for its first cmdlet (the numbers are in the script). Runner only.
+      - name: The image's PowerShell toolkits off the module folders (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/win-modules.ps1
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
