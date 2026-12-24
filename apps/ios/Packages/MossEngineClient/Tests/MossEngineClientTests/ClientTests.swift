@@ -526,7 +526,7 @@ final class ClientTests: XCTestCase {
         conn.answers["session.sideChat"] = #"{"id":"c9"}"#
         let (c, _) = client(conn)
         let box = try await c.messageBox(session: "c1")
-        XCTAssertEqual(box, MessageBox(joins: true, compacts: true, sideChats: true, commands: [.init(name: "review", description: "Look it over")], waiting: [.init(seq: 7, text: "then this", files: 1)], used: 0.93))
+        XCTAssertEqual(box, MessageBox(joins: true, compacts: true, sideChats: true, commands: [.init(name: "review", description: "Look it over")], waiting: [.init(seq: 7, text: "then this", files: 1)], used: 0.93, folders: []))
         let words = try await c.act(session: "c1", .takeBack(7)), chat = try await c.act(session: "c1", .sideChat)
         let none = try await c.act(session: "c1", .sendNow(8))
         try await c.act(session: "c1", .compact)
