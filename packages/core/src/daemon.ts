@@ -7221,6 +7221,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
         bots,
         ...(p.screen !== undefined ? { screen: p.screen } : {}),
+        // Plugins that start by themselves make room for it.
+        screenLive: (on) => starts.live(on),
         // The MOSS Browser: its tabs live in this computer's app (asked over the MOSS server's connections); the
         // bundled Browser tool reaches it through the plugin host's router. `browser: false` starts none (a test's seam).
         browser: p.browser === false ? false : {
