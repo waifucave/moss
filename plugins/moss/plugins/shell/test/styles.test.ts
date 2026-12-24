@@ -95,6 +95,11 @@ describe("the search window's stylesheet", () => {
     expect(positionedRules(search)).toEqual([".cl-window__search", ".cl-search__beside", ".cl-search__menu"].map((selector) => ({ selector, escapes: false })));
     expect(frameUnsafeRules(`${css}\n${search}`, [...LEAVES, ".cl-search__list", ".cl-search__line", ".cl-search__said"])).toEqual([]);
   });
+  test("its words are 14 with 12 around them, its corner 20, a sign drawn 20 with its name 8 after it", () => {
+    const of = (selector: string, property: string) => parseCss(search).filter((r) => r.prelude === selector).flatMap((r) => r.declarations).filter((d) => d.property === property).pop()?.value;
+    expect([of(".cl-search", "font-size"), of(".cl-search", "border-radius"), of(".cl-search__heading", "font-size"), of(".cl-search__side", "font-size"), of(".cl-search__keys", "font-size")]).toEqual(["var(--moss-font-size-control)", "20px", ...Array(3).fill("var(--moss-font-size-caption)")]);
+    expect([of(".cl-search__icon > svg[data-moss-icon]", "width"), of(".cl-search__row", "gap"), of(".cl-search__row", "min-height"), of(".cl-search__keys kbd", "height")]).toEqual(["20px", "8px", "36px", "18px"]);
+  });
   test("while a card waits in view it wears no scrim and is only as large as the search", () => {
     const room = parseCss(search).find((r) => r.prelude === ".cl-window__search[data-room]")!;
     expect(Object.fromEntries(room.declarations.map((d) => [d.property, d.value]))).toMatchObject({ background: "none", padding: "0" });
