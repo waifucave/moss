@@ -95,7 +95,8 @@ export function mainWindowPlan(input: {
         ...base,
         titleBarStyle: "hiddenInset",
         trafficLightPosition: { x: 16, y: 15 },
-        ...windowBackdrops.vibrancy,
+        // (The probe's branch only.)
+        ...(process.env.PROBE_NO_MATERIAL === "1" ? { backgroundColor: "#ffffff" } : windowBackdrops.vibrancy),
       },
     };
   }

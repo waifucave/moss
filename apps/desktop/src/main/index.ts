@@ -5410,7 +5410,7 @@ async function smoke(): Promise<void> {
     pair: pair.state.kind,
     appearance: nativeTheme.shouldUseDarkColors ? "dark" : "light",
     safeMode: runtime.safeMode,
-    material: runtime && process.env.PROBE_NO_MATERIAL !== "1" ? (process.platform === "darwin" ? "vibrancy" : process.platform === "win32" ? (windowsHasAcrylic(osRelease()) ? "acrylic" : "none") : "none") : "none",
+    material: runtime ? (process.platform === "darwin" ? "vibrancy" : process.platform === "win32" ? (windowsHasAcrylic(osRelease()) ? "acrylic" : "none") : "none") : "none",
     frames: frames.map((f) => ({ ...f, sandboxed: metrics.find((m) => m.pid === f.osPid)?.sandboxed ?? null })),
     mounts: runtime.stats(),
     surfaces: surfaceFacts,
