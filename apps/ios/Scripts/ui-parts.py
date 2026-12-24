@@ -8,6 +8,10 @@
 `enumerated.json` is what the BUILT test bundle says it holds (xcodebuild -enumerate-tests), never a list kept by hand: a new test is dealt out with
 the others, and since every part deals the same tests with the same times, each test is in exactly one part. The times (seconds) only balance the
 parts: a test they don't know counts as 30 s, and one that is gone counts for nothing.
+
+The accessibility audits (`…Audits` classes) have the first part to themselves. Mixed in with the other tests, the system's contrast check of the
+first screen at the largest text sometimes never came to an end (2 of 8 runs on 24 December, on lanes that shared no code), and every audit after it
+in that simulator failed too, until the part's time was up. In a simulator that ran nothing else it has not been seen.
 """
 import json
 import re
@@ -33,6 +37,16 @@ def enumerated(data):
 
 
 def deal(tests, times, parts):
+    """The audits in the first part, the other tests in the rest of them."""
+    audits = [t for t in tests if t.split("/")[1].endswith("Audits")]
+    if not audits or len(audits) == len(tests) or parts == 1:
+        return spread(tests, times, parts)
+    first, load = spread(audits, times, 1)
+    others, loads = spread([t for t in tests if t not in set(audits)], times, parts - 1)
+    return first + others, load + loads
+
+
+def spread(tests, times, parts):
     """The longest test first, each to the part with the least so far (the lowest number on a tie)."""
     out = [[] for _ in range(parts)]
     load = [0.0] * parts
