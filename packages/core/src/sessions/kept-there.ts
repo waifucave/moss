@@ -162,7 +162,8 @@ export class KeptThere {
 export const ListChanged = z.object({ type: z.enum(["routines_changed", "code_routines_changed", "projects_changed"]), bot: z.string().max(128).optional() });
 export type ListChanged = z.infer<typeof ListChanged>;
 
-/** What was done here once under an act's own id, and its answer, for one that asks again. */
+/** What was done here once under an act's own id, and its answer, for one that asks again, also while it is being done. (What outlives this engine is
+ *  what was made: a session has its id from the act's, `startedId`, agents/manager.ts.) */
 class DoneOnce {
   readonly #done = new Map<string, Promise<unknown>>();
   run(id: string | undefined, act: () => Promise<unknown>): Promise<unknown> {
@@ -220,7 +221,7 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   try {
     return await doneOnce(o.host).run(once, async () => run(params, {
       caller: as, ...(device === undefined ? {} : { from: { device, ...(phone === true ? { phone: true as const } : {}) } }),
-      ...(startedBy === undefined ? {} : { by: startedBy }), ...(named === undefined ? {} : { named }),
+      ...(startedBy === undefined ? {} : { by: startedBy }), ...(named === undefined ? {} : { named }), ...(once === undefined ? {} : { once }),
     }));
   } catch (err) {
     if (!(err instanceof MethodError)) throw err;

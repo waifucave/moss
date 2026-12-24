@@ -36,8 +36,8 @@ export interface OneDoorOptions {
   projectAt?(id: string): string | undefined;
   /** What this environment says with a call that goes to another. */
   along?: Readonly<Record<string, () => Record<string, unknown>>>;
-  /** What is left to do here once a call was done on `computer`. */
-  done?: Readonly<Record<string, (d: { computer: string; params: Record<string, unknown>; answer: unknown; caller: User } & With) => Promise<void> | void>>;
+  /** What is left to do here once a call was done on `computer`; what it returns is the answer then. */
+  done?: Readonly<Record<string, (d: { computer: string; params: Record<string, unknown>; answer: unknown; caller: User } & With) => Promise<unknown> | unknown>>;
   /** Where the routines each environment last listed are kept, so they are shown while it is off (spec §8.5). */
   routines?: { read(): unknown; write(lists: LastLists): void };
   /** How long an environment is waited for in a list. */
@@ -125,8 +125,7 @@ export class OneDoor {
       if ((lives.elseHere === true && (older || !(err instanceof ContractError && err.code === "refused"))) || (lives.older !== undefined && older)) return here();
       throw toMethodError(err);
     }
-    try { await this.o.done?.[method]?.({ computer: keeper, params: (params ?? {}) as Record<string, unknown>, answer: shown, caller, ...more }); } catch (err) { throw toMethodError(err); }
-    return shown;
+    try { return await this.o.done?.[method]?.({ computer: keeper, params: (params ?? {}) as Record<string, unknown>, answer: shown, caller, ...more }) ?? shown; } catch (err) { throw toMethodError(err); }
   }
 
   async #sessionAt(there: There, id: string): Promise<string | undefined> {

@@ -233,6 +233,9 @@ export type CodeAgentLine = z.infer<typeof CodeAgentLine>;
  *  (`notifications/tools/list_changed`). A notification, not a request: nothing answers it. */
 export const BRIDGE_TOOLS_CHANGED_NOTIFICATION = "bridge.toolsChanged";
 
+/** It was started on another environment and can't be opened from here yet: a sentence with its name and where it is. Nothing is to be pressed again. */
+const StartNote = utf16(1_000, 1);
+
 export const AGENTS_METHODS = {
   agentBackends: defineMethod({
     name: "agent.backends", owner: "K", roles: ["app", "cli", "remote"],
@@ -280,7 +283,7 @@ export const AGENTS_METHODS = {
       definition: utf16(128).optional(),
       prompt: utf16(1_000_000).optional(),
     }),
-    result: z.object({ session: SessionId }),
+    result: z.object({ session: SessionId, note: StartNote.optional() }),
     doc: "Starts a coding session the user drives directly, with no bot (`moss code`, §9.3). From a plugin part (`sessions.start`, the app's door) it takes the model, the effort and a first message too (§9.5). A projectName starts the project lead in this folder. With `chat` it starts a chat, which has a folder of its own and takes none. From a paired phone (`remote`, the owner's decision of 2026-11-24) it starts one on any of the person's environments, in any folder of its home the desktop's own start accepts, by a phone that is still paired and holds an answer key; the cards the start raises are raised as for the desktop's, and answered on the phone. One it names on another of the person's environments is handed on to that one, under the same rules, and kept there.",
   }),
   agentFolders: defineMethod({
@@ -346,7 +349,7 @@ export const AGENTS_METHODS = {
       name: ProjectName, icon: SessionIcon.optional(),
       backend: utf16(128, 1), computer: ComputerName, root: TreePath, model: utf16(200).optional(), effort: utf16(32).optional(),
     }).strict(),
-    result: z.object({ project: SessionId }),
+    result: z.object({ project: SessionId, note: StartNote.optional() }),
     doc: "Starts a project on any of the person's environments: its main agent in `root` there, with what the person says about it. It works on there with this one off.",
   }),
   projectEdit: defineMethod({

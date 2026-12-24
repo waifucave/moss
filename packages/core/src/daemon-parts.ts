@@ -124,7 +124,7 @@ import { sessionSearch, type OldSession } from "./sessions/search-rpc";
 import type { GhRunner } from "./sessions/work/github";
 import { SeenChanges } from "./sessions/work/seen";
 import { type SessionWorkDeps, wireSessionWork } from "./sessions/work/rpc";
-import { AnyPlace, StartPlaces } from "./agents/places";
+import { AnyPlace, StartPlaces, worktreesBegun } from "./agents/places";
 import { SentFiles } from "./agents/sent-files";
 import { HandOver, type StartThere } from "./agents/hand-over";
 import { Projects } from "./projects/service";
@@ -1431,7 +1431,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           made: (raw) => answerMade({ home: input.mossHome, own: ownFolder(input).dir, keeps: (id) => side!.host.get(id)?.kind === "coding" && !side!.host.runsElsewhere(id) }, raw),
           remove: (id) => side!.deleteKept(id),
         },
-        here: new StartPlaces({ self, userHome: input.userHome, startRoot: (root) => manager.startRoot(root), ...(input.agents && input.agents.branchPrefix ? { branchPrefix: input.agents.branchPrefix } : {}), ...(input.github === undefined ? {} : { github: input.github }) }),
+        here: new StartPlaces({ begun: worktreesBegun(input.mossHome), self, userHome: input.userHome, startRoot: (root) => manager.startRoot(root), ...(input.agents && input.agents.branchPrefix ? { branchPrefix: input.agents.branchPrefix } : {}), ...(input.github === undefined ? {} : { github: input.github }) }),
         link: { transport: links.transport, registry: links.registry, level: () => computers.self().level, ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}) },
       });
       const p: AnyPlace = place;

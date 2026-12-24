@@ -7,7 +7,7 @@ import { keepEditLines, readEditLines, stretch } from "../../diffs/edit-lines";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { MOSS_METHODS, STAGE_FILE_CHUNK_BYTES, type AgentPlaceCall, type MoveState } from "@waifucave/moss-protocol";
+import { AGENTS_METHODS, MOSS_METHODS, STAGE_FILE_CHUNK_BYTES, type AgentPlaceCall, type MoveState } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import { hostForSync } from "../../daemon-session-sync";
 import { DurableSessionHost, HANDED_META } from "../../sessions/durable-host";
@@ -18,6 +18,7 @@ import { SessionMoves } from "../moves";
 import { Besides } from "../beside";
 import { OlderPlace } from "../older-place";
 import { AnyPlace, StartPlaces } from "../places";
+import { startedId } from "../manager";
 import { agentMethods, lateAgentMethods, startedThere } from "../rpc";
 import type { MethodHandler } from "../../rpc/handler";
 import { Handed, HandOver } from "../hand-over";
@@ -1035,6 +1036,42 @@ describe("a session on another environment", () => {
     delete w.box.lost;
     await expect(w.call("agent.start", { ...LAPTOPS, backend: "unknown", worktree: {} })).rejects.toThrow("no agent backend named unknown");
     expect([coding().length, trees()]).toEqual([2, 2]);
+  });
+
+  test("the engine ended in the middle of a start: asked again under the same id, it is one session with its words once, in one worktree; a chat and a project alike", async () => {
+    const w = world({ b: [[{ say: "Hello." }]] }, { extraBackends: (_wire, x) => [Object.create(x.backend, { id: { value: MOSS_CODE_ID } })] });
+    const L = w.there;
+    const CHAT = { backend: MOSS_CODE_ID, computer: "Laptop", chat: true, prompt: "Hi" };
+    git(w.p.b.project, "init", "-q", "-b", "main"); put(w.p.b.project, { "a.txt": "one\n" }); git(w.p.b.project, "add", "."); git(w.p.b.project, "commit", "-q", "-m", "first");
+    // Laptop's own handlers: nothing an engine keeps in memory of the first ask is there for the second (`actHere` holds that).
+    const asked = (method: string, once: string, params: object) => L.methods[method]!(params, { caller: { kind: "user", client: "app" }, from: { device: STUDIO }, once } as never) as Promise<any>;
+    const said = (id: string) => L.host.history(id).filter((r) => r.type === "input").length;
+    for (const [once, params] of [["a".repeat(24), { ...LAPTOPS, worktree: {}, prompt: "Begin" }], ["b".repeat(24), { ...LAPTOPS, prompt: "Begin" }], ["c".repeat(24), { ...CHAT, prompt: "Begin" }], ["f".repeat(24), { ...LAPTOPS, prompt: "Begin", projectName: "The harbour" }]] as const) {
+      const { session: id } = await asked("agent.start", once, params);
+      await idle(w, id, 1, L.host);
+      expect(await asked("agent.start", once, params)).toEqual({ session: id });
+      expect([id, said(id)]).toEqual([startedId(once), 1]);
+    }
+    expect(L.host.list().filter((v) => v.kind === "coding")).toHaveLength(4);
+    expect(readdirSync(join(w.p.b.userHome, "MOSS", "worktrees", "project1"))).toHaveLength(1);
+    // Ended with the session made and the words not in it yet: they are said now.
+    const bare = startedId("d".repeat(24));
+    await w.p.b.manager.start({ caller: { kind: "user", device: STUDIO, clientMessageId: "x" }, backend: "fake", computer: "Laptop", root: "home/Laptop/project1", prompt: "", id: bare });
+    expect([await asked("agent.start", "d".repeat(24), { ...LAPTOPS, prompt: "Begin" }), said(bare)]).toEqual([{ session: bare }, 1]);
+    // Ended with a chat's folder made and no chat in it.
+    const chat = startedId("e".repeat(24));
+    mkdirSync(join(w.p.b.userHome, ".moss-chats", chat), { recursive: true });
+    expect(await asked("agent.start", "e".repeat(24), CHAT)).toEqual({ session: chat });
+  });
+
+  test("started there and not to be opened from here yet: the answer names it and where it is, as a note, never as a refusal", async () => {
+    const done = (over: object) => startedThere({ there: () => ({ open: async () => { throw new ContractError("not_found", "x"); }, linked: () => true, out: () => false, ...over }) as never });
+    const user = { kind: "user", client: "app" } as const, start = AGENTS_METHODS.agentStart.name, create = AGENTS_METHODS.projectCreate.name;
+    const params = { ...LAPTOPS, prompt: "Begin" }, answer = { session: "agent_new" };
+    expect(await done({ linked: () => false })[start]!({ computer: "Laptop", params, answer, caller: user })).toEqual({ session: "agent_new", note: "Laptop can't be reached now, and your session was started there. It is in your list when it is back." });
+    expect(await done({})[start]!({ computer: "Laptop", params, answer, caller: user, named: { title: "Tests" } })).toEqual({ session: "agent_new", note: "“Tests” was started on Laptop, but can't be opened from here yet. It comes into your list by itself." });
+    expect(await done({})[create]!({ computer: "Laptop", params: { name: "The harbour", backend: "fake", computer: "Laptop", root: LAPTOPS.root }, answer: { project: "agent_new" }, caller: user })).toMatchObject({ project: "agent_new", note: expect.stringContaining("“The harbour” was started on Laptop") });
+    expect(await done({ open: async () => {} })[start]!({ computer: "Laptop", params, answer, caller: user })).toEqual(answer);
   });
 
   test("an older Laptop, step by step: it is Laptop's all the same; the first message doesn't get there: said so, and the session is there without it", async () => {

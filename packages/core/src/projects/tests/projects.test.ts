@@ -62,13 +62,13 @@ function world(o: { suggest?: (words: string) => Promise<string> } = {}) {
     closers.push(() => { off(); close(); projects.close(); });
     const methods: Record<string, MethodHandler> = {
       ...agentMethods({
-        manager: w.manager, backends: () => [w.backend], computer: w.computer, localDevice: () => self, place: () => place, session: (id) => host.get(id), finishProject: (id) => projects.finish(id),
+        manager: w.manager, backends: () => [w.backend], computer: w.computer, localDevice: () => self, place: () => place, session: (id) => host.get(id), phoneMayStart: (d) => d === PAIRED, finishProject: (id) => projects.finish(id),
         startThere: () => over.startThere((c, params) => place.ask(c, params["projectName"] === undefined ? "session.begin" : "projects.begin", params)), there: () => there,
       }),
       ...projectMethods(() => projects),
     };
-    const door = doored(methods, () => there, undefined, undefined, (id) => projects.at(id), { done: startedThere({ there: () => there }) });
-    const call = (method: string, params: unknown = {}) => door[method]!(params, { caller: { kind: "user", client: "app" } } as never) as Promise<any>;
+    const door = doored(methods, () => there, (d) => d === PAIRED, undefined, (id) => projects.at(id), { done: startedThere({ there: () => there }) });
+    const call = (method: string, params: unknown = {}, phone?: string) => door[method]!(params, { caller: phone === undefined ? { kind: "user", client: "app" } : { kind: "user", client: "ios", device: phone } } as never) as Promise<any>;
     return { w, host, projects, call };
   };
   const a = side(p.a, STUDIO, LAPTOP), b = side(p.b, LAPTOP, STUDIO);
@@ -78,8 +78,19 @@ function world(o: { suggest?: (words: string) => Promise<string> } = {}) {
   const cut = () => { up = false; p.net.partition(STUDIO, LAPTOP); };
   return { p, a, b, asked, cut };
 }
+/** The phone that is paired. */
+const PAIRED = "phonepaired00000000";
 const about = { name: "Shop", icon: "rocket", colour: "green", goal: "Sell chairs", folders: ["home/Laptop/project1"], instructions: "Write in Danish.", backend: "fake" };
 const only = async (s: { call(m: string): Promise<{ projects: ProjectView[] }> }) => (await s.call("projects.list")).projects[0]!;
+
+test("a paired phone starts a project, reads it and changes it; one that isn't paired starts none", async () => {
+  const { a } = world(), at = { ...about, computer: "Studio", root: "home/Studio/project1" };
+  await expect(a.call("projects.create", at, "phoneunknown0000000")).rejects.toThrow("isn't paired with an answer key any more");
+  const { project } = await a.call("projects.create", at, PAIRED);
+  await a.call("projects.edit", { id: project, patch: { name: "Chair shop" } }, PAIRED);
+  expect((await a.call("projects.get", { id: project }, PAIRED)).project).toMatchObject({ id: project, name: "Chair shop", computer: "Studio" });
+  expect((await a.call("projects.list", {}, PAIRED)).projects).toHaveLength(1);
+});
 
 test("a project has what the person said about it, its main agent is told, and an edit changes the views at once", async () => {
   const { a, p } = world();

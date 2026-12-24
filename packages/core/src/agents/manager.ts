@@ -54,7 +54,7 @@ import { attachedInstruction, instructionDoorOf, needsGroupDescription, withInst
 import { codeSessionSandbox, MOSS_CODE_ID } from "./moss-code/backend";
 import { isLocalModel } from "../local-model/address";
 import { newSessionShellMode, shellModeOf } from "../tree/route";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, rmSync } from "node:fs";
 import { mkdir, realpath, readFile, rm, stat, mkdtemp } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -370,7 +370,13 @@ export interface AgentRequest {
   /** A person started a coding session from a desktop or phone that draws OpenUI Lang.
    *  Bot agents and terminal starts omit this section. */
   visual?: boolean;
+  /** Its id, from the start's own (`startedId`): a session here that has it is the one this start made before. */
+  id?: string;
 }
+
+/** The id of the session a start makes, from the id the start goes by between two environments (`Lives.once`). Nothing else has to be kept of the start:
+ *  one that is asked for again, also after the engine ended in the middle of it, finds the session, or makes it under the same id. */
+export const startedId = (once: string): string => `agent_${createHash("sha256").update(`start ${once}`).digest("base64url").slice(0, 12)}`;
 
 /** What one adapter ask came to: `stop` set, the start ends there with that line (a combined card's no). */
 interface AdapterAsk {
@@ -1036,7 +1042,17 @@ export class AgentManager {
   }
 
   async start(req: AgentRequest): Promise<StartedAgent> {
-    return this.#start(req);
+    return await this.#madeBefore(req) ?? this.#start(req, undefined, req.id);
+  }
+
+  /** The session this start made before, with what is left of the start: the engine may have ended before the person's first words were in it. */
+  async #madeBefore(req: Pick<AgentRequest, "id" | "caller" | "prompt">): Promise<StartedAgent | undefined> {
+    const { id, caller, prompt } = req;
+    const made = id === undefined ? undefined : this.#o.host.get(id);
+    if (made === undefined || caller.kind !== "user") return undefined;
+    // (Under the same message id: one that is there already is not said twice.)
+    if (prompt.length > 0) await this.#o.host.sendUser(made.id, { text: prompt, device: caller.device, clientMessageId: caller.clientMessageId, sentAt: caller.sentAt ?? this.#o.clock.now() });
+    return { sessionId: made.id, transcript: new AgentTranscript(this.#o.home, made.id, undefined).treeWirePath };
   }
 
   /** Whether a session just opened comes up: its agent is running, or its first turn ended without it. Watched from before that turn. */
@@ -1056,8 +1072,10 @@ export class AgentManager {
   async startChat(req: Omit<AgentRequest, "root" | "computer" | "backend" | "chat" | "definition" | "projectName">): Promise<StartedAgent> {
     if (req.caller.kind !== "user") throw new ContractError("refused", "Only a person starts a chat.");
     const userHome = this.#o.userHome ?? homedir();
-    const id = this.newSessionId();
-    const folder = await makeChatFolder({ mossHome: this.#o.home, userHome }, id);
+    const before = await this.#madeBefore(req);
+    if (before !== undefined) return before;
+    const id = req.id ?? this.newSessionId();
+    const folder = await makeChatFolder({ mossHome: this.#o.home, userHome }, id, req.id !== undefined);
     try {
       const root = homeTreePath({ userHome: await realpath(userHome), computer: this.#o.computer, dir: folder });
       if (root === undefined) throw new ContractError("refused", "This environment has no place for a chat's folder.");

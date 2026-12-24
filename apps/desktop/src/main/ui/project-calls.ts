@@ -3,7 +3,7 @@
 // the engine told them. What the engine refuses comes back as `{ refused: { about, why } }`, as for a start.
 import { ProjectDetails, ProjectName, ProjectPatch, PROJECT_FOLDERS_MAX, SessionIcon, SessionId } from "@waifucave/moss-protocol";
 import { redeemFolder, refusedOf, type Refused } from "./start-calls";
-import { obj, startParams, type TreeCaller, type TreeRoute } from "./tree-calls";
+import { neutralised, obj, startParams, type TreeCaller, type TreeRoute } from "./tree-calls";
 
 export const PROJECT_CALLS: ReadonlySet<string> = new Set(["projects.list", "projects.get", "projects.openSession", "projects.create", "projects.edit", "projects.tell", "projects.moveSession"]);
 const COMPUTER = /^[^\u0000-\u001f/\\]{1,64}$/;
@@ -69,6 +69,7 @@ export async function projectCall(r: TreeRoute, part: string, c: TreeCaller): Pr
   try {
     const got = obj(await r.request("projects.create", { ...said.data, ...checked, name: called.data, computer, root: at.root, ...(more.length === 0 ? {} : { folders: more }) }));
     if (typeof got.project !== "string") return { refused: { about: "agent", why: "The project didn't start." } };
+    if (typeof got.note === "string") return { project: got.project, note: neutralised(got.note, 1_000) };
     r.openSession?.(c.windowId, got.project);
     return { project: got.project };
   } catch (err) { return refusedOf(err, "agent", "The project didn't start."); }

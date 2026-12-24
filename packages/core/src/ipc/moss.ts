@@ -110,11 +110,12 @@ export type LaneMethodHandler = (params: unknown, ctx: {
   from?: MethodContext["from"];
   by?: MethodContext["by"];
   named?: MethodContext["named"];
+  once?: MethodContext["once"];
   stream?: { send(event: { type: string; seq: number; sessionId: string; ts: number; [key: string]: unknown }): void; follows: Map<string, () => void> };
 }) => Promise<unknown>;
 
 /** What a call from another environment brought beside its params. */
-const carriedWith = (c: Pick<MethodContext, "from" | "by" | "named">) => ({ ...(c.from === undefined ? {} : { from: c.from }), ...(c.by === undefined ? {} : { by: c.by }), ...(c.named === undefined ? {} : { named: c.named }) });
+const carriedWith = (c: Pick<MethodContext, "from" | "by" | "named" | "once">) => ({ ...(c.from === undefined ? {} : { from: c.from }), ...(c.by === undefined ? {} : { by: c.by }), ...(c.named === undefined ? {} : { named: c.named }), ...(c.once === undefined ? {} : { once: c.once }) });
 
 /** Mounts lane handlers on MOSS connections: each runs as the connection's caller, and a session's events go
  *  to it as the inherited `event` notification. Their errors (`MethodError`: code, message, data) pass as they are. */

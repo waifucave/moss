@@ -47,6 +47,9 @@ export interface MethodContext {
   by?: { session: string; atMost: Level };
   /** An agent chose what it starts with and its name, so it isn't what the person started last. Neither is ever taken from a connection here. */
   named?: { title?: string };
+  /** The start's own id, from the environment it was pressed at (`Lives.once`): asked again under it, also after this engine started again, it is the
+   *  same session. */
+  once?: string;
 }
 
 export type MethodHandler = (params: unknown, ctx: MethodContext) => Promise<unknown>;

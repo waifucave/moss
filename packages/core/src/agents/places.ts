@@ -12,12 +12,14 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { lstat, mkdir, readdir, readFile, realpath, rename, rm } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { z } from "zod";
 import {
   AGENTS_METHODS, DEVICES_METHODS, RECENT_FOLDERS_MAX, SESSIONS_METHODS, START_FOLDERS_MAX, type AgentBackendOptions, type AgentBackendView, type AgentPlaceCall, type CloneState, type StartAbout, type StartFolder, type StartFolders, type StartRepository,
 } from "@waifucave/moss-protocol";
 import type { StageImageMediaType } from "../agent/stage-image";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
+import { readJsonFile, writeJsonFile } from "../devices/json-file";
 import type { FileDeviceRegistry } from "../devices/registry";
 import { NOT_CARRIED, OlderPlace } from "./older-place";
 import { deviceOfComputer, peerComputer, servesNo } from "../links/bot-relay";
@@ -59,7 +61,22 @@ export interface StartPlacesOptions {
   /** What a new branch's name starts with, the person's setting (none: `moss/`). */
   branchPrefix?(): string;
   now?(): number;
+  /** The worktree of each start, by the start's own id, written before git makes it: one that is asked for again, also after the engine ended in the middle
+   *  of it, has the same one. */
+  begun?: { read(): unknown; write(all: Record<string, Begun>): void };
 }
+
+/** A worktree's name, and the git that makes it. */
+const Begun = z.object({ name: z.string().regex(/^[a-z0-9-]+$/), git: z.number().int().positive().optional() });
+type Begun = z.infer<typeof Begun>;
+/** How many are kept: a start is asked for again within minutes. */
+const BEGUN_KEPT = 200;
+/** Where they are kept. */
+export function worktreesBegun(mossHome: string): NonNullable<StartPlacesOptions["begun"]> {
+  const file = join(mossHome, "devices", "worktrees-begun.json");
+  return { read: () => { try { return readJsonFile(file); } catch { return undefined; } }, write: (all) => writeJsonFile(file, all) };
+}
+const runs = (pid: number): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 export const BRANCH_PREFIX = "moss/";
 
@@ -162,8 +179,9 @@ export class StartPlaces {
   /** The clones on their way end, and nothing of them is left. */
   close(): void { for (const c of this.#clones.values()) c.stop.abort(); }
 
-  /** A worktree of `root`'s repository on a new branch; the same folder inside it where `root` is one of the repository's. */
-  async makeWorktree(root: string, base?: string): Promise<Worktree> {
+  /** A worktree of `root`'s repository on a new branch; the same folder inside it where `root` is one of the repository's. `start`: the start it is for,
+   *  which has one worktree however often it is asked for. */
+  async makeWorktree(root: string, base?: string, start?: string): Promise<Worktree> {
     const path = await this.o.startRoot(root);
     const repo = await repoOf(path);
     if (repo === undefined) throw refuse("worktree", "That folder isn't a git repository, so it can't have a worktree. Work in the folder itself.");
@@ -176,17 +194,48 @@ export class StartPlaces {
     }
     const place = join(await realpath(this.o.userHome), MOSS_FOLDER, WORKTREES, folderName(repositoryName(repo)));
     await mkdir(place, { recursive: true });
+    const inside = relative(repo.top, path);
+    const as = async (name: string, branch: string): Promise<Worktree> => {
+      const dest = join(place, name);
+      const work = inside !== "" && !inside.startsWith("..") && await exists(join(dest, inside)) ? join(dest, inside) : dest;
+      return { root: this.#treeOf(work, await realpath(this.o.userHome)), branch };
+    };
+    const add = async (name: string, branch: string): Promise<Worktree> => {
+      const note = (git?: number): void => { if (start !== undefined) this.#note(start, { name, ...(git === undefined ? {} : { git }) }); };
+      note();
+      const made = await this.#git(repo.top, ["worktree", "add", "--no-track", "-b", branch, join(place, name), from], undefined, start === undefined ? {} : { spawned: note });
+      if (!made.ok) throw refuse("worktree", `git couldn't make the worktree. ${lastLine(made.err)}`.trim());
+      return as(name, branch);
+    };
+    const before = start === undefined ? undefined : this.#begun()[start];
+    if (before !== undefined) {
+      const { name, git } = before, branch = `${this.o.branchPrefix?.() ?? BRANCH_PREFIX}${name}`, dest = join(place, name);
+      // git holds one it is still making with this file, and leaves it when it is ended in between. It may outlive the engine that started it: then it is
+      // waited for, as that engine waited.
+      const making = async (): Promise<boolean> => { const at = await exists(dest) ? await repoOf(dest) : undefined; return at === undefined || await exists(join(at.gitDir, "locked")); };
+      for (const until = this.#now() + WORKTREE_WAIT_MS; git !== undefined && runs(git) && this.#now() < until && await making();) await Bun.sleep(200);
+      const had = await exists(dest) ? await repoOf(dest) : undefined;
+      if (had?.worktree === true && had.branch === branch && !await exists(join(had.gitDir, "locked"))) return as(name, branch);
+      // Half made, and nobody has worked in it: it goes, and is made again under its name.
+      await this.#git(repo.top, ["worktree", "remove", "--force", "--force", dest]);
+      await rm(dest, { recursive: true, force: true });
+      await this.#git(repo.top, ["worktree", "prune"]);
+      await this.#git(repo.top, ["branch", "-D", branch]);
+      return add(name, branch);
+    }
     for (let n = 0; ; n++) {
       const name = n < 20 ? wordsOf() : `${wordsOf()}-${randomBytes(3).toString("hex")}`;
       const branch = `${this.o.branchPrefix?.() ?? BRANCH_PREFIX}${name}`;
       const dest = join(place, name);
       if (n < 40 && (repo.refs.some((r) => r.branch === branch) || await exists(dest))) continue;
-      const made = await this.#git(repo.top, ["worktree", "add", "--no-track", "-b", branch, dest, from]);
-      if (!made.ok) throw refuse("worktree", `git couldn't make the worktree. ${lastLine(made.err)}`.trim());
-      const inside = relative(repo.top, path);
-      const work = inside !== "" && !inside.startsWith("..") && await exists(join(dest, inside)) ? join(dest, inside) : dest;
-      return { root: this.#treeOf(work, await realpath(this.o.userHome)), branch };
+      return add(name, branch);
     }
+  }
+
+  #begun(): Record<string, Begun> { return z.record(z.string(), Begun).safeParse(this.o.begun?.read()).data ?? {}; }
+  #note(start: string, as: Begun): void {
+    const { [start]: _was, ...others } = this.#begun();
+    this.o.begun?.write({ ...Object.fromEntries(Object.entries(others).slice(1 - BEGUN_KEPT)), [start]: as });
   }
 
   /** The session of a worktree just made didn't start: it goes again, with its branch. git keeps one that holds changes. */
@@ -447,7 +496,7 @@ export class AnyPlace {
       case "move.session": return this.o.moves.session(params);
       case "move.take": return this.o.moves.take(params);
       case "move.settle": return this.o.moves.settle(params);
-      case "worktree.make": return here.makeWorktree(text("root"), maybe("base"));
+      case "worktree.make": return here.makeWorktree(text("root"), maybe("base"), maybe("start"));
       case "worktree.drop": await here.dropWorktree({ root: text("root"), branch: text("branch") }); return { ok: true };
     }
   }
