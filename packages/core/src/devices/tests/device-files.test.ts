@@ -101,7 +101,8 @@ describe("a device paired", () => {
     const asked = ended(d.registry.add(p.record, { via: "terminal" }));
     await disk.held();
     await aWhile();
-    expect([asked.is, d.heard]).toEqual([undefined, []]);
+    // It is in no list either: a link of it that came up now would be one nobody else in the engine knows.
+    expect([asked.is, d.heard, d.registry.get(p.record.id), d.registry.list().length]).toEqual([undefined, [], undefined, 1]);
     expect((await d.afterCut()).get(p.record.id)).toBeUndefined();
     disk.go();
     await until(() => asked.is !== undefined);
@@ -113,8 +114,8 @@ describe("a device paired", () => {
     const d = await open(), p = await peer(), other = await peer("Server"), disk = drive();
     disk.refuse();
     await expect(d.registry.add(p.record, { via: "terminal" })).rejects.toThrow(UNSAVED);
-    // (A link it made meanwhile is cut: that is what hears it.)
-    expect([d.registry.get(p.record.id), d.heard]).toEqual([undefined, ["revoked"]]);
+    // (Nobody met it, so nobody hears that it went.)
+    expect([d.registry.get(p.record.id), d.heard]).toEqual([undefined, []]);
     disk.refuse(false);
     await d.registry.add(other.record, { via: "terminal" });
     expect((await d.afterCut()).list().map((x) => x.name)).toEqual(["Studio", "Server"]);

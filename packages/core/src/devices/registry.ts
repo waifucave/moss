@@ -409,18 +409,23 @@ export class FileDeviceRegistry implements DeviceRegistry {
     return { ...this.#find(this.#state.self)! };
   }
 
+  /** Devices whose pairing the drive still takes. They are in no list, and not known to anyone who asks, until it has them: a device is there for the
+   *  whole engine in the step that says so (`added`), so nobody meets one (a link that comes up) before the others heard of it. */
+  readonly #coming = new Set<DeviceRecord>();
+  #shown(d: DeviceRecord): boolean { return d.revokedAt !== undefined || !this.#coming.has(d); }
+
   list(): DeviceRecord[] {
-    return this.#state.devices.filter((d) => d.revokedAt === undefined).map((d) => ({ ...d }));
+    return this.#state.devices.filter((d) => d.revokedAt === undefined && this.#shown(d)).map((d) => ({ ...d }));
   }
 
   /** Every device, revoked ones too (the sidecar closes their links as revoked). */
   all(): DeviceRecord[] {
-    return this.#state.devices.map((d) => ({ ...d }));
+    return this.#state.devices.filter((d) => this.#shown(d)).map((d) => ({ ...d }));
   }
 
   get(id: string): DeviceRecord | undefined {
     const d = this.#find(id);
-    return d ? { ...d } : undefined;
+    return d && this.#shown(d) ? { ...d } : undefined;
   }
 
   /** One removal unit, with separate link and answer keys for the two apps, and for each key a phone said is its own too. The first
@@ -504,18 +509,17 @@ export class FileDeviceRegistry implements DeviceRegistry {
       record.name = first.name;
     }
     this.#state.devices.push(record);
+    this.#coming.add(record);
     const bound = member !== undefined && this.#state.group !== undefined && this.#state.group.members[record.id] === undefined && this.addGroupMember(record.id, member);
     try {
       await this.#save();
     } catch (err) {
       if (bound) this.#unbind(record.id, member!);
-      // The person hears that it isn't paired, so it isn't: a link it has made meanwhile is cut.
-      const known = record.revokedAt !== undefined;
+      // The person hears that it isn't paired, so it isn't.
       this.#state.devices = this.#state.devices.filter((x) => x !== record);
       void this.#save();
-      if (!known) this.#listeners.emit({ type: "revoked", id: record.id, reason: "the pairing couldn't be saved" });
       throw err;
-    }
+    } finally { this.#coming.delete(record); }
     // (Removed while the drive took it: nobody hears that it came.)
     if (record.revokedAt === undefined) this.#listeners.emit({ type: "added", device: { ...record } });
     return { ...record };
