@@ -213,10 +213,12 @@ describe("the slash menu's keys", () => {
     expect(sent).toEqual(["/draw is a word"]);
   });
 
-  test("while a card waits, the list is closed and Enter on a command line does nothing", () => {
+  test("while a card waits, the list is closed and Enter on a command line does nothing, and the box says why", () => {
     const { box, runs, sent } = setup(true);
+    expect(screen.queryByText("Answer the card first. Then menus and commands work again.")).toBeNull();
     fireEvent.change(box(), { target: { value: "/draw" } });
     expect(screen.queryByRole("listbox")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Answer the card first. Then menus and commands work again.");
     fireEvent.keyDown(box(), { key: "Enter" });
     expect(runs).toEqual([]);
     expect(sent).toEqual([]);

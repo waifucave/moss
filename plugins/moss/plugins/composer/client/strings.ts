@@ -146,6 +146,8 @@ export const S = {
   sendRefusedBecause: (sentence: string) => `${/[.!?…]$/.test(sentence) ? sentence : `${sentence}.`} Your message is still here.`,
   modelRefused: "The model wasn't changed.",
   dropHere: "Drop files to attach them",
+  /** Said when a menu or a command is tried while a card waits. */
+  cardFirst: "Answer the card first. Then menus and commands work again.",
   slashMenu: "Commands",
   slashFilter: "Type to filter",
   slashLoading: "Looking for commands…",

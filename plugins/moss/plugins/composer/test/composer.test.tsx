@@ -408,6 +408,14 @@ describe("model, voice and actions", () => {
     expect(document.querySelector(".cl-composer__menu-place")).toBeNull();
     expect((screen.getByRole("button", { name: /^Model:/ }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: /^Approval level/ }) as HTMLButtonElement).disabled).toBe(true);
+    // One tried meanwhile says why nothing opens, until the card is answered.
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.pointerDown(screen.getByRole("button", { name: /^Model:/ }));
+    expect(screen.getByRole("status").textContent).toBe("Answer the card first. Then menus and commands work again.");
+    rerender(<Composer {...props} />);
+    expect(screen.queryByRole("status")).toBeNull();
+    rerender(<Composer {...props} cardPending />);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   test("Send and Stop never look alike", () => {

@@ -853,8 +853,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const joining = useRef(0);
   const has = (id: string) => entries.some((e) => e.id === id && e.unavailable === undefined);
   const cramped = used !== undefined && percent(used) >= FULL && has("compact");
-  // While a card waits nothing of what the agent does just now holds for long: the way to the commands alone.
-  const can: HintId[] = kind !== "coding" || host === undefined ? [] : cardPending ? (slash ? ["commands"] : []) : [
+  // While a card waits the commands wait with it: the box says what it waits for.
+  const can: HintId[] = kind !== "coding" || host === undefined ? [] : cardPending ? ["card"] : [
     ...(cramped ? ["compact" as const] : []),
     ...(!running ? [
       ...(slash ? ["commands" as const] : []), ...(takesFiles ? ["attach" as const] : []), ...(has("rewind") ? ["rewind" as const] : []),

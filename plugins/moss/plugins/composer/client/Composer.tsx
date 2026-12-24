@@ -197,6 +197,13 @@ export function Composer(props: ComposerProps) {
     if (cardPending) setMenu(null);
   }, [cardPending]);
 
+  // While a card waits, menus and commands wait too. Whoever tries one is told why, for as long as it holds.
+  const [triedMenu, setTriedMenu] = useState(false);
+  useEffect(() => {
+    if (!cardPending) setTriedMenu(false);
+  }, [cardPending]);
+  const held = cardPending && (triedMenu || (slash !== undefined && line !== undefined && !slashDismissed));
+
   // Two rows once the words need them, or pictures ride along; one again only when the box is empty, so it doesn't jump while one types.
   const [long, setLong] = useOwn(of, false);
   const tall = !controlsInside && (long || attachments.length > 0);
@@ -488,7 +495,9 @@ export function Composer(props: ComposerProps) {
     ),
   );
 
-  const note = asleep ? (
+  const note = held ? (
+    <div className="cl-composer__note" data-kind="held" id={noteId} role="status">{S.cardFirst}</div>
+  ) : asleep ? (
     <div className="cl-composer__note" data-kind="asleep" id={noteId} role="status">
       <IconMoon />
       {S.asleep(botName, asleep.reason)}
@@ -695,6 +704,8 @@ export function Composer(props: ComposerProps) {
       className="cl-composer"
       data-running={running || undefined}
       data-asleep={asleep ? true : undefined}
+      // (A button that waits takes no click; the press on it is still seen here.)
+      onPointerDownCapture={(e) => { if (cardPending && e.target instanceof Element && e.target.closest("button:disabled:not(.cl-composer__send)") !== null) setTriedMenu(true); }}
       onDragEnter={(e) => {
         if (onAddFiles && hasFiles(e)) setDragging(true);
       }}
