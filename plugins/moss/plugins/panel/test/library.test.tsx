@@ -1,5 +1,5 @@
 import { fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AGAIN, LibraryEntry } from "../client/library/entry";
 import { sizeOf, when } from "../client/library/strings";
@@ -272,6 +272,18 @@ describe("the library", () => {
       await press(/^plan\.md/);
       expect(page.scrollTop).toBe(500 - 400 - 16);
     } finally { Element.prototype.getBoundingClientRect = real; }
+  });
+
+  test("back from a viewer, the file that had the focus has it again and the list stays where it was scrolled to", async () => {
+    mount();
+    await ready();
+    const file = screen.getByRole("button", { name: /^plan\.md/ });
+    file.focus();
+    file.blur();
+    const how = spyOn(file, "focus");
+    window.dispatchEvent(new Event("focus"));
+    await ready();
+    expect([document.activeElement === file, how.mock.calls]).toEqual([true, [[{ preventScroll: true }]]]);
   });
 
   test("a file made in a chat shows the chat's name and leads to the chat; nothing there calls it a session", async () => {

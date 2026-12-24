@@ -170,7 +170,8 @@ function onLayerMessage(listener: (m: LayerMessage) => void): () => void {
 }
 
 // S9: after the core's own overlay closes, the frame gets the focus back but not the element inside it, so the layer
-// restores the element it last had.
+// restores the element it last had. Without scrolling to it: a press that brings the focus back from another frame (a file's viewer)
+// would land on what moved under the pointer, and what the person had scrolled to would be gone.
 let lastFocused: Element | null = null;
 function trackFocus(): void {
   if (typeof document === "undefined") return;
@@ -182,7 +183,7 @@ function trackFocus(): void {
 function restoreFocus(): void {
   if (typeof document === "undefined") return;
   const active = document.activeElement;
-  if ((active === null || active === document.body) && lastFocused instanceof HTMLElement && lastFocused.isConnected) lastFocused.focus();
+  if ((active === null || active === document.body) && lastFocused instanceof HTMLElement && lastFocused.isConnected) lastFocused.focus({ preventScroll: true });
 }
 
 // -------------------------------------------------------------------------------------------------
