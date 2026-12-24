@@ -15,11 +15,11 @@ Ask the bot in your own words: *"Every weekday at 9, sort my Downloads folder an
 
 Each run has its own thread. The bot gets the report and writes a message in your conversation. If the bot cannot write that message, you get the original result under the routine’s name.
 
-For a quiet run, include a condition in the instructions. Try *“Check the release notes every morning. If there’s no new version, don’t reply.”* The bot can stay silent. You can still open the run in the side panel or ask the bot what it found.
+For a quiet run, include a condition in the instructions. Try *“Check the release notes every morning. If there’s no new version, don’t reply.”* The bot can stay silent. You can still open the run in the strip on the right or ask the bot what it found.
 
-## In the side panel
+## In the strip on the right
 
-Open the bot's side panel, from the button at the top right of its conversation. **Routines** lists each one with its schedule and its state: *On*, *Paused*, or *Waiting for your OK* (for a raised level, below). A routine copied to a second environment with the same id shows *A copy: paused* there, and MOSS asks you which one runs.
+Open the strip with the button at the top right of the bot's conversation. **Routines** lists each one with its schedule and its state: *On*, *Paused*, or *Waiting for your OK* (for a raised level, below). A routine copied to a second environment with the same id shows *A copy: paused* there, and MOSS asks you which one runs.
 
 - **Run now** starts it at once. A quiet run can finish without a message.
 - **Pause** and **Resume** stop and restart its triggers.
@@ -40,7 +40,7 @@ model: anthropic/claude-sonnet-5-5
 Read my inbox and post a short brief.
 ```
 
-- `name` is what the side panel shows.
+- `name` is what the strip on the right shows.
 - `triggers` lists what starts it: one or more of a `schedule`, a `webhook`, or a trigger a plugin adds.
 - `level` is optional: the routine's own [approval level](/docs/approvals/), one of `read-only`, `ask`, `ask-risky`, `accept-edits` or `automatic` (below).
 - `timezone` is optional, such as `Europe/London`: the zone its schedule is read in.

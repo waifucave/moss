@@ -531,6 +531,12 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         if (text === undefined) throw new RpcError(-32004, `no memory file ${String(params.path)}`);
         return { text };
       }
+      case "notices.seen": case "notices.dismiss": {
+        if (o.notices === undefined) throw notServed(method);
+        const which = o.notices.filter((n) => params.id === undefined || n.id === params.id);
+        event("app", { type: "notice_changed", notices: which.map((n) => ({ ...n, seen: true })), ...(method === "notices.dismiss" ? { gone: true } : {}) });
+        return {};
+      }
       case "picture.list":
         piece("pictures", method);
         return { pictures: pictures.list("bots", { kind: "user" }, typeof params.bot === "string" ? { bot: params.bot } : {}) };
@@ -636,12 +642,16 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         const events = bot === undefined ? [] : talk.get(bot) ?? [];
         const asked = events.find((x) => x.type === "question_asked" && x.callId === params.callId);
         if (bot === undefined || asked === undefined || events.some((x) => x.type === "question_resolved" && x.callId === params.callId)) throw new RpcError(-32004, `no question ${String(params.callId)} is waiting`, { code: "not_found" });
-        say(bot, { type: "question_resolved", callId: params.callId, answers: params.skipped === true ? {} : params.answers, ...(params.notes !== undefined ? { notes: params.notes } : {}), ...(params.skipped === true ? { skipped: true } : {}), by: "user" });
+        say(bot, { type: "question_resolved", callId: params.callId, answers: params.skipped === true ? {} : params.answers, ...(params.notes !== undefined ? { notes: params.notes } : {}), ...(params.skipped === true ? { skipped: true } : {}), by: "user", toBot: true });
         // The answer (or the skip) reaches the bot as a message from the person, as the real engine does.
         const q = (asked.questions as { question?: string }[] | undefined)?.[0]?.question ?? "";
         const pick = Object.values((params.answers ?? {}) as Record<string, string>)[0] ?? "";
-        say(bot, { type: "user_message", text: params.skipped === true ? `I skipped your question "${q}". Carry on without an answer.` : `My answer to your question "${q}": ${pick}` });
+        say(bot, { type: "user_message", answersQuestion: params.callId, text: params.skipped === true ? `I skipped your question "${q}". Carry on without an answer.` : `My answer to your question "${q}": ${pick}` });
         return { ok: true };
+      }
+      case "bot.file": {
+        const file = (params.file ?? {}) as { n?: number; path?: string };
+        return { ...(params.action === "place" || params.action === "near" ? { path: `/shown/${file.path ?? `file-${file.n}`}` } : {}), ...(file.n === undefined ? {} : files.get(file.n)) };
       }
       case "session.replyFileOpen":
         return { name: "file", exists: true, ...files.get(Number(params.n)) };

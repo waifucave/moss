@@ -409,9 +409,10 @@ async function botCardRows(both: Engine[]): Promise<void> {
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "the-tide.md"), "---\nid: r_thetide1\nname: \"The tide\"\ntriggers:\n  - schedule: \"every 24h\"\n---\nACCEPTANCE-TAG-THETIDE\n");
     await until("the routine read where it lies", 30_000, async () => (await main.app.request<{ routines: { id: string }[] }>("routine.list", { bot: bot.id })).routines.some((r) => r.id === "r_thetide1"));
-    await w.click('button[aria-label$="screen and routines"]');
-    await w.click(".panel [data-panel-tab=routines] [role=tab]", "Routines");
-    const tide = '.panel [data-routine="r_thetide1"]';
+    await w.click('button[aria-label="Open the sidebar"]');
+    await w.waitFor("the strip on the right", `document.querySelector(".side")?.inert === false`, 20_000);
+    await w.click('.side__rail button[aria-label="Routines"]');
+    const tide = '.side [data-routine="r_thetide1"]';
     check("a_bots_routine_is_shown_on_the_other_environment", await w.waitFor<string>("the routine's row", `document.querySelector(${J(tide)})?.textContent ?? null`, 30_000).then((t) => t.includes(`on ${main.name}`), (e) => { row("moss_routine", why(e)); return false; }));
     await w.click(`${tide} [data-routine-run]`, "Run now");
     check("run_now_pressed_there_runs_it_where_it_lies", await until("its run", 60_000, async () => (await main.app.request<{ runs: unknown[] }>("routine.runs", { id: "r_thetide1" })).runs.length > 0).then(() => true, () => false));

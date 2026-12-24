@@ -1,56 +1,154 @@
-// The search the strip's magnifier opens: a field, and under it every bot by name with its last line and time, those that match once
-// something is typed (a name, or what was said last). The arrow keys choose, Return opens.
-import { useState, type KeyboardEvent } from "react";
+// The search the strip's magnifier opens, as on the iPad: a sheet over the window, its tabs in the top row beside Done, the field
+// under them. Its top stays where it is; it grows downwards with what is found, up to a limit, and then scrolls. "All" finds bots by name and what was said; the others list what the conversations hold, newest first, and the words typed
+// narrow it. The arrow keys choose, Return opens what is chosen; with nothing chosen it closes, as Done does, which then wears its sign.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { Face } from "../faces/Face";
-import { shortTime } from "../bridge";
-import { Beside } from "./Beside";
-import { Doing } from "./BotItem";
-import type { BotRow } from "../../shared/view";
+import { bridge, shortTime } from "../bridge";
+import { KeyCap, ReturnSign } from "../ReturnSign";
+import type { BotRow, Message } from "../../shared/view";
 
-export function Finder(props: { bots: BotRow[]; waiting: ReadonlySet<string>; empty: string; opener: () => HTMLElement | null; onOpen: (id: string) => void; onClose: () => void }) {
+type Kind = "all" | "chats" | "images" | "files" | "links";
+const KINDS: { id: Kind; name: string; hint: string }[] = [
+  { id: "all", name: "All", hint: "Search bots and what was said" }, { id: "chats", name: "Chats", hint: "Search what was said" },
+  { id: "images", name: "Images", hint: "Search images" }, { id: "files", name: "Files", hint: "Search files" }, { id: "links", name: "Links", hint: "Search links" },
+];
+interface Said { bot: BotRow; m: Message; words: string; links: string[] }
+interface Row { key: string; bot: string; message?: string; draw: ReactNode }
+
+/** A message's words on one line, without Markdown's signs. */
+const plain = (text: string): string => text.split(/\n+/).map((l) => l.replace(/^\s*(#{1,6}\s+|>\s?|[-*+]\s+|```.*$)/, "")).join(" ")
+  .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\*\*|__|`/g, "").replace(/\*(\S[^*]*?)\*/g, "$1").trim();
+const linksOf = (text: string): string[] => [...new Set((text.match(/https?:\/\/[^\s<>()[\]"'`]+/g) ?? []).map((l) => l.replace(/[.,;:!?]+$/, "")))];
+
+/** Every conversation, the newest page of each bot first. Reading back from past the end leaves the open conversation the one the engine
+ *  sends live: a read without `before` would move that to the bot read. */
+async function readAll(bots: readonly BotRow[], live: () => boolean, got: (more: Said[]) => void): Promise<void> {
+  let pages = bots.map((bot) => ({ bot, before: Number.MAX_SAFE_INTEGER }));
+  while (pages.length > 0 && live()) {
+    const next: typeof pages = [];
+    for (const { bot, before } of pages) {
+      const page = await bridge().conversation(bot.id, before);
+      if (!live()) return;
+      if ("waiting" in page) continue;
+      got(page.messages.filter((m) => m.from === "user" || m.from === "bot").map((m) => ({ bot, m, words: plain(m.text), links: linksOf(m.text) })));
+      if (page.hasMore && page.before !== undefined && page.before < before) next.push({ bot, before: page.before });
+    }
+    pages = next;
+  }
+}
+
+function Excerpt({ words, q }: { words: string; q: string }) {
+  const at = q === "" ? -1 : words.toLowerCase().indexOf(q);
+  if (at < 0) return <>{words}</>;
+  const near = Math.max(0, at - 40), space = words.slice(near, at).indexOf(" ");
+  const from = near === 0 ? 0 : space < 0 ? at : near + space + 1;
+  return <>{words.slice(from, at)}<mark>{words.slice(at, at + q.length)}</mark>{words.slice(at + q.length)}</>;
+}
+
+export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTMLElement | null; onOpen: (bot: string, message?: string) => void; onClose: () => void }) {
   const [query, setQuery] = useState("");
-  const [at, setAt] = useState(0);
+  const [kind, setKind] = useState<Kind>("all");
+  const [at, setAt] = useState<number>();
+  const [said, setSaid] = useState<Said[]>([]);
+  const [reading, setReading] = useState(false);
   const q = query.trim().toLowerCase();
-  const hits = props.bots.filter((b) => q === "" || b.name.toLowerCase().includes(q) || (b.last?.text.toLowerCase().includes(q) ?? false));
-  const on = Math.min(at, hits.length - 1);
+  const has = (text: string): boolean => q === "" || text.toLowerCase().includes(q);
+  // The conversations are read once, when something first needs them.
+  const [needed, setNeeded] = useState(false);
+  useEffect(() => { if (q !== "" || kind !== "all") setNeeded(true); }, [q, kind]);
+  useEffect(() => {
+    if (!needed) return;
+    let live = true;
+    setReading(true);
+    void readAll(props.bots, () => live, (more) => setSaid((now) => [...now, ...more].sort((a, b) => b.m.at - a.m.at))).catch(() => {}).finally(() => { if (live) setReading(false); });
+    return () => { live = false; setSaid([]); };
+  }, [needed]);
+
+  const rows = useMemo((): Row[] => {
+    const piece = (s: Said, n: string, icon: "file" | "link", name: string, line?: string): Row => ({ key: `${s.bot.id}/${s.m.id}/${n}`, bot: s.bot.id, message: s.m.id, draw: <>
+      <span className="found__icon"><MossIcon name={icon} size={20} /></span>
+      <span className="found__text"><span className="found__name">{name}</span>{line !== undefined ? <small>{line}</small> : null}<small>{s.bot.name} · {shortTime(s.m.at)}</small></span>
+    </> });
+    if (kind === "images" || kind === "files") {
+      return said.flatMap((s) => (s.m.files ?? []).filter((f) => (f.kind === "image") === (kind === "images") && (has(f.name) || has(s.bot.name))).map((f, i): Row => kind === "files" ? piece(s, String(i), "file", f.name)
+        : { key: `${s.bot.id}/${s.m.id}/${i}`, bot: s.bot.id, message: s.m.id, draw: <>
+          <span className="found__picture">{f.preview !== undefined ? <img src={f.preview} alt="" /> : <MossIcon name="image" size={24} />}</span>
+          <span className="found__name">{f.name}</span><small>{s.bot.name}</small>
+        </> }));
+    }
+    if (kind === "links") return said.flatMap((s) => s.links.filter((l) => has(l) || has(s.bot.name)).map((l, i) => piece(s, String(i), "link", new URL(l).host, l)));
+    const bots = kind === "all" ? props.bots.filter((b) => has(b.name)) : [];
+    const chats = kind === "chats" || q !== "" ? said.filter((s) => s.words !== "" && has(s.words)) : [];
+    return [
+      ...bots.map((b): Row => ({ key: b.id, bot: b.id, draw: <><Face name={b.name} {...(b.face !== undefined ? { face: b.face } : {})} mood={b.mood} size={32} surface="page" /><span className="found__name">{b.name}</span></> })),
+      ...chats.map((s): Row => ({ key: `${s.bot.id}/${s.m.id}`, bot: s.bot.id, message: s.m.id, draw: <>
+        <Face name={s.bot.name} {...(s.bot.face !== undefined ? { face: s.bot.face } : {})} mood="idle" size={32} surface="page" />
+        <span className="found__text">
+          <span className="found__head"><b>{s.m.from === "user" ? `You to ${s.bot.name}` : s.bot.name}</b><small>{shortTime(s.m.at)}</small></span>
+          <span className="found__said"><Excerpt words={s.words} q={q} /></span>
+        </span>
+      </> })),
+    ];
+  }, [props.bots, said, kind, q]);
+
+  const on = rows.length === 0 ? undefined : at !== undefined ? Math.min(at, rows.length - 1) : q !== "" ? 0 : undefined;
+  const open = (r: Row): void => props.onOpen(r.bot, r.message);
   const go = (to: number): void => {
-    setAt(to);
-    document.getElementById(`find-${hits[to]!.id}`)?.scrollIntoView?.({ block: "nearest" });
+    const next = (to + rows.length) % rows.length;
+    setAt(next);
+    document.getElementById(`find-${next}`)?.scrollIntoView?.({ block: "nearest" });
   };
-  const onKey = (e: KeyboardEvent<HTMLInputElement>): void => {
-    if (e.nativeEvent.isComposing || hits.length === 0) return;
-    if (e.key === "ArrowDown") { e.preventDefault(); go((on + 1) % hits.length); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); go((on - 1 + hits.length) % hits.length); }
-    else if (e.key === "Enter") { e.preventDefault(); props.onOpen(hits[on]!.id); }
+  const close = (): void => { props.onClose(); props.opener()?.focus(); };
+  const onKey = (e: KeyboardEvent<HTMLElement>): void => {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+    else if (!(e.target instanceof HTMLInputElement)) return;
+    else if (e.key === "ArrowDown" && rows.length > 0) { e.preventDefault(); go(on === undefined ? 0 : on + 1); }
+    else if (e.key === "ArrowUp" && rows.length > 0) { e.preventDefault(); go(on === undefined ? rows.length - 1 : on - 1); }
+    else if (e.key === "Enter") { e.preventDefault(); if (on === undefined) close(); else open(rows[on]!); }
   };
+  // As tall as what is found: read off the results, so it can glide to its next height.
+  const results = useRef<HTMLDivElement>(null);
+  const [tall, setTall] = useState<number>();
+  useLayoutEffect(() => {
+    const el = results.current;
+    if (el === null) return;
+    const read = (): void => setTall(el.offsetHeight);
+    read();
+    if (typeof ResizeObserver !== "function") return;
+    const seen = new ResizeObserver(read);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
+  const look = KINDS.findIndex((k) => k.id === kind);
   return (
-    <Beside label="Search bots" from="bottom" className="finder" opener={props.opener} onClose={props.onClose}>
-      <label className="search">
-        <MossIcon name="search" size={15} />
-        <input type="search" autoFocus placeholder="Search" value={query} onChange={(e) => { setQuery(e.target.value); setAt(0); }} onKeyDown={onKey}
-          role="combobox" aria-label="Search bots" aria-expanded="true" aria-controls="find-list" aria-activedescendant={hits.length > 0 ? `find-${hits[on]!.id}` : undefined} />
-      </label>
-      <ul className="finder__list" role="listbox" id="find-list" aria-label="Bots">
-        {hits.map((b, i) => (
-          <li key={b.id} id={`find-${b.id}`} role="option" aria-selected={i === on} className={`find${i === on ? " is-on" : ""}${b.unread ? " is-unread" : ""}`} data-find={b.id}
-            onPointerMove={() => { if (i !== on) setAt(i); }} onClick={() => props.onOpen(b.id)}>
-            <Face name={b.name} {...(b.face !== undefined ? { face: b.face } : {})} mood={b.mood} size={36} surface="page" />
-            <span className="row__text">
-              <span className="row__head">
-                <span className="row__name">{b.name}</span>
-                {b.last !== undefined ? <span className="row__time">{shortTime(b.last.at)}</span> : null}
-              </span>
-              <span className="row__line">
-                <Doing bot={b} waiting={props.waiting.has(b.id)} />
-                {b.last !== undefined ? <span className="row__last">{`${b.last.from === "user" ? "You: " : ""}${b.last.text}`}</span> : null}
-              </span>
-            </span>
-            {b.unread ? <span className="row__unread" role="img" aria-label="Unread" /> : null}
-          </li>
-        ))}
-      </ul>
-      {hits.length === 0 ? <p className="list__empty" role="status">{q === "" ? props.empty : "No bot matches."}</p> : null}
-    </Beside>
+    <div className="finder-layer" onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
+      <div className="finder" role="dialog" aria-modal="true" aria-label="Search" onKeyDown={onKey}>
+        <div className="finder__top">
+          <div className="finder__tabs" role="tablist" aria-label="Look in" style={{ "--at": look } as CSSProperties}>
+            <span className="finder__mark" aria-hidden="true" />
+            {/* The field keeps the keyboard. */}
+            {KINDS.map((k) => <button key={k.id} type="button" role="tab" aria-selected={k.id === kind} onMouseDown={(e) => e.preventDefault()} onClick={() => { setKind(k.id); setAt(undefined); }}>{k.name}</button>)}
+          </div>
+          <button type="button" className="finder__done" aria-label="Done" title="Done" onClick={close}>Done{on === undefined ? <KeyCap /> : null}</button>
+        </div>
+        <label className="search">
+          <MossIcon name="search" size={18} />
+          <input type="search" autoFocus placeholder={KINDS[look]!.hint} value={query} onChange={(e) => { setQuery(e.target.value); setAt(undefined); }}
+            role="combobox" aria-label="Search" aria-expanded="true" aria-controls="find-list" aria-activedescendant={on !== undefined ? `find-${on}` : undefined} />
+        </label>
+        <div className="finder__scroll" style={tall !== undefined ? { height: tall } : undefined}><div ref={results}>
+        <ul className={`finder__list${kind === "images" ? " finder__list--grid" : ""}`} role="listbox" id="find-list" aria-label="Results">
+          {rows.map((r, i) => (
+            <li key={r.key} id={`find-${i}`} role="option" aria-selected={i === on} className={`found${i === on ? " is-on" : ""}`} data-find={r.key} onClick={() => open(r)}>
+              {r.draw}{i === on && kind !== "images" ? <ReturnSign size={18} /> : null}
+            </li>
+          ))}
+        </ul>
+        {rows.length === 0 ? <p className="finder__none" role="status">{reading ? "Searching…" : q !== "" ? `Nothing found for “${query.trim()}”.` : kind === "all" ? props.empty : `No ${kind} yet.`}</p> : null}
+        </div></div>
+      </div>
+    </div>
   );
 }

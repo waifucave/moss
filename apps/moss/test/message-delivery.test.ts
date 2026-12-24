@@ -9,6 +9,7 @@ import { daemonEndpoint, dial, type DaemonClient } from "../src/main/client";
 import { approvalNote, DeliveryLog, messageOf, MossEngine } from "../src/main/engine";
 import { mossHello } from "../src/main/connection";
 import { SealedFrames } from "../src/main/sealed";
+import { parseBasicReply } from "../src/shared/basic-reply";
 import type { Message } from "../src/shared/view";
 import { startFakeEngine, type FakeEngine } from "./fake-engine/engine";
 
@@ -38,13 +39,18 @@ describe("the mark on each message event", () => {
   }
 });
 
-describe("the refused agent start", () => {
-  test("is a note: the backend, then the reason", () => {
-    expect(messageOf(ev("agent_start_refused", 5, { backend: "codex", reason: "The tool was refused: the person declined it." }))).toMatchObject({ from: "note", text: "Codex wasn't started: The tool was refused: the person declined it." });
+describe("an agent the bot started", () => {
+  const block = (m: ReturnType<typeof messageOf>) => parseBasicReply(m!.text.split("\n")[1]!);
+  test("is its session's block in the bot's own words, where it stands in the chat", () => {
+    const m = messageOf(ev("agent_opened", 5, { agent: "c_abc12345", backend: "codex", computer: "Studio", title: "Move the settings page" }));
+    expect(m).toMatchObject({ from: "bot", opened: "c_abc12345" });
+    expect(block(m)).toEqual({ type: "session", items: [{ id: "c_abc12345", title: "Move the settings page" }] });
+    expect(block(messageOf(ev("agent_opened", 5, { agent: "c_abc12345", backend: "codex" })))).toEqual({ type: "session", items: [{ id: "c_abc12345", title: "Codex" }] });
+    expect(messageOf(ev("agent_opened", 5, { backend: "codex" }))).toBeUndefined();
   });
-  test("with no reason it draws nothing", () => {
-    expect(messageOf(ev("agent_start_refused", 5, { backend: "codex" }))).toBeUndefined();
-    expect(messageOf(ev("agent_start_refused", 5, { backend: "codex", reason: "  " }))).toBeUndefined();
+  // The owner, 2026-12-24: that a start didn't work is for the bot, which says itself what the person should know. (It was a note.)
+  test("one that wasn't started draws nothing", () => {
+    expect(messageOf(ev("agent_start_refused", 5, { backend: "codex", reason: "The tool was refused: the person declined it." }))).toBeUndefined();
   });
 });
 

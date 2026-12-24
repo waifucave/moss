@@ -3,10 +3,9 @@
 // holds one shows as the characters it is, never as the thing: `- a` stays "- a". Raw HTML shows as text, as it does in a
 // reply. A link goes through `Link`, the one rule a reply's links use (`links.ts`); in a row that is itself a button it
 // shows as its words and where it goes (a link inside a button can't be pressed on its own).
-import { useContext, useMemo, type ReactNode } from "react";
+import { useContext, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import { Link } from "../Link";
-import { safeLink, targetOf } from "../links";
 import { BlockContext } from "./block-context";
 
 /** What the text may contain once parsed: inline elements, and the paragraph that holds them (unwrapped below). */
@@ -25,18 +24,7 @@ function inlineOnly(this: { data(): Record<string, unknown> }) {
 /** A string with none of these characters has no inline Markdown in it: it is drawn as it is. */
 const SIGNIFICANT = /[*_`[\\<&~]/;
 
-function Where({ href, children }: { href: string | undefined; children?: ReactNode }) {
-  const url = safeLink(href);
-  const host = url === undefined ? undefined : targetOf(url);
-  return (
-    <>
-      <span>{children}</span>
-      {host !== undefined ? <bdi className="cl-conv-ui__host" dir="ltr" data-link-host="">{` (${host})`}</bdi> : null}
-    </>
-  );
-}
-
-/** `text` as inline Markdown. `links` false (a pressable row) draws a link as its words and its host. */
+/** `text` as inline Markdown. `links` false (a pressable row) draws a link as its words. */
 export function InlineText({ text, links = true }: { text: string; links?: boolean }) {
   const block = useContext(BlockContext);
   const open = block.open;
@@ -48,7 +36,7 @@ export function InlineText({ text, links = true }: { text: string; links?: boole
             {children}
           </Link>
         ) : (
-          <Where href={href}>{children}</Where>
+          <span>{children}</span>
         ),
       // A paragraph is no box here: a second one (a blank line in the string) follows the first after a space.
       p: ({ node, children }) => (

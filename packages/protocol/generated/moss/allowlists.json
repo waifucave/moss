@@ -28,6 +28,7 @@
       "bot.create",
       "bot.delete",
       "bot.edit",
+      "bot.file",
       "bot.get",
       "bot.home",
       "bot.instructions.get",
