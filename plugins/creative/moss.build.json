@@ -11,8 +11,8 @@
         "into": "editors/figcraft-web"
       },
       {
-        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.5.0/pdfcraft-0.23.2-web.zip",
-        "sha256": "0c75982f4fcf1ed45477fa01536323d8d45d4a03e4fec4dbe34aa238578adc47",
+        "url": "https://github.com/waifucave/moss-craft/releases/download/v1.6.0/pdfcraft-0.23.2-web.zip",
+        "sha256": "8fb703f6348cc8a77fae3a8655d4429c550adb786aa696d555f1064de18dd00c",
         "format": "zip",
         "strip": 0,
         "into": "editors/pdfcraft-web"

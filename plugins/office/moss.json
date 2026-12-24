@@ -27,16 +27,16 @@
   ],
   "downloads": {
     "wordcraft": {
-      "url": "https://github.com/waifucave/moss-craft/releases/download/v1.5.0/wordcraft-0.21.0-web.zip",
-      "sha256": "df08c2cdbe147632cf5bbabcfdef5848c5521ec29c1b94632855eb925ac37ffb",
-      "size": 44477221,
+      "url": "https://github.com/waifucave/moss-craft/releases/download/v1.6.0/wordcraft-0.21.0-web.zip",
+      "sha256": "abb81b57ca4c93ec15991cfea1344580c121ea7b654959fa3f15e21943611418",
+      "size": 44532285,
       "unpack": "zip",
       "title": "WordCraft 0.21.0 (word processor)"
     },
     "deckcraft": {
-      "url": "https://github.com/waifucave/moss-craft/releases/download/v1.5.0/deckcraft-0.20.0-web.zip",
-      "sha256": "075bbd9cb57b975a53b1c9abcd087909d19684228de0eb08e4e4494939846ddc",
-      "size": 19216626,
+      "url": "https://github.com/waifucave/moss-craft/releases/download/v1.6.0/deckcraft-0.20.0-web.zip",
+      "sha256": "cc02d08cb593d9fb507a64cda68166f7ea5fcf7169f468ceaf09662e057fe351",
+      "size": 19235800,
       "unpack": "zip",
       "title": "DeckCraft 0.20.0 (presentation editor)"
     },
