@@ -1,4 +1,4 @@
-// Winter for Chrome — exactly the `chrome.*` surface the extension uses, as an interface: `background.ts` binds the
+// OpenSky for Chrome — exactly the `chrome.*` surface the extension uses, as an interface: `background.ts` binds the
 // real `chrome`, and the tests bind a fake. Anything not listed here the extension never calls — in particular nothing
 // that activates a tab or focuses a window (`tabs.highlight`, `windows.create`, and `tabs.update`/`windows.update` only
 // through the narrow members below: `tabs.setMuted` changes nothing but a tab's sound, and `tabs.bringForward` is the
@@ -190,6 +190,8 @@ export interface ChromeApi {
   /** The optional permissions' APIs as they are NOW (each appears when granted). */
   optional(): ChromeOptionalApis;
   randomUUID(): string;
+  /** Opens the extension's own page in a tab (after adding it, and once to ask someone who had it before). */
+  openPage(): Promise<void>;
 }
 
 /** Timers, injectable so the 5-minute idle detach and the reconnect backoff are testable. */

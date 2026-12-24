@@ -32,6 +32,8 @@ export interface OneDoorOptions {
   library?(): string | undefined;
   /** Whether a bot's routine runs here (routines/engine.ts). */
   routineHere?(id: string): boolean;
+  /** The other environment a project's main agent is on (projects/service.ts). */
+  projectAt?(id: string): string | undefined;
   /** Where the routines each environment last listed are kept, so they are shown while it is off (spec §8.5). */
   routines?: { read(): unknown; write(lists: LastLists): void };
   /** How long an environment is waited for in a list. */
@@ -104,7 +106,7 @@ export class OneDoor {
     if (lives.all === true) return this.#all(there, method, params, caller, here);
     const id = lives.key === undefined ? undefined : (params as Record<string, unknown> | undefined)?.[lives.key];
     const keeper = lives.of === "library" ? this.o.library?.() : typeof id !== "string" ? undefined : lives.of === "environment" ? there.others().find((c) => c.toLowerCase() === id.toLowerCase())
-      : lives.of === "routine" ? await this.#routineAt(there, id) : await this.#sessionAt(there, id);
+      : lives.of === "routine" ? await this.#routineAt(there, id) : lives.of === "project" ? await this.#projectAt(there, id) : await this.#sessionAt(there, id);
     if (keeper === undefined) return here();
     try {
       // A phone is told what it may do by its own pages; that environment holds it to the same.
@@ -123,6 +125,11 @@ export class OneDoor {
     // (One that is being handed over this moment: where it is afterwards.)
     await there.settled(id);
     return there.acts(id);
+  }
+
+  async #projectAt(there: There, id: string): Promise<string | undefined> {
+    await there.settled(id);
+    return this.o.projectAt?.(id);
   }
 
   /** A routine isn't told to the others: the environments are asked for theirs, once for one nobody has named yet. */
@@ -172,7 +179,7 @@ export class OneDoor {
 
 const PHONES = ["ios", "android", "web"] as const;
 /** The call as it goes there: a phone's says which phone, for that environment's own record of it. */
-const asked = (method: string, params: unknown, caller: User): KeptAct => {
+export const asked = (method: string, params: unknown, caller: User): KeptAct => {
   const client = PHONES.find((c) => c === caller.client);
   return {
     method, params: (params ?? {}) as Record<string, unknown>, ...(isPhoneCaller(caller) ? { phone: true as const } : {}),

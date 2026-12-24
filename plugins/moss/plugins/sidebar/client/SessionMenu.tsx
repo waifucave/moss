@@ -27,6 +27,9 @@ export interface SessionMenuProps {
   /** The other environments it can move to, and the pick of one: the page that moves it opens. */
   moveTo?: readonly string[];
   onMove?: (to: string) => void;
+  /** The projects it can go into, by their names. */
+  projects?: readonly { id: string; name: string }[];
+  onProject?: (project: string) => void;
   /** Goes on from its last answer in a session of its own. */
   onBranchOff?: () => void;
   onLevel?: () => void;
@@ -88,13 +91,17 @@ export function SessionMenu(p: SessionMenuProps) {
   const stays: MenuItem[] = p.awake === undefined ? [] : [{ id: "awake", label: S.keepAwake, on: p.awake.on, onPick: () => p.awake!.onSwitch(!p.awake!.on) }];
   const further = [{ items: copies }, { items: stays }].filter((s) => s.items.length > 0);
   const more: MenuItem[] = further.length === 0 ? [] : [{ id: "more", label: S.sessionMore, submenu: { label: S.sessionMore, sections: further } }];
+  // Where it works, and which project it belongs to: a title over each only where there are both.
+  const places = p.onMove === undefined ? [] : (p.moveTo ?? []).flatMap((to) => item(`move:${to}`, to, () => p.onMove!(to)));
+  const into = p.onProject === undefined ? [] : (p.projects ?? []).flatMap((x) => item(`project:${x.id}`, x.name, () => p.onProject!(x.id)));
+  const moves = [...(places.length > 0 ? [{ ...(into.length > 0 ? { title: S.toEnvironment } : {}), items: places }] : []), ...(into.length > 0 ? [{ title: S.toProject, items: into }] : [])];
   const sections = [
     { items: [...item("pr", S.openPr, p.onOpenPr, "G"), ...sub("open", S.openIn, [...item("window", p.ownWindow ? S.showWindow : S.openInWindow, p.onWindow), ...item("folder", S.openInFolder, p.onFolder), ...(p.onProgram === undefined ? [] : programs.flatMap((x) => item(`program:${x.id}`, x.name, () => p.onProgram!(x.id))))])] },
     { items: [...item("pin", p.row.pinned ? S.unpin : S.pin, p.onPin, "P"), ...item("unread", S.markUnread, p.onUnread, "U"), ...item("rename", S.rename, p.onRename, "R"), ...(p.labels === undefined ? [] : sub("label", S.label, [
       ...p.labels.all.map((l, n) => ({ id: `label-${n}`, label: l, checked: l === p.labels!.on, onPick: () => p.labels!.onPick(l) })),
       ...item("label-new", S.labelNew, p.labels.onNew), ...(p.labels.on === undefined ? [] : item("label-none", S.labelNone, () => p.labels!.onPick(null))),
     ]))] },
-    { items: [...sub("move", S.move, p.onMove === undefined ? [] : (p.moveTo ?? []).flatMap((to) => item(`move:${to}`, to, () => p.onMove!(to))))] },
+    { items: moves.length === 0 ? [] : [{ id: "move", label: S.move, submenu: { label: S.move, sections: moves } }] },
     { items: [
       ...item("branch", S.branchOff, p.onBranchOff, "F"),
       ...item("export", S.exportSession, p.onExport),

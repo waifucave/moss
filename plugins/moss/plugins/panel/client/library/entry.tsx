@@ -13,6 +13,8 @@ export interface LibraryEntryProps {
   params?: { item?: string };
   navigate?: (to: { route: string; params: Record<string, string> }) => void;
   now?: number;
+  /** Only what this session made, in its side panel: with nothing of the page around it. */
+  session?: string;
 }
 interface Page { items: LibraryItem[]; more: boolean; cursor?: string; asking: boolean }
 
@@ -34,11 +36,14 @@ const previews = new Map<string, Promise<LibraryPreview>>();
 
 export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   const core = useCore();
-  const [query, setQuery] = useKept<string>("library.query", "");
-  const [filter, setFilter] = useKept<LibraryFilter>("library.filter", "all");
-  const [from, setFrom] = useKept<LibraryFrom>("library.from", "all");
-  const [sort, setSort] = useKept<LibrarySort>("library.sort", "newest");
-  const [look, setLook] = useKept<LibraryLook>("library.look", "grid");
+  const made = props.session;
+  // (What the panel is set to is its own, beside the page's.)
+  const keptAt = made === undefined ? "library" : "library.made";
+  const [query, setQuery] = useKept<string>(`${keptAt}.query`, "");
+  const [filter, setFilter] = useKept<LibraryFilter>(`${keptAt}.filter`, "all");
+  const [from, setFrom] = useKept<LibraryFrom>(`${keptAt}.from`, "all");
+  const [sort, setSort] = useKept<LibrarySort>(`${keptAt}.sort`, "newest");
+  const [look, setLook] = useKept<LibraryLook>(`${keptAt}.look`, "grid");
   const [page, setPage] = useState<{ of: string; items: LibraryItem[]; more: boolean; cursor?: string; asking: boolean } | undefined>(undefined);
   const [selected, setSelected] = useState<LibraryItem | undefined>(undefined);
   const [shown, setShown] = useState<{ id: string; is: LibraryShown } | undefined>(undefined);
@@ -66,7 +71,7 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   /** Goes on at once, or after the person says so when the file edited here has changes that aren't saved. */
   const leave = (go: () => void) => { const then = () => { setLeaving(undefined); setDirty(false); setPlace(undefined); setDraft(undefined); setSave(undefined); setSaving(undefined); go(); }; if (dirty) setLeaving(() => then); else then(); };
   const words = query.trim();
-  const ask = useMemo(() => ({ ...(words === "" ? {} : { query: words.slice(0, 200) }), ...(kindsOf(filter) === undefined ? {} : { kinds: kindsOf(filter) }), ...(from === "all" ? {} : { from }), ...(sort === "newest" ? {} : { sort }) }), [words, filter, from, sort]);
+  const ask = useMemo(() => ({ ...(made === undefined ? {} : { session: made }), ...(words === "" ? {} : { query: words.slice(0, 200) }), ...(kindsOf(filter) === undefined ? {} : { kinds: kindsOf(filter) }), ...(from === "all" ? {} : { from }), ...(sort === "newest" ? {} : { sort }) }), [made, words, filter, from, sort]);
   const of = JSON.stringify(ask);
 
   // The first files, asked again while the page is open; what was scrolled to stays under them.
@@ -93,13 +98,13 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
 
   // Asked with the list: when it opens, after a change, and now and then. An engine that keeps no files says nothing.
   useEffect(() => {
-    if (core === undefined) return;
+    if (core === undefined || made !== undefined) return;
     let live = true;
     const read = () => { if (!document.hidden) (core.call("library.space", {}) as Promise<{ bytes: number; on: string }>).then((s) => { if (live) setSpace({ bytes: s.bytes, on: s.on }); }, () => undefined); };
     read();
     const timer = setInterval(read, 3 * AGAIN.open);
     return () => { live = false; clearInterval(timer); };
-  }, [core, saved]);
+  }, [core, saved, made]);
 
   const reading = useRef<string | undefined>(undefined);
   const onMore = () => {
@@ -215,6 +220,7 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
       : now.kind === "page" && !source ? <AppView key={at} fill className="cl-library__made" call={{ session: now.session ?? "library", callId: `page:${now.at}:${now.id}` }} fallback={<p className="cl-library__say" role="alert">{L.noPage}</p>} /> : undefined;
   return (
     <Library
+      {...(made === undefined ? {} : { made: true })}
       {...(view === undefined ? {} : { viewer: view })} {...(now?.kind === "page" || (reads !== undefined && shown?.is.text !== undefined) ? { source: { on: source, onChange: setSource } } : {})}
       items={shownItems} loading={mine === undefined || (mine.items.length === 0 && mine.asking)} more={mine?.more ?? false} onMore={onMore}
       draw={draw} query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} from={from} onFrom={setFrom} sort={sort} onSort={setSort} look={look} onLook={setLook} preview={preview}

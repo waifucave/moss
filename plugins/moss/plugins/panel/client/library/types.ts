@@ -23,6 +23,8 @@ export interface LibraryPreview { picture?: string; text?: string }
 export interface LibraryShown { text?: string; cut?: boolean; url?: string; mediaType?: string; why?: string; /** A page that loads something from the internet. */ partsAway?: boolean }
 
 export interface LibraryProps {
+  /** One session's, in its side panel: no title, search or New, and nothing says or leads to the session it stands beside. */
+  made?: boolean;
   /** What New offers; `makes`: the ending of the file it makes. */
   news?: readonly { id: string; title: string; makes: string }[];
   onNew?(id: string): void;

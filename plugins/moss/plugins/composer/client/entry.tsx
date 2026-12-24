@@ -26,7 +26,7 @@
 // other plugin reads it.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { CHAT_LEVEL_WORDS, effortName, LEVEL_WORDS, modelName, type WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
-import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
+import { MoveHere, useMoveSession } from "@waifucave/moss-plugin-sdk/move";
 import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
 import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useFill, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -232,6 +232,8 @@ interface Offers {
   compactAt?: { size: number | null; auto: Place; sizes: Place[] };
   /** Its folders beside its own; absent where it can't be given any. */
   folders?: string[];
+  /** `session.changeFolder` works on it. */
+  changesFolder?: true;
   style?: { now: string; list: { name: string; description: string }[] };
   commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[];
   waiting: { seq: number; text: string; images: number; files: number }[];
@@ -304,7 +306,10 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   }, [api, props.session]);
   const session = liveSession ?? loadedSession;
   const kind = session?.kind ?? props.sessionKind;
-  const computers = useLoad(() => api.computers?.list?.(), [api]);
+  // Read again as one of them comes, goes or changes.
+  const [computersRev, setComputersRev] = useState(0);
+  useEffect(() => api.computers?.watch?.(() => setComputersRev((n) => n + 1)), [api]);
+  const computers = useLoad(() => api.computers?.list?.(), [api, computersRev]);
   // Read again after a pick and when the session's state changes: its agent reports its options once it has started.
   const catalog = useLoad(() => host?.models(), [host, rev, session?.status]);
   // The draft is the user's: it outlives a reload of the window's document (installing or turning on a plugin with
@@ -467,12 +472,22 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const lead = props.lead === true;
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
   const cardPending = cards.some((c) => c.session === props.session);
-  // Where the session can go on: the engine moves a coding session of the person's own that works here (no bot's task, no project's, no chat yet), so only that one's
+  // Where the session can go on: the engine moves a coding session of the person's own that works here (no bot's task, no project's; a chat goes from its menu), so only that one's
   // environment name opens a menu. The page itself is the one the sidebar's menu opens.
   const call = useCallback((method: string, params: unknown) => (core!.call as (m: string, p: unknown) => Promise<unknown>)(method, params), [core]);
   const goTo = props.onOpenSession;
   const move = useMoveSession({ call: core ? call : undefined, aside: cardPending, onOpen: (id) => { if (id !== props.session) goTo?.(id); } });
   const own = core && goTo !== undefined && kind === "coding" && session !== undefined && session.bot === undefined && session.project === undefined && session.chat === undefined && session.archived !== true && computer?.link === "self";
+  // A chat another environment runs says so over its box, with the button that brings it here.
+  const self = computers?.find((c) => c.link === "self")?.name;
+  const runsThere = core && goTo !== undefined && session?.chat !== undefined && !beside && session.archived !== true && self !== undefined && where !== undefined && where !== self;
+  const [copying, setCopying] = useState<{ busy: boolean; refused?: string }>({ busy: false });
+  useEffect(() => setCopying({ busy: false }), [props.session]);
+  const copyWords = () => {
+    setCopying({ busy: true });
+    call("session.moveCopy", { id: props.session }).then((r) => { setCopying({ busy: false }); const id = (r as { id?: unknown }).id; if (typeof id === "string") goTo?.(id); },
+      (err: unknown) => setCopying({ busy: false, refused: err instanceof Error && err.message !== "" ? err.message : "" }));
+  };
   const folderName = root?.split("/").filter(Boolean).pop();
   const begin = kind === "coding" && props.onNewSession !== undefined && where !== undefined && folderName !== undefined
     ? (name?: string) => props.onNewSession!({ computer: name ?? where, folder: folderName }) : undefined;
@@ -542,13 +557,13 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // ones it has are taken back in the same menu.
   const folders = offers?.folders;
   const runsHere = computer?.link === "self";
-  const [looking, setLooking] = useState<{ list?: FolderList; word: string } | undefined>(undefined);
+  const [looking, setLooking] = useState<{ list?: FolderList; word: string; /** The one it goes on in, not one more. */ change?: true } | undefined>(undefined);
   useEffect(() => { setLooking(undefined); }, [props.session]);
-  const adds = (p: Promise<unknown> | undefined): void => {
-    p?.then((got) => { const name = (got as { name?: string } | undefined)?.name; if (name !== undefined) said("add-dir", S.folderAdded(name)); }, (err: unknown) => said("add-dir", refusalText(err), true)).finally(again);
+  const adds = (p: Promise<unknown> | undefined, change?: true): void => {
+    p?.then((got) => { const name = (got as { name?: string } | undefined)?.name; if (name !== undefined) said("add-dir", change ? S.folderChanged(name) : S.folderAdded(name)); }, (err: unknown) => said("add-dir", refusalText(err), true)).finally(again);
   };
-  const look = (at?: string): void => {
-    setLooking({ word: "" });
+  const look = (at?: string, change?: true): void => {
+    setLooking({ word: "", ...(change ? { change } : {}) });
     core?.call("agent.folders", { computer: where!, for: "session.addFolder", ...(at !== undefined ? { at } : {}) }).then((r: FolderList & { refused?: { why: string } }) => {
       if (r.refused !== undefined) throw new Error(r.refused.why);
       setLooking((was) => (was === undefined ? was : { ...was, list: r }));
@@ -559,12 +574,17 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     if (runsHere) adds(core?.call("session.addFolder", { id: props.session }));
     else look();
   };
-  const give = (f: { token: string }) => () => { setLooking(undefined); adds(core?.call("session.addFolder", { id: props.session, folder: f.token })); };
+  const changeFolder = () => {
+    setSlashResult(undefined);
+    if (runsHere) adds(core?.call("session.changeFolder", { id: props.session }), true);
+    else look(undefined, true);
+  };
+  const give = (f: { token: string }) => () => { setLooking(undefined); adds(core?.call(looking?.change ? "session.changeFolder" : "session.addFolder", { id: props.session, folder: f.token }), looking?.change); };
   const list = looking?.list;
   const folderMenu: ComposerFolders | undefined = looking && {
-    environment: where!, word: looking.word, onWord: (word) => setLooking({ ...looking, word }), onClose: () => setLooking(undefined),
-    ...(list?.folder !== undefined ? { name: list.folder.name, onAdd: give(list.folder), onUp: () => look(list.up) } : {}),
-    inside: list?.folders.map((f) => ({ name: f.name, onOpen: () => look(f.token) })),
+    environment: where!, ...(looking.change ? { change: true } : {}), word: looking.word, onWord: (word) => setLooking({ ...looking, word }), onClose: () => setLooking(undefined),
+    ...(list?.folder !== undefined ? { name: list.folder.name, onAdd: give(list.folder), onUp: () => look(list.up, looking.change) } : {}),
+    inside: list?.folders.map((f) => ({ name: f.name, onOpen: () => look(f.token, looking.change) })),
     recent: (list?.recent ?? []).map((f) => ({ name: f.name, ...(f.branch !== undefined ? { branch: f.branch } : {}), onAdd: give(f) })),
   };
   // The files before an earlier message: which there are is read as a turn begins and ends and as the menu opens, what one does before the person says yes.
@@ -855,6 +875,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   return (
     <>
     {move.page !== null && createPortal(move.page, document.querySelector<HTMLElement>(".cl-window") ?? document.body)}
+    {runsThere && <MoveHere from={where} to={self} off={computer?.state !== "online"} busy={copying.busy} {...(copying.refused !== undefined ? { refused: copying.refused } : {})}
+      onPress={(to) => move.open(props.session, session.title?.trim() || S.thisSession, to, true)} {...(session.listed === true ? {} : { onCopy: copyWords })} />}
     <Composer
       {...(environments ? { environments } : {})}
       {...(props.openLevel !== undefined ? { openLevel: props.openLevel } : {})}
@@ -940,6 +962,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(folder && !beside && !lead ? { folder } : {})}
       {...(plugins ? { plugins } : {})}
       {...(folders !== undefined && !beside ? { onAddFolder: addFolder } : {})}
+      {...(offers?.changesFolder === true && !beside ? { onChangeFolder: changeFolder } : {})}
       {...(props.task === true ? { placeholder: S.placeholderAgent } : lead ? { placeholder: S.placeholderLead(props.bot.name) } : session?.chat !== undefined ? { placeholder: S.placeholderChat } : slash ? { placeholder: S.placeholderCommands } : {})}
       {...(kind === "coding" && !lead && hint !== undefined && (session?.chat === undefined || hint === "compact") ? { hint } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (

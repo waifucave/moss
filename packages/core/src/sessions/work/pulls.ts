@@ -10,9 +10,12 @@
 // A branch that was never pushed is never asked about, and one whose pull requests are all merged or closed only again when
 // it is pushed again. With no open pull request there is no timer at all.
 //
+// A pull request asked about by its number (one the session's agent made elsewhere) is due as a branch is, in the same question; the
+// commit it is told with never changes, so only a turn's end or its being open brings it up again.
+//
 // No sign-in, no connection and GitHub's limit each hold every question back for a while; near the limit (`KEEP_FREE` left,
 // which the person's own tools share) nothing is asked until it starts over.
-import { ASK_MAX, askGithub, askKey, type BranchAsk, type FoundPr, type GhRunner } from "./github";
+import { ASK_MAX, askGithub, askKey, type BranchAsk, type FoundPr, type GhRunner, type PullAsk } from "./github";
 
 export const ASK_GAP_MS = 30_000;
 export const AGAIN_MS = 60_000;
@@ -32,7 +35,7 @@ const TIMER: PullsTimer = {
 };
 
 interface Entry {
-  ask: BranchAsk;
+  ask: PullAsk;
   /** The commit the remote had when it was last asked about. */
   sha?: string;
   askedSha?: string;
@@ -65,7 +68,7 @@ export class PullRequests {
   }
 
   /** A branch the remote has, at `sha`: asked about when that is new. `again`: a turn ended or the person looks. */
-  note(ask: BranchAsk, sha: string, again = false): void {
+  note(ask: PullAsk, sha: string, again = false): void {
     const key = askKey(ask);
     let e = this.#entries.get(key);
     if (e === undefined) this.#entries.set(key, (e = { ask, due: true, found: [] }));
@@ -76,7 +79,7 @@ export class PullRequests {
     this.#plan();
   }
 
-  /** Only the branches of sessions still in the lists are kept. */
+  /** Only what sessions still in the lists have is kept. */
   keep(keys: ReadonlySet<string>): void {
     for (const k of this.#entries.keys()) if (!keys.has(k)) this.#entries.delete(k);
     this.#plan();
