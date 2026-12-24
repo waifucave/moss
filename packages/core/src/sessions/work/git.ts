@@ -4,6 +4,8 @@
 //   line ends (`lineEnds`): without it every file of a Windows checkout reads as changed, each of its lines.
 // - `personGit`: what the person pressed (switching a branch, pushing one): their own git, with their own config and
 //   sign-ins, but never a question: no terminal, no password window. What it says goes to the caller, never to a log.
+import { gitProgram } from "../../platform/git-program";
+
 const GIT_TIMEOUT_MS = 15_000;
 const SAID_MAX = 16_000;
 
@@ -56,7 +58,7 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
   const own = await lineEnds(dir);
   let proc: ReturnType<typeof Bun.spawn>;
   try {
-    proc = Bun.spawn(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.attributesFile=/dev/null", ...own, ...args], { cwd: dir, env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    proc = Bun.spawn([gitProgram(), "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.attributesFile=/dev/null", ...own, ...args], { cwd: dir, env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
   } catch {
     return undefined;
   }
@@ -89,7 +91,7 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
 
 /** The person's own git in `dir`, bounded: whether it worked, and what it said when it didn't. */
 export async function personGit(dir: string, args: string[], timeoutMs = 120_000, more: { signal?: AbortSignal; said?: (text: string) => void; env?: Record<string, string>; input?: string; maxBytes?: number; spawned?: (pid: number) => void } = {}): Promise<{ ok: boolean; out: string; err: string }> {
-  return run(["git", ...args], { cwd: dir, timeoutMs, ...more });
+  return run([gitProgram(), ...args], { cwd: dir, timeoutMs, ...more });
 }
 
 /** One program with the environment a person's tool needs, no terminal and no way to ask. `input` goes to its stdin; `said`
