@@ -40,7 +40,7 @@ struct NotificationsSheet: View {
                 .cardContent()
             }
             .cardViewport(cards)
-            .background(Color(uiColor: .systemGroupedBackground))
+            .background(Theme.drawer)
             .overlay {
                 if !cards.loaded { DaybreakConnecting(loading: "Checking requests", retry: { await cards.load() }) }
                 else if cards.cards.isEmpty, notices.notices.isEmpty, !cards.loadFailed {

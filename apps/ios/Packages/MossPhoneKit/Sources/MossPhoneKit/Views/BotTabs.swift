@@ -124,7 +124,6 @@ struct BotFiles: View {
     var body: some View {
         let replies = self.replies
         PhoneList {
-            EnvironmentScreenRow()
             ForEach(replies) { message in
                 ReplyFilesRow(message: message) { file in
                     guard !fetching else { return }

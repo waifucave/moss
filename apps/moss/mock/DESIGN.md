@@ -221,6 +221,8 @@ Its kind's sign in red on a pale red square (Mac: 20 in 36, corner 12; iPad and 
 
 One list, "Notifications": first what waits for the person (a bot's request), in the order it came, then what MOSS has to say. Each is a line: the bot's face (MOSS's own: a sign in a grey circle), its title on one line that fades at its end, an arrow down. Nothing else.
 
+Its ground is the sidebar's colour on all devices (`--list-bg`, `Theme.drawer`; the owner's word, 2026-12-24).
+
 | What | How |
 |---|---|
 | A press | opens the line in place: the whole title, then the details and the answers (a notice: where, when, Dismiss); the arrow turns. One is open at a time |
@@ -258,6 +260,8 @@ The iPhone's bar ends in our grid sign (filled while it is chosen). Its page hol
 | A hold | Apple's own menu: Reorder, Pin to tab bar (or Unpin). The bar holds the chat, up to three pinned ones and the grid; Routines and Library are pinned to begin with. In Reorder the blocks are dragged and the check at the top ends it |
 | The top | the bots' button left, the gear right: Settings |
 | The foot | the search over all bots, a glass pill where the message box stands on the chat's page |
+
+The Library holds files alone: the row "Screen" it had on the phones is gone, Computer opens a computer's screen.
 
 iPad and Mac have no such page: the right sidebar has all seven, Plugins new, Computer and Library under their new names (signs: laptop, books). A plugin pressed there opens in Settings.
 
