@@ -108,8 +108,8 @@ export function SearchWindow(p: SearchProps) {
 
   const asked = query.trim();
   const said = useAnswer(asked, 2, p.ask === undefined ? undefined : async (q) => {
-    const r = (await p.ask!("session.search", { query: q.slice(0, 200), limit: 30 })) as { hits: SaidHit[]; old: { id: string; title?: string; at: number }[]; reading: boolean };
-    return { hits: r.hits, old: r.old, more: r.reading };
+    const r = (await p.ask!("session.search", { query: q.slice(0, 200), limit: 30 })) as { hits: SaidHit[]; old: { id: string; title?: string; at: number }[]; reading: boolean; away?: string[] };
+    return { hits: r.hits, old: r.old, more: r.reading, away: r.away ?? [] };
   });
   // The words filter what an answer to shorter ones still holds.
   const library = useAnswer(asked, 0, p.ask === undefined || p.onFile === undefined ? undefined : async (q) => {
@@ -366,6 +366,7 @@ export function SearchWindow(p: SearchProps) {
               {only !== undefined && filtering === undefined && <button type="button" className="cl-search__all" onClick={() => show(undefined)}>{S.searchEverything}</button>}
             </div>
           )}
+          {said !== undefined && said.away.length > 0 && filtering === undefined && (only === undefined || only === "session") && <p className="cl-search__away" role="status">{S.notSearched(said.away)}</p>}
         </div>
         <div className="cl-search__keys">
           {key(S.keyClose, ["Esc"], p.onClose)}

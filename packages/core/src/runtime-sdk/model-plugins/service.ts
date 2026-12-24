@@ -39,6 +39,7 @@ import { describeModelAdapter, pluginHostModelAdapter } from "./host-adapter";
 import { buildModelPluginSet, buildModelPluginSetSliced, planModelPluginReads, SliceAborted, readModelPlugins, readModelPluginsAsync, type ModelPluginSet, type PlannedModelEntry } from "./load";
 import { buildInputsOf, finishBuildInputs, planBuildInputs, readKeptCatalog, readPlannedInputsAsync, sdkCatalogIdentity, sdkCatalogIdentityMade, setFromKept, writeKeptCatalog, type BuildInputs, type InputsPlan } from "./kept-catalog";
 import { modelPluginId } from "./bundled";
+import { START_RANK, type StartLine } from "../../plugin-host/start-line";
 
 /** A served code adapter: which plugin's handler it is, and who it says it is. */
 export interface ServedModelAdapter {
@@ -81,6 +82,8 @@ export interface ModelPluginsOptions {
   log?: (line: string) => void;
   /** The clock the retry of a left-out adapter waits on (a test's `FakeClock`); the machine's timers otherwise. */
   clock?: Clock;
+  /** The line plugins start in by themselves; without it every adapter is asked at once. */
+  starts?: Pick<StartLine, "run">;
   /** How long a code adapter has to describe itself, its plugin's start included. Default `DESCRIBE_LIMIT_MS`. */
   describeLimitMs?: number;
   /** When a left-out adapter is asked again after a build, in order (one entry per attempt). Default `DESCRIBE_RETRY_MS`. */
@@ -853,16 +856,23 @@ export class ModelPlugins {
     const keys = new Map(asked.map(([, a]) => [a.pluginId, describedKey(this.#o.registry.get(a.pluginId), a)] as const));
     const refused = this.#baseRefusals(set);
     const served = new Map<string, ServedModelAdapter>();
-    // All at once: each is its own plugin's worker, and the start of one never waits for another's (a cold start of
-    // several, one after the other, cost the sum of their waits). A third party's code adapter is served as a bundled
+    // Each is its own plugin's worker, woken in the line plugins start in (`plugin-host/start-line.ts`): all at once they filled a small
+    // computer. Nobody waits for them: a turn on a provider starts its plugin itself, and until it has answered the provider works as before. A third party's code adapter is served as a bundled
     // one's: its keyed fetch reaches only its own declared hosts with only its own stored keys (plugin-api.ts), and its
     // processes are fenced to those hosts (B's 2f, 2g).
     const limit = this.#o.describeLimitMs ?? DESCRIBE_LIMIT_MS;
     const now = (): number => (this.#o.clock !== undefined ? this.#o.clock.monotonic() : performance.now());
     const answers = await Promise.all(asked.map(async ([provider, a]) => {
-      const began = now();
+      let began = now();
       try {
-        const description = await describeModelAdapter(this.#o.host, { pluginId: a.pluginId, handler: a.handler }, { timeoutMs: limit });
+        const ask = () => {
+          // Its turn has come, and a later build has taken this one's place: its plugin isn't woken for an answer nobody reads.
+          if (gen !== this.#gen || this.#gone()) return Promise.reject(new Error("a later build asks it"));
+          began = now();
+          return describeModelAdapter(this.#o.host, { pluginId: a.pluginId, handler: a.handler }, { timeoutMs: limit });
+        };
+        const up = this.#o.starts === undefined || this.#o.host.status?.(a.pluginId)?.state === "running";
+        const description = await (up ? ask() : this.#o.starts!.run(`model:${a.pluginId}`, START_RANK.adapter, ask));
         if (description.id !== a.adapterId) throw new IdentityMismatch(`its adapter says it is ${description.id}, and its catalog file names ${a.adapterId}`);
         const took = Math.round(now() - began);
         if (took >= 2000) this.#o.log?.(`model plugins: ${a.pluginId} described its adapter in ${took} ms`);

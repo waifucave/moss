@@ -1220,6 +1220,34 @@
   object-fit: cover;
 }
 
+/* A part of a page the person pointed at: its picture small, its name, and under it the page. */
+.cl-composer__attachment[data-kind="part"] {
+  max-width: 280px;
+  padding-left: 6px;
+}
+.cl-composer__part {
+  flex: none;
+  width: 72px;
+  height: 49px;
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-hover);
+  object-fit: contain;
+}
+.cl-composer__part-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cl-composer__part-place {
+  overflow: hidden;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
+}
+
 .cl-composer__attachment-name {
   min-width: 0;
   overflow: hidden;

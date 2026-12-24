@@ -321,6 +321,18 @@ async function botCardRows(both: Engine[]): Promise<void> {
     check("pressed_in_its_window_there", await w.pressApprove(card.id).then((said) => said === "accepted", (e) => { row("moss_press", why(e)); return false; }));
     check("the_bots_card_is_closed_on_both", await until("no card of the bot left", 30_000, async () => (await cards(main)).concat(await cards(other)).every((c) => c.id !== card.id)).then(() => true, () => false));
     check("the_bots_command_ran_where_it_runs", await until("what the command printed", 60_000, ran).then(() => true, async () => { row("bots_talk", (await talk()).slice(-4000)); return false; }));
+
+    // A routine of the bot's, whose file lies where the bots run: shown and started in the window of the other environment.
+    const folder = join(main.home, "routines", bot.id);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "the-tide.md"), "---\nid: r_thetide1\nname: \"The tide\"\ntriggers:\n  - schedule: \"every 24h\"\n---\nACCEPTANCE-TAG-THETIDE\n");
+    await until("the routine read where it lies", 30_000, async () => (await main.app.request<{ routines: { id: string }[] }>("routine.list", { bot: bot.id })).routines.some((r) => r.id === "r_thetide1"));
+    await w.click('button[aria-label$="screen and routines"]');
+    await w.click(".panel [data-panel-tab=routines] [role=tab]", "Routines");
+    const tide = '.panel [data-routine="r_thetide1"]';
+    check("a_bots_routine_is_shown_on_the_other_environment", await w.waitFor<string>("the routine's row", `document.querySelector(${J(tide)})?.textContent ?? null`, 30_000).then((t) => t.includes(`on ${main.name}`), (e) => { row("moss_routine", why(e)); return false; }));
+    await w.click(`${tide} [data-routine-run]`, "Run now");
+    check("run_now_pressed_there_runs_it_where_it_lies", await until("its run", 60_000, async () => (await main.app.request<{ runs: unknown[] }>("routine.runs", { id: "r_thetide1" })).runs.length > 0).then(() => true, () => false));
   } catch (e) {
     row("moss_window", (await window.documents().then((d) => d.map((x) => `${x.url.slice(0, 50)}: ${x.text.replace(/\s+/g, " ").slice(0, 500)}`).join("\n"), () => "(unread)")).slice(0, 3000));
     for (const l of logOf("moss").split("\n").slice(-15)) row("log_moss", l.slice(0, 300));
@@ -333,6 +345,9 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
   await signIn(beta);
   const work = join(beta.user, "work", "app");
   mkdirSync(work, { recursive: true });
+  // (A repository, for what the session changes in it.)
+  writeFileSync(join(work, "tide.txt"), "low\n");
+  for (const a of [["init", "-q", "-b", "main"], ["add", "tide.txt"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "first"]]) if (spawnSync("git", a, { cwd: work, env: { PATH: process.env.PATH ?? "", HOME: beta.user } }).status !== 0) throw new Error(`git ${a[0]} failed in the session's folder`);
   // Begun on Beta itself: nobody on Alpha asked for it.
   const session = (await beta.app.request<{ session: string }>("agent.start", { backend: "moss-code", computer: "Beta", root: "home/Beta/work/app", model: "anthropic/claude-opus-5-5", prompt: "ACCEPTANCE-TAG-BEGUNONBETA" }, 60_000)).session;
   await beta.app.request("session.setLevel", { id: session, level: "ask" });
@@ -364,9 +379,9 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
   };
   const rests = (): Promise<unknown> => until("the session to rest on Beta", 60_000, async () => (await beta.app.request<{ session: { status?: string } }>("session.get", { id: session })).session.status === "idle");
   /** Asks, in the window on Alpha, for one command on Beta; its card as Beta raised it. */
-  const ask = async (file: string): Promise<string> => {
+  const ask = async (file: string, first = ""): Promise<string> => {
     await rests();
-    await say(`ACCEPTANCE-CALLS ${J([{ tool: "Bash", input: { command: `touch ${file}`, description: `Create ${file}` } }])}`);
+    await say(`ACCEPTANCE-CALLS ${J([{ tool: "Bash", input: { command: `${first}touch ${file}`, description: `Create ${file}` } }])}`);
     return (await until(`Beta's card for ${file}`, 90_000, async () => (await cardsOf(beta))[0])).id;
   };
 
@@ -378,6 +393,14 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     if ((await until("the setup guide", 30_000, () => docWith("[data-moss-welcome=skip]")).catch(() => undefined)) !== undefined) await press("Skip for now", "[data-moss-welcome=skip]").catch(() => undefined);
     const there = await until("the session on Alpha", 60_000, async () => (await alpha.app.request<{ session: { computer: string } }>("session.get", { id: session })).session);
     check("begun_on_beta_it_is_listed_on_alpha", there.computer === "Beta", there.computer);
+    // Its words are only on Beta until it is opened: the search window finds them by asking there.
+    await rests();
+    await press("Search", ".cl-sidebar__actions li:nth-child(2) button");
+    const field = await until("the search field", 20_000, () => docWith(".cl-search__field"));
+    await cdp.send("Input.insertText", { text: "REPLY-OK BEGUNONBETA" }, field);
+    const hit = async (): Promise<boolean> => (await cdp.evaluate(field, `[...document.querySelectorAll(".cl-search__row[data-said]")].some((r) => r.textContent.includes("BEGUNONBETA"))`)) === true;
+    check("words_said_on_beta_are_found_here", await until("the words found", 30_000, hit).then(() => true, async () => { row("search_says", J(await alpha.app.request("session.search", { query: "REPLY-OK BEGUNONBETA" })).slice(0, 1500)); return false; }));
+    for (const type of ["rawKeyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, field);
     for (const d of await cdp.documents()) await cdp.sessionRowCenter(d.session, session).catch(() => undefined);
     await press("the session's row", sessionRowSelector(session), 60_000);
     check("its_conversation_comes_when_it_is_opened", await until("the words from Beta", 30_000, () => says("ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-BEGUNONBETA")).then(() => true, () => held().then(() => false)));
@@ -406,7 +429,46 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     check("answered_on_beta_it_goes_here_too", said.accepted && await until("the card gone here", 20_000, async () => (await cardsOf(alpha)).length === 0 && (await allow(second)) === undefined).then(() => true, () => false), said.reason ?? "");
     check("denied_there_nothing_ran", !existsSync(join(work, "second.txt")));
 
+    // Stop pressed here while a command runs there: the command ends on Beta, and what came after it never runs. (An act on a session, by the one door.)
+    const long = await ask("after-stop.txt", "echo on > running.txt && perl -e 'sleep 45' && ");
+    await until("the long command's buttons in the window", 45_000, () => allow(long));
+    await sleep(1_500);
+    const go = await until("Allow once", 20_000, () => allow(long));
+    await cdp.click(go.doc, go.x, go.y);
+    await until("the command to run on Beta", 60_000, () => existsSync(join(work, "running.txt")));
+    await press("Stop", ".cl-composer__stop");
+    check("stop_pressed_here_ends_it_on_beta", await rests().then(() => true, () => false));
+    await sleep(50_000);
+    check("and_nothing_after_it_ran", !existsSync(join(work, "after-stop.txt")));
+
+    // What changed in its folder there, in the panel here.
+    writeFileSync(join(work, "tide.txt"), "high\n");
+    if ((await docWith("button.cl-panel-toggle[aria-label=Changes]")) === undefined) await press("the panel button", "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]").catch(() => undefined);
+    await press("Changes", "button.cl-panel-toggle[aria-label=Changes]");
+    check("its_folders_changes_on_beta_are_shown_here", await until("the changed file in the panel", 30_000, async () => { for (const d of await cdp.documents()) if ((await cdp.evaluate(d.session, `[...document.querySelectorAll("[class^='cl-diff-file']")].some((n) => n.textContent.includes("tide.txt"))`).catch(() => false)) === true) return true; return undefined; }).then(() => true, async () => { row("diff_says", J(await alpha.app.request("session.diff", { id: session })).slice(0, 1500)); return false; }));
+
+    // A coding routine whose folder is on Beta: listed on the page here, and run there by a press here.
+    const tide = (await beta.app.request<{ routine: { id: string } }>("coderoutines.create", { computer: "Beta", name: "The tide watch", schedule: "every 24h", instructions: "ACCEPTANCE-TAG-TIDEWATCH", backend: "moss-code", model: "anthropic/claude-opus-5-5", root: "home/Beta/work/app" })).routine;
+    /** Presses what carries these words, among the elements `selector` finds. */
+    const pressWords = async (what: string, selector: string, words: string): Promise<void> => {
+      await until(what, 30_000, async () => { for (const d of await cdp.documents()) if ((await cdp.evaluate(d.session, `(() => { document.querySelectorAll("[data-joined-press]").forEach((n) => n.removeAttribute("data-joined-press")); const n = [...document.querySelectorAll(${J(selector)})].find((x) => x.textContent.trim().startsWith(${J(words)})); n?.setAttribute("data-joined-press", ""); return n !== undefined; })()`).catch(() => false)) === true) return true; return undefined; });
+      await press(what, "[data-joined-press]");
+    };
+    await pressWords("Routines in the side bar", ".cl-sidebar__action", "Routines");
+    check("a_coding_routine_on_beta_is_listed_here", await until("the routine's row", 30_000, async () => { for (const d of await cdp.documents()) if ((await cdp.evaluate(d.session, `[...document.querySelectorAll(".cv-routine")].some((n) => n.textContent.includes("The tide watch") && n.textContent.includes("Beta"))`).catch(() => false)) === true) return true; return undefined; }).then(() => true, async () => { row("routines_say", J(await alpha.app.request("coderoutines.list", {})).slice(0, 1500)); return false; }));
+    await press("the routine's menu", ".cv-routine .cv-start__icon[aria-haspopup=menu]");
+    await pressWords("Run now", "[role^=menuitem]", "Run now");
+    check("run_now_pressed_here_runs_it_on_beta", await until("its run on Beta", 60_000, async () => (await beta.app.request<{ runs: { outcome: string }[] }>("coderoutines.get", { computer: "Beta", id: tide.id })).runs.some((x) => x.outcome === "done")).then(() => true, () => false));
+
     // Beta away: the card stays, and says so before anyone presses.
+    // (The routine's run is a session of its own, which joins the list about now and moves its rows: the press is on this one once its row is the current one.)
+    await until("the session shown again", 60_000, async () => {
+      const row = sessionRowSelector(session);
+      if ((await docWith(`${row}[aria-current]`)) !== undefined) return true;
+      await press("the session's row again", row, 20_000);
+      await sleep(1_000);
+      return undefined;
+    });
     const third = await ask("third.txt");
     await until("the third card's buttons in the window", 45_000, () => allow(third));
     check("reachable_the_card_says_nothing_of_it", !(await says("can't be reached now. You can answer once it is back.")));
@@ -661,7 +723,8 @@ async function cleanup(): Promise<void> {
     mkdirSync(kept, { recursive: true });
     for (const f of readdirSync(logs)) if (f.endsWith(".log")) writeFileSync(join(kept, f), [dummyKey, ...secrets].reduce((t, s) => t.replaceAll(s, "<secret>"), readFileSync(join(logs, f), "utf8")));
   }
-  rmSync(root, { recursive: true, force: true });
+  // (An engine that was just ended may still hold its mounted folder. The runner is thrown away with it: said, and no row's result.)
+  try { rmSync(root, { recursive: true, force: true }); } catch (e) { row("left_behind", e instanceof Error ? e.message.slice(0, 200) : String(e)); }
 }
 
 main().catch((e) => {

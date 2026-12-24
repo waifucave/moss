@@ -3754,6 +3754,10 @@
       "capability": "browser",
       "where": "ui"
     },
+    "browser.point": {
+      "capability": "browser",
+      "where": "ui"
+    },
     "terminal.open": {
       "capability": "terminal",
       "where": "ui"
