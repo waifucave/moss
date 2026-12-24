@@ -1,9 +1,9 @@
-// The cards of the person's coding sessions on every environment of theirs (the owner's ruling of 2026-12-23): a card is raised and judged by
-// the environment that runs the session, and the others show it too.
+// The cards of the person's coding sessions and of their bots on every environment of theirs (the owner's rulings:
+// §5.5, item 91, and of 2026-12-23): a card is raised and judged by the environment that runs the session, and the others show it too.
 //
 // * **Shown here**: that environment says that its cards changed (`session.cards`), and this one reads its list (`card.list`), which holds only
-//   what this computer may have. Only a card of a coding session that is listed here under that same environment is shown, in this computer's own
-//   apps.
+//   what this computer may have. Shown in this computer's own apps: a card of a coding session that is listed here under that same environment, and
+//   a card of a bot that is here too, whatever of the bot's raised it (its conversation, a routine's run, an agent of its own).
 // * **On a phone linked to this one**: a phone that is paired with that environment too, and that it names for this card: whoever may have a card
 //   is its word alone, since it can check only the keys it has. It goes on to no other phone, and to no other environment, from here.
 // * **Answered here**: by this computer's own app or such a phone, with that device's own signature, which goes to that environment as it is
@@ -11,7 +11,7 @@
 //   decided here.
 // * **Away**: the card stays and says that its environment can't be reached (`away`), and so does an answer. Once a link is back the list is read
 //   again.
-import { Card, CardId, CardOutcome, DeviceId, type SessionView } from "@waifucave/moss-protocol";
+import { Card, CardId, CardOutcome, DeviceId } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import type { AnswerOrigin, AnswerResult, ApprovalBroker, ApprovalEvent, CardAnswer, CardRecord } from "../contracts/approval-broker";
 import { ContractError, type Unsubscribe } from "../contracts/common";
@@ -32,6 +32,8 @@ export interface CardLinks {
   device: string;
   /** The person's other environments whose link is up. */
   up(): readonly string[];
+  /** Whether the person has this bot here. */
+  bot(id: string): boolean;
   /** Whether `computer` is one of the person's environments now. */
   paired(computer: string): boolean;
   /** The phones paired with this environment that can answer cards. */
@@ -45,7 +47,7 @@ export interface CardLinks {
   log?(line: string): void;
 }
 
-interface Shown { card: Card; computer: string; /** The phones it may go on to. */ phones: readonly string[] }
+interface Shown { card: Card; computer: string; /** Its environment, as the person reads it. */ name: string; /** The phones it may go on to. */ phones: readonly string[] }
 type Broker = Pick<ApprovalBroker, "cards" | "get" | "frameChannel" | "answer" | "answerableBy" | "watch">;
 const key = (computer: string): string => computer.toLowerCase();
 
@@ -60,6 +62,7 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
   readonly #older = new Set<string>();
   /** The phones each environment named for its cards, by card. */
   readonly #phones = new Map<string, Record<string, string[]>>();
+  readonly #names = new Map<string, string>();
   readonly #marks = new Set<(card: Card) => void>();
   readonly #offs: Unsubscribe[] = [];
   #links: CardLinks | undefined;
@@ -72,17 +75,21 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
     this.#links = links;
     this.#offs.push(this.o.broker.watch((e) => {
       const card = e.type === "requested" ? e.card : this.o.broker.get(e.cardId)?.card;
-      if (card?.session === undefined || !this.#mine(links.host.get(card.session)) || this.#telling) return;
+      if (card === undefined || !this.#mine(card) || this.#telling) return;
       this.#telling = true;
       queueMicrotask(() => { this.#telling = false; for (const c of links.up()) if (!this.#older.has(key(c))) void this.#tell(c); });
     }), links.host.watch((v) => { for (const [c, cards] of this.#listed) if (cards.some((card) => card.session === v.id)) this.#show(c); }));
   }
 
-  #mine(v: SessionView | undefined): boolean { return v !== undefined && v.kind === "coding" && v.bot === undefined && this.#links!.host.keptHere(v.id); }
+  /** A card of this environment's that the others show: a bot's, or one of a coding session that is kept here. */
+  #mine(card: Card): boolean {
+    const v = card.session === undefined ? undefined : this.#links!.host.get(card.session);
+    return card.bot !== undefined || (v !== undefined && v.kind === "coding" && v.bot === undefined && this.#links!.host.keptHere(v.id));
+  }
 
   async #tell(computer: string): Promise<void> {
     const { broker } = this.o, phones = this.#links!.phones?.() ?? [];
-    const may = broker.cards().filter((c) => c.session !== undefined && this.#mine(this.#links!.host.get(c.session))).slice(0, SHOWN_MAX).flatMap((c) => { const who = phones.filter((d) => broker.answerableBy(c.id, d)); return who.length === 0 ? [] : [[c.id, who] as const]; });
+    const may = broker.cards().filter((c) => this.#mine(c)).slice(0, SHOWN_MAX).flatMap((c) => { const who = phones.filter((d) => broker.answerableBy(c.id, d)); return who.length === 0 ? [] : [[c.id, who] as const]; });
     try { await this.#links!.tell(computer, may.length === 0 ? {} : { phones: Object.fromEntries(may) }); } catch (err) {
       if (err instanceof OlderPlace) this.#older.add(key(computer));
       // (Away: its next link tells it.)
@@ -102,8 +109,8 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
 
   /** A shown card with what is to be said of its environment now. */
   #seen(s: Shown): Card {
-    const card = structuredClone(s.card), there = this.#links?.up().some((c) => key(c) === s.computer) === true ? undefined : this.#links?.host.get(card.session!)?.computer;
-    return there === undefined ? card : { ...card, away: there };
+    const card = structuredClone(s.card);
+    return this.#links?.up().some((c) => key(c) === s.computer) === true ? card : { ...card, away: s.name };
   }
 
   /** Hears a shown card again when its environment can't be reached any more, or can again. */
@@ -112,11 +119,13 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
   /** `computer` says that its cards changed. */
   heard(computer: string, raw: unknown = {}): { ok: true } {
     this.#phones.set(key(computer), Phones.parse(raw).phones ?? {});
+    this.#names.set(key(computer), computer);
     void this.#read(computer);
     return { ok: true };
   }
 
   /** The person's environments changed: the cards of one that was removed go. */
+  /** Or their bots did. */
   refresh(): void { for (const c of [...this.#listed.keys()]) this.#show(c); }
 
   async #read(computer: string): Promise<void> {
@@ -133,7 +142,7 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
           const card = Card.safeParse({ ...(c as object), away: undefined });
           // (A newer MOSS's: it is answered there.)
           if (!card.success) links.log?.(`cards: one of ${computer}'s can't be shown by this MOSS`);
-          return card.success && card.data.session !== undefined ? [card.data] : [];
+          return card.success ? [card.data] : [];
         });
         this.#listed.set(key(computer), cards);
         this.#show(key(computer));
@@ -149,15 +158,16 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
     const paired = links.paired(computer);
     if (!paired) { this.#listed.delete(computer); this.#phones.delete(computer); }
     const now = (this.#listed.get(computer) ?? []).filter((card) => {
-      const v = links.host.get(card.session!);
-      return v !== undefined && v.kind === "coding" && v.bot === undefined && !links.host.keptHere(v.id) && key(v.computer) === computer && this.o.broker.get(card.id) === undefined && !this.#gone.has(card.id);
+      const v = card.session === undefined ? undefined : links.host.get(card.session);
+      const its = card.bot !== undefined ? links.bot(card.bot) : v !== undefined && v.kind === "coding" && v.bot === undefined && !links.host.keptHere(v.id) && key(v.computer) === computer;
+      return its && this.o.broker.get(card.id) === undefined && !this.#gone.has(card.id);
     }).slice(0, SHOWN_MAX);
     const ids = new Set(now.map((c) => c.id));
     for (const [id, s] of this.#shown) if (s.computer === computer && !ids.has(id)) void this.#close(id, s, paired);
     for (const card of now) {
       const phones = this.#phones.get(computer)?.[card.id] ?? [], known = this.#shown.get(card.id);
       if (known !== undefined) { known.phones = phones; continue; }
-      const shown: Shown = { card, computer, phones };
+      const shown: Shown = { card, computer, name: this.#names.get(computer) ?? computer, phones };
       this.#shown.set(card.id, shown);
       this.#emit({ type: "requested", card: this.#seen(shown) });
     }
@@ -204,7 +214,7 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
       void this.#read(computer);
       return r.accepted ? "accepted" : { why: r.reason ?? "It wasn't taken." };
     } catch (err) {
-      const there = links.host.get(s.card.session!)?.computer ?? "Its environment";
+      const there = s.name;
       links.log?.(`cards: an answer didn't reach ${there}: ${err instanceof Error ? err.message : String(err)}`);
       return { why: err instanceof ContractError && ["offline", "timeout", "closed", "computer_offline"].includes(err.code) ? `${there} can't be reached now, and this is answered there. Try again when it is back.` : `${there} didn't take the answer.` };
     }
