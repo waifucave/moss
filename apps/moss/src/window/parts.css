@@ -256,7 +256,7 @@
 .bot-tabs .panel__head { padding: 0 6px 0 0; }
 .bot-tabs .cl-panel-tabs { flex: 1; min-width: 0; background: transparent; border: 0; }
 /* The strip of bots shows no scroll bar, as the iPhone's: its faces fade where more follow. */
-.rows { scrollbar-width: none; }
+.rows, .bell__list, .top-tabs, .file-talk, .staged { scrollbar-width: none; }
 /* The page goes on under the panel: one ground, the panel's. */
 .bot-tabs, .bot-tabs .cl-panel { background: var(--panel-bg); }
 .bot-tabs .cl-panel__body { overflow: auto; }

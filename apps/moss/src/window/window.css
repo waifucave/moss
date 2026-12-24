@@ -811,7 +811,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .bell__sign { position: relative; display: grid; }
 .bell__sign[data-new] svg { mask-image: radial-gradient(circle at 86% 17%, transparent 27%, black 29.5%); }
 .bell__sign[data-new]::after { content: ""; position: absolute; left: 86%; top: 17%; width: 36%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: var(--waiting); }
-.bell__list { position: absolute; top: 64px; right: 0; z-index: 30; box-sizing: border-box; width: 400px; max-height: min(640px, 100vh - 80px); overflow-y: auto; scrollbar-width: none; padding: 14px 10px 10px; border: 1px solid var(--line-strong); border-radius: 40px; corner-shape: superellipse(1.65); background: var(--list-bg); box-shadow: var(--float-shadow); } /* 26, continuous */
+.bell__list { position: absolute; top: 64px; right: 0; z-index: 30; box-sizing: border-box; width: 400px; max-height: min(640px, 100vh - 80px); overflow-y: auto; padding: 14px 10px 10px; border: 1px solid var(--line-strong); border-radius: 40px; corner-shape: superellipse(1.65); background: var(--list-bg); box-shadow: var(--float-shadow); } /* 26, continuous */
 .bell__list h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; text-align: center; }
 .bell__list > p { margin: 0; padding: 4px 6px 10px; color: var(--muted); text-align: center; }
 .bell__list ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
@@ -1046,7 +1046,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 /* The page's rim as it stands on the bar, solid: the tab's lies on it and must not darken it. */
 @media (prefers-contrast: more) { :root { --tab-rim: var(--muted); } }
 .middle:has(> .top-tabs) { overflow: visible; }
-.top-tabs { position: absolute; bottom: calc(100% - 1px); left: var(--page-radius); right: 72px; z-index: 4; display: flex; gap: 4px; height: 42px; box-sizing: border-box; padding: 1px var(--foot) 0; scroll-padding-inline: var(--foot); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-app-region: no-drag; animation: top-tabs-edges linear both; animation-timeline: scroll(self inline); }
+.top-tabs { position: absolute; bottom: calc(100% - 1px); left: var(--page-radius); right: 72px; z-index: 4; display: flex; gap: 4px; height: 42px; box-sizing: border-box; padding: 1px var(--foot) 0; scroll-padding-inline: var(--foot); overflow-x: auto; overflow-y: hidden; -webkit-app-region: no-drag; animation: top-tabs-edges linear both; animation-timeline: scroll(self inline); }
 /* The row fades where more of it is; the tab in front is always scrolled clear of that. */
 @property --more-before { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --more-after { syntax: "<length>"; inherits: false; initial-value: 0px; }
@@ -1080,7 +1080,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .conversation[data-floating] > .composer[data-small] .composer__box > button:not(.stop) { width: 30px; }
 .conversation[data-floating] > .composer[data-small] .composer__box > button > svg { width: 20px; height: 20px; }
 .conversation[data-floating] > .composer[data-small] .composer__box > textarea:focus::placeholder { color: var(--muted) !important; }
-.file-talk { visibility: visible; pointer-events: auto; position: absolute; left: 16px; bottom: 64px; width: min(344px, calc(100% - 32px)); max-height: min(360px, calc(100% - 140px)); box-sizing: border-box; padding: 10px; display: flex; flex-direction: column; overflow-y: auto; scrollbar-width: none; border-radius: 32px; corner-shape: superellipse(1.7); background: var(--bg); box-shadow: 0 0 0 1px var(--card-rim), 0 8px 30px rgb(0 0 0 / 18%); }
+.file-talk { visibility: visible; pointer-events: auto; position: absolute; left: 16px; bottom: 64px; width: min(344px, calc(100% - 32px)); max-height: min(360px, calc(100% - 140px)); box-sizing: border-box; padding: 10px; display: flex; flex-direction: column; overflow-y: auto; border-radius: 32px; corner-shape: superellipse(1.7); background: var(--bg); box-shadow: 0 0 0 1px var(--card-rim), 0 8px 30px rgb(0 0 0 / 18%); }
 .file-talk > * { flex: none; }
 .file-talk .messages__time { display: none; }
 /* Over a page of any colour the small box is nearly solid. */
@@ -1105,7 +1105,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 
 /* ---- What the person attaches: small in the message box, over the words; in the conversation pictures as pictures, files as cards. ---- */
 .conversation[data-floating] .composer__box:has(> .staged) { flex-wrap: wrap; row-gap: 0; }
-.staged { order: -1; flex: 0 0 100%; min-width: 0; box-sizing: border-box; display: flex; gap: 6px; padding: 8px 6px 0 2px; overflow-x: auto; scrollbar-width: none; }
+.staged { order: -1; flex: 0 0 100%; min-width: 0; box-sizing: border-box; display: flex; gap: 6px; padding: 8px 6px 0 2px; overflow-x: auto; }
 .staged__item { position: relative; flex: none; display: flex; align-items: center; width: 56px; height: 56px; box-sizing: border-box; border-radius: 21px; corner-shape: superellipse(1.65); border: 1px solid var(--card-rim); overflow: hidden; }
 .staged__open { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; }
 .staged__open:enabled { cursor: pointer; }

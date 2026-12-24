@@ -32,6 +32,14 @@ const ALLOWED_VALUES: Record<string, string> = {
   "apps/moss/src/window/window.css #4A9CEC": "the card palette's sky, dark theme, on the same bar",
   "apps/moss/src/window/window.css #5F70E2": "the card palette's iris, light theme, on the same bar",
   "apps/moss/src/window/window.css #6878E4": "the card palette's iris, dark theme, on the same bar",
+  "apps/moss/src/main/card-colours.ts #1981E7": "the card palette's sky, light theme, on a permission card's yes answers of a bot whose own colour is sky (the owner, 2026-12-24); a bot's colour, never chrome",
+  "apps/moss/src/main/card-colours.ts #4A9CEC": "the card palette's sky, dark theme, on a permission card's yes answers of a bot whose own colour is sky (the owner, 2026-12-24); a bot's colour, never chrome",
+  "apps/moss/src/main/card-colours.ts #5F70E2": "the card palette's iris, light theme, on a permission card's yes answers of a bot whose own colour is iris (the owner, 2026-12-24); a bot's colour, never chrome",
+  "apps/moss/src/main/card-colours.ts #6878E4": "the card palette's iris, dark theme, on a permission card's yes answers of a bot whose own colour is iris (the owner, 2026-12-24); a bot's colour, never chrome",
+  "apps/moss/src/window/conversation/bubble.ts #1981E7": "the card palette's sky, under the person's own words and Send with a bot whose own colour is sky (the design of 2026-12-24); a bot's colour, never chrome",
+  "apps/moss/src/window/conversation/bubble.ts #5F70E2": "the card palette's iris, the same way",
+  "apps/moss/mock/cards.ts #5B95E8": "the design's sample data (a dev tool, never shipped): a sample bot's own colour",
+  "apps/moss/mock/world.ts #484FF6": "the design's sample data (a dev tool, never shipped): Codex's own mark",
 };
 
 /** A file allowed to hold blues, with the reason. Add a line only with a reason. */
