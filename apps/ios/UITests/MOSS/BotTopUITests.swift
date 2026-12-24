@@ -65,7 +65,8 @@ final class BotTopUITests: XCTestCase {
     }
 
     func testSwipeRepliesAndMenuSelectsText() {
-        let app = launch(["-scrollTop"])
+        // (Without a waiting card, which has the message field's place.)
+        let app = launch(["-scenario", "quiet", "-scrollTop"])
         let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
         XCTAssertTrue(bubble.waitForExistence(timeout: 30))
         bubble.swipeLeft()
@@ -131,9 +132,9 @@ final class BotTopUITests: XCTestCase {
     /// Run, pause and edit where the routine stands: what was changed is there once the sheet closes.
     func testARoutineIsRunPausedAndEditedHere() {
         let app = launch(["-scenario", "quiet"])
-        let face = element(app, "bot-top-name")
-        XCTAssertTrue(face.waitForExistence(timeout: 30))
-        face.tap()
+        let tab = app.otherElements["phone-tabs"].buttons["Routines"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 30))
+        tab.tap()
         let options = app.buttons["Options for Morning summary"]
         XCTAssertTrue(options.waitForExistence(timeout: 10))
         let row = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Morning summary' AND label CONTAINS %@", words)).firstMatch }
@@ -166,11 +167,12 @@ final class BotTopUITests: XCTestCase {
         XCTAssertGreaterThan(matching, 100, "the rendered face uses the saved mint colour")
     }
 
-    func testFaceTapOpensRoutinesAndReturnsToChat() {
+    /// (A press on the face opens the bot's look since 2026-12-24.)
+    func testTheRoutinesTabOpensThemAndReturnsToChat() {
         let app = launch()
         let face = element(app, "bot-top-name")
         XCTAssertTrue(face.waitForExistence(timeout: 30))
-        face.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)).tap()
+        app.otherElements["phone-tabs"].buttons["Routines"].tap()
         XCTAssertTrue(app.navigationBars["Routines"].waitForExistence(timeout: 10))
         let routine = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Morning summary'")).firstMatch
         XCTAssertTrue(routine.waitForExistence(timeout: 10))
