@@ -72,7 +72,7 @@ struct ChoiceStyle: ButtonStyle {
     static let inset: CGFloat = 6
     /// The corner of each option, and of the card's Next and Done.
     static let radius: CGFloat = 12
-    static let fill = 0.08, taken = 0.18, waits = 0.75
+    static let fill = 0.08, taken = 0.18
     var chosen = false
     /// Drawn as if a finger were on it (a picture's first option).
     var held = false
@@ -82,11 +82,10 @@ struct ChoiceStyle: ButtonStyle {
 
     private struct Option<Label: View>: View {
         let chosen: Bool, pressed: Bool, key: String?, label: Label
-        @Environment(\.isEnabled) private var enabled
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: ChoiceStyle.radius, style: .continuous), ink = Color(uiColor: .label)
             HStack(spacing: 10) {
-                label.font(.body).multilineTextAlignment(.leading).foregroundStyle(ink.opacity(enabled || chosen ? 1 : ChoiceStyle.waits))
+                label.font(.body).multilineTextAlignment(.leading).foregroundStyle(ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if chosen { MossGlyph(.check, size: 18).foregroundStyle(ink).accessibilityHidden(true) }
                 if let key { KeyCap(ink: Theme.subtle, word: key) }
@@ -160,10 +159,11 @@ struct BasicReplyView: View {
                         } label: { Text(verbatim: labels[i]).fixedSize(horizontal: false, vertical: true) }
                         .buttonStyle(ChoiceStyle(chosen: i == taken, held: i == 0 && Self.holdsFirst))
                         .disabled(context.running || !context.canPress || waiting)
+                        .contentShape(.hoverEffect, .rect(cornerRadius: ChoiceStyle.radius)).hoverEffect(.highlight)
                         .accessibilityAddTraits(i == taken ? .isSelected : [])
                     }
                 }
-                .modifier(ReplyBubble(style: .bubbles, wide: false, horizontal: ChoiceStyle.inset, vertical: ChoiceStyle.inset))
+                .modifier(ReplyBubble(style: .bubbles, wide: false, horizontal: ChoiceStyle.inset, vertical: ChoiceStyle.inset, rim: true))
             case .links(let rows):
                 ForEach(rows.indices, id: \.self) { i in
                     if i > 0 { Divider() }

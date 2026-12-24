@@ -66,6 +66,10 @@ Skipping a coding agent's question: the engine takes it as an empty answer and d
 
 Not looked at: a very long question, the card over the keys on the screen, a small iPad window.
 
+## A choice in a reply (the owner's word, 2026-12-24)
+
+The same bubble and rows as a question card: the rim, rows 6 apart and 6 inside it, 42 high on the Mac (words 14 from the row's side) and 46 on the iPad and the iPhone, the same greys at rest, under the pointer, pressed and taken. It is only as wide as its longest row. While the bot still works the rows can't be pressed and look the same.
+
 ## No row of pages on the Mac (the owner's word, 2026-12-24)
 
 The row at the foot (Chat, Routines, Files) is the iPad's and the iPhone's alone. The desktop window has none: the message box stands 16 over the page's foot, and routines and files are in the right sidebar. Its Files shows what the bot sent ("Sent to you") and under it the bot's own folder ("Luna's folder"), which the row's page used to show.

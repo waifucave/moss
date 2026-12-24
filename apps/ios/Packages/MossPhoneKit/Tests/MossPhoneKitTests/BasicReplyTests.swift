@@ -85,8 +85,7 @@ final class BasicReplyTests: XCTestCase {
         XCTAssertEqual(size(OneWidth { option(short); option(long) }, 260).height, narrow.height + size(option(short), 260).height + 6, accuracy: 1)
     }
 
-    /// The words hold 4.5 to 1 on every ground they stand on: an option that waits, one under the finger, the one that was taken and
-    /// one that can't be pressed now. An option is told from the bubble's ground, and a taken one from the others.
+    /// The words hold 4.5 to 1 on every ground they stand on: an option that waits, one under the finger and the one that was taken. An option is told from the bubble's ground, and a taken one from the others.
     @MainActor func testAnOptionsWordsAreReadOnItsGround() {
         for dark in [false, true] {
             let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
@@ -98,7 +97,6 @@ final class BasicReplyTests: XCTestCase {
             let option = over(bubble, ChoiceStyle.fill), taken = over(bubble, ChoiceStyle.taken)
             XCTAssertGreaterThanOrEqual(ratio(ink, taken), 4.5, "dark \(dark)")
             XCTAssertGreaterThanOrEqual(ratio(ink, option), 4.5, "dark \(dark)")
-            XCTAssertGreaterThanOrEqual(ratio(over(option, ChoiceStyle.waits), option), 4.5, "dark \(dark)")
             XCTAssertGreaterThan(abs(option - bubble), 0.05, "dark \(dark)")
             XCTAssertGreaterThan(abs(taken - option), 0.05, "dark \(dark)")
         }
