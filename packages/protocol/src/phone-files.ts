@@ -26,7 +26,8 @@
 // A stream may come through another of the person's computers, the one the phone is linked to: opened to that computer with
 // `for`, the phone's device id, it is passed on as it is (`links/through-here.ts`).
 import { z } from "zod";
-import { Timestamp, utf16 } from "./common";
+import { Timestamp } from "./common";
+import { utf16 } from "./strings";
 
 export const PHONE_FILES_LABEL = "files.phone";
 /** Named in `protocol.hello`'s features by a phone app that serves its MOSS folder. */
