@@ -1,6 +1,6 @@
 // A thread that never loads is replaced, with what was sent to it, and counts as ended when no fresh one loads either.
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setKeychainThreadForTests, keychainWorkerBackend } from "../src/auth/keychain-worker";
@@ -70,8 +70,31 @@ test("the Windows helpers' thread: one that loads and never answers is waited fo
   expect(await openLeaseLater("lock")).toBe(7n);
 });
 
+test("a plugin's program that never comes to run: it fails with a sentence in time, the next start gets another thread, and one that runs already stays", async () => {
+  // Its first program runs; the thread hangs at the second. A thread made later starts what it is asked for.
+  const seen = join(temp(), "kills");
+  setProfileThreadForTests({ silentMs: 5_000, answerMs: 400, entry: from(1, `let n = 0; onmessage = (e) => { const m = e.data;
+    if (m.kill) { appendFileSync(${JSON.stringify(seen)}, m.host + m.kill + " "); return; }
+    if (m.cmd[0] === "hangs") { setTimeout(() => postMessage({ host: m.host, pid: 9 }), 900); return; }
+    postMessage({ host: m.host, pid: 7 }); if (m.cmd[0] === "talks") setTimeout(() => postMessage({ host: m.host, line: "still here" }), 1_200); }; postMessage({ ready: true });`) });
+  const start = (what: string) => {
+    const told: string[] = [];
+    startBeside({ cmd: [what], env: {}, checks: [] }, { pid: () => told.push("runs"), failed: (why) => told.push(why), line: (l) => told.push(l), exited: () => told.push("ended") });
+    return told;
+  };
+  const first = start("talks"), hung = start("hangs");
+  for (let i = 0; i < 200 && hung.length === 0; i++) await Bun.sleep(25);
+  expect(hung).toEqual(["its program didn't start within 0.4 seconds"]);
+  const next = start("runs");
+  for (let i = 0; i < 200 && (next.length === 0 || first.length < 2); i++) await Bun.sleep(25);
+  await Bun.sleep(200);
+  expect([first, hung.length, next]).toEqual([["runs", "still here"], 1, ["runs"]]);
+  // The one that came to run after all is ended: nobody waits for it.
+  expect(readFileSync(seen, "utf8")).toMatch(/^\d+SIGKILL $/);
+});
+
 test("a plugin's program whose thread never loads: whoever waits for it is told that it failed", async () => {
-  setProfileThreadForTests({ entry: from(99, ""), silentMs: 100, answerMs: 100 });
+  setProfileThreadForTests({ entry: from(99, ""), silentMs: 100, answerMs: 5_000 });
   const why = await new Promise<string>((r) => { startBeside({ cmd: ["none"], env: {}, checks: [] }, { pid: () => r("runs"), failed: r, line: () => {}, exited: () => {} }); });
   expect(why).toBe("The Windows helper worker stopped.");
 });
