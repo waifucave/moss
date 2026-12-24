@@ -8,7 +8,7 @@
 // * **Told**: the keeper's settings reach the others as they change and when a link comes up. Name, pin and archive are changed on
 //   whichever computer the person is at, reachable or not, and go both ways: each with its time, the last change wins.
 import { z } from "zod";
-import { carried, DeviceId, LEVELS, MOSS_METHODS, phoneLacks, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
+import { carried, DeviceId, DEVICES_METHODS, LEVELS, MOSS_METHODS, phoneLacks, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
 import { awayError, awayWords, type OutOf } from "../links/away";
 import { CONTRACT_ERROR_CODES, ContractError, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
 import { MethodError, type MethodHandler } from "../rpc/handler";
@@ -29,6 +29,8 @@ export const KeptAct = z.object({ method: z.string().max(64), params: z.record(z
   once: z.string().regex(/^[0-9a-f]{24}$/).optional(),
   /** What the engine starts for a session whose agent asked (`MethodContext.by`, `.named`). */
   startedBy: z.object({ session: SessionId, atMost: z.enum(LEVELS) }).optional(), named: z.object({ title: z.string().max(400).optional() }).optional(),
+  /** The person's message: its device, when it was sent, and what a talk says of it (`MethodContext.sent`). */
+  sent: DEVICES_METHODS.peerSessionDeliver.params.pick({ device: true, sentAt: true, spoken: true }).optional(),
 });
 export type KeptAct = z.infer<typeof KeptAct>;
 
@@ -187,7 +189,7 @@ const doneOnce = (host: object): DoneOnce => { let d = DONE.get(host); if (d ===
 
 /** The keeper's side: the act on this computer's own method. */
 export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; method(name: string): MethodHandler | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string }; /** This environment's record of one of the person's devices (the group's, links/one-group.ts). */ record?(device: string): Pick<DeviceRecord, "kind" | "publicKey" | "answerKey" | "revokedAt"> | undefined }, raw: unknown, device?: string): Promise<unknown> {
-  const { method, params, phone, by, once, startedBy, named } = KeptAct.parse(raw);
+  const { method, params, phone, by, once, startedBy, named, sent } = KeptAct.parse(raw);
   const self = o.self?.();
   // A phone is judged here as if it were linked here: as itself, by every handler's own rule for it. Every phone of the person's is known on every
   // environment (links/one-group.ts): nothing is taken from one that isn't, or that isn't named.
@@ -201,7 +203,7 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   const lives = carried(method), one = lives !== undefined && lives.all === undefined && (lives.of === "session" || lives.of === "project"), id = one ? params[lives.key] : undefined;
   if (lives === undefined || (one && typeof id !== "string")) throw new ContractError("invalid", NOT_CARRIED);
   if (lives.writes === true && self?.level === "read-only") throw new ContractError("refused", `${self.name} is set to read only, so nothing is changed there from another environment.`);
-  if (typeof id === "string" && lives.left !== true && (o.host.get(id)?.kind !== "coding" || !o.host.keptHere(id))) throw new ContractError("not_found", `That ${lives.of} isn't here.`);
+  if (typeof id === "string" && lives.left !== true && lives.first === undefined && (o.host.get(id)?.kind !== "coding" || !o.host.keptHere(id))) throw new ContractError("not_found", `That ${lives.of} isn't here.`);
   // What a phone can't press at the environment it is paired with, it can't press through it either.
   if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", phoneLacks(method) ?? "This is done on a computer.");
   if (lives.paired !== undefined) requirePairedPhone(as, (id) => mayStartSessions(o.record?.(id)), lives.paired);
@@ -211,7 +213,7 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   try {
     return await doneOnce(o.host).run(once, async () => run(params, {
       caller: as, ...(device === undefined ? {} : { from: { device, ...(phone === true ? { phone: true as const } : {}) } }),
-      ...(startedBy === undefined ? {} : { by: startedBy }), ...(named === undefined ? {} : { named }), ...(once === undefined ? {} : { once }),
+      ...(startedBy === undefined ? {} : { by: startedBy }), ...(named === undefined ? {} : { named }), ...(once === undefined ? {} : { once }), ...(sent === undefined ? {} : { sent }),
     }));
   } catch (err) {
     if (!(err instanceof MethodError)) throw err;

@@ -21,7 +21,7 @@ import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { readJsonFile, writeJsonFile } from "../devices/json-file";
 import type { FileDeviceRegistry } from "../devices/registry";
-import { NOT_CARRIED, OlderPlace } from "./older-place";
+import { NOT_ASKED, NOT_CARRIED, OlderPlace } from "./older-place";
 import { deviceOfComputer, peerComputer, servesNo } from "../links/bot-relay";
 import { personGit } from "../sessions/work/git";
 import type { GhRunner } from "../sessions/work/github";
@@ -399,8 +399,6 @@ export interface PlaceAgents {
 }
 
 /** Each question answered by the environment it is about. */
-const NOT_ASKED = "not a question about where a session starts";
-
 export class AnyPlace {
   #agents: PlaceAgents | undefined;
   constructor(private readonly o: AnyPlaceOptions) {}
