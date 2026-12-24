@@ -139,6 +139,7 @@ struct LibraryScreen: View {
             }
         }
         .safeAreaBar(edge: .top) { LibrarySearch(text: $model.query) }
+        .fadesUnderTabs()
         .task(id: model.query) {
             if model.loaded { try? await Task.sleep(for: .milliseconds(250)) }
             guard !Task.isCancelled else { return }

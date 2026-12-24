@@ -355,7 +355,19 @@ struct PhoneBar<Accessory: View>: View {
     }
 }
 
+/// A list that ends at the tab row: what scrolls fades out under the row instead of running through its icons. (The row is an inset, so that a composer
+/// keeps its own edge; a list without one brings the bar the system draws an edge for.)
+private struct FadesUnderTabs: ViewModifier {
+    @Environment(\.phoneTabTop) private var tabTop
+    func body(content: Content) -> some View {
+        content
+            .safeAreaBar(edge: .bottom, spacing: 0) { Color.clear.frame(height: tabTop == nil ? 0 : 8).accessibilityHidden(true) }
+            .scrollEdgeEffectStyle(.soft, for: .bottom)
+    }
+}
+
 extension View {
+    func fadesUnderTabs() -> some View { modifier(FadesUnderTabs()) }
     func phoneTabs<T: Hashable>(_ selection: Binding<T>, items: [(T, String, MossIcon)], shardChoice: T? = nil) -> some View {
         modifier(PhoneTabInset(selection: selection, items: items, shardChoice: shardChoice))
     }
