@@ -4,7 +4,7 @@
 import { projectRecords } from "../../sessions/wire";
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { keepEditLines, readEditLines, stretch } from "../../diffs/edit-lines";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { MOSS_METHODS, STAGE_FILE_CHUNK_BYTES, type AgentPlaceCall, type MoveState } from "@waifucave/moss-protocol";
@@ -391,6 +391,28 @@ describe("a session moved", () => {
     expect([everything(`${w.p.b.mossHome}-received`), readFileSync(join(w.p.b.mossHome, "outputs", id, "report.txt"), "utf8")]).toEqual([[`${id}/images/image_1.png`, `${id}/phone-1/plan.pdf`], "report"]);
     expect(readEditLines(w.p.b.mossHome, id, ["c1"]).edits.map((e) => [e.path, e.hunks!.length])).toEqual([["a.txt", 1]]);
     expect(heard).toContain(`The files and pictures the user sent you are in ${w.p.b.mossHome}-received/${id} now`);
+  });
+
+  test("large things of its agent's scratch that nobody named are shown unticked with their size; a ticked one goes, one that isn't stays, and its agent hears so", async () => {
+    const w = world({ a: [[{ say: "Done." }], [{ say: "Kept." }]] });
+    const id = await session(w);
+    const sid = readAgentRecord(w.p.a.mossHome, id)!.agentSessionId!, scratch = join(w.memory.get(w.p.a)!.temp, "k", sid, "scratchpad");
+    const big = (file: string, mb: number) => { put(scratch, { [file]: "" }); truncateSync(join(scratch, file), mb * 1024 * 1024); };
+    big("render.mov", 26);
+    big("frames/1.png", 15);
+    big("frames/2.png", 15);
+    big("named.bin", 30);
+    await say(w, id, `Keep \`${join(scratch, "named.bin")}\` for later`);
+    await idle(w, id, 2);
+    w.moves.start(id, "Laptop", false);
+    const ready = await settled(w, id, "ready", "failed") as Extract<MoveState, { state: "ready" }>;
+    expect(ready.things.filter((t) => t.by === "scratch").map((t) => [t.name, t.kind, t.size, t.ticked])).toEqual([["frames", "folder", 30 * 1024 * 1024, false], ["render.mov", "file", 26 * 1024 * 1024, false]]);
+    w.moves.go(id, ready.things.filter((t) => t.name === "render.mov").map((t) => t.id));
+    expect((await settled(w, id, "done", "failed")).state).toBe("done");
+    expect(everything(w.memory.get(w.p.b)!.temp).map((f) => f.split("/").slice(2).join("/"))).toEqual(["scratchpad/named.bin", "scratchpad/plan.txt", "scratchpad/render.mov", "tasks/t.output"]);
+    const heard = String((await waitFor(() => w.p.b.report("prompt")[0], "its first turn there"))["text"]);
+    expect(heard.slice(heard.indexOf("These stayed on Studio:"))).toContain(`\n- ${join(realpathSync(scratch), "frames")}`);
+    expect(heard).not.toContain("render.mov");
   });
 
   test("the old computer off, it works on there; back on, its copy follows, and after a restart of either one keeps it still", async () => {

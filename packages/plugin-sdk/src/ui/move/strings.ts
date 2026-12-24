@@ -21,6 +21,7 @@ export const S = {
   moveThingsAlone: "Goes along with it",
   moveRest: (n: number) => (n === 1 ? "1 more it only read or named" : `${n} more it only read or named`),
   moveGuess: "Only named in the conversation",
+  moveScratch: "In its agent's scratch folder, never named",
   moveStays: "The folder here stays as it is.",
   moveGo: (to: string) => `Move to ${to}`,
   moveHere: "Move here",

@@ -74,6 +74,7 @@ const LABELLED = [
 const MOVE_THINGS = [
   { id: "a", name: "garden-photos", kind: "folder" as const, size: 412_000_000, by: "agent" as const, why: "The pictures the page shows", where: "Pictures/garden-photos", ticked: true },
   { id: "b", name: "planting.csv", kind: "file" as const, size: 48_200, by: "attached" as const, where: "Downloads/planting.csv", ticked: true },
+  { id: "s", name: "season-tour.mov", kind: "file" as const, size: 1_860_000_000, by: "scratch" as const, ticked: false },
   { id: "c", name: "notes.md", kind: "file" as const, size: 3_100, by: "read" as const, where: "Documents/notes.md", ticked: false },
   { id: "d", name: "node_modules", kind: "folder" as const, size: 310_000_000, by: "ignored" as const, ticked: false },
 ];

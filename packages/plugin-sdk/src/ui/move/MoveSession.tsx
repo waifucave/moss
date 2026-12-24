@@ -15,7 +15,7 @@ export interface MoveItem {
   name: string;
   kind: "file" | "folder";
   size: number;
-  by: "agent" | "attached" | "wrote" | "read" | "guess" | "ignored";
+  by: "agent" | "attached" | "wrote" | "read" | "guess" | "ignored" | "scratch";
   why?: string;
   where?: string;
   ticked: boolean;
@@ -82,7 +82,7 @@ function Fade({ children }: { children: ReactNode }) {
 }
 
 /** What is said beside a thing: the agent's own word for it, that it is only a guess, or where it lies. */
-const why = (t: MoveItem): string | undefined => t.why ?? (t.by === "guess" ? S.moveGuess : t.where);
+const why = (t: MoveItem): string | undefined => t.why ?? (t.by === "guess" ? S.moveGuess : t.by === "scratch" ? S.moveScratch : t.where);
 
 function Things({ things, taken, onToggle }: { things: readonly MoveItem[]; taken: ReadonlySet<string>; onToggle(id: string): void }) {
   // What it only read, or a path only named in passing, is folded: it is rarely needed there.

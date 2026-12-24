@@ -177,8 +177,9 @@ export const MoveThing = z.object({
   /** Its path on the environment it lies on: what `session.moveGo` names it by. */
   id: utf16(4_096, 1), name: utf16(255, 1), kind: z.enum(["file", "folder"]), size: z.number().int().nonnegative(),
   /** Who named it: its agent, the person who attached it, or the record (a file it wrote or read; `guess`: a path only written in
-   *  a message or a command); `ignored`: git leaves it out of the folder's changes. */
-  by: z.enum(["agent", "attached", "wrote", "read", "guess", "ignored"]),
+   *  a message or a command); `ignored`: git leaves it out of the folder's changes;
+   *  `scratch`: a large thing in its agent's scratch folder that nobody named (smaller ones go along without a line). */
+  by: z.enum(["agent", "attached", "wrote", "read", "guess", "ignored", "scratch"]),
   why: utf16(200).optional(),
   /** The folder it lies in, as a person says it (`Downloads/chair`). */
   where: utf16(500).optional(),

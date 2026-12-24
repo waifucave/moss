@@ -28,11 +28,11 @@ import { diffDirPath } from "../diffs/store";
 import type { PersonReadRules } from "../fence/person-reads";
 import { outdirPath } from "../sessions/outdir";
 import { githubRemotesOf, repoOf, repositoryName } from "../sessions/work/repo";
-import { keysOf, memoryOf, memoryPlace, scratchIn, type AgentMemoryDirs } from "./agent-memory";
+import { keysOf, memoryOf, memoryPlace, scratchIn, type AgentMemoryDirs, type MemoryFile } from "./agent-memory";
 import { transcriptPaths } from "./transcript";
 import { Carried, ignoredIn, packFolder, placeFolder, placeWorktree } from "./carry";
 import { Handed, Heard, type HandOver } from "./hand-over";
-import { filesOf, lookAt, mayGo, NAMED_MAX, type LookOptions, type MoveItem } from "./move-list";
+import { filesOf, largeUnnamed, lookAt, mayGo, NAMED_MAX, type LookOptions, type MoveItem } from "./move-list";
 
 export const PIECE_BYTES = 3 * 1024 * 1024;
 const FILES_MAX = 200_000;
@@ -55,7 +55,7 @@ export type MoveFile = z.infer<typeof MoveFile>;
 export const Piece = z.object({ file: z.number().int().nonnegative(), data: z.string().max(PIECE_BYTES * 2), hash: z.string().length(64).optional() });
 export type Piece = z.infer<typeof Piece>;
 
-export interface Looked { items: MoveItem[]; ignored: MoveItem[]; name: string; size: number; repository?: string; scratch?: string }
+export interface Looked { items: MoveItem[]; ignored: MoveItem[]; /** Of its scratch, what is large and nobody named. */ large?: MoveItem[]; name: string; size: number; repository?: string; scratch?: string }
 export interface Packed { pack: string; /** None: the folder stays. */ carried?: Carried; files: MoveFile[]; total: number; spoke: boolean; /** Each file from elsewhere: where it lay, and its place among them. */ outside: { path: string; rel: string }[]; /** Where what goes along lies here (`Lies`). */ lies?: Lies }
 /** On one side of a move, on its disk: the session's folder and the one that was copied, the home, and what MOSS keeps beside it. */
 export interface Lies { root: string; top: string; home: string; beside: { received: string; outputs: string }; scratch?: string }
@@ -75,6 +75,9 @@ export interface MoveHalvesOptions {
 
 interface Leaving { dir: string; files: (MoveFile & { path: string })[]; hash?: { file: number; at: number; h: Hash }; same(): Promise<boolean>; at: number }
 interface Coming { dir: string; /** The folder, or where it is here already. */ carried?: Carried; stays?: string; chat?: true; files: MoveFile[]; next: number; at: number; hash: Hash; written: number; undo: (() => Promise<void>)[]; clone?: string; sid?: string; session?: string; root?: string; handed?: Handed; taking?: Promise<{ root: string }>; put?: (() => Promise<void>)[] }
+
+/** What lies in the agent's scratch folders, each with the folder it is in. */
+const scratchFiles = (files: readonly MemoryFile[]) => files.filter((f) => f.rel.startsWith("scratch/")).map((f) => ({ path: f.path, size: f.size, top: f.path.slice(0, -(f.rel.length - "scratch/".length) - 1) }));
 
 /** Everything of a chat's folder, as it lies there: what is neither a file, a folder nor a link (a socket) stays. */
 async function* chatEntries(top: string, dir = top): AsyncGenerator<{ path: string; rel: string; size: number; mode: number; changed: number; link?: string; empty?: true }> {
@@ -130,11 +133,13 @@ export class MoveHalves {
       .sort((a, b) => b.size - a.size).slice(0, NAMED_MAX);
     let size = 0;
     for await (const f of filesOf(top, { ...o, own: [top] })) size += f.size;
+    const scratched = p.agentSession === undefined ? [] : scratchFiles((await memoryOf(await this.o.memory(), p.agentSession)).files);
+    const large = largeUnnamed(scratched, [...new Set(scratched.map((f) => f.top))], await Promise.all(p.named.map((n) => realpath(n.path).catch(() => n.path))));
     const github = repo === undefined ? undefined : githubRemotesOf(repo)[0];
     return {
       // The scratch goes along with the agent's memory; what the agent names of it needs no line of its own.
       items: (await lookAt(p.named, o)).filter((i) => (scratch === undefined || !i.path.startsWith(scratch + sep)) && !i.path.startsWith(sent + sep)),
-      ignored, name: repo === undefined ? basename(root) : basename(repositoryName(repo)), size: Math.max(0, size - ignored.reduce((n, i) => n + i.size, 0)),
+      ignored, ...(large.length === 0 ? {} : { large }), name: repo === undefined ? basename(root) : basename(repositoryName(repo)), size: Math.max(0, size - ignored.reduce((n, i) => n + i.size, 0)),
       ...(github === undefined ? {} : { repository: `${github.owner}/${github.name}` }), ...(scratch === undefined ? {} : { scratch }),
     };
   }
@@ -159,13 +164,17 @@ export class MoveHalves {
       const folder = await packFolder(root, dir, this.o.userHome);
       const files: Leaving["files"] = [{ kind: "pack", rel: `${folder.carried.pack}.pack`, path: join(dir, `${folder.carried.pack}.pack`), size: folder.size, mode: 0o600 }];
       const memory = p.agentSession === undefined ? { files: [], spoke: false } : await memoryOf(await this.o.memory(), p.agentSession);
-      const stays = (f: string) => p.scratchLeft.some((s) => f === s || f.startsWith(s.replace(/[/\\]+$/, "") + sep));
+      const holds = (all: readonly string[], f: string) => all.some((s) => f === s || f.startsWith(s.replace(/[/\\]+$/, "") + sep));
+      const scratched = scratchFiles(memory.files), ofScratch = p.take.filter((t) => scratched.some((f) => holds([t], f.path)));
+      // (What the person ticked goes, whatever its agent said.)
+      const stays = (f: string) => holds(p.scratchLeft, f) && !holds(ofScratch, f);
       for (const f of memory.files) if (!f.rel.startsWith("scratch/") || !stays(f.path)) files.push({ kind: "memory", rel: f.rel, path: f.path, size: f.size, mode: f.mode });
       for await (const f of this.#kept(p.session)) files.push(f);
       const o = await this.#look(root, p.session, p.agentSession === undefined ? undefined : await scratchIn(await this.o.memory(), root, p.agentSession));
       const home = await realpath(this.o.userHome);
       const outside: Packed["outside"] = [];
       for (const asked of p.take) {
+        if (ofScratch.includes(asked)) continue;
         const path = await realpath(asked).catch(() => undefined);
         if (path === undefined || !mayGo(path, o)) continue;
         const st = await lstat(path);

@@ -7250,7 +7250,8 @@
                             "wrote",
                             "read",
                             "guess",
-                            "ignored"
+                            "ignored",
+                            "scratch"
                           ]
                         },
                         "why": {

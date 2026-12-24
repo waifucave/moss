@@ -32,7 +32,7 @@ import type { Lies, Looked, MoveHalves, Packed as PackedHalf, Piece } from "./mo
 import { OlderPlace } from "./older-place";
 import type { Moved } from "../sessions/named-files";
 import type { HandedRecord } from "./records";
-import { PACKING_LABEL, packedOf, packingWords, recordOf, together, type MoveItem, type NamedBy, type Packed } from "./move-list";
+import { NAMED_MAX, PACKING_LABEL, packedOf, packingWords, recordOf, together, type MoveItem, type NamedBy, type Packed } from "./move-list";
 
 const M = SESSIONS_METHODS;
 /** How long the agent has to get ready. */
@@ -384,10 +384,10 @@ export class SessionMoves {
     m.stop.signal.throwIfAborted();
     m.looked = looked;
     const by: Record<NamedBy, MoveThing["by"]> = { agent: "agent", person: "attached", wrote: "wrote", read: "read", words: "guess", command: "guess" };
-    const thing = (i: MoveItem, ignored: boolean): MoveThing => ({ id: i.path, name: i.name.slice(0, 255), kind: i.kind, size: i.size, by: ignored ? "ignored" : by[i.by], where: i.where, ...(i.why === undefined ? {} : { why: i.why }), ticked: i.ticked });
+    const thing = (i: MoveItem, as: MoveThing["by"] = by[i.by]): MoveThing => ({ id: i.path, name: i.name.slice(0, 255), kind: i.kind, size: i.size, by: as, ...(i.where === "" ? {} : { where: i.where }), ...(i.why === undefined ? {} : { why: i.why }), ticked: i.ticked });
     m.state = {
       state: "ready", computer: m.to, agent: m.packed !== undefined ? "answered" : ask && spoke ? "silent" : "unasked", ...(m.packed?.note ? { note: m.packed.note } : {}),
-      place: at.place, worktree: at.worktree, size: looked.size, free: at.free, things: [...looked.items.map((i) => thing(i, false)), ...looked.ignored.map((i) => thing(i, true))].slice(0, 1_000),
+      place: at.place, worktree: at.worktree, size: looked.size, free: at.free, things: [...looked.items.map((i) => thing(i)), ...(looked.large ?? []).map((i) => thing(i, "scratch")), ...looked.ignored.map((i) => thing(i, "ignored"))].slice(0, 1_000),
     };
   }
 
@@ -427,7 +427,8 @@ export class SessionMoves {
     const signal = m.stop.signal;
     try {
       const scratch = m.looked!.scratch;
-      const left = scratch === undefined ? [] : (m.packed?.leave ?? []).filter((p) => p.startsWith(scratch));
+      // Of its scratch, what its agent doesn't need and what is large and wasn't ticked stay.
+      const left = [...(scratch === undefined ? [] : (m.packed?.leave ?? []).filter((p) => p.startsWith(scratch))), ...(m.looked!.large ?? []).map((i) => i.path).filter((p) => !take.includes(p))].slice(0, NAMED_MAX);
       const chat = v!.chat !== undefined;
       pack = await this.o.ask<PackedHalf>(m.from, "move.pack", chat ? { chat: true, session: id, ...(sid === undefined ? {} : { agentSession: sid }) } : { root: m.root, session: id, ...(sid === undefined ? {} : { agentSession: sid }), take, scratchLeft: left });
       if (!pack.spoke && this.#hasMemory(id)) throw refuse("Its agent's memory wasn't found.");
@@ -630,7 +631,7 @@ export function chatArrivedWords(m: { from: string; to: string }, there: { path:
 /** What the agent reads first on the other side: where each thing lies now, what stayed, and its own note. */
 export function arrivedWords(m: { from: string; to: string; root: string; packed?: Packed; looked?: Looked }, pack: Pick<PackedHalf, "outside">, there: { path: string; branch?: string; files?: string; scratch?: string; sent?: string }, take: readonly string[]): string {
   const sep = there.path.includes("\\") ? "\\" : "/";
-  const stayed = (m.looked?.items ?? []).concat(m.looked?.ignored ?? []).filter((i) => !take.includes(i.path));
+  const stayed = (m.looked?.items ?? []).concat(m.looked?.large ?? [], m.looked?.ignored ?? []).filter((i) => !take.includes(i.path));
   const lines = [
     `This session moved from ${m.from} to ${m.to}. You run on ${m.to} now, and paths from before are ${m.from}'s.`,
     `Its folder is now ${there.path}${there.branch === undefined ? "" : `, on the branch ${there.branch}`}. Everything that was in it is at the same place inside it, except what is named below.`,
