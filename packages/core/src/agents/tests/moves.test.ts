@@ -668,7 +668,8 @@ describe("a session on another environment", () => {
       if (c === "move.drop" && tries === 1) w.moves.up("Laptop");
     };
     const id = await before(w);
-    await waitFor(() => w.there.host.get(id) !== undefined && w.there.host.keptHere(id), "Laptop has it", 5_000);
+    // Laptop has it a moment before Studio, which waits for its answer, lets go of its own.
+    await waitFor(() => w.there.host.get(id) !== undefined && w.there.host.keptHere(id) && w.host.runsElsewhere(id), "Laptop has it, and Studio its copy", 5_000);
     expect(tries).toBe(2);
     oneKeeper(w, id, "Laptop");
   });
