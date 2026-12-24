@@ -52,9 +52,9 @@ internal fun LibraryScreen(client: EngineClient, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val model = remember(client) { LibraryModel(client).also { it.kept.onThisPhone(context) } }
     BackHandler(onBack = onBack)
-    LaunchedEffect(model, model.query) {
+    if (inFront()) LaunchedEffect(model, model.query) {
         if (model.loaded) delay(250)
-        model.load()
+        model.follow()
     }
     Scaffold(containerColor = c.background, topBar = {
         TopAppBar(title = { NameText("All files", MossType.title, c.text) }, navigationIcon = { RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = onBack) })

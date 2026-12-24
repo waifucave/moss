@@ -611,6 +611,8 @@ pub struct LibraryItem {
 pub struct LibraryPage {
     pub items: Vec<LibraryItem>,
     pub next: Option<String>,
+    /// The list is brought up to date meanwhile: asked again in a moment, it may have more.
+    pub asking: bool,
 }
 /// `library.space`: what the kept files take on `on`. `waiting`: how many lie only on another environment and are still being copied.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -644,7 +646,7 @@ pub async fn library_list(c: &impl Caller, query: &str, cursor: Option<&str>) ->
         })
     }).collect();
     let next = raw_str(&r, "cursor").filter(|_| boolean(&r, "more") == Some(true)).map(str::to_string);
-    Ok(LibraryPage { items, next })
+    Ok(LibraryPage { items, next, asking: boolean(&r, "asking") == Some(true) })
 }
 
 pub async fn library_space(c: &impl Caller) -> Result<LibrarySpace, CoreError> {

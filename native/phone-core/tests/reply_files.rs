@@ -146,7 +146,7 @@ impl Caller for Answers {
 #[tokio::test]
 async fn the_librarys_list_space_and_deleting() {
     let id = |c: &str| format!("file_{}", c.repeat(32));
-    let c = Answers("library.list", Default::default(), json!({ "more": true, "cursor": "5 k.1", "asking": false, "items": [
+    let c = Answers("library.list", Default::default(), json!({ "more": true, "cursor": "5 k.1", "asking": true, "items": [
         { "id": "k.1", "name": "plan.pdf", "kind": "document", "at": 5, "size": 12, "computer": "Studio", "title": "Trip", "kept": { "files": [id("a"), "b"], "attached": true, "bot": "Alpha" } },
         { "id": "o.s1.made.png", "name": "made.png", "kind": "picture", "at": 4, "computer": "Laptop", "off": true, "session": "s1", "title": "Fix the login" },
         { "id": "p.1", "name": " ", "kind": "file", "at": 3, "computer": "Studio" },
@@ -158,7 +158,7 @@ async fn the_librarys_list_space_and_deleting() {
         ("plan.pdf".into(), "Studio".into(), false, Some("Alpha".into()), true, vec![id("a")]),
         ("made.png".into(), "Laptop".into(), true, Some("Fix the login".to_string()), false, vec![]),
     ]);
-    assert_eq!(page.next.as_deref(), Some("5 k.1"));
+    assert_eq!((page.next.as_deref(), page.asking), (Some("5 k.1"), true));
 
     let c = Answers("library.space", Default::default(), json!({ "on": "Studio", "bytes": 1.5e9, "files": 3, "waiting": [{ "computer": "Laptop", "files": 2, "bytes": 5 }] }));
     let s = engine::library_space(&c).await.unwrap();

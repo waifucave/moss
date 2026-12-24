@@ -204,6 +204,24 @@ final class KeptFilesTests: XCTestCase {
         XCTAssertNotNil(FetchedFiles.at("new"))
     }
 
+    /// Just started, the environment still looks: the page waits and asks again, and never says there is nothing.
+    func testTheLibraryAsksAgainWhileItIsStillLookedFor() async {
+        let client = FakeEngineClient(scenario: .keptFiles), model = LibraryModel(client: client)
+        await client.setLibraryLooks(2)
+        model.again = (.milliseconds(5), .seconds(60))
+        let asking = await model.load()
+        XCTAssertTrue(asking)
+        XCTAssertFalse(model.loaded)
+        let open = Task { await model.follow() }
+        while !model.loaded { await Task.yield() }
+        XCTAssertEqual(model.items.count, 6)
+        open.cancel()
+        await model.delete(model.items[0])
+        await client.setLibrary(SampleData.libraryItems)
+        await model.load()
+        XCTAssertEqual(model.items.map(\.name).first, "Harbour.jpg", "one deleted here doesn't come back from a list made before")
+    }
+
     func testTheLibraryListsOpensAndDeletes() async throws {
         let client = FakeEngineClient(scenario: .keptFiles), model = LibraryModel(client: client)
         await model.load()

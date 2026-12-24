@@ -24,7 +24,9 @@ public struct LibraryItem: Identifiable, Hashable, Sendable {
 public struct LibraryPage: Hashable, Sendable {
     public var items: [LibraryItem]
     public var next: String?
-    public init(items: [LibraryItem], next: String?) { self.items = items; self.next = next }
+    /// The list is brought up to date meanwhile: asked again in a moment, it may have more.
+    public var asking: Bool
+    public init(items: [LibraryItem], next: String?, asking: Bool = false) { self.items = items; self.next = next; self.asking = asking }
 }
 /// What the kept files take on `on`. `waiting`: so many lie only on another environment and are still being copied.
 public struct LibrarySpace: Hashable, Sendable {

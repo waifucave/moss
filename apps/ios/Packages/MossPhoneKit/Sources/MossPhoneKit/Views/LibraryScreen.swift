@@ -19,18 +19,45 @@ final class LibraryModel {
     @ObservationIgnored private var paging = false
     init(client: any EngineClient) { self.client = client; kept = KeptFiles(client: client) }
 
-    func load() async {
+    /// How soon it asks again: while the environment is still looking, and otherwise for what is made while the page is open.
+    @ObservationIgnored var again: (asking: Duration, open: Duration) = (.seconds(1), .seconds(10))
+    /// What the list shown was asked for.
+    @ObservationIgnored private var of: String?
+    /// Deleted here: out of the list at once, also while the environment's still has it.
+    @ObservationIgnored private var gone: Set<String> = []
+    private static let page = 60
+
+    /// Reads the list, and again as long as the page is open.
+    func follow() async {
+        while !Task.isCancelled {
+            let asking = await load()
+            guard (try? await Task.sleep(for: asking ? again.asking : again.open)) != nil else { return }
+        }
+    }
+    /// Whether the environment is still looking.
+    @discardableResult
+    func load() async -> Bool {
         let asked = query
         do {
             let page = try await client.library(asked, cursor: nil)
-            guard asked == query, !Task.isCancelled else { return }
-            items = page.items; next = page.next; failed = false; loaded = true
+            guard asked == query, !Task.isCancelled else { return false }
+            let first = page.items.filter { !gone.contains($0.id) }
+            if of != asked || items.count <= Self.page { items = first; next = page.next } else {
+                // What was scrolled to stays under them, after the last one both know.
+                let known = Dictionary(items.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a }), new = Set(first.map(\.id))
+                items = first + items.dropFirst(first.last { known[$0.id] != nil }.map { known[$0.id]! + 1 } ?? Self.page).filter { !new.contains($0.id) }
+            }
+            of = asked; failed = false; loaded = !(items.isEmpty && page.asking)
+            if let said = try? await client.librarySpace(), said != space { space = said }
+            let unknown = items.compactMap(\.kept.first).filter { kept.states[$0] == nil }
+            if !unknown.isEmpty { await kept.ask(unknown) }
+            return page.asking
         } catch {
-            guard asked == query, !Task.isCancelled else { return }
+            guard asked == query, !Task.isCancelled else { return false }
+            if of != asked { items = []; next = nil; of = asked }
             failed = true; loaded = true
+            return false
         }
-        if let said = try? await client.librarySpace() { space = said }
-        await kept.ask(items.compactMap(\.kept.first))
     }
     /// The last one shown came into view.
     func more(after item: LibraryItem) async {
@@ -39,7 +66,7 @@ final class LibraryModel {
         defer { paging = false }
         let asked = query
         guard let page = try? await client.library(asked, cursor: from), asked == query else { return }
-        let have = Set(items.map(\.id)), new = page.items.filter { !have.contains($0.id) }
+        let have = gone.union(items.map(\.id)), new = page.items.filter { !have.contains($0.id) }
         items += new; next = page.next
         await kept.ask(new.compactMap(\.kept.first))
     }
@@ -51,6 +78,7 @@ final class LibraryModel {
         do {
             try await client.removeFromLibrary(item.kept)
             for id in item.kept { kept.stop(id); FetchedFiles.drop(id) }
+            gone.insert(item.id)
             items.removeAll { $0.id == item.id }
             if let said = try? await client.librarySpace() { space = said }
         } catch { errorText = "It wasn't deleted. Try again." }
@@ -114,7 +142,7 @@ struct LibraryScreen: View {
         .task(id: model.query) {
             if model.loaded { try? await Task.sleep(for: .milliseconds(250)) }
             guard !Task.isCancelled else { return }
-            await model.load()
+            await model.follow()
         }
         .refreshable { await model.load() }
         .navigationTitle("All files").navigationBarTitleDisplayMode(.inline)

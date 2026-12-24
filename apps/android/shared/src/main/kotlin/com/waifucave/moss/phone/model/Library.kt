@@ -28,7 +28,8 @@ data class LibraryItem(
     /** Its ids among the files the library keeps: only such a one is deleted here. */
     val kept: List<String> = emptyList(),
 )
-data class LibraryPage(val items: List<LibraryItem>, val next: String?)
+/** [asking]: the list is brought up to date meanwhile: asked again in a moment, it may have more. */
+data class LibraryPage(val items: List<LibraryItem>, val next: String?, val asking: Boolean = false)
 
 /** What the kept files take on [on]. [waiting]: so many lie only on another environment and are still being copied. */
 data class LibrarySpace(val on: String, val bytes: Long, val waiting: Int)

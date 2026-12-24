@@ -251,6 +251,7 @@ class MossEndToEndTest {
             assertArrayEquals(png, conv.fetchReplyFile(sent.files[0], sent, dir)?.readBytes())
             Log.i(TAG, "both came back from the library")
             // Every file of the person's in one list: found by its name, opened from there, deleted once for every device.
+            eventually("the library lists it") { client.library("note", null).items.any { sent.files[1].file in it.kept } }
             val listed = client.library("note", null).items.first { sent.files[1].file in it.kept }
             assertEquals("note.txt", listed.name)
             assertTrue(client.librarySpace().bytes > 0)

@@ -10,6 +10,7 @@ import com.waifucave.moss.phone.model.LibrarySpace
 import com.waifucave.moss.phone.model.byteCount
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** The library's list as the phone shows it, and what is done with a file of it. */
@@ -26,16 +27,34 @@ class LibraryModel(private val client: EngineClient) {
     private var next: String? = null
     private var paging = false
 
-    suspend fun load() {
+    /** What the list shown was asked for. */
+    private var of: String? = null
+    /** Deleted here: out of the list at once, also while the environment's still has it. */
+    private val gone = mutableSetOf<String>()
+
+    /** Reads the list, and again as long as the page is open: soon while the environment is still looking, else for what is made meanwhile. */
+    suspend fun follow() { while (true) delay(if (load()) AGAIN_ASKING_MS else AGAIN_OPEN_MS) }
+    /** Whether the environment is still looking. */
+    suspend fun load(): Boolean {
         val asked = query
-        try {
-            val page = client.library(asked, null)
-            if (asked != query) return
-            items = page.items; next = page.next; failed = false
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { if (asked != query) return; failed = true }
-        loaded = true
+        val page = try { client.library(asked, null) } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            if (asked != query) return false
+            if (of != asked) { items = emptyList(); next = null; of = asked }
+            failed = true; loaded = true
+            return false
+        }
+        if (asked != query) return false
+        val first = page.items.filter { it.id !in gone }
+        if (of != asked || items.size <= PAGE) { items = first; next = page.next } else {
+            // What was scrolled to stays under them, after the last one both know.
+            val known = items.withIndex().associate { (n, i) -> i.id to n }; val new = first.map { it.id }.toSet()
+            items = first + items.drop(first.lastOrNull { it.id in known }?.let { known.getValue(it.id) + 1 } ?: PAGE).filter { it.id !in new }
+        }
+        of = asked; failed = false; loaded = !(items.isEmpty() && page.asking)
         readSpace()
-        kept.ask(items.mapNotNull { it.kept.firstOrNull() })
+        val unknown = items.mapNotNull { it.kept.firstOrNull() }.filter { it !in kept.states }
+        if (unknown.isNotEmpty()) kept.ask(unknown)
+        return page.asking
     }
     private suspend fun readSpace() { try { space = client.librarySpace() } catch (e: CancellationException) { throw e } catch (_: Exception) {} }
 
@@ -47,7 +66,7 @@ class LibraryModel(private val client: EngineClient) {
         try {
             val asked = query; val page = client.library(asked, from)
             if (asked != query) return
-            val have = items.map { it.id }.toSet(); val new = page.items.filter { it.id !in have }
+            val have = gone + items.map { it.id }; val new = page.items.filter { it.id !in have }
             items = items + new; next = page.next
             kept.ask(new.mapNotNull { it.kept.firstOrNull() })
         } catch (e: CancellationException) { throw e } catch (_: Exception) {} finally { paging = false }
@@ -60,6 +79,7 @@ class LibraryModel(private val client: EngineClient) {
         try { client.removeFromLibrary(item.kept) } catch (e: CancellationException) { throw e } catch (_: Exception) { error = "It wasn't deleted. Try again."; return }
         item.kept.forEach(kept::stop)
         withContext(kept.io) { item.kept.forEach { kept.fetched?.drop(it) } }
+        gone += item.id
         items = items.filterNot { it.id == item.id }
         readSpace()
     }
@@ -78,5 +98,11 @@ class LibraryModel(private val client: EngineClient) {
     }
     val foot: String? get() = space?.let { s ->
         "${byteCount(s.bytes)} kept on ${s.on}." + when (s.waiting) { 0 -> ""; 1 -> " 1 file is still being copied there."; else -> " ${s.waiting} files are still being copied there." }
+    }
+
+    companion object {
+        const val PAGE = 60
+        const val AGAIN_ASKING_MS = 1_000L
+        const val AGAIN_OPEN_MS = 10_000L
     }
 }

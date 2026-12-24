@@ -1217,8 +1217,13 @@ public actor FakeEngineClient: EngineClient {
     }
     public var libraryItems = SampleData.libraryItems
     public private(set) var removed: [[String]] = []
+    /// The next so many answers come before the list was made: nothing in them, and it is still looked for.
+    private var libraryLooks = 0
+    public func setLibraryLooks(_ n: Int) { libraryLooks = n }
+    public func setLibrary(_ items: [LibraryItem]) { libraryItems = items }
     public func library(_ query: String, cursor: String?) async throws -> LibraryPage {
         try await maybeFail()
+        if libraryLooks > 0 { libraryLooks -= 1; return LibraryPage(items: [], next: nil, asking: true) }
         let words = query.lowercased().split(separator: " ")
         let all = libraryItems.filter { i in words.allSatisfy { i.name.lowercased().contains($0) } }, from = cursor.flatMap(Int.init) ?? 0, to = min(from + 60, all.count)
         return LibraryPage(items: Array(all[min(from, to)..<to]), next: to < all.count ? String(to) : nil)

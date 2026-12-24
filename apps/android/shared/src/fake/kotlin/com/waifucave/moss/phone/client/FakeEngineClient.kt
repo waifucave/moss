@@ -1083,8 +1083,11 @@ class FakeEngineClient(
     }
     var libraryItems = KeptFileSamples.library
     val removed = mutableListOf<List<String>>()
+    /** The next so many answers come before the list was made: nothing in them, and it is still looked for. */
+    var libraryLooks = 0
     override suspend fun library(query: String, cursor: String?): com.waifucave.moss.phone.model.LibraryPage {
         maybeFail()
+        if (libraryLooks > 0) { libraryLooks--; return com.waifucave.moss.phone.model.LibraryPage(emptyList(), null, asking = true) }
         val words = query.lowercase().split(" ").filter { it.isNotEmpty() }
         val all = libraryItems.filter { i -> words.all { it in i.name.lowercase() } }; val from = cursor?.toInt() ?: 0
         return com.waifucave.moss.phone.model.LibraryPage(all.drop(from).take(60), (from + 60).takeIf { it < all.size }?.toString())

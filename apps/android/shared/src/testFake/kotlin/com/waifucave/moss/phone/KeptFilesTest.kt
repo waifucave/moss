@@ -240,6 +240,23 @@ class KeptFilesTest {
         assertNotNull(mine.at("new"))
     }
 
+    /** Just started, the environment still looks: the page waits and asks again, and never says there is nothing. */
+    @Test fun theLibraryAsksAgainWhileItIsStillLookedFor() = runTest {
+        val client = FakeEngineClient(FakeEngineClient.Scenario.keptFiles)
+        val model = com.waifucave.moss.phone.vm.LibraryModel(client)
+        client.libraryLooks = 2
+        val open = launch { model.follow() }
+        runCurrent()
+        assertEquals(false, model.loaded)
+        advanceTimeBy(2_500)
+        assertEquals(true to 6, model.loaded to model.items.size)
+        open.cancel()
+        model.delete(model.items[0])
+        client.libraryItems = KeptFileSamples.library
+        model.load()
+        assertEquals("one deleted here doesn't come back from a list made before", "Harbour.jpg", model.items.first().name)
+    }
+
     @Test fun theLibraryListsOpensAndDeletes() = runTest {
         val client = FakeEngineClient(FakeEngineClient.Scenario.keptFiles)
         val model = com.waifucave.moss.phone.vm.LibraryModel(client)

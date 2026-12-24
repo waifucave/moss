@@ -475,8 +475,9 @@ class EngineFlowTests: XCTestCase {
             XCTAssertEqual(again, got)
             print("IW a sent file came back from the library: it lies on \(kept?.on ?? "no named one")")
             // Every file of the person's in one list: found by its name, opened from there, deleted once for every device.
-            let page = try await client.library("notes", cursor: nil)
-            let listed = try XCTUnwrap(page.items.first { $0.kept.contains(id) })
+            var found: LibraryItem?
+            try await eventually("the library lists it") { found = (try? await client.library("notes", cursor: nil))?.items.first { $0.kept.contains(id) }; return found != nil }
+            let listed = try XCTUnwrap(found)
             XCTAssertEqual([listed.name, listed.on], ["notes.txt", "Studio"])
             let space = try await client.librarySpace()
             XCTAssertGreaterThan(space.bytes, 0)

@@ -437,7 +437,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
             let page = try await c.libraryList(query: query, cursor: cursor)
             return MossPhoneKit.LibraryPage(items: page.items.map { i in
                 MossPhoneKit.LibraryItem(id: i.id, name: i.name, kind: i.kind, at: i.at, size: i.size.map { Int64(clamping: $0) }, on: i.on, off: i.off, of: i.of, attached: i.attached, own: i.own, kept: i.kept)
-            }, next: page.next)
+            }, next: page.next, asking: page.asking)
         }
     }
     func librarySpace() async throws -> MossPhoneKit.LibrarySpace {
