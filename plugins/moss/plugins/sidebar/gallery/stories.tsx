@@ -86,11 +86,11 @@ const MOVE_STANDS: [string, string, MoveStand | null][] = [
   ["project", "A project, with two of its sessions staying", { state: "ready", computer: "Studio", agent: "unasked", place: "home/Studio/MOSS/garden", worktree: false, size: 1_240_000_000, free: 382_000_000_000, things: MOVE_THINGS.slice(1, 4),
     project: { sessions: 3, stays: [{ session: "s1", title: "Check the planting dates", environment: "Laptop", why: "program", agent: "Codex" }, { session: "s2", title: "Photos for the front page", environment: "Workshop", why: "elsewhere" }], folders: ["home/Laptop/Pictures/garden"] } }],
   ["project-apart", "The rest of a project, into a folder of its own", { state: "ready", computer: "Studio", agent: "unasked", place: "home/Studio/MOSS/garden-2", worktree: false, size: 1_240_000_000, free: 382_000_000_000, things: [], project: { sessions: 1, stays: [], folders: [], apart: ["garden"] } }],
-  ["project-half", "A project that broke off halfway", { state: "failed", computer: "Studio", why: "Studio can't be reached now. 2 of its sessions are on Studio now, and the rest goes on on Laptop. Move it again to take the rest." }],
+  ["project-half", "A project that broke off halfway", { state: "failed", computer: "Studio", why: "Studio can't be reached now. 2 of its sessions are on Studio now, the rest is still on Laptop. Move it again to take the rest." }],
   ["moving", "On its way", { state: "moving", computer: "Studio", step: "copying", percent: 62 }],
   ["waiting", "The other environment can't be reached", { state: "waiting", computer: "Studio" }],
   ["done", "It is there", { state: "done", computer: "Studio", root: "home/Studio/projects/garden" }],
-  ["failed", "It wasn't moved", { state: "failed", computer: "Studio", why: "Files in its folder changed while they were copied. The session wasn't moved; it goes on on Laptop." }],
+  ["failed", "It wasn't moved", { state: "failed", computer: "Studio", why: "Files in its folder changed while they were copied. The session wasn't moved; it is still on Laptop." }],
 ];
 
 export const stories: Story[] = [

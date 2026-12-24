@@ -1327,7 +1327,7 @@ describe("the link breaks as the session is handed over", () => {
   test("Laptop never took it: it goes on on Studio, and nothing is left there", async () => {
     const { w, id } = await cut(false);
     await heal(w);
-    expect(await settled(w, id, "done", "failed")).toMatchObject({ state: "failed", why: "Laptop doesn't have it. The session wasn't moved; it goes on on Studio." });
+    expect(await settled(w, id, "done", "failed")).toMatchObject({ state: "failed", why: "Laptop doesn't have it. The session wasn't moved; it is still on Studio." });
     await say(w, id, "Still there?");
     await idle(w, id, 2);
     oneKeeper(w, id, "Studio");
@@ -1370,7 +1370,7 @@ describe("a move that fails", () => {
   const refused = (why: string) => new ContractError("refused", why);
   /** Still where it was, with its folder as it was, answering; nothing of it on the other side. */
   async function asBefore(w: W, id: string, files: string[], why: string) {
-    expect(await settled(w, id, "failed", "done")).toEqual({ state: "failed", computer: "Laptop", why: `${why} The session wasn't moved; it goes on on Studio.` });
+    expect(await settled(w, id, "failed", "done")).toEqual({ state: "failed", computer: "Laptop", why: `${why} The session wasn't moved; it is still on Studio.` });
     expect([w.host.get(id)!.computer, w.host.get(id)!.root, readAgentRecord(w.p.a.mossHome, id)!.computer]).toEqual(["Studio", "home/Studio/project1", "Studio"]);
     expect(everything(w.root)).toEqual(files);
     await waitFor(() => everything(join(w.p.b.userHome, "MOSS")).length === 0 && everything(join(w.p.b.mossHome, "run", "moves")).length === 0, "nothing left there");
@@ -1739,7 +1739,7 @@ describe("a project goes to another environment", () => {
       else {
         put(w.root, { "a.txt": "written here since\n" });
         // Changed after the page was drawn: not moved into another folder than it said.
-        expect(await go(w, lead)).toMatchObject({ state: "failed", why: "Files in its folders changed meanwhile. The project wasn't moved; it goes on on Studio." });
+        expect(await go(w, lead)).toMatchObject({ state: "failed", why: "Files in its folders changed meanwhile. The project wasn't moved; it is still on Studio." });
       }
       const now = await ready(w, lead);
       expect([now.place, now.project!.apart]).toEqual(["home/Laptop/MOSS/project1-2", ["project1"]]);
@@ -1758,7 +1758,7 @@ describe("a project goes to another environment", () => {
     const turnsOf = new Map([one, two].map((x) => [x, turns(w.host, x)]));
     w.box.broken = (call, _c, p) => { if (call !== "move.session" || p["handed"] === undefined || went !== "") return; went = (p["handed"] as { view: { id: string } }).view.id; void say(w, went === one ? two : one, "Wait"); };
     await ready(w, lead);
-    expect(await go(w, lead)).toMatchObject({ state: "failed", why: expect.stringMatching(/^"Member [12]" went on working meanwhile\. 1 of its sessions is on Laptop now, and the rest goes on on Studio\. Move it again to take the rest\.$/) });
+    expect(await go(w, lead)).toMatchObject({ state: "failed", why: expect.stringMatching(/^"Member [12]" went on working meanwhile\. 1 of its sessions is on Laptop now, the rest is still on Studio\. Move it again to take the rest\.$/) });
     const stayed = went === one ? two : one;
     oneKeeper(w, went, "Laptop");
     for (const id of [stayed, lead]) oneKeeper(w, id, "Studio");
@@ -1771,7 +1771,7 @@ describe("a project goes to another environment", () => {
     const { lead } = await project(w, "project1");
     w.p.b.level = "read-only";
     await ready(w, lead);
-    expect(await go(w, lead)).toMatchObject({ state: "failed", why: "Laptop is set to read only, so nothing is made there from another environment. The project wasn't moved; it goes on on Studio." });
+    expect(await go(w, lead)).toMatchObject({ state: "failed", why: "Laptop is set to read only, so nothing is made there from another environment. The project wasn't moved; it is still on Studio." });
     oneKeeper(w, lead, "Studio");
     w.p.b.level = "automatic";
     put(join(w.p.b.userHome, "MOSS/garden"), { "a.txt": "a" });
@@ -1808,7 +1808,7 @@ describe("a project goes to another environment", () => {
     expect(() => w.moves.start(member, "Laptop", true)).toThrow("This session belongs to a project. Move the project, or take the session out of it first.");
     w.box.noChats = true;
     w.moves.start(lead, "Laptop", true);
-    expect(await settled(w, lead, "ready", "failed")).toMatchObject({ state: "failed", why: "MOSS on Laptop is too old to take a project. Update it there first. The project wasn't moved; it goes on on Studio." });
+    expect(await settled(w, lead, "ready", "failed")).toMatchObject({ state: "failed", why: "MOSS on Laptop is too old to take a project. Update it there first. The project wasn't moved; it is still on Studio." });
     w.host.taskStarted(member, "t1", { kind: "command", title: "bun dev" });
     expect(() => w.moves.start(lead, "Laptop", true)).toThrow('"Member 1" of this project is still at work. Move the project when that is done, or stop it first.');
   });
@@ -1837,7 +1837,7 @@ describe("a project goes to another environment", () => {
     w.box.broken = (call) => { if (call === "move.session" && ++sessions === 1) throw new ContractError("refused", "The disk of Laptop is full."); };
     await w.host.deliver(one, { from: "note", label: "Project", text: "Mind the frost.", by: { kind: "core" } });
     await ready(w, lead);
-    expect(await go(w, lead)).toEqual({ state: "failed", computer: "Laptop", why: "The disk of Laptop is full. The project wasn't moved; it goes on on Studio." });
+    expect(await go(w, lead)).toEqual({ state: "failed", computer: "Laptop", why: "The disk of Laptop is full. The project wasn't moved; it is still on Studio." });
     // What waited for its next turn waits again.
     await waitFor(() => w.host.get(one)?.status === "idle", "it is open again");
     expect(w.host.history(one).filter((r) => r.type === "input" && r.input.from === "note")).toHaveLength(2);
@@ -1846,7 +1846,7 @@ describe("a project goes to another environment", () => {
     const taken: string[] = [];
     w.box.broken = (call, _c, p) => { if (call !== "move.session" || p["handed"] === undefined) return; taken.push((p["handed"] as { view: { id: string } }).view.id); if (taken.length === 2) throw new ContractError("refused", "The disk of Laptop is full."); };
     await ready(w, lead);
-    expect(await go(w, lead)).toEqual({ state: "failed", computer: "Laptop", why: "The disk of Laptop is full. 1 of its sessions is on Laptop now, and the rest goes on on Studio. Move it again to take the rest." });
+    expect(await go(w, lead)).toEqual({ state: "failed", computer: "Laptop", why: "The disk of Laptop is full. 1 of its sessions is on Laptop now, the rest is still on Studio. Move it again to take the rest." });
     const [went, stayed] = taken as [string, string];
     oneKeeper(w, went, "Laptop");
     for (const id of [stayed, lead]) oneKeeper(w, id, "Studio");
