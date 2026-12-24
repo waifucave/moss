@@ -675,6 +675,11 @@
   display: none;
 }
 
+/* Nothing waits in the window: the menu may lie over a narrow one's drawer too. */
+.cl-sidebar__menu[data-over] {
+  z-index: 5;
+}
+
 /* A row's own menu beside it, past the sidebar: as wide as its longest line. */
 .cl-sidebar__menu[data-over] .cl-menus {
   flex-wrap: nowrap;

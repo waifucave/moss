@@ -39,6 +39,13 @@ export interface SessionMenuProps {
   onClose: () => void;
 }
 
+/** Where a menu `h` high stands in its window: under its row, over it where the window ends first. Where neither side has the room it stands on
+ *  the window's foot, over the row itself: always whole in the window, which it would otherwise push up as its first row takes the focus. */
+export function menuTop(row: { top: number; bottom: number }, h: number, win: { top: number; bottom: number }): number {
+  const top = row.bottom + 4 + h <= win.bottom - 8 ? row.bottom + 4 : row.top - 4 - h > win.top + 8 ? row.top - 4 - h : win.bottom - 8 - h;
+  return Math.max(8, top - win.top);
+}
+
 /** A menu's place: in the window's own box, hung from the opener's row (`beside`), within the row's width and flush with its end. */
 export function MenuPlace({ opener, beside, width, over = false, whole = false, children }: { opener: RefObject<HTMLButtonElement | null>; beside: string; width: number; /** Its rows' own menus stand beside it, past the sidebar. */ over?: boolean; /** It stands on `beside`'s own left edge, as wide as that. */ whole?: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
@@ -48,10 +55,8 @@ export function MenuPlace({ opener, beside, width, over = false, whole = false, 
   const host = opener.current?.closest<HTMLElement>(".cl-window") ?? document.body;
   useLayoutEffect(() => {
     if (row == null || box.current === null) return;
-    const r = row.getBoundingClientRect(), of = host.getBoundingClientRect(), h = box.current.offsetHeight, room = of.bottom;
-    // Under the row; over it where the window ends first.
-    const top = r.bottom + 4 + h > room - 8 && r.top - 4 - h > of.top + 8 ? r.top - 4 - h : r.bottom + 4;
-    setAt({ left: whole ? r.left - of.left : Math.max(8, r.right - of.left - Math.min(width, r.width)), top: Math.max(8, top - of.top) });
+    const r = row.getBoundingClientRect(), of = host.getBoundingClientRect(), h = box.current.offsetHeight;
+    setAt({ left: whole ? r.left - of.left : Math.max(8, r.right - of.left - Math.min(width, r.width)), top: menuTop(r, h, of) });
   }, [row, host, width, whole]);
   return createPortal(
     <div ref={box} className="cl-sidebar__menu" data-over={over || undefined} data-row={whole || undefined} style={at === undefined ? { visibility: "hidden" } : { left: at.left, top: at.top, width: whole ? row?.clientWidth : Math.min(width, row?.clientWidth ?? width) }}>{children}</div>,

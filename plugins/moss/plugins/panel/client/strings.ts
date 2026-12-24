@@ -36,7 +36,7 @@ export const S = {
   outputs: "Outputs",
   outputsAway: (computer: string) => `${computer} can't be reached now: newer files may be missing.`,
   outputKind: { page: "Page", file: "File", image: "Image" } as const,
-  showMore: (count: number) => n(count, "Show 1 more", "Show # more"),
+  showMore: "Show more",
   changes: "Changes",
   diffStat: (added: number, removed: number) => `+${added} −${removed}`,
   diffStatLabel: (files: number, added: number, removed: number) =>

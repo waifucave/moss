@@ -181,7 +181,7 @@ describe("the session column", () => {
   test("connectors lead to their plugin's page, the rest behind one press; outputs open, all of them behind one press, and one that is gone says so", async () => {
     const { routes, of } = mount((navigate) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate }} />);
     await act(() => settle());
-    const [few, more] = screen.getAllByRole("button", { name: "Show 1 more" });
+    const [few, more] = screen.getAllByRole("button", { name: "Show more" });
     fireEvent.click(few!);
     fireEvent.click(screen.getByRole("button", { name: /Weather/ }));
     expect(routes).toEqual([{ route: "plugins", params: { id: "acme/w" } }]);
@@ -253,7 +253,7 @@ describe("the session column", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Lint/ }));
     fireEvent.click(screen.getByRole("button", { name: /^Dev server/ }));
     const tasks = within(document.querySelector<HTMLElement>(".cl-session__section:last-child")!);
-    fireEvent.click(tasks.getByRole("button", { name: "Show 1 more" }));
+    fireEvent.click(tasks.getByRole("button", { name: "Show more" }));
     fireEvent.click(tasks.getByRole("button", { name: "1 finished 1 failed" }));
     expect([opened, panels]).toEqual([["sub-1"], ["tasks", "tasks", "tasks"]]);
   });

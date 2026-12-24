@@ -19,7 +19,7 @@ export const S = {
   nothingFound: "Nothing found",
   addFolderRow: "Add folder",
   signIn: "Sign in",
-  levelRow: "Permissions",
+  levelRow: "Permission mode",
   showFolder: "Show the folder",
   openRepository: "Open repository on GitHub",
   copyPath: "Copy path",

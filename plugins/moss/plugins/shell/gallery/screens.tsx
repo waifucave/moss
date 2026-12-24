@@ -639,14 +639,14 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "branch-place", title: "Going on from an answer in a new session", notes: "1512 × 950. Where the new session works: in the same folder, or in a worktree of its own from the last commit.", config: beside({}, { act: { kind: "press", target: '[data-beside="branch"]' } }) },
   { id: "menu-effort", title: "The model's menu, its effort open", notes: "1512 × 950. The second menu stands beside the first: what a higher effort costs, then the levels.", config: busy({ opens: [MODEL_PILL, "=Effort"] }, []) },
   { id: "menu-models", title: "The model's menu, its other models open", notes: "1512 × 950. The older ones and the other providers'.", config: busy({ opens: [MODEL_PILL, "=More models"] }, []) },
-  { id: "menu-add-level", title: "The + menu, its permissions open", notes: "1512 × 950. The five levels, what each does under its name.", config: busy({ opens: [ADD, "=Permissions"] }, []) },
+  { id: "menu-add-level", title: "The + menu, its permissions open", notes: "1512 × 950. The five levels, what each does under its name.", config: busy({ opens: [ADD, "=Permission mode"] }, []) },
   { id: "menu-add-plugins", title: "The + menu, its plugins open", notes: "1512 × 950. A field to search them, a switch on each, and the way to their page.", config: busy({ opens: [ADD, "=Plugins"] }, []) },
   { id: "menu-folder", title: "The folder's menu under the box", notes: "1512 × 950.", config: busy({ opens: ['.cl-composer [data-place="folder"]'] }, []) },
   { id: "menu-branch", title: "The branch's menu under the box", notes: "1512 × 950.", config: busy({ opens: ['.cl-composer [data-place="branch"]'] }, []) },
   { id: "menu-session-move", title: "A session's menu, Move open", notes: "1512 × 950. The environments it can go on in.", config: busy({ opens: [DOTS, "=Move"] }, []) },
   { id: "menu-session-more", title: "A session's menu, More open", notes: "1512 × 950.", config: busy({ opens: [DOTS, "=More"] }, []) },
   { id: "task-open", title: "A background task opened", notes: "1512 × 950. Its steps, the failed ones first, and the way to its transcript.", config: busy({ opens: [".cl-tasks__toggle"] }, ["tasks"]) },
-  { id: "task-transcript", title: "A background agent's transcript in the panel", notes: "1512 × 950.", config: busy({ opens: [".cl-tasks__toggle", ".cl-tasks__link"] }, ["tasks"]) },
+  { id: "task-transcript", title: "A background agent's transcript in the panel", notes: "1512 × 950.", config: { ...busy({ opens: [".cl-tasks__toggle", ".cl-tasks__link"] }, ["tasks"]), world: { ...busy().world, extraSessions: [...BUSY_SESSIONS, { id: "t1", kind: "agent", parent: "session-panels", title: "Search on the orders page", backend: "Codex", computer: "Studio", root: "home/Studio/projects/moss", startedAt: NOW - 60_000, updatedAt: NOW, status: "prompting" } as SessionView], transcripts: { ...busy().world?.transcripts, t1: { items: SIDE_ITEMS, running: true } } } } },
   {
     id: "card-under-bar",
     title: "A waiting card, the transcript read back to its start",
@@ -802,7 +802,7 @@ const NEW_SESSION: { id: string; title: string; notes: string; config: ScreenCon
   { id: "new-session-model", title: "Choosing the model", notes: "The composer's own menu, with words in the box: send wears the person's colour.", config: starting("model", "Add a search field to the orders page") },
   { id: "new-session-waiting", title: "Another session waits", notes: "A line under the row says which session waits and for what; its button opens the request there, with the same choices, and a way to the session.", config: {
     start: { route: { route: "new", params: {} }, tabs: ["session-panels", "session-docs"] },
-    world: { cards: [waitingCard(WAITING_CARD, "session-docs")], extra: [{ pluginId: "canvas-waiting", entries: [{ id: "new", spot: "main", key: "new", component: "NewSessionStart" }], components: { NewSessionStart: WaitingSample } }] },
+    world: { themed: true, cards: [waitingCard(WAITING_CARD, "session-docs")], extra: [{ pluginId: "canvas-waiting", entries: [{ id: "new", spot: "main", key: "new", component: "NewSessionStart" }], components: { NewSessionStart: WaitingSample } }] },
   } },
 ];
 // Chats: the choice on the page above, and a chat in the window. (`chat-start`, `chat-start-windows`: the page's own pictures.)
@@ -850,10 +850,10 @@ const TAB_SIZES = [
   { tag: "900", width: 900, height: 700 },
 ] as const;
 // The side panel's edge (its drag handle): at rest (no line), with the keyboard focus (a 2 px line), and with a width the person kept (here 560 px;
-// the default is the 3/5 column). The files panel is open beside a coding session.
+// the default is half of what the sidebar leaves). The files panel is open beside a coding session.
 const panelEdge = (focusEdge: boolean, kept?: number): ScreenConfig => ({ ...code(["files"]), ...(kept !== undefined ? { world: { ...code(["files"]).world, settings: { panelWidth: kept } } } : {}), ...(focusEdge ? { focusEdge } : {}) });
 const PANEL_EDGE: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
-  { id: "panel-edge-rest", title: "The panel's edge at rest", notes: "The files panel beside the conversation: the 3/5 column as it always was, and nothing drawn on the edge (the handle is a 6 px area inside the panel's left edge).", config: panelEdge(false) },
+  { id: "panel-edge-rest", title: "The panel's edge at rest", notes: "The files panel beside the conversation: as wide as the conversation, and nothing drawn on the edge (the handle is a 6 px area inside the panel's left edge).", config: panelEdge(false) },
   { id: "panel-edge-focused", title: "The panel's edge with the keyboard focus", notes: "The same window with the edge focused (Tab, or an arrow key): a 2 px line in the focus colour along the panel's edge.", config: panelEdge(true) },
   { id: "panel-edge-kept", title: "The panel at a width the person kept", notes: "The panel at the 560 px kept in the shell's panelWidth setting, the conversation taking the rest (never under 360 px). At 1024 wide the room allows 417 px, so the kept 560 is held to it (it returns at 1440).", config: panelEdge(false, 560) },
 ];

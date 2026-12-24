@@ -312,7 +312,7 @@
   align-self: flex-end;
   width: 380px;
   max-width: 100%;
-  max-height: var(--cl-context-height, min(100vh - 170px, 760px));
+  max-height: min(var(--cl-context-height, 760px), var(--cl-menu-room, 100vh - 170px));
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--cl-menu-radius, var(--moss-radius-large));
   outline: none;
@@ -727,8 +727,9 @@
   color: var(--moss-color-attention-text);
 }
 
-/* An open menu stands on the box, over the conversation: only its own rectangle covers anything, and nothing else moves (the look reference
-   of 2026-12-22). No menu is ever open while a card waits (Composer.tsx closes it and holds the pills), so none can lie over a sealed one. */
+/* An open menu stands over the word that opened it, partly over the box (MenuPlace.tsx says where): only its own rectangle covers anything, and
+   nothing else moves (the look reference of 2026-12-22). No menu is ever open while a card waits (Composer.tsx closes it and holds the pills),
+   so none can lie over a sealed one. */
 .cl-composer__menu-place {
   position: absolute;
   z-index: 1;
@@ -737,12 +738,38 @@
   left: var(--moss-space-xxl);
   display: flex;
   flex-direction: column;
-  padding-bottom: var(--moss-space-xs);
   pointer-events: none;
 }
 
-.cl-composer__menu-place > * {
+.cl-composer__menu-place > .cl-composer__context,
+.cl-composer__menu-place .cl-menu {
   pointer-events: auto;
+}
+
+/* As wide as its longest row, up to the widest of the owner's pictures; one with a field keeps its width while the list gets shorter. */
+.cl-composer__menu-place .cl-menu {
+  flex: none;
+  width: max-content;
+  min-width: 154px;
+  max-width: min(386px, 100%);
+}
+
+.cl-composer__menu-place .cl-menu[data-second],
+.cl-composer__menu-place .cl-menus[data-side="end"] > .cl-menu {
+  min-width: 278px;
+}
+
+.cl-composer__menu-place .cl-menu:has(> .cl-menu__find) {
+  width: 320px;
+}
+
+.cl-composer__menu-place[data-onward] .cl-menus {
+  flex-direction: row;
+  align-self: flex-start;
+}
+
+.cl-composer__menu-place[data-onward] > .cl-composer__context {
+  align-self: flex-start;
 }
 
 /* The slash menu, over the whole composer without taking its presses: the first menu stands on the box with its left edge on the box's, the

@@ -7,13 +7,14 @@
 // data (`whenIdle`).
 import { NOW } from "./clock";
 import { type TestEntry as UiEntry, type TestRuntime as UiRuntime, card, catalogSpot, computerView, deviceView, emitLayerMessage, fakeApi, pluginDetail, pluginSummary, runtimeWith } from "@waifucave/moss-plugin-sdk/ui/testing";
-import type { ActivityView, BotView, CardMeta, ComputerView, DeviceView, PluginApi, PluginSummary, PointEntry, SessionView } from "@waifucave/moss-plugin-sdk";
+import type { ActivityView, BotView, CardMeta, ComputerView, DeviceView, PluginApi, PluginSummary, PointEntry, SessionView, TokenValue } from "@waifucave/moss-plugin-sdk";
 import type { CoreClient } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
 
 /** A running plugin's UI as `plugin.ui` lists it: its themes and string tables, the rest left plain. */
 const uiPluginView = (pluginId: string, themes: { id: string; file: string }[] = [], locales: { lang: string; file: string }[] = []) =>
   ({ pluginId, name: pluginId, treeHash: "sha256-test", layer: pluginId.split("/")[0]!, assetBase: `moss-asset://${pluginId}/`, ui: [] as Record<string, unknown>[], themes, locales, bots: "all" as const });
+import RESOLVED from "../../base-theme/tokens.resolved.json" with { type: "json" };
 import archiveManifest from "../../archive/moss.json";
 import * as archiveClient from "../../archive/client/index";
 import { ARCHIVED, HISTORY as ARCHIVE_HISTORY } from "../../archive/gallery/fixtures";
@@ -338,6 +339,8 @@ export interface WorldOptions {
   nextMessages?: string[];
   /** Of a session's transcript, how many of its last things come only once `arrivals` says so. */
   comes?: { session: string; items: number };
+  /** The parts get the theme's tokens as the app hands them out: a card a part draws on another ground needs them. */
+  themed?: true;
   /** Plugins beyond MOSS's own: their entries and components. */
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
@@ -432,6 +435,7 @@ export const arrivals = new WeakMap<object, () => void>();
 
 /** A world's runtime: the bundled parts plus any extra plugins, over the mock core and API. */
 const TOKENS = {};
+const themeTokens = (): Record<string, TokenValue> => RESOLVED[document.documentElement.dataset.theme === "dark" ? "dark" : "light"];
 
 export function world(options: WorldOptions = {}): UiRuntime {
   const transcripts = options.transcripts ?? {};
@@ -640,7 +644,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
     core: () => core,
     // The models a session's box knows by name.
     composerHost: () => ({ models: async () => ({ models: options.models ?? MODELS.models.map((m) => ({ id: m.id, label: m.label, efforts: MODELS.efforts ?? [] })) }) }),
-    tokens: () => TOKENS,
+    tokens: () => (options.themed === true ? themeTokens() : TOKENS),
     approvals,
     sealedText,
     sealedIcon: mock.sealedIcon!,
