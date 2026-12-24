@@ -379,6 +379,9 @@ const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["picture.put", "move.lo
 /** An environment that has just come up answers its link before its sessions are up (`busy`, "starting"). Nothing ran there, so it is asked again this
  *  often, as long as a short call waits at most. */
 const STARTING_AGAIN_MS = 250, STARTING_WAIT_MS = 60_000;
+/** What an environment tells of itself is as things stand at that moment: held back and told later it would undo what was told since. It isn't asked
+ *  again here; whoever tells it tells it anew (`SessionLists`, `KeptTold`, the cards). */
+const TOLD: ReadonlySet<AgentPlaceCall> = new Set(["session.told", "session.offer", "session.cards", "list.changed"]);
 const isStarting = (err: unknown): boolean => err instanceof ContractError && err.detail?.["reason"] === "starting";
 
 export interface AnyPlaceOptions {
@@ -427,7 +430,7 @@ export class AnyPlace {
           const r = await peer.request<{ result: unknown }>(PLACE.name, { computer: this.o.self(), call, params }, { timeoutMs: call === "worktree.make" ? WORKTREE_WAIT_MS : LONG_CALLS.has(call) ? 30 * 60_000 : 60_000 });
           return r?.result as T;
         } catch (err) {
-          if (!isStarting(err) || Date.now() >= till) throw err;
+          if (TOLD.has(call) || !isStarting(err) || Date.now() >= till) throw err;
           await new Promise((again) => setTimeout(again, STARTING_AGAIN_MS));
         }
       }
