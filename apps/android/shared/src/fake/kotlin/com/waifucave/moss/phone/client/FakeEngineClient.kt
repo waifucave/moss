@@ -919,6 +919,8 @@ class FakeEngineClient(
     /** (The sample's messages are named by their own `id`.) */
     private fun at(session: String, message: String) = conversations[session]?.firstOrNull { it.message == message || it.id == message }
     val reacted = mutableListOf<List<String?>>()
+    /** Agents that bots started, for a picture or a test. */
+    fun startAgents(rows: List<SessionRow>) { sessionList.addAll(rows) }
     /** The environment keeps replies and reactions: its messages have a name, here their own [ChatMessage.id]. */
     var keepsThreads = false
     private fun named(m: ChatMessage) = if (keepsThreads && m.message == null && m.role in setOf(MessageRole.user, MessageRole.bot)) m.copy(message = m.id) else m

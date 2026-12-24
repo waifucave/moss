@@ -438,6 +438,16 @@ object SampleData {
                 "source" to SealedValue.Text("From the folder you picked"), wantedByLuna),
             options = approveOrDeny, say = CardSay("Turn on this plugin?", mapOf("title" to "Request", "what" to "What it asks", "source" to "From", "reason" to "Why"), said = setOf("title"))),
     )
+    /** Agents that bots started: the iPhone's own sample. */
+    val botAgents: List<SessionRow> = listOf(
+        SessionRow("a1", bot = "luna", computer = computerName, title = "Read the receipts into one table", status = SessionStatus.prompting, startedAt = ago(1800), updatedAt = ago(20), backend = "claude-code"),
+        SessionRow("a2", bot = "luna", computer = computerName, title = "Check the totals against the bank", status = SessionStatus.idle, startedAt = ago(9000), updatedAt = ago(2400), backend = "codex"),
+        SessionRow("a3", bot = "juniper", computer = computerName, title = "Watch the timetable for changes", status = SessionStatus.prompting, startedAt = ago(5000), updatedAt = ago(60), backend = "opencode"),
+        SessionRow("a4", bot = "luna", computer = computerName, title = "Tidy the scans folder", status = SessionStatus.failed, startedAt = ago(30000), updatedAt = ago(18000), backend = "opencode"),
+        SessionRow("a5", bot = "wren", computer = computerName, title = "Fix the broken links in the docs", status = SessionStatus.idle, startedAt = ago(40000), updatedAt = ago(26000), backend = "codex"),
+        SessionRow("a6", bot = "luna", computer = computerName, title = "Rename the invoices by date", status = SessionStatus.idle, startedAt = ago(90000), updatedAt = ago(86000), backend = "claude-code"),
+        SessionRow("a7", bot = "luna", computer = computerName, title = "Find last year's tax folder", status = SessionStatus.idle, startedAt = ago(190000), updatedAt = ago(180000), backend = "codex"),
+    )
     /** Ember's chat: replies to older messages, a reaction of the bot's, a corrected message and one taken back. The iPhone's own sample. */
     val threadConversation: List<ChatMessage> = run {
         val all = mutableListOf(

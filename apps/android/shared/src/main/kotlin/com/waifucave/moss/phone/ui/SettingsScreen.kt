@@ -58,6 +58,9 @@ fun SettingsScreen(
     bot: Bot? = null,
     settingsFollowed: Boolean = false,
     cards: CardsModel? = null,
+    /** One of its tabs as a page of its own: it opens there and leaves from there, with [nav] in the arrow's place. */
+    only: String? = null,
+    nav: (@Composable () -> Unit)? = null,
 ) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
@@ -81,7 +84,7 @@ fun SettingsScreen(
     }
 
     // Above the screens that stand in for this one, so coming back finds the page that was open.
-    var page by remember(model) { mutableStateOf<String?>(when { bot != null -> "look"; model.confirmingUnpair -> ""; else -> null }) }
+    var page by remember(model) { mutableStateOf<String?>(when { only != null -> only; bot != null -> "look"; model.confirmingUnpair -> ""; else -> null }) }
     var focus by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     /** The environment's own pages opened from a tab, the newest last. */
@@ -148,8 +151,8 @@ fun SettingsScreen(
     // A page of the environment goes when the environment changes or its pages aren't offered any more.
     val top = opened.lastOrNull()?.takeIf { model.hostHere }
     val openPage: (HostPage) -> Unit = { opened = opened + it }
-    val back: () -> Unit = { if (model.instructions?.changed == true) asking = true else if (top != null) opened = opened.dropLast(1) else if (bot != null || page == null) onBack() else { page = null; focus = null; opened = emptyList() } }
-    BackHandler(enabled = page != null, onBack = back)
+    val back: () -> Unit = { if (model.instructions?.changed == true) asking = true else if (top != null) opened = opened.dropLast(1) else if (bot != null || page == null || page == only) onBack() else { page = null; focus = null; opened = emptyList() } }
+    BackHandler(enabled = page != null && (page != only || top != null), onBack = back)
     val scroll = key(page, query, top) { rememberScrollState() }
 
     model.instructions?.let { words ->
@@ -163,7 +166,7 @@ fun SettingsScreen(
                 modifier = Modifier.softTop(),
                 title = { NameText(top?.title(model) ?: bot?.name ?: if (page == "") "This phone" else current?.title ?: "Settings", MossType.title, c.text) },
                 navigationIcon = {
-                    RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = back)
+                    if (nav != null && page == only && top == null) Box(Modifier.padding(start = 8.dp)) { nav() } else RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = back)
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
             )
@@ -174,7 +177,7 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .verticalScroll(scroll)
                 .padding(pad)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 28.dp + LocalTabSpace.current),
         ) {
             if (top != null) {
                 HostPageBody(top, model, now, openPage, back = { n -> opened = opened.dropLast(n) }) { entry ->

@@ -282,12 +282,11 @@ class ChatInteractionTest {
         chat()
         val first = compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?")
         val y = first.fetchSemanticsNode().boundsInRoot.top
-        compose.onNodeWithContentDescription("Files").performClick()
-        compose.onNodeWithTag("tab-Files").assertIsSelected()
+        compose.onNodeWithTag("tab-Library").performClick()
+        compose.onNodeWithTag("tab-Library").assertIsSelected()
         compose.onNodeWithTag("tab-Chat").assertIsNotSelected()
         compose.onNodeWithContentDescription("Routines").performClick().assertIsSelected()
         compose.onNodeWithText("Morning brief").assertIsDisplayed()
-        compose.onNodeWithText("Last run", substring = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Chat").performClick().assertIsSelected()
         compose.waitForIdle()
         assertEquals(y, first.fetchSemanticsNode().boundsInRoot.top, 1f)
@@ -304,6 +303,8 @@ class ChatInteractionTest {
         chat()
         compose.onNodeWithTag("tab-Routines").performClick()
         compose.onNodeWithText("Morning brief").assertIsDisplayed()
+        compose.onNodeWithText("Weekly review").assertDoesNotExist()
+        compose.onNodeWithTag("routines-Paused").performClick()
         compose.onNodeWithText("Weekly review").assertIsDisplayed()
     }
 

@@ -314,6 +314,7 @@ fun MossApp(
                         }
                     }
                 }
+                val places = remember { BotPlacesBar(context, sample == null) }
                 val recent = remember { RecentConversation(context, "bots", hostID, sample == null) }
                 LaunchedEffect(bots) { bots.run() }
                 var opened by remember { mutableStateOf(hostEpoch == 0 && launch.screen != AppLaunch.Screen.home) }
@@ -361,13 +362,13 @@ fun MossApp(
                                     if (stack.last() is MossDest.Conversation) stack.removeAt(stack.lastIndex)
                                     stack.add(MossDest.Conversation(bot, target))
                                 }
-                                if (!opened && (!bots.loaded || bots.rows.isNotEmpty())) {
+                                if (dest == MossDest.Search) BotSearch(bots, { pick(it, null) }, ::pick) { stack.removeAt(stack.lastIndex) }
+                                else if (!opened && (!bots.loaded || bots.rows.isNotEmpty())) {
                                     Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { Loading { bots.load() } }
                                 } else BotsScreen(bots, cards, computerName,
                                 botSettings = { stack.add(MossDest.Preferences(it)) },
                                 onSettings = { reopenSettings = true; stack.add(MossDest.Settings) }, onBell = { stack.add(MossDest.NeedsYou) },
                                 onNew = { showNewBot = true }, onOpen = { pick(it, null) }, onMatch = ::pick,
-                                dismiss = if (dest == MossDest.Search) ({ stack.removeAt(stack.lastIndex); Unit }) else null,
                                 notices = notices, onNotices = { stack.add(MossDest.Notices) })
                             }
                             MossDest.Notices -> NoticesScreen(notices) { stack.removeAt(stack.lastIndex) }
@@ -378,19 +379,29 @@ fun MossApp(
                                 }
                                 val currentBot = bots.rows.firstOrNull { it.id == dest.bot.id }?.bot ?: dest.bot
                                 var tab by rememberSaveable(dest.bot.id) { mutableStateOf(PhoneTab.Chat) }
+                                /** Of the blocks, the one that is open in their tab. */
+                                var place by rememberSaveable(dest.bot.id) { mutableStateOf<PhoneTab?>(null) }
                                 val holder = rememberSaveableStateHolder()
                                 LaunchedEffect(model) { model.run() }
                                 DisposableEffect(model) { onDispose { model.blocks.close() } }
-                                BackHandler(tab != PhoneTab.Chat) { tab = PhoneTab.Chat }
-                                PhoneTabs(botTabs, tab, { tab = it }) {
+                                BackHandler(tab != PhoneTab.Chat) { if (tab == PhoneTab.More && place != null) place = null else tab = PhoneTab.Chat }
+                                LaunchedEffect(places.tabs) { if (tab !in places.tabs) tab = PhoneTab.More }
+                                PhoneTabs(places.tabs, tab, { if (it == tab) place = null; tab = it }) {
                                     BotDrawer(bots, cards, dest.bot.id, botSettings = { stack.add(MossDest.Preferences(it)) },
                                         onSettings = { reopenSettings = true; stack.add(MossDest.Settings) },
                                         onNew = { showNewBot = true },
                                         pick = { if (it.id != dest.bot.id) stack[stack.lastIndex] = MossDest.Conversation(it) }) { open ->
-                                        holder.SaveableStateProvider(tab.name) {
-                                            when (tab) {
-                                                PhoneTab.Routines -> BotRoutines(currentBot, client, open) { tab = PhoneTab.Chat }
-                                                PhoneTab.Files -> BotFiles(model, client, open)
+                                        val shown = if (tab == PhoneTab.More) place ?: PhoneTab.More else tab
+                                        val nav: @Composable () -> Unit = { if (tab == PhoneTab.More) RoundButton(MossIcon.ArrowLeft.vector, "Back") { place = null } else PanelButton(open, rail = true) }
+                                        holder.SaveableStateProvider(shown.name) {
+                                            when (shown) {
+                                                PhoneTab.More -> BotPlacesPage(currentBot, places, open, onSettings = { reopenSettings = true; stack.add(MossDest.Settings) }, onSearch = { stack.add(MossDest.Search) }) { place = it }
+                                                PhoneTab.Routines -> BotRoutines(currentBot, client, nav) { tab = PhoneTab.Chat }
+                                                PhoneTab.Library -> LibraryPage(client, nav)
+                                                PhoneTab.Agents -> AgentsPage(client, cards, hostID, nav)
+                                                PhoneTab.Computer -> ComputersPage(settings, nav)
+                                                PhoneTab.Screen -> BotScreenPage(currentBot, model, nav) { model.watchModel()?.let { stack.add(MossDest.Browser(it)) } }
+                                                PhoneTab.Plugins -> SettingsScreen(settings, "MOSS", onUnpaired = {}, onBack = { if (tab == PhoneTab.More) place = null else tab = PhoneTab.Chat }, cards = cards, only = "plugins", nav = nav)
                                                 else -> ConversationScreen(model, cards, onBack = open, preset = launch.composer, hosted = true,
                                                     startsAtTop = launch.scrollTop, scrollTo = dest.target ?: launch.scrollTo, scrollBy = launch.scrollBy,
                                                     privateClient = client,

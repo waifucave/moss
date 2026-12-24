@@ -77,7 +77,7 @@ import java.util.TimeZone
 /** One picture: which app, what it was launched to show, and the text scale. `waitFor` is a text the screen shows once its work off the main thread is done. */
 data class Picture(val name: String, val code: Boolean, val launch: FakeLaunch, val fontScale: Float = 1f, val press: String? = null, val waitFor: String? = null, val scroll: String? = null, val path: List<String> = emptyList())
 
-private fun moss(name: String, launch: FakeLaunch, fontScale: Float = 1f, press: String? = null, waitFor: String? = null) = Picture("moss-$name", false, launch.still(), fontScale, press, waitFor)
+private fun moss(name: String, launch: FakeLaunch, fontScale: Float = 1f, press: String? = null, waitFor: String? = null, path: List<String> = emptyList()) = Picture("moss-$name", false, launch.still(), fontScale, press, waitFor, path = path)
 private fun code(name: String, launch: FakeLaunch, fontScale: Float = 1f, waitFor: String? = null) = Picture("code-$name", true, launch.still(), fontScale, waitFor = waitFor)
 
 /** Settings' own pages of the paired environment, opened by pressing their rows. */
@@ -180,11 +180,20 @@ val PICTURES = listOf(
     code("55-empty-home", FakeLaunch.of(scenario = Scenario.quiet)),
     Picture("code-56-canvas", true, FakeLaunch.of(scenario = Scenario.quiet).still(), press = "Canvas"),
     Picture("code-57-environments", true, FakeLaunch.of(scenario = Scenario.longNames).still(), press = "Environments"),
-    moss("75-files", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Files"),
+    moss("places", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More"),
+    moss("places-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), fontScale = 2f, press = "tab-More"),
+    moss("places-menu", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("hold-place")),
+    moss("place-agents", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("place-Agents")),
+    moss("place-computer", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("place-Computer")),
+    moss("place-screen", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("place-Screen")),
+    moss("place-plugins", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("place-Plugins")),
+    moss("search", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("places-search")),
+    moss("search-chats", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("places-search", "search-Chats")),
+    moss("search-links", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "tab-More", path = listOf("places-search", "search-Links")),
     // An environment's screen: its row, one this phone isn't paired with, and which one when several are there.
     Picture("code-90-environment-screen-row", true, FakeLaunch.of(scenario = Scenario.longNames).still(), press = "Environments", path = listOf("environment-Studio")),
     Picture("code-91-environment-screen-unpaired", true, FakeLaunch.of(scenario = Scenario.longNames).still(), press = "Environments", path = listOf("environment-Mac mini", "environment-screen")),
-    Picture("moss-90-environment-screen-which", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.multiHost).still(), press = "Files", path = listOf("environment-screen")),
+    Picture("moss-90-environment-screen-which", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.multiHost).still(), press = "tab-More", path = listOf("place-Computer")),
     moss("76-chat-tabs", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
     moss("68-quoted", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
     moss("69-reply", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "swipe-message"),
@@ -530,7 +539,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     }
                     val client = remember {
                         sampleClient.also { fake ->
-                            if (picture.name.startsWith("moss-chat-") || picture.name.startsWith("moss-kind-")) chatPicture(picture.name, fake)
+                            if (listOf("chat-", "kind-", "place-").any { picture.name.startsWith("moss-$it") }) chatPicture(picture.name, fake)
                             if (picture.name.startsWith("moss-ink-")) fake.setFace("juniper", BotFaceSpec(shape = "tile", color = "ink", eyes = "round"))
                             if (picture.name == "moss-ink-chat") {
                                 val now = com.waifucave.moss.phone.client.SampleData.now
@@ -632,11 +641,10 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.onNodeWithContentDescription("Session actions").performClick()
                     compose.onNodeWithText("Finish project").performClick()
                 }
+                "tab-More" -> compose.onNodeWithTag(it).performClick()
                 "library" -> {
-                    compose.onNodeWithContentDescription("Files").performClick()
-                    compose.waitUntil(10_000) { compose.onAllNodesWithText("All files").fetchSemanticsNodes().isNotEmpty() }
-                    compose.onNodeWithText("All files").performClick()
-                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Trip plan.pdf", substring = true).fetchSemanticsNodes().isNotEmpty() }
+                    compose.onNodeWithTag("tab-Library").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Trip plan", substring = true).fetchSemanticsNodes().isNotEmpty() }
                 }
                 "side-chats" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()
@@ -704,7 +712,16 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         }
         if (picture.name == "moss-new-bot-task") compose.onNodeWithTag("new-bot-task").performTextInput("Plan our meals for the week and write the shopping list. We don't eat fish.")
         if (picture.name == "moss-bot-instructions") { compose.onNodeWithText("Instructions").performClick(); compose.waitForIdle() }
-        picture.path.forEach { tag -> compose.onNodeWithTag(tag).performScrollTo().performClick(); compose.waitForIdle() }
+        picture.path.forEach { tag ->
+            if (tag == "hold-place") compose.onNodeWithTag("place-Library").performTouchInput { longClick() }
+            else {
+                compose.waitUntil(10_000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+                // (What isn't in anything that scrolls is where it is.)
+                if (picture.press != "tab-More") compose.onNodeWithTag(tag).performScrollTo()
+                compose.onNodeWithTag(tag).performClick()
+            }
+            compose.waitForIdle()
+        }
         picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
         compose.waitForIdle()
@@ -731,6 +748,7 @@ private fun chatPicture(name: String, fake: FakeEngineClient) {
             ChatMessage("s_alpha#1", me, "How far are you with the site?", now - 90_000),
             ChatMessage("s_alpha#2", bot, "The settings page has its new form. The agent is on the tests now.\n\n```moss-bot\n{\"type\":\"session\",\"id\":\"c2\",\"title\":\"Settings page\"}\n```\n\nTwo pages to read on the way:\n\n" +
                 "```moss-bot\n{\"type\":\"links\",\"items\":[{\"title\":\"Forms that forgive\",\"caption\":\"What to check, and when\",\"url\":\"https://example.org/forms\"},{\"title\":\"Names of things in a settings page, all of them\",\"url\":\"https://example.org/names\"}]}\n```", now - 60_000)))
+        name == "moss-place-agents" -> fake.startAgents(SampleData.botAgents)
         name == "moss-chat-files" -> {
             KeptFileSamples.states.forEach { fake.keptStates[it.id] = it }
             fake.setConversation("s_alpha", KeptFileSamples.statesConversation)

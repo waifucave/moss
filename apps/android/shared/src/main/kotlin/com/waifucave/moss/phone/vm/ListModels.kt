@@ -188,7 +188,11 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
     }
 
     /** Search each bot's newest page before reading the next round of older pages. */
-    suspend fun search(text: String, found: (Bot, ChatMessage) -> Unit): Boolean {
+    suspend fun search(text: String, found: (Bot, ChatMessage) -> Unit): Boolean =
+        everythingSaid { bot, page -> for (m in page) if (m.text.contains(text, true)) found(bot, m) }
+
+    /** Everything that was said to and by every bot, a page at a time and the newest page of each first; false: some of it couldn't be read. */
+    suspend fun everythingSaid(page: (Bot, List<ChatMessage>) -> Unit): Boolean {
         var complete = true
         var pages = rows.map { it.bot to (null as Long?) }
         while (pages.isNotEmpty()) {
@@ -197,9 +201,7 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
                 kotlinx.coroutines.yield()
                 try {
                     val (messages, cursor) = client.searchPage(bot.id, before)
-                    for (m in messages.asReversed()) {
-                        if (m.role != MessageRole.note && m.role != MessageRole.thinking && m.text.contains(text, true)) found(bot, m)
-                    }
+                    page(bot, messages.asReversed().filter { it.role != MessageRole.note && it.role != MessageRole.thinking && !it.forBot })
                     if (cursor != null && (before == null || cursor < before)) next.add(bot to cursor)
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { complete = false }
             }
