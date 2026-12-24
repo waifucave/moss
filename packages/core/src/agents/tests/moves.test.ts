@@ -1,6 +1,7 @@
 // Moving a coding session (agents/moves.ts, move-halves.ts, AgentManager.moveSession) between two environments, each with a real
 // manager, a real session host and a home of its own, over an in-memory link: what arrives, what the agent is told, that a
 // failure at any step leaves the session working where it was, and that nothing of it is left on the other side.
+import { projectRecords } from "../../sessions/wire";
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { keepEditLines, readEditLines, stretch } from "../../diffs/edit-lines";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -9,7 +10,7 @@ import { dirname, join } from "node:path";
 import { STAGE_FILE_CHUNK_BYTES, type AgentPlaceCall, type MoveState } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import { hostForSync } from "../../daemon-session-sync";
-import { DurableSessionHost } from "../../sessions/durable-host";
+import { DurableSessionHost, HANDED_META } from "../../sessions/durable-host";
 import { SessionRecordSync } from "../../sync/session-records";
 import { hostOs } from "../../tree/names";
 import { MoveHalves } from "../move-halves";
@@ -17,7 +18,7 @@ import { SessionMoves } from "../moves";
 import { Besides } from "../beside";
 import { AnyPlace, OlderPlace, StartPlaces } from "../places";
 import { agentMethods } from "../rpc";
-import { HandOver } from "../hand-over";
+import { Handed, HandOver } from "../hand-over";
 import { markMoving, readAgentRecord } from "../records";
 import { putThere, SentFiles } from "../sent-files";
 import { sessionMetaPath } from "../../sessions/ids";
@@ -389,6 +390,61 @@ describe("a session moved", () => {
       for (const [method, params] of [["session.interrupt", { id }], ["session.setModel", { id, model: "m" }], ["session.setLevel", { id, level: "ask" }], ["session.setConfig", { id, option: "mode", value: "plan" }], ["session.compact", { id }], ["session.resend", { session: id }], ["session.answer", { id, callId: "q", answers: {} }]] as const) {
         expect([method, await w.press(method, params)]).toEqual([method, away]);
       }
+    });
+
+    test("pinned answers go along, and one pinned or taken off on either environment is told to the other", async () => {
+      const w = world();
+      const id = await session(w);
+      const answer = projectRecords(w.host.history(id), { kind: "coding" }).find((e) => e.type === "assistant_message")!;
+      const pin = (press: (method: string, params: Record<string, unknown>) => Promise<unknown>, on: boolean) => { w.p.a.clock.advance(1_000); w.p.b.clock.advance(1_000); return press("session.pin", { id, seq: answer.seq, on }); };
+      expect(await pin(w.press, true)).toEqual({ ok: true });
+      expect(w.host.pins(id)).toEqual([{ seq: answer.seq, at: answer.ts, text: String(answer["text"]).split("\n")[0]! }]);
+      w.moves.start(id, "Laptop", false);
+      await settled(w, id, "ready", "failed");
+      w.moves.go(id, []);
+      await settled(w, id, "done", "failed", "waiting");
+      expect(w.there.host.pins(id)).toEqual(w.host.pins(id));
+      const both = (n: number) => waitFor(() => w.host.pins(id).length === n && w.there.host.pins(id).length === n, `${n} on both`);
+      await pin(w.press, false);
+      await both(0);
+      expect(w.there.host.get(id)!.pins).toBeUndefined();
+      await pin(w.there.press, true);
+      await both(1);
+    });
+
+    test("what goes with a session is all there as it arrives, before anything is told: its pins and how far it was seen among it", async () => {
+      expect(Object.keys(Handed.shape.meta.shape).sort()).toEqual([...HANDED_META].sort());
+      const w = world();
+      const id = await session(w);
+      const records = projectRecords(w.host.history(id), { kind: "coding" });
+      const answer = records.find((e) => e.type === "assistant_message")!;
+      await w.press("session.pin", { id, seq: answer.seq, on: true });
+      await w.press("session.read", { id, upTo: answer.seq });
+      const arrived: unknown[] = [];
+      w.there.host.watch((v) => { if (v.id === id && arrived.length === 0 && w.there.host.keptHere(id)) arrived.push({ seen: v.seen, pins: w.there.host.pins(id).map((p) => p.seq) }); });
+      w.moves.start(id, "Laptop", false);
+      await settled(w, id, "ready", "failed");
+      const seen = w.host.get(id)!.seen;
+      w.moves.go(id, []);
+      await settled(w, id, "done", "failed", "waiting");
+      expect([arrived, seen! >= answer.seq!]).toEqual([[{ seen, pins: [answer.seq] }], true]);
+    });
+
+    test("how far the person has read goes along and is told to the other, from whichever environment read further", async () => {
+      const w = world();
+      const id = await session(w);
+      const end = projectRecords(w.host.history(id), { kind: "coding" }).at(-1)!.seq!;
+      w.moves.start(id, "Laptop", false);
+      await settled(w, id, "ready", "failed");
+      w.moves.go(id, []);
+      await settled(w, id, "done", "failed", "waiting");
+      const from = w.host.get(id)!.seen;
+      expect([w.there.host.get(id)!.seen, from! < end]).toEqual([from, true]);
+      expect(await w.press("session.read", { id, upTo: end })).toEqual({ ok: true });
+      await waitFor(() => w.there.host.get(id)!.seen === end, "read there too");
+      await w.there.press("session.read", { id, upTo: from });
+      await w.there.press("session.read", { id });
+      expect([w.host.get(id)!.seen, w.there.host.get(id)!.seen]).toEqual([end, end]);
     });
 
     test("name, pin, archive and how much it shows: the last change wins, whichever computer it was made on, away or not", async () => {

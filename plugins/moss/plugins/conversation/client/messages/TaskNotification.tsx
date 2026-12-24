@@ -13,19 +13,14 @@ export function TaskNotification({ item, ctx }: { item: TaskNotificationItem; ct
   const { task } = item;
   const facts: string[] = [];
   if (task.computer) facts.push(S.toolOnComputer(task.computer));
-  if (item.durationMs !== undefined) facts.push(formatDuration(item.durationMs));
+  if (item.durationMs !== undefined && task.kind === "command") facts.push(formatDuration(item.durationMs));
   if (task.kind === "command" && typeof task.exitCode === "number") facts.push(S.taskExitCode(task.exitCode));
   if (task.kind === "agent" && task.backend) facts.unshift(task.backend);
-  const title = task.kind === "agent" ? <><bdi className="cl-conv-folded__name">{task.name}</bdi> {END_PHRASE[endOfItem(item)]}</> : S.taskCommandStatus[item.status];
+  const title = task.kind === "agent" ? `${S.agentEnds} ${END_PHRASE[endOfItem(item)]}` : S.taskCommandStatus[item.status];
   const openAgent = task.kind === "agent" ? ctx.actions.onOpenAgent : undefined;
   const openFile = ctx.actions.onOpenFile;
   const foot = (
     <>
-      {openAgent && task.kind === "agent" && (
-        <button type="button" className="cl-conv-link-button" onClick={() => openAgent(task.agentId)}>
-          {S.taskOpenTab}
-        </button>
-      )}
       {item.transcriptPath && openFile && (
         <button type="button" className="cl-conv-link-button" onClick={() => openFile(item.transcriptPath ?? "")} title={item.transcriptPath}>
           {S.taskOpenTranscript}
@@ -35,7 +30,7 @@ export function TaskNotification({ item, ctx }: { item: TaskNotificationItem; ct
   );
   return (
     <section className="cl-conv-report" data-kind="task-notification" data-status={item.status}>
-      <Folded title={title} foot={foot} {...(facts.length > 0 ? { facts: facts.join(" · ") } : {})}>
+      <Folded title={title} foot={foot} {...(task.kind === "agent" ? { name: { text: task.name, ...(openAgent ? { onOpen: () => openAgent(task.agentId) } : {}) } } : {})} {...(task.kind === "agent" && item.durationMs !== undefined ? { after: S.took(formatDuration(item.durationMs)) } : {})} {...(facts.length > 0 ? { facts: facts.join(" · ") } : {})}>
         {task.kind === "command" && <code className="cl-conv-event__command">{task.command}</code>}
         {item.report && (
           <div className="cl-conv-md">

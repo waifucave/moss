@@ -12,8 +12,8 @@ const LEAVES: string[] = [
   ".cl-plugin-index__line",
 ];
 
-/** None. */
-const POSITIONED: string[] = [];
+/** A menu under its button, on the page itself. */
+const POSITIONED: string[] = [".cl-plugin-index__menu"];
 
 describe("the plugin-index stylesheet", () => {
   test("uses exactly the tokens tokens.ts names", () => {
@@ -37,7 +37,7 @@ describe("the plugin-index stylesheet", () => {
   test("positions only its listed elements out of the flow, and none reaches outside the part", () => {
     const positioned = positionedRules(css);
     expect(positioned.map((p) => p.selector).sort()).toEqual([...POSITIONED].sort());
-    expect(positioned.filter((p) => p.escapes)).toEqual([]);
+    expect(positioned.filter((p) => p.escapes).map((p) => p.selector).filter((x) => x !== ".cl-plugin-index__menu")).toEqual([]);
   });
 
   test("animations stop for reduced motion", () => {

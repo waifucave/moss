@@ -14,6 +14,17 @@ interface Phrase {
 
 const p = (past: string, doing: string, base: string, one: string, many: string): Phrase => ({ past, doing, base, one, many });
 
+/** What a call of the computer use tools does (`ToolCall.does`): their own names (`js`) say nothing to a person. */
+const COMPUTER_USE = { browser: "does:browser", computer: "does:computer", reset: "does:reset" } as const;
+
+/** What a computer use call works with, by its script: a browser's pages, or the computer's apps. Undefined for any other tool. */
+export function computerUse(name: string, args: { code?: unknown }): string | undefined {
+  const tool = /^(?:mcp__)?opensky(?:__|\.)(js|js_reset)$/.exec(name)?.[1];
+  if (tool === undefined) return undefined;
+  if (tool === "js_reset") return COMPUTER_USE.reset;
+  return typeof args.code === "string" && /\b(?:browsers?|tabs?|chrome|safari|https?:)/i.test(args.code) ? COMPUTER_USE.browser : COMPUTER_USE.computer;
+}
+
 /** The core tools (spec §6.7) and the tools we ship under `mcp__moss__` (spec §5.3). */
 const PHRASES: Record<string, Phrase> = {
   exec: p("ran", "running", "run", "a script", "# scripts"),
@@ -42,6 +53,9 @@ const PHRASES: Record<string, Phrase> = {
   mcp__moss__WebSearch: p("searched", "searching", "search", "the web", "the web # times"),
   mcp__moss__WebFetch: p("fetched", "fetching", "fetch", "a page", "# pages"),
   mcp__moss__Browser: p("used", "using", "use", "the browser", "the browser # times"),
+  [COMPUTER_USE.browser]: p("used", "using", "use", "your browser", "your browser # times"),
+  [COMPUTER_USE.computer]: p("used", "using", "use", "the computer", "the computer # times"),
+  [COMPUTER_USE.reset]: p("cleared", "clearing", "clear", "its computer use", "its computer use # times"),
 };
 
 /** The tool a call's name says: itself when it is one of ours, or its first word when an agent put what it touches after it. */
@@ -52,6 +66,9 @@ export function knownTool(name: string): string | undefined {
   const word = /^([A-Za-z]+)\s/.exec(name)?.[1];
   return word !== undefined && Object.hasOwn(PHRASES, word) ? word : undefined;
 }
+
+/** A connector's name as a person reads it: `google-drive` is "Google drive". */
+const connectorName = (namespace: string): string => { const words = (namespace.replace(/^mcp-+|-+mcp$/g, "") || namespace).replace(/-+/g, " ").trim(); return words.charAt(0).toUpperCase() + words.slice(1); };
 
 /** `mcp__<namespace>__<Tool>` split, or null for any other name. */
 export function splitPluginTool(name: string): { namespace: string; tool: string } | null {
@@ -96,7 +113,8 @@ function phraseFor(name: string, full = false): Phrase {
   const bridged = /^mcp__([A-Z][A-Za-z]*)$/.exec(name);
   if (bridged && PHRASES[bridged[1] ?? ""]) return PHRASES[bridged[1] ?? ""]!;
   const plugin = splitPluginTool(name);
-  const thing = plugin ? `${plugin.tool.replace(/_+/g, " ")} (${plugin.namespace})` : full ? name : shortenPaths(name);
+  // An unknown connector's tool: whose it is, and its name. One of MOSS's own needs no owner.
+  const thing = plugin ? (plugin.namespace === "moss" ? toolWords(name) : `${connectorName(plugin.namespace)}'s ${plugin.tool.replace(/_+/g, " ")}`) : full ? name : shortenPaths(name);
   return p("used", "using", "use", thing, `${thing} # times`);
 }
 
@@ -171,7 +189,7 @@ export function stretches(calls: readonly ToolCall[]): { name: string; form: Phr
   for (const call of calls) {
     const form = formOf(call.status);
     // Whatever tool it was, a call that changed files is one kind of step.
-    const name = form === "done" && call.edits !== undefined ? EDITED : call.tool ?? call.name;
+    const name = form === "done" && call.edits !== undefined ? EDITED : call.does ?? call.tool ?? call.name;
     const kind = out.find((s) => s.name === name && s.form === form);
     if (kind) kind.calls.push(call);
     else out.push({ name, form, calls: [call] });
@@ -185,8 +203,8 @@ export const SUMMARY_FRAGMENTS = 3;
 const scriptNames = new Map(Object.keys(PHRASES).map((name) => [name.toLowerCase(), name]));
 
 /** A bot uses host spellings ("read"), a coding session runtime spellings ("Read"). */
-export function scriptAction({ name, status, callId, edits }: ToolCall): ToolCall {
-  return { name: scriptNames.get(name.toLowerCase()) ?? name, status, callId, ...(edits !== undefined ? { edits } : {}) };
+export function scriptAction({ name, status, callId, edits, does }: ToolCall): ToolCall {
+  return { name: scriptNames.get(name.toLowerCase()) ?? name, status, callId, ...(does !== undefined ? { does } : {}), ...(edits !== undefined ? { edits } : {}) };
 }
 
 /** The whole run as one summary line, first letter capitalized: "Ran a command, edited 2 files, and

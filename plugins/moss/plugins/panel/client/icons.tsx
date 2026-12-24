@@ -21,6 +21,7 @@ export const IconBranch = iconComponent("branch", 16, "cl-panel-icon");
 export const IconPage = iconComponent("file-text", 16, "cl-panel-icon");
 export const IconFile = iconComponent("file", 16, "cl-panel-icon");
 export const IconImage = iconComponent("image", 16, "cl-panel-icon");
+export const IconPinRow = iconComponent("pin", 16, "cl-panel-icon");
 export const IconDiffRow = iconComponent("file-diff", 16, "cl-panel-icon");
 export const IconPullRequest = iconComponent("pull-request", 16, "cl-panel-icon");
 export const IconMerged = iconComponent("merge", 16, "cl-panel-icon");
