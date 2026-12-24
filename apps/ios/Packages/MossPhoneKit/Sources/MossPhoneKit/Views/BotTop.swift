@@ -70,7 +70,7 @@ struct BotTopBar: View {
                     // The chevron says that a press opens something: the bot's look and its name.
                     HStack(spacing: 2) {
                         Text(bot.name)
-                            .font(.headline)
+                            .font(.body)
                             .foregroundStyle(.primary)
                             .fadesWhenLong(wrapLines: 1)
                         MossGlyph(.chevronRight, size: 14).foregroundStyle(Theme.subtle)

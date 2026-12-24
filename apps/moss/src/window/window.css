@@ -763,7 +763,7 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .soft-edge--top { top: 0; height: 118px; border-top-left-radius: inherit; border-top-right-radius: inherit; }
 .soft-edge--foot { --in: to bottom; bottom: 0; height: calc(var(--cl-dock-height, 70px) + 10px); border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
 /* It reaches over the button to the end while that is there. */
-.conversation:has(> .jump:not([data-gone])) > .soft-edge--foot { height: calc(var(--cl-dock-height, 70px) + 53px); }
+.conversation:has(> .jump:not([data-gone])) > .soft-edge--foot { height: calc(var(--cl-dock-height, 70px) + 50px); }
 .soft-edge > i, .soft-edge::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .soft-edge > i:nth-child(1) { backdrop-filter: blur(1px); mask-image: linear-gradient(var(--in), transparent, rgb(0 0 0 / 55%) 10px, rgb(0 0 0 / 70%) 26px, rgb(0 0 0 / 80%) 48px, #000 72px); }
 .soft-edge > i:nth-child(2) { backdrop-filter: blur(2.2px); mask-image: linear-gradient(var(--in), transparent 22px, rgb(0 0 0 / 56%) 54px, rgb(0 0 0 / 77%) 72px, rgb(0 0 0 / 84%) 90px); }
@@ -780,7 +780,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .conversation[data-floating] .conversation__capsule { padding: 6px 9px 6px 16px; }
 .conversation__capsule > svg { flex: none; color: var(--muted); }
 .conversation__capsule:active { scale: 1.04; }
-.conversation__who h1 { font-size: 17px; font-weight: 600; }
+.conversation__who h1 { font-size: var(--moss-font-size-body, 15px); font-weight: 400; } /* as the messages' words */
 .conversation[data-floating]:not(:has(.card)) .conversation__capsule, .round-button { background: var(--glass-fill); backdrop-filter: blur(14px) saturate(1.8); box-shadow: inset 0 0 0 1px var(--glass-rim), inset 0 1px 0 var(--glass-light), var(--glass-shadow); }
 /* As far from the window's top as from its side. */
 .conversation__actions { position: relative; padding-top: 12px; align-self: start; }
@@ -812,8 +812,8 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .messages__time { align-self: center; margin: 20px 0 12px; color: var(--muted); font-size: 12px; }
 /* The way back to the end, over the message box while the person reads further up: an arrow, dots while the bot thinks, "Answer" once one came. */
 .jump {
-  position: absolute; white-space: nowrap; bottom: calc(var(--cl-dock-height, 70px) + 2px); left: 50%; translate: -50% 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; min-width: 44px; height: 44px; padding: 0;
-  border: 0; border-radius: 22px; background: var(--glass-fill); backdrop-filter: blur(14px) saturate(1.8); box-shadow: inset 0 0 0 1px var(--glass-rim), inset 0 1px 0 var(--glass-light), var(--glass-shadow); color: var(--text); font: inherit; font-size: 15px; font-weight: 600;
+  position: absolute; white-space: nowrap; bottom: calc(var(--cl-dock-height, 70px) + 2px); left: 50%; translate: -50% 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; min-width: 41px; height: 41px; /* a bubble of one line */ padding: 0;
+  border: 0; border-radius: 20.5px; background: var(--glass-fill); backdrop-filter: blur(14px) saturate(1.8); box-shadow: inset 0 0 0 1px var(--glass-rim), inset 0 1px 0 var(--glass-light), var(--glass-shadow); color: var(--text); font: inherit; font-size: 15px; font-weight: 600;
 }
 .jump:is([data-jump="answer"], [data-jump="thinking"]) { padding: 0 18px; }
 .jump[data-jump="thinking"] { gap: 3.3px; }
