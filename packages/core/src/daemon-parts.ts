@@ -106,6 +106,7 @@ import { nodeParts, type SafetyReviewer } from "./computers/node-parts";
 import type { HolderNoticeAbout } from "./computers/fenced-executor";
 import type { EngineNoticeStore } from "./engine-notices/store";
 import { appTerminals } from "./computers/app-terminals";
+import { TerminalTabs } from "./computers/terminal-tabs";
 import type { ApprovalBroker } from "./contracts/approval-broker";
 import type { FencedSpawner } from "./fence/spawn";
 import { laneMethodHandlers, type MossHandler } from "./ipc/moss";
@@ -557,6 +558,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     const here = main?.self ?? computer ?? "this-computer";
 
     let node: ComputerNode | undefined;
+    const terminalTabs = new TerminalTabs();
     // The one MossFence and the one approval broker on this computer: the node (its folder tree, its terminals' paste
     // card), the agents and the bot side all go through these, never a copy of their own.
     const fence = new MossFence({
@@ -667,7 +669,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // The terminal panel's methods for this computer's app (lane J's `appTerminals`): the node's terminals, the paste
       // card with them, the output to the connection that opened each one.
       if (input.coreEvent) {
-        const panel = appTerminals({ terminals: n.terminals, coreEvent: input.coreEvent, log: (line) => log(`[environments] ${line}`) });
+        const panel = appTerminals({ terminals: n.terminals, tabs: terminalTabs, coreEvent: input.coreEvent, log: (line) => log(`[environments] ${line}`) });
         Object.assign(input.handlers, panel.handlers);
         closers.push(() => panel.close());
       }
@@ -883,6 +885,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.turnStarted ? { turnStarted: a.turnStarted } : {}),
             ...(a.deviceLine ? { deviceLine: a.deviceLine } : {}),
             ...(a.tellPerson ? { tellPerson: a.tellPerson } : {}),
+            terminals: {
+              tabs: terminalTabs,
+              folder: async (path) => { try { const at = n.tree.resolve(path); return at.computer === here ? at.path : undefined; } catch { return undefined; } },
+            },
             ...(a.memoryFolder ? { memoryFolder: a.memoryFolder } : {}),
             depths: d.host.depths,
             ...(a.plugins?.pluginTools ? { pluginTools: a.plugins.pluginTools } : {}),

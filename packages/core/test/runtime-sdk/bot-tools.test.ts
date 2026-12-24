@@ -94,7 +94,7 @@ async function engine() {
   });
   await daemon.mossParts.ready;
   app = await appConn(daemon.socketPath, readFileSync(join(home, "run", "app.token"), "utf8"));
-  const until = async (what: string, yes: () => boolean): Promise<void> => { for (let i = 0; i < 400; i++) { if (yes()) return; await Bun.sleep(50); } throw new Error(`timed out waiting for ${what}`); };
+  const until = async (what: string, yes: () => boolean | Promise<boolean>): Promise<void> => { for (let i = 0; i < 400; i++) { if (await yes()) return; await Bun.sleep(50); } throw new Error(`timed out waiting for ${what}`); };
   const bot = (await app.request("bot.list", {})).bots[0].mainSession as string;
   const ask = (id: string, text: string) => app!.request("session.send", { id, message: { text, clientMessageId: crypto.randomUUID() } });
   const events = async (id: string): Promise<Record<string, any>[]> => (await app!.request("session.history", { id, limit: 500 })).events;
@@ -178,4 +178,32 @@ test("a coding session keeps its task list and send_file", async () => {
   await w.until("the agent's turn", () => w.api.asked.some((a) => a.text.includes("said-to-the-agent") && a.body.tools !== undefined));
   const first = w.api.asked.find((a) => a.text.includes("said-to-the-agent") && a.body.tools !== undefined)!;
   for (const name of ["TaskCreate", "TaskUpdate", "TaskList", "send_file"]) expect(loaded(first)).toContain(name);
+});
+
+test.skipIf(process.platform === "win32")("a coding session finds Terminal and reads what the person ran in the tab beside it", async () => {
+  const w = await engine();
+  const mark = "what-did-i-just-run";
+  const said = (m: string) => (w.api.asked.some((a) => a.text.includes(m)) ? w.results(m) : []);
+  w.api.answer("open-the-session", { say: "Here." });
+  const { session: sessionId } = await app!.request("agent.start", { backend: "moss-code", computer: "Studio", root: "home/Studio/work", prompt: "open-the-session", clientMessageId: crypto.randomUUID() });
+  await w.until("the first turn", async () => (await w.events(sessionId)).some((e) => e.type === "turn_completed" || e.type === "turn_ended"));
+  const first = w.api.asked.find((a) => a.text.includes("open-the-session") && a.body.tools !== undefined)!;
+  expect(loaded(first).some((n) => n.endsWith("Terminal"))).toBe(false);
+  const { terminalId } = await app!.request("terminal.open", { computer: "Studio", cwd: "home/Studio/work", session: sessionId, cols: 80, rows: 24 });
+  await app!.request("terminal.write", { terminalId, data: "echo sum=$((40+2)); cat no-such-file\r" });
+  const name = `mcp__${/mcp__(moss_[0-9a-f]+)__ListSessions/.exec(first.text)![1]}__Terminal`;
+  w.api.answer(mark, { call: "Glossary", input: { query: "terminal", load: "Terminal" } }, { call: name, input: { do: "list" } }, { call: name, input: { do: "read", wait_ms: 4_000 } });
+  await w.ask(sessionId, mark);
+  await w.until("the read", () => said(mark).length === 3);
+  const [, listed, read] = w.results(mark);
+  expect(listed).toContain(terminalId);
+  expect(read).toContain("sum=42");
+  expect(read).toContain("No such file or directory");
+  expect(read).not.toContain("\u001b");
+  // Closed by the person: no longer there for the agent.
+  await app!.request("terminal.close", { terminalId });
+  w.api.answer("and-now", { call: name, input: { do: "list" } });
+  await w.ask(sessionId, "and-now");
+  await w.until("the second list", () => said("and-now").length === 4);
+  expect(w.results("and-now")[3]).toContain("No terminal tab is open");
 });

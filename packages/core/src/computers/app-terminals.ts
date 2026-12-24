@@ -13,6 +13,7 @@ import type { CoreEventInput, CoreEventOptions } from "../ipc/core-events";
 import { MethodError, toMethodError } from "../rpc/handler";
 import { ERR } from "@waifucave/moss-protocol";
 import type { TerminalRouter } from "../tree/terminals";
+import type { TerminalTabs } from "./terminal-tabs";
 
 const M = COMPUTERS_METHODS;
 
@@ -20,6 +21,8 @@ export interface AppTerminalsOptions {
   terminals: Pick<TerminalRouter, "open" | "write" | "resize" | "close" | "onOutput">;
   /** The MOSS server's `core.event` sender (`MossServer.coreEvent`), which routes each event by its rules. */
   coreEvent: (event: CoreEventInput, opts?: CoreEventOptions) => number;
+  /** What stands in each tab, for the agent of its session (`terminal-tabs.ts`): told of a tab from its opening until the window closes it, its shell's end between. */
+  tabs?: Pick<TerminalTabs, "opened" | "output" | "closed">;
   log?: (line: string) => void;
 }
 
@@ -30,6 +33,7 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
   const offOutput = o.terminals.onOutput((out) => {
     const conn = owners.get(out.terminalId);
     if (!conn) return;
+    o.tabs?.output(out);
     o.coreEvent({ type: "terminal_output", terminalId: out.terminalId, data: out.data, ...(out.exited ? { exited: out.exited } : {}), ...(out.pipes ? { pipes: true as const } : {}) }, { to: (c) => c === conn });
     if (out.exited) {
       owners.delete(out.terminalId);
@@ -37,6 +41,7 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
     }
   });
   const followKey = (id: string) => `terminal:${id}`;
+  const tabKey = (id: string) => `terminal-tab:${id}`;
   const parse = <T>(spec: { name: string; params: { safeParse(v: unknown): { success: true; data: T } | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } } } }, raw: unknown): T => {
     const r = spec.params.safeParse(raw);
     if (!r.success) throw new MethodError(ERR.INVALID_PARAMS, `${spec.name}: ${r.error.issues.map((i) => `${i.path.join(".") || "params"}: ${i.message}`).join("; ")}`);
@@ -68,6 +73,9 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
       const as: Caller = conn.caller;
       const { terminalId } = await o.terminals.open({ computer: p.computer, cols: p.cols, rows: p.rows, ...(p.cwd ? { cwd: p.cwd } : {}), ...(p.session ? { session: p.session } : {}) }, as);
       owners.set(terminalId, conn);
+      o.tabs?.opened(terminalId, p.session, p.cwd ?? `home/${p.computer}`);
+      // The tab outlives its shell: it is there until the window closes it, or goes itself.
+      if (o.tabs !== undefined) conn.follows.set(tabKey(terminalId), () => o.tabs!.closed(terminalId));
       // The connection's close ends its terminals.
       conn.follows.set(followKey(terminalId), () => void closeOne(terminalId));
       return { terminalId };
@@ -86,6 +94,8 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
     }),
     [M.terminalClose.name]: wrap(async (conn, raw) => {
       const p = parse(M.terminalClose, raw);
+      conn.follows.get(tabKey(p.terminalId))?.();
+      conn.follows.delete(tabKey(p.terminalId));
       mine(conn, p.terminalId);
       await closeOne(p.terminalId);
       return { ok: true };
