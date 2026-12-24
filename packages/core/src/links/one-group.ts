@@ -252,12 +252,6 @@ export class OneGroup {
       }
       this.#save(s);
       await this.#settle();
-      const now = this.#state();
-      if (this.#again(now)) {
-        this.#save(now);
-        await this.#settle();
-        this.tellAll();
-      }
     });
   }
 
@@ -483,6 +477,8 @@ export class OneGroup {
       s.ins.push(signIn(this.#o.key, s.stay, belongRecordOf(d), gen, 0, after));
       changed = true;
     }
+    // What a member said before this computer had signed for it is read now.
+    if (!s.parted && this.#again(s)) changed = true;
     if (changed) this.#save(s);
     const r = this.#read(s);
     if (r.selfOut) {
