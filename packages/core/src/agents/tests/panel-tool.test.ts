@@ -60,7 +60,7 @@ test("a page goes by the rule of the session's own WebFetch: the same judge, non
   const w = world = new World({
     panel: { show: (_id, what) => void shown.push(what), treePath: () => undefined, closedSite: (url) => (url.includes("closed.example") ? "closed.example" : undefined) },
     pluginTools: {
-      tools: async () => (offered ? [{ name: "moss__WebFetch", description: "Reads a page.", inputSchema: { type: "object" } }] : []),
+      tools: async () => (offered ? [{ name: "web__WebFetch", description: "Reads a page.", inputSchema: { type: "object" } }] : []),
       call: async () => ({ content: [], isError: false }),
       judge: async (_s, _ctx, c) => { judged.push({ served: c.served, input: c.input }); return yes ? { allowed: true } : { allowed: false, message: "The person said no." }; },
     },
@@ -69,7 +69,7 @@ test("a page goes by the rule of the session's own WebFetch: the same judge, non
   const open = async (id: string, url: string) => { const r = await w.manager.bridgeHandlers().call(id, { callId: "c1", tool: "Panel", input: { do: "show", what: "page", url } }); return [r.isError, (r.content[0] as { text: string }).text] as const; };
   const id = await start("m1");
   expect(await open(id, "https://example.com/a")).toEqual([false, expect.stringContaining("beside the conversation")]);
-  expect(judged).toEqual([{ served: "mcp__moss__WebFetch", input: { url: "https://example.com/a" } }]);
+  expect(judged).toEqual([{ served: "mcp__web__WebFetch", input: { url: "https://example.com/a" } }]);
   expect(shown).toEqual([{ what: "page", url: "https://example.com/a" }]);
   yes = false;
   expect(await open(id, "https://example.com/b")).toEqual([true, "The person said no."]);

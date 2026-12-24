@@ -132,8 +132,8 @@ const hostOsOf = (): "macos" | "windows" | "linux" => (process.platform === "dar
  *  in their own runtime. Named here, not imported, so the manager doesn't load the embedded runtime's modules. */
 export const HOOKED_IN_RUNTIME_BACKEND = "moss";
 
-/** The page reader's name on a session's bridge (the web plugin's, served by MOSS's own server). */
-const WEB_FETCH = "moss__WebFetch";
+/** The page reader on a session's bridge (the web plugin's): under its own server's name, and MOSS's own once the runtime lets it be. */
+const WEB_FETCH = ["web__WebFetch", "moss__WebFetch"];
 
 export interface AgentManagerOptions {
   /** The MOSS home: transcripts go under `<home>/bots/<bot>/agents/`. */
@@ -3311,10 +3311,11 @@ export class AgentManager {
               look: async (real) => { try { return (await stat(real)).isFile() ? "file" : "folder"; } catch { return "gone"; } },
               // As the session's own WebFetch of that address: with no such tool here, or nothing to judge it, none is opened.
               mayOpen: async (url) => {
-                if (!(await source.tools(id, this.#facts(e))).some((t) => t.name === WEB_FETCH)) return { allowed: false, message: "This session has no access to web pages, so none was opened." };
+                const fetches = (await source.tools(id, this.#facts(e))).find((t) => WEB_FETCH.includes(t.name))?.name;
+                if (fetches === undefined) return { allowed: false, message: "This session has no access to web pages, so none was opened." };
                 const site = this.#o.panel!.closedSite?.(url, e.rootPath);
                 if (site !== undefined) return { allowed: false, message: `${site} is on the list of domains MOSS never opens for an agent.` };
-                return (await judged({ served: `mcp__${WEB_FETCH}`, input: { url } })) ?? { allowed: false, message: "The page was refused: this environment has no approvals to judge it." };
+                return (await judged({ served: `mcp__${fetches}`, input: { url } })) ?? { allowed: false, message: "The page was refused: this environment has no approvals to judge it." };
               },
             })
             : await terminalCall(this.#o.terminals!.tabs, e.id, c.input, {
