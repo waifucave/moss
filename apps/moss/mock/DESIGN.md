@@ -188,11 +188,25 @@ To build: main gives the file for `handFile` / `onHanded`, `openShown` and the `
 
 A pick makes no bubble of the person's: the bot's next message carries it over its first bubble, as a quote.
 
-## A quote (all devices, the owner's word, 2026-12-24)
+## A reply, and its thread (all devices, the owner's word, 2026-12-24)
 
-Over the bubble that goes on from it, outside: an arrow (down, then right) and the words in quotation marks, 13 medium, grey, beginning 2 after where a bubble's words do; 10 over it, 4 under. The same for a quote (`>`) in a bot's reply. It has no bubble and no line at its side.
+A message can answer an older one, the person's or the bot's. It says which in a line over its bubble; the lines all belong to replies now, and a quote (`>`) in a bot's words is drawn inside its bubble as before.
 
-To build: bots are no longer told of `choices` in a moss-bot block (one in an old message shows as a list); Android.
+| What | How |
+|---|---|
+| The line | over the bubble, on its side: an arrow (down, then right) and the older message's first line, 13 medium, grey, on one line that fades at its end; 10 over it, 2 to 4 under. A picked option's follow-up names the question it was picked in |
+| A press on it | opens the thread over the chat: every message that hangs on the same first one, in order, back to back, just over the message box; the chat behind goes soft and pales. The bell and the bots stay as they are |
+| The message box | stays, says "Reply", and answers the thread's last message (or the one that was held). What is sent joins the thread and the chat; the thread stays open |
+| Closed by | a press beside the messages, or Escape (before it stops the bot) |
+| Begun by | iPad and iPhone: Reply in the menu of a held message, or a pull to the left: the thread opens with that message and the keyboard comes. Mac: not decided (the menu on a right click); inside an open thread it works |
+
+| Also | How |
+|---|---|
+| Corrected | "Edited" under the bubble, 11, grey, where its words begin |
+| Taken back | in the bubble's place its outline alone with "Ember took this message back", grey; it can't be held or answered |
+| A bot's reaction | on the lower outer corner of the person's bubble, as the person's own on a bot's |
+
+The sample is Ember's chat on all three. To build: the engine's own replies, reactions, corrections and take-backs (lane/ctl-bot-thread) in the place of the mockup's marks (`Message.replyTo`, `reaction`, `edited`, `takenBack`; the same names in `ChatMessage`); `send` with the message it answers; a thread whose first messages aren't loaded; bots are no longer told of `choices` in a moss-bot block (one in an old message shows as a list); tests of quotes and picks; Android.
 
 ## A file's card (all devices, the owner's word, 2026-12-24)
 
@@ -221,7 +235,7 @@ A long press (0.35 s) on a bubble, a file's card, a list of links or sessions, o
 |---|---|
 | The piece | stays where it stood, moved only as far as the bar and the menu need room; one taller than the screen gets smaller. It springs in over 0.36 s |
 | Reactions | 10 over it, a glass capsule of 308 by 50, on the bubble's own side: ❤️ 👍 👎 😂 ‼️ ✅ at 27 in 42, and a smile that brings the system's emoji keys (the piece then stands alone over them) |
-| Menu | 10 under it, glass, 230 wide, corner 26, two rows of 44: Reply, Copy. "Select Text" is gone |
+| Menu | 10 under it, glass, 230 wide, corner 26, two rows of 44: Reply (opens its thread), Copy. "Select Text" is gone |
 | Chosen | the emoji in a small capsule of 30 by 26 on the bubble's lower outer corner, cut out of it; the same emoji again, or a press on it, takes it away. One for each piece |
 
 A pull to the left still replies. Photos and questions can't be held. To build: nothing keeps a reaction yet (the engine has no such record), and it isn't decided what the bot learns of it. The Mac and Android don't have this.

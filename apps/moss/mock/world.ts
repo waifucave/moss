@@ -5,7 +5,7 @@ import { daemonEndpoint, dial } from "../src/main/client";
 import { mossHello } from "../src/main/connection";
 import { SealedFrames } from "../src/main/sealed";
 import { settingsParams } from "../src/main/settings-calls";
-import type { Attached, MossBridge, MossView, ShownFile } from "../src/shared/view";
+import type { Attached, Message, MossBridge, MossView, ShownFile } from "../src/shared/view";
 import { SAMPLE_CARDS } from "./cards";
 import { sampleFile } from "./files";
 import { startFakeEngine, type FakeEngine } from "../test/fake-engine/engine";
@@ -53,6 +53,21 @@ const WITH_FILES = "wren";
 const small = async (picture: string): Promise<string> => Buffer.from(await Bun.file(`${import.meta.dir}/pictures/${picture}.jpg`).arrayBuffer()).toString("base64");
 /** The bot whose conversation has every component. */
 const ALL_OF_THEM = "fig";
+/** Replies to older messages, a reaction of the bot's, a corrected message and one taken back: minutes ago, whose, the words, and by its words the
+ *  message each answers. The engine says none of this yet: it is put on the messages as they go to the window. */
+const REPLIES = "ember";
+type Mark = { to?: string; toId?: string; reaction?: string; edited?: true; takenBack?: true };
+const TALK: [ago: number, from: "user" | "bot", text: string, mark?: Mark][] = [
+  [90, "user", "Can you book us the train to the coast on Friday?"],
+  [89, "bot", "Booked: the 9:40, coach 4, seats 31 and 32."],
+  [88, "bot", "Your dentist can also see you on Tuesday at 11."],
+  [86, "user", "Is one of the two by the window?", { to: "Booked: the 9:40, coach 4, seats 31 and 32." }],
+  [85, "bot", "Both are now: I changed them to seats 35 and 36.", { to: "Is one of the two by the window?", edited: true }],
+  [82, "user", "Tuesday works, thanks!", { to: "Your dentist can also see you on Tuesday at 11.", reaction: "👍" }],
+  [81, "bot", "It's on Wednesday then.", { takenBack: true }],
+  [80, "bot", "It's in your calendar."],
+  [78, "bot", "The 9:40 leaves from platform 3, not 5.", { to: "Both are now: I changed them to seats 35 and 36." }],
+];
 const ANSWERS = [
   "Done. I'll keep an eye on it and tell you if anything changes.",
   "Yes. Two things first:\n\n- The date is still open\n- I need the address\n\nThe rest is ready.",
@@ -101,6 +116,7 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
   for (const { text, files } of components) fake.say(ALL_OF_THEM, { type: "assistant_message", text, ...(files !== undefined ? { files: files === "pictures" ? shots : sheet } : {}) });
   fake.say(ALL_OF_THEM, { type: "question_asked", callId: "ask_all", questions: [{ header: "Day", question: "Which day suits you?", multiSelect: false, options: [{ label: "Friday" }, { label: "Saturday", description: "The later train" }] }] });
   fake.say("tansy", { type: "question_asked", callId: "ask_dinner", questions: [{ header: "Dinner", question: "Which one shall I write the shopping list for?", multiSelect: false, options: [{ label: "Something quick" }, { label: "Use my leftovers" }, { label: "Vegetable curry with rice" }] }] });
+  for (const [ago, from, text] of TALK) fake.say(REPLIES, { type: from === "user" ? "user_message" : "assistant_message", text, ts: Date.now() - ago * 60_000 });
   // Two questions at once: a card each.
   fake.say("juniper", { type: "question_asked", callId: "ask_pair", questions: [
     { header: "Trip", question: "Which day should I book the train for?", multiSelect: false, options: [{ label: "Friday" }, { label: "Saturday" }] },
@@ -170,19 +186,27 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     mood("done");
   };
   const none = () => () => {};
+  const marks = new Map(TALK.flatMap(([, , text, mark]) => (mark !== undefined ? [[text, mark] as const] : []))), idOf = new Map<string, string>();
+  const marked = (bot: string, m: Message): Message => {
+    if (bot !== REPLIES) return m;
+    idOf.set(m.text, m.id);
+    const { to, toId, ...said } = marks.get(m.text) ?? {}, id = toId ?? (to !== undefined ? idOf.get(to) : undefined);
+    return { ...m, ...said, ...(id !== undefined ? { replyTo: id } : {}) };
+  };
   // What waits behind the bell: answered on its page, it is gone from the list.
   const waiting = [...SAMPLE_CARDS], views = new Set<(v: MossView) => void>(), heights = new Set<(id: string, height: number) => void>();
   const withCards = (v: MossView): MossView => ({ ...v, cards: waiting.map((c) => ({ id: c.id, bot: c.bot, kind: "permission", place: "strip", title: c.title })) });
   engine.onView((v) => { for (const fn of views) fn(withCards(v)); });
   return {
     view: async () => withCards(engine.view()), onView: (fn) => { views.add(fn); return () => views.delete(fn); }, showing: () => {}, pendingShow: async () => undefined, onShow: none,
-    conversation: (bot, before) => engine.conversation(bot, before), onMessage: (fn) => engine.onMessage(fn), onConversationReset: (fn) => engine.onConversationReset(fn),
+    conversation: async (bot, before) => { const page = await engine.conversation(bot, before); return "messages" in page ? { ...page, messages: page.messages.map((m) => marked(bot, m)) } : page; }, onMessage: (fn) => engine.onMessage((bot, m) => fn(bot, marked(bot, m))), onConversationReset: (fn) => engine.onConversationReset(fn),
     copyOf,
     handFile: async (bot, file) => { const item = keep(file); for (const fn of handed) fn(bot, [item]); },
     onHanded: (fn) => { handed.add(fn); return () => handed.delete(fn); },
     // A copy in the mockup's temporary folder opens, in whatever app this computer opens such a file with.
     openShown: async (file, action) => { const path = await copyOf(file); return { ok: await Bun.spawn(["open", ...(action === "reveal" ? ["-R"] : []), path]).exited === 0 }; },
-    send: async (bot, text, images, files, about) => {
+    send: async (bot, text, images, files, about, replyTo) => {
+      if (replyTo !== undefined) marks.set(text, { toId: replyTo });
       const those = (ids: readonly string[] | undefined) => (ids ?? []).flatMap((id) => attached.get(id) ?? []);
       const along = about === undefined ? undefined : attached.get(keep(about).id);
       const pictures = [...those(images), ...(along !== undefined && about!.kind === "image" ? [along] : [])], papers = [...those(files), ...(along !== undefined && about!.kind === "file" ? [along] : [])];

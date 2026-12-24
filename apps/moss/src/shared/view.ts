@@ -290,6 +290,11 @@ export interface Message {
   came?: true;
   /** It was there before this window followed the conversation: it stands, without coming in. */
   stood?: true;
+  /** The message it answers, when it is a reply to one (its id); the bot's reaction to it; whether its sender corrected it, or took it back. */
+  replyTo?: string;
+  reaction?: string;
+  edited?: true;
+  takenBack?: true;
 }
 
 export type MessageDelivery = { state: "queued" } | { state: "not_delivered"; why?: string };
@@ -503,7 +508,7 @@ export interface MossBridge {
    *  ids, by kind); main takes it only right after their own key press or click. The engine's refusal of a file (too many,
    *  too big, a folder) comes back as its own plain sentence in `why`. */
   /** `about`: the file the person looks at while writing; it goes along as an attached one does. */
-  send(bot: string, text: string, images?: readonly string[], files?: readonly string[], about?: ShownFile): Promise<{ ok: true } | { ok: false; why: string }>;
+  send(bot: string, text: string, images?: readonly string[], files?: readonly string[], about?: ShownFile, /** The message this answers. */ replyTo?: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 10 MB is a picture (at most
    *  4), anything else a file (at most 10); their names and the ids `send` takes. Never their bytes or paths in the window. */
   pickAttachments(): Promise<Attached[]>;

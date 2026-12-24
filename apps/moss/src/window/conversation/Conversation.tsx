@@ -12,11 +12,12 @@
 // A bot's question (`AskUserQuestion`) is drawn in the conversation where it was asked, by MOSS Code's own question card
 // (`QuestionMessage`): the header, the text, each option with its description, single or several choices, a box for the
 // person's own words. It is answered right after the person's own press; once answered, expired or withdrawn it reads so.
-import { Component, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { createContext, Component, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { CodeBlock, OWN } from "./CodeBlock";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { galleryFiles } from "../../shared/basic-reply";
 import { BasicReply } from "./BasicReply";
+import { inALine, rootOf, threadOf } from "./threads";
 import { draws, rowBlocks, type RowBlock } from "./rowBlocks";
 import { replyPieces } from "./replyPieces";
 import { followCorners } from "./corners";
@@ -61,7 +62,7 @@ const JUMP_AT = 24;
 
 /** A message as this window shows it. `key`: the row it keeps when the answer takes the place of its first bubbles; `live`: it came
  *  while the person was here, so it moves in (motion.ts), and only then; `sent`: out of this window's text field. */
-type Shown = Message & { key?: string; live?: boolean; sent?: boolean; /** What the person picked in the question this answers, over its first bubble. */ quotes?: string };
+type Shown = Message & { key?: string; live?: boolean; sent?: boolean; /** The message it answers, in a line, over its first bubble. */ quotes?: string };
 
 /** Takes what the page looks like right before it changes. */
 class Before extends Component<{ take: () => void; children: ReactNode }> {
@@ -381,7 +382,11 @@ export function Conversation(props: { /** Opens the page with the bot's look and
     if (state !== "ready") return;
     props.onFiles?.({ bot: id, files: messages.flatMap(m => m.from === "bot" ? (m.files ?? []).filter(f => f.seq !== undefined && f.n !== undefined) : []) });
   }, [messages, state, props.onFiles]);
-  const all = withAnswers(messages);
+  const all = withReplies(withAnswers(messages));
+  const [thread, setThread] = useState<string>();
+  useEffect(() => setThread(undefined), [id]);
+  const openThread = useCallback((message: string) => setThread(message), []);
+  const inThread = thread === undefined || props.compact === true || props.away === true ? undefined : threadOf(rootOf(thread, all), all);
   // The menu bar panel is a place to SEND from: the face, the name and the composer, no messages (the owner, 12-20).
   // An answer lights the menu bar dot; the panel's own button opens the conversation.
   const shown = props.compact ? [] : all;
@@ -448,7 +453,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
         </p> : null) : state === "ready" && props.onNeedModel ? <p className="messages__note" data-setup-recovery>
           I need a model to reply. <button className="text-button" type="button" onClick={props.onNeedModel}>Choose a provider</button>
         </p> : state === "ready" && messages.length === 0 ? <p className="messages__note">Say hello to {props.bot.name}.</p> : null}
-        <Before take={take}>{timeline}</Before>
+        <OpenThread.Provider value={openThread}><Before take={take}>{timeline}</Before></OpenThread.Provider>
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />)}
         {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
@@ -458,7 +463,8 @@ export function Conversation(props: { /** Opens the page with the bot's look and
       {/* As on the iPad and the iPhone (the owner, 2026-12-23; it was gone since 2026-12-20). */}
       {!props.compact && <JumpToEnd key={`jump-${id}`} shown={far && !quiet && state === "ready"} kind={phrase !== undefined ? "thinking" : unseen ? "answer" : "arrow"} onPress={toEnd} />}
       {props.away === true ? <Beside since={props.about?.name} messages={shown} asker={props.bot.id} askerName={props.bot.name} accent={accent} line={phrase !== undefined ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null} /> : null}
-      <Composer small={props.away === true} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
+      {inThread !== undefined ? <ThreadOver messages={inThread} asker={props.bot.id} askerName={props.bot.name} accent={accent} onClose={() => setThread(undefined)} /> : null}
+      <Composer small={props.away === true} {...(inThread !== undefined ? { answers: inThread.at(-1)!.id } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
     </main>
   );
 }
@@ -497,12 +503,13 @@ export function turnLiveOf(bot: BotRow, waitsOnCard: boolean): boolean {
 
 /** A bot's reply to what the person picked in its question, with that over it (`quotes`): the same reply is the same object each time. */
 const quoting = new WeakMap<Shown, Shown>();
-/** Questions keep their card, which shows what was picked: that needs no bubble of the person's, and the bot's next message names it. Own
+/** Questions keep their card, which shows what was picked: that needs no bubble of the person's, and the bot's next message is a reply to it. Own
  *  words are a bubble like any other. */
 export function withAnswers(messages: readonly Shown[]): Shown[] {
   const asked = new Map(messages.flatMap((m) => (m.from === "question" && m.question !== undefined ? [[m.question.callId, m.question] as const] : [])));
   if (asked.size === 0) return messages as Shown[];
   const out: Shown[] = [];
+  const cards = new Map(messages.flatMap((m) => (m.from === "question" && m.question !== undefined ? [[m.question.callId, m.id] as const] : [])));
   let pick: string | undefined;
   for (const m of messages) {
     const q = m.from === "user" && m.answers !== undefined ? asked.get(m.answers) : undefined;
@@ -510,25 +517,54 @@ export function withAnswers(messages: readonly Shown[]): Shown[] {
       const said = (m.answered ?? []).map((a) => { const of = q.questions.find((x) => x.question === a.question); return { ...a, labels: of === undefined ? [] : optionsIn(of, a.answer) }; });
       const own = said.find((a) => a.labels.length === 0 && a.answer !== "Skipped");
       const labels = said.flatMap((a) => a.labels);
-      pick = own !== undefined || labels.length === 0 ? undefined : labels.join(", ");
+      pick = own !== undefined || labels.length === 0 ? undefined : cards.get(q.callId);
       if (own !== undefined) { const { answered: _a, quoted: _q, answers: _c, ...rest } = m; out.push(sameAs(m, { ...rest, text: own.answer })); }
       continue;
     }
     if (m.from === "user") pick = undefined;
-    if (m.from === "bot" && pick !== undefined) { out.push(sameAs(m, { ...m, quotes: pick })); pick = undefined; continue; }
+    if (m.from === "bot" && pick !== undefined) { out.push(sameAs(m, { replyTo: pick, ...m })); pick = undefined; continue; }
     out.push(m);
   }
   return out;
 }
 function sameAs(m: Shown, now: Shown): Shown {
   const was = quoting.get(m);
-  if (was !== undefined && was.text === now.text && was.quotes === now.quotes) return was;
+  if (was !== undefined && was.text === now.text && was.quotes === now.quotes && was.replyTo === now.replyTo) return was;
   quoting.set(m, now);
   return now;
 }
 
-/** Whose words something answers: small and grey over the bubble, with an arrow to it. */
-const Quote = ({ children }: { children: ReactNode }) => <p className="said-quote"><span>{children}</span></p>;
+/** Each reply with the message it answers, in a line. */
+function withReplies(messages: Shown[]): Shown[] {
+  if (!messages.some((m) => m.replyTo !== undefined)) return messages;
+  const by = new Map(messages.map((m) => [m.id, m]));
+  return messages.map((m) => { const to = m.replyTo === undefined ? undefined : by.get(m.replyTo); return to === undefined ? m : sameAs(m, { ...m, quotes: inALine(to) }); });
+}
+/** Opens the thread a message is in. */
+const OpenThread = createContext<((message: string) => void) | undefined>(undefined);
+/** The message a reply answers, small and grey over it, with an arrow to it. A press opens their thread. */
+function ReplyLine({ of, children }: { of: string; children: string }) {
+  const open = useContext(OpenThread);
+  return <button type="button" className="said-quote" title="Show the thread" aria-label={`Reply to: ${children}. Show the thread`} disabled={open === undefined} onClick={() => open?.(of)}><span>{children}</span></button>;
+}
+
+/** One thread over the conversation, its messages back to back over the message box, which answers in it. A press beside them, or Escape, closes it. */
+function ThreadOver({ messages, asker, askerName, accent, onClose }: { messages: readonly Shown[]; asker: string; askerName: string; accent: ReplyAccent | undefined; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { const el = box.current; if (el !== null) el.scrollTop = el.scrollHeight; }, [messages.length]);
+  useEffect(() => {
+    const key = (e: globalThis.KeyboardEvent): void => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onClose(); } };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [onClose]);
+  return (
+    <div className="thread" role="dialog" aria-label="Thread" onClick={(e) => { if (e.target instanceof Element && e.target.closest(".bubble, .bubble-gone, .ask, .attachment, .basic-reply, button, a") === null) onClose(); }}>
+      <div className="messages thread__messages" ref={box}>
+        <div className="messages__block">{messages.map((m, i) => { const { quotes: _q, ...plain } = m; return <Bubble key={m.id} m={plain} {...(i === 0 ? { begins: dividerTime(m.at) } : {})} asker={asker} askerName={askerName} live={false} onAction={() => {}} {...(accent !== undefined ? { accent } : {})} />; })}</div>
+      </div>
+    </div>
+  );
+}
 
 /** The files a bot's reply showed (`send_file`, or its Markdown pictures): a picture with its preview inline, any
  *  other file as a chip. A click opens the real file through the engine's door (by entry); a secondary click
@@ -648,6 +684,7 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
   const m = props.m;
   const claimed = m.from === "bot" && m.files?.length ? galleryFiles(m.text) : undefined;
   const files = claimed?.size ? m.files?.filter(f => !(f.preview && f.kind === "image" && f.n && claimed.has(f.n))) : m.files;
+  if (m.takenBack === true) return <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id}><div className="bubble-gone">{m.from === "user" ? "You" : props.askerName} took this message back</div></div>;
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
   if (m.from === "report" && m.report !== undefined) return <ReportCard m={m} />;
   if (m.from === "note" && props.bot !== undefined) return <FailedNote text={m.text} bot={props.bot} />;
@@ -655,12 +692,13 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
   return (<>
     {props.begins !== undefined ? <p className="messages__time">{props.begins}</p> : null}
     <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id} data-live={m.live || undefined} data-sent={m.sent || undefined}>
-      {m.quotes !== undefined ? <Quote>{m.quotes}</Quote> : null}
+      {m.quotes !== undefined ? <ReplyLine of={m.id}>{m.quotes}</ReplyLine> : null}
       {m.from !== "bot" && m.files !== undefined && m.files.length > 0 ? <SentFiles files={m.files} /> : null}
       {m.text !== "" && m.from === "bot"
         ? <AccentContext.Provider value={props.accent}><MarkdownText text={wholeTable(m.text)} rehypePlugins={PIECES} onOpenLink={openLink} renderFence={fence => fence.language === "moss-bot" ? <BasicReply fence={fence} message={m} bot={props.asker} /> : fence.language?.startsWith(OWN) ? <CodeBlock fence={fence} /> : openUIFence(fence)} onAction={props.onAction} streaming={props.live} /></AccentContext.Provider>
         : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <PersonAnswer m={m} />
-        : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from}>{m.text}</div> : null}
+        : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from} data-reaction={m.reaction}>{m.text}{m.reaction !== undefined ? <span className="reaction" role="img" aria-label={`${props.askerName} reacted with ${m.reaction}`}>{m.reaction}</span> : null}</div> : null}
+      {m.edited === true ? <small className="bubble-edited">Edited</small> : null}
       {m.from === "bot" && files !== undefined && files.length > 0 && <BotReplyFiles files={files} bot={props.asker} seq={m.seq} caption={m.replyCaption} />}
       <DeliveryMark delivery={m.delivery} />
     </div>
@@ -894,7 +932,7 @@ export function kindOf(name: string): string {
 /** The field grows with its text up to this height, then scrolls — the same bound MOSS Code's composer uses. */
 export const COMPOSER_MAX_HEIGHT = 240;
 
-function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; /** The question that waits: what is written now is its answer. */ asking?: QuestionState; /** On a file's page: smaller, at its foot. */ small?: boolean; about?: ShownFile; brought?: readonly Attached[]; onBrought?: () => void; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; onListening?: (listening: boolean) => void }) {
+function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; /** The question that waits: what is written now is its answer. */ asking?: QuestionState; /** On a file's page: smaller, at its foot. */ small?: boolean; /** A thread is open: the message what is written now answers. */ answers?: string; about?: ShownFile; brought?: readonly Attached[]; onBrought?: () => void; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
   const typed = useRef(false);
   const draftBot = useRef(props.bot.id);
@@ -959,8 +997,8 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
     props.leaving.current++;
     // The first message written on a file's page takes the file along, so the bot knows which one is meant.
     const about = props.about !== undefined && told.current !== props.about.name && ![...images, ...files].some((a) => a.name === props.about!.name) ? props.about : undefined;
-    const plain = images.length === 0 && files.length === 0 && about === undefined;
-    const r = await (props.asking !== undefined && plain ? bridge().answer(props.bot.id, props.asking.callId, answersWith(props.asking, t)) : bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...(about !== undefined ? [about] : [])))
+    const plain = images.length === 0 && files.length === 0 && about === undefined && props.answers === undefined;
+    const r = await (props.asking !== undefined && plain ? bridge().answer(props.bot.id, props.asking.callId, answersWith(props.asking, t)) : bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...((props.answers !== undefined ? [about, props.answers] : about !== undefined ? [about] : []) as [ShownFile?, string?])))
       .catch((): { ok: false; why: string } => ({ ok: false, why: "MOSS couldn't send just now. Your message is still here: press Send again." }));
     if (r.ok) { told.current = props.about?.name; setText(""); setImages([]); setFiles([]); setWhy(undefined); bridge().menuAction?.({ bot: props.bot.id, draft: "" }); } else { props.leaving.current--; setWhy(r.why); }
   };
@@ -1074,7 +1112,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
         </button>
         {/* While the box is empty and has the keyboard, its hint says how a new line is made. */}
         {props.compact || text !== "" ? null : <span className="composer__line" aria-hidden="true">{MAC ? "⌘" : "Ctrl"}<ReturnSign size={18} />for new line</span>}
-        <textarea ref={field} autoFocus={props.compact} rows={1} placeholder={`Message ${props.bot.name}`} value={text} onChange={(e) => edit(e.target.value)} onKeyDown={onKey} onPaste={(e) => {
+        <textarea ref={field} autoFocus={props.compact} rows={1} placeholder={props.answers !== undefined ? "Reply" : `Message ${props.bot.name}`} value={text} onChange={(e) => edit(e.target.value)} onKeyDown={onKey} onPaste={(e) => {
           // Files pasted into the box attach like dropped ones; text pasted with them still lands in the field.
           const pasted = [...(e.clipboardData?.files ?? [])];
           if (pasted.length === 0) return;

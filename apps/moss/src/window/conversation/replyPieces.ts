@@ -86,8 +86,6 @@ const kindOf = (n: Node): Kind => {
   const tag = n.tagName ?? "";
   return tag === "p" ? "paragraph" : HEADING.test(tag) ? "heading" : RICH.has(tag) ? "rich" : tag === "blockquote" ? "quote" : "other";
 };
-/** Quoted words stand over the bubble that goes on from them, small and grey. */
-const quoteLine = (n: Node): Node => ({ type: "element", tagName: "p", properties: { className: ["said-quote"] }, children: [{ type: "element", tagName: "span", properties: {}, children: (n.children ?? []).filter((c) => !blank(c)).flatMap((c, i) => [...(i > 0 ? [{ type: "text", value: " " } as Node] : []), ...(c.tagName === "p" ? c.children ?? [] : [c])]) }] });
 /** The line around a table and code (parts.css). An element of its own: the bubble's own edge moves as it comes and as it is scrolled. */
 const rim = (): Node => ({ type: "element", tagName: "div", properties: { className: ["bubble__rim"], ariaHidden: "true" }, children: [] });
 /** Whether a block stands in the bubble of the block before it. */
@@ -102,7 +100,6 @@ export function replyPieces() {
     for (const n of (root.children ?? []).flatMap((n) => n.tagName === "ol" || n.tagName === "ul" ? cutAtCode(n) : [n])) {
       if (blank(n)) continue;
       if (n.tagName === "hr") { flush(); continue; }
-      if (n.tagName === "blockquote") { flush(); out.push(quoteLine(n)); continue; }
       if (isComponent(n)) { flush(); out.push(n); continue; }
       if (n.tagName === "table") { flush(); out.push(bubble([setColumns(n), rim()], "bubble--table", ...(isLong(n) ? ["bubble--long"] : []))); continue; }
       if (ownCode(n)) { flush(); out.push(bubble([ownBlock(n), rim()], "bubble--code")); continue; }
