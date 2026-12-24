@@ -187,6 +187,13 @@ const atRest = async (w: Awaited<ReturnType<typeof libraryWorld>>): Promise<void
   for (let n = -1; n !== w.light.backups || w.ctl.view.library.backup === "writing"; await sleep(150)) n = w.light.backups;
 };
 
+/** The person changes the library, and that change is backed up. */
+const changedAndSaved = async (w: Awaited<ReturnType<typeof libraryWorld>>, light: FakeLight): Promise<void> => {
+  const before = light.backups;
+  light.changed();
+  await until("the change is backed up", () => light.backups > before && w.ctl.view.library.backup === "saved");
+};
+
 describe("the library's backup in the plugin's data folder", () => {
   test("several changes make one write after the quiet time, in pieces whole and in order", async () => {
     const light = new FakeLight({ created: false });
@@ -284,9 +291,7 @@ describe("a restore at open", () => {
     expect(guard.has(GUARD_KEY)).toBe(false);
     expect(w.ctl.view.library.restore).toBe("none");
     expect(w.ctl.view.shown).toBe(true);
-    light.changed();
-    await sleep(250);
-    expect(w.ctl.view.library.backup).toBe("saved");
+    await changedAndSaved(w, light);
   });
 
   test("with no backup kept it does nothing, and the first changes are backed up", async () => {
@@ -294,8 +299,7 @@ describe("a restore at open", () => {
     const w = await libraryWorld({ light, debounceMs: 20 });
     expect(light.restores).toHaveLength(0);
     expect(w.ctl.view.library.restore).toBe("none");
-    light.changed();
-    await sleep(250);
+    await changedAndSaved(w, light);
     expect(existsSync(join(w.dir, BACKUP_FILE))).toBe(true);
   });
 
@@ -417,9 +421,7 @@ describe("a failed restore holds the kept backup, durably", () => {
     const w3 = await libraryWorld({ dir, light: after, guard: new Map([[GUARD_KEY, flagOf("1", t)]]), debounceMs: 20 });
     expect(await w3.store.held()).toBe(false);
     expect(w3.ctl.view.library.restore).toBe("none");
-    after.changed();
-    await sleep(250);
-    expect(w3.ctl.view.library.backup).toBe("saved");
+    await changedAndSaved(w3, after);
   });
 
   test("the person's Restore… answered no starts nothing and lifts no hold; the real confirm() is the person's", async () => {
@@ -471,9 +473,7 @@ describe("holds, late reloads, a no, and two writers", () => {
     const w2 = await libraryWorld({ dir, light: after, guard, debounceMs: 20 });
     expect(await w2.store.held()).toBe(false);
     expect(w2.ctl.view.library.restore).toBe("none");
-    after.changed();
-    await sleep(250);
-    expect(w2.ctl.view.library.backup).toBe("saved");
+    await changedAndSaved(w2, after);
     expect(guard.has(GUARD_KEY)).toBe(false);
   });
 
@@ -509,9 +509,7 @@ describe("holds, late reloads, a no, and two writers", () => {
     const w = await libraryWorld({ dir, light: after, guard: new Map([[GUARD_KEY, flagOf("1", t)]]), debounceMs: 20 });
     expect(await w.store.held()).toBe(false);
     expect(w.ctl.view.library.restore).toBe("none");
-    after.changed();
-    await sleep(250);
-    expect(w.ctl.view.library.backup).toBe("saved");
+    await changedAndSaved(w, after);
   });
 
   test("a flag left by an older open, with no restore behind it, lifts nothing; a restored library from before the restore began proves nothing", async () => {
@@ -545,9 +543,7 @@ describe("holds, late reloads, a no, and two writers", () => {
     expect(light.restores).toHaveLength(0);
     expect(await w.store.held()).toBe(false);
     expect(w.ctl.view.library.restore).toBe("none");
-    light.changed();
-    await sleep(250);
-    expect(w.ctl.view.library.backup).toBe("saved");
+    await changedAndSaved(w, light);
     // A stale hold mark with no backup is let go by the store.
     const dir2 = tmpDir();
     mkdirSync(dir2, { recursive: true });
