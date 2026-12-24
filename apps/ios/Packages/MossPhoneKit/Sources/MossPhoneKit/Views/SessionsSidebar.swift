@@ -217,13 +217,18 @@ struct SessionsSidebar: View {
                         }
                     }
                     if !chats.isEmpty {
-                        Text("Chats").font(.headline).accessibilityAddTraits(.isHeader)
-                            .padding(.leading, 24).padding(.bottom, 8)
+                        HStack {
+                            Text("Chats").font(.headline).accessibilityAddTraits(.isHeader)
+                            Spacer(minLength: 0)
+                            Button { onProject(chats[0]) } label: {
+                                MossGlyph(.edit, size: 22).foregroundStyle(Theme.subtle).frame(width: 44, height: 44).contentShape(.rect)
+                            }.buttonStyle(.plain).accessibilityLabel("New chat")
+                        }.padding(.leading, 24).padding(.trailing, 17)
                         ForEach(chats) { row in sessionButton(row, waiting: waiting.contains(row.id)) }
                     }
                     if !visible.isEmpty {
                         Text("Folders").font(.headline).accessibilityAddTraits(.isHeader)
-                            .padding(.leading, 24).padding(.bottom, 14)
+                            .padding(.leading, 24).padding(.bottom, 14).padding(.top, chats.isEmpty ? 0 : 14)
                     }
                     ForEach(visible) { group in
                         project(group, duplicate: (counts[group.project]?.count ?? 0) > 1)

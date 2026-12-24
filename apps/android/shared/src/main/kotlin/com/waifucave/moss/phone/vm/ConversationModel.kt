@@ -127,6 +127,8 @@ class ConversationModel(
     var browserTab by mutableStateOf<ViewableTab?>(null)
         private set
     private var turnRunning = false
+    /** A chat: no work is done in a folder of the person's. */
+    val isChat: Boolean get() = (source as? Source.OfSession)?.session?.chat == true
     /** The coding session's own approval level as the computer last said it (an id of [PermissionLevel]); `null`: it follows its computer's. */
     var level by mutableStateOf((source as? Source.OfSession)?.session?.level?.takeIf { PermissionLevel.of(it) != null })
         private set
@@ -615,7 +617,7 @@ class ConversationModel(
     var opens by mutableStateOf<BoxPanel?>(null)
 
     private val sideChat = (source as? Source.OfSession)?.session?.sideOf != null
-    val commands: List<SlashCommand> by derivedStateOf { box?.let { SlashCommands.all(it, offers ?: ComposerOffers(), sideChat) }.orEmpty() }
+    val commands: List<SlashCommand> by derivedStateOf { box?.let { SlashCommands.all(it, offers ?: ComposerOffers(), sideChat) }.orEmpty().filter { !isChat || it.name != "diff" } }
     /** The commands for what is typed after a `/`. */
     val commandRows: List<SlashCommand> by derivedStateOf { SlashCommands.found(draft, commands) }
 
@@ -638,7 +640,7 @@ class ConversationModel(
         if (hint !in can || (BoxHint.Compact in can && BoxHint.Compact !in could)) nextHint()
     }
 
-    private val canHint get() = BoxHint.can(box, commands, isRunning)
+    private val canHint get() = BoxHint.can(box, commands, isRunning, isChat)
     private fun nextHint() {
         hint = BoxHint.next(canHint, hintsSeen)
         hint?.let { now -> hintsSeen = hintsSeen.filter { it != now } + now }

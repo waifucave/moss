@@ -14,6 +14,7 @@ describe("the island's strip", () => {
       id: "card_1", kind: "approval", tool: true, computer: "Laptop", issuedAt: 7,
       options: [{ id: "allow_once", kind: "approve" }, { id: "deny", kind: "deny" }],
     }]);
+    expect(islandCards([{ ...meta, away: "Laptop" }])[0]).toMatchObject({ away: "Laptop" });
     // A coding agent's card has a tool card's shape and draws the same way: the app's line and preview.
     expect(islandCards([{ ...meta, id: "card_3", kind: "agent-permission" }])[0]).toMatchObject({ kind: "approval", tool: true });
     // A plugin's OK and a change are not a tool call.

@@ -4,7 +4,7 @@ import { afterEach, expect, test } from "bun:test";
 import { SESSIONS_METHODS as M, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
-import { KEPT_ACTS } from "../../sessions/kept-there";
+import { KEPT_ACTS, KeptThere } from "../../sessions/kept-there";
 import { sessionsMethods } from "../rpc";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "./fixtures";
 
@@ -24,7 +24,7 @@ async function setup() {
     home, computer: "Studio", bots: b.bots, host: b.host, clock, localDevice: "studio0000000000000",
     agentOffers: async () => ({ joins: true, compacts: true, sideChats: true, commands: [{ name: "review", description: "Review", kind: "command" }] }),
     setAgentFolder: async (id, folder, on) => { folders.push([id, folder, on]); },
-    actThere: async (computer, act) => { there.push([computer, act]); return { joins: false, compacts: false, commands: [], waiting: [] }; },
+    there: new KeptThere({ host: b.host, send: () => Promise.reject(new Error("no message goes there here")), ask: async (computer, call, act) => { there.push([computer, act]); expect(call).toBe("session.act"); return { joins: false, compacts: false, commands: [], waiting: [] }; } }),
   });
   const call = async (spec: MethodSpec, params: unknown, caller = theApp) => spec.result.parse(await methods[spec.name]!(params, { caller }));
   const send = (text: string, wait?: true) => call(M.sessionSend, { id: "c_one", message: { text, clientMessageId: `m-${text}`, ...(wait ? { wait } : {}) } }) as Promise<{ seq: number }>;
