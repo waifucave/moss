@@ -99,7 +99,7 @@ impl PhoneCore {
             }).await.map_err(|_| CoreError::offline("the computer did not answer"))??;
             let parsed = companion_offer(pairing::parse_qr(&offer)?, target)?;
             drop(offer);
-            let pair = pairing::begin_offer(&ep, me, self.storage.clone(), parsed, app, self.endpoints.relays(), open).await?;
+            let pair = pairing::begin_offer(&ep, me, self.storage.clone(), parsed, app, self.endpoints.relays(), open, false).await?;
             let computer = pair.confirm().await?;
             // A stale copy cannot enroll a third app: the engine also enforces a single sibling.
             let _ = shared.delete(ITEM.into());

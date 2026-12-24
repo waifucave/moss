@@ -1379,6 +1379,52 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(host.id, "default")
     }
 
+    /// Its link didn't come up: it is paired by the key the phone has there, in the store it has, and stays the device it is.
+    func testAnEnvironmentThatIsSlowToAnswerIsPairedByTheKeyThePhoneHas() async throws {
+        let shelf = Shelf()
+        let studio = FakeCore(FakeConnection(), computers: [LinkComputer(id: "c_studio", name: "Studio", app: .moss, pairedAt: 1)])
+        studio.conn.linkState = .down
+        studio.nextPairingComputer = LinkComputer(id: "c_studio", name: "Studio", app: .moss, pairedAt: 2)
+        shelf.cores[""] = studio
+        var f = shelf.factory(codeOf: "c_studio")
+        f.linkWait = .milliseconds(300)
+        let c = CoreEngineClient(factory: f, app: .moss)
+        _ = await c.hosts()
+        // The person stops it: the pairing there was is whole, and its link goes on.
+        let first = try await c.beginPairing(code: Self.code)
+        let shut = studio.shutdowns
+        await c.cancelPairing(first)
+        XCTAssertEqual(studio.shutdowns, shut, "the core its link uses goes on")
+        XCTAssertEqual(shelf.wiped, [])
+        let again = try await c.confirmPairing(try await c.beginPairing(code: Self.code))
+        XCTAssertEqual(again.id, "default")
+        let hosts = await c.hosts()
+        XCTAssertEqual(hosts.map(\.name), ["Studio"])
+        XCTAssertEqual(shelf.wiped, [], "nothing was made anew, and nothing goes")
+        XCTAssertEqual(Array(shelf.cores.keys), [""])
+        XCTAssertEqual(studio.kept, [:], "it is the same key: nothing to say")
+    }
+
+    /// The environment doesn't take the key the phone has: a new one is made, and takes the earlier one's place.
+    func testAKeyTheEnvironmentRefusesGivesWayToANewOne() async throws {
+        let shelf = Shelf()
+        let old = FakeCore(FakeConnection(), computers: [LinkComputer(id: "c_studio", name: "Studio", app: .moss, pairedAt: 1)])
+        old.conn.linkState = .down
+        old.refuses = .refused("out")
+        shelf.cores[""] = old
+        shelf.next = LinkComputer(id: "c_studio", name: "Studio", app: .moss, pairedAt: 2)
+        var f = shelf.factory(codeOf: "c_studio")
+        f.linkWait = .milliseconds(300)
+        let c = CoreEngineClient(factory: f, app: .moss)
+        _ = await c.hosts()
+        let proposal = try await c.beginPairing(code: Self.code)
+        XCTAssertEqual(shelf.wiped, [])
+        let again = try await c.confirmPairing(proposal)
+        XCTAssertEqual(again.id, "default")
+        XCTAssertEqual(shelf.wiped, [""], "the earlier key goes once the new one is confirmed")
+        XCTAssertEqual(shelf.cores.count, 1)
+    }
+
     func testPairingAgainTakesTheEarlierEntrysPlace() async throws {
         let shelf = Shelf()
         let old = FakeCore(FakeConnection(), computers: [LinkComputer(id: "c_studio", name: "Studio", app: .moss, pairedAt: 1)])

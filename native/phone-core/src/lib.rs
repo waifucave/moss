@@ -163,7 +163,8 @@ impl PhoneCore {
     }
 
     /// Starts pairing with the computer whose QR was scanned, for one of the two phone apps. Returns once both sides
-    /// show the four words.
+    /// show the four words. With a computer this core is paired with already the phone keeps its key there: only the pairing's own secrets are made
+    /// anew, once both confirmed. Refused when that key is out (or by an older MOSS, which takes no key twice): then another core's key pairs.
     pub async fn begin_pairing(self: Arc<Self>, qr: String, app: PhoneApp) -> Result<Arc<Pairing>, CoreError> {
         runtime::spawn(async move {
             let ep = self.endpoint().await?;

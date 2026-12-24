@@ -33,6 +33,8 @@ public actor CoreEngineClient: EngineClient {
         let prefix: String
         let core: CoreLink
         let link: PairingLink
+        /// Paired by the key an entry of this phone has: its store is that entry's, and stays whole when nothing comes of the pairing.
+        var kept = false
     }
 
     private var push: (any PhonePushBridge)?
@@ -261,14 +263,15 @@ public actor CoreEngineClient: EngineClient {
         return (slot, opened)
     }
 
-    private func disconnectActiveCore() async {
+    /// `keeping`: a core that goes on after this, with no link open.
+    private func disconnectActiveCore(keeping: CoreLink? = nil) async {
         invalidatePrompts()
         conn?.disconnect()
         conn = nil
         generation += 1
         up = false
         lastUp = nil
-        if let existing = core {
+        if let existing = core, existing !== keeping {
             await existing.shutdown()
         }
         core = nil
@@ -993,7 +996,11 @@ public actor CoreEngineClient: EngineClient {
         guard qr.range(of: #"^[a-z][a-z-]{0,31}:[0-9]{1,3}:[A-Za-z0-9_-]{16,8192}={0,2}$"#, options: .regularExpression) != nil else {
             throw PairingError.unreadableCode
         }
-        if let host = await alreadyPaired(qr) { throw AlreadyPaired(host: host) }
+        switch await known(qr) {
+        case .reached(let host): throw AlreadyPaired(host: host)
+        case .silent(let slot): if let p = try await pairAgain(qr, slot) { return p }
+        case .no: break
+        }
         let idx = (try? await ensureIndex()) ?? HostIndex(slots: [], activeId: nil)
         let slotId = idx.slots.isEmpty ? "default" : UUID().uuidString.lowercased()
         let prefix = idx.slots.isEmpty ? "" : "host:\(slotId):"
@@ -1024,32 +1031,59 @@ public actor CoreEngineClient: EngineClient {
         }
     }
 
-    /// The code is of an environment this phone is paired with: it is reached with the pairing it has, at the place the code
-    /// says, and nothing is paired twice. Nil when it isn't paired here, or when that pairing no longer works there (it was
-    /// removed, or its record is gone): pairing then goes the usual way and takes its place.
-    private func alreadyPaired(_ qr: String) async -> PairedComputer? {
+    /// An environment whose link didn't come up is paired by the key this phone has there, so that it stays the device it is. Nil when the
+    /// environment doesn't take that key (it is out, or its MOSS is older): a new one is made then.
+    private func pairAgain(_ qr: String, _ slot: HostIndex.Slot) async throws -> PairingProposal? {
+        guard let (own, close) = try? borrowed(slot.prefix) else { return nil }
+        do {
+            let p = try await own.beginPairing(qr: qr, app: linkApp)
+            let id = UUID().uuidString
+            pairings[id] = PendingPairing(slotId: slot.id, prefix: slot.prefix, core: own, link: p, kept: true)
+            return PairingProposal(pairingId: id, computer: factory.visibleName(p.computerName), words: p.words)
+        } catch LinkError.refused {
+            await close()
+            return nil
+        } catch {
+            await close()
+            throw PairingError.unreachable
+        }
+    }
+
+    /// Nothing came of a pairing: what it made goes, and what the phone had stays.
+    private func drop(_ p: PendingPairing) async {
+        if !p.kept || core !== p.core { await p.core.shutdown() }
+        if !p.kept, !p.prefix.isEmpty { try? factory.wipePrefix(p.prefix) }
+    }
+
+    /// What a code's environment is to this phone: one it reached with the pairing it has, at the place the code says; one it has and got no answer
+    /// from; or none it can use (never paired here, or that pairing no longer works there).
+    private enum Known { case reached(PairedComputer), silent(HostIndex.Slot), no }
+    private func known(_ qr: String) async -> Known {
         guard let id = factory.environmentOfCode(qr), let idx = try? await ensureIndex(),
-              let slot = idx.slots.last(where: { $0.environmentID == id }) else { return nil }
+              let slot = idx.slots.last(where: { $0.environmentID == id }) else { return .no }
         if idx.activeId == slot.id {
             if conn?.state() != .up {
                 // The place the code says, then the link opened again from there.
                 await disconnectActiveCore()
-                guard await takePlace(qr, slot) else { await start(); return nil }
+                guard await takePlace(qr, slot) else { await start(); return .no }
                 await start()
-                guard let conn, await comesUp(conn) else { return nil }
+                guard let conn else { return .no }
+                guard let up = await comesUp(conn) else { return .silent(slot) }
+                guard up else { return .no }
             }
         } else {
-            guard await takePlace(qr, slot), let (other, close) = try? borrowed(slot.prefix) else { return nil }
-            var up = false
+            guard await takePlace(qr, slot), let (other, close) = try? borrowed(slot.prefix) else { return .no }
+            var up: Bool? = false
             if let c = try? record(of: slot, in: other),
                let link = try? await other.connect(computerId: c.id, clientName: clientName, areas: []) {
                 up = await comesUp(link)
                 link.disconnect()
             }
             await close()
-            guard up else { return nil }
+            guard let up else { return .silent(slot) }
+            guard up else { return .no }
         }
-        return try? await selectHost(id: slot.id)
+        return (try? await selectHost(id: slot.id)).map { .reached($0) } ?? .no
     }
 
     private func takePlace(_ qr: String, _ slot: HostIndex.Slot) async -> Bool {
@@ -1059,17 +1093,17 @@ public actor CoreEngineClient: EngineClient {
         return held
     }
 
-    /// Whether a link comes up; it stops waiting when the environment answers that it doesn't know it. As long as a pairing would try to reach it:
-    /// one that is only slow to answer is never paired anew.
-    private func comesUp(_ link: ConnectionLink) async -> Bool {
-        for _ in 0..<100 {
+    /// Whether a link comes up; it stops waiting when the environment answers that it doesn't know it. Nil: no answer.
+    private func comesUp(_ link: ConnectionLink) async -> Bool? {
+        let end = ContinuousClock.now + factory.linkWait
+        while ContinuousClock.now < end {
             switch link.state() {
             case .up: return true
             case .unpaired, .revoked, .closed: return false
             default: try? await Task.sleep(for: .milliseconds(200))
             }
         }
-        return false
+        return nil
     }
 
     public func confirmPairing(_ proposal: PairingProposal) async throws -> PairedComputer {
@@ -1078,8 +1112,7 @@ public actor CoreEngineClient: EngineClient {
         do {
             c = try await pending.link.confirm()
         } catch let e as LinkError {
-            await pending.core.shutdown()
-            if !pending.prefix.isEmpty { try? factory.wipePrefix(pending.prefix) }
+            await drop(pending)
             switch e {
             case .timeout: throw PairingError.expired
             case .refused(let reason) where reason.localizedCaseInsensitiveContains("expired"): throw PairingError.expired
@@ -1088,12 +1121,11 @@ public actor CoreEngineClient: EngineClient {
             default: throw PairingError.unreachable
             }
         } catch {
-            await pending.core.shutdown()
-            if !pending.prefix.isEmpty { try? factory.wipePrefix(pending.prefix) }
+            await drop(pending)
             throw PairingError.unreachable
         }
         // Switch cleanly to the newly added host without touching any earlier host's keys in the Keychain.
-        await disconnectActiveCore()
+        await disconnectActiveCore(keeping: pending.core)
         clearActiveState()
         var idx = (try? await ensureIndex()) ?? HostIndex(slots: [], activeId: nil)
         idx.slots.removeAll { $0.id == pending.slotId }
@@ -1130,6 +1162,7 @@ public actor CoreEngineClient: EngineClient {
     public func cancelPairing(_ proposal: PairingProposal) async {
         guard let pending = pairings.removeValue(forKey: proposal.pairingId) else { return }
         await pending.link.reject()
+        if pending.kept { return await drop(pending) }
         await pending.core.shutdown()
         if !pending.prefix.isEmpty {
             try? factory.wipePrefix(pending.prefix)

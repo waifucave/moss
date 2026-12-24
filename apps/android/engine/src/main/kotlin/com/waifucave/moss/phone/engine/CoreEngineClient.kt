@@ -96,6 +96,8 @@ class CoreEngineClient(
         val slotId: String,
         val prefix: String,
         val wasEmpty: Boolean,
+        /** Paired by the key an entry of this phone has: its store is that entry's, and stays whole when nothing comes of the pairing. */
+        val kept: Boolean = false,
     )
 
     private val lock = Mutex()
@@ -289,13 +291,14 @@ class CoreEngineClient(
         activeSlotAndCoreLocked()?.second ?: throw IllegalStateException("not paired")
     }
 
-    private suspend fun disconnectActiveLocked() {
+    /** `keeping`: a core that goes on after this, with no link open. */
+    private suspend fun disconnectActiveLocked(keeping: PhoneCore? = null) {
         generation += 1L
         conn?.disconnect()
         conn = null
         reader?.cancel()
         reader = null
-        core?.let { c ->
+        core?.takeIf { it !== keeping }?.let { c ->
             runCatching { c.shutdown() }
             c.destroy()
         }
@@ -978,7 +981,11 @@ class CoreEngineClient(
         // even shaped like one (`<name>:<version>:<base64url>`) is refused here, before any core exists, so nothing is written.
         val qr = code.trim()
         if (!ReadBack.looksLikePairingCode(qr)) throw PairingException(PairingError.unreadableCode)
-        alreadyPaired(qr)?.let { throw AlreadyPairedException(it) }
+        when (val known = known(qr)) {
+            is Known.Reached -> throw AlreadyPairedException(known.host)
+            is Known.Silent -> pairAgain(qr, known.slot)?.let { return@io it }
+            Known.No -> {}
+        }
         // Allocate a fresh prefixed slot when adding another host (or the legacy unprefixed slot when unpaired),
         // never disturbing the currently active host while pairing is in progress.
         val (slotId, prefix, wasEmpty) = lock.withLock {
@@ -1006,41 +1013,65 @@ class CoreEngineClient(
         PairingProposal(id, visibleText(pairing.computerName(), true), pairing.words())
     }
 
-    /**
-     * The code is of an environment this phone is paired with: it is reached with the pairing it has, at the place the code says,
-     * and nothing is paired twice. Null when it isn't paired here, or when that pairing no longer works there (it was removed, or
-     * its record is gone): pairing then goes the usual way and takes its place.
-     */
-    private suspend fun alreadyPaired(qr: String): PairedComputer? {
-        val id = runCatching { environmentOfCode(qr) }.getOrNull() ?: return null
+    /** An environment whose link didn't come up is paired by the key this phone has there, so that it stays the device it is. Null when the environment
+     *  doesn't take that key (it is out, or its MOSS is older): a new one is made then. */
+    private suspend fun pairAgain(qr: String, slot: HostSlot): PairingProposal? {
+        val own = lock.withLock { core?.takeIf { activePrefix == slot.prefix } } ?: openCore(slot.prefix)
+        val pairing = try { own.beginPairing(qr, coreApp) } catch (e: Exception) {
+            endKept(own)
+            if (e is CoreException.Refused) return null
+            throw if (e is CancellationException) e else pairingError(e)
+        }
+        val id = UUID.randomUUID().toString()
+        synchronized(this) { pairings[id] = PendingPairing(pairing, own, slot.id, slot.prefix, wasEmpty = false, kept = true) }
+        return PairingProposal(id, visibleText(pairing.computerName(), true), pairing.words())
+    }
+
+    /** Ends a core opened for a pairing by an entry's own key; the one the link on the screen uses goes on. */
+    private suspend fun endKept(own: PhoneCore) = withContext(NonCancellable) {
+        if (lock.withLock { core !== own }) { runCatching { own.shutdown() }; own.destroy() }
+    }
+
+    /** Nothing came of a pairing: what it made goes, and what the phone had stays. */
+    private suspend fun drop(p: PendingPairing) = if (p.kept) endKept(p.core) else cleanupFailedPairing(p.core, p.prefix, p.wasEmpty)
+
+    /** What a code's environment is to this phone: one it reached with the pairing it has, at the place the code says; one it has and got no answer from; or
+     *  none it can use (never paired here, or that pairing no longer works there). */
+    private sealed interface Known {
+        class Reached(val host: PairedComputer) : Known
+        class Silent(val slot: HostSlot) : Known
+        data object No : Known
+    }
+
+    private suspend fun known(qr: String): Known {
+        val id = runCatching { environmentOfCode(qr) }.getOrNull() ?: return Known.No
         val (slot, active) = lock.withLock {
             val idx = ensureIndexLocked()
-            val slot = idx.slots.lastOrNull { it.environmentId == id } ?: return null
+            val slot = idx.slots.lastOrNull { it.environmentId == id } ?: return Known.No
             if (idx.activeId == slot.id) {
                 if (conn?.state() != LinkState.UP) {
                     // The place the code says, then the link opened again from there.
                     disconnectActiveLocked()
-                    if (!takePlace(qr, slot)) return null
+                    if (!takePlace(qr, slot)) return Known.No
                 }
-            } else if (!takePlace(qr, slot)) return null
+            } else if (!takePlace(qr, slot)) return Known.No
             slot to (idx.activeId == slot.id)
         }
-        val up = if (active) connection()?.let { comesUp(it) } == true else {
+        val up = if (active) connection().let { if (it == null) false else comesUp(it) } else {
             withCoreOf(slot.prefix) { other ->
                 val mine = recordOf(slot, other) ?: return@withCoreOf false
                 val link = other.connect(mine.id, ConnectOptions(config.clientName, emptyList(), 15_000uL))
                 try { comesUp(link) } finally { link.disconnect() }
             }
         }
-        return if (up) selectHost(slot.id) else null
+        return when (up) { true -> Known.Reached(selectHost(slot.id)); false -> Known.No; null -> Known.Silent(slot) }
     }
 
     private suspend fun takePlace(qr: String, slot: HostSlot): Boolean =
         withCoreOf(slot.prefix) { c -> runCatching { c.pairedByCode(qr) }.getOrNull() != null }
 
-    /** Whether a link comes up; it stops waiting when the environment answers that it doesn't know it. As long as a pairing would try to reach it:
-     *  one that is only slow to answer is never paired anew. */
-    private suspend fun comesUp(link: Connection): Boolean {
+    /** Whether a link comes up; it stops waiting when the environment answers that it doesn't know it. Null: no answer. */
+    private suspend fun comesUp(link: Connection): Boolean? {
         repeat(100) {
             when (link.state()) {
                 LinkState.UP -> return true
@@ -1048,7 +1079,7 @@ class CoreEngineClient(
                 else -> kotlinx.coroutines.delay(200)
             }
         }
-        return false
+        return null
     }
 
     /** Cleans up keys made for a pairing attempt that failed or was cancelled, leaving any existing host untouched. */
@@ -1069,20 +1100,20 @@ class CoreEngineClient(
         try {
             pending.pairing.confirm()
         } catch (e: CancellationException) {
-            cleanupFailedPairing(pending.core, pending.prefix, pending.wasEmpty)
+            drop(pending)
             throw e
         } catch (e: Exception) {
-            cleanupFailedPairing(pending.core, pending.prefix, pending.wasEmpty)
+            drop(pending)
             throw pairingError(e)
         }
         val mine = withContext(Dispatchers.IO) { pending.core.pairedComputers() }.filter { it.app == coreApp }.maxByOrNull { it.pairedAt }
         if (mine == null) {
-            cleanupFailedPairing(pending.core, pending.prefix, pending.wasEmpty)
+            drop(pending)
             throw PairingException(PairingError.unreachable)
         }
         val next = lock.withLock {
             val idx = ensureIndexLocked()
-            disconnectActiveLocked()
+            disconnectActiveLocked(keeping = pending.core)
             clearActiveState()
             core = pending.core
             activePrefix = pending.prefix
@@ -1118,7 +1149,7 @@ class CoreEngineClient(
     override suspend fun cancelPairing(proposal: PairingProposal): Unit = io {
         val pending = synchronized(this) { pairings.remove(proposal.pairingId) } ?: return@io
         runCatching { pending.pairing.reject() }
-        cleanupFailedPairing(pending.core, pending.prefix, pending.wasEmpty)
+        drop(pending)
     }
 
     // Bots

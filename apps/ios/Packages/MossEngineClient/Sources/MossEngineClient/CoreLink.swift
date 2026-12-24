@@ -357,6 +357,8 @@ public struct CoreFactory: Sendable {
     public var withdrawInvitation: @Sendable (String) throws -> Void = { _ in }
     /// The environment a pairing code names (its id), read from the code alone; nil when it isn't one.
     public var environmentOfCode: @Sendable (String) -> String? = { _ in nil }
+    /// How long a paired environment's link has to come up when its code is read again; one that is only slow stays the pairing it is.
+    var linkWait: Duration = .seconds(20)
     public var makeForPrefix: @Sendable (String) throws -> CoreLink
     public var wipePrefix: @Sendable (String) throws -> Void
     public var wipeStore: @Sendable () throws -> Void
