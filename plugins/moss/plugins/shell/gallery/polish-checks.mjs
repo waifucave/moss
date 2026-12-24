@@ -237,7 +237,7 @@ export async function readStill(page, id) {
 export const pillBoxes = (page, id) =>
   page.evaluate((id) => {
     const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
-    return [...(story?.querySelectorAll(".cl-tab:not(.cl-tab-float)") ?? [])].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(","); });
+    return [...(story?.querySelectorAll(".cl-tab:not(.cl-tab-float), .cl-tab:not(.cl-tab-float) .cl-tab__title") ?? [])].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(","); });
   }, id);
 
 /** The story's `data-act`, if any. */
@@ -296,6 +296,35 @@ export async function perform(page, id, act) {
   await page.waitForTimeout(150);
   return { x: x + dx, y, release: async () => { await page.mouse.up(); await page.mouse.move(0, 0); } };
 }
+
+/** A tab's cross, before the pointer comes: at rest the tab in front alone shows one in its row, and the keyboard's focus on another tab brings
+ *  that tab's. Leaves the keyboard's focus nowhere. */
+export async function checkCrossAtRest(page, id, target) {
+  await page.mouse.move(0, 0);
+  const out = await page.evaluate((id) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    return [...story.querySelectorAll(".cl-tab:not(.cl-tab-float)")]
+      .filter((t) => !t.matches("[data-selected], [data-active]") && [...t.querySelectorAll(".cl-tab__close")].some((e) => getComputedStyle(e).visibility !== "hidden"))
+      .map((t) => `"${t.textContent}" shows its cross at rest and is not the tab in front`);
+  }, id);
+  const cross = page.locator(`[data-story="${id}"] ${target}`).first();
+  await page.keyboard.press("Shift");
+  const byKeys = await cross.evaluate((e) => { const main = e.closest(".cl-tab").querySelector(".cl-tab__main"); main.focus({ preventScroll: true }); const seen = getComputedStyle(e).visibility !== "hidden"; main.blur(); return seen; });
+  if (!byKeys) out.push("the keyboard's focus on the tab does not bring its cross");
+  return out;
+}
+
+/** With the pointer on a tab's cross: it is drawn, and it is what a press there meets (no name and no copy over it). */
+export const checkCross = (page, id, target, at) =>
+  page.evaluate(([id, target, x, y]) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const cross = story?.querySelector(target);
+    const out = [];
+    if (!cross || getComputedStyle(cross).visibility === "hidden") out.push("the pointer on the tab does not bring its cross");
+    else if (!cross.contains(document.elementFromPoint(x, y))) out.push("something lies over the cross under the pointer");
+    if (story?.querySelector("[data-pill-float]")) out.push("a copy of the tab floats while the pointer is on its cross");
+    return out;
+  }, [id, target, at.x, at.y]);
 
 /** After a divider's hover or drag: the circle at the pointer's height, the line highlighted from the window's top to its bottom. */
 export async function checkHandle(page, id, target, at) {

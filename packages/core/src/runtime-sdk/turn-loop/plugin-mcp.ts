@@ -1126,7 +1126,7 @@ export class PluginMcp {
             await this.#hostStateSettled(c.pluginId);
             if (this.#stoppedOnPurpose(c.pluginId) || this.#closed || this.#want.get(key) === undefined) return;
             // What the host said when the worker went, as it is now: the line is written once the second listing has an outcome (below).
-            const went = `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: its plugin's worker went during the listing${this.#why(c.pluginId)}; listing again`;
+            const went = `plugin MCP ${c.pluginId}/${this.#nameOf(c)}: ${(c.value as HostServerEntry).type === "stdio" ? "its program ended" : "its plugin's worker went"} during the listing${this.#why(c.pluginId)}; listing again`;
             try {
               listed = await this.#listWhileHosted(key, c);
             } catch (again) {

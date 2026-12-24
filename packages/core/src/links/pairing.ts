@@ -137,6 +137,11 @@ const JOINER_REFUSED: Record<PairRefusal, string> = {
 const HOST_REFUSED: Record<PairRefusal, string> = Object.fromEntries(PAIR_REFUSALS.map((c) => [c, `this device turned the other one away: ${REFUSAL_CORE[c]}`])) as Record<PairRefusal, string>;
 const isRefusal = (v: unknown): v is PairRefusal => typeof v === "string" && (PAIR_REFUSALS as readonly string[]).includes(v);
 
+/** Whether what a phone says of itself is what its entry here holds, but for its name: the same key, system, app and answer key. */
+const sameButName = (d: DeviceRecord, says: Pick<DeviceRecord, "kind" | "os" | "app" | "publicKey" | "answerKey">): boolean =>
+  d.kind === says.kind && d.os === says.os && d.app === says.app && d.publicKey === says.publicKey && d.answerKey?.publicKey === says.answerKey?.publicKey &&
+  d.answerKey?.held === says.answerKey?.held && ((d.answerKey as AnswerKeyRecord | undefined)?.alg ?? "ed25519") === ((says.answerKey as AnswerKeyRecord | undefined)?.alg ?? "ed25519");
+
 interface Side {
   key: Bytes;
   record: Omit<DeviceRecord, "addedAt" | "addedBy">;
@@ -186,6 +191,8 @@ interface Pending {
   /** The stay this pairing opens for the other device, and the one this device is in from then on (devices/belong.ts). */
   peerStay?: { gen: number; after: string[]; named: boolean };
   ownStay?: number;
+  /** Host side: a phone that is in already is paired once more by the key it has. */
+  again?: true;
 }
 
 export interface PairingServiceOptions {
@@ -209,7 +216,7 @@ export interface PairingServiceOptions {
   /** The person's devices as one group (links/one-group.ts): a confirmed pairing is where a device comes to belong. */
   oneGroup?(): {
     hello(): { stay: number; left?: unknown[] };
-    heardLeft(device: string, left: unknown): Promise<void>;
+    heardLeft(device: string, left: unknown): Promise<void>; isOut(id: string): boolean;
     stayFor(device: string, says: unknown, left: unknown): { gen: number; after: string[]; named: boolean };
     opens(device: string, stay: { gen: number; after: string[] }, mine?: number): void;
     paired(device: string): Promise<void>;
@@ -515,7 +522,7 @@ export class PairingService {
       setTimeout(() => conn.close(CLOSE_NORMAL, "sent"), 5000);
       return;
     }
-    const refuse = (reason: string, code?: PairRefusal) => {
+    const refuse = (reason: string, code?: PairRefusal | "out") => {
       this.#say(`a device came to pair and was turned away: ${reason}`);
       void stream.write(frame(encode(["refused", { reason, ...(code ? { code } : {}) }]))).catch(() => undefined);
       stream.finish();
@@ -558,9 +565,16 @@ export class PairingService {
     // One that left the person's devices says so with what it signed then; this one may not have heard.
     if (proven && h.left !== undefined && this.#o.registry.get(joiner.record.id)?.revokedAt === undefined) await this.#o.oneGroup?.()?.heardLeft(joiner.record.id, h.left).catch(() => undefined);
     const known = this.#o.registry.get(joiner.record.id);
+    // A phone that has a pairing with this environment by this very key, whose link doesn't come up, says so: while the key is in, the person pairs
+    // it once more and its entry stays as it is (`#finish`). Out, it is told so before any words, and comes with a new key by the same code.
+    if (h.again === true && proven && joiner.record.kind === "phone" && p.companion === undefined && known !== undefined) {
+      if (known.revokedAt !== undefined || this.#o.oneGroup?.()?.isOut(known.id) === true) return refuse("this phone was removed from the person's devices", "out");
+      if (!sameButName(known, joiner.record)) return refuse("already paired");
+      p.again = true;
+    }
     // A device that was removed comes back only this way: by the code's secret, the words and the person's yes, like a new one.
     if (known?.revokedAt !== undefined && (!proven || p.companion !== undefined)) return refuse("this device was revoked: pair it with a new key");
-    if (known !== undefined && known.revokedAt === undefined) return refuse("already paired");
+    if (known !== undefined && known.revokedAt === undefined && p.again !== true) return refuse("already paired");
     if (joinerPart === undefined) return refuse("not a pairing");
     if (!proven) return badProof();
     if (p.companion) {
@@ -584,7 +598,8 @@ export class PairingService {
     p.group = hostGroup ?? joiner.group ?? toBase64Url(randomBytes(16));
     p.fresh = hostGroup === null && joiner.group === null;
     p.t = Math.floor(this.#o.clock.now());
-    p.peerStay = this.#o.oneGroup?.()?.stayFor(joiner.record.id, h.stay, h.left);
+    // (One paired once more goes on in the stay it is in.)
+    p.peerStay = p.again === true ? undefined : this.#o.oneGroup?.()?.stayFor(joiner.record.id, h.stay, h.left);
     const says = this.#o.oneGroup?.()?.hello();
     p.ownStay = says?.stay;
     const transcript = fullTranscript(joinerPart, sideForTranscript(mine, false), { t: p.t, group: p.group, nonce: p.nonce });
@@ -717,8 +732,13 @@ export class PairingService {
       this.#stopExpiry(p);
       const peer = p.peer!;
       if (p.peerStay !== undefined) this.#o.oneGroup?.()?.opens(peer.record.id, p.peerStay, p.ownStay);
-      this.#o.registry.clearRemoved(peer.record.id);
-      await this.#o.registry.add(peer.record, p.proof!);
+      if (p.again === true) {
+        // Removed meanwhile: a removed key never comes back by this.
+        if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
+      } else {
+        this.#o.registry.clearRemoved(peer.record.id);
+        await this.#o.registry.add(peer.record, p.proof!);
+      }
       if (this.#needsPair(p)) {
         const keys = this.#pairKeys(p);
         const written = [pairKeyRef(keys.pairId), pairSecretRef(keys.pairId)] as const;
@@ -731,6 +751,9 @@ export class PairingService {
         // removal may have landed meanwhile. The pair is recorded only for a device still paired, checked in the same step
         // as the record (no wait between them); a refusal of the record for a removed device ends the pairing the same way.
         if (this.#revokedNow(p)) await this.#endAsRevoked(p, written);
+        // Paired once more: the new credential takes the place of the one before it.
+        // Ended at the service, and its items here deleted, with the next refresh (`retryRevokes`).
+        if (p.again === true) for (const old of this.#o.registry.endPairs(peer.record.id)) this.#o.registry.addPendingRevoke({ device: old.pairId, steps: ["handshake-pair"], pair: old.pairId });
         try {
           this.#o.registry.addPair({
             pairId: keys.pairId, peer: peer.record.id, ownKey: toBase64Url(p.pairKey.publicKey), peerKey: toBase64Url(peer.pairKey),

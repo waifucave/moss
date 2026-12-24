@@ -89,6 +89,44 @@ describe("installGpuGuard", () => {
     expect(a.files.size).toBe(0);
     expect(a.lines).toEqual([]);
   });
+  /** Two starters of helpers, 31 and 32; `ended` holds those that have ended, `short` one that ended before the app's own start. */
+  const starters = (o: { ended?: number[]; short?: number } = {}) => {
+    const did: string[] = [];
+    let looks = 0;
+    return { did, seam: {
+      running: () => [31, 32, ...(o.short !== undefined && looks++ === 0 ? [o.short] : [])],
+      endSoon(pids: readonly number[]) { return pids.some((p) => (o.ended ?? []).includes(p) || p === o.short); },
+      end: () => did.push("end"),
+    } };
+  };
+  test("a GPU process that can't start because its starter ended is the system ending the app: it says its word and ends at the first try, nothing flagged", () => {
+    const a = make(), s = starters({ ended: [32] });
+    const guard = installGpuGuard(a.app, a.io, a.log, s.seam);
+    guard.ownStart();
+    guard.beforeSystemEnd(() => { s.did.push("word"); });
+    for (let i = 0; i < 3; i++) a.crash({ type: "GPU", reason: "launch-failed" });
+    expect(s.did).toEqual(["word", "end"]);
+    expect(a.files.size).toBe(0);
+  });
+  test("it ends too when its word fails, or before it has one", () => {
+    for (const say of [undefined, () => { throw new Error("no"); }]) {
+      const a = make(), s = starters({ ended: [31] });
+      const guard = installGpuGuard(a.app, a.io, a.log, s.seam);
+      if (say) guard.beforeSystemEnd(say);
+      a.crash({ type: "GPU", reason: "launch-failed" });
+      expect(s.did).toEqual(["end"]);
+    }
+  });
+  test("a GPU that doesn't work while its starter runs is counted and flagged as ever, and the app goes on", () => {
+    for (const reason of ["launch-failed", "crashed"]) {
+      const a = make(), s = starters({ short: 33 });
+      const guard = installGpuGuard(a.app, a.io, a.log, s.seam);
+      guard.ownStart(); // 33 was gone by then: no starter
+      for (let i = 0; i < 2; i++) a.crash({ type: "GPU", reason });
+      expect(s.did).toEqual([]);
+      expect(a.files.get("/data/gpu-guard.json")).toBe(flagText("1.0.0"));
+    }
+  });
   test("an app whose data folder can't be read runs as before", () => {
     const a = make();
     (a.app as { getPath: () => string }).getPath = () => { throw new Error("no path"); };

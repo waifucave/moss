@@ -22,6 +22,7 @@ export const S = {
   noChats: "No chats yet",
   newSessionIn: (project: string) => `New session in ${project}`,
   deleteSession: "Delete",
+  takeOffLists: "Take off the lists",
   toEnvironment: "To an environment",
   toProject: "Into a project",
   refusedSeen: "OK",

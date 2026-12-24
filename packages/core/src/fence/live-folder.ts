@@ -36,16 +36,19 @@ export class InLiveFolder extends Error {
  *  and never entering another computer's files: a live folder (known by its path, never looked at) and anything else
  *  mounted under it (a folder on another device: a mount the engine no longer lists, a leftover one) are left where they
  *  are, with the folders above them, and `log` says so in one line. A live folder is taken down when its sessions end,
- *  before any removal; this is what holds when one couldn't be. Without any mount under it, the folder is gone whole. */
-export function removeOwnFolder(path: string, log?: (line: string) => void, live: Pick<LiveMounts, "isPoint" | "points"> = liveMounts, os = hostOs()): void {
+ *  before any removal; this is what holds when one couldn't be. Without any mount under it, the folder is gone whole.
+ *  Answers the first error's code when something in it couldn't be removed (on Windows: a program still has it open). */
+export function removeOwnFolder(path: string, log?: (line: string) => void, live: Pick<LiveMounts, "isPoint" | "points"> = liveMounts, os = hostOs()): string | undefined {
   let top: ReturnType<typeof lstatSync>;
-  try { top = lstatSync(path); } catch { return; }
+  try { top = lstatSync(path); } catch { return undefined; }
   if (top.isSymbolicLink() || !top.isDirectory()) {
     // A file, or a link removed as itself (a junction on Windows takes rmdir).
     try { unlinkSync(path); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") rmdirSync(path); }
-    return;
+    return undefined;
   }
   const kept: string[] = [];
+  let failed: string | undefined;
+  const couldnt = (e: unknown): void => { failed ??= (e as NodeJS.ErrnoException).code ?? "error"; };
   // Whether `dir` ended empty (and so may go itself).
   const empty = (dir: string): boolean => {
     let names: string[];
@@ -58,17 +61,18 @@ export function removeOwnFolder(path: string, log?: (line: string) => void, live
       try { st = lstatSync(p); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") { kept.push(p); all = false; } continue; }
       if (st.isDirectory()) {
         if (st.dev !== top.dev) { kept.push(p); all = false; continue; } // something mounted here: never entered
-        if (empty(p)) { try { rmdirSync(p); } catch { all = false; } } else all = false;
+        if (empty(p)) { try { rmdirSync(p); } catch (e) { couldnt(e); all = false; } } else all = false;
       } else {
         // A file, or a link removed as itself (a junction on Windows takes rmdir).
         try { unlinkSync(p); } catch (e) {
           const code = (e as NodeJS.ErrnoException).code;
-          if (code !== "ENOENT") { try { rmdirSync(p); } catch { all = false; } }
+          if (code !== "ENOENT") { try { rmdirSync(p); } catch { couldnt(e); all = false; } }
         }
       }
     }
     return all;
   };
-  if (empty(path)) { try { rmdirSync(path); } catch { /* kept: told below only for a mount */ } }
+  if (empty(path)) { try { rmdirSync(path); } catch (e) { couldnt(e); } }
   if (kept.length > 0) log?.(`${path}: left in place, with the folders above it, because another environment's files may still be mounted there (never entered or removed): ${kept.slice(0, 3).join(", ")}${kept.length > 3 ? `, and ${kept.length - 3} more` : ""}`);
+  return failed;
 }

@@ -69,3 +69,9 @@ test("a worker that went after the judged turn and never listed again anywhere s
   const log = `${turn}${went}\n[plugins] plugin MCP other/x: listed 1 tool(s): A\n`;
   expect(bundledFailure(log, turn.length)).toBe(went);
 });
+
+test("a server's own program that ended is read as a worker that went is", () => {
+  const ended = "[plugins] plugin MCP moss/opensky/opensky: its program ended during the listing; listing again";
+  expect(bundledFailure(`${ended}\n`)).toBe(ended);
+  expect(bundledFailure(`${ended}\n[plugins] plugin MCP moss/opensky/opensky: listed 2 tool(s): js, js_reset\n`)).toBeUndefined();
+});

@@ -1703,6 +1703,7 @@ if (!app.requestSingleInstanceLock()) {
   let quitTold = false;
   let systemEnds = false;
   const leaveNow = (): void => { log("quit: the system ends MOSS (the engine is not told to quit)"); gpuGuard.leaves(); presence.stop(); connection.stop(); installs.stop(); };
+  gpuGuard.beforeSystemEnd(leaveNow);
   app.on("browser-window-created", (_e, w) => { w.on("session-end", () => { systemEnds = true; }); });
   app.on("before-quit", (e) => {
     if (systemEnds) { leaveNow(); return; }
