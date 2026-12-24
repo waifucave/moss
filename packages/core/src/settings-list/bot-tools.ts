@@ -12,6 +12,9 @@ import type { SettingsList } from "./service";
 import type { RoutineEngine } from "../routines/engine";
 import type { ProjectTexts } from "../agents/moss-code/project-texts";
 import { ReadRule as readRule, readRules, setReadRule } from "./reads";
+import { nameInLine } from "../approvals/title-name";
+import { verbs } from "../approvals/verbs";
+import type { CardWords } from "../approvals/card-words";
 
 /** MOSS itself, and no other bot: nothing gives these tools to another one. */
 export function managesSettings(record: Pick<BotRecordView, "madeBy"> | undefined) {
@@ -134,11 +137,36 @@ export function wisher(d: Pick<SettingsTools, "origin" | "started" | "nameOf">):
   }
 }
 
+/** What our card's question reads as in a few words, where it is longer than that, and what its yes says, where that isn't its first word. */
+const SHORT: Readonly<Record<string, string>> = {
+  "Change the order of your bots?": "Change the order?", "Sign out of your account here?": "Sign out here?", "Change what your coding agent is told?": "Change its instructions?",
+  "Take back a file or folder you gave this plugin?": "Take back its access?", "Remove this folder of a plugin you are developing?": "Remove a plugin's folder?", "Let this plugin fill this place?": "Let a plugin in?",
+  "Renew this sign-in on this environment?": "Renew a sign-in?", "Show a code to pair a device?": "Pair a device?", "Change the relay your devices use?": "Change the relay?", "Change when bots have these tools?": "Change these tools?",
+  "Take back what you always allowed this bot?": "Take back its permissions?", "Let this plugin notify you again?": "Let a plugin notify?", "Let moss work in your terminal?": "Add moss to your terminal?", "Take moss out of your terminal?": "Remove moss from your terminal?",
+};
+const YES: readonly (readonly [RegExp, string])[] = [
+  [/^Turn this plugin on/, "Turn on"], [/^Turn this plugin off/, "Turn off"], [/^Bring .* back/, "Bring back"], [/^Take back/, "Take back"], [/^Take moss out/, "Remove"], [/^Let moss/, "Add"], [/^(Let|Always allow)/, "Allow"],
+  [/^Never allow/, "Never allow"], [/^Ask before/, "Ask first"], [/^Keep bots from/, "Keep them out"], [/^Sign out/, "Sign out"],
+];
+/** The two lines and the yes of our card for a change: "Change Appearance to Dark" where both read as words, else what the question says, with
+ *  its rows in view (exported for the cards' own tests). */
+export function changeSaid(title: string, details: Record<string, string> = {}): { words: CardWords; yes: string } {
+  const setting = nameInLine(details.Setting), to = nameInLine(details.To);
+  const yes = YES.find(([re]) => re.test(title))?.[1] ?? title.split(" ")[0]!;
+  if (setting !== undefined && to !== undefined && title === "Change this setting?") return { words: { title: "Change a setting?", does: `change ${setting} to ${to}` }, yes };
+  const does = title.replace(/\?$/, "").replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase()).replace(/^always allow/, "have you always allow").replace(/^ask before/, "have MOSS ask before");
+  // "Archive this bot?" reads "Archive a bot?": the bot is in the rows.
+  const short = SHORT[title] ?? title.replace(/\bthis (?=[aeiou])/, "an ").replace(/\bthis (?!plugin's notifications)/, "a ");
+  return { words: { title: short, does, acts: ["detail"] }, yes };
+}
+
 export async function confirmChange(d: SettingsTools, title: string, details: Record<string, string>, signal?: AbortSignal) {
   const who = wisher(d);
+  const { words, yes } = changeSaid(title, details);
   const card: ApprovalRequest = {
     kind: "change", change: "core-setting", origin: d.origin(), session: d.session, ...(d.bot === undefined ? {} : { bot: d.bot }), computers: [], effect: "other",
     fields: { title: { type: "text", text: title }, detail: { type: "rows", rows: Object.entries(details).map(([label, value]) => ({ label, value, name: true })) } },
+    words, options: verbs(yes),
   };
   const ok = await d.request(who === undefined ? card : wantedBy(card, who), signal);
   return ok && !signal?.aborted && d.granted();

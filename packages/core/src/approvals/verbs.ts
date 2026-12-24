@@ -3,7 +3,7 @@
 // somebody else makes.
 import type { CardOption } from "@waifucave/moss-protocol";
 
-export const verbs = (yes: string, no = "Cancel"): CardOption[] => [
+export const verbs = (yes: string, no = "Don't"): CardOption[] => [
   { id: "approve", kind: "approve", label: yes },
   { id: "deny", kind: "deny", label: no },
 ];

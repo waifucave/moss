@@ -28,7 +28,7 @@ import { randomUUID } from "node:crypto";
 import { listenerArg, stringArg, type ApiHandlers } from "./router";
 import { blocking } from "../../loop-watch";
 import { onCardYes, type CardYesOutput } from "../card-yes";
-import { titleWithName } from "../../approvals/title-name";
+import { nameInLine, titleWithName } from "../../approvals/title-name";
 
 /** The most a setting's value may hold, as JSON, for a plugin's own layer to read it (a `string` field holds at most
  *  8,192 characters; a default is the manifest's). */
@@ -217,7 +217,10 @@ export class PluginSettings {
       const n = this.#o.registry.get(pluginId)?.name;
       const name = typeof n === "string" ? n : pluginId;
       const opened = await this.#o.openCard({
-        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-setting-host", options: verbs("Change it"),
+        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-setting-host", options: verbs("Change"),
+        words: settingHostTemplates(this.#o.registry.get(pluginId)?.manifest).some((t) => t.keys.includes(key))
+          ? { title: "Change where it sends?", does: `send ${nameInLine(name) ?? "this plugin"}'s requests to another address`, acts: ["detail", ...(nameInLine(name) === undefined ? ["source"] : [])] }
+          : { title: "Change a plugin's setting?", does: `change what ${nameInLine(name) ?? "this plugin"} runs with`, acts: ["detail", "source"] },
         fields: {
           // The plugin's name and its setting's key are the plugin's own text: rows (the name marked as one), never words of the engine's title.
           title: { type: "text", text: settingHostTemplates(this.#o.registry.get(pluginId)?.manifest).some((t) => t.keys.includes(key))

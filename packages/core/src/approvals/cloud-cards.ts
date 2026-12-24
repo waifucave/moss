@@ -14,6 +14,7 @@ import type { CloudAnswer } from "../computers/cloud";
 import type { ApprovalBroker, ApprovalRequest } from "../contracts/approval-broker";
 import type { MossApprovalRequest } from "./broker";
 import { plainOf } from "./strings";
+import type { CardWords } from "./card-words";
 
 /** One VM a duplicate card names. */
 export interface CloudVmRef {
@@ -62,8 +63,8 @@ export const CLOUD_CARD_TEXT = {
     yes: "Delete them", no: "Keep them and keep paying",
   },
   "cloud-resize": { title: "Resize a cloud environment", what: "Change this cloud environment's size? Its price changes with it.", yes: "Resize", no: "Not now" },
-  "cloud-delete-folder-removed": { title: "Delete a cloud environment", what: "Its folder was removed. Delete this cloud environment and its disk?", yes: "Delete", no: "Keep it" },
-  "cloud-delete-asked": { title: "Delete a cloud environment", what: "Delete this cloud environment and its disk?", yes: "Delete", no: "Keep it" },
+  "cloud-delete-folder-removed": { title: "Delete a cloud environment", what: "Its folder was removed. Delete this cloud environment and its disk?", yes: "Delete", no: "Keep" },
+  "cloud-delete-asked": { title: "Delete a cloud environment", what: "Delete this cloud environment and its disk?", yes: "Delete", no: "Keep" },
   "cloud-duplicate": { title: "A second cloud environment", what: "A second cloud environment for this folder exists. Delete it?", yes: "Delete it", no: "Keep both" },
   "cloud-duplicate-report": {
     title: "A second cloud environment",
@@ -74,6 +75,22 @@ export const CLOUD_CARD_TEXT = {
   "cloud-repair-main-changed": { title: "Pair a cloud environment again", what: "The main environment changed before this cloud environment paired. Pair it again from here?", yes: "Pair again", no: "Not now" },
   "cloud-make-main": { title: "Make it the main environment", what: "Make this cloud environment the main one? Your bots run there from then on.", yes: "Make it the main", no: "Not now" },
 } as const;
+
+/** The same cards in two lines (`CardWords`): the question, what a yes does, and what stands in view. */
+const CLOUD_CARD_WORDS: Record<keyof typeof CLOUD_CARD_TEXT, CardWords> = {
+  "cloud-create": { title: "Create a cloud environment?", does: "create a cloud environment for this folder. It costs money while it exists", acts: ["detail"] },
+  "cloud-create-custom": { title: "Use a custom image?", does: "create a cloud environment from an image that isn't MOSS's own. It costs money while it exists", acts: ["detail"] },
+  "cloud-provider-switch-off": { title: "Delete its cloud environments?", does: "delete the cloud environments this provider still has, which cost money while they exist", acts: ["detail"] },
+  "cloud-provider-removal": { title: "Delete its cloud environments?", does: "delete the cloud environments this provider still has, which cost money while they exist", acts: ["detail"] },
+  "cloud-resize": { title: "Resize a cloud environment?", does: "change this cloud environment's size, and its price with it", acts: ["computer", "detail"] },
+  "cloud-delete-folder-removed": { title: "Delete a cloud environment?", does: "delete this cloud environment and its disk, because its folder was removed", acts: ["computer"] },
+  "cloud-delete-asked": { title: "Delete a cloud environment?", does: "delete this cloud environment and its disk", acts: ["computer"] },
+  "cloud-duplicate": { title: "Delete a cloud environment?", does: "delete the second cloud environment of this folder", acts: ["detail"] },
+  "cloud-repair-token-expired": { title: "Pair it again?", does: "pair this cloud environment again. Its code expired before it paired", acts: ["computer"] },
+  "cloud-repair-main-changed": { title: "Pair it again?", does: "pair this cloud environment again from here. The main environment changed before it paired", acts: ["computer"] },
+  "cloud-make-main": { title: "Make it the main environment?", does: "make this cloud environment the main one, where your bots run", acts: ["computer"] },
+  "cloud-duplicate-report": { title: "Two cloud environments", line: "This folder has two cloud environments. MOSS can't tell which one to keep.", acts: ["detail"] },
+};
 
 const yesNo = (t: { yes: string; no: string }): NonNullable<ApprovalRequest["options"]> => [
   { id: "approve", kind: "approve", label: t.yes }, { id: "deny", kind: "deny", label: t.no },
@@ -122,22 +139,22 @@ export function cloudCardRequest(card: CloudCardRequest, origin: TurnOrigin = "r
       // THE IMAGE IS WHAT THE YES IS BOUND TO: it is on the card in words a person can judge, and the broker seals the
       // card's fields, so a folder that names another image (a bot can write a folder, §9.2) never rides on a card that
       // doesn't show it. A custom image is also never paired automatically (computers/cloud.ts, cloud-join.ts).
-      const t = CLOUD_CARD_TEXT[card.image === undefined ? "cloud-create" : "cloud-create-custom"];
-      return { ...base, change: "computer-create", options: yesNo(t), fields: {
+      const which = card.image === undefined ? "cloud-create" : "cloud-create-custom", t = CLOUD_CARD_TEXT[which];
+      return { ...base, change: "computer-create", options: yesNo(t), words: CLOUD_CARD_WORDS[which], fields: {
         title: title(t.title), what: title(t.what), computer: details([["name", card.name]]),
         detail: details([["folder", card.folder], ["provider", card.provider], ["size", card.size], ["region", card.region], imageLine(card.image)]),
       } };
     }
     case "cloud-resize": {
-      const t = CLOUD_CARD_TEXT["cloud-resize"];
-      return { ...base, change: "computer-resize", options: yesNo(t), fields: {
+      const which = "cloud-resize", t = CLOUD_CARD_TEXT[which];
+      return { ...base, change: "computer-resize", options: yesNo(t), words: CLOUD_CARD_WORDS[which], fields: {
         title: title(t.title), what: title(t.what), computer: details([["name", card.name]]),
         detail: details([["provider", card.provider], ["from", card.from], ["to", card.to], imageLine(card.image)]),
       } };
     }
     case "cloud-delete": {
-      const t = CLOUD_CARD_TEXT[card.why === "folder-removed" ? "cloud-delete-folder-removed" : "cloud-delete-asked"];
-      return { ...base, change: "computer-delete", options: yesNo(t), fields: {
+      const which = card.why === "folder-removed" ? "cloud-delete-folder-removed" : "cloud-delete-asked", t = CLOUD_CARD_TEXT[which];
+      return { ...base, change: "computer-delete", options: yesNo(t), words: CLOUD_CARD_WORDS[which], fields: {
         title: title(t.title), what: title(t.what), computer: details([["name", card.name]]), detail: details([["provider", card.provider]]),
       } };
     }
@@ -155,24 +172,25 @@ export function cloudCardRequest(card: CloudCardRequest, origin: TurnOrigin = "r
         ...base, change: "computer-delete",
         // Nothing to delete unless the kept VM ranks strictly above: then one button, which answers no.
         options: deletable ? yesNo(CLOUD_CARD_TEXT["cloud-duplicate"]) : [{ id: "ok", kind: "deny", label: CLOUD_CARD_TEXT["cloud-duplicate-report"].ok }],
+        words: CLOUD_CARD_WORDS[deletable ? "cloud-duplicate" : "cloud-duplicate-report"],
         fields: { title: title(t.title), what: title(t.what), reason: title(paired), detail: vms },
       };
     }
     case "cloud-repair": {
-      const t = CLOUD_CARD_TEXT[card.why === "token-expired" ? "cloud-repair-token-expired" : "cloud-repair-main-changed"];
-      return { ...base, change: "device-add", options: yesNo(t), fields: {
+      const which = card.why === "token-expired" ? "cloud-repair-token-expired" : "cloud-repair-main-changed", t = CLOUD_CARD_TEXT[which];
+      return { ...base, change: "device-add", options: yesNo(t), words: CLOUD_CARD_WORDS[which], fields: {
         title: title(t.title), what: title(t.what), computer: details([["name", card.name]]), detail: details([["provider", card.provider], imageLine(card.image)]),
       } };
     }
     case "cloud-provider-removal": {
-      const t = CLOUD_CARD_TEXT[card.action === "switch-off" ? "cloud-provider-switch-off" : "cloud-provider-removal"];
-      return { ...base, change: "computer-delete", options: yesNo(t), fields: {
+      const which = card.action === "switch-off" ? "cloud-provider-switch-off" : "cloud-provider-removal", t = CLOUD_CARD_TEXT[which];
+      return { ...base, change: "computer-delete", options: yesNo(t), words: CLOUD_CARD_WORDS[which], fields: {
         title: title(t.title), what: title(t.what), detail: details([["provider", card.provider], ["cloud environments", card.machines.join(", ")]]),
       } };
     }
     case "cloud-make-main": {
-      const t = CLOUD_CARD_TEXT["cloud-make-main"];
-      return { ...base, change: "main-computer", options: yesNo(t), fields: { title: title(t.title), what: title(t.what), computer: details([["name", card.name]]) } };
+      const which = "cloud-make-main", t = CLOUD_CARD_TEXT[which];
+      return { ...base, change: "main-computer", options: yesNo(t), words: CLOUD_CARD_WORDS[which], fields: { title: title(t.title), what: title(t.what), computer: details([["name", card.name]]) } };
     }
   }
 }

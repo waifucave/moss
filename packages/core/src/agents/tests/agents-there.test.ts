@@ -88,6 +88,10 @@ test("a bot's agent on another environment is that one's session: its bot's envi
   expect(w.b.host.keptHere(r.sessionId)).toBe(true);
   expect(w.a.host.runsElsewhere(r.sessionId)).toBe(true);
   expect(w.a.host.get(r.sessionId)).toMatchObject({ kind: "agent", bot: "alpha", parent: "s_alpha", computer: "Laptop", title: "Fix the tests" });
+  // Its card in the bot's conversation comes from the start, and says where it runs.
+  expect(w.a.host.history("s_alpha").flatMap((x) => (x.type === "driver" && x.event.type === "agent_opened" ? [x.event] : []))).toEqual([
+    { type: "agent_opened", agent: r.sessionId, backend: "fake", computer: "Laptop", title: "Fix the tests" },
+  ]);
   // Nothing of it is run for Studio on Laptop, and Studio drives nothing.
   expect(w.p.b.manager.peerHosted(r.sessionId)).toBeUndefined();
   await waitFor(() => texts(w.a.host, r.sessionId).includes("Done."), "the copy");

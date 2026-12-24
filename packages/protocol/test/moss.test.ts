@@ -139,7 +139,7 @@ describe("the event table", () => {
     }
     const sessionTypes = events.filter((e) => e.scope === "session").map((e) => e.type).sort();
     // Revision 20 (§9.5): another code session's message, `session_message`; a routine's report to its bot, `routine_notification`.
-    expect(sessionTypes).toEqual(["agent_finished", "agent_message", "agent_start_refused", "bot_message", "message_delivery", "note", "picture_preview", "plugin_message", "reply_bubble", "reply_files", "routine_notification", "routine_result", "session_message", "session_proposal", "turn_step"]);
+    expect(sessionTypes).toEqual(["agent_finished", "agent_message", "agent_opened", "agent_start_refused", "bot_message", "message_delivery", "note", "picture_preview", "plugin_message", "reply_bubble", "reply_files", "routine_notification", "routine_result", "session_message", "session_proposal", "turn_step"]);
   });
 
   test("every area has events, and each event names an owner and roles", () => {
