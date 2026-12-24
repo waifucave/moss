@@ -324,7 +324,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       ...(s.kind === "coding" && s.bot === undefined && s.project === undefined && s.sideOf === undefined && !s.archived && s.computer === here && reachable.length > 0 ? { moveTo: reachable } : {}),
       // A chat another environment runs is brought here.
       ...(s.chat !== undefined && s.sideOf === undefined && !s.archived && here !== undefined && s.computer !== here && s.computer !== undefined && !offlineComputers.has(s.computer) ? { moveTo: [here] } : {}),
-      ...(s.kind === "coding" && s.bot === undefined && s.parent === undefined && s.project === undefined && s.chat === undefined ? { joins: true as const } : {}),
+      ...(s.kind === "coding" && s.bot === undefined && s.parent === undefined && s.project === undefined ? { joins: true as const } : {}),
       ...(s.kind === "coding" && !s.archived && s.backend !== undefined && branching.has(s.backend) ? { branches: true as const } : {}),
       ...(s.kind === "coding" ? { exports: true as const, ...(s.archived ? {} : { awake: s.awake === true }) } : {}),
     };
