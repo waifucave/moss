@@ -191,6 +191,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.setCompactAt": press(SESSIONS_WORK),
   // The folder's files back to before one of their messages, after the box showed what that does.
   "session.goBack": press(SESSIONS_WORK),
+  // And the one it goes on in instead of its own.
+  "session.changeFolder": press(SESSIONS_WORK),
   "session.removeFolder": press(SESSIONS_WORK),
   "session.clearTasks": press(SESSIONS_WORK),
   // The person's own list: a session renamed, pinned, archived or taken back.
@@ -844,7 +846,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   }
   if (r.method === "session.export") return sessionExport(r, c.windowId);
   if (r.method === "session.startOver") return startOver(r, c.windowId);
-  if (r.method === "session.addFolder") return addFolder(r, part, c.windowId);
+  if (r.method === "session.addFolder" || r.method === "session.changeFolder") return folderFor(r, part, c.windowId);
   if (r.method === "agent.recent") return agentRecent(r);
   if (r.method === "app.openIn") return openIn(r, part, has);
   if (r.method === "app.openSetup") {
@@ -1180,22 +1182,22 @@ export async function startParams(r: TreeRoute, c: TreeCaller, raw: Record<strin
   };
 }
 
-/** `session.addFolder` from a part names its session: the folder is the person's pick in main's own dialog, asked for here inside the one
+/** `session.addFolder` or `session.changeFolder` from a part names its session: the folder is the person's pick in main's own dialog, asked for here inside the one
  *  press, and only its name goes back. It is a folder of this environment's home, as a new session's is. For a session that runs on
  *  another environment it is one of that one's, as the token `agent.folders` gave this part for it. */
-async function addFolder(r: TreeRoute, part: string, windowId: number): Promise<{ name: string } | { cancelled: true }> {
+async function folderFor(r: TreeRoute, part: string, windowId: number): Promise<{ name: string } | { cancelled: true }> {
   const p = obj(r.params);
-  if (typeof p.id !== "string" || p.id === "" || Object.keys(p).some((k) => k !== "id" && k !== "folder")) throw r.refuse("adding a folder names its session only: the person picks the folder");
+  if (typeof p.id !== "string" || p.id === "" || Object.keys(p).some((k) => k !== "id" && k !== "folder")) throw r.refuse("a folder for a session names the session only: the person picks the folder");
   if (p.folder !== undefined) {
     const root = r.tokens?.redeem(p.folder, part, "session.addFolder");
     if (root === undefined) throw r.refuse("the person picks the folder: choose it again");
-    await r.request("session.addFolder", { id: p.id, folder: root });
+    await r.request(r.method, { id: p.id, folder: root });
     return { name: pickedName(root) };
   }
   if (r.pick === undefined) throw r.refuse("this app has no picker for a part");
   const path = await r.pick(windowId, "folder", undefined, "session.addFolder");
   if (path === undefined) return { cancelled: true };
-  await r.request("session.addFolder", { id: p.id, folder: await folderHere(r, path) });
+  await r.request(r.method, { id: p.id, folder: await folderHere(r, path) });
   return { name: pickedName(path) };
 }
 

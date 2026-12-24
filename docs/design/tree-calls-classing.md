@@ -39,7 +39,7 @@ SendGate), and keeps that rule for every holder.
 | `others.look`, `others.take` | moss/settings only | `app.settings` (existing) | yes → yes | What another coding agent has set up here, read at the press and without its keys; taking what was ticked, a connector or a skill on its own sealed card |
 | `session.setCompactAt` | moss/composer | `sessions.work` (existing) | yes → yes | When a session's agent summarizes its own conversation, as a part of its context |
 | `session.setStyle` | moss/composer | `sessions.work` (existing) | yes → yes | How a session's agent answers, by the name of a style there is |
-| `session.addFolder`, `session.removeFolder` | moss/composer | `sessions.work` (existing) | yes → yes | Another folder for a session, picked in main's own dialog (the page names the session only) or, on another environment, by a token of `agent.folders`; and one of those taken back |
+| `session.addFolder`, `session.changeFolder`, `session.removeFolder` | moss/composer | `sessions.work` (existing) | yes → yes | Another folder for a session, picked in main's own dialog (the page names the session only) or, on another environment, by a token of `agent.folders`; and one of those taken back |
 | `session.points`, `session.pointLook` | moss/composer | `conversation.read` (existing) | no → no | The messages a session's files can go back to, and what that does to each file. Read by the computer that runs the session |
 | `session.goBack` | moss/composer | `sessions.work` (existing) | yes → yes | The folder's files as they were before a message; how they are now is kept first |
 | `session.outputs`, `session.context`, `session.connectors` | moss/panel | `conversation.read` (existing) | no → no | |

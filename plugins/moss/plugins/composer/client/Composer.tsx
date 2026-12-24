@@ -136,6 +136,7 @@ export function Composer(props: ComposerProps) {
     environments,
     plugins,
     onAddFolder,
+    onChangeFolder,
   } = props;
   const ownField = useRef<HTMLTextAreaElement>(null);
   const field = fieldRef ?? ownField;
@@ -512,7 +513,7 @@ export function Composer(props: ComposerProps) {
     cardPending ? null : adding ? (
       <ChoiceMenu label={S.foldersOn(adding.environment)} side="start" opener={folderPill} onClose={adding.onClose} find={{ label: S.filterFolders, value: adding.word, onChange: adding.onWord }} sections={[
         { items: [
-          ...(adding.name !== undefined && adding.onAdd ? [{ id: "add", label: S.addThis(adding.name), icon: <IconPlus />, action: true, onPick: adding.onAdd }] : []),
+          ...(adding.name !== undefined && adding.onAdd ? [{ id: "add", label: adding.change ? S.goOnIn(adding.name) : S.addThis(adding.name), icon: adding.change ? <IconFolder /> : <IconPlus />, action: true, onPick: adding.onAdd }] : []),
           ...(adding.onUp ? [{ id: "up", label: S.upOne, icon: <IconArrowUp />, action: true, stays: true, onPick: adding.onUp }] : []),
         ] },
         ...(adding.word === "" ? [{ title: S.recentFolders, items: adding.recent.map((f, i) => ({ id: `r${i}`, label: f.name, icon: <IconFolder />, action: true, ...(f.branch !== undefined ? { value: f.branch } : {}), onPick: f.onAdd })) }] : []),
@@ -602,6 +603,7 @@ export function Composer(props: ComposerProps) {
         ] },
         { items: [
           ...(folder.onCopyPath ? [{ id: "copy", label: S.copyPath, action: true, onPick: folder.onCopyPath }] : []),
+          ...(onChangeFolder ? [{ id: "change", label: S.changeFolder, action: true, onPick: onChangeFolder }] : []),
           ...(onAddFolder ? [{ id: "add", label: S.addFolderRow, action: true, onPick: onAddFolder }] : []),
         ] },
         { items: folder.onTerminal ? [{ id: "terminal", label: S.openTerminal, action: true, onPick: folder.onTerminal }] : [] },

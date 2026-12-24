@@ -992,6 +992,8 @@ export const SESSIONS_METHODS = {
       sideChats: z.literal(true).optional(),
       /** The folders it works in beside its own, as tree paths; absent: it can't be given any. */
       folders: z.array(TreePath).max(20).optional(),
+      /** `session.changeFolder` works on it. */
+      changesFolder: z.literal(true).optional(),
       /** The answer style it has, and those there are; absent: none can be chosen. */
       style: z.object({ now: utf16(128, 1), list: z.array(z.object({ name: utf16(128, 1), description: Text })).max(100) }).optional(),
       /** The size its agent lets the conversation reach before it makes it short: the one chosen (null: its own place, `auto`) and those to
@@ -1015,6 +1017,12 @@ export const SESSIONS_METHODS = {
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, folder: TreePath }), result: Ok,
     doc: "Takes back a folder `session.addFolder` gave a coding session, from its next turn on. The folder itself is left as it is.",
+  }),
+  sessionChangeFolder: defineMethod({
+    name: "session.changeFolder", owner: "D", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, folder: TreePath }), result: Ok,
+    doc: "A coding session goes on in another folder of its environment's home (`home/<Environment>/…`), from its next turn on, with its conversation: only while it rests, and only where `session.offers` says `changesFolder`. The old folder is left as it is.",
   }),
   sessionSetStyle: defineMethod({
     name: "session.setStyle", owner: "D", roles: ["app", "cli"], userOnly: true,

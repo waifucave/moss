@@ -93,6 +93,8 @@ Under the steps that changed files stands a box with those files. **View changes
 
 The session's overview lists its pull requests: those of its own branch, and those its agent made elsewhere with `gh pr create`, marked **Linked by** and the agent's name. Press that mark to take one off the list; the pull request itself stays as it is.
 
+The folder's menu under the box has **Add folder**, which gives the session one more folder, and, on MOSS's own agent, **Change folder**: the session goes on in the folder you choose, with its conversation, from its next message on. It works while the session rests, and leaves the old folder as it is. The pull requests of its own branch start over with the new folder.
+
 **Outputs**, in the side panel's **+**, holds the files the session made and showed you.
 
 ## The canvas

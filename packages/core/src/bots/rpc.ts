@@ -95,6 +95,8 @@ export interface SessionsMethodsDeps {
   agentOffers?(id: string): Promise<AgentOffers>;
   /** `session.addFolder` (`on`) and `session.removeFolder`. */
   setAgentFolder?(id: string, folder: string, on: boolean): Promise<void>;
+  /** `session.changeFolder`. */
+  changeAgentFolder?(id: string, folder: string): Promise<void>;
   /** `session.setStyle`. */
   setAgentStyle?(id: string, style: string): Promise<void>;
   /** `session.setCompactAt`. */
@@ -767,6 +769,13 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       await deps.setAgentFolder(id, folder, on);
       return { ok: true as const };
     })])),
+    [M.sessionChangeFolder.name]: acts(M.sessionChangeFolder, "id", async ({ id, folder }, ctx) => {
+      requireUser(ctx, "change a session's folder");
+      if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session works in a folder of its own");
+      if (deps.changeAgentFolder === undefined) throw new ContractError("refused", "this session can't change its folder");
+      await deps.changeAgentFolder(id, folder);
+      return { ok: true as const };
+    }),
     [M.sessionUnlinkPr.name]: acts(M.sessionUnlinkPr, "id", async ({ id, url }, ctx) => {
       requireUser(ctx, "take a pull request off a session");
       const had = view(id).kind === "coding" ? host.linkedPrs(id) : [];

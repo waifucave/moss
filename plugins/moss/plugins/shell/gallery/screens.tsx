@@ -601,7 +601,7 @@ const busy = (more: Partial<ScreenConfig> = {}, panels: string[] = ["diff", "bro
   ...more,
 });
 /** The same with an agent that takes another folder. */
-const busyAgent = (opens: string[]): ScreenConfig => busy({ opens, world: { ...busy().world, answers: { "session.offers": () => ({ joins: true, compacts: true, commands: [], waiting: [], folders: [] }) } } }, []);
+const busyAgent = (opens: string[]): ScreenConfig => busy({ opens, world: { ...busy().world, answers: { "session.offers": () => ({ joins: true, compacts: true, commands: [], waiting: [], folders: [], changesFolder: true }) } } }, []);
 /** One command with a long line and a long answer, and an agent's long message: what a press opens. */
 const STEP_ITEMS: ConversationItem[] = [
   user(at(0, 15, 2), "Are the two small branches ready?"),

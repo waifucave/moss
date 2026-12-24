@@ -826,6 +826,32 @@ describe("the composer entry", () => {
       expect(screen.queryAllByRole("option").length).toBe(0);
     });
 
+    test("change folder, where its agent can go on in another: here in the app's own dialog, elsewhere among that environment's folders", async () => {
+      const did: unknown[] = [];
+      const offers = { joins: true, compacts: false, commands: [], waiting: [], folders: [], changesFolder: true };
+      const more = {
+        "session.offers": () => offers, "session.changeFolder": (p: unknown) => { did.push(p); return { name: "site" }; }, "session.addFolder": () => { throw new Error("not this one"); },
+        "agent.folders": () => ({ home: true, folders: [], recent: [{ token: "t1", name: "docs" }], more: false }),
+      };
+      const press = async (name: string) => tick(() => { fireEvent.click(screen.getByRole("menuitem", { name })); });
+      await mount(CODING, { commands: [], calls: calls({}, more) });
+      fireEvent.click(screen.getByRole("button", { name: "Folder: moss" }));
+      expect(screen.getAllByRole("menuitem").map((e) => e.textContent).slice(-3)).toEqual(expect.arrayContaining(["Change folder", "Add folder"]));
+      await press("Change folder");
+      expect(did).toEqual([{ id: "code-1" }]);
+      expect(screen.getByRole("status").textContent).toContain("goes on in site");
+      cleanup();
+      await mount({ ...CODING, computer: "Laptop", root: "home/Laptop/moss" }, { commands: [], calls: calls({}, more) });
+      fireEvent.click(screen.getByRole("button", { name: "Folder: moss" }));
+      await press("Change folder");
+      await press("docs");
+      expect(did[1]).toEqual({ id: "code-1", folder: "t1" });
+      cleanup();
+      await mount(CODING, { commands: [], calls: calls({}, { "session.offers": () => ({ ...offers, changesFolder: undefined }) }) });
+      fireEvent.click(screen.getByRole("button", { name: "Folder: moss" }));
+      expect(screen.queryByRole("menuitem", { name: "Change folder" })).toBeNull();
+    });
+
     test("add-dir for a session that runs on another environment: that one's folders, in and up again, and one of them given by its token", async () => {
       const did: unknown[] = [];
       const list = (p: unknown) => { did.push(p); return (p as { at?: string }).at === "t-code" ? { folder: { token: "t-code2", name: "code" }, folders: [{ token: "t-app", name: "app" }], more: false } : { home: true, recent: [{ token: "t-site", name: "site" }], folders: [{ token: "t-code", name: "code" }], more: false }; };
