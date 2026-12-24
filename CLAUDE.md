@@ -127,7 +127,7 @@ Each native helper, service and larger plugin has a README of its own. Finished 
 ### Installed apps, older ones too
 
 - **Never start, stop, restart, replace, write to or clean up an installed MOSS or MOSS Code**, its engine, `~/.moss` or its Keychain items. It is somebody's daily app. A locally built release app has the same identity: build it, never open it.
-- **The same holds for the apps that came before, which may still be in use on the same Mac: Clover, Winter and Norma.** Never start, stop, write to or clean up:
+- **The same holds for the apps that came before, which may still be in use on the same Mac: Clover, Winter and the one before Winter.** Never start, stop, write to or clean up:
   - the apps (`Clover.app`, `Winter.app`, `Norma.app`) and their `Dev` versions, their engines and login items;
   - their homes (`~/.clover`, `~/.winter`, `~/.norma`, and each with `-dev`) and app data folders;
   - their Keychain items (`com.waifucave.clover.core`, `com.winter.core`, `com.norma.core`, and each with `.dev`).

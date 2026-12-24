@@ -1,6 +1,6 @@
 # Archive
 
-Finished plans, research and notes, kept for how something came to be. Nothing here is an instruction, and much of it no longer matches the code. The names are those of their day: Winter, Wyrmhole and Clover are what MOSS was called before. For what holds now, start at [CLAUDE.md](../../CLAUDE.md) and [the spec](../moss-spec.md).
+Finished plans, research and notes, kept for how something came to be. Nothing here is an instruction, and much of it no longer matches the code. The names are those of their day: MOSS had several before this one. For what holds now, start at [CLAUDE.md](../../CLAUDE.md) and [the spec](../moss-spec.md).
 
 Nothing in the code or its tests names a file here. A document that code still points at stays where it was.
 
@@ -20,7 +20,7 @@ What these describe is still in the tree (`apple/ComputerUse`, `packages/core/sr
 - [computer-use-browsers](old-app/computer-use-browsers.md): the same for browsers, and its extension
 - [headless](old-app/headless.md): its windowless Chromium
 - [live-computer-use-suite](old-app/live-computer-use-suite.md): its suite on a real screen
-- [clover-plugin-cli](release-notes/clover-plugin-cli.md) and [sp3-os-floor](release-notes/sp3-os-floor.md): notes for releases of the older apps
+- [plugin-cli](release-notes/plugin-cli.md) and [sp3-os-floor](release-notes/sp3-os-floor.md): notes for releases of the older apps
 
 ## Cowork
 
@@ -50,8 +50,8 @@ Cowork is paused. What holds is in [cowork.md](../claude/cowork.md) and [cowork-
 - [2026-11-05-s2-s8-fence-and-secrets](research/2026-11-05-s2-s8-fence-and-secrets.md): C-M0: S2 Windows fence and S8 hiding secrets
 - [2026-11-05-s5-acp](research/2026-11-05-s5-acp.md): Spike S5: ACP support
 - [2026-11-05-s6-mounts](research/2026-11-05-s6-mounts.md): Spike S6: folder-tree mounts
-- [2026-11-05-s7-browser](research/2026-11-05-s7-browser.md): Spike S7: the Clover Browser
-- [2026-11-05-s9-layers](research/2026-11-05-s9-layers.md): S9: Clover layers
+- [2026-11-05-s7-browser](research/2026-11-05-s7-browser.md): spike S7, the built-in browser
+- [2026-11-05-s9-layers](research/2026-11-05-s9-layers.md): spike S9, layers for plugins
 
 ### Other reports
 
