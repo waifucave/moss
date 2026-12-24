@@ -334,3 +334,34 @@ test("a permission card that asks no question has no strip over its words", () =
   const rule = parseCss(readFileSync(join(import.meta.dir, "../client/code-look.css"), "utf8")).find((r) => r.prelude.endsWith(".cl-conv-approval__head:not(:has(iframe))"));
   expect(rule?.declarations).toEqual([{ property: "display", value: "none" }] as never);
 });
+
+/** What MOSS Code's own sheet says under this selector alone, the last word for each property. */
+const said = (prelude: string) => Object.fromEntries(parseCss(look).filter((r) => r.prelude.trim() === prelude).flatMap((r) => r.declarations).map((d) => [d.property, d.value.trim()]));
+
+test("the transcript has the look reference's measures: 11 between passages, an arrow of 4 by 7 as strong as its words, signs 24 apart from the words' edge", () => {
+  expect(said(".cl-conv__column .cl-conv-md > :is(p, blockquote):not(:last-child)")).toEqual({ "margin-bottom": "11px" });
+  expect(said(".cl-conv__column .cl-conv-chevron > svg")).toEqual({ width: "12px", height: "12px", "stroke-width": "2.4px" });
+  const signs = said(".cl-conv__column .cl-conv-bot__actions");
+  expect([signs.gap, signs.margin]).toEqual(["0", "8px 0 0 -2px"]);
+});
+
+test("the line that waits for the person: a ringed dot, small medium words in a tag of 18, the count well apart", () => {
+  const tag = said(".cl-conv-needs");
+  expect([tag.padding, tag["font-size"], tag["font-weight"], tag["line-height"], tag["margin-right"]]).toEqual(["1px 5px", "var(--moss-font-size-caption)", "var(--moss-font-weight-medium)", "16px", "10px"]);
+  expect(said(".cl-conv-needs__dot").margin).toBe("0 4px 0 2.5px");
+});
+
+test("a question's rows are 51 high and 2 apart, their letters in boxes of 28 with a button's corner, its quiet words let the card through", () => {
+  const row = said(".cl-conv__column .cl-conv-ask__option"), own = said(".cl-conv__column .cl-conv-ask__own"), letter = said(".cl-conv-ask__letter"), tag = said(".cl-conv-ask__tag");
+  expect([row.padding, own.padding, said(".cl-conv-ask__choices").gap]).toEqual(["6px 10px", "11.5px 10px", "2px"]);
+  expect([letter.width, letter.height, letter["border-radius"]]).toEqual(["28px", "28px", "var(--moss-radius-medium)"]);
+  expect([tag.padding, tag["line-height"], tag["font-size"]]).toEqual(["0 7px", "18px", "var(--moss-plugin-moss-size-meta)"]);
+  expect(said(".cl-conv__column .cl-conv-ask")["--moss-color-text-muted"]).toStartWith("var(--cl-quiet-lifted,");
+});
+
+test("a permission card's rim lies around its 480, with 16 under its answers and 14 between them", () => {
+  const whole = '.cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access])';
+  expect(said(`${whole} .cl-conv-approval__card`)).toEqual({ "margin-inline": "-1px", "padding-bottom": "16px" });
+  expect(said(`${whole} .cl-conv-approval__body`)).toEqual({ gap: "11px", "margin-top": "1px" });
+  expect(said('.cl-conv-approval[data-state="pending"]:is([data-card="tool"], [data-card="agent-permission"]) .cl-conv-approval__answers')).toEqual({ gap: "14px" });
+});

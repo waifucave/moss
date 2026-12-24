@@ -463,7 +463,7 @@ describe("the sidebar hidden", () => {
   });
 
   test("the show button starts after the window's own controls, and the bar's content after it", () => {
-    expect(decl(".cl-window__reveal", "left")).toBe("calc(var(--cl-safe-left, 0px) + var(--moss-space-s))");
+    expect(decl(".cl-window__reveal", "left")).toBe("max(var(--moss-space-s), var(--cl-safe-left, 0px) + 4px)");
     expect(decl(".cl-window__reveal", "-webkit-app-region")).toBe("no-drag");
     expect(decl('.cl-window[data-sidebar="hidden"][data-reveal] .cl-window__bar', "padding-left")).toContain("var(--cl-safe-left, 0px)");
   });

@@ -222,6 +222,11 @@
   .cl-sidebar__switch-option {
     width: 28px;
   }
+
+  /* Here every point is needed to take hold of the window by. */
+  .cl-sidebar__controls {
+    width: max(0px, calc(var(--cl-safe-left, 80px) - var(--moss-space-s)));
+  }
 }
 
 /* The bots, or the projects, and the apps: the part that scrolls. */

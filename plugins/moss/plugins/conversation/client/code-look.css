@@ -27,8 +27,9 @@
 }
 
 .cl-conv-working[data-phase="asks"] {
-  /* Amber in dark too, where the theme's own is a pale yellow. */
-  --cl-needs: light-dark(var(--moss-color-attention-text), color-mix(in oklch, var(--moss-color-attention-text) 64%, var(--moss-color-danger)));
+  --cl-needs: var(--moss-color-attention-text);
+  /* The ringed dot is a softer orange in dark than the words beside it. */
+  --cl-needs-dot: light-dark(var(--moss-color-attention-text), color-mix(in srgb, color-mix(in srgb, var(--moss-color-attention-text) 72%, var(--moss-color-danger)) 86%, var(--moss-color-text)));
   margin-top: 8px;
 }
 
@@ -58,6 +59,10 @@
 .cl-conv__column .cl-conv-md > :is(p, ul, ol, blockquote, h1, h2, h3, h4) {
   box-sizing: border-box;
   max-width: 680px;
+}
+
+.cl-conv__column .cl-conv-md > :is(p, blockquote):not(:last-child) {
+  margin-bottom: 11px;
 }
 
 .cl-conv__column .cl-conv-md :is(strong, b, th) {
@@ -144,11 +149,10 @@
 
 .cl-conv__column .cl-conv-bot__actions {
   align-items: center;
-  gap: 2px;
+  gap: 0;
   height: 24px;
-  margin: 8px 0 0;
-  /* The first drawing starts where the words start. */
-  padding-left: calc(var(--cl-text-inset) - 4px);
+  /* The first drawing starts where the words start: 12 wide in the middle of its 24. */
+  margin: 8px 0 0 -2px;
 }
 
 .cl-conv__column .cl-conv-bot__time {
@@ -320,6 +324,17 @@
   cursor: default;
 }
 
+/* The small arrow after a row's words: 4 by 7, drawn as strongly as the words, 8 after them. */
+.cl-conv__column .cl-conv-chevron {
+  margin-left: -2px;
+}
+
+.cl-conv__column .cl-conv-chevron > svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.4px;
+}
+
 /* A run that looked at pictures shows them at the row's end, where the boxes end. */
 .cl-conv__column .cl-conv-tools:has(> .cl-conv-tools__pictures) {
   display: flex;
@@ -472,18 +487,25 @@ button.cl-conv-working__beside:hover {
   flex: none;
   width: 15px;
   height: 15px;
-  border: 1.5px solid var(--cl-needs);
+  margin: 0 4px 0 2.5px;
+  border: 1.5px solid var(--cl-needs-dot);
   border-radius: 50%;
-  background: radial-gradient(circle, var(--cl-needs) 0 4.5px, transparent 5px);
+  background: radial-gradient(circle, var(--cl-needs-dot) 0 4.5px, transparent 5px);
 }
 
 .cl-conv-needs {
-  margin-right: 6px;
-  padding: 1px 8px;
+  margin-right: 10px;
+  padding: 1px 5px;
   border-radius: 999px;
   background: light-dark(color-mix(in srgb, var(--cl-needs) 14%, transparent), color-mix(in srgb, var(--cl-needs) 8%, transparent));
   color: var(--cl-needs);
-  font-size: var(--moss-font-size-control);
+  font-size: var(--moss-font-size-caption);
+  font-weight: var(--moss-font-weight-medium);
+  line-height: 16px;
+}
+
+.cl-conv-needs ~ .cl-conv-working__beside {
+  font-variant-numeric: tabular-nums;
 }
 
 /* An opened run: one quiet frame, a line for each step, and each step opens in its place. Its lines are hardly there, as in the owner's pictures
@@ -1004,6 +1026,8 @@ button.cl-conv-working__beside:hover {
 
 /* A question: one at a time, on the composer's own ground, 480 wide. */
 .cl-conv__column .cl-conv-ask {
+  /* Quiet words are the text's colour let through, so on this lifted ground they are lighter than on the page. */
+  --moss-color-text-muted: var(--cl-quiet-lifted, color-mix(in srgb, var(--moss-color-text) 61%, transparent));
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -1027,6 +1051,8 @@ button.cl-conv-working__beside:hover {
 .cl-conv-ask__choices {
   display: flex;
   flex-direction: column;
+  gap: 2px;
+  padding-top: 1px;
 }
 
 .cl-conv__column .cl-conv-ask__option {
@@ -1035,8 +1061,8 @@ button.cl-conv-working__beside:hover {
   align-items: flex-start;
   gap: 10px;
   width: 100%;
-  min-height: 42px;
-  padding: 7px 10px;
+  min-height: 40px;
+  padding: 6px 10px;
   border: none;
   border-radius: var(--cl-option-radius, var(--moss-radius-medium));
   background: transparent;
@@ -1062,8 +1088,8 @@ button.cl-conv-working__beside:hover {
   width: 28px;
   height: 28px;
   margin-top: 3px;
-  border-radius: var(--moss-radius-small);
-  background: light-dark(color-mix(in srgb, var(--moss-color-text) 7%, transparent), color-mix(in srgb, var(--moss-color-text) 9%, transparent));
+  border-radius: var(--moss-radius-medium);
+  background: color-mix(in srgb, var(--moss-color-text) 5.5%, transparent);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-control);
 }
@@ -1105,13 +1131,13 @@ button.cl-conv-working__beside:hover {
 }
 
 .cl-conv-ask__tag {
-  padding: 0 6px;
+  padding: 0 7px;
   border-radius: var(--moss-radius-round);
   background: color-mix(in srgb, var(--cl-person, var(--moss-color-text)) 18%, transparent);
   color: var(--cl-person-line, var(--moss-color-text));
-  font-size: var(--moss-font-size-caption);
+  font-size: var(--moss-plugin-moss-size-meta);
   font-weight: var(--moss-font-weight-medium);
-  line-height: 17px;
+  line-height: 18px;
 }
 
 .cl-conv-ask__detail {
@@ -1121,7 +1147,7 @@ button.cl-conv-working__beside:hover {
 }
 
 .cl-conv__column .cl-conv-ask__own {
-  padding: 12px 10px;
+  padding: 11.5px 10px;
   cursor: text;
 }
 
@@ -1226,7 +1252,7 @@ button.cl-conv-working__beside:hover {
   gap: 4px 12px;
   min-height: 28px;
   margin-top: 6px;
-  padding: 0 2px 0 8px;
+  padding: 0 3px 0 8px;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-control);
 }
@@ -1317,7 +1343,27 @@ button.cl-conv-working__beside:hover {
 }
 
 .cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__body {
-  margin-top: 3px;
+  gap: 11px;
+  margin-top: 1px;
+}
+
+/* What is asked and the box of what is run stand 16 apart to their lines, the answers 23 under the box, and 16 are left under them; the rim lies
+   around the 480, not in it. */
+.cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__card {
+  margin-inline: -1px;
+  padding-bottom: 16px;
+}
+
+.cl-conv-approval[data-state="pending"]:is([data-card="tool"], [data-card="agent-permission"]) .cl-conv-approval__buttons:not(.cl-conv-approval__note + .cl-conv-approval__buttons) {
+  margin-top: 15px;
+}
+
+.cl-conv-approval[data-state="pending"]:is([data-card="tool"], [data-card="agent-permission"]) .cl-conv-approval__answers {
+  gap: 14px;
+}
+
+.cl-conv-approval[data-state="pending"]:is([data-card="tool"], [data-card="agent-permission"]) .cl-conv-approval__answers > :is([data-kind="approve"], .cl-answer-split):not(:first-child) {
+  margin-left: 3px;
 }
 
 .cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__head {

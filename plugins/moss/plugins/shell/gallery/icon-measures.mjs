@@ -65,7 +65,8 @@ export function measureIcons(sheet) {
 // Inspect the controls in each app's own stylesheet. A selector on an ancestor SVG must not change the
 // actual line width, and a flex row must not squeeze the drawing. Only count controls that are on screen.
 // MOSS Code's composer alone has a pen of its own, as strong as the letters beside it (the owner's reference of 2026-12-23): 1.7 in the box and
-// 1.9 in the row under it, no more and no less.
+// 1.9 in the row under it, no more and no less; its microphone, drawn larger, has 1.55, the two signs of the sidebar's switch 1.45, and the small
+// arrow after a row of steps 2.4 at 12, so that all come out as strong as the reference's.
 export function inspectIconControls({ required, art }) {
   const seen = new Set();
   for (const svg of document.querySelectorAll("svg[data-moss-icon]")) {
@@ -73,7 +74,8 @@ export function inspectIconControls({ required, art }) {
     if (!r.width || !r.height || r.right <= 0 || r.left >= innerWidth || r.top >= innerHeight || r.bottom <= 0) continue;
     const name = svg.dataset.mossIcon;
     const paths = [...svg.querySelectorAll("path")];
-    const pen = svg.closest(".cl-composer__under") ? 1.9 : svg.closest(".cl-composer__row") ? 1.7 : art.stroke;
+    const pen = svg.closest(".cl-composer__under") ? 1.9 : svg.closest(".cl-composer__row") ? (name === "microphone" ? 1.55 : 1.7)
+      : svg.closest(".cl-sidebar__switch") ? 1.45 : svg.closest(".cl-window .cl-conv__column .cl-conv-chevron") ? 2.4 : art.stroke;
     const changed = [...svg.querySelectorAll("path, line")].some(path => {
       const ink = getComputedStyle(path);
       return parseFloat(ink.strokeWidth) !== pen || ink.stroke !== ink.color || ink.fill !== "none" ||

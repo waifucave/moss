@@ -60,7 +60,7 @@ export async function readStill(page, id) {
       else if (signs.length === 1) {
         const w = win.getBoundingClientRect(), b = signs[0].getBoundingClientRect(), row = signs[0].closest(".cl-window__bar, .cl-panel-tabs").getBoundingClientRect();
         const safe = parseFloat(getComputedStyle(win).getPropertyValue("--cl-safe-right")) || 0;
-        const right = w.right - safe - b.right, mid = b.top + b.height / 2 - w.top, want = (row.height - 3) / 2;
+        const right = w.right - safe - b.right, mid = b.top + b.height / 2 - w.top, want = (row.height - 1) / 2;
         if (Math.abs(right - 8) > 0.6 || Math.abs(mid - want) > 0.6 || Math.abs(row.top - w.top) > 0.6) out.problems.push(`the panel's sign stands ${right.toFixed(1)} px from the right edge and ${mid.toFixed(1)} px down, not 8 and ${want.toFixed(1)}`);
         else out.notes.push(`the panel's sign ${win.querySelector(".cl-window__panel") ? "in its row" : "in the bar"}: ${right.toFixed(1)} px from the right edge, ${mid.toFixed(1)} px down`);
       }
