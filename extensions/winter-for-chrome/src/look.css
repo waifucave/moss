@@ -1,0 +1,11 @@
+:root { color-scheme: light dark; --text: #1b1d21; --quiet: #63676f; --line: rgba(120, 124, 132, 0.24); --back: #fff; --go: #1b1d21; --go-text: #fff; --plain: rgba(120, 124, 132, 0.16); --good: #2c9a5b; --mind: #c9791f; }
+@media (prefers-color-scheme: dark) { :root { --text: #eceef1; --quiet: #a0a5ae; --back: #1d1e21; --go: #f3f4f6; --go-text: #1b1d21; --plain: rgba(150, 155, 165, 0.2); --good: #58c486; --mind: #e2a04e; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--back); color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+p { margin: 0; }
+button { font: inherit; font-weight: 550; border: 0; border-radius: 9px; padding: 7px 14px; background: var(--plain); color: var(--text); cursor: pointer; }
+button.go { background: var(--go); color: var(--go-text); }
+button:focus-visible, input:focus-visible { outline: 2px solid #4a90ff; outline-offset: 2px; }
+.quiet { color: var(--quiet); }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }

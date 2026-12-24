@@ -65,7 +65,7 @@ function File({ item, look, on, props }: { item: LibraryItem; look: LibraryProps
       <button type="button" className="cl-library__file" data-look={look} data-off={item.off || undefined} data-item={item.id} aria-current={on ? "true" : undefined} aria-label={`${item.name}, ${L.kind[item.kind]}, ${titleOf(item)}, ${last(item, props.now)}`} title={item.name} onClick={() => props.onSelect(item)}>
         {look === "grid" ? <Thumb item={item} preview={props.preview} draw={props.draw} /> : <Icon name={ICONS[item.kind]} />}
         <span className="cl-library__name">{item.name}</span>
-        <span className="cl-library__under"><span className="cl-library__from">{from(item)}</span><span className="cl-library__when">{` · ${last(item, props.now)}`}</span></span>
+        <span className="cl-library__under"><span className="cl-library__from">{props.made ? L.kind[item.kind] : from(item)}</span><span className="cl-library__when">{` · ${last(item, props.now)}`}</span></span>
       </button>
     </li>
   );
@@ -106,7 +106,7 @@ function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
   const { editing, leaving } = props;
   const fresh = editing?.name !== undefined;
   const named = editing?.name === undefined || editing.name.trim() === "" ? item.name : editing.name;
-  const facts = item.own === undefined ? [titleOf(item), ...(item.project === undefined ? [] : [item.project.name]), item.computer, when(item.at, props.now)] : fresh ? [L.notSaved] : [...(item.own.path === undefined ? [item.computer] : [L.yourHome(item.own.folder)]), when(item.at, props.now)];
+  const facts = item.own === undefined ? [...(props.made ? [] : [titleOf(item)]), ...(item.project === undefined ? [] : [item.project.name]), item.computer, when(item.at, props.now)] : fresh ? [L.notSaved] : [...(item.own.path === undefined ? [item.computer] : [L.yourHome(item.own.folder)]), when(item.at, props.now)];
   return (
     <aside className="cl-library__beside" aria-label={item.name} data-editing={editing !== undefined || undefined}>
       <header className="cl-library__beside-head">
@@ -119,7 +119,7 @@ function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
         <Leaving item={item} leaving={leaving} {...(editing?.name === undefined ? {} : { named: { name: editing.name, onName: editing.onName } })} />
       )}
       {!fresh && <div className="cl-library__acts">
-        {item.session !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onSession(item.session!)}>{item.chat === true ? L.chat : L.session}</button>}
+        {item.session !== undefined && !props.made && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onSession(item.session!)}>{item.chat === true ? L.chat : L.session}</button>}
         {item.own?.path !== undefined && props.onStart !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onStart!(item)}>{L.start}</button>}
         {item.off !== true && <button type="button" className="cl-library__act" onClick={() => props.onOpen("open")}>{item.kind === "page" ? L.openPage : L.open}</button>}
         {item.off !== true && <button type="button" className="cl-library__act" onClick={() => props.onOpen("reveal")}>{L.reveal}</button>}
@@ -164,28 +164,29 @@ export function Library(props: LibraryProps) {
     return () => see.disconnect();
   }, [props.more, items.length]);
   useEffect(() => {
+    if (props.made) return;
     const find = (e: globalThis.KeyboardEvent) => { if (e.key.toLowerCase() !== "f" || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.defaultPrevented) return; e.preventDefault(); field.current?.select(); field.current?.focus(); };
     document.addEventListener("keydown", find);
     return () => document.removeEventListener("keydown", find);
-  }, []);
+  }, [props.made]);
   const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && selected !== undefined) { e.preventDefault(); props.onSelect(undefined); } };
   return (
-    <div className="cl-library" data-beside={selected !== undefined || undefined} onKeyDown={onKey}>
-      <Page className="cl-library__page" title={L.title} actions={<PageSearch inputRef={field} label={L.search} value={props.query} onChange={props.onQuery} keys={FIND} />}>
-        <PageRow start={<PageKinds label={L.whose} kinds={FROM.map((id) => ({ id, title: L.from[id] }))} on={props.from} onPick={props.onFrom} />}>
+    <div className="cl-library" data-made={props.made || undefined} data-beside={selected !== undefined || undefined} onKeyDown={onKey}>
+      <Page className="cl-library__page" {...(props.made ? {} : { title: L.title, actions: <PageSearch inputRef={field} label={L.search} value={props.query} onChange={props.onQuery} keys={FIND} /> })}>
+        <PageRow start={props.made ? undefined : <PageKinds label={L.whose} kinds={FROM.map((id) => ({ id, title: L.from[id] }))} on={props.from} onPick={props.onFrom} />}>
           <PageMenu label={L.filters} startOpen={props.menuOpen === "type"} sections={[{ items: FILTERS.map((f) => ({ id: f, label: L.filter[f], checked: f === props.filter, onPick: () => props.onFilter(f) })) }]}>{props.filter === "all" ? L.filters : L.filter[props.filter]}</PageMenu>
           <PageLooks label={L.look} looks={[{ id: "grid", label: L.grid, icon: <Icon name="grid" /> }, { id: "list", label: L.list, icon: <Icon name="list" /> }]} on={props.look} onPick={props.onLook} />
           <PageMenu label={L.sort} icon={<Icon name="filter-lines" />} startOpen={props.menuOpen === "sort"} sections={[{ items: SORTS.map((x) => ({ id: x, label: L.sorts[x], checked: x === props.sort, onPick: () => props.onSort(x) })) }]} />
-          {news.length > 0 && <PageMenu main label={L.create} startOpen={props.menuOpen === "new"} sections={[
+          {news.length > 0 && !props.made && <PageMenu main label={L.create} startOpen={props.menuOpen === "new"} sections={[
             { items: news.map((n) => ({ id: n.id, label: n.title, icon: <MakeMark makes={n.makes} />, action: true, onPick: () => props.onNew?.(n.id) })) },
             ...(props.onPlugins === undefined ? [] : [{ items: [{ id: "plugins", label: L.plugins, icon: <Icon name="plugin" />, action: true, onPick: props.onPlugins }] }]),
           ]} />}
         </PageRow>
-        {news.length > 0 && selected === undefined && props.query.trim() === "" && props.filter === "all" && props.from !== "sessions" && (
+        {news.length > 0 && !props.made && selected === undefined && props.query.trim() === "" && props.filter === "all" && props.from !== "sessions" && (
           <MakeTiles title={L.makeNew} makes={news} onMake={(id) => props.onNew?.(id)} {...(props.onPlugins === undefined ? {} : { end: { label: L.plugins, icon: <Icon name="plus" />, onPick: props.onPlugins } })} />
         )}
         {items.length === 0 ? (
-          <p className="cl-library__empty" role="status">{props.loading ? L.loading : props.query.trim() !== "" || props.filter !== "all" || props.from !== "all" ? L.noMatch : L.none}</p>
+          <p className="cl-library__empty" role="status">{props.loading ? L.loading : props.query.trim() !== "" || props.filter !== "all" || props.from !== "all" ? L.noMatch : props.made ? L.noneMade : L.none}</p>
         ) : (
           <ul ref={files} className="cl-library__files" data-look={props.look} aria-label={L.files}>
             {items.map((i) => <File key={i.id} item={i} look={props.look} on={selected?.id === i.id} props={props} />)}

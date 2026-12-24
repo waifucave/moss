@@ -63,7 +63,8 @@ describe("the canvas stylesheet", () => {
     expect(positioned.map((p) => p.selector).sort()).toEqual([...POSITIONED].sort());
     expect(positioned.filter((p) => p.escapes && !INSIDE_THE_WORLD.has(p.selector) && p.selector !== ".cv-start__menu").map((p) => p.selector)).toEqual([]);
     const viewport = rules.find((r) => r.prelude === ".cv-viewport")!;
-    expect(viewport.declarations).toContainEqual({ property: "overflow", value: "hidden" });
+    // `clip`: a `hidden` box the browser still scrolls to what gets the focus, behind the canvas's back.
+    expect(viewport.declarations).toContainEqual({ property: "overflow", value: "clip" });
     // The points sit at -6px through calc(), which the escape check doesn't read: they are inside the world too.
     expect(rules.filter((r) => r.prelude.startsWith(".cv-port[data-port")).length).toBe(4);
   });

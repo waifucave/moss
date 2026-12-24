@@ -32,7 +32,7 @@ function Editor({ props: p }: { props: { id: string; path?: string; save?: numbe
   return <div data-editor={at ?? "new"}><button onClick={() => p.onState(p.id, { dirty: true })}>Write in it</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button></div>;
 }
 
-function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?: string } = {}, viewer = false, makes: readonly string[] = []) {
+function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?: string } = {}, viewer = false, makes: readonly string[] = [], session?: string) {
   const core = fakeCore({
     "library.list": (p: { query?: string; kinds?: string[]; session?: string; from?: string }) => ({ items: ALL.filter((i) => p.from !== "own" && (p.query === undefined || i.name.includes(p.query)) && (p.kinds === undefined || p.kinds.includes(i.kind)) && (p.session === undefined || i.session === p.session)), more: false, asking: false }),
     "library.preview": ({ id }: { id: string }) => (id.endsWith(".md") ? { text: "# The plan" } : {}),
@@ -44,7 +44,7 @@ function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?:
   render(<TestLayer runtime={runtimeWith({ api: () => fakeApi({}), core: () => core, ...(viewer ? {
     spot: (name) => (name === "file.view" || name === "file.edit" ? { shape: "list" as const } : undefined), component: (_: string, name: string) => (name === "Editor" ? Editor : name === "Reader" ? Reader : Viewer) as never,
     entries: [{ pluginId: "moss/conversation", id: "view-markdown", spot: "file.view", component: "Reader", fields: { extensions: ["md"], text: true } }, { pluginId: "office", id: "edit-sheets", spot: "file.edit", component: "Editor", fields: { title: "Sheets", extensions: ["xlsx"], makes: "xlsx" } }, { pluginId: "creative", id: "edit-pdf", spot: "file.edit", component: "Editor", fields: { title: "PDF", extensions: ["pdf"] } }, { pluginId: "office", id: "view-documents", spot: "file.view", component: "Viewer", fields: { extensions: ["docx"] } }, ...makes.map((m) => ({ pluginId: "office", id: `edit-${m}`, spot: "file.edit", component: "Editor", fields: { title: m, extensions: [m], makes: m } }))],
-  } : {}) })}><LibraryEntry props={{ params, navigate: (r) => routes.push(r), now: 20_000 }} /></TestLayer>);
+  } : {}) })}><LibraryEntry props={{ params, ...(session === undefined ? {} : { session }), navigate: (r) => routes.push(r), now: 20_000 }} /></TestLayer>);
   return { core, routes, of: (m: string) => core.calls.filter((c) => c.method === m).map((c) => c.params) };
 }
 const ready = () => act(() => settle());
@@ -303,4 +303,17 @@ describe("the library", () => {
     expect([ago(5_000), ago(300_000), ago(7_200_000), ago(3 * 86_400_000), ago(40 * 86_400_000)]).toEqual(["just now", "5 min ago", "2 h ago", "3 d ago", "Nov 13"]);
     expect([0, 999, 1_500, 25_000, 999_999, 3_200_000].map(sizeOf)).toEqual(["0 B", "999 B", "1.5 KB", "25 KB", "1.0 MB", "3.2 MB"]);
   });
+});
+
+test("in a session's panel: only what it made, with nothing of the page around it; a file shown there leads back to the others", async () => {
+  const { of } = mount({}, {}, false, [], "s1");
+  await ready();
+  expect((of("library.list")[0] as { session?: string }).session).toBe("s1");
+  expect([screen.queryByRole("heading", { name: "Library" }), screen.queryByRole("searchbox"), screen.queryByRole("button", { name: "New" })]).toEqual([null, null, null]);
+  expect([...document.querySelectorAll(".cl-library__file")].map((e) => e.textContent)).toEqual([expect.stringContaining("plan.mdDocument")]);
+  fireEvent.click(document.querySelector<HTMLElement>(".cl-library__file")!);
+  await ready();
+  expect([screen.queryByRole("button", { name: "Go to session" }), screen.queryByRole("button", { name: "Open" }) !== null]).toEqual([null, true]);
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(document.querySelector(".cl-library__beside")).toBeNull();
 });

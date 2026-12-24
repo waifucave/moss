@@ -1,14 +1,14 @@
 /**
- * Builds Winter for Chrome, unpacked, into `extensions/winter-for-chrome/dist/<flavor>/` (git-ignored):
+ * Builds OpenSky for Chrome, unpacked, into `extensions/winter-for-chrome/dist/<flavor>/` (git-ignored):
  *
  *   bun run build                       every flavor
- *   bun run build --flavor dev          the dev build (fixed id from keys/dev.pub; host com.winter.browser.dev)
- *   bun run build --flavor store        the Chrome Web Store build (no key; host com.winter.browser)
- *   bun run build --flavor edge         the Edge Add-ons build: the store build named "Winter for Edge"
+ *   bun run build --flavor dev          the dev build (fixed id from keys/dev.pub; the dev hosts)
+ *   bun run build --flavor store        the Chrome Web Store build (no key)
+ *   bun run build --flavor edge         the Edge Add-ons build: the store build named "OpenSky for Edge"
  *   bun run build --out <dir>           somewhere else (`<dir>/<flavor>/`)
  *
  * The daemon's pinned CDP allowlist (packages/core/src/computer-use/browser/cdp-allowlist.ts) is bundled in from source,
- * so the extension enforces exactly the list the engine was built against. Icons are rendered from the brand mark. This
+ * so the extension enforces exactly the list the engine was built against. Icons are rendered from assets/icon.svg. This
  * never uploads or publishes anything.
  */
 import { Resvg } from "@resvg/resvg-js";
@@ -17,7 +17,6 @@ import { join, resolve } from "node:path";
 import { extensionManifest, FLAVORS, HOST_NAME, OPENSKY_HOST_NAME, PRODUCT_NAMES, type Flavor } from "../src/manifest";
 
 const ROOT = resolve(import.meta.dir, "..");
-const REPO = resolve(ROOT, "..", "..");
 
 export function devKey(): string {
   return readFileSync(join(ROOT, "keys", "dev.pub"), "utf8").trim();
@@ -25,7 +24,7 @@ export function devKey(): string {
 
 /**
  * Calls the extension must never contain: each would activate a tab or focus a window, read a site's data, or run code
- * in the page's own world. What this is, honestly: a REGEX over the built bundles (background.js and popup.js) and, in
+ * in the page's own world. What this is, honestly: a REGEX over the built bundles (background.js, popup.js and page.js) and, in
  * the unit tests, over the sources — a backstop against a slip, not a proof. `background.ts` binds the real `chrome` as
  * `any`, so the type system does not stop such a call there; what keeps them out of the logic is that every other module
  * reaches the browser only through the `ChromeApi` interface (chrome-api.ts), which has none of these members, and the
@@ -68,7 +67,7 @@ async function buildFlavor(flavor: Flavor, outRoot: string): Promise<string> {
   rmSync(out, { recursive: true, force: true });
   mkdirSync(join(out, "icons"), { recursive: true });
   const built = await Bun.build({
-    entrypoints: [join(ROOT, "src", "background.ts"), join(ROOT, "src", "popup.ts")],
+    entrypoints: [join(ROOT, "src", "background.ts"), join(ROOT, "src", "popup.ts"), join(ROOT, "src", "page.ts")],
     outdir: out,
     target: "browser",
     format: "esm",
@@ -77,22 +76,24 @@ async function buildFlavor(flavor: Flavor, outRoot: string): Promise<string> {
     define: {
       __WINTER_HOST_NAME__: JSON.stringify(HOST_NAME[flavor]),
       __OPENSKY_HOST_NAME__: JSON.stringify(OPENSKY_HOST_NAME[flavor]),
-      __WINTER_PRODUCT_NAME__: JSON.stringify(PRODUCT_NAMES[flavor]),
+      __PRODUCT_NAME__: JSON.stringify(PRODUCT_NAMES[flavor]),
     },
     // Macros off: a `with { type: "macro" }` import would run in this build process (bun-types has no field for it).
     // LAST, so nothing after it turns them back on.
     ...{ macros: false },
   });
   if (!built.success) throw new Error(`bundling failed:\n${built.logs.map((l) => String(l)).join("\n")}`);
-  for (const file of ["background.js", "popup.js"]) {
+  for (const file of ["background.js", "popup.js", "page.js"]) {
     const bundle = readFileSync(join(out, file), "utf8");
     const hits = forbiddenHits(bundle);
-    if (hits.length > 0) throw new Error(`the ${flavor} ${file} contains what Winter for Chrome must never do: ${hits.map((h) => h.why).join("; ")}`);
+    if (hits.length > 0) throw new Error(`the ${flavor} ${file} contains what the extension must never do: ${hits.map((h) => h.why).join("; ")}`);
   }
-  writeFileSync(join(out, "popup.html"), readFileSync(join(ROOT, "src", "popup.html"), "utf8").replaceAll("Winter for Chrome", PRODUCT_NAMES[flavor]));
-  const svg = readFileSync(join(REPO, "assets", "brand", "scale-burst.svg"), "utf8");
+  for (const file of ["popup.html", "page.html", "look.css"]) writeFileSync(join(out, file), readFileSync(join(ROOT, "src", file), "utf8").replaceAll("OpenSky for Chrome", PRODUCT_NAMES[flavor]));
+  const svg = readFileSync(join(ROOT, "assets", "icon.svg"), "utf8");
   for (const size of [16, 32, 48, 128]) {
-    const png = new Resvg(svg, { fitTo: { mode: "width", value: size }, background: "rgba(0,0,0,0)" }).render().asPng();
+    // The stores want room around the large one: 96 of its 128 px.
+    const drawn = size === 128 ? svg.replace('viewBox="0 0 128 128"', 'viewBox="-21.33 -21.33 170.67 170.67"') : svg;
+    const png = new Resvg(drawn, { fitTo: { mode: "width", value: size }, background: "rgba(0,0,0,0)" }).render().asPng();
     writeFileSync(join(out, "icons", `${size}.png`), png);
   }
   writeFileSync(join(out, "manifest.json"), `${JSON.stringify(extensionManifest(flavor, flavor === "dev" ? devKey() : undefined), null, 2)}\n`);

@@ -120,6 +120,20 @@ describe("the session column", () => {
     expect(of("session.createPr")).toEqual([{ id: "code-1" }, { id: "code-1", draft: true }]);
   });
 
+  test("a pull request the agent made elsewhere names the agent; taken off, the list is read again", async () => {
+    let linked = true;
+    const url = "https://github.com/acme/site/pull/13";
+    const { of } = mount(column, SESSIONS, {
+      "session.changes": () => ({ label: "fix", added: 1, removed: 0, files: 1, prs: linked ? [{ number: 13, repo: "acme/site", title: "Names", url, state: "open", linked: true }] : [] }),
+      "session.unlinkPr": () => { linked = false; return { ok: true }; },
+    });
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: "Linked by Codex: Names" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Take off this list" }));
+    await act(() => settle());
+    expect([of("session.unlinkPr"), screen.queryByText("Names")]).toEqual([[{ id: "code-1", url }], null]);
+  });
+
   test("where none can be made there is no button, and a folder with no git draws no changes", async () => {
     mount(column, SESSIONS, { "session.changes": () => ({ label: "main", added: 0, removed: 0, files: 0, prs: [], canCreatePr: false }) });
     await act(() => settle());

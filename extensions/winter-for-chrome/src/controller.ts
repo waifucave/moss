@@ -1,4 +1,4 @@
-// Winter for Chrome — what the extension does for Winter's browser engine: the daemon's requests (spine §6.4) and the
+// OpenSky for Chrome — what the extension does for Winter's browser engine: the daemon's requests (spine §6.4) and the
 // browser's events, turned into each other.
 //
 // The rules it keeps whatever it is asked:
@@ -76,15 +76,17 @@ export const DISOWN_WAIT_MS = 10_000;
  */
 export interface ClientProfile {
   id: string;
-  /** What the user sees: the tab group's prefix, the working pill, the toolbar's Stop. */
+  /** What its own agent reads in a refusal. */
   name: string;
+  /** What the user sees before a tab group's title. */
+  group: string;
   /** Prefixes the client's storage keys (`<prefix>Agents`, `<prefix>Attached`, `<prefix>Alive`). */
   storagePrefix: string;
   restricted: boolean;
 }
 
-export const WINTER_CLIENT: ClientProfile = { id: "winter", name: "Winter", storagePrefix: "winter", restricted: false };
-export const OPENSKY_CLIENT: ClientProfile = { id: "opensky", name: "opensky", storagePrefix: "opensky", restricted: true };
+export const WINTER_CLIENT: ClientProfile = { id: "winter", name: "Winter", group: "Agent", storagePrefix: "winter", restricted: false };
+export const OPENSKY_CLIENT: ClientProfile = { id: "opensky", name: "OpenSky", group: "OpenSky", storagePrefix: "opensky", restricted: true };
 
 /** What a restricted (second) client may ask. Withheld: `tabs.present` (the only call that brings a tab forward),
  *  `windows.list`, history and bookmarks (the user's grants to Winter), downloads (one browser-wide filename hook),
@@ -512,7 +514,7 @@ export class ExtensionController {
         grouped = groupId;
       } else {
         grouped = await this.chrome.tabs.group({ tabIds: [tab.id], createProperties: { windowId } });
-        const title = groupTitle(sessionTitle, this.client.name);
+        const title = groupTitle(sessionTitle, this.client.group);
         if (this.closed) {
           // Turned off while the browser grouped it: closed again, like a tab opened then.
           try { await this.chrome.tabs.remove(tab.id); } catch { /* already gone */ }
@@ -660,7 +662,7 @@ export class ExtensionController {
     const p: { title?: string; color?: GroupColor; collapsed?: boolean } = {};
     if (title !== undefined) {
       if (typeof title !== "string" || title.trim() === "") throw new ExtensionError("not_allowed", "a group's title is a name");
-      p.title = groupTitle(title, this.client.name);
+      p.title = groupTitle(title, this.client.group);
     }
     if (color !== undefined) {
       if (typeof color !== "string" || !(GROUP_COLORS as readonly string[]).includes(color)) throw new ExtensionError("not_allowed", `a group's color is one of ${GROUP_COLORS.join(", ")}`);
@@ -1008,9 +1010,7 @@ export class ExtensionController {
     const cursor = c !== undefined && typeof c.x === "number" && typeof c.y === "number" && typeof c.kind === "string" ? { x: c.x, y: c.y, kind: c.kind } : undefined;
     const changed = a.overlay !== active;
     a.overlay = active;
-    // The pill names who is working: Winter's own default label, another client's name in its place.
-    const label = this.client.id === WINTER_CLIENT.id ? undefined : `${this.client.name} is working — stop it from the toolbar`;
-    await this.paintOverlay(tabId, { active, ...(cursor === undefined ? {} : { cursor }), ...(label === undefined ? {} : { label }) });
+    await this.paintOverlay(tabId, { active, ...(cursor === undefined ? {} : { cursor }) });
     if (changed) this.drivenChanged();
   }
 

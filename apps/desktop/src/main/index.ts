@@ -72,6 +72,7 @@ import { gateAnswer, RegistryReadOrder } from "./registry-gate";
 import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
 import { SystemKey, systemKey } from "./system-key";
+import { UpdateNews } from "./news";
 import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
 import { UnsavedReporter, UpdateConsent, withLocalUnsaved } from "./unsaved-report";
 import { FEED_SEAM_MARKER, testFeedFromEnv } from "@waifucave/moss-app-release/test-feed";
@@ -363,6 +364,8 @@ const { catchUp, bringWatch, notice: releaseNotice } = createRelease({
   },
   log: (line) => log(line),
 });
+/** What the last update changed, for the new session page (`news.ts`). */
+const updateNews = new UpdateNews(home, app.getVersion());
 /** When a downloaded update installs (updater.ts): at the daemon's first idle moment, or at the user's Quit. */
 const installs = new InstallGate({
   status: async () => {
@@ -804,6 +807,7 @@ async function ready(): Promise<void> {
     },
     // Settings' "Open the setup guide" (`app.openSetup`): the same page the app menu's item opens.
     openGuide: async () => { await openPage("welcome"); },
+    news: updateNews,
     // Settings raising an environment's level to Fully automatic (`settings.set`, the settings list), or the composer its session's
     // (`session.setLevel`): main's own question, a
     // native dialog over the window that the page can't draw or answer; only a yes sends the engine `confirmed`. A headless
@@ -1364,6 +1368,7 @@ async function ready(): Promise<void> {
       onReady: (version) => {
         const t = (key: string) => translate(runtime.coreStrings(), `moss.core.update.ready.${key}`, { version });
         new Notification({ title: t("title"), body: t("body") }).show();
+        updateNews.downloaded(version);
         void installs.downloaded(version);
       },
     }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${why(err)}`));

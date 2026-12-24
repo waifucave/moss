@@ -54,6 +54,8 @@ export interface MovePageProps {
   /** Why the last press did nothing, in the engine's words. */
   refused?: string;
   busy?: boolean;
+  /** It is a chat: its folder is MOSS's own and goes whole. `stays`: the folders the person added to it, which don't go along. */
+  chat?: { stays: readonly string[] };
   onPrepare(ask: boolean): void;
   onGo(take: string[]): void;
   onStop(): void;
@@ -111,7 +113,7 @@ function Things({ things, taken, onToggle }: { things: readonly MoveItem[]; take
   );
 }
 
-export function MovePage({ title, to, stand, refused, busy = false, onPrepare, onGo, onStop, onCopy, onOpen, onClose }: MovePageProps) {
+export function MovePage({ title, to, stand, refused, busy = false, chat, onPrepare, onGo, onStop, onCopy, onOpen, onClose }: MovePageProps) {
   const box = useRef<HTMLDivElement>(null);
   const things = stand?.state === "ready" ? stand.things : [];
   const key = things.map((t) => t.id).join("|");
@@ -126,8 +128,8 @@ export function MovePage({ title, to, stand, refused, busy = false, onPrepare, o
   let body: ReactNode, foot: ReactNode;
   switch (stand?.state) {
     case undefined:
-      body = stand === undefined ? <p>{S.moveLooking}</p> : <p>{S.moveStart(where)}</p>;
-      foot = stand === undefined ? null : <>{button(S.moveSkipAsking, () => onPrepare(false))}{button(S.moveContinue, () => onPrepare(true), true)}</>;
+      body = stand === undefined ? <p>{chat === undefined ? S.moveLooking : S.moveLookingChat}</p> : chat !== undefined ? null : <p>{S.moveStart(where)}</p>;
+      foot = stand === undefined ? null : chat !== undefined ? button(S.moveAgain, () => onPrepare(false), true) : <>{button(S.moveSkipAsking, () => onPrepare(false))}{button(S.moveContinue, () => onPrepare(true), true)}</>;
       break;
     case "packing":
       body = <><p role="status">{S.movePacking(where)}</p>{stand.asking && <p className="cl-move__quiet">{S.moveAsking}</p>}</>;
@@ -136,8 +138,9 @@ export function MovePage({ title, to, stand, refused, busy = false, onPrepare, o
     case "ready":
       body = (
         <>
-          <p>{stand.place === undefined ? S.moveWhole(where) : S.movePlace(where, placeWords(stand.place))}{stand.worktree && ` ${S.moveWorktree}`}</p>
+          <p>{chat !== undefined ? S.moveWholeChat(where) : stand.place === undefined ? S.moveWhole(where) : S.movePlace(where, placeWords(stand.place))}{stand.worktree && ` ${S.moveWorktree}`}</p>
           <p className="cl-move__quiet">{S.moveSize(sizeWords(stand.size), sizeWords(stand.free))}</p>
+          {chat !== undefined && chat.stays.length > 0 && <p>{S.moveFoldersStay(chat.stays.map((p) => p.split("/").filter(Boolean).at(-1) ?? p))}</p>}
           {stand.agent === "silent" && <p className="cl-move__quiet">{S.moveSilent}</p>}
           {stand.note !== undefined && stand.note !== "" && (
             <>
@@ -147,7 +150,7 @@ export function MovePage({ title, to, stand, refused, busy = false, onPrepare, o
           )}
           {things.length > 0 && <h3 className="cl-move__label">{stand.place === undefined ? S.moveThingsAlone : S.moveThings}</h3>}
           <Things things={things} taken={taken} onToggle={(id) => setTaken((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; })} />
-          {stand.place !== undefined && <p className="cl-move__quiet">{S.moveStays}</p>}
+          {stand.place !== undefined && chat === undefined && <p className="cl-move__quiet">{S.moveStays}</p>}
         </>
       );
       foot = <>{button(S.moveCancel, onStop)}{button(S.moveGo(where), () => onGo(things.filter((t) => taken.has(t.id)).map((t) => t.id)), true)}</>;
@@ -167,8 +170,8 @@ export function MovePage({ title, to, stand, refused, busy = false, onPrepare, o
       foot = stand.copy === undefined ? button(S.moveCopy, onCopy, true) : button(S.moveOpenCopy, () => onOpen(stand.copy), true);
       break;
     case "done":
-      body = <><p role="status">{S.moveDone(where)}</p>{stand.root !== undefined && <p className="cl-move__quiet">{placeWords(stand.root)}</p>}</>;
-      foot = button(S.moveOpen, () => onOpen(), true);
+      body = <><p role="status">{S.moveDone(where)}</p>{stand.root !== undefined && chat === undefined && <p className="cl-move__quiet">{placeWords(stand.root)}</p>}</>;
+      foot = button(chat === undefined ? S.moveOpen : S.moveOpenChat, () => onOpen(), true);
       break;
     case "failed":
       body = <p role="alert">{stand.why}</p>;
@@ -191,7 +194,7 @@ export function MovePage({ title, to, stand, refused, busy = false, onPrepare, o
 type Call = (method: string, params: unknown) => Promise<unknown>;
 
 /** The page over the window, with the engine behind it. `aside`: a request waits, so nothing is drawn; what the page knows is kept. */
-export function MoveSession({ session, title, to, aside, call, onOpen, onClose }: { session: string; title: string; to: string; aside: boolean; call: Call; onOpen(session: string): void; onClose(): void }) {
+export function MoveSession({ session, title, to, chat = false, asked, aside, call, onOpen, onClose }: { session: string; title: string; to: string; chat?: boolean; /** The press has asked already: undefined when it is being looked at, else why not. */ asked?: Promise<string | undefined>; aside: boolean; call: Call; onOpen(session: string): void; onClose(): void }) {
   const [stand, setStand] = useState<MoveStand | null | undefined>(undefined);
   const [refused, setRefused] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
@@ -202,10 +205,25 @@ export function MoveSession({ session, title, to, aside, call, onOpen, onClose }
   }, [call, session]);
   useEffect(() => {
     live.current = true;
+    if (asked !== undefined) {
+      // (One that goes on already refuses a second: then that one is what is shown.)
+      void asked.then(async (why) => {
+        const now = await call("session.moveStatus", { id: session }).catch(() => null) as MoveStand | null;
+        if (!live.current) return;
+        setStand(why === undefined || underWay(now) ? now : null);
+        if (why !== undefined && !underWay(now)) setRefused(why);
+      });
+      return () => { live.current = false; };
+    }
     // What an earlier move ended with is not this one's: the page starts anew unless one still goes on.
     void call("session.moveStatus", { id: session }).then((now) => { if (live.current) setStand(underWay(now as MoveStand | null) ? now as MoveStand : null); }, () => { if (live.current) setStand(null); });
     return () => { live.current = false; };
   }, [call, session]);
+  const [stays, setStays] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (!chat) return;
+    call("session.offers", { id: session }).then((o) => { const f = (o as { folders?: unknown } | undefined)?.folders; if (live.current && Array.isArray(f)) setStays(f.filter((x): x is string => typeof x === "string")); }, () => undefined);
+  }, [chat, call, session]);
   const goes = underWay(stand);
   useEffect(() => {
     if (!goes) return;
@@ -222,7 +240,7 @@ export function MoveSession({ session, title, to, aside, call, onOpen, onClose }
   };
   if (aside) return null;
   return (
-    <MovePage title={title} to={to} stand={stand} busy={busy} {...(refused !== undefined ? { refused } : {})} onClose={onClose}
+    <MovePage title={title} to={to} stand={stand} busy={busy} {...(refused !== undefined ? { refused } : {})} {...(chat ? { chat: { stays } } : {})} onClose={onClose}
       onPrepare={(ask) => act("session.move", { computer: stand?.computer ?? to, ...(ask ? {} : { ask: false }) })}
       onGo={(take) => act("session.moveGo", { take })} onStop={() => act("session.moveStop")} onCopy={() => act("session.moveCopy")} onOpen={(id) => onOpen(id ?? session)} />
   );
@@ -230,13 +248,17 @@ export function MoveSession({ session, title, to, aside, call, onOpen, onClose }
 
 /** What a menu or a button needs to open the page: `open` with the session and where to, and `page` to draw
  *  in the window (`.cl-window`), over everything else. */
-export function useMoveSession({ call, aside, onOpen }: { call: Call | undefined; aside: boolean; onOpen(session: string): void }): { open(id: string, title: string, to: string): void; page: ReactNode } {
-  const [moving, setMoving] = useState<{ id: string; title: string; to: string } | undefined>(undefined);
-  const open = useCallback((id: string, title: string, to: string) => setMoving({ id, title, to }), []);
+export function useMoveSession({ call, aside, onOpen }: { call: Call | undefined; aside: boolean; onOpen(session: string): void }): { open(id: string, title: string, to: string, chat?: boolean): void; page: ReactNode } {
+  const [moving, setMoving] = useState<{ id: string; title: string; to: string; chat: boolean; asked?: Promise<string | undefined> } | undefined>(undefined);
+  const open = useCallback((id: string, title: string, to: string, chat = false) => {
+    // A chat's agent isn't asked anything: the press itself has it looked at, how large it is. Nothing is copied before the person's yes.
+    const asked = !chat || call === undefined ? undefined : call("session.move", { id, computer: to, ask: false }).then(() => undefined, (err: unknown) => (err instanceof Error && err.message !== "" ? err.message : S.moveRefused));
+    setMoving({ id, title, to, chat, ...(asked === undefined ? {} : { asked }) });
+  }, [call]);
   return {
     open,
     page: moving === undefined || call === undefined ? null : (
-      <MoveSession key={`${moving.id} ${moving.to}`} session={moving.id} title={moving.title} to={moving.to} aside={aside} call={call}
+      <MoveSession key={`${moving.id} ${moving.to}`} session={moving.id} title={moving.title} to={moving.to} chat={moving.chat} {...(moving.asked === undefined ? {} : { asked: moving.asked })} aside={aside} call={call}
         onOpen={(id) => { setMoving(undefined); onOpen(id); }} onClose={() => setMoving(undefined)} />
     ),
   };
@@ -245,4 +267,15 @@ export function useMoveSession({ call, aside, onOpen }: { call: Call | undefined
 /** The button that opens the page for one environment: "Move here" where that is the one the person sits at. */
 export function MoveButton({ to, here, disabled = false, onPress }: { to: string; here: boolean; disabled?: boolean; onPress(to: string): void }) {
   return <button type="button" className="cl-move__button" title={S.moveGo(to)} disabled={disabled} onClick={() => onPress(to)}>{here ? S.moveHere : S.moveGo(to)}</button>;
+}
+
+/** The line over a chat's box where another environment runs it: which one, and the button that brings it here. That one off (`off`), the
+ *  chat goes on here only in a copy of what was said, where that is here (`onCopy`), and what such a copy lacks stands there before the press. */
+export function MoveHere({ from, to, off = false, busy = false, refused, onPress, onCopy }: { from: string; to: string; off?: boolean; busy?: boolean; refused?: string; onPress(to: string): void; onCopy?(): void }) {
+  return (
+    <div className="cl-move__here" role="status">
+      <span>{refused === "" ? S.moveRefused : refused ?? (!off ? S.moveRunsOn(from) : onCopy === undefined ? S.moveIsOff(from) : S.moveWordsStay(from))}</span>
+      {!off ? <MoveButton to={to} here onPress={onPress} /> : onCopy !== undefined && <button type="button" className="cl-move__button" disabled={busy} onClick={onCopy}>{S.moveCopy}</button>}
+    </div>
+  );
 }

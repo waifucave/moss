@@ -70,6 +70,8 @@ export interface SessionPr {
   counts?: { total: number; done: number; failed: number };
   added?: number;
   removed?: number;
+  /** Its agent made it elsewhere than on the session's own branch: the agent's name. */
+  linkedBy?: string;
 }
 
 /** The column beside the conversation. In a code session, what it runs on and what it has made. In a bot's
@@ -144,6 +146,8 @@ export interface SessionViewProps {
     onOpenPr?: (id: string) => void;
     /** Copies its address. */
     onCopyPr?: (id: string) => void;
+    /** Takes a linked one out of the session's. */
+    onUnlinkPr?: (id: string) => void;
   };
 }
 
