@@ -487,7 +487,7 @@ async function showWindow(page, id, colour) {
  *  It is read in a page of its own that is drawn through the graphics path, as a real window is (the last pass below): the plain drawing of the other
  *  checks mixes a share of the unblurred page into a wide blur (a step of 5 in the light window that steps by 1 here), which no person ever sees.
  *  `ground` is the bar's own colour (its red, 0 to 255), which tells light from dark. */
-async function checkBarBacking(page, id, keep) {
+async function checkBarBacking(page, id, keep, stir) {
   const bar = page.locator(`[data-story="${id}"] .cl-window__bar`).first();
   if ((await bar.count()) === 0) return { has: false };
   // Two photographs that differ by the line alone. For each the window is put away, the line laid in it (the page's own colour, then the text's), and
@@ -529,6 +529,7 @@ async function checkBarBacking(page, id, keep) {
     const shots = [];
     for (const colour of ["var(--moss-color-surface)", "var(--moss-color-text)"]) {
       await showWindow(page, id, colour);
+      await stir?.();
       const taken = await photographed(shots[0]);
       if (taken === undefined) return undefined;
       if (shots.length > 0 && JSON.stringify(taken.place) !== JSON.stringify(clip)) throw new Error(`the bar stood at ${JSON.stringify(clip)} and then at ${JSON.stringify(taken.place)}`);
@@ -830,6 +831,45 @@ async function openGallery(only, capture = "windows", from = browser) {
 }
 
 const shard = parseShard(process.env.MOSS_GALLERY_SHARD);
+
+// PROBE, not for joining: one story's bar, many readings, each in a page and a drawing process of its own.
+{
+  const os = await import("node:os");
+  console.log(`PROBE machine: ${os.cpus()[0]?.model} x${os.cpus().length}`);
+  const drawing = { args: ["--run-all-compositor-stages-before-draw", "--disable-checker-imaging", "--ui-disable-partial-swap", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] };
+  const id = "screen/card-long-1024", tally = {};
+  let printed = 0;
+  const plan = [...Array(14).fill(["dark", "as it is"]), ...Array(8).fill(["dark", "page moved"]), ...Array(8).fill(["dark", "words moved"]), ...Array(4).fill(["light", "as it is"])];
+  const t0 = Date.now();
+  for (const [theme, how] of plan) {
+    if (Date.now() - t0 > 11 * 60_000) { console.log("PROBE out of time"); break; }
+    const graphics = await chromium.launch(drawing);
+    const key = `${theme}, ${how}`; tally[key] ??= {};
+    try {
+      const real = await openGallery(id, "windows", graphics);
+      await real.addStyleTag({ content: "body[data-one-window] [data-story]:not([data-shown]) { display: none !important; }" });
+      await real.addStyleTag({ content: ".cl-window__bar * { visibility: hidden !important; }" });
+      await real.setViewportSize({ width: 1600, height: 360 });
+      await real.emulateMedia({ colorScheme: theme });
+      await real.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      const bar = real.locator(`[data-story="${id}"] .cl-window__bar`).first();
+      const frames = () => real.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))));
+      const stir = how === "page moved" ? async () => { await real.evaluate(() => scrollBy(0, 240)); await frames(); await bar.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" })); await frames(); }
+        : how === "words moved" ? async () => { for (const by of [-37, 37]) { await real.evaluate(([id, by]) => { document.querySelector(`[data-story="${id}"] .cl-conv__viewport`).scrollTop += by; }, [id, by]); await frames(); } } : undefined;
+      const kept = [];
+      const r = await checkBarBacking(real, id, (name, png) => kept.push([name, png]), stir);
+      tally[key][r.step] = (tally[key][r.step] ?? 0) + 1;
+      if (r.step > 3) {
+        console.log(`PROBE ${key}: step ${r.step}, ${r.worst} of 255; ${r.at.slice(0, 900)}`);
+        if (printed++ < 1) for (const [name, png] of kept) printPicture(`probe-${shard.index}-${name}.png`, png);
+      }
+    } catch (e) { tally[key].error = (tally[key].error ?? 0) + 1; console.log(`PROBE ${key}: ${String(e.message).split("\n")[0]}`); }
+    await graphics.close();
+  }
+  console.log(`PROBE result: ${JSON.stringify(tally)} in ${((Date.now() - t0) / 60_000).toFixed(1)} minutes`);
+  await browser.close();
+  process.exit(0);
+}
 try {
   await chromePictures(browser, site, out, shard);
 } catch (error) {
