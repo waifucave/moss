@@ -48,6 +48,7 @@ import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore
 import { OwnBrowser, connectionSaid, extensionName, extensionStage, fileOwnBrowserStore } from "./browser/own-browser";
 import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, FreeNotice } from "./approvals/browser-choice";
 import { AccessLink, callRunsOn, peerSession } from "./approvals/app-access-link";
+import { OpenedLast } from "./plugin-host/opened-last";
 import { StartLine } from "./plugin-host/start-line";
 import { ConnectorTasks } from "./runtime-sdk/turn-loop/connector-tasks";
 import { ConnectorSignInCards } from "./approvals/connector-sign-in-card";
@@ -2845,7 +2846,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     await mossServer.ask(app, "app.show", { what: { kind: "url", url } }, 15_000).catch(() => { throw new Error("Its page couldn't be opened."); });
   };
   // The line every plugin that starts by itself waits in, one for the engine: the tools' listings, the services, the model adapters.
-  const starts = new StartLine();
+  // Among plugins alike, those the person opened last go first.
+  const openedLast = new OpenedLast(mossHome, { read: () => starts.expect({}) });
+  const starts: StartLine = new StartLine({ openedLast: (id) => openedLast.placeOf(id) });
   // Work a connector does after its call was answered: held here, for bots and sessions, over a restart too.
   const connectorTasks = new ConnectorTasks({
     file: join(mossHome, "run", "connector-tasks.json"), now: () => Date.now(), host: () => offlineParts?.side()?.host, nameOf: pluginNameOf,
@@ -5360,6 +5363,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const hostSettings = pluginHost.settings;
     pluginUiParts = pluginUi({
       registry: opened.registry, router: pluginHost.gate, settings: { layerView: (id, key, bot) => hostSettings.layerView(id, key, bot), layerSet: (id, key, value, bot) => hostSettings.layerSet(id, key, value, bot) }, emit: (event) => void mossServer?.coreEvent(event), builds: clientBuilds, downloads: pluginHost.downloads,
+      shown: ({ open, listed, opened }) => {
+        starts.expect({ ...(open === undefined ? {} : { open }), ...(listed === undefined ? {} : { listed }) });
+        if (opened !== undefined) void openedLast.opened(opened);
+      },
       // A bundled plugin's placed folders (registry/placed.ts): its view names them, and the app serves their files from there.
       ...(bundled !== undefined ? { placed: (r) => placedViewOf(r, bundled.dir, bundled.inPlace) } : {}),
       // A component's watch values: to the one layer connection that opened it (its follows), never any other.
