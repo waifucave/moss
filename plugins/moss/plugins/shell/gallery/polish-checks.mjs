@@ -288,7 +288,7 @@ export async function perform(page, id, act) {
     await press(act.target);
     await page.waitForTimeout(300);
     // As it was before, for the other theme's picture on this page: the same press again closes a menu, `closes` names another way.
-    return { x, y, release: () => press(act.closes ?? act.target) };
+    return { x, y, release: () => (act.closes === "Escape" ? page.keyboard.press("Escape") : press(act.closes ?? act.target)) };
   }
   await page.mouse.down();
   const dx = act.dx ?? 0;
@@ -296,6 +296,29 @@ export async function perform(page, id, act) {
   await page.waitForTimeout(150);
   return { x: x + dx, y, release: async () => { await page.mouse.up(); await page.mouse.move(0, 0); } };
 }
+
+/** "Add note" on a card: the note has the cursor as it is first drawn, and neither it nor the card's lower edge moves in the half second after. */
+export const checkNoteStays = (page, id, target) =>
+  page.evaluate(async ([id, target]) => {
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const button = story?.querySelector(target);
+    if (!button) return [`${target} is not drawn`];
+    const lower = () => Math.round(story.querySelector(".cl-conv-approval__card").getBoundingClientRect().bottom * 10) / 10;
+    const was = lower();
+    button.click();
+    const seen = [], out = [], until = performance.now() + 500;
+    while (performance.now() < until) {
+      await new Promise((go) => requestAnimationFrame(go));
+      const note = story.querySelector(".cl-conv-approval__note");
+      if (!note) { out.push("a frame without the note after the press"); break; }
+      if (document.activeElement !== note) { out.push("the cursor is not in the note"); break; }
+      const r = note.getBoundingClientRect();
+      seen.push([r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(","));
+    }
+    if (new Set(seen).size > 1) out.push(`the note moved after it was drawn (${[...new Set(seen)].join(" -> ")})`);
+    if (Math.abs(lower() - was) > 0.5) out.push(`the card's lower edge moved (${was} -> ${lower()})`);
+    return out;
+  }, [id, target]);
 
 /** A tab's cross, before the pointer comes: at rest the tab in front alone shows one in its row, and the keyboard's focus on another tab brings
  *  that tab's. Leaves the keyboard's focus nowhere. */

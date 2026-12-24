@@ -328,21 +328,6 @@
   line-height: var(--moss-font-line-body);
 }
 
-/* The person's own words that didn't go, whole, with what to do about them. */
-.cl-conv__notice-words {
-  display: block;
-  max-height: 7.5em;
-  margin: 2px 0 4px;
-  overflow-y: auto;
-  color: var(--moss-color-text);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.cl-conv__notice .cl-conv-link-button + .cl-conv-link-button {
-  margin-left: var(--moss-space-m);
-}
-
 .cl-conv-approval__note-lost {
   margin: 4px 0 0;
   color: var(--moss-color-danger);

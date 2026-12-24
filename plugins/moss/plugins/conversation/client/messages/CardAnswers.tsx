@@ -2,10 +2,13 @@
 // is a sealed button the app draws and takes (the menu's rows too); the arrow, the menu's ground and the note's line are this view's.
 import { Answer, AnswerChoice, AnswerSplit, useAnswerKey } from "@waifucave/moss-plugin-sdk/answers";
 import { CardApprove, CardDeny, useCardAnswer } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { noteOn, writeNote } from "../card-notes";
 import { S } from "../strings";
 import type { ApprovalItem, ApprovalOption } from "../types";
+
+/** How long after the note came a press beside it is taken as meant for it. */
+export const NOTE_SETTLES_MS = 1_000;
 
 export function CardAnswers({ item, session, first, folded, lead, more, onMore }: {
   item: ApprovalItem;
@@ -33,7 +36,17 @@ export function CardAnswers({ item, session, first, folded, lead, more, onMore }
   const keyed = first && answer.press !== undefined;
   // This only tells the app that the person pressed the key here. The app goes by the press it saw itself, and the sealed button by its own checks.
   useAnswerKey(box, keyed, () => void answer.press?.().catch(() => false), ".cl-conv-approval");
-  useEffect(() => { if (noting) noteField.current?.focus(); }, [noting]);
+  // The cursor stands in the note as it is first drawn, and nothing is scrolled for it: the card stands at the view's lower edge and grows upwards.
+  const opened = useRef(-Infinity);
+  useLayoutEffect(() => { if (noting && opened.current > 0) noteField.current?.focus({ preventScroll: true }); }, [noting]);
+  /** A press beside the note just after it came (it was aimed at the note, or at the button that opened it) doesn't take the cursor out of it. */
+  const stay = (field: HTMLTextAreaElement, to: EventTarget | null) => {
+    if (performance.now() - opened.current > NOTE_SETTLES_MS || (to !== null && !(to instanceof Node && to.contains(field)))) return;
+    setTimeout(() => {
+      const at = document.activeElement;
+      if (field.isConnected && (at === null || at.contains(field) || at.matches('iframe[data-moss-sealed^="field:"]'))) field.focus({ preventScroll: true });
+    });
+  };
 
   const write = (text: string) => {
     setNote(text);
@@ -50,14 +63,14 @@ export function CardAnswers({ item, session, first, folded, lead, more, onMore }
   return (
     <>
       {noting && !folded && (
-        <textarea ref={noteField} className="cl-conv-approval__note" rows={1} maxLength={4_000} value={note} placeholder={S.approvalNoteHint} aria-label={S.approvalNote} onChange={(e) => write(e.target.value)}
+        <textarea ref={noteField} className="cl-conv-approval__note" rows={1} maxLength={4_000} value={note} placeholder={S.approvalNoteHint} aria-label={S.approvalNote} onChange={(e) => write(e.target.value)} onBlur={(e) => stay(e.currentTarget, e.relatedTarget)}
           onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); write(""); setNoting(false); } }} />
       )}
       {noting && !folded && !kept && <p className="cl-conv-approval__note-lost" role="alert">{S.approvalNoteNotKept}</p>}
       <div ref={box} className="cl-conv-approval__buttons" data-answer-key={keyed || undefined}>
         {lead}
         <span className="cl-conv-approval__answers">
-          {!folded && !noting && answer.note !== undefined && <Answer onPress={() => setNoting(true)}>{S.approvalAddNote}</Answer>}
+          {!folded && !noting && answer.note !== undefined && <Answer onPress={() => { opened.current = performance.now(); setNoting(true); }}>{S.approvalAddNote}</Answer>}
           {denies.length > 0 ? denies.map(plain) : options.length === 0 ? <span className="cl-conv-approval__button" data-kind="deny"><CardDeny look="compact" /></span> : null}
           {others.map(plain)}
           {once === undefined ? (options.length === 0 ? <span className="cl-conv-approval__button" data-kind="approve"><CardApprove look="compact" /></span> : always !== undefined ? plain(always) : null) : folded ? plain(once) : (

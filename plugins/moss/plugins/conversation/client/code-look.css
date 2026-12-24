@@ -1327,6 +1327,36 @@ button.cl-conv-working__beside:hover {
   background: var(--moss-color-raised);
 }
 
+/* A note that didn't go, where its card stood: the permission card's frame, its question on the strip, the words as what it is about, and the
+   shared row of answers. A long note scrolls in its own box, so the answers stay in sight. */
+.cl-conv-left-note {
+  overflow: hidden;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+}
+
+.cl-conv-left-note__ask {
+  margin: 0;
+  padding: 14px 16px;
+  background: var(--moss-color-raised);
+}
+
+.cl-conv-left-note__words {
+  max-height: 9lh;
+  margin: 0;
+  padding: 12px 16px;
+  overflow-y: auto;
+  color: var(--moss-color-text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-left-note__answers {
+  padding: 4px 16px 14px;
+}
+
 /* A card that asks no question has no strip: an empty one says nothing. */
 .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__head:not(:has(iframe)) {
   display: none;

@@ -528,13 +528,14 @@ describe("the conversation entry", () => {
     await asks("card_left", 6_000, "Leave the tests alone");
     expect(told()).toBeNull();
     await over();
-    expect(told()!.textContent).toContain("your note didn't go to the agent");
-    expect(told()!.querySelector(".cl-conv__notice-words")!.textContent).toBe("Leave the tests alone");
+    expect(told()!.textContent).toContain("The agent didn't get your note. Send it now?");
+    expect(told()!.closest(".cl-conv__stack")).not.toBeNull(); // where its card stood
+    expect(told()!.querySelector(".cl-conv-left-note__words")!.textContent).toBe("Leave the tests alone");
     // A refused send keeps them; one that went ends the notice.
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send it now" })); await settle(); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send" })); await settle(); });
     expect(told()).not.toBeNull();
     refuses = false;
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send it now" })); await settle(); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send" })); await settle(); });
     expect(sent).toEqual([[{ session: "s_alpha" }, "Leave the tests alone"]]);
     expect(told()).toBeNull();
 
@@ -545,7 +546,7 @@ describe("the conversation entry", () => {
     expect(told()).toBeNull();
     await asks("card_leave", 8_000, "Only the first one");
     await over();
-    fireEvent.click(screen.getByRole("button", { name: "Don't send it" }));
+    fireEvent.click(screen.getByRole("button", { name: "Don't send" }));
     expect([told(), sent.length]).toEqual([null, 1]);
   }, 20_000);
 
