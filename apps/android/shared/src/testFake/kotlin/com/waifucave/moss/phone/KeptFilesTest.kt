@@ -74,8 +74,10 @@ class KeptFilesTest {
     }
 
     @Test fun aPictureStandsAsLargeAsFitsInItsOwnShape() {
-        assertEquals(280f to 210f, com.waifucave.moss.phone.ui.pictureFits(com.waifucave.moss.phone.model.ChatReplyFile.Shown(1600, 1200)))
-        assertEquals(160f to 320f, com.waifucave.moss.phone.ui.pictureFits(com.waifucave.moss.phone.model.ChatReplyFile.Shown(600, 1200)))
+        for ((shown, fits) in listOf((1600 to 1200) to (280f to 210f), (600 to 1200) to (160f to 320f))) {
+            val (width, height) = com.waifucave.moss.phone.ui.pictureFits(com.waifucave.moss.phone.model.ChatReplyFile.Shown(shown.first, shown.second))
+            assertEquals(fits.first, width, 0.01f); assertEquals(fits.second, height, 0.01f)
+        }
     }
 
     @Test fun aFileThatCouldNotBeFetchedSaysWhy() = runTest {
