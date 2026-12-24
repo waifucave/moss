@@ -67,17 +67,19 @@ if (isRoot && location.pathname === "/menu.html") {
   };
   contextBridge.exposeInMainWorld("mossFloat", bridge);
 } else if (isRoot || isLayer) {
-  const markPaused = (paused: unknown): void => {
-    const on = paused === true;
+  const mark = (attribute: "data-moss-paused" | "data-moss-resting") => (said: unknown): void => {
+    const on = said === true;
     const set = (): void => {
-      const prev = document.documentElement.hasAttribute("data-moss-paused");
-      document.documentElement.toggleAttribute("data-moss-paused", on);
+      const prev = document.documentElement.hasAttribute(attribute);
+      document.documentElement.toggleAttribute(attribute, on);
       if (prev !== on) document.dispatchEvent(new Event("moss:visibilitychange"));
     };
     if (document.documentElement !== null) set(); else document.addEventListener("DOMContentLoaded", set, { once: true });
   };
+  const markPaused = mark("data-moss-paused"), markResting = mark("data-moss-resting");
   markPaused(ipcRenderer.sendSync("moss:window-paused-now"));
   ipcRenderer.on("moss:window-paused", (_event, paused: unknown) => markPaused(paused));
+  ipcRenderer.on("moss:window-resting", (_event, resting: unknown) => markResting(resting));
   const activated = (): boolean => (navigator as { userActivation?: { isActive: boolean } }).userActivation?.isActive === true;
   const token = isLayer ? new URLSearchParams(location.search).get("mount") ?? undefined : undefined;
   const listeners = new Set<(m: LayerMessage) => void>();

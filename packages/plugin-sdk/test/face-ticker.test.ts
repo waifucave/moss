@@ -273,6 +273,32 @@ describe("demand-driven shared face ticker", () => {
     ticker.dispose();
   });
 
+  test("while its window rests a face stands as it is, one that works too; a new one is still drawn; then all go on", () => {
+    const ticker = createFaceTicker(currentClock);
+    const idle = makeFakeCanvas(36), works = makeFakeCanvas(36), late = makeFakeCanvas(36);
+    ticker.mount(idle.el, "Juniper", { mood: "idle" });
+    ticker.mount(works.el, "Maple", { mood: "working" });
+    setIntersecting([{ el: idle.el, visible: true }, { el: works.el, visible: true }]);
+    currentClock.advance(2_000);
+    const rest = (on: boolean) => { fakeDoc.documentElement.toggleAttribute("data-moss-resting", on); fakeDoc.dispatchEvent({ type: "moss:visibilitychange" }); };
+    rest(true);
+    currentClock.advance(100);
+    const stood = [idle.draws, works.draws];
+    currentClock.advance(5_000);
+    expect([idle.draws, works.draws]).toEqual(stood);
+    expect(ticker.stats().mode).toBe("stopped");
+    ticker.mount(late.el, "Rowan", { mood: "idle" });
+    setIntersecting([{ el: late.el, visible: true }]);
+    currentClock.advance(2_000);
+    expect(late.draws).toBeGreaterThan(0);
+    expect(ticker.stats().mode).toBe("stopped");
+    rest(false);
+    currentClock.advance(1_000);
+    expect(works.draws).toBeGreaterThan(stood[1]! + 20);
+    expect(idle.draws).toBeGreaterThan(stood[0]!);
+    ticker.dispose();
+  });
+
   test("a face that stands in the window is drawn as it is made, before the observer says so; one further down waits", () => {
     Object.assign(window, { innerWidth: 800, innerHeight: 600 });
     const ticker = createFaceTicker(currentClock, 24);

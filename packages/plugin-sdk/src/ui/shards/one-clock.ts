@@ -30,28 +30,49 @@ export function paceOf(bot: Breathing, mood: Mood, size: number, ratio = 2): num
   return fastest / PACE_MAX > QUICK_STEP ? undefined : Math.min(PACE_MAX, Math.max(PACE_MIN, Math.ceil(fastest / STEP)));
 }
 
-interface Held { pace: number; since: number; animations: { animation: Animation; at: number }[] }
+interface Held { pace: number | undefined; since: number; animations: { animation: Animation; at: number }[] }
 const held = new Set<Held>();
 let timer: ReturnType<typeof setInterval> | undefined, every = 0;
 
+/** The window rests (the app says it, `WindowPauseTracker`): it isn't in front, and nobody has touched the computer for some minutes. */
+const rests = () => typeof document !== "undefined" && document.documentElement?.hasAttribute("data-moss-resting") === true;
+let resting = false, listens = false;
+
 function tick(): void {
   const now = performance.now();
-  for (const h of held) for (const a of h.animations) a.animation.currentTime = a.at + now - h.since;
+  for (const h of held) if (h.pace !== undefined) for (const a of h.animations) a.animation.currentTime = a.at + now - h.since;
 }
 
 function set(): void {
-  const pace = Math.max(0, ...[...held].map((h) => h.pace));
+  const pace = resting ? 0 : Math.max(0, ...[...held].map((h) => h.pace ?? 0));
   if (pace === every) return;
   every = pace;
   clearInterval(timer);
   timer = pace === 0 ? undefined : setInterval(tick, 1000 / pace);
 }
 
-/** Puts the animations of what `host` holds on the clock, from where they are. The returned function lets them go. */
-export function onOneClock(host: Element, pace: number): () => void {
+/** Every mark stops where it stands, or goes on from there. */
+function settle(): void {
+  if (rests() === resting) return;
+  resting = !resting;
+  for (const h of held) {
+    if (h.pace === undefined) for (const { animation } of h.animations) { if (resting) animation.pause(); else animation.play(); }
+    else if (!resting) { h.since = performance.now(); for (const a of h.animations) a.at = Number(a.animation.currentTime ?? 0); }
+  }
+  set();
+}
+
+/** Keeps the movements of what `host` holds: on the clock at `pace` pictures a second, from where they are, or with none at the screen's own pace; and all of
+ *  them held where they stand while the window rests. The returned function lets them go. */
+export function keepMoving(host: Element, pace: number | undefined): () => void {
+  if (!listens && typeof document !== "undefined") {
+    listens = true;
+    resting = rests();
+    document.addEventListener("moss:visibilitychange", settle);
+  }
   const animations = (host.getAnimations?.({ subtree: true }) ?? []).map((animation) => {
     const at = Number(animation.currentTime ?? 0);
-    animation.pause();
+    if (pace !== undefined || resting) animation.pause();
     return { animation, at };
   });
   if (animations.length === 0) return () => undefined;

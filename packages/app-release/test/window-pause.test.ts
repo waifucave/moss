@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { WindowPauseTracker } from "../src/window-pause";
+import { AWAY_AFTER_S, watchAway, WindowPauseTracker } from "../src/window-pause";
 
 describe("WindowPauseTracker", () => {
   test("real windows start paused until shown, then pause on hide or minimize and resume on show or restore", () => {
@@ -69,5 +69,47 @@ describe("WindowPauseTracker", () => {
     tracker.setScreenLocked(true);
     expect(sent).toEqual([]);
     expect(tracker.isPaused(7)).toBe(false);
+  });
+});
+
+describe("a window that can be seen rests", () => {
+  test("only when it isn't in front and nobody has touched the computer for some minutes, and goes on with either", () => {
+    const tracker = new WindowPauseTracker();
+    const rested: string[] = [], paused: boolean[] = [];
+    const add = (id: number, front: boolean) => tracker.register(id, { shown: true, minimized: false, push: (p) => paused.push(p), front, rest: (r) => rested.push(`${id} ${r}`) });
+    add(1, true);
+    add(2, false);
+    tracker.setAway(true);
+    expect(rested).toEqual(["2 true"]);
+    tracker.setFront(1, false);
+    tracker.setFront(2, true);
+    expect(rested).toEqual(["2 true", "1 true", "2 false"]);
+    expect([1, 2].map((id) => tracker.isResting(id))).toEqual([true, false]);
+    // One opened meanwhile comes to rest with the others.
+    add(3, false);
+    expect(tracker.isResting(3)).toBe(true);
+    tracker.setAway(false);
+    expect(rested.slice(3)).toEqual(["1 false", "3 false"]);
+    // That is no pause: nothing is hidden.
+    expect(paused).toEqual([]);
+  });
+
+  test("away after five minutes with no touch, looked for seldom; back within half a second", () => {
+    let now = 0, touched = 0;
+    const next: { at: number; fn: () => void }[] = [], said: string[] = [];
+    watchAway({ idle: () => (now - touched) / 1_000, away: (on) => said.push(`${now / 1_000} ${on}`), wait: (fn, ms) => next.push({ at: now + ms, fn }) });
+    let looks = 0;
+    const until = (t: number) => { while (next[0] !== undefined && next[0].at <= t) { const n = next.shift()!; now = n.at; looks++; n.fn(); } now = t; };
+    until(200_000);
+    touched = 200_000;
+    until(400_000);
+    expect([said, looks <= 21]).toEqual([[], true]);
+    until(600_000);
+    expect(said).toEqual([`${200 + AWAY_AFTER_S} true`]);
+    touched = 600_100;
+    now = 600_100;
+    until(601_000);
+    expect(said).toHaveLength(2);
+    expect(Number(said[1]!.split(" ")[0]) - 600.1).toBeLessThanOrEqual(0.5);
   });
 });
