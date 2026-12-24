@@ -317,6 +317,9 @@ export function CodeConversation({ items }: { items: ConversationItem[] }) {
   return <Screen config={code([], items)} backdrop />;
 }
 
+/** The card first (a press on it does nothing), then Settings from the person's menu: asked for together, Settings was now and then there first. */
+const CARD_THEN_SETTINGS = [".cl-conv__unit[data-pending]", ".cl-sidebar__account", "=Settings"];
+
 function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean }) {
   // One world per screen for its life: a new one each render would start every part's loads again.
   const [runtime] = useState(() => {
@@ -533,7 +536,7 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
     id: "settings-pending-card",
     title: "Settings asked for while a card waits",
     notes: "No dialog opens over a waiting card (spec §5.5): settings stays shut, the title bar says why, and the card stays clickable.",
-    config: { start: { route: { route: "settings", params: {} }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: APPROVAL_PENDING, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels")] } },
+    config: { start: { route: CODE_TAB }, opens: CARD_THEN_SETTINGS, world: { transcripts: { "session-panels": { items: APPROVAL_PENDING, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels")] } },
   },
   { id: "languages", title: "The language chooser", notes: "Each language in itself and in English; the current one checked.", config: { start: { route: { route: "settings", params: { section: "languages" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   { id: "approval-answered", title: "The approval answered", notes: "The card shows the answer. The composer stays clear of a status line.", config: { start: { route: CODE_TAB }, world: { transcripts: { "session-panels": { items: APPROVAL_ANSWERED } } } } },
