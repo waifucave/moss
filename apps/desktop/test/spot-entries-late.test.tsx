@@ -295,6 +295,23 @@ describe("a <Spot>'s places after a late contribution", () => {
     } finally { t.restore(); }
   });
 
+  test("the very ask that has the document loaded anew draws nothing of the new part here: what shows stays, and a spot that showed nothing stays empty", async () => {
+    const view = begun("m-spot-anew");
+    await settle();
+    await settleAll(() => resolves[0]!.resolve(frameView("mp1")));
+    await respot();
+    await settleAll(() => resolves[1]!.resolve({ ...frameView("mp2"), loadsAnew: true } as SpotView));
+    expect([...document.querySelectorAll("iframe")].map((f) => f.getAttribute("data-moss-mount"))).toEqual(["mp1"]);
+    view.unmount();
+    const empty = begun("m-spot-anew-empty");
+    await settle();
+    await settleAll(() => resolves[0]!.resolve(emptyView));
+    await respot();
+    await settleAll(() => resolves[1]!.resolve({ ...frameView("mp2"), loadsAnew: true } as SpotView));
+    expect(document.querySelector("iframe")).toBeNull();
+    empty.unmount();
+  });
+
   test("any other refusal empties the spot, as before", async () => {
     const view = begun("m-spot-refused");
     await settle();

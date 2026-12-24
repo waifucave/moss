@@ -259,6 +259,14 @@ async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remov
   const old = await page.session();
   await s.cdp.send("Page.bringToFront", {}, s.cdp.mainPage()!);
   const typist = typesOn(s.cdp);
+  // Meanwhile the status bar stays one thin row, in the window that stands and in the new one: the line that comes never lifts what is above it.
+  let over = false, tallest = 0;
+  const bar = (async () => {
+    for (; !over; await sleep(30)) for (const d of await s.cdp.documents().catch(() => [])) {
+      const h = await s.cdp.evaluate(d.session, "document.querySelector('.cl-window__status')?.getBoundingClientRect().height ?? 0").catch(() => 0);
+      if (typeof h === "number") tallest = Math.max(tallest, h);
+    }
+  })();
   await sleep(800);
   await s.c.request("plugin.setEnabled", { id: line, enabled: true }, 60_000);
   await s.x.until(`a window that loaded anew for ${line}`, 60_000, async () => {
@@ -268,6 +276,9 @@ async function typeThrough(s: Ctx, page: Doc, line: string, field: string, remov
   }, 200);
   await sleep(1_000);
   const typed = await typist.stop();
+  over = true;
+  await bar;
+  if (tallest > 40) s.x.fail(`the status bar was ${Math.round(tallest)} px tall while the window loaded anew for ${line}`);
   const at = from + typed.length;
   return { typed, page: await boxAnew(s, old, line, field, remove, JSON.stringify([`${words.slice(0, from)}${typed}${words.slice(to)}`, at, at, true, [NOTES]]), `all ${typed.length} characters typed while the window loaded anew`) };
 }

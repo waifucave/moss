@@ -1248,7 +1248,8 @@ describe("the E-M1 review's fixes", () => {
     s.rt.setRegistry([...readUiPlugins([...mossViews(), alphaView()] as never), ...composerFixture()]);
     s.sent.length = 0;
     const tab = s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "agent").items[0]!;
-    s.rt.resolve(shell.shellFrame, tab.mount, "composer");
+    // The answer says so: the document this one replaces draws nothing of it.
+    expect(tab === undefined ? undefined : s.rt.resolve(shell.shellFrame, tab.mount, "composer").loadsAnew).toBe(true);
     const reload = s.sent.find((x) => x.m.type === "child-reload");
     expect(reload?.to).toBe(`${s.rootFrame.processId}:${s.rootFrame.routingId}`);
     const url = (reload!.m as { url: string }).url;

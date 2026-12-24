@@ -565,6 +565,12 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
         }
         // An older ask: the newer one's answer has the places now (the core kept the newer's and let the rest go).
         if (mine !== latest.current) return;
+        // This very ask has the document loaded anew: as with the asks refused then (below), what shows stays. Drawn here, the new part would be a tall
+        // empty box: this document can't frame it.
+        if (v.loadsAnew === true) {
+          if (shownFor.current !== asked) setView(undefined);
+          return;
+        }
         tries.current = 0;
         answered.current = v.items.map((i) => i.mount);
         shownFor.current = asked;

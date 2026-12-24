@@ -180,6 +180,8 @@ export interface SpotView {
   conflict: boolean;
   /** The spot isn't declared by the part asking, so what would fill it waits (§5.5). */
   undeclared?: boolean;
+  /** Something of it is from a layer this document can't frame, so the document is loaded again: what shows here stays as it is until the new one stands there. */
+  loadsAnew?: true;
 }
 
 /** A session that waits for the person, in the bell's list. `open`: where a press goes (a side chat stands under its session's name). */

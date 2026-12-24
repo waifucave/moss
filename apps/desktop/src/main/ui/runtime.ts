@@ -1029,10 +1029,11 @@ export class UiRuntime {
         this.drop(id);
       }
     }
-    if (doc.allowedLayers !== undefined && items.some((i) => i.kind === "frame" && i.layer !== doc.layer && !doc.allowedLayers!.includes(i.layer))) this.refreshDocument(doc);
+    const loadsAnew = doc.allowedLayers !== undefined && items.some((i) => i.kind === "frame" && i.layer !== doc.layer && !doc.allowedLayers!.includes(i.layer));
+    if (loadsAnew) this.refreshDocument(doc);
     // A part placed or restyled inline changes the document's sheets.
     this.restyle(doc);
-    return { spot, ...(cellKey !== undefined ? { key: cellKey } : {}), shape: cell.shape, items, hidden: cell.hidden, conflict: cell.conflict };
+    return { spot, ...(cellKey !== undefined ? { key: cellKey } : {}), shape: cell.shape, items, hidden: cell.hidden, conflict: cell.conflict, ...(loadsAnew ? { loadsAnew: true as const } : {}) };
   }
 
   private capLoggedAt = new Map<string, number>();
