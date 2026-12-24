@@ -36,7 +36,9 @@ const LEAVES = [
  *  and the screen-reader line (1 by 1 pixels). */
 const POSITIONED = [".cl-turns", ".cl-turns__preview", ".cl-conv-bot__actions .cl-conv-copy__label", ".cl-conv__announce", ".cl-conv-marked", ".cl-conv-started__row::before",
   // A folded row's own press, under its words and inside the row.
-  ".cl-conv-folded__toggle"];
+  ".cl-conv-folded__toggle",
+  // A card on its way, unseen in the room kept for it (card-whole.tsx): at its place again before it is seen.
+  ".cl-conv-approval[data-arriving] > [data-moss-card]"];
 
 describe("the conversation stylesheet", () => {
   test("visual answers use the transcript surface and align tables to the prose", () => {

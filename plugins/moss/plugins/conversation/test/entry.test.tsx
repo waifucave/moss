@@ -524,6 +524,8 @@ describe("the conversation entry", () => {
     const cards = { list: [card("card_here", { kind: "tool", session: "s_alpha", bot: "alpha", issuedAt: 5_000 })] as CardMeta[], listeners: new Set<() => void>() };
     mount({ cards, liveHistory: () => new Promise((r) => { read = r as typeof read; }) });
     await act(() => settle());
+    act(() => { for (const l of cards.listeners) l(); });
+    await act(() => settle());
     expect(document.querySelector(".cl-conv-approval")).toBeNull();
     await act(async () => { read({ events: HISTORY, hasMore: false }); await settle(); });
     expect(document.querySelector(".cl-conv-approval")).toBeTruthy();
