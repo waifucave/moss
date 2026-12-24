@@ -1,7 +1,7 @@
 // What reaches the composer when the engine refuses the user's words: an engine refusal with a sentence for the person arrives marked as
 // the engine's; the app's own refusals and every other failure do not.
 import { describe, expect, test } from "bun:test";
-import { ENGINE_SAID, engineSentence, requestSendWith, requestUserSend } from "../src/main/ui/engine-send";
+import { ENGINE_SAID, engineSentence, requestSendWith, requestTalk, requestUserSend } from "../src/main/ui/engine-send";
 import { LayerError } from "../src/main/ui/runtime";
 import { RpcCallError } from "../src/main/protocol/client";
 
@@ -60,6 +60,18 @@ describe("the engine's refusal of a send", () => {
     const ok = { request: async <T,>(): Promise<T> => ({ seq: 4 }) as T };
     expect(await requestUserSend(ok, {}, () => undefined, () => "x")).toEqual({ seq: 4 });
   });
+});
+
+test("a talk goes to the engine as it was asked for; one it refuses says why to the person", async () => {
+  const asked: unknown[] = [];
+  const ok = { request: async <T,>(method: string, params?: unknown): Promise<T> => { asked.push([method, params]); return { talk: { id: "talk_1" } } as T; } };
+  const p = { session: "s1", plugin: "moss/voice", window: "3" };
+  expect(await requestTalk<unknown>(ok, p, () => undefined, () => "x")).toEqual({ talk: { id: "talk_1" } });
+  expect(asked).toEqual([["talk.open", p]]);
+  const lines: string[] = [];
+  const said = "This session runs on Studio. For now you can talk with it there only.";
+  await expect(requestTalk(refusing(-32000, said, "not_main"), p, (l) => lines.push(l), () => "RpcCallError")).rejects.toThrow(`${ENGINE_SAID}${said}`);
+  expect(lines).toEqual(["send: the core refused talk.open (RpcCallError)"]);
 });
 
 describe("files with the user's words to a coding session", () => {
