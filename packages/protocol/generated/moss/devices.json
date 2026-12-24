@@ -3505,6 +3505,7 @@
               "session.made",
               "session.delete",
               "projects.begin",
+              "agent.begin",
               "session.offer",
               "session.cards",
               "list.changed"
