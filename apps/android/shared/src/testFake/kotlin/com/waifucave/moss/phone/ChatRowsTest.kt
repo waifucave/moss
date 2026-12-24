@@ -71,6 +71,23 @@ class ChatRowsTest {
         assertTrue(m.chat); assertFalse(places.chatLast)
     }
 
+    @Test fun theLevelIsGivenBeforeTheFirstWordsGo() = runTest {
+        val c = FakeEngineClient(FakeEngineClient.Scenario.chats)
+        val m = NewSessionModel(c, "Studio", places = MemoryBarStore(chatLast = true))
+        m.load()
+        m.permission = PermissionLevel.Ask
+        val id = requireNotNull(m.start())
+        assertTrue(m.applyLevel(id))
+        assertEquals("ask", c.sessions().first { it.id == id }.level)
+        assertNull(m.permission)
+        m.permission = PermissionLevel.ReadOnly
+        c.failNext = FakeEngineClient.Failure("down")
+        assertFalse(m.applyLevel(id))
+        assertNotNull(m.errorText)
+        m.letGo()
+        assertNull(m.errorText); assertNull(m.permission)
+    }
+
     @Test fun aSessionAgainHasTheAgentChosenBefore() = runTest {
         val m = NewSessionModel(FakeEngineClient(FakeEngineClient.Scenario.chats), "Studio")
         m.load()
@@ -91,11 +108,16 @@ class ChatRowsTest {
 
     @Test fun theStartIsAChatOrInAFolder() {
         open(AppLaunch.Screen.home)
-        compose.waitUntil(10_000) { compose.onAllNodesWithTag("start-chat").fetchSemanticsNodes().isNotEmpty() }
+        fun here(says: String) = compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(says).fetchSemanticsNodes().isNotEmpty() }
+        here("Chat")
         compose.onNodeWithText("Good evening").assertExists()
-        compose.onAllNodesWithText("Folder path").assertCountEquals(0)
-        compose.onNodeWithTag("start-folder").performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Good evening").fetchSemanticsNodes().isEmpty() }
-        compose.onNodeWithText("Folder").assertExists()
+        compose.onNodeWithTag("start-in").performClick()
+        compose.onAllNodesWithTag("start-folder")[1].performClick()
+        here("Folder, home/Studio/website")
+        compose.onNodeWithText("What shall we work on?").assertExists()
+        compose.onNodeWithTag("start-in").performClick()
+        compose.onNodeWithTag("start-chat").performClick()
+        here("Chat")
+        compose.onNodeWithText("Good evening").assertExists()
     }
 }

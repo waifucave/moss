@@ -445,7 +445,7 @@ sealed class CodeDest {
     data class Session(val session: SessionRow) : CodeDest()
     data object NeedsYou : CodeDest()
     data object Settings : CodeDest()
-    data object NewSession : CodeDest()
+    data object NewProject : CodeDest()
     data class Browser(val model: TabWatchModel) : CodeDest()
     data object Screen : CodeDest()
     data object Notices : CodeDest()
@@ -603,7 +603,6 @@ fun MossCodeApp(
                                 AppLaunch.Screen.notices -> s.add(CodeDest.Notices)
                                 AppLaunch.Screen.settings -> s.add(CodeDest.Settings)
                                 AppLaunch.Screen.screenDisplays, AppLaunch.Screen.screenWatch -> { s.add(CodeDest.Settings); s.add(CodeDest.Screen) }
-                                AppLaunch.Screen.newSession -> s.add(CodeDest.NewSession)
                                 else -> {}
                             }
                         }
@@ -618,19 +617,19 @@ fun MossCodeApp(
                 val places = rememberSaveableStateHolder()
                 val browserState = remember { CodeBrowserState() }
                 val openedSessions = remember { mutableMapOf<PhoneTab, SessionRow>() }
-                fun startInFolder(row: SessionRow) {
-                    if (row.chat) {
-                        scope.launch { newSession.begin(chat = true) }
-                        page = PhoneTab.Home
-                        while (stack.size > 1) stack.removeAt(stack.lastIndex)
-                        return
-                    }
-                    projectStart = NewSessionModel(client, row.computer).also { it.typedFolder = row.root.orEmpty() }
-                    stack.add(CodeDest.NewSession)
+                /** The page a new one begins on. */
+                fun goHome() {
+                    openedSessions.remove(PhoneTab.Home)
+                    page = PhoneTab.Home
+                    while (stack.size > 1) stack.removeAt(stack.lastIndex)
+                }
+                fun startBeside(row: SessionRow) {
+                    scope.launch { newSession.beside(row) }
+                    goHome()
                 }
                 fun createProject() {
                     projectStart = NewSessionModel(client, computerName, creatingProject = true)
-                    stack.add(CodeDest.NewSession)
+                    stack.add(CodeDest.NewProject)
                 }
                 fun changeTab(next: PhoneTab) {
                     val current = stack.last() as? CodeDest.Session
@@ -645,17 +644,18 @@ fun MossCodeApp(
                 }
                 var awaitingRow by remember { mutableStateOf<String?>(null) }
                 var starting by remember { mutableStateOf(false) }
-                fun startHomeSession(existingId: String? = null) {
+                fun startHomeSession(unsent: Boolean = false) {
                     if (starting) return
                     starting = true
                     scope.launch {
                         try {
-                            val id = existingId ?: awaitingRow ?: newSession.start() ?: return@launch
+                            val id = awaitingRow ?: newSession.start() ?: return@launch
                             awaitingRow = id
                             sessions.load()
                             val row = sessions.sessions.firstOrNull { it.id == id } ?: return@launch
+                            if (unsent) newSession.letGo() else if (!newSession.applyLevel(id)) return@launch
                             awaitingRow = null
-                            val text = newSession.prompt.trim()
+                            val text = if (unsent) "" else newSession.prompt.trim()
                             newSession.prompt = ""
                             if (stack.last() == CodeDest.Home || stack.last() is CodeDest.Session) {
                                 page = PhoneTab.Home
@@ -716,8 +716,8 @@ fun MossCodeApp(
                                         SessionsScreen(sessions, cards, computerName,
                                             onSettings = { reopenSettings = true; stack.add(CodeDest.Settings) },
                                             onBell = { stack.add(CodeDest.NeedsYou) },
-                                            onNew = { projectStart = null; stack.add(CodeDest.NewSession) },
-                                            onProject = ::startInFolder, onNewProject = ::createProject, client = client,
+                                            onNew = ::goHome,
+                                            onProject = ::startBeside, onNewProject = ::createProject, client = client,
                                             onOpen = { selectOnBar(stack, it) }, notices = notices,
                                             onNotices = { stack.add(CodeDest.Notices) }, bar = bar,
                                             selectedSession = shownSession,
@@ -735,13 +735,13 @@ fun MossCodeApp(
                                                             openedSessions.entries.removeAll { it.value.id == active.session.id }
                                                             if (stack.lastOrNull() == active) stack.removeAt(stack.lastIndex)
                                                         },
-                                                        onNewSession = { projectStart = null; stack.add(CodeDest.NewSession) },
+                                                        onNewSession = ::goHome,
                                                         startsAtTop = launch.scrollTop, scrollTo = launch.scrollTo, scrollBy = launch.scrollBy,
                                                         onBrowser = { stack.add(CodeDest.Browser(it)) })
                                                 } else if (page == PhoneTab.Home) {
-                                                    CodeHome(newSession, open, { startHomeSession() }, { projectStart = null; stack.add(CodeDest.NewSession) },
+                                                    CodeHome(newSession, sessions, client, open, { startHomeSession() }, { startHomeSession(unsent = true) },
                                                         pending = awaitingRow != null, starting = starting, newProject = ::createProject)
-                                                } else CodeBrowser(page, browserState, sessions, client, open, ::startInFolder) { selectOnBar(stack, it) }
+                                                } else CodeBrowser(page, browserState, sessions, client, open, ::startBeside) { selectOnBar(stack, it) }
                                             }
                                         }
                                     }
@@ -764,21 +764,15 @@ fun MossCodeApp(
                                         sampleCode = sample?.pairCode,
                                     )
                                     CodeDest.Screen -> ScreenFlow(client, computerName, if (launch.screen == AppLaunch.Screen.screenWatch) 1L else null) { stack.removeAt(stack.lastIndex) }
-                                    CodeDest.NewSession -> if (projectStart?.creatingProject == true) {
-                                        ProjectStartScreen(requireNotNull(projectStart), sessions) { row ->
-                                            if (stack.lastOrNull() == CodeDest.NewSession) {
+                                    CodeDest.NewProject -> projectStart?.let { start ->
+                                        ProjectStartScreen(start, sessions) { row ->
+                                            if (stack.lastOrNull() == CodeDest.NewProject) {
                                                 stack.removeAt(stack.lastIndex)
                                                 projectStart = null
                                                 if (row != null) selectOnBar(stack, row)
                                             }
                                         }
-                                    } else NewSessionScreen(projectStart ?: newSession, onStarted = { id ->
-                                        stack.removeAt(stack.lastIndex)
-                                        if (projectStart != null) { projectStart = null; scope.launch {
-                                            sessions.load()
-                                            sessions.sessions.firstOrNull { it.id == id }?.let { selectOnBar(stack, it) }
-                                        } } else startHomeSession(id)
-                                    }, onCancel = { projectStart = null; stack.removeAt(stack.lastIndex) })
+                                    }
                                 }
                             }
                     }

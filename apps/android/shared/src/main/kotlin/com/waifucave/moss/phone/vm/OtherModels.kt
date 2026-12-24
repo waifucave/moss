@@ -51,6 +51,30 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
         private set
     /** The agent chosen before the chat, for a session again. */
     private var agentBefore: String? = null
+    /** Another environment than the linked one, for a session. */
+    var environment by mutableStateOf<String?>(null)
+    /** The level it gets once it is there; none: the environment's. */
+    var permission by mutableStateOf<PermissionLevel?>(null)
+
+    /** Gives the new one its level, before its first words go. False: it is there without it, and `errorText` says so. */
+    suspend fun applyLevel(id: String): Boolean {
+        val level = permission ?: return true
+        val applied = try { !client.setSessionLevel(id, level.id, level.needsConfirmation).appliesWhenTurnEnds }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+        if (applied) permission = null
+        else errorText = "The ${if (chat) "chat" else "session"} was created but the level couldn’t be applied. Your message hasn’t been sent."
+        return applied
+    }
+    /** The person goes on without the level, or without sending. */
+    fun letGo() { permission = null; errorText = null }
+    /** A new session in this one's folder, or a new chat. */
+    suspend fun beside(row: SessionRow) {
+        begin(row.chat)
+        if (row.chat) return
+        typedFolder = ""
+        pickedFolder = row.root
+        environment = row.computer.takeIf { it != computer }
+    }
     /** An environment without MOSS's own agent has no chats. */
     val canChat: Boolean get() = !creatingProject && backends.any { it.id == MOSS_CODE }
 
@@ -145,7 +169,7 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
         starting = true
         try {
             val root = if (creatingProject && !folder.startsWith("home/")) "home/$computer/$folder" else folder
-            val id = client.startSession(StartRequest(backend, computer, if (chat) "" else root, model, effort,
+            val id = client.startSession(StartRequest(backend, if (chat || creatingProject) computer else environment ?: computer, if (chat) "" else root, model, effort,
                 projectName = if (creatingProject) projectName.trim() else null, chat = chat))
             errorText = null
             return id
@@ -156,7 +180,8 @@ class NewSessionModel(private val client: EngineClient, private val computer: St
             }
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             errorText = if (creatingProject) "The environment didn’t confirm the start. Check Projects before trying again."
-                else "Can't reach your environment. Nothing was started."
+                else environment?.takeIf { !chat }?.let { "Couldn’t start it on $it. This phone starts sessions on $computer; switch to $it first." }
+                    ?: "Can't reach your environment. Nothing was started."
         } finally { starting = false }
         return null
     }

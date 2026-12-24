@@ -682,7 +682,7 @@ fun SessionsScreen(
                             Box {
                                 RoundButton(MossIcon.More.vector, "Session list actions") { more = true }
                                 DropdownMenu(more, { more = false }) {
-                                    DropdownMenuItem({ Text("New session") }, { more = false; onNew() })
+                                    DropdownMenuItem({ Text("New session") }, { more = false; scope.launch { drawer.close() }; onNew() })
                                     if (onNewProject != null) DropdownMenuItem({ Text("New project") }, { more = false; onNewProject() })
                                     DropdownMenuItem({ Text(if (showSearch) "Close search" else "Search") }, { more = false; showSearch = !showSearch; query = "" })
                                     HorizontalDivider()
@@ -757,7 +757,7 @@ fun SessionsScreen(
                                             NameText(first.project.ifBlank { "No folder" }, MossType.name, c.text)
                                             if ((duplicates[first.project] ?: 0) > 1) NameText(first.computer, MossType.footnote, c.secondary)
                                         }
-                                        if (!first.root.isNullOrBlank()) IconButton(onClick = { onProject(first) }) {
+                                        if (!first.root.isNullOrBlank()) IconButton(onClick = { scope.launch { drawer.close() }; onProject(first) }) {
                                             Icon(MossIcon.Pencil.vector, "New session in " + first.project, tint = c.secondary)
                                         }
                                     }
@@ -783,7 +783,7 @@ fun SessionsScreen(
                         !model.loaded -> Loading(Modifier.align(Alignment.Center)) { model.load() }
                         archived && rows.isEmpty() && !restoreFailed -> Text("No archived sessions", modifier = Modifier.align(Alignment.Center))
                         !archived && model.groups.isEmpty() && !model.loadFailed -> EmptyState(MossIcon.Terminal.vector, "No sessions", "Start one here, or on your environment.",
-                            "New session" to onNew, Modifier.align(Alignment.Center))
+                            "New session" to { scope.launch { drawer.close() }; onNew() }, Modifier.align(Alignment.Center))
                         searching && q.isNotEmpty() && rows.isEmpty() -> EmptyState(MossIcon.SearchOff.vector, "No results for “$query”", "Check the spelling or try a new search.",
                             modifier = Modifier.align(Alignment.Center))
                     }
