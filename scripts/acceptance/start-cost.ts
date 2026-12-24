@@ -12,6 +12,9 @@ import { cpus, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { TEST_KEYCHAIN_PASSWORD } from "../../packages/core/src/auth/login-keychain";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
+import { MOSS_PROTOCOL_VERSION } from "../../packages/protocol/src/index";
+import { hello } from "./client";
+import { startFakeAnthropic } from "./fake-anthropic";
 
 if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") {
   console.error("start-cost: it starts a whole MOSS, so it runs on a GitHub-hosted runner only");
@@ -23,6 +26,8 @@ for (const d of [home, user, tmp]) mkdirSync(d, { recursive: true, mode: 0o700 }
 const row = (name: string, value: string | number | boolean): void => console.log(`[start] ${name}=${value}`);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const logOf = (name: string): string => { try { return readFileSync(join(root, `${name}.log`), "utf8"); } catch { return ""; } };
+/** The engine's lines with their times, as a person's engine keeps them. */
+const timed = (): string[] => ["daemon.log.1", "daemon.log"].flatMap((f) => { try { return readFileSync(join(home, "logs", f), "utf8").split("\n"); } catch { return []; } });
 const children: ChildProcess[] = [];
 function start(name: string, cmd: string, args: string[], env: Record<string, string>): ChildProcess {
   const fd = openSync(join(root, `${name}.log`), "a"), proc = spawn(cmd, args, { cwd: REPO, env, detached: true, stdio: ["ignore", fd, fd] });
@@ -31,41 +36,72 @@ function start(name: string, cmd: string, args: string[], env: Record<string, st
   return proc;
 }
 
-interface Seen { name: string; parent: string; first: number; at: { t: number; seconds: number }[]; words: string }
-/** Every process under `roots`, looked at several times a second for as long as asked: what each has used, and when. */
-async function watch(roots: Record<string, string>, seconds: number, plugins: () => Map<string, string>): Promise<Map<string, Seen>> {
-  const seen = new Map<string, Seen>(), began = Date.now();
-  while (Date.now() - began < seconds * 1000) {
-    const t = (Date.now() - began) / 1000;
-    const all = spawnSync("ps", ["-axo", "pid=,ppid=,time=,command="], { encoding: "utf8", maxBuffer: 1 << 24 }).stdout.split("\n").flatMap((l) => { const m = /^\s*(\d+)\s+(\d+)\s+(?:(\d+):)?(\d+):([\d.]+)\s+(.*)$/.exec(l); return m === null ? [] : [m]; });
-    const parent = new Map(all.map((m) => [m[1]!, m[2]!]));
-    const ours = (pid: string): boolean => { for (let at: string | undefined = pid, n = 0; at !== undefined && n < 30; at = parent.get(at), n++) if (roots[at] !== undefined || seen.has(at)) return true; return false; };
-    for (const m of all) {
-      const pid = m[1]!;
-      if (!ours(pid)) continue;
-      const program = /^\/.*\/([^/]+)\.app\/Contents\/MacOS\//.exec(m[6]!)?.[1] ?? basename(m[6]!.split(" ")[0]!), script = /\s(?:[^\s]*\/)?([\w.-]+\.(?:ts|js|mjs))(?=\s|$)/.exec(m[6]!)?.[1], kind = /--type=([\w-]+)/.exec(m[6]!)?.[1];
-      const used = Number(m[3] ?? 0) * 3600 + Number(m[4]) * 60 + Number(m[5]);
-      let s = seen.get(pid);
-      if (s === undefined) seen.set(pid, s = { name: "", parent: m[2]!, first: t, at: [], words: "" });
-      s.name = roots[pid] ?? `${program}${script === undefined ? "" : ` ${script}`}${kind === undefined ? "" : ` ${kind}`}`;
-      s.words = m[6]!;
-      if (s.at.at(-1)?.seconds !== used) s.at.push({ t, seconds: used });
-    }
-    await sleep(150);
-  }
-  for (const [pid, id] of plugins()) { const s = seen.get(pid); if (s !== undefined) s.name = `plugin host ${id}`; }
-  return seen;
-}
-const usedBy = (s: Seen, t: number): number => s.at.filter((x) => x.t <= t).at(-1)?.seconds ?? 0;
+interface Proc { pid: string; parent: string; group: string; seconds: number; words: string }
+const processes = (): Proc[] => spawnSync("ps", ["-axo", "pid=,ppid=,pgid=,time=,command="], { encoding: "utf8", maxBuffer: 1 << 24 }).stdout.split("\n").flatMap((l) => {
+  const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(?:(\d+):)?(\d+):([\d.]+)\s+(.*)$/.exec(l);
+  return m === null ? [] : [{ pid: m[1]!, parent: m[2]!, group: m[3]!, seconds: Number(m[4] ?? 0) * 3600 + Number(m[5]) * 60 + Number(m[6]), words: m[7]! }];
+});
+/** A program's name: the app's, or the file's, with the script it runs and the kind of a window's process. Nothing else of its words. */
+const nameOf = (words: string): string => {
+  const program = /^\/.*\/([^/]+)\.app\/Contents\/MacOS\//.exec(words)?.[1] ?? basename(words.split(" ")[0]!), script = /\s(?:[^\s]*\/)?([\w.-]+\.(?:ts|js|mjs))(?=\s|$)/.exec(words)?.[1], kind = /--type=([\w-]+)/.exec(words)?.[1];
+  return [program, script, kind].filter((x) => x !== undefined).join(" ");
+};
+const DEVELOPER_TOOLS = /^(xcodebuild|xcrun|simctl|xcode-select|git|clang|swift|python3)$/;
 
-/** One start with nobody there, for `seconds`. */
-async function one(name: string, seconds: number): Promise<void> {
+interface Seen { name: string; parent: string; first: number; from: number; at: { t: number; seconds: number }[]; words: string }
+/** Every process of `roots`, looked at several times a second for as long as asked: what each has used since this began, and when. One that was gone
+ *  between two looks isn't in it; what the whole computer was busy with is, beside it. */
+async function watch(roots: Record<string, string>, seconds: number, every: number): Promise<{ seen: Map<string, Seen>; busy: number }> {
+  const seen = new Map<string, Seen>(), groups = new Set<string>(), began = Date.now();
+  const busyNow = (): number => cpus().reduce((n, c) => n + c.times.user + c.times.nice + c.times.sys + c.times.irq, 0) / 1000;
+  const busy = busyNow();
+  for (let first = true; Date.now() - began < seconds * 1000; first = false) {
+    const t = (Date.now() - began) / 1000, all = processes(), parent = new Map(all.map((p) => [p.pid, p.parent]));
+    const ours = (p: Proc): boolean => {
+      for (let at: string | undefined = p.pid, n = 0; at !== undefined && n < 30; at = parent.get(at), n++) if (roots[at] !== undefined || seen.has(at)) return true;
+      return groups.has(p.group); // one whose parent has gone
+    };
+    for (const p of all) {
+      if (!ours(p)) continue;
+      groups.add(p.group);
+      let s = seen.get(p.pid);
+      if (s === undefined) seen.set(p.pid, s = { name: "", parent: p.parent, first: t, from: first ? p.seconds : 0, at: [], words: "" });
+      // (A process that starts another is that one's double for a moment.)
+      s.name = roots[p.pid] ?? nameOf(p.words);
+      s.words = p.words;
+      if (s.at.at(-1)?.seconds !== p.seconds) s.at.push({ t, seconds: p.seconds });
+    }
+    await sleep(every);
+  }
+  for (const m of logOf("engine").matchAll(/\[plugin-host\] (\S+) runs in process (\d+)/g)) { const s = seen.get(m[2]!); if (s !== undefined) s.name = `plugins ${m[1]!}`; }
+  return { seen, busy: busyNow() - busy };
+}
+const usedBy = (s: Seen, t: number): number => Math.max(0, (s.at.filter((x) => x.t <= t).at(-1)?.seconds ?? s.from) - s.from);
+
+function say(name: string, { seen, busy }: Awaited<ReturnType<typeof watch>>, seconds: number, times: number[]): void {
+  for (const t of times) {
+    const by = [...seen.values()].map((s) => ({ name: s.name, n: usedBy(s, t) })).filter((x) => x.n >= 0.05).sort((a, b) => b.n - a.n);
+    row(`${name}_processor_seconds_by_${t}s`, `${by.reduce((n, x) => n + x.n, 0).toFixed(1)}: ${by.slice(0, 40).map((x) => `${x.name} ${x.n.toFixed(2)}`).join(", ")}`);
+  }
+  row(`${name}_whole_computer_busy_seconds`, `${busy.toFixed(1)} of ${(seconds * cpus().length).toFixed(0)}`);
+  // When: seconds of processor in each five seconds, for those that used most.
+  for (const s of [...seen.values()].filter((x) => usedBy(x, seconds) >= 0.4).sort((a, b) => usedBy(b, seconds) - usedBy(a, seconds)).slice(0, 25)) {
+    row(`${name}_when ${s.name}`, `from ${s.first.toFixed(1)} s: ${Array.from({ length: Math.ceil(seconds / 5) }, (_, i) => (usedBy(s, (i + 1) * 5) - usedBy(s, i * 5)).toFixed(1).replace(/^0\.0$/, "0")).join(" ")}`);
+  }
+  // Apple's developer tools: their own words, and who asked, by name.
+  for (const s of seen.values()) if (DEVELOPER_TOOLS.test(basename(s.words.split(" ")[0]!).replace(/[()]/g, ""))) {
+    const chain: string[] = [];
+    for (let at = seen.get(s.parent); at !== undefined && chain.length < 8; at = seen.get(at.parent)) chain.push(at.name);
+    row(`${name}_developer_tool`, `at ${s.first.toFixed(1)} s for ${((s.at.at(-1)?.t ?? s.first) - s.first).toFixed(1)} s, ${usedBy(s, seconds)} s used: ${s.words.slice(0, 260)} | asked by ${chain.join(" < ") || "one that had gone"}`);
+  }
+}
+
+/** One start with nobody there; then, if asked, a coding session begun by the person in a folder with a repository. */
+async function one(name: string, seconds: number, session: boolean): Promise<void> {
   const env = { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: user, TMPDIR: tmp, LANG: "en_US.UTF-8", MOSS_HOME: home, MOSS_PROFILE: "dev", MOSS_KEYCHAIN_SERVICE: service, MOSS_TEST_KEYCHAIN: keychain };
-  const from = logOf("engine").length;
-  const engine = start("engine", process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env, ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: user });
+  const engine = start("engine", process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env, ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_COMPUTER_NAME: "Alpha" });
   const roots: Record<string, string> = { [String(engine.pid)]: "engine" };
-  const plugins = (): Map<string, string> => new Map([...logOf("engine").slice(from).matchAll(/\[plugin-host\] (\S+) runs in process (\d+)/g)].map((m) => [m[2]!, m[1]!]));
-  const watching = watch(roots, seconds, plugins);
+  const watching = watch(roots, seconds, 150);
   if (APP) {
     for (let i = 0; i < 400 && !existsSync(join(home, "run", "core.sock")); i++) await sleep(100);
     const front = join(root, "front"), appearance = join(root, "appearance"), stub = join(root, "core-stub");
@@ -74,28 +110,33 @@ async function one(name: string, seconds: number): Promise<void> {
     const app = start("app", exe, [DESKTOP, "--moss-headless", `--moss-capture=${join(root, "app.png")}`, "--use-mock-keychain"], { ...env, MOSS_DAEMON_BIN: stub, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: front, MOSS_TEST_APPEARANCE_FILE: appearance });
     roots[String(app.pid)] = "app";
   }
-  const seen = [...(await watching).entries()];
-  for (const t of [30, 60, 120].filter((x) => x <= seconds)) {
-    const by = seen.map(([, s]) => ({ name: s.name, n: usedBy(s, t) })).filter((x) => x.n >= 0.05).sort((a, b) => b.n - a.n);
-    row(`${name}_processor_seconds_by_${t}s`, `${by.reduce((n, x) => n + x.n, 0).toFixed(1)}: ${by.slice(0, 40).map((x) => `${x.name} ${x.n.toFixed(2)}`).join(", ")}`);
+  say(name, await watching, seconds, [30, 60, 120].filter((x) => x <= seconds));
+  if (session) {
+    const { client } = await hello(join(home, "run", "core.sock"), "app", readFileSync(join(home, "run", "app.token"), "utf8").trim(), "moss-start-cost", MOSS_PROTOCOL_VERSION);
+    const auth = (await client.request<{ auth: { index: number; method: string }[] }>("plugin.auth.list", { id: "moss/model-anthropic" })).auth;
+    await client.request("plugin.auth.signIn", { id: "moss/model-anthropic", index: auth.find((a) => a.method === "api-key")!.index, key: dummyKey });
+    const work = join(user, "work", "app"), git = (...args: string[]) => spawnSync("git", args, { cwd: work, env: { PATH: process.env.PATH ?? "", HOME: user } });
+    mkdirSync(work, { recursive: true });
+    git("init", "-q", "-b", "main"); git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "first");
+    const looking = watch(roots, 40, 40);
+    await sleep(1_000);
+    const computer = (await client.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]!.name;
+    await client.request("agent.start", { backend: "moss-code", computer, root: `home/${computer}/work/app`, model: "anthropic/claude-opus-5-5", prompt: "Hello" }, 60_000).catch((e: unknown) => row("session_error", e instanceof Error ? e.message : String(e)));
+    say("session_begun", await looking, 40, [20, 40]);
+    client.close();
   }
-  // When: seconds of processor in each five seconds, for those that used most.
-  for (const [, s] of seen.filter(([, x]) => usedBy(x, seconds) >= 0.4).sort((a, b) => usedBy(b[1], seconds) - usedBy(a[1], seconds)).slice(0, 25)) {
-    row(`${name}_when ${s.name}`, `from ${s.first.toFixed(1)} s: ${Array.from({ length: Math.ceil(seconds / 5) }, (_, i) => (usedBy(s, (i + 1) * 5) - usedBy(s, i * 5)).toFixed(1).replace(/^0\.0$/, "0")).join(" ")}`);
-  }
-  // Apple's developer tools, and what asked for them.
-  const all = new Map(seen);
-  for (const [, s] of seen) if (/(^|\/)(xcodebuild|xcrun|simctl|xcode-select|git|clang|swift)(\s|$)/.test(s.words.split(" ")[0]!)) row(`${name}_developer_tool`, `at ${s.first.toFixed(1)} s, ${s.at.at(-1)?.seconds ?? 0} s used: ${s.words.slice(0, 300)} | from: ${all.get(s.parent)?.words.slice(0, 200) ?? "?"}`);
   for (const proc of [...children].reverse()) { try { process.kill(-proc.pid!, "SIGTERM"); } catch { /* gone */ } }
   await sleep(8_000);
   for (const proc of children.splice(0)) { try { process.kill(-proc.pid!, "SIGKILL"); } catch { /* gone */ } }
 }
 
+const dummyKey = `sk-ant-probe-dummy-${randomBytes(12).toString("hex")}`;
 const service = `com.waifucave.moss.core.test.start-${randomBytes(4).toString("hex")}`;
 async function main(): Promise<void> {
+  const fake = startFakeAnthropic({ key: dummyKey, writePath: join(root, "w.txt"), writeContent: "x\n" });
   spawnSync("security", ["create-keychain", "-p", TEST_KEYCHAIN_PASSWORD, keychain]);
   spawnSync("security", ["set-keychain-settings", keychain]);
-  writeFileSync(join(home, "settings.json"), `${JSON.stringify({ schemaVersion: 1 })}\n`, { mode: 0o600 });
+  writeFileSync(join(home, "settings.json"), `${JSON.stringify({ schemaVersion: 1, providers: { anthropic: { baseUrl: fake.url } } })}\n`, { mode: 0o600 });
   const built = spawnSync(process.execPath, ["-e", `
     const { buildDevBundledPlugins } = await import(${JSON.stringify(join(REPO, "packages/core/src/registry/bundled-stage.ts"))});
     const { readdirSync, existsSync } = await import("node:fs");
@@ -105,15 +146,16 @@ async function main(): Promise<void> {
   `], { cwd: REPO, env: { ...process.env, HOME: user, MOSS_HOME: home }, encoding: "utf8", timeout: 600_000 });
   if (built.status !== 0) throw new Error(`the bundled plugins didn't build: ${built.stderr.slice(-300)}`);
   row("cores", cpus().length);
-  await one("first_start", 60);
-  await one("next_start", 120);
+  await one("first_start", 45, false);
+  await one("next_start", 60, true);
+  fake.close();
 }
 
 let failed = false;
 main().catch((e) => { failed = true; row("error", e instanceof Error ? e.message : String(e)); console.log(logOf("engine").split("\n").slice(-30).map((l) => l.slice(0, 300)).join("\n")); }).finally(async () => {
   for (const proc of children) { try { process.kill(-proc.pid!, "SIGKILL"); } catch { /* gone */ } }
   spawnSync("security", ["delete-keychain", keychain], { stdio: "ignore" });
-  console.log(`--- the engine's lines on its plugins\n${logOf("engine").split("\n").filter((l) => /plugin-host\]|\[parts\]|listed|plugin MCP/.test(l)).slice(0, 120).map((l) => l.slice(0, 260)).join("\n")}`);
+  console.log(`--- the engine's lines on its plugins\n${timed().filter((l) => /plugin-host\]|\[parts\]|listed|plugin MCP|model-plugins\]|start's named steps/.test(l)).slice(0, 160).map((l) => l.slice(0, 260)).join("\n")}`);
   try { rmSync(root, { recursive: true, force: true }); } catch { /* the runner goes with it */ }
   process.exit(failed ? 1 : 0);
 });
