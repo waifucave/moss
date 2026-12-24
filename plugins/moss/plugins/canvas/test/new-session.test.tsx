@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
-import { NewSessionPage, type NewSessionPageProps } from "../client/NewSessionPage";
+import { NewSessionPage, type NewSessionPageProps, type StartChosen } from "../client/NewSessionPage";
 import { repositoryOf, startSource } from "../client/start";
 import { S } from "../client/strings";
 import { BACKENDS, FOLDERS, OPTIONS, RECENT } from "../gallery/fixtures";
@@ -58,6 +58,23 @@ const noSend = () => expect(screen.queryByRole("button", { name: /^Start the (se
 const pill = (name: RegExp) => screen.findByRole("button", { name });
 
 describe("the new session page", () => {
+  test("what was chosen comes along when the window loads anew: the environment, the folder with its token or by its name, the agent, the model and the branch", async () => {
+    const chosen: StartChosen = { computer: "Studio", folder: { token: "h2", name: "notes" }, agent: "moss-code", pick: { model: "anthropic/claude-opus-5-5", effort: "high", from: "last" } };
+    const told: StartChosen[] = [];
+    const d = door();
+    show(d, { chosen, onChosen: (c) => told.push(c) });
+    await pill(/^Folder: notes/);
+    await pill(/^Agent: MOSS/);
+    await waitFor(() => expect(told.at(-1)).toEqual({ ...chosen, folder: { token: "h2b", name: "notes" } }));
+    cleanup();
+    // Its token spent: the same folder by its name, and nothing is said about it.
+    const spent = door({ "agent.folders": (p: { at?: string }) => { if (p.at === "gone") throw new Error("choose the folder again"); return p.at === undefined ? HOME : OPENED[p.at]; } });
+    show(spent, { chosen: { computer: "Laptop", folder: { token: "gone", name: "notes" } } });
+    await pill(/^Folder: notes/);
+    await pill(/^Runs on Laptop/);
+    expect(document.body.textContent).not.toContain("choose the folder again");
+  });
+
   test("comes with the last folder, agent and model chosen; Enter starts with the words and goes to the session", async () => {
     const d = door();
     const { started } = show(d);

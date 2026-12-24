@@ -174,6 +174,35 @@ describe("the signed record stream", () => {
     expect(w.at("Laptop").stream.meta("k:openai")).toEqual(before!);
   });
 
+  test("a change counts from when it was made: one looked at late doesn't win over a later one made elsewhere", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.at("Studio"), read = studio.source.read.bind(studio.source), gate = Promise.withResolvers<void>();
+    (studio.source as { read(id: string): unknown }).read = async (id) => { await gate.promise; return read(id); };
+    const first = studio.set("k:one", DUMMY[0]!);
+    await w.at("Laptop").set("k:one", DUMMY[1]!);
+    w.tick();
+    gate.resolve();
+    await first;
+    await w.link("Studio", "Laptop");
+    await waitFor(() => studio.source.items.get("k:one") === DUMMY[1]);
+    await Bun.sleep(50);
+    expect(["Studio", "Laptop"].map((n) => w.at(n).source.items.get("k:one"))).toEqual([DUMMY[1], DUMMY[1]]);
+  });
+
+  test("a version is on this environment's disk before another one gets it, and the one that took it has it on its own before it answers", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const onDisk = (n: string, id: string) => { try { return readFileSync(join(w.at(n).home, "sync", "test-records.json"), "utf8").includes(`"${id}"`); } catch { return false; } };
+    const there: boolean[] = [];
+    w.at("Laptop").source.afterWrite = async () => { there.push(onDisk("Studio", "k:new")); };
+    await w.at("Studio").set("k:new", DUMMY[0]!);
+    await waitFor(() => there.length > 0);
+    expect(there).toEqual([true]);
+    w.at("Laptop").source.afterWrite = undefined;
+    await w.at("Laptop").stream.scan(); // after what was under way in its queue
+    expect(onDisk("Laptop", "k:new")).toBe(true);
+  });
+
   test("origin: the value first: while a value already reads as stored, the record names the environment it came from", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.link("Studio", "Laptop");

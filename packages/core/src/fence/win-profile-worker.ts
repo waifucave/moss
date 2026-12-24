@@ -11,7 +11,8 @@ export interface ProfileRequest {
 /** One run of a program for `runHelper` (win-profile.ts): `id` names its answer. */
 export interface HelperRequest { helper: number; argv: string[]; env: Record<string, string>; stdin?: string; deadline: number }
 export interface HelperReply { helper: number; result: ProfileResult }
-export interface ProfileResult { code: number; stdout: string; stderr: string }
+/** `timedOut`: the program ran past its time and was ended, or no answer came in time; its `code` alone doesn't say so. */
+export interface ProfileResult { code: number; stdout: string; stderr: string; timedOut?: true }
 declare const self: {
   onmessage: ((e: { data: ProfileRequest | HelperRequest | { lockPath: string } }) => void) | null;
   postMessage(m: bigint | ProfileResult | HelperReply | { ready: true }): void;
@@ -28,13 +29,14 @@ async function run({ launcher, args, env, deadline }: ProfileRequest): Promise<P
  *  runs for minutes would keep them open. What an ended program wrote is in the pipe already: it is read until none comes. */
 async function spawnToEnd(argv: string[], env: Record<string, string>, stdin: string | undefined, deadline: number): Promise<ProfileResult> {
   const child = Bun.spawn(argv, { stdin: stdin === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "pipe", windowsHide: true, env });
-  const timer = setTimeout(() => { try { child.kill(); } catch { /* exited */ } }, Math.max(0, deadline - Date.now()));
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; try { child.kill(); } catch { /* exited */ } }, Math.max(0, deadline - Date.now()));
   try {
     const out = readAsItComes(child.stdout);
     const err = readAsItComes(child.stderr);
     if (stdin !== undefined && child.stdin) { child.stdin.write(stdin); await child.stdin.end(); }
     const code = await child.exited;
-    return { code, stdout: await out.rest(), stderr: await err.rest() };
+    return { code, stdout: await out.rest(), stderr: await err.rest(), ...(timedOut ? { timedOut } : {}) };
   } catch (error) {
     try { child.kill(); } catch { /* exited */ }
     throw error;

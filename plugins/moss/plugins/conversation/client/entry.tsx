@@ -18,12 +18,13 @@
 // forward from the session's start, a page at a time by its `cursor`, so an old session opens at its start and the
 // next page comes as the reader nears the end (the view's `onLoadLater`), until the whole session is shown.
 import { S } from "./strings";
+import { useLeftNote } from "./card-notes";
 import { isConnectorTool } from "./tool-phrases";
 import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { failureEndWhenIdle } from "@waifucave/moss-plugin-sdk/session-words";
-import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, useKept, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, useDrawing, useKept, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
 import { ConversationView, DEFAULT_RENDERERS, type MessageRenderers } from "./ConversationView";
@@ -221,6 +222,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   const [earlierFailed, setEarlierFailed] = useState(false);
   /** The session whose first page has answered (or failed): until then the view draws no empty state. */
   const [loadedFor, setLoadedFor] = useState<string | undefined>(undefined);
+  useDrawing(loadedFor !== props.session);
   /** An archived session's next page: the cursor `archive.history` gave, while there is more. */
   const [later, setLater] = useState<string | undefined>(undefined);
   /** Which read is current (a new session starts another), and whether a next page is on its way. */
@@ -495,6 +497,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     [cardsKey],
   );
   const { items, turn, came } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session, waitingAbove: props.sessionKind === "coding" }), [events, cardEvents, names, nameOf, props.sessionKind]);
+  const leftNote = useLeftNote(props.session, archived || send === undefined || loadedFor !== props.session ? undefined : (items as ConversationItem[]));
   // The sessions it leads or began: a project's own, when this conversation leads one, and those its agent started or proposed.
   const leads = props.leads === true;
   const began = useMemo(() => (items as ConversationItem[]).flatMap((i) => (i.kind === "tool" ? i.call.started?.session ?? [] : i.kind === "proposal" ? i.session ?? [] : [])).join(" "), [items]);
@@ -595,6 +598,10 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       <ConversationView
         bot={props.bot}
         waitingStatus={props.waitingStatus === true}
+        {...(leftNote === undefined ? {} : { leftNote: { text: leftNote.text, onLeave: leftNote.done, onSend: () => {
+          setPressNotice(undefined);
+          void send?.({ session: props.session }, { text: leftNote.text }).then(leftNote.done, (err: unknown) => setPressNotice(pressRefusal(err)));
+        } } })}
         session={props.session}
         navigateTurns={shownKind === "coding" || shownKind === "agent"}
         {...(accent !== undefined ? { accent } : {})}

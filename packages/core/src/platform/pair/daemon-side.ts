@@ -2,7 +2,7 @@
 // of the app (`launch.ts`) with its start file, and this run's app token (`run-files.ts`). The daemon
 // creates it once it listens, and feeds it the `app` connections (hello with its features, close),
 // `pair.exiting`, `pair.quit` and SIGTERM; `status()` is the policy's half of `pair.status`.
-import { bunRunner, windowsUserSid, type Runner } from "../login/live";
+import { engineRunner, windowsUserSid, type Runner } from "../login/live";
 import type { MossProfile } from "../../profile";
 import type { DaemonPlatform } from "../transport";
 import { appStarter, resolveAppLauncher, type AppLauncher } from "./launch";
@@ -57,7 +57,7 @@ const realAfter = (ms: number, fn: () => void): (() => void) => {
 
 /** Mint the token, find the app, and start the policy (on a desktop, the 2 s grace for the app). */
 export async function startDaemonPairSide(input: DaemonPairSideInput): Promise<DaemonPairSide> {
-  const run = input.run ?? bunRunner;
+  const run = input.run ?? engineRunner;
   // `whoami` by its System32 path (as the secrets files do): the one on PATH may be Git Bash's coreutils, which takes no `/user`, and
   // then the run folder and the app token are not locked to the user (a Windows user who starts the engine from Git Bash or MSYS).
   const userSid = input.os === "win32" ? await windowsUserSid(system32(run)) : undefined;

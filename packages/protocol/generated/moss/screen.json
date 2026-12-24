@@ -3,7 +3,7 @@
   "owner": "L",
   "methods": {
     "screen.displays": {
-      "doc": "This computer's displays another of the person's devices may watch.",
+      "doc": "The displays of this environment, or of another one (`computer`), that another of the person's devices may watch.",
       "owner": "L",
       "direction": "to-daemon",
       "roles": [
@@ -14,12 +14,22 @@
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
-        "properties": {}
+        "properties": {
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        }
       },
       "result": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "computer": {
+            "type": "string",
+            "maxLength": 128
+          },
           "displays": {
             "maxItems": 64,
             "type": "array",
@@ -136,6 +146,15 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 8
+          },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "relayed": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -192,6 +211,11 @@
         "type": "object",
         "properties": {
           "stream": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "computer": {
             "type": "string",
             "minLength": 1,
             "maxLength": 128

@@ -98,6 +98,7 @@ import { CONTEXT_EVENT, keepContext } from "./context-kept";
 import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-lines";
 import { fileNameOf, pictureReadBy, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
+import { thereIn } from "../agents/transcript";
 import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
 import { ExchangeDepths } from "./exchange-depth";
 import { EngineSessionGraph, derivedStarter } from "./session-graph";
@@ -392,7 +393,7 @@ export interface DurableSessionHostOptions {
    *  in the local copy: `deliver` hands it to `forward` (the computer running it), and `sendUser` refuses it
    *  (review S1). Every session is run here when left out. */
   runsHere?: (view: SessionView) => boolean;
-  /** Delivers to the computer running a bot's main conversation (lane H's link, `peer.session.deliver`); without it,
+  /** Delivers to the computer running a bot's main conversation (lane H's link, `link.session.deliver`); without it,
    *  such an input is refused `bot_asleep`. */
   /** `opts.deliveryId`: the delivery's id, beside the input (never inside it), for the computer running it to remember;
    *  `opts.engine`: the engine's own delivery, whose id that computer takes as the engine's. */
@@ -2475,11 +2476,11 @@ export class DurableSessionHost implements SessionHost {
   /** A copied session's view is checked as a client's would be, and must be what its id says: a `b_` id is its bot's
    *  main conversation and nothing else, and a minted id carries its kind's prefix. A view naming this computer as the
    *  one running it is refused, unless it is a bot's main conversation whose lease is elsewhere (review S1). */
-  /** `handed`: a coding session handed over, which has the id its agent was started under. */
+  /** `handed`: a coding session handed over, or an agent another environment keeps: it has the id its agent was started under. */
   #checkCopiedView(view: SessionView, handed = false): void {
     const parsed = SessionViewSchema.safeParse(view);
     if (!parsed.success) throw new ContractError("invalid", `a copied session's view doesn't parse: ${parsed.error.issues[0]?.message ?? "invalid"}`);
-    if (!view.id.startsWith(SESSION_ID_PREFIX[view.kind]) && !(handed && view.kind === "coding" && view.id.startsWith("agent_"))) throw new ContractError("invalid", `session ${view.id} isn't a ${view.kind}'s id`);
+    if (!view.id.startsWith(SESSION_ID_PREFIX[view.kind]) && !(handed && (view.kind === "coding" || view.kind === "agent") && view.id.startsWith("agent_"))) throw new ContractError("invalid", `session ${view.id} isn't a ${view.kind}'s id`);
     if (view.kind === "bot" && (view.bot === undefined || view.id !== mainSessionIdFor(view.bot))) {
       throw new ContractError("invalid", `session ${view.id} isn't ${view.bot === undefined ? "a bot" : view.bot}'s main conversation`);
     }
@@ -2908,7 +2909,7 @@ export class DurableSessionHost implements SessionHost {
     return { view: this.#viewOf(s), meta: this.handedMeta(id) };
   }
 
-  /** A coding session `from` keeps, as it lists it: shown here under it. One whose conversation is here follows by its records. */
+  /** A session of an agent `from` keeps, as it lists it: shown here under it. One whose conversation is here follows by its records. */
   listAs(view: SessionView, meta: HandedMeta, from: string): void {
     let s = this.#sessions.get(view.id);
     if (s !== undefined && (!s.copy || s.meta.kept?.listed === undefined)) return;
@@ -3789,6 +3790,10 @@ export class DurableSessionHost implements SessionHost {
   #report(s: Hosted, stopReason: AgentStopReason, end: Partial<TurnEnd>, deliveryId: string, began?: number): Owed {
     const parent = s.meta.parent === undefined ? undefined : this.#sessions.get(s.meta.parent);
     const bot = s.meta.bot ?? parent?.meta.bot;
+    // (Whoever hears it may run on another environment: it reads the transcript here.)
+    const by = s.meta.project?.id ?? (s.meta.startedBy?.kind === "session" ? s.meta.startedBy.session : undefined);
+    const main = bot !== undefined ? this.#sessions.get(mainSessionIdFor(bot)) ?? parent : by === undefined ? undefined : this.#sessions.get(by);
+    const away = this.#computer !== undefined && main !== undefined && (this.#elsewhere(main) || !this.#runHere(main));
     return {
       to: s.meta.project?.id ?? s.meta.parent ?? (bot !== undefined ? mainSessionIdFor(bot) : s.meta.startedBy?.kind === "session" ? s.meta.startedBy.session : ""),
       ...(bot === undefined ? {} : { bot }),
@@ -3799,7 +3804,7 @@ export class DurableSessionHost implements SessionHost {
         stopReason: stopReason === "end_turn" && end.reason === "interrupted" ? "cancelled" : stopReason,
         // Capped: an agent's report is data its bot reads, never a way to fill its context; the whole is in its transcript.
         text: agentReportText(end.text ?? ""),
-        transcript: s.meta.kind === "coding" ? `agents/${s.meta.id}/acp.ndjson` : `bots/${pluginIdToSegment(bot ?? "bot")}/agents/${s.meta.id}/acp.ndjson`,
+        transcript: ((path) => (away ? thereIn(this.#computer!, path) : path))(s.meta.kind === "coding" ? `agents/${s.meta.id}/acp.ndjson` : `bots/${pluginIdToSegment(bot ?? "bot")}/agents/${s.meta.id}/acp.ndjson`),
         ...(end.usage === undefined ? {} : { usage: { inputTokens: end.usage.inputTokens, outputTokens: end.usage.outputTokens } }),
         ...(began === undefined ? {} : { tookMs: Math.max(0, Math.round(this.#clock.now() - began)) }),
         deliveryId: deliveryId.slice(0, DELIVERY_ID_MAX),

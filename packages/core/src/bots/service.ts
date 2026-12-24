@@ -405,6 +405,8 @@ export class BotService {
   /** By side thread, the model its routine's file named (checked at the run's start): `ctx.current()` runs on it
    *  instead of the bot's own for that run alone. */
   readonly #sideModels = new Map<string, { model: string; effort?: string }>();
+  /** The level each running routine works at (`runLevel`). */
+  readonly #sideLevels = new Map<string, Level>();
   /** The routine results whose notification a turn has yet to answer (by side thread): watched until that turn ends,
    *  so a failed write-up still shows the raw result once (`#armRoutineWatcher`). `seqs`: the notification's record
    *  seqs (its first record, its put-backs), which a `turn_started` names when its turn takes it. */
@@ -488,6 +490,7 @@ export class BotService {
     for (const w of this.#routineWatchers.values()) w.off();
     this.#routineWatchers.clear();
     this.#sideModels.clear();
+    this.#sideLevels.clear();
     await this.#sync;
     for (const live of this.#bots.values()) live.offSummary?.();
     for (const live of this.#bots.values()) {
@@ -679,6 +682,11 @@ export class BotService {
   /** `bots.pause`: the user's switch for every bot and routine at once (§9.2). */
   async setPaused(paused: boolean, caller: Caller): Promise<void> {
     if (caller.kind !== "user") throw new ContractError("refused", "only the user pauses or resumes the bots", { rpc: MOSS_ERR.NOT_THE_USER });
+    this.pauseMoved(paused);
+  }
+
+  /** The switch moved: by the person here, or on another of their environments (sync/settings.ts). */
+  pauseMoved(paused: boolean): void {
     if (!this.#o.gate.setPaused(paused, this.#o.clock.now())) return;
     this.#events.emit({ type: "bots_paused", ts: this.#o.clock.now(), paused });
     // Paused, what runs is held at its next tool call (the drivers read `mayAct`); resumed, it goes on, and what
@@ -782,6 +790,9 @@ export class BotService {
     return this.#layers.get(id);
   }
 
+  /** The level a routine's run works at, while it runs; undefined for a bot's own conversation, which follows its environment. */
+  runLevel(sessionId: string): Level | undefined { return this.#sideLevels.get(sessionId); }
+
   /** Runs a routine in a side thread of its bot (§6.4, §7) and posts its short result into the bot's conversation.
    *  Resolves when the run has ended and its result is posted. */
   async runSideThread(id: string, run: SideThreadRun): Promise<RoutineRunView> {
@@ -795,6 +806,7 @@ export class BotService {
     // agent the bot starts); else the bot's own, said in one plain line in the result notification.
     const chosen = await this.#routineModel(live, eff, session, run);
     if (chosen.model !== eff.model || chosen.effort !== eff.effort) this.#sideModels.set(session, { model: chosen.model, ...(chosen.effort === undefined ? {} : { effort: chosen.effort }) });
+    if (run.level !== undefined) this.#sideLevels.set(session, run.level);
     const startedAt = this.#o.clock.now();
     const shellMode = this.#newShellMode();
     host.open({
@@ -831,6 +843,7 @@ export class BotService {
     });
     await host.stop(session, "the run ended");
     this.#sideModels.delete(session);
+    this.#sideLevels.delete(session);
     return {
       routine: run.routine, session, startedAt, endedAt: this.#o.clock.now(),
       outcome: failed ? "failed" : "done", summary,

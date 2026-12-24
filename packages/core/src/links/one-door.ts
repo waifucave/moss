@@ -45,7 +45,7 @@ export interface OneDoorOptions {
   /** Where a call about a session goes, where that isn't simply the environment that keeps it (`keeper`). */
   where?: Readonly<Record<string, (id: string, keeper: string | undefined) => string | undefined>>;
   /** What this environment says with a call that goes to another. */
-  along?: Readonly<Record<string, () => Record<string, unknown>>>;
+  along?: Readonly<Record<string, (caller: User) => Record<string, unknown>>>;
   /** What is left to do here once a call was done on `computer`; what it returns is the answer then. */
   done?: Readonly<Record<string, (d: { computer: string; params: Record<string, unknown>; answer: unknown; caller: User } & With) => Promise<unknown> | unknown>>;
   /** Where the routines each environment last listed are kept, so they are shown while it is off (spec §8.5). */
@@ -141,7 +141,7 @@ export class OneDoor {
     let shown: unknown;
     const what = lives.once === true ? JSON.stringify([keeper, method, params, caller.device ?? null, more]) : undefined, once = what === undefined ? undefined : this.#once(what);
     try {
-      const answer = await there.act(keeper, { ...asked(method, this.o.along?.[method] === undefined ? params : { ...(params as object), ...this.o.along[method]!() }, caller, more), ...(once === undefined ? {} : { once }) }, lives.of);
+      const answer = await there.act(keeper, { ...asked(method, this.o.along?.[method] === undefined ? params : { ...(params as object), ...this.o.along[method]!(caller) }, caller, more), ...(once === undefined ? {} : { once }) }, lives.of);
       shown = SHOWN[method]?.(answer, caller, this.o.phoneMay) ?? answer;
     } catch (err) {
       // Away or older: what is known here. A refusal is that environment's answer, and stands.

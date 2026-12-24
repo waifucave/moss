@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createPrivateFileSync, itemListVerdict, MOSS_HOME_ITEMS, type ItemListVerdict, mossHomesRegistryFile, protectHomeItemsWin, registerMossHomeWin, registryStateWin, touchesRegisteredHome, type HomeRegistryDeps } from "../../src/fence/win-home-registry";
+import { bootstrapHomeWinLater, createPrivateFileSync, itemListVerdict, MOSS_HOME_ITEMS, type ItemListVerdict, mossHomesRegistryFile, protectHomeItemsWin, registerMossHomeWin, registryStateWin, touchesRegisteredHome, type HomeRegistryDeps } from "../../src/fence/win-home-registry";
 import { BOT_READ_DENIED } from "../../src/contracts/fence";
 
 const SID = "S-1-5-21-1-2-3-1001";
@@ -329,5 +329,48 @@ describe("a home's items, given lists of their own at each start (layer 1)", () 
     const home = temp();
     mkdirSync(join(home, "credentials"));
     expect(protectHomeItemsWin(home, { ...icacls().deps, run: () => 1 }).failed).toEqual([join(home, "credentials")]);
+  });
+});
+
+describe("the engine's start, its main thread free", () => {
+  /** An icacls that takes its time; `ticks` counts what else the thread did in it. */
+  const slow = (codeOf: (argv: readonly string[]) => number = () => 0) => {
+    const said: string[] = [];
+    let running = 0, ticks = 0;
+    const timer = setInterval(() => { if (running > 0) ticks++; }, 1);
+    const runAsync = async (argv: readonly string[]): Promise<number> => {
+      if (running > 0 && !said.some((x) => x.startsWith("behind"))) said.push("behind: two at once");
+      running++;
+      await Bun.sleep(15);
+      running--;
+      said.push(argv[1]!);
+      return codeOf(argv);
+    };
+    return { said, runAsync, ticks: () => ticks, stop: () => clearInterval(timer) };
+  };
+
+  test("each lock is waited for, one after the other, and other work goes on meanwhile; the start goes on only once the credential folders are locked", async () => {
+    const home = temp(), stateDir = temp();
+    const w = slow();
+    try {
+      await bootstrapHomeWinLater(home, "after", { runAsync: w.runAsync, runAsyncOut: async () => ({ code: 0, out: "" }), userSid: SID, systemRoot: "C:\\Windows", listOf: () => NOT_OWN, stateDir, treeReach: () => TREE });
+      expect(w.said.slice(0, 5).sort()).toEqual(["browser", "credentials", "plugin-data", "run", "runtimes"].map((d) => join(home, d)));
+      expect(w.ticks()).toBeGreaterThan(5);
+    } finally { w.stop(); }
+  });
+
+  test("one that ran out of time isn't one that failed: the browsers' folder goes on behind, a credential folder counts as not locked", async () => {
+    for (const [name, late] of [["browser", true], ["credentials", false]] as const) {
+      const home = temp(), stateDir = temp(), report = () => JSON.parse(readFileSync(join(stateDir, "reports", readdirSync(join(stateDir, "reports"))[0]!), "utf8")) as { failed: string[] };
+      const w = slow((argv) => (argv[1] === join(home, name) ? -1 : 0));
+      const err = console.error;
+      const lines: string[] = [];
+      console.error = (l: string) => void lines.push(l);
+      try {
+        await bootstrapHomeWinLater(home, "after", { runAsync: w.runAsync, runAsyncOut: async () => ({ code: 0, out: "" }), userSid: SID, systemRoot: "C:\\Windows", listOf: () => NOT_OWN, stateDir, treeReach: () => TREE });
+        expect([name, report().failed]).toEqual([name, late ? [] : [join(home, name)]]);
+        expect(lines.some((l) => l.includes("couldn't be given an access list"))).toBe(!late);
+      } finally { console.error = err; w.stop(); }
+    }
   });
 });

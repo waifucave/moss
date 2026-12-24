@@ -1366,13 +1366,15 @@ export const SESSIONS_METHODS = {
     chat: NOT_A_SETTING.talk,
     params: z.object({
       id: SessionId,
-      /** The `seq` of the `assistant_message` or `reply_files` event that lists the file. */
+      /** The `seq` of the `assistant_message` or `reply_files` event that lists the file, or of the person's own message that carried it. */
       seq: z.number().int().nonnegative(),
       /** The entry's `n` within that event's `files`. */
-      n: z.number().int().min(1).max(20),
+      n: z.number().int().min(1).max(20).optional(),
+      /** In place of `n`: a file of the person's own message, by the id its entry carries. */
+      file: KeptFileId.optional(),
       /** From where the last chunk ended; left out or 0 for the first. */
       offset: z.number().int().nonnegative().max(64 * 1024 * 1024).optional(),
-    }),
+    }).refine((p) => (p.n === undefined) !== (p.file === undefined), "either n or file"),
     result: z.object({
       name: utf16(255, 1),
       /** The file's size in bytes. */
@@ -1383,7 +1385,7 @@ export const SESSIONS_METHODS = {
       offset: z.number().int().nonnegative().max(64 * 1024 * 1024),
       done: z.boolean(),
     }),
-    doc: "A paired phone fetches a file a reply showed it (`files` on its `assistant_message`, or a `reply_files` event from `send_file`), in chunks of at most `STAGE_FILE_CHUNK_BYTES`: only a file such an entry lists, in a conversation this phone may read, and only while that entry stands `ok` or `unchecked` and the file is at most `REPLY_FILE_SEND_MAX` bytes (a `too_large` entry is refused). The engine checks the file against the person's read rules and its guarded files again when it is fetched. Only a phone paired with an answer key, only a file on this computer.",
+    doc: "A paired phone fetches a file a reply showed it (`files` on its `assistant_message`, or a `reply_files` event from `send_file`), or one the person's own message carried (`file`), in chunks of at most `STAGE_FILE_CHUNK_BYTES`: only a file such an entry lists, in a conversation this phone may read, and only while that entry stands `ok` or `unchecked` and the file is at most `REPLY_FILE_SEND_MAX` bytes (a `too_large` entry is refused). The engine checks the file against the person's read rules and its guarded files again when it is fetched. Only a phone paired with an answer key, only a file on this computer.",
   }),
   sessionReplyFileOpen: defineMethod({
     name: "session.replyFileOpen", owner: "D", roles: ["app"], userOnly: true,

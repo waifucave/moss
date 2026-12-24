@@ -10,13 +10,17 @@ import { fileSyncedStores, STORE_KEY_RE, SyncedStores } from "../api/storage";
 const temps: string[] = [];
 afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
 
-test("one file per plugin; keys are plain names, refused otherwise at set, get and delete", () => {
+test("one file per plugin; keys are plain names, refused otherwise at set, get and delete", async () => {
   const home = mkdtempSync(join(tmpdir(), "moss-keys-"));
   temps.push(home);
   const stores = new SyncedStores(fileSyncedStores(home));
   stores.set("luna", "stage", { v: 1 });
   stores.set("luna", "stage.catalog", { v: 1 });
   stores.set("sol", "stage", { v: 2 });
+  // Read right after, before the files are on the disk.
+  expect(stores.get("luna", "stage.catalog")).toEqual({ v: 1 });
+  await stores.written("luna");
+  await stores.written("sol");
   expect(readdirSync(join(home, "settings", "plugin-stores")).sort()).toEqual(["luna.json", "sol.json"]);
   expect(stores.get("luna", "stage")).toEqual({ v: 1 });
   expect(stores.get("sol", "stage")).toEqual({ v: 2 });

@@ -586,7 +586,7 @@ describe("a bot's calls: what MOSS knows beyond a tool's name", () => {
     expect(await call("AgentModels", { agent: "codex" })).toMatchObject({ effect: "read" });
     // write_stdin gives more input to a command exec_command already started and judged, one of this session's own: never a new command.
     // get_file copies a file this conversation was given into the session's own folder.
-    // A routine runs at its environment's level, never above it unasked, and what it does is judged when it runs.
+    // A routine runs at its environment's level or at its maker's lower one, never above unasked, and what it does is judged when it runs.
     for (const t of ["TaskStop", "Agent", "write_stdin", "get_file", "Routine"]) expect([t, await call(t, { id: "x" })]).toMatchObject([t, { effect: "other", contained: true }]);
     expect([...CORE_TOOL_RULES.keys()].sort()).toEqual(["Agent", "AgentModels", "AppScreenshot", "EditBot", "EditMessage", "Glossary", "ListAgents", "MakeBot", "McpResources", "MessagePerson", "PluginInstall", "PluginStatus", "PluginValidate", "ReactToMessage", "ReadConversation", "RequestAccess", "Routine", "SearchConversation", "Secrets", "SendMessage", "SettingsAction", "SettingsGet", "SettingsSearch", "SettingsSet", "Suggest", "TaskStop", "attach_environment", "get_file", "list_environments", "transfer_files", "write_stdin"]);
     // A bot's talk with its own person: a message, a correction, a reaction, a look at their own conversation. Its words were never on a card.

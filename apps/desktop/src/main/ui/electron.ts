@@ -556,7 +556,8 @@ export interface IpcHooks {
   sealedPress(token: string, what: string, press?: PressRef, senderWindow?: number): void;
   /** The key that allows a card (card-extras.ts): whether its button was told of the press. */
   cardKey(windowId: number, cardId: string, frameId: string): boolean;
-  cardNote(cardId: string, text: string): void;
+  /** Whether the note is kept to go with the answer. */
+  cardNote(cardId: string, text: string): boolean;
   readNextLevel(cardId: string): Promise<void>;
   readStep(cardId: string): Promise<void>;
   /** The app's own card page says how tall it is, so its window fits it (a number, nothing else). */
@@ -664,6 +665,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   on("moss:size", (event, a) => {
     if (typeof a.height === "number") runtime.reportSize(sender(event).frame, a.height);
   });
+  on("moss:drawn", (event) => runtime.reportDrawn(sender(event).frame));
   // A frame holds itself awake: the sender is the frame, never an argument, so it can hold no other.
   on("moss:hold", (event, a) => {
     if (typeof a.held === "boolean") runtime.holdAwake(sender(event).frame, a.held, a.survivesQuit === true);
@@ -1116,7 +1118,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const cardId = str(a.cardId, 64);
     if (mount === undefined || cardId === undefined || typeof a.text !== "string") throw new LayerError("bad card note");
     runtime.mayAnswerWith(s.frame, mount, cardId);
-    hooks.cardNote(cardId, a.text);
+    return hooks.cardNote(cardId, a.text);
   });
   handle("moss:sealed-frame", async (event, a) => {
     const s = sender(event);

@@ -24,7 +24,7 @@ function setup(answer: (method: string, computer: string) => unknown = () => ({ 
 }
 
 describe("the one door", () => {
-  const all = [...LIVES.keys()].flatMap((m) => { const l = carried(m); return l?.key === undefined || l.of !== "session" ? [] : [[m, l.key] as const]; });
+  const all = [...LIVES.keys()].flatMap((m) => { const l = carried(m); return l?.key === undefined || l.of !== "session" || l.first !== undefined ? [] : [[m, l.key] as const]; });
 
   test("every call it carries runs where the session is kept, as it was made; the same call for one kept here runs here", async () => {
     const { press, went } = setup(() => { throw new ContractError("computer_offline", "said there"); });
@@ -36,6 +36,11 @@ describe("the one door", () => {
       expect(await press(method, { [key]: "agent_here" })).toBe("here");
     }
     expect(went).toEqual([]);
+  });
+
+  test("the person's message is looked at here first, and its handler sends it on", async () => {
+    const { press, went } = setup();
+    expect([await press("session.send", { id: FAR, message: { text: "Go", clientMessageId: "m1" } }), went]).toEqual(["here", []]);
   });
 
   test("a refusal there is the answer, also of a read", async () => {

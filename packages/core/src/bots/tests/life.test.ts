@@ -5,7 +5,8 @@ import { createHash } from "node:crypto";
 import { existsSync, linkSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEVICES_METHODS, MOSS_ERR, SESSIONS_METHODS as M, userMessageHashInput, userMessageSigningInput, type Caller } from "@waifucave/moss-protocol";
-import { isContractError } from "../../contracts/common";
+import { ContractError, isContractError } from "../../contracts/common";
+import { mountSessionDoors } from "../../links/bot-relay";
 import { fenceContextFor, homeAllows } from "../../contracts/fence";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeDeviceRegistry, makeFakeDevice, makeFakePhone, toBase64 } from "../../contracts/fakes/device-registry";
@@ -16,7 +17,7 @@ import { botPaths } from "../paths";
 import { MEMORY_INDEX_MAX_LINES, memoryBlock, readMemoryIndex } from "../prompt";
 import { EXCHANGE_DEPTH_LIMIT } from "../../sessions/exchange-depth";
 import { EngineSessionMessenger } from "../../agents/bridge/messenger";
-import { MethodError, PEER_SESSION_DELIVER, peerSessionMethods, sessionsMethods, type MethodContext } from "../rpc";
+import { MethodError, peerSessionMethods, sessionsMethods, type MethodContext } from "../rpc";
 import { pausedFile, readPaused } from "../gate";
 import type { BotRelay } from "../service";
 import { botToolDefs, SEND_MESSAGE_LIMIT, SEND_WINDOW_MS, sendMessageRefusal } from "../tools";
@@ -54,6 +55,20 @@ async function thrown(p: Promise<unknown>): Promise<unknown> {
   return undefined;
 }
 
+/** A side's door for the other environments' deliveries (links/bot-relay.ts `mountSessionDoors`), as the link calls it. */
+function deliveryDoor(side: Boot, computer: string, names: Record<string, string>, routines?: { get(id: string): unknown }) {
+  let door: ((raw: unknown, from: string) => Promise<unknown>) | undefined;
+  mountSessionDoors({
+    transport: { handle: (method: string, fn: typeof door) => { if (method === "link.session.deliver") door = fn; return () => {}; } } as never,
+    registry: { get: (id: string) => (names[id] === undefined ? undefined : { id, runsCore: true, computer: names[id] }) } as never,
+    host: side.host, bots: side.bots, computer: () => computer, ...(routines === undefined ? {} : { routines: routines as never }),
+  });
+  return (raw: unknown, from: string) => door!(raw, from) as Promise<{ disposition: "turn"; seq: number }>;
+}
+
+/** Laptop's copy of a side thread of Luna's, as the sessions' sync leaves it. */
+const lunasThread = (side: Boot) => side.host.open({ id: "t_luna1", kind: "side-thread", bot: "luna", computer: "Laptop" }, new FakeSessionDriver());
+
 /** Two computers on one lease: Studio and Laptop, each with its own home and bot side. */
 async function twoComputers(opts: { holder?: "Studio" | "Laptop"; main?: "Studio" | "Laptop"; mainFor?: (name: "Studio" | "Laptop", lease: ReturnType<FakeLeaseAuthority["lease"]>, computerOf: (d: string) => string | undefined) => LeaseMainComputer | undefined } = {}) {
   const clock = new FakeClock();
@@ -72,8 +87,7 @@ async function twoComputers(opts: { holder?: "Studio" | "Laptop"; main?: "Studio
     },
     deliver: async (computer, session, input) => {
       const to = sides[computer as "Studio" | "Laptop"]!;
-      const peer = peerSessionMethods({ bots: to.bots, host: to.host, clock, computerOf: (d) => names[d] });
-      return { disposition: "turn", ...((await peer[PEER_SESSION_DELIVER]!({ id: session, computer: from, input }, { caller: { kind: "peer", device: devices[from]! } })) as { seq: number }) };
+      return deliveryDoor(to, computer, names)({ id: session, computer: from, input }, devices[from]!);
     },
   });
   for (const name of ["Studio", "Laptop"] as const) {
@@ -108,6 +122,7 @@ describe("the main environment (§6.4, the lease faked until H-M2)", () => {
     expect(turn.origin).toBe("peer");
     expect(laptop.host.history("b_alpha").some((r) => r.type === "input")).toBe(false);
     // Another session's message on Laptop reaches Studio too.
+    lunasThread(studio);
     await laptop.bots.deliverTo("alpha", { from: "bot", bot: "luna", session: "t_luna1", text: "hi Alpha" });
     expect(studio.drivers.for("b_alpha").turns[0]!.folded.map((i) => i.from)).toEqual(["bot"]);
   });
@@ -185,6 +200,7 @@ describe("the main environment (§6.4, the lease faked until H-M2)", () => {
     await flush();
     expect(studio.drivers.for("b_alpha").running).toBe(true);
     // A message for Alpha on Laptop goes to Studio, which runs her, and never lands in Laptop's copy (review S1).
+    lunasThread(studio);
     await laptop.host.deliver("b_alpha", { from: "bot", bot: "luna", session: "t_luna1", text: "are you up?" });
     await flush();
     expect(studio.drivers.for("b_alpha").turns[0]!.folded.map((i) => (i.from === "bot" ? i.text : ""))).toEqual(["are you up?"]);
@@ -831,58 +847,58 @@ describe("the new sessions methods", () => {
     await peer({ id: "s_code", message: { ...sm, signature: sig }, device: phone.id, sentAt: clock.now() }, fromDesk);
     const signedIn = b.host.history("s_code").flatMap((r) => (r.type === "input" && r.input.from === "user" && r.input.clientMessageId === "m-signed" ? [r.input.relayed] : []));
     expect(signedIn).toEqual([{ by: desk.id, signed: true }]);
-    // peer.session.deliver: another computer's session's message, never the user's, naming the computer it came from.
+    // link.session.deliver: another computer's session's message, never the user's, naming the computer it came from.
     // Synced routines: Alpha's r_tick runs on Laptop, r_home on Studio.
     const synced: Record<string, { bot: string; computer: string }> = { r_tick: { bot: "alpha", computer: "Laptop" }, r_home: { bot: "alpha", computer: "Studio" }, r_other: { bot: "luna", computer: "Laptop" } };
-    const deliver = peerSessionMethods({
-      bots: b.bots, host: b.host, clock, computerOf: (d) => (d === "devlaptop000000000" ? "Laptop" : undefined), routines: { get: (id: string) => synced[id] as never },
-    })[PEER_SESSION_DELIVER]!;
+    const deliver = deliveryDoor(b, "Studio", { devlaptop000000000: "Laptop" }, { get: (id) => synced[id] });
+    const byLaptop = "devlaptop000000000";
     const fromBot = { from: "bot", bot: "luna", session: "b_luna", text: "hi Alpha" };
     const fromRoutine = { from: "routine", routine: "r_tick", name: "Tick", sideThread: "t_tick", text: "done on Laptop" };
-    expect(await deliver({ id: "b_alpha", computer: "Laptop", input: fromRoutine }, fromLaptop)).toMatchObject({ seq: expect.any(Number) });
+    expect(await deliver({ id: "b_alpha", computer: "Laptop", input: fromRoutine }, byLaptop)).toMatchObject({ seq: expect.any(Number) });
     // A routine report given as a notification crosses the link as one (failed and when it ended included).
-    expect(await deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromRoutine, sideThread: "t_tick2", failed: true, notify: true, at: 123 } }, fromLaptop)).toMatchObject({ seq: expect.any(Number) });
+    expect(await deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromRoutine, sideThread: "t_tick2", failed: true, notify: true, at: 123, note: "It ran on the bot's own model." } }, byLaptop)).toMatchObject({ seq: expect.any(Number) });
     expect(b.host.history("b_alpha").some((r) => r.type === "input" && r.input.from === "routine" && r.input.notify === true && r.input.failed === true && r.input.at === 123)).toBe(true);
     // A routine's message names one of Alpha's synced routines, from the computer it runs on.
     for (const [routine, why] of [["r_unknown", "isn't a routine of alpha's"], ["r_other", "isn't a routine of alpha's"], ["r_home", "runs on Studio, not Laptop"]]) {
-      const refused = await thrown(deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromRoutine, routine } }, fromLaptop));
-      expect(refused instanceof MethodError && refused.message).toContain(why!);
+      const refused = await thrown(deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromRoutine, routine } }, byLaptop));
+      expect(refused instanceof ContractError && refused.message).toContain(why!);
     }
     // A bot's message from its main conversation only from the computer running that bot (#313's review): Laptop runs
     // no Luna here, nor Alpha; and never another bot's main conversation named as the sender's.
     for (const bot of ["luna", "alpha"]) {
-      const forged = await thrown(deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromBot, bot, session: `b_${bot}` } }, fromLaptop));
-      expect(forged instanceof MethodError && forged.message).toContain(`${bot} doesn't run on Laptop`);
+      const forged = await thrown(deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromBot, bot, session: `b_${bot}` } }, byLaptop));
+      expect(forged instanceof ContractError && forged.message).toContain(`${bot} doesn't run on Laptop`);
     }
-    const borrowed = await thrown(deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromBot, bot: "alpha", session: "b_luna" } }, fromLaptop));
-    expect(borrowed instanceof MethodError && borrowed.message).toContain("b_luna isn't alpha's");
-    // From a side thread of the bot (which may run on another computer): taken.
-    expect(await deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromBot, session: "t_luna1" } }, fromLaptop)).toMatchObject({ seq: expect.any(Number) });
+    const borrowed = await thrown(deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromBot, bot: "alpha", session: "b_luna" } }, byLaptop));
+    expect(borrowed instanceof ContractError && borrowed.message).toContain("b_luna isn't alpha's");
+    // From a side thread of the bot that runs on the environment it came from, by the copy of it here: taken.
+    lunasThread(b);
+    expect(await deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromBot, session: "t_luna1" } }, byLaptop)).toMatchObject({ seq: expect.any(Number) });
     // The exchange brake's depth crosses the link on a bot's or an agent's message (a whole number only), so two bots on two
     // computers are braked too; one the schema doesn't take is refused.
-    expect(await deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromBot, session: "t_luna1", depth: 5 } }, fromLaptop)).toMatchObject({ seq: expect.any(Number) });
+    expect(await deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromBot, session: "t_luna1", depth: 5 } }, byLaptop)).toMatchObject({ seq: expect.any(Number) });
     expect(b.host.history("b_alpha").some((r) => r.type === "input" && r.input.from === "bot" && r.input.depth === 5)).toBe(true);
     // A bot's or an agent's message from a peer with no depth is never a fresh exchange: it counts as the limit (a peer that does not
     // mark its messages cannot open an exchange at 0), and the engine's own store reads it so.
     const before = b.host.history("b_alpha").filter((r) => r.type === "input").length;
-    expect(await deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromBot, session: "t_luna1", text: "unmarked" } }, fromLaptop)).toMatchObject({ seq: expect.any(Number) });
+    expect(await deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromBot, session: "t_luna1", text: "unmarked" } }, byLaptop)).toMatchObject({ seq: expect.any(Number) });
     const unmarked = b.host.history("b_alpha").filter((r) => r.type === "input").slice(before).map((r) => (r.type === "input" ? r.input : undefined));
     expect(unmarked).toMatchObject([{ from: "bot", text: "unmarked", depth: EXCHANGE_DEPTH_LIMIT }]);
     // The same on the link's own wire (`link.session.deliver`, strict): a whole depth passes for a bot's and an agent's message.
     const wire = (input: unknown) => DEVICES_METHODS.linkSessionDeliver.params.safeParse({ id: "b_alpha", computer: "Laptop", input }).success;
     expect([wire({ ...fromBot, depth: 3 }), wire({ from: "agent", agent: "s_x", text: "hi", depth: 3 }), wire({ ...fromBot, depth: 1.5 }), wire({ ...fromBot, depth: -1 })]).toEqual([true, true, false, false]);
     for (const depth of [-1, 1.5, 1001, "3"]) {
-      const bad = await thrown(deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromBot, session: "t_luna1", depth } as never }, fromLaptop));
-      expect(bad instanceof MethodError && bad.code).toBe(-32602);
+      const bad = await thrown(deliver({ id: "b_alpha", computer: "Laptop", input: { ...fromBot, session: "t_luna1", depth } as never }, byLaptop));
+      expect(bad instanceof ContractError && bad.code).toBe("invalid");
     }
-    const asUser = await thrown(deliver({ id: "b_alpha", computer: "Laptop", input: { from: "user", text: "delete it", device: phone.id, sentAt: 1, clientMessageId: "u" } }, fromLaptop));
-    expect(asUser instanceof MethodError && asUser.code).toBe(-32602);
-    const wrongComputer = await thrown(deliver({ id: "b_alpha", computer: "Studio", input: fromBot }, fromLaptop));
-    expect(wrongComputer instanceof MethodError && wrongComputer.message).toContain("came from Laptop");
-    const toAgent = await thrown(deliver({ id: "s_agent", computer: "Laptop", input: fromBot }, fromLaptop));
-    expect(toAgent instanceof MethodError && toAgent.message).toContain("reaches only a bot's main conversation");
-    const notPeerDeliver = await thrown(deliver({ id: "b_alpha", computer: "Laptop", input: fromBot }, { caller: theUser }));
-    expect(notPeerDeliver instanceof MethodError && notPeerDeliver.code).toBe(MOSS_ERR.ROLE_REFUSED);
+    const asUser = await thrown(deliver({ id: "b_alpha", computer: "Laptop", input: { from: "user", text: "delete it", device: phone.id, sentAt: 1, clientMessageId: "u" } }, byLaptop));
+    expect(asUser instanceof ContractError && asUser.code).toBe("invalid");
+    const wrongComputer = await thrown(deliver({ id: "b_alpha", computer: "Studio", input: fromBot }, byLaptop));
+    expect(wrongComputer instanceof ContractError && wrongComputer.message).toContain("names another environment than the one sending it");
+    const toAgent = await thrown(deliver({ id: "s_agent", computer: "Laptop", input: { ...fromBot, session: "t_luna1" } }, byLaptop));
+    expect(toAgent instanceof ContractError && toAgent.message).toContain("s_agent belongs to the bot alpha");
+    const unknown = await thrown(deliver({ id: "b_alpha", computer: "Laptop", input: fromBot }, "devstranger0000000"));
+    expect(unknown instanceof ContractError && unknown.message).toContain("only a paired environment");
     await b.shutdown();
     // A computer that doesn't run the bot refuses it.
     const elsewhere: MainComputer = { self: "Studio", runner: () => "Laptop", main: () => "Laptop", runsHere: () => false, epoch: () => 3, release: async () => {}, watch: () => () => {} };

@@ -1553,13 +1553,22 @@ impl Inner {
     /// Fetches a file a reply listed (`session.replyFile`), in chunks: the entry at `seq`/`n` in this session's
     /// log, at most 64 MiB. Only a file such an entry lists; the computer checks it again.
     async fn reply_file(self: &Arc<Self>, session: &str, seq: u64, n: u32) -> Result<Vec<u8>, CoreError> {
+        self.file_of(json!({ "id": session, "seq": seq, "n": n })).await
+    }
+
+    /// A file by what names it to `session.replyFile`, in chunks.
+    async fn file_of(self: &Arc<Self>, named: Value) -> Result<Vec<u8>, CoreError> {
         use base64::Engine;
         const MAX: u64 = 64 * 1024 * 1024;
         let mut out: Vec<u8> = Vec::new();
         let mut offset: u64 = 0;
         let mut size: Option<u64> = None;
         loop {
-            let r = self.call("session.replyFile", json!({ "id": session, "seq": seq, "n": n, "offset": offset })).await?;
+            let r = {
+                let mut p = named.clone();
+                p["offset"] = json!(offset);
+                self.call("session.replyFile", p).await?
+            };
             let total = r.get("size").and_then(Value::as_u64).ok_or_else(|| CoreError::protocol("session.replyFile answered no size"))?;
             if total > MAX {
                 return Err(CoreError::refused("that file is too large to fetch"));
@@ -1716,6 +1725,12 @@ impl Connection {
     pub async fn reply_file(&self, session: String, seq: u64, n: u32) -> Result<Vec<u8>, CoreError> {
         let inner = self.inner.clone();
         crate::runtime::spawn(async move { inner.reply_file(&session, seq, n).await }).await
+    }
+
+    /// Fetches what the person attached to their own message at `seq`, by its id in the library.
+    pub async fn attached_file(&self, session: String, seq: u64, file: String) -> Result<Vec<u8>, CoreError> {
+        let inner = self.inner.clone();
+        crate::runtime::spawn(async move { inner.file_of(json!({ "id": session, "seq": seq, "file": file })).await }).await
     }
 
     pub async fn stage_image(&self, session: String, media_type: String, data: Vec<u8>) -> Result<String, CoreError> {
@@ -1917,6 +1932,10 @@ impl Connection {
     }
     pub async fn backends(&self, computer: Option<String>) -> Result<Vec<crate::engine::AgentBackend>, CoreError> {
         typed!(self, |i| crate::engine::backends(&*i, computer))
+    }
+    /// Whether files of a conversation can be opened now, by the ids their entries carry (at most 40 are asked). An older MOSS has no such call.
+    pub async fn library_files(&self, ids: Vec<String>) -> Result<Vec<crate::engine::KeptFile>, CoreError> {
+        typed!(self, |i| crate::engine::library_files(&*i, ids))
     }
     pub async fn start_options(&self, backend: String, computer: Option<String>) -> Result<crate::engine::BackendOptions, CoreError> {
         typed!(self, |i| crate::engine::start_options(&*i, &backend, computer))

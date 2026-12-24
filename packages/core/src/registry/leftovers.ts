@@ -16,6 +16,7 @@ import { ContractError } from "../contracts/common";
 import type { PluginRecord } from "../contracts/plugin-registry";
 import type { SecretStore } from "../contracts/secret-store";
 import { pluginPath } from "../plugin-host/paths";
+import { queueFileWrite } from "../file-writes";
 import type { IndexClient } from "./indexes/client";
 import { PluginSecretFiles } from "./secret-files";
 
@@ -229,7 +230,7 @@ export async function forgetRemovedPlugin(o: { home: string; secrets?: Pick<Secr
   for (const pluginId of ids) {
     if (o.secrets !== undefined) await step(`${pluginId}'s keys deleted`, async () => { for (const meta of await o.secrets!.list({ kind: "plugin", pluginId })) await o.secrets!.delete(meta.ref); });
     await step(`${pluginId}'s settings deleted`, () => rmSync(`${pluginPath(join(o.home, "settings", "plugins"), pluginId)}.json`, { force: true }));
-    await step(`${pluginId}'s synced store deleted`, () => rmSync(`${pluginPath(join(o.home, "settings", "plugin-stores"), pluginId)}.json`, { force: true }));
+    await step(`${pluginId}'s synced store deleted`, () => queueFileWrite(`${pluginPath(join(o.home, "settings", "plugin-stores"), pluginId)}.json`, undefined, { what: "a removed plugin's store" }));
   }
   // Its secrets' files (`${secretFile:…}`) go with it.
   await step("its secret files released", () => new PluginSecretFiles(o.home).releasePlugin(o.record.id));

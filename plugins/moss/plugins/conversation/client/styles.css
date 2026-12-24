@@ -328,6 +328,12 @@
   line-height: var(--moss-font-line-body);
 }
 
+.cl-conv-approval__note-lost {
+  margin: 4px 0 0;
+  color: var(--moss-color-danger);
+  font-size: var(--moss-font-size-control);
+}
+
 /* The viewport and notice already carry the axis shift. Use the actual
    input bounds, for the waiting cards too: they stand on the text's line
    and their ground covers the text's whole width. */

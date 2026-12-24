@@ -764,6 +764,7 @@ class CoreEngineClient(
     override suspend fun removeHost(id: String): PairedComputer? = io {
         PrefsPinStore.clear(ctx, id)
         PrefsBarStore.clear(ctx, id)
+        java.io.File(ctx.cacheDir, "reply-files").deleteRecursively()
         var emittedChanged = false
         var activeAfter: PairedComputer? = null
         lock.withLock {
@@ -1122,7 +1123,7 @@ class CoreEngineClient(
         page.items.mapNotNull { Typed.message(it, true, ::deviceName)?.let(questions::answered) } to next?.takeIf { page.hasMore }
     }
 
-    override suspend fun routines(bot: String): List<PhoneRoutine> = io { calls.routines(bot) }
+    override suspend fun routines(bot: String): RoutineListing = io { calls.routines(bot) }
     override suspend fun botActivity(): List<BotActivity> = io { calls.botActivity() }
     override suspend fun bots(): List<Bot> = io { c().bots().map { Typed.bot(it).also(::remember) } }
     override suspend fun botSummaries(): List<BotSummary> = io { c().botSummaries().map(Typed::summary) }
@@ -1458,11 +1459,19 @@ class CoreEngineClient(
         StagedFile(f.path, visibleText(f.computersName, true), data.size.toLong())
     }
 
-    override suspend fun replyFile(session: String, seq: Long, n: Int): ByteArray = io {
-        try { c().replyFile(session, seq.toULong(), n.toUInt()) } catch (e: CoreException) {
-            Log.w(tag, "a reply file wasn't fetched: ${e.javaClass.simpleName}")
+    override suspend fun replyFile(session: String, seq: Long, n: Int): ByteArray = fileWords { c().replyFile(session, seq.toULong(), n.toUInt()) }
+    override suspend fun attachedFile(session: String, seq: Long, file: String): ByteArray = fileWords { c().attachedFile(session, seq.toULong(), file) }
+    /** Why an environment doesn't give a file, in its own words: it is off, too large, or not there any more. */
+    private suspend fun fileWords(f: suspend () -> ByteArray): ByteArray = io {
+        try { f() } catch (e: CoreException) {
+            Log.w(tag, "a file wasn't fetched: ${e.javaClass.simpleName}")
+            if (e is CoreException.Rpc && e.code != -32601L && e.code != -32602L && e.computersWords.isNotBlank()) throw EnvironmentRefused(e.computersWords)
             throw e
         }
+    }
+
+    override suspend fun keptFiles(ids: List<String>): List<KeptFile> = io {
+        c().libraryFiles(ids).map { f -> KeptFile(f.id, KeptFile.State.entries.firstOrNull { it.name == f.state } ?: KeptFile.State.none, f.on, f.size?.toLong()) }
     }
 
     override suspend fun newBotOptions(): NewBotOptions = io { Typed.newBot(c().models(null)) }

@@ -312,6 +312,42 @@ function EntryView({ part, component, props, stopped }: { part: Part; component:
   );
 }
 
+/** What in this document still waits for what it shows first, and whether the document has said that nothing does. */
+let drawing = 0;
+let drawnTold = false;
+let drawnTimer: ReturnType<typeof setTimeout> | undefined;
+/** What is there makes the next ask (a spot's answer mounts a part, which reads its session): only when nothing has waited this long is it all drawn. */
+const DRAWN_SETTLE_MS = 60;
+function tellDrawn(): void {
+  if (drawnTold || drawing > 0) return;
+  clearTimeout(drawnTimer);
+  drawnTimer = setTimeout(() => {
+    // It is there: said once it is on the picture too, two frames on (or, where the browser gives this document none, a moment later).
+    const say = () => {
+      if (drawnTold || drawing > 0) return;
+      drawnTold = true;
+      runtime?.bridge.reportDrawn?.();
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => requestAnimationFrame(say));
+    setTimeout(say, MEASURE_FALLBACK_MS);
+  }, DRAWN_SETTLE_MS);
+}
+
+/** This part has nothing to show yet while `waiting` is true: it still reads what it draws first. A window that loads again (a plugin put in, switched on or
+ *  off) keeps the old page on the screen until nothing in the new one waits, so the person never sees a part fill in; after a few seconds the new one is
+ *  shown as it is. For the first read only: let it go when the read fails, and leave out what is slow or only an extra (a plan's use, a badge). A spot and a
+ *  plugin's frame wait for themselves. */
+export function useDrawing(waiting: boolean): void {
+  useLayoutEffect(() => {
+    if (!waiting) return;
+    drawing++;
+    return () => {
+      drawing--;
+      tellDrawn();
+    };
+  }, [waiting]);
+}
+
 /** How long a part's document waits for an animation frame before it measures itself without one. */
 const MEASURE_FALLBACK_MS = 250;
 
@@ -349,6 +385,8 @@ export function LayerRoot({ info }: { info: MountInfo }) {
       }
     });
   }, [info.pluginId, mod, r]);
+  useDrawing(mod === undefined && r.load !== undefined);
+  useEffect(() => tellDrawn(), []);
   useLayoutEffect(() => {
     const style = document.documentElement.style;
     for (const [k, v] of Object.entries(tokenStyle(tokens))) style.setProperty(k, v);
@@ -499,6 +537,9 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
   const again = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   /** What the places shown now were asked for: they answer that, and nothing else (another session's, another bot's). */
   const shownFor = useRef<string | undefined>(undefined);
+  /** No answer yet, and none refused for good. */
+  const [unanswered, setUnanswered] = useState(true);
+  useDrawing(unanswered);
   const resolve = useCallback(() => {
     const asked = JSON.stringify([part.mount, name, spotKey ?? null, session ?? null, entry ?? null, forBot ?? null]);
     if (again.current !== undefined) clearTimeout(again.current);
@@ -517,6 +558,7 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
         tries.current = 0;
         answered.current = v.items.map((i) => i.mount);
         shownFor.current = asked;
+        setUnanswered(false);
         setView((old) => (sameView(old, v) ? old : v));
       }, (err: unknown) => {
         if (!mounted.current || mine !== latest.current) return;
@@ -529,6 +571,7 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
           setView(undefined);
         }
         if (waits) again.current = setTimeout(resolve, retryWaitMs(tries.current++));
+        else setUnanswered(false);
       });
   }, [r, part.mount, name, spotKey, session, entry, forBot, instance]);
   useEffect(() => {
@@ -722,6 +765,7 @@ function LayerFrame({ item, props, spot, fill: fillAsked, stopped }: { item: Ext
   const [el, setEl] = useState<Element | null>(null);
   const near = useNear(el);
   const fill = fillAsked === true || FILL_SPOTS.includes(spot);
+  useDrawing(drawnUrl === undefined && gone === undefined && !asleep && near);
   useEffect(() => {
     if (item.url !== "") setUrl(item.url);
   }, [item.url]);
@@ -1633,6 +1677,7 @@ export function useSpotEntries(name: string, spotKey?: string, forProps?: string
   const asked = JSON.stringify([part.mount, name, spotKey ?? null, forBot ?? null, kind ?? null]);
   const [answered, setAnswered] = useState<string | undefined>(undefined);
   const loaded = answered === asked;
+  useDrawing(!loaded);
   const listeners = useRef(new Set<() => void>());
   useEffect(() => {
     let live = true;
@@ -2380,8 +2425,8 @@ export function CardDeny(props: CardButtonProps) {
 }
 
 /** For the view that shows a card whose answer has a key (`look="key"`): `press` asks the app for it inside the person's own key press, and `note` keeps
- *  what they wrote until they answer. Both undefined where the app has neither. */
-export function useCardAnswer(cardId: string): { press?: () => Promise<boolean>; note?: (text: string) => Promise<void> } {
+ *  what they wrote until they answer (false: the app hasn't got it). Both undefined where the app has neither. */
+export function useCardAnswer(cardId: string): { press?: () => Promise<boolean>; note?: (text: string) => Promise<boolean> } {
   const { mount } = usePart();
   return useMemo(() => {
     const b = rt().bridge;

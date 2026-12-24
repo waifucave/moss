@@ -8965,7 +8965,7 @@
       }
     },
     "session.replyFile": {
-      "doc": "A paired phone fetches a file a reply showed it (`files` on its `assistant_message`, or a `reply_files` event from `send_file`), in chunks of at most `STAGE_FILE_CHUNK_BYTES`: only a file such an entry lists, in a conversation this phone may read, and only while that entry stands `ok` or `unchecked` and the file is at most `REPLY_FILE_SEND_MAX` bytes (a `too_large` entry is refused). The engine checks the file against the person's read rules and its guarded files again when it is fetched. Only a phone paired with an answer key, only a file on this computer.",
+      "doc": "A paired phone fetches a file a reply showed it (`files` on its `assistant_message`, or a `reply_files` event from `send_file`), or one the person's own message carried (`file`), in chunks of at most `STAGE_FILE_CHUNK_BYTES`: only a file such an entry lists, in a conversation this phone may read, and only while that entry stands `ok` or `unchecked` and the file is at most `REPLY_FILE_SEND_MAX` bytes (a `too_large` entry is refused). The engine checks the file against the person's read rules and its guarded files again when it is fetched. Only a phone paired with an answer key, only a file on this computer.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -8992,6 +8992,10 @@
             "minimum": 1,
             "maximum": 20
           },
+          "file": {
+            "type": "string",
+            "pattern": "^file_[0-9a-f]{32}$"
+          },
           "offset": {
             "type": "integer",
             "minimum": 0,
@@ -9000,8 +9004,7 @@
         },
         "required": [
           "id",
-          "seq",
-          "n"
+          "seq"
         ]
       },
       "result": {
