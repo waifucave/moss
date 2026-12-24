@@ -7,6 +7,7 @@ import { SealedFrames } from "../src/main/sealed";
 import { settingsParams } from "../src/main/settings-calls";
 import type { MossBridge } from "../src/shared/view";
 import { startFakeEngine, type FakeEngine } from "../test/fake-engine/engine";
+import { components, PICTURES } from "./components";
 
 const MORE: Record<string, [who: "user" | "bot", text: string][]> = {
   luna: [
@@ -42,6 +43,8 @@ const FOUND: Record<string, [hours: number, text: string, files: [name: string, 
   ],
   tansy: [[146, "Three covers for the trip album. The second one is my favourite.", [["Cover one.png", "cover-one"], ["Cover two.png", "cover-two"], ["Cover three.png", "cover-three"]]]],
 };
+/** The bot whose conversation has every component. */
+const ALL_OF_THEM = "fig";
 const ANSWERS = [
   "Done. I'll keep an eye on it and tell you if anything changes.",
   "Yes. Two things first:\n\n- The date is still open\n- I need the address\n\nThe rest is ready.",
@@ -69,6 +72,11 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
   for (const [bot, talk] of Object.entries(MORE)) {
     for (const [who, text] of talk) fake.say(bot, who === "user" ? { type: "user_message", text, clientName: "MOSS" } : { type: "assistant_message", text });
   }
+  // Every component a bot can put in a reply, in one conversation.
+  const shots = await Promise.all(PICTURES.map(async ([name, picture], i) => ({ n: i + 1, name, kind: "picture", state: "ok", preview: Buffer.from(await Bun.file(`${import.meta.dir}/pictures/${picture}.jpg`).arrayBuffer()).toString("base64") })));
+  const sheet = [{ n: 1, name: "Receipts December.csv", kind: "file", state: "ok" }];
+  for (const { text, files } of components) fake.say(ALL_OF_THEM, { type: "assistant_message", text, ...(files !== undefined ? { files: files === "pictures" ? shots : sheet } : {}) });
+  fake.say(ALL_OF_THEM, { type: "question_asked", callId: "ask_all", questions: [{ header: "Day", question: "Which day suits you?", multiSelect: false, options: [{ label: "Friday" }, { label: "Saturday", description: "The later train" }] }] });
   // A question that is open, as the iPad's sample has it.
   fake.say("juniper", { type: "question_asked", callId: "ask_pair", questions: [
     { header: "Trip", question: "Which day should I book the train for?", multiSelect: false, options: [{ label: "Friday" }, { label: "Saturday" }] },
