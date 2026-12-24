@@ -606,7 +606,8 @@ async function checkBarBacking(page, id, keep) {
 const BAR_TRACE = 20;
 /** The most that change may step between two pixels side by side, of 255. */
 const BAR_STEP = 3;
-/** How many windows' bars are read at once: a runner has four processors, and one window keeps fewer than two of them busy. */
+/** How many windows' bars are read at once. Two keep a runner's four processors nearly busy (87%); three fill them and take as long, and a
+ *  picture may then not come in time. */
 const BARS_AT_ONCE = 2;
 
 /** The sealed frames of a screen's waiting card are drawn as the app draws them (its tokens and stylesheet: `sealed-look.ts`, which the test layer's
