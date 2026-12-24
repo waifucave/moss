@@ -30,10 +30,8 @@ struct BotQuestionView: View {
                                 // With keys attached Return presses it from the empty message box.
                                 if attached, turn { KeyCap(ink: ink) }
                             }
-                            // A little lower than a row: as high, the filled one looks bigger. A finger still has a row's height.
-                            .padding(.leading, 14).padding(.trailing, attached && turn ? 7 : 14).frame(height: 34)
+                            .padding(.leading, 16).padding(.trailing, attached && turn ? 9 : 16).frame(height: 38)
                             .background(Color.primary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .contentShape(.rect.inset(by: -5))
                         }
                         .buttonStyle(UndimmedButtonStyle()).disabled(!ready)
                         .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, 4)

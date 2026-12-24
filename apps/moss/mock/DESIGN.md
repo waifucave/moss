@@ -228,7 +228,7 @@ To build: main gives the file for `handFile` / `onHanded`, `openShown` and the `
 | An option's explanation | not shown, its name alone | the same |
 | Two questions | two cards, 4 apart; the answers go once both have one | the same |
 | A press | answers; the pick is in the bot's colour (a little darker on light, lighter on dark) with a check, the others grey, none can be pressed any more | the same |
-| Several may be picked | a press marks, "Done" at the right ends it: 32 high, 4 lower than a row, as a filled one of the same height looks bigger | the same, 34 high |
+| Several may be picked | a press marks, "Done" at the right ends it | the same |
 | Writing something else | in the message box: it is the answer, and every option goes grey | the same |
 | Keys | ⌥ and a number pick in the first card that waits, shown on its rows; Return in the empty box presses Done | with a keyboard attached |
 
