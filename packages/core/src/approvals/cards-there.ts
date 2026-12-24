@@ -88,12 +88,14 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
   }
 
   async #tell(computer: string): Promise<void> {
-    const { broker } = this.o, phones = this.#links!.phones?.() ?? [];
+    const { broker } = this.o, links = this.#links; // (let go when the engine stops, also while one is told)
+    if (links === undefined) return;
+    const phones = links.phones?.() ?? [];
     const may = broker.cards().filter((c) => this.#mine(c)).slice(0, SHOWN_MAX).flatMap((c) => { const who = phones.filter((d) => broker.answerableBy(c.id, d)); return who.length === 0 ? [] : [[c.id, who] as const]; });
-    try { await this.#links!.tell(computer, may.length === 0 ? {} : { phones: Object.fromEntries(may) }); } catch (err) {
+    try { await links.tell(computer, may.length === 0 ? {} : { phones: Object.fromEntries(may) }); } catch (err) {
       if (err instanceof OlderPlace) this.#older.add(key(computer));
       // (Away: its next link tells it.)
-      this.#links!.log?.(`cards: ${computer} wasn't told that this environment's cards changed: ${err instanceof Error ? err.message : String(err)}`);
+      links.log?.(`cards: ${computer} wasn't told that this environment's cards changed: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
