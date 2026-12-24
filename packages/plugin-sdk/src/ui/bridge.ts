@@ -27,7 +27,7 @@ export interface MountContext {
   safeMode: boolean;
   /** The window the part is in: `narrow` is the shell's own 900px rule (the window is narrower than 900 CSS pixels), kept live
    *  (`useMountContext()` re-renders on the change), so a page can fold its layout the way the shell folds its. */
-  window: { narrow: boolean };
+  window: { narrow: boolean; /** The app draws without graphics: what blurs the page beneath it is drawn opaque. Kept live too. */ opaque?: boolean };
   /** The bots this computer knows, for the default shell until the plugin API's `bots` reaches layers (E-M2). */
   bots?: readonly { id: string; name: string }[];
 }
@@ -224,7 +224,7 @@ export type LayerMessage =
    *  was served). */
   | { type: "child-reload"; child: string; url: string; /** The frame's `allow` flags as main has them now (its item's). */ isolated?: true; autoplay?: true; microphone?: true }
   /** The window's width class changed (`MountContext.window`), to every frame of the window. */
-  | { type: "window"; narrow: boolean }
+  | { type: "window"; narrow: boolean; opaque?: boolean }
   /** A child frame's content height, for the parent to size it (§5.5: the core sizes the frame). */
   | { type: "child-size"; child: string; height: number }
   /** A document that loads again stands there with all it draws (`reportDrawn`), so it may take the old one's place. `late`: it didn't say so in

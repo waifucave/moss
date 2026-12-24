@@ -119,6 +119,8 @@ export interface ShellProps {
   firstChoice?: { model?: string; effort?: string };
   /** The window has the system's own material behind it (macOS, Windows 11): the whole sidebar is glass over it. Elsewhere its ground is plain. */
   translucent?: boolean;
+  /** The app draws without graphics: the bars are opaque. */
+  opaque?: boolean;
   start?: ShellStart;
   /** An act of the window a plugin asked for through `shell.*` (main checked the capability and the user's press): applied once per `n`. */
   act?: { n: number; act: ShellAct };
@@ -1384,6 +1386,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     <ShardProvider value={design} paused={dialog !== undefined || searching !== undefined}>
     <Window
       translucent={props.translucent}
+      opaque={props.opaque}
       person={person}
       panelWidth={panelWidth}
       onPanelWidth={keepPanelWidth}

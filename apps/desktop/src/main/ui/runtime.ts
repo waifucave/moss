@@ -354,7 +354,19 @@ export class UiRuntime {
     const narrow = width < NARROW_BELOW;
     if (narrow === w.narrow) return;
     w.narrow = narrow;
-    for (const m of this.mounts.values()) if (m.windowId === windowId && m.frame !== undefined) this.post(m.id, { type: "window", narrow });
+    this.tellWindow(windowId, narrow);
+  }
+
+  private opaque = false;
+  /** The app draws without graphics now, or with them again (`MountContext.window.opaque`): told to every frame. */
+  setOpaque(opaque: boolean): void {
+    if (opaque === this.opaque) return;
+    this.opaque = opaque;
+    for (const [id, w] of this.windows) this.tellWindow(id, w.narrow);
+  }
+
+  private tellWindow(windowId: number, narrow: boolean): void {
+    for (const m of this.mounts.values()) if (m.windowId === windowId && m.frame !== undefined) this.post(m.id, { type: "window", narrow, ...(this.opaque ? { opaque: true } : {}) });
   }
 
   setFrameMetrics(windowId: number, frame: FrameMetrics): void {
@@ -835,7 +847,7 @@ export class UiRuntime {
       os: m.ctx.os,
       material: w?.material ?? "none",
       safeMode: this.safeModeValue,
-      window: { narrow: w?.narrow ?? false },
+      window: { narrow: w?.narrow ?? false, ...(this.opaque ? { opaque: true } : {}) },
       bots,
     };
   }

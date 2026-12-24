@@ -52,7 +52,7 @@ import { AnswerKey, KeyRegistration, fileVault, memoryVault, safeStorageVault } 
 import { AppLog, appLogPath, LineLimiter } from "./app-log";
 import { fileLine } from "./file-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
-import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { installGpuGuard, nodeGpuFiles, watchDrawing } from "@waifucave/moss-app-release/gpu-guard";
 import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
@@ -260,6 +260,7 @@ if (headless || preview || typeof __MOSS_TEST_BUILD__ === "string") {
 // unexpected GPU exits in a run the next start draws in software (`disableHardwareAcceleration`, which must run before `ready`); the flag clears
 // itself (packages/app-release/src/gpu-guard.ts). Nothing is shown.
 const gpuGuard = installGpuGuard(app, nodeGpuFiles, (l) => console.log(`[desktop] ${l}`));
+const drawnPlain = watchDrawing(app, (plain) => runtime?.setOpaque(plain));
 // A headless run, a test-marked build and the acceptance run's build play no sound: the bots' voices still play through
 // the player (its clock and counters run), muted at Chromium's output.
 const silent = headless || preview || typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string";
@@ -599,6 +600,7 @@ async function ready(): Promise<void> {
     ...((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && /^\d+$/.test(process.env.MOSS_TEST_SLEEP_AFTER_MS ?? "")
       ? { sleepAfterMs: Math.min(60_000, Math.max(1_000, Number(process.env.MOSS_TEST_SLEEP_AFTER_MS))) } : {}),
   });
+  runtime.setOpaque(drawnPlain());
   runtime.sessionName = (id) => sessionNames.get(id);
   runtime.botName = (id) => botNames.get(id);
   runtime.appIcon = async (computer, id) => (await pair?.client?.request<{ png?: unknown }>("settings.icon", { computer, id }, 5_000))?.png;

@@ -146,6 +146,26 @@ export function installGpuGuard(app: GpuGuardApp, files: GpuGuardFiles, log: (li
  *  when the guard is the first to see that end (Linux); then the app ends on the spot. */
 export interface GpuGuard { ownStart(): void; leaves(): void; beforeSystemEnd(say: () => void): void }
 
+/** The part of Electron's `app` that says how the windows are put together. */
+export interface DrawingApp { getGPUFeatureStatus(): { gpu_compositing?: string }; on(event: "gpu-info-update", listener: () => void): unknown }
+
+/** Whether the windows are put together without any graphics program (acceleration off, or a machine that has none), and a word at each change. There a wide
+ *  blur lets a share of the sharp page through, always, so what lies under a bar made of one could be read: the windows draw their bars opaque meanwhile.
+ *  Chromium's own word counts from its first `gpu-info-update` on; before that nothing is said to be missing. */
+export function watchDrawing(app: DrawingApp, changed: (plain: boolean) => void): () => boolean {
+  let plain = false;
+  try {
+    app.on("gpu-info-update", () => {
+      let now = plain;
+      try { now = app.getGPUFeatureStatus().gpu_compositing?.startsWith("disabled") === true; } catch { /* as it was */ }
+      if (now === plain) return;
+      plain = now;
+      changed(plain);
+    });
+  } catch { /* an app that can't say so draws as it always did */ }
+  return () => plain;
+}
+
 /** Chromium's processes that start its helpers (a seam for a test). */
 export interface HelperStarters { running(): number[]; endSoon(pids: readonly number[]): boolean; end(): void }
 export const linuxStarters: HelperStarters = {

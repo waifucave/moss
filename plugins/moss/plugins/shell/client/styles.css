@@ -2505,6 +2505,14 @@ button.cl-tab--start[data-selected] {
   }
 }
 
+/* Drawn without graphics (`MountContext.window.opaque`): a wide blur then lets a share of the sharp page through, so the bars are the page's own colour. */
+.cl-window[data-opaque] .cl-window__main > .cl-window__bar, .cl-window[data-opaque] .cl-panel-tabs {
+  background: var(--moss-color-surface) !important;
+  backdrop-filter: none !important;
+  will-change: auto !important;
+  box-shadow: none !important;
+}
+
 /* Scroll bars: thin, and drawn only while their box moves (`scrolling.ts`). macOS draws wide ones when a mouse is attached, always
    there; the room a bar needs is kept either way, so nothing shifts when it appears. Zero specificity: a strip that hides its bar keeps
    it hidden. Linux and Windows have MOSS's own thin bars (`data-moss-bars`); a code block's and the panel's list wait for the scroll there too. */
