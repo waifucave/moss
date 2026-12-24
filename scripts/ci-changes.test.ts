@@ -182,12 +182,9 @@ describe("ci-changes", () => {
     expect(gate.if).toBe("always()");
     const needs = new Set(Array.isArray(gate.needs) ? gate.needs : [gate.needs]);
     const ran = new Set([...on("pull_request"), ...on("merge_group"), ...on("workflow_dispatch")].filter((id) => !["swift-cowork-launcher", "libkrun-queue", ...LANE_ONLY].includes(id)));
-    // (but the two computers-windows jobs: they run in the queue and print their rows, and stay out of `gate` until lane LS, the Windows engine
-    // stall, is merged; see the comment above `gate` in ci.yml)
-    const OUT_OF_GATE_FOR_NOW = ["computers-windows", "computers-windows-packaged"];
-    expect([...ran].filter((id) => !needs.has(id))).toEqual(OUT_OF_GATE_FOR_NOW);
+    expect([...ran].filter((id) => !needs.has(id))).toEqual([]);
     // Everything the queue's full run adds is in `gate`, so a red one holds the landing.
-    for (const id of QUEUE_FULL) expect([id, needs.has(id)]).toEqual([id, !OUT_OF_GATE_FOR_NOW.includes(id)]);
+    for (const id of QUEUE_FULL) expect([id, needs.has(id)]).toEqual([id, true]);
     // The PR's workspaces job is the machine job's step, on linux-x64.
     expect(JSON.stringify(jobs["workspaces-pr"])).toContain("scripts/with-private-secret-service.sh bun scripts/workspaces.ts run test");
   });
@@ -299,8 +296,7 @@ describe("ci-changes", () => {
     // (and what an own run prints to turn a job ON: `workspaces-pr` on a manual run, the parity workflow for its own sources, the jobs only an own run has)
     expect([...new Set(gated)].sort()).toEqual([...CI_AREA_NAMES, "workspaceslinux", "parity_rows", "own"].sort());
     const gateNeeds = jobs.gate?.needs;
-    // (computers-windows and its packaged twin: out of `gate` until lane LS is merged, see the comment above `gate` in ci.yml)
-    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade", "computers-windows", "computers-windows-packaged"].includes(id));
+    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade"].includes(id));
     expect([...(Array.isArray(gateNeeds) ? gateNeeds : [])].sort()).toEqual(all.sort());
   });
 });
@@ -514,13 +510,11 @@ describe("CI for the lanes", () => {
     expect((ci.jobs["windows-fence-guard"] as { with?: Record<string, unknown> }).with).toEqual({ only: "e2e" });
     // Every job the full gate needs is a Windows job or the lane gate's too: nothing weakens `gate`.
     // (`acceptance-windows` is the one Windows job in neither gate: the Windows acceptance run is evidence, not a requirement, until its rows are classed)
-    // (the two computers-windows jobs are out of `gate` until lane LS, the Windows engine stall, is merged: see the comment above `gate` in ci.yml)
-    const outOfGateForNow = ["computers-windows", "computers-windows-packaged"];
-    for (const id of windows.filter((x) => x !== "acceptance-windows" && x !== "win-peer-probe" && x !== "transfer-speed" && !outOfGateForNow.includes(x))) expect([id, gate.includes(id)]).toEqual([id, true]);
+    for (const id of windows.filter((x) => x !== "acceptance-windows" && x !== "win-peer-probe" && x !== "transfer-speed")) expect([id, gate.includes(id)]).toEqual([id, true]);
     expect(["acceptance-windows", gate.includes("acceptance-windows"), lane.includes("acceptance-windows")]).toEqual(["acceptance-windows", false, false]);
     expect(["cli-windows", gate.includes("cli-windows"), lane.includes("cli-windows")]).toEqual(["cli-windows", true, false]);
-    expect(["computers-windows", gate.includes("computers-windows"), lane.includes("computers-windows")]).toEqual(["computers-windows", false, false]);
-    expect(["computers-windows-packaged", gate.includes("computers-windows-packaged"), lane.includes("computers-windows-packaged")]).toEqual(["computers-windows-packaged", false, false]);
+    expect(["computers-windows", gate.includes("computers-windows"), lane.includes("computers-windows")]).toEqual(["computers-windows", true, false]);
+    expect(["computers-windows-packaged", gate.includes("computers-windows-packaged"), lane.includes("computers-windows-packaged")]).toEqual(["computers-windows-packaged", true, false]);
     expect(["win-peer-probe", gate.includes("win-peer-probe"), lane.includes("win-peer-probe")]).toEqual(["win-peer-probe", false, false]);
     expect(["transfer-speed", gate.includes("transfer-speed"), lane.includes("transfer-speed")]).toEqual(["transfer-speed", false, false]);
     expect(ci.jobs["lane-gate"]!.if).toContain("always()");

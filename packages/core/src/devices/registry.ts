@@ -14,7 +14,7 @@
 // * the group those devices form (the controller's ruling on item 85: one group record per user's account-less
 //   devices, which H-M2's lease uses);
 // * what a revocation records: the synced keys the revoked device held, so the person is told which to change (§8.1).
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { DeviceKind, DeviceOs, PhoneApp, Program } from "@waifucave/moss-protocol";
 import { AnswerKeyHolder, COMPUTER_NAME_RE, MOSS_PROGRAMS, programAnswerKeyRotateStatement, programAnswerKeyStatement } from "@waifucave/moss-protocol";
 import { cleanName, nameProblem, safeDeviceName } from "./names";
@@ -28,6 +28,8 @@ import { fromBase64, fromBase64Url, toBase64, utf8 } from "../identity/bytes";
 import { encode } from "../links/codec";
 import type { DeviceKey } from "../identity/device-key";
 import { type AnswerKeyAlg, answerKeyBytes, publicKeyFromBase64, verifyEd25519, verifyKeySignature } from "../identity/keys";
+import { queueFileWrite } from "../file-writes";
+import { readJson } from "../sessions/atomic-file";
 import { readJsonFile, writeJsonFile } from "./json-file";
 import type { BelongRecord, GroupSet, OutStatement } from "./belong";
 
@@ -338,6 +340,8 @@ export interface FileDeviceRegistryOptions {
   syncedSecrets?: () => Promise<SecretMeta[]>;
 }
 
+const lastSeenPath = (registry: string): string => join(dirname(registry), "last-seen.json");
+
 export class FileDeviceRegistry implements DeviceRegistry {
   readonly #path: string;
   readonly #clock: Pick<Clock, "now">;
@@ -379,6 +383,11 @@ export class FileDeviceRegistry implements DeviceRegistry {
         answerKeyGone: existing.answerKeyGone ?? {}, pendingRevokes: existing.pendingRevokes ?? [], groupsLeft: existing.groupsLeft ?? {},
       }, opts);
       if (cleaned) reg.#save();
+      const seen = readJson(lastSeenPath(path)) as Record<string, unknown> | undefined;
+      for (const d of reg.#state.devices) {
+        const at = seen?.[d.id];
+        if (typeof at === "number" && Number.isSafeInteger(at) && at > (d.lastSeenAt ?? 0)) d.lastSeenAt = at;
+      }
       return reg;
     }
     { const why = nameProblem(opts.self.name); if (why !== null) throw new ContractError("invalid", why); }
@@ -664,7 +673,7 @@ export class FileDeviceRegistry implements DeviceRegistry {
     const d = this.#find(id);
     if (!d || d.revokedAt !== undefined) return;
     d.lastSeenAt = this.#clock.now();
-    this.#save();
+    this.#saveSeen();
   }
 
   // ---- the answer key (item 91) ----
@@ -1199,8 +1208,16 @@ export class FileDeviceRegistry implements DeviceRegistry {
     }
   }
 
+  /** On the drive when it returns: a key, a pairing, a removal, anything someone is told is kept. */
   #save(): void {
     writeJsonFile(this.#path, this.#state);
+  }
+
+  /** When each device was last seen, in a file of its own: it changes with every link, nobody is told that it is kept, and written beside the main
+   *  thread it never meets a write of the registry itself. (The registry's own file keeps the dates it had at its last write.) */
+  #saveSeen(): void {
+    const seen = Object.fromEntries(this.#state.devices.filter((d) => d.revokedAt === undefined && d.lastSeenAt !== undefined).map((d) => [d.id, d.lastSeenAt]));
+    void queueFileWrite(lastSeenPath(this.#path), `${JSON.stringify(seen, null, 2)}\n`, { mode: 0o600, dirMode: 0o700, flush: true, what: "when devices were last seen" });
   }
 }
 

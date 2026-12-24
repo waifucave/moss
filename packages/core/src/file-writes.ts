@@ -12,11 +12,16 @@
 //   line names the file and the error's code (ENOSPC, EACCES, ...).
 // * On disk it is the same as a synchronous write: the text in the temporary file, then the rename, so a stop between
 //   the two leaves the old file whole. The engine's stop waits for the queues (`fileWritesSettled`).
+// * With `flush` it is what `writeJsonAtomic` is (sessions/atomic-file.ts): the text is on the drive before the rename and the rename after it, so a power
+//   cut leaves the old file or the new one too, and a wait that resolved holds through one.
+// * One way per file: a file written here is written and removed only here. A write or a removal at once beside it could be undone by one under way.
 // * Once an engine has stopped, nothing of it is written under its home (`closeFileWritesUnder`): what is still queued
 //   there is dropped with a line, its retry timers go, and a write that comes after is dropped too, never making a folder
 //   again. The next engine on that home opens it again (`openFileWritesUnder`).
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, sep } from "node:path";
+import { isTransientRenameError, renameRetryDelays } from "./platform/rename-retry";
+import { syncFile } from "./sessions/durable-io";
 
 /** What makes a folder, writes, renames and removes a file: node:fs/promises, or a test's own. */
 export interface FileWriteIo {
@@ -24,13 +29,30 @@ export interface FileWriteIo {
   writeFile(file: string, text: string | Uint8Array, mode?: number): Promise<unknown>;
   rename(from: string, to: string): Promise<unknown>;
   remove(file: string): Promise<unknown>;
+  /** Flushes a file, or a folder's entries, to the drive itself. */
+  flush?(path: string, kind: "file" | "folder"): Promise<unknown>;
 }
 
 export const fsWriteIo: FileWriteIo = {
   mkdir: (dir, mode) => mkdir(dir, { recursive: true, ...(mode !== undefined ? { mode } : {}) }),
   writeFile: (file, text, mode) => writeFile(file, text, { mode: mode ?? 0o600 }),
-  rename: (from, to) => rename(from, to),
+  // Windows holds a file for a moment while another program looks at it: tried again as every rename of the core is.
+  rename: async (from, to) => {
+    const delays = renameRetryDelays();
+    for (let i = 0; ; i++) {
+      try { return await rename(from, to); } catch (err) {
+        if (!isTransientRenameError(err) || i >= delays.length) throw err;
+        await Bun.sleep(delays[i]!);
+      }
+    }
+  },
   remove: (file) => rm(file, { force: true }),
+  flush: async (path, kind) => {
+    if (kind === "folder" && process.platform === "win32") return; // Windows can't open a folder for that and doesn't need it
+    const f = await open(path, kind === "folder" ? "r" : "r+");
+    // macOS: only `syncFile` has the drive's own cache written out too (a few ms, on the main thread as `writeJsonAtomic`'s).
+    try { if (process.platform === "darwin") syncFile(f.fd); else await f.sync(); } finally { await f.close(); }
+  },
 };
 
 export interface FileWriteOptions {
@@ -41,6 +63,8 @@ export interface FileWriteOptions {
   mode?: number;
   /** The folder's mode when it is made. Default: the process's. */
   dirMode?: number;
+  /** Flushed to the drive, so what landed survives a power cut. Default: no. */
+  flush?: boolean;
   /** What the file is, the log line's lead ("plugin records"). */
   what?: string;
   /** Where a failed or recovered write is said. Default: stderr (the daemon's log). */
@@ -203,11 +227,13 @@ async function attempt(path: string, change: Change): Promise<void> {
   const tmp = (change.opts.tmp ?? ((p: string) => `${p}.tmp-${process.pid}`))(path);
   try {
     await io.writeFile(tmp, change.text, change.opts.mode ?? 0o600);
+    if (change.opts.flush === true) await io.flush?.(tmp, "file");
     await io.rename(tmp, path);
   } catch (err) {
     await io.remove(tmp).catch(() => undefined);
     throw err;
   }
+  if (change.opts.flush === true) await io.flush?.(dirname(path), "folder");
 }
 
 async function drain(path: string, q: FileQueue): Promise<void> {

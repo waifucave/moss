@@ -9,7 +9,7 @@ import { PLUGIN_BUN_IDENTIFIER } from "../../bundled-identities";
 import { HookRunner } from "../../plugins/hook-runner";
 import { PluginSupervisor, isBunCommand } from "../../plugins/supervisor";
 import { pluginStdioMcpServer } from "../../runtime-sdk/external-mcp";
-import { PLUGIN_BUNFIG, PLUGIN_GUARD_SOURCE, checkPluginBun, pluginBun, pluginBunDigest, pluginBunFor, ensurePluginRunFiles, guardedMcpServer, guardedPluginEnv, pluginBunFlags, pluginHostBunFlags, droppedEnv, envWithoutDropped } from "../plugin-run";
+import { PLUGIN_BUNFIG, PLUGIN_GUARD_SOURCE, checkPluginBun, pluginBun, pluginBunDigest, pluginBunFor, ensurePluginRunFiles, lockPluginRunFolder, guardedMcpServer, guardedPluginEnv, pluginBunFlags, pluginHostBunFlags, droppedEnv, envWithoutDropped } from "../plugin-run";
 import { commandEnvOf, fenceFolders, pluginFenceAvailable } from "../plugin-fence";
 
 function world() {
@@ -509,4 +509,27 @@ describe("a plugin's environment never turns off its guard", () => {
     const text = readFileSync(w.files.hostGuard, "utf8");
     expect([text.includes(JSON.stringify(w.files.guard)), text.includes(JSON.stringify(pluginBunFlags(w.files).join(" ")))]).toEqual([true, true]);
   }, 30_000);
+});
+
+describe("the run files' folder locked ahead of them (Windows), by a stand-in for icacls", () => {
+  const said = { code: 0, stdout: "", stderr: "" };
+  test("asked once however many wait, and nobody goes on before it has ended; a refusal and one that ran out of time are told apart, and the next start tries again", async () => {
+    const run = join(mkdtempSync(join(tmpdir(), "moss-b-lock-")), "run"), sid = "S-1-5-21-1-2-3-1001";
+    try {
+      const asked: string[][] = [], looked: boolean[] = [];
+      let end: () => void = () => {};
+      const slow = { platform: "win32" as const, sid, look: (_f: string, _s: string, ended: boolean) => void looked.push(ended), run: async (argv: readonly string[]) => { asked.push([...argv]); await new Promise<void>((r) => { end = r; }); return said; } };
+      let through = 0;
+      const both = [lockPluginRunFolder(run, slow), lockPluginRunFolder(run, slow)].map((p) => p.then(() => void through++));
+      await Bun.sleep(5);
+      expect([asked.length, through]).toEqual([1, 0]);
+      expect(asked[0]!.slice(1)).toEqual([join(run, "plugin-run"), "/inheritance:r", "/grant:r", `*${sid}:(OI)(CI)F`]);
+      end();
+      await Promise.all(both);
+      expect([through, looked]).toEqual([2, [true]]);
+      const once = (r: object) => lockPluginRunFolder(run, { platform: "win32", sid, run: async () => ({ ...said, ...r }) });
+      await expect(once({ code: 5 })).rejects.toThrow("icacls refused to lock");
+      await expect(once({ code: 1, timedOut: true })).rejects.toThrow("took longer than 120 s");
+    } finally { rmSync(dirname(run), { recursive: true, force: true }); }
+  });
 });

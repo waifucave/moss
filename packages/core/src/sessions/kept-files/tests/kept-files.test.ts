@@ -160,7 +160,8 @@ test("a content that is damaged or gone where it lies is asked for once, holds u
     spoil(lies(g, "Laptop", "the plan"));
     g.off.delete("Studio");
     laptop.handOn();
-    await until(async () => (await studio.waiting())[0]?.damaged === 1);
+    // (The damaged one can be counted while the last one is still on its way over.)
+    await until(async () => { const w = (await studio.waiting())[0]; return w?.damaged === 1 && w.files === 0; });
     expect([await text(studio, first), await text(studio, last), await studio.where(bad)]).toEqual(["one", "two", { none: true }]);
     expect(await studio.waiting()).toMatchObject([{ computer: "Laptop", files: 0, damaged: 1 }]);
     const asked = await quiet(g), reads = () => g.asked.filter((a) => a === "Studio>Laptop read").length;
