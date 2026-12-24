@@ -15,7 +15,7 @@
 import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
 import { THIN_BARS_ATTRIBUTE, THIN_BARS_VALUE, THIN_BAR_INKS, thinBarsCss } from "@waifucave/moss-plugin-sdk/scroll-bars";
-import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessCardHtml, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
+import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessBehindHtml, accessCardHtml, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
 import { CARD_FIELD_NAMES, cardFieldNames, fieldLabel, readableValue, type CardSay } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
 import type { AnswerColours } from "./card-colours";
@@ -532,7 +532,7 @@ export function ownCardPage(input: {
   const said = input.sentence === true ? textOfField(input.fields.what) : undefined;
   const sub = (input.summary?.ask !== undefined ? [] : [title, input.computer ?? undefined]).filter((t): t is string => typeof t === "string" && t !== "").map((t) => esc(sealedEscape(t))).join(" · ");
   // In the message box and behind the bell: the short question, then the one sentence in the messages' own size.
-  const say = input.say as (CardSay & { title?: string; line?: string; acts?: readonly string[]; words?: string }) | undefined;
+  const say = input.say;
   const question = cardQuestion({ ...(say !== undefined ? { say } : {}), fields: input.fields });
   const sentence = say?.line !== undefined ? esc(sealedEscape(say.line)) : input.summary !== undefined ? askHtml(input.summary)
     : say?.ask !== undefined && say.ask !== question ? esc(sealedEscape(say.ask)) : said !== undefined ? esc(sealedEscape(said)) : undefined;
@@ -739,11 +739,11 @@ ${say?.words !== undefined ? `<p class="always">${esc(sealedEscape(say.words))}<
   // "More options" (another answer in view is outlined; a closed `details`: opening it starts the page's wait over, as "show everything" does).
   if (input.access !== undefined && input.notHere === undefined) {
     const button = (o: (typeof input.options)[number], quiet: boolean): string => `<button type="button" class="seal-button"${quiet && o.kind === "approve" ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}">${`<span class="label">${esc(sealedEscape(labelOf(o.label)))}</span>`}</button>`;
-    const { shown, more } = splitOptions(offered);
+    const { shown, more } = splitOptions(offered), behind = accessBehindHtml(input.access, { escape: sealedEscape, esc });
     return page({ cardId: input.cardId, token: input.token, tokens: input.tokens }, `<style>${ACCESS_CARD_CSS}</style>${look}
 <main class="own own-access">
 <header class="own-head">${accessCardHtml(input.access, { escape: sealedEscape, esc, ...(input.icon !== undefined ? { icon: input.icon } : {}) })}</header>
-<div class="own-foot"><div class="access-answers">${more.length === 0 ? "" : `<details class="access-more"><summary>${esc(MORE_OPTIONS_TEXT)}</summary><div class="access-rest">${more.map((o) => button(o, true)).join("\n")}</div></details>`}<div class="access-shown">${shown.map((o) => button(o, o !== shown[0])).join("\n")}</div></div>
+<div class="own-foot"><div class="access-answers">${more.length === 0 && behind === "" ? "" : `<details class="access-more"><summary>${esc(more.length === 0 ? DETAILS_TEXT : MORE_OPTIONS_TEXT)}</summary><div class="access-rest">${behind}${more.map((o) => button(o, true)).join("\n")}</div></details>`}<div class="access-shown">${shown.map((o) => button(o, o !== shown[0])).join("\n")}</div></div>
 <p class="state" data-state="waiting" role="status"></p></div>
 </main>`, where, true, script);
   }

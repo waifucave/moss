@@ -5,7 +5,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fail, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
-export const CONTEXT_CARD_STEP = "a coding session's context card: its parts add up to the number the model server counted; a size picked under \"Auto-compact at\" counts at once; \"Compact session\" makes the conversation short at rest, as a running turn ends and after a stop, and the open card shows the smaller number; at the picked size it is made short by itself";
+export const CONTEXT_CARD_STEP = "a coding session's context card: its parts add up to the number the model server counted; a size picked under \"Auto-compact at\" counts at once; \"Compact session\" makes the conversation short at rest, as a running turn ends and after a stop, and the open card shows the smaller number; at the picked size it is made short by itself; the window goes to another session and back, and the box is that session's own at every moment, with the words left there";
 
 const PLAIN = "ACCEPTANCE-COUNTED ACCEPTANCE-REPLY";
 /** About `tokens` of words, as the model server counts them. */
@@ -59,6 +59,40 @@ export async function contextCardStep(ctx: ExampleCtx): Promise<string> {
     for (let i = 0; i < 5; i++) await ctx.turn(session!, `${PLAIN} ${name} ${i}`, 150_000);
   };
   const made = (what: string, before: number) => both(what, (c, d) => c.tokens < before / 1.5 && c.compactedAt !== undefined && c.compacting === undefined && d.foot.startsWith("Compacted"));
+
+  /** The window goes to another session and back, in the same box: nothing of the last one stands in it at any moment, and what was written there is back. */
+  let second: string | undefined;
+  const nextSession = async (computer: string, model: string): Promise<string> => {
+    const first = session!;
+    mkdirSync(join(ctx.userHome, "context-card-2"), { recursive: true });
+    second = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/context-card-2`, model }, 60_000)).session;
+    const field = await until("the message box", 20_000, () => find(".cl-agent-tab[data-place=main] textarea[data-moss-types-on]"));
+    await cdp.click(field.doc, field.x, field.y);
+    await cdp.send("Input.insertText", { text: "left here" }, field.doc);
+    // Every state the box is drawn in, as the page has it after each change, with when.
+    await cdp.evaluate(field.doc, `(() => {
+      const w = window.__box = { pressed: 0, seen: [], last: '', note() {
+        const t = document.querySelector('.cl-agent-tab[data-place=main]'), f = t && t.querySelector('textarea[data-moss-types-on]'); if (!f) return;
+        const named = (n) => (t.querySelector('[aria-label^="' + n + ': "]')?.getAttribute('aria-label') ?? '').slice(n.length + 2);
+        const s = { of: f.getAttribute('data-moss-types-on'), folder: named('Folder'), meter: t.querySelector('.cl-composer__meter') !== null, draft: f.value, high: Math.round(t.querySelector('.cl-composer').getBoundingClientRect().height) };
+        const k = JSON.stringify(s); if (k !== w.last) { w.last = k; w.seen.push({ at: performance.now(), ...s }); } } };
+      addEventListener('mousedown', () => { w.pressed = performance.now(); w.seen = []; w.last = ''; }, true);
+      new MutationObserver(w.note).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true }); return true; })()`);
+    const go = async (to: string, folder: string, draft: string): Promise<string> => {
+      await toSessionTab(ctx, to);
+      const read = async () => JSON.parse(String(await cdp.evaluate(field.doc, "(window.__box.note(), JSON.stringify(window.__box))"))) as { pressed: number; seen: { at: number; of: string; folder: string; meter: boolean; draft: string; high: number }[] };
+      const its = (b: Awaited<ReturnType<typeof read>>) => b.seen.filter((x) => x.of === `message:${to}`);
+      const b = await until(`${folder}'s box, read`, 20_000, async () => { const got = await read(); return its(got).some((x) => x.meter) ? got : undefined; }, async () => JSON.stringify(await read()));
+      const mine = its(b);
+      const wrong = mine.find((x) => x.folder !== folder || x.draft !== draft);
+      if (wrong !== undefined) fail(`going to the session in ${folder}, its box stood as ${JSON.stringify(wrong)}`);
+      const high = mine.map((x) => x.high);
+      return `${Math.round(mine[0]!.at - b.pressed)} ms after the press and read whole after ${Math.round(mine.find((x) => x.meter)!.at - b.pressed)} ms, ${Math.min(...high) === Math.max(...high) ? `${high[0]} px high throughout` : `${Math.min(...high)} to ${Math.max(...high)} px high`}`;
+    };
+    const there = await go(second, "context-card-2", "");
+    if (await drawn() !== undefined) fail("the last session's card still stands open");
+    return `another session's box was its own ${there}; back, with the words left there, ${await go(first, "context-card", "left here")}`;
+  };
 
   try {
     const home = (await rpc.request<{ computers: { name: string; link?: string }[] }>("computer.list", {})).computers.find((c) => c.link === "self") ?? fail("computer.list has no computer of its own");
@@ -117,11 +151,12 @@ export async function contextCardStep(ctx: ExampleCtx): Promise<string> {
     if (most < limit - room || most > limit || seen.at(-3)! >= limit - room) fail(`made short by itself at another size than the picked one (${limit}, ${room} kept free): ${seen.join(", ")}`);
     await both("the last number in the open card", (c) => c.tokens === seen.at(-1));
     done.push(`by itself at 80K: ${seen.slice(-3).join(", ")}`);
+    done.push(await nextSession(home.name, `${alphas.split("/")[0]}/${MODEL}`));
     return done.join("; ");
   } catch (err) {
     return fail(`${err instanceof Error ? err.message : String(err)} (passed before it: ${done.join("; ") || "nothing"})`);
   } finally {
-    if (session !== undefined) await rpc.request("session.stop", { id: session }).catch(() => undefined);
+    for (const id of [session, second]) if (id !== undefined) await rpc.request("session.stop", { id }).catch(() => undefined);
     await toSessionTab(ctx).catch(() => undefined);
   }
 }

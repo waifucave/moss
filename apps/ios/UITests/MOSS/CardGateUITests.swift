@@ -312,6 +312,39 @@ final class CardGateUITests: XCTestCase {
         app.terminate()
     }
 
+    /// A waiting card stands where the message field is (the design of 2026-12-24): its answers are in reach over the tabs, and no field takes the
+    /// keyboard over them. Answered, the field is back.
+    func testAWaitingCardStandsInTheMessageFieldsPlace() throws {
+        let app = launch(["-screen", "conversation", "-open", "alpha"])
+        let deny = app.buttons["Deny"].firstMatch, bar = app.descendants(matching: .any)["chrome-composer"].firstMatch
+        XCTAssertTrue(deny.waitForExistence(timeout: 30))
+        sleep(2)
+        XCTAssertTrue(deny.isHittable)
+        XCTAssertFalse(bar.textViews.firstMatch.exists || bar.textFields.firstMatch.exists, "a field stands beside the card")
+        deny.tap()
+        XCTAssertTrue(deny.waitForNonExistence(timeout: 10))
+        sleep(1)
+        XCTAssertTrue(bar.textViews.firstMatch.exists || bar.textFields.firstMatch.exists, "answered: the field is back")
+    }
+
+    /// Reading further up: the keyboard takes nobody to the end. (In a chat no card waits in: a card has the field's place.)
+    func testTheKeyboardLeavesWhoeverReadsFurtherUpWhereTheyAre() throws {
+        let app = launch(["-screen", "conversation", "-open", "ember"])
+        XCTAssertTrue(app.descendants(matching: .any)["chrome-composer"].firstMatch.waitForExistence(timeout: 30))
+        sleep(2)
+        for _ in 0..<8 { nudge(app, towardsTop: true) }
+        let bar = app.descendants(matching: .any)["chrome-composer"].firstMatch, top = topBarFrame(app).maxY
+        let words = app.staticTexts.allElementsBoundByIndex.first { $0.frame.minY > top + 40 && $0.frame.maxY < app.frame.height * 0.45 && $0.isHittable }
+        // By its words from now on: its place among the texts changes with the keyboard.
+        let said = try XCTUnwrap(words, "a line in the upper half").label
+        let read = app.staticTexts.matching(NSPredicate(format: "label == %@", said)).firstMatch, before = read.frame.minY
+        (bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        sleep(2)
+        print("IW read \(said.prefix(30)): \(before) then \(read.frame.minY)")
+        XCTAssertEqual(read.frame.minY, before, accuracy: 2)
+    }
+
     /// One question replaced by another while an option is picked: the new one shows nothing ticked, the app doesn't
     /// crash (the first had four options, the second two), and Submit has nothing to send until the person chooses again.
     func testAQuestionReplacedWhileAnOptionIsPickedStartsClean() throws {

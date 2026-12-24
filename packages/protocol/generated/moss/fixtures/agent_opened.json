@@ -1,0 +1,10 @@
+{
+  "type": "agent_opened",
+  "seq": 20,
+  "sessionId": "s_alpha",
+  "ts": 1781270008000,
+  "agent": "s_agent_1",
+  "backend": "codex",
+  "computer": "Studio",
+  "title": "Move the settings page"
+}

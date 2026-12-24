@@ -110,6 +110,9 @@ type Phase = "idle" | "listening" | "hearing";
 interface Rec {
   id: string;
   released: boolean;
+  /** Whom it is said to, and the box beside it: as it began, wherever the window has gone since. */
+  to: string | undefined;
+  into: ((words: string) => void) | undefined;
   /** Ended without the user's release: nothing is sent. */
   dropped?: boolean;
   writer?: WritableStreamDefaultWriter<Uint8Array>;
@@ -261,15 +264,16 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     if (text !== "") {
       if (send === undefined) return setNote(S.talkNoSend);
       // One send after this frame's press and release (the app's 30 s allowance).
-      if (session === undefined) return;
-      await Promise.resolve(api.host.call("talked", { session })).catch(() => undefined);
-      await send({ session }, { text }).catch(() => {
+      const { to, into } = rec;
+      if (to === undefined) return;
+      await Promise.resolve(api.host.call("talked", { session: to })).catch(() => undefined);
+      await send({ session: to }, { text }).catch(() => {
         // Not lost: they stand in the box, for him to send.
-        insert.current?.(text);
-        setNote(insert.current === undefined ? S.talkRefused : S.talkInBox);
+        into?.(text);
+        setNote(into === undefined ? S.talkRefused : S.talkInBox);
       });
     } else setNote(r?.note ?? S.talkNothing);
-  }, [api, send, session, hearing]);
+  }, [api, send, hearing]);
 
   /** A hold that ended without the user's release: closed, nothing heard, nothing sent. */
   const drop = useCallback((rec: Rec, why?: string) => {
@@ -290,7 +294,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
 
   const start = useCallback(async () => {
     if (current.current !== undefined) return;
-    const rec: Rec = { id: nextId(), released: false };
+    const rec: Rec = { id: nextId(), released: false, to: session, into: insert.current };
     current.current = rec;
     showing(rec.id);
     setNote(undefined);
@@ -335,7 +339,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
       setPhase("idle");
       setNote(S.talkRefused);
     }
-  }, [api, bot, whom, finish, drop, mark, showing]);
+  }, [api, bot, session, whom, finish, drop, mark, showing]);
 
   const end = useCallback(() => {
     const rec = current.current;
@@ -357,6 +361,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     setMode("dictate");
     mark({ voiceTalkSource: made !== undefined ? "test" : testBuild() ? "clip" : "mic", voiceTalkBytes: 0 });
     const source = made ?? defaultSource();
+    const into = insert.current;
     let bytes = 0;
     const d: Dictation = new Dictation({
       source: (sink) => source({ chunk: (pcm) => { mark({ voiceTalkBytes: (bytes += pcm.length) }); sink.chunk(pcm); }, end: () => sink.end() }),
@@ -371,7 +376,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
         return (await api.streams.open("talk", { meta: { ...whom, utterance } })).getWriter();
       },
       heard: hearing,
-      insert: (words) => insert.current?.(words),
+      insert: (words) => into?.(words),
       changed: (now, why) => {
         if (!live.current) return;
         setPhase(now);
@@ -421,6 +426,16 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     clearTimeout(was?.timer);
     cancel();
   }, [cancel]);
+
+  // The window went to another session: a dictation ends there, and its last words still go into the box it began in; a hold is dropped.
+  const at = useRef(session);
+  useEffect(() => {
+    if (at.current === session) return;
+    at.current = session;
+    dictation.current?.stop();
+    letGo();
+    setNote(undefined);
+  }, [session, letGo]);
 
   // Escape stops a dictation wherever the focus is, and nothing else then: the composer's own Escape would stop the session's work.
   const dictating = mode === "dictate" && phase === "listening";

@@ -230,9 +230,9 @@ const CONTAINED_ORIGINS: ReadonlySet<TurnOrigin> = new Set(["user", "task-notifi
 
 export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionContext, input: Record<string, unknown>, origin: TurnOrigin) => Promise<AgentStartClass> {
   return async (ctx, input, origin) => {
-    const refused = (message: string, more: { person?: string; quiet?: true } = {}): AgentStartClass => ({ kind: "refused", message, ...more });
-    // A limit is told to the bot with what it can do, and to the person in the conversation (never a silent failure).
-    const full = (why: string): AgentStartClass => refused(`Not started: ${why}.`, { person: `${why}.` });
+    const refused = (message: string): AgentStartClass => ({ kind: "refused", message });
+    // A limit is told to the bot, with what it can do.
+    const full = (why: string): AgentStartClass => refused(`Not started: ${why}.`);
     if (ctx.kind !== "bot" && ctx.kind !== "side-thread") return refused("Agent was refused: only a bot's own conversation starts agents, never an agent");
     // The agent is `worker`'s part before its first "/" (`splitWorker`); its model is the tool's to check.
     const backend = typeof input.worker === "string" ? splitWorker(input.worker).agent : "";
@@ -242,7 +242,7 @@ export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionCo
     const def = named === undefined ? undefined : o.definition?.(ctx, named);
     if (named !== undefined && def === undefined) return refused(`Agent was refused: no agent definition ${named.slice(0, 120)} (Glossary lists them as <plugin>:<id>)`);
     const unreadable = callRefusal(input);
-    if (unreadable !== undefined) return refused(`Not started: ${unreadable}.`, { quiet: true });
+    if (unreadable !== undefined) return refused(`Not started: ${unreadable}.`);
     const contained = await o.contained(backend);
     if (contained && !CONTAINED_ORIGINS.has(origin)) return refused(`Agent was refused: an agent starts only from the person's message, an agent's report or a routine's run, not from a ${origin} message`);
     if (!contained && (origin !== "user" || ctx.kind !== "bot")) {
@@ -255,7 +255,7 @@ export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionCo
     const tooMany = (now: number): AgentStartClass => {
       const names = running.slice(0, 20).map((t) => t.replace(/\s+/g, " ").trim().slice(0, 60)).filter((t) => t !== "").join(", ");
       const said = `${now} of ${limit} agents are running${names === "" ? "" : ` (${names})`}`;
-      return refused(`Not started: ${said}. Wait for one to finish (its report comes to you) or stop one with TaskStop, or ${RAISE_IT}.`, { person: `${said}. Stop one, or raise "${AGENTS_PER_BOT_TITLE}" in Settings.` });
+      return refused(`Not started: ${said}. Wait for one to finish (its report comes to you) or stop one with TaskStop, or ${RAISE_IT}.`);
     };
     if (running.length >= limit) return tooMany(running.length);
     const budget = o.starts.check(ctx.sessionId, side);
@@ -270,8 +270,7 @@ export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionCo
         ...(typeof input.computer === "string" && input.computer !== "" ? { computer: input.computer } : {}), ...(typeof input.effort === "string" && input.effort !== "" ? { effort: input.effort } : {}),
       }, { bot: ctx.botId, ...(o.look === undefined ? {} : { look: o.look }), ...(o.modelsOf === undefined ? {} : { modelsOf: o.modelsOf }), ...(o.botModel === undefined ? {} : { botModel: () => o.botModel!(ctx) }) });
     } catch (err) {
-      // The bot's to put right, at once: the person isn't told of each try.
-      return refused(`Not started: ${err instanceof Error ? err.message : String(err)}.`, { quiet: true });
+      return refused(`Not started: ${err instanceof Error ? err.message : String(err)}.`);
     }
     const computer = place.computer === "" ? ctx.computer : place.computer;
     // The call as it was checked is the call that runs.

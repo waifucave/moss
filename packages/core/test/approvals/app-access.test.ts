@@ -58,7 +58,7 @@ describe("the card", () => {
         { id: "always", kind: "approve", label: "Always allow" },
         { id: "session", kind: "approve", label: "Allow until MOSS restarts", more: true },
         { id: "once", kind: "approve", label: "Allow once", more: true },
-        { id: "refuse", kind: "deny", label: "Refuse", more: true },
+        { id: "refuse", kind: "deny", label: "Deny", more: true },
       ]);
       expect(c).toMatchObject({ kind: "tool", computer: "Studio", session: "s_alpha", bot: "alpha", access: "app", accessRow: "opensky:com.apple.TextEdit", expiresAt: null });
       expect(Object.keys(c.fields).sort()).toEqual(["computer", "title"]);

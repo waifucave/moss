@@ -64,12 +64,11 @@ describe("the answers' colours", () => {
     expect(palette).toHaveLength(11);
     expect(Object.fromEntries(palette) as object).toEqual(ANSWER_FILLS as object);
   });
-  test("a bot's yes wears its colour with letters that read on it; a black bot is white in dark", () => {
+  test("a bot's yes wears its bright colour in both looks, with letters that read on it; a black bot is white in dark", () => {
     const ember = answerColours({ name: "Luna", face: { color: "ember" } });
-    expect([ember.light.fill, ember.dark.fill]).toEqual(["#D15F0C", "#F4893A"]);
+    expect(ember).toEqual({ light: { fill: "#F4893A", ink: "#000000" }, dark: { fill: "#F4893A", ink: "#000000" } });
     expect(answerColours({ name: "Luna", face: { color: "ink" } })).toEqual({ light: { fill: "#141414", ink: "#FFFFFF" }, dark: { fill: "#FAFAFA", ink: "#000000" } });
     const html = page({ stands: "box", say, answers: ember });
-    expect(html).toContain("#D15F0C");
     expect(html).toContain("#F4893A");
   });
 });

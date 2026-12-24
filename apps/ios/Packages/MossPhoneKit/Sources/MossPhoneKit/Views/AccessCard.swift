@@ -7,6 +7,8 @@ public struct AccessAbout: Hashable, Sendable {
     public var question: String
     /// What to know about the app ("This app can run commands."), and how far "Always allow" reaches.
     public var lines: [String]
+    /// What the engine wants read before the answer (`Card.say.acts`): in view under the sentence.
+    public var open: [String] = []
     /// What the bot wants to do with it, in one sentence; nil from an engine that doesn't say.
     public var does: String?
     public var mark: Mark
@@ -25,14 +27,21 @@ public extension Card {
     /// Nil for any other card, and for a broken one: those keep the ordinary drawing.
     var about: AccessAbout? {
         guard let access, access == "app" || access == "foreground", broken == nil, fields["title"] != nil else { return nil }
+        func words(_ name: String) -> String? { if case .text(let t)? = fields[name], !t.isEmpty { t } else { nil } }
+        let acts = say?.line == nil ? [] : say?.acts ?? []
         var lines: [String] = []
-        if case .text(let t)? = fields["reason"], !t.isEmpty { lines.append(t) }
+        if let t = words("reason"), !acts.contains("reason") { lines.append(t) }
+        if let say, say.line != nil {
+            let told = say.said.union(["title", "what", "computer", "source", "reason"]).union(acts)
+            for name in fields.keys.sorted() where !told.contains(name) { if let t = words(name) { lines.append(say.labels[name].map { "\($0): \(t)" } ?? t) } }
+        }
         if let reach = say?.always, !reach.isEmpty { lines.append(reach) }
+        if say?.line != nil, let more = say?.words, !more.isEmpty { lines.append(more) }
         // No letter where the question asks something else about the person's browser ("Use MOSS's browser instead?"): the tile has its mark.
         let name = title.range(of: " to use ", options: .backwards).map { String(title[$0.upperBound...]) }
         var does: String?
         if let line = say?.line { does = line } else if case .text(let t)? = fields["what"], !t.isEmpty { does = t }
-        return AccessAbout(question: say?.title ?? title, lines: lines, does: does, mark: AccessAbout.mark(row: accessRow, kind: access), letter: name.map { AccessAbout.letter(of: $0) } ?? "")
+        return AccessAbout(question: say?.title ?? title, lines: lines, open: acts.compactMap(words), does: does, mark: AccessAbout.mark(row: accessRow, kind: access), letter: name.map { AccessAbout.letter(of: $0) } ?? "")
     }
 }
 
@@ -123,15 +132,18 @@ struct AccessCard: View {
 
     private var several: Bool { shown.count > 1 && !rest.isEmpty }
 
+    /// Without other answers there can still be more to know.
+    private var opens: Bool { !rest.isEmpty || (about.does != nil && !about.lines.isEmpty) }
+
     @ViewBuilder private var toggle: some View {
-        if !rest.isEmpty {
+        if opens {
             Button {
                 let open = !more
                 withAnimation(.snappy(duration: 0.2)) { pressed = open }
                 if open { cardOpened() }
                 moved = true
             } label: {
-                HStack(spacing: 4) { Text("More options"); MossGlyph(more ? .chevronUp : .chevronDown, size: 16) }
+                HStack(spacing: 4) { Text(rest.isEmpty ? "Details" : "More options"); MossGlyph(more ? .chevronUp : .chevronDown, size: 16) }
                     .foregroundStyle(Theme.subtle).frame(minHeight: 44).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -148,7 +160,10 @@ struct AccessCard: View {
                         Text(Sealed.visible(about.question)).font(.headline).fixedSize(horizontal: false, vertical: true)
                             .overlay(alignment: .top) { Color.clear.frame(height: 12).whenSeen(onSighted).id(card.hash) }
                     }
-                    if let does = about.does { Text(Sealed.visible(does)).font(.body).fixedSize(horizontal: false, vertical: true) } else { small }
+                    if let does = about.does {
+                        Text(Sealed.visible(does)).font(.body).fixedSize(horizontal: false, vertical: true)
+                        small(about.open)
+                    } else { small(about.lines) }
                 }
             }
             if let note {
@@ -174,7 +189,7 @@ struct AccessCard: View {
                         ForEach(shown) { answer($0) }
                     }
                 }
-                if more, about.does != nil { small }
+                if more, about.does != nil { small(about.lines) }
                 if more { VStack(spacing: 8) { ForEach(rest) { answer($0, wide: true) } } }
             }
         }
@@ -190,9 +205,9 @@ struct AccessCard: View {
     }
 
     /// What to know about the app, and how far "Always allow" reaches: with the other answers, where the card says what the bot wants.
-    private var small: some View {
+    private func small(_ lines: [String]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            ForEach(about.lines, id: \.self) { line in
+            ForEach(lines, id: \.self) { line in
                 Text(Sealed.visible(line)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -203,10 +218,10 @@ struct AccessCard: View {
         let yes = option.kind == .approve, quiet = option.kind == .deny, rests = busy || moved || card.away != nil || !ready(option)
         return Button { onAnswer(option) } label: {
             Text(Sealed.visible(option.label)).frame(maxWidth: wide || typeSize.isAccessibilitySize ? .infinity : nil)
-                .foregroundStyle(quiet || (yes && rests) ? Theme.subtle : yes ? CardPalette.reply(accent, .ink) : Color.primary)
+                .foregroundStyle(quiet || (yes && rests) ? Theme.subtle : yes ? CardPalette.answer(accent, .ink) : Color.primary)
         }
         .modifier(CardButtonLook(filled: yes, rests: card.away != nil))
-        .tint(quiet ? Theme.subtle : CardPalette.reply(accent))
+        .tint(quiet ? Theme.subtle : CardPalette.answer(accent))
         .disabled(rests)
         .accessibilityHint(quiet ? "Refuses this request" : "Approves this request")
     }

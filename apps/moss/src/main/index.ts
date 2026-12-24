@@ -14,7 +14,7 @@ import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { accessCardOf, BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
+import { shortAccessCardOf, BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
@@ -569,7 +569,7 @@ async function hardenSession(ses: Session): Promise<void> {
     const bot = card.bot !== undefined ? engine.view().bots.find((b) => b.id === card.bot) : undefined, botName = bot?.name, stands = cardStands.get(token);
     const summary = summarizeCard(card, botName, app.getPath("home"));
     const always = alwaysSentence(card, botName, app.getPath("home"));
-    const access = accessCardOf(card);
+    const access = shortAccessCardOf(card);
     if (access !== undefined) await engine.appIcons.ready(card);
     const icon = access === undefined ? undefined : engine.appIcons.of(card);
     const html = ownCardPage({

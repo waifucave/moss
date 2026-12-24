@@ -524,7 +524,7 @@ function Beside({ since, messages, asker, askerName, accent, line }: { since: st
 }
 
 /** The soft edge of a conversation: what scrolls under it blurs a little more with each step (window.css). */
-export const SoftEdge = ({ at }: { at: "top" | "foot" }) => <div className={`soft-edge soft-edge--${at}`} aria-hidden="true"><i /><i /><i /></div>;
+export const SoftEdge = ({ at }: { at: "top" | "foot" }) => <div className={`soft-edge soft-edge--${at}`} aria-hidden="true"><i /><i /></div>;
 
 /** Older messages before the ones shown, each once (a message that came live while a page was read is not doubled). */
 export function merge(older: readonly Shown[], now: readonly Shown[]): Shown[] {
@@ -869,7 +869,7 @@ function WrittenStep({ words }: { words: string }) {
       now.current = { words, there: words, widths: now.current.words === words ? now.current.widths : [], wide: el.offsetWidth };
     };
     const calm = (): boolean => (faceMotion.calm ?? matchMedia("(prefers-reduced-motion: reduce)").matches) || !seen.current || document.visibilityState === "hidden";
-    /** The light is drawn in the frames the faces draw in, and there is none while it is away: it costs no picture of its own. */
+    /** The light is drawn on the faces' own clock, and there is none while it is away. */
     const light = (): void => {
       const since = performance.now(), stands = (at: number): void => box.style.setProperty("--shine", `${(at * 100).toFixed(1)}%`);
       let slot = -1;

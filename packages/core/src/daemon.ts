@@ -5515,6 +5515,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     });
     // A bot's own plugin that the crash rules stop tells that bot, once per stop (crash-notice.ts).
     const notices = crashNotices({ host: pluginHost.host, registry: opened.registry, bots: () => daemonParts?.bots?.bots, log: (line) => console.error(line) });
+    // Which plugins' code runs, for whoever reads the log: a process is named by the plugin it began with alone.
+    const stopRunLines = pluginHost.host.watch((s) => { if (s.state === "running") console.error(`[plugin-host] ${s.pluginId} is running`); });
     const grantsHost = pluginHost;
     // A pick added or taken back: a host that runs programs, and the plugin's stdio servers, start again with it in
     // their fence (an added one once their calls end).
@@ -5535,7 +5537,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         }
       },
     });
-    stopRegistryEvents = () => { stopEvents(); stopConnects(); stopGrantDrops(); notices.stop(); stopGrantRefence(); activeNotices.close(); suggestions?.close(); };
+    stopRegistryEvents = () => { stopEvents(); stopConnects(); stopGrantDrops(); notices.stop(); stopRunLines(); stopGrantRefence(); activeNotices.close(); suggestions?.close(); };
     glossary = new GlossaryIndex({ registry: opened.registry });
     const notifyRouter = pluginHost.gate;
     // What a plugin runs outside its module, ended before a removal moves its data folder (`plugin.remove`, and the start's
@@ -6028,6 +6030,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       pluginTriggers: {
         arm: async (type, routine, fields) => (pluginHost?.triggers ?? notStartedHost()).arm(type, routine, fields),
         disarm: async (type, routine) => (pluginHost?.triggers ?? notStartedHost()).disarm(type, routine),
+        uses: (type, routine, on) => pluginHost?.triggers.uses(type, routine, on),
       },
       // The session panels' reads (sessions/panel-reads.ts): a model's context window from the catalog; and the plugin
       // MCP servers a session gets (the driver's own list), with how many belong to a plugin that has sign-ins and none
@@ -6371,8 +6374,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             // A provider by the name MOSS's own catalog gives it; one a plugin brought is a field.
             providerName: (provider) => { const n = credentialDisplayNameFor(provider); return n === provider ? undefined : trustedTitleName({ kind: "engine" }, n); },
           }),
-          // A refused Agent start leaves one engine record in the conversation, for the person (`agent_start_refused`).
-          recordCore: (sessionId, event) => void side()?.host.recordCore(sessionId, event),
           // A bot's command that needs the person raises its card and doesn't hold the turn (bots/deferred-commands.ts).
           // Once the person allows one on its card, it runs by itself in the background (lane M16), through `approvedRuns`.
           ...(broker === undefined ? {} : { deferred: waitingCommands ??= deferredCommands({
@@ -6388,6 +6389,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           }) }),
           bundledTool,
           toolPlugin,
+          pluginTitle: (id) => { const r = registry.get(id); const n = typeof r?.name === "string" ? r.name : r?.name?.en; return n === undefined ? undefined : trustedTitleName({ kind: "plugin", record: r }, n); },
           // The site the session's own browser tab is on (a bot's tab, or a user's coding session's own, which has no bot),
           // for the one card its acting calls ask per bot (or for the user's coding sessions) and site.
           browserElement: (ctx, ref) => readElements.get(ctx.sessionId, ref),
@@ -6774,7 +6776,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               req.fields.computer = { type: "code", code: `runs on ${said(q.computer, 80)}` };
               req.cardAlways = true;
               delete req.ruleKey;
-              req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+              req.words = { ...req.words, acts: ["reason"] };
+              req.options = [{ id: "approve", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }];
               const decision = await broker.request(req, { signal: q.signal });
               return decision.allowed;
             },

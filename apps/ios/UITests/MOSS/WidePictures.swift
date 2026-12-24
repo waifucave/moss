@@ -1,0 +1,55 @@
+import XCTest
+
+/// MOSS on an iPad on its side, for the picture job alone (Scripts/pictures.sh, `wide-`): only a test can turn the simulator.
+@MainActor
+final class WidePictures: XCTestCase {
+    private let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+    private var look = "light"
+
+    private func identified(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: id).firstMatch }
+    private func open(_ arguments: [String], until id: String) throws {
+        app.launchArguments = arguments + ["-stillMotion"] + (look == "dark" ? ["-dark"] : [])
+        // Each begins upright and is turned, as an iPad is.
+        XCUIDevice.shared.orientation = .portrait
+        app.launch()
+        XCTAssertTrue((id == "Settings" ? app.staticTexts[id].firstMatch : identified(id)).waitForExistence(timeout: 40), id)
+        Thread.sleep(forTimeInterval: 2)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 3)
+    }
+    private func shot(_ name: String) throws {
+        Thread.sleep(forTimeInterval: 1)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("moss-wide-\(name)-\(look).png")
+        try XCUIScreen.main.screenshot().pngRepresentation.write(to: url, options: .atomic)
+    }
+
+    func testPictures() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "drawn on an iPad")
+        continueAfterFailure = true
+        for look in ["light", "dark"] {
+            self.look = look
+            for bot in ["ember", "luna"] {
+                try open(["-screen", "conversation", "-open", bot], until: "chrome-composer")
+                if bot == "ember" {
+                    // Launched upright and turned: the end is still in sight, over the message box.
+                    let last = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'platform 3, not 5'")).firstMatch
+                    XCTAssertTrue(last.exists && last.frame.maxY <= identified("chrome-composer").frame.minY + 1, "the newest message is under the message box after the turn")
+                }
+                try shot("chat-\(bot)")
+            }
+            try open(["-screen", "conversation", "-scenario", "cardKinds", "-open", "alpha", "-kind", "0", "-kindColour", "ember"], until: "conversation-transcript")
+            try shot("permission-card")
+            try open(["-screen", "conversation", "-scenario", "fileStates", "-open", "alpha"], until: "chrome-composer")
+            try shot("file-states")
+            try open(["-screen", "settings"], until: "Settings")
+            try shot("settings")
+            try open(["-screen", "conversation", "-open", "alpha"], until: "chrome-composer")
+            app.buttons["side-open"].firstMatch.tap()
+            try shot("strip")
+            for entry in ["Library", "Routines"] {
+                let row = identified("side-\(entry)")
+                if row.waitForExistence(timeout: 5) { row.tap(); try shot("strip-\(entry.lowercased())") }
+            }
+        }
+    }
+}

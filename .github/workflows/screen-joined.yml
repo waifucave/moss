@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "page: only a page of another environment in the browser panel; sessions: only its sessions and their cards in the window (both without the screen's own checks); screen: only the screen, watched and driven from the panel; start: none of these, but what MOSS's own programs use after a start with nobody there; start-profile: that, and where the engine itself spends it; start-packaged: the same of the engine as the release lays it out"
+        description: "page: only a page of another environment in the browser panel; sessions: only its sessions and their cards in the window (both without the screen's own checks); screen: only the screen, watched and driven from the panel; start: none of these, but what MOSS's own programs use after a start with nobody there; start-profile: that, and where the engine and the app spend it; start-packaged: the same of the engine as the release lays it out"
         type: string
         default: ""
 
@@ -66,6 +66,10 @@ jobs:
           pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
           [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js" || node "$pkg/install.js"
           test -f "$pkg/path.txt"
+      # As a person has it: without it the plugin's program only ends, at every start, and is never listed.
+      - name: OpenSky's runtime
+        timeout-minutes: 5
+        run: bun plugins/moss/plugins/opensky/scripts/fetch-runtime.ts
       - name: Start it twice, and look on
         timeout-minutes: 10
         run: mkdir -p /private/tmp/st && TMPDIR=/private/tmp/st bun scripts/acceptance/start-cost.ts ${{ inputs.only == 'start-profile' && '--profile' || '' }}

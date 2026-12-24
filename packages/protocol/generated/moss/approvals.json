@@ -509,6 +509,27 @@
                         "minLength": 1,
                         "maxLength": 64
                       }
+                    },
+                    "title": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "line": {
+                      "type": "string",
+                      "maxLength": 1000
+                    },
+                    "acts": {
+                      "maxItems": 32,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      }
+                    },
+                    "words": {
+                      "type": "string",
+                      "maxLength": 300
                     }
                   },
                   "required": [
@@ -1053,6 +1074,27 @@
                       "minLength": 1,
                       "maxLength": 64
                     }
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "line": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "acts": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  },
+                  "words": {
+                    "type": "string",
+                    "maxLength": 300
                   }
                 },
                 "required": [
@@ -2041,6 +2083,27 @@
                       "minLength": 1,
                       "maxLength": 64
                     }
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "line": {
+                    "type": "string",
+                    "maxLength": 1000
+                  },
+                  "acts": {
+                    "maxItems": 32,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  },
+                  "words": {
+                    "type": "string",
+                    "maxLength": 300
                   }
                 },
                 "required": [

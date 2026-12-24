@@ -125,9 +125,10 @@ import { agentCheckContext } from "./plugin-reach";
 import { remoteReadsFolder, rootCovered, runLaterByName } from "../fence/sandbox-settings";
 import { writable } from "./sandbox/writers";
 import { UNCLASSIFIED_TOOL_KIND, stallLimitFor } from "../contracts/agent-backend";
-import { titleWithName } from "../approvals/title-name";
+import { nameInLine, titleWithName } from "../approvals/title-name";
 import { AGENT_TITLES } from "../approvals/card-words";
 import { spokenLine } from "../talks/spoken-line";
+import { verbs } from "../approvals/verbs";
 
 const realOf = (read: () => string): string | undefined => { try { return read(); } catch { return undefined; } };
 const hostOsOf = (): "macos" | "windows" | "linux" => (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
@@ -1042,7 +1043,25 @@ export class AgentManager {
   }
 
   async start(req: AgentRequest): Promise<StartedAgent> {
-    return await this.#madeBefore(req) ?? this.#start(req, undefined, req.id);
+    const started = await this.#madeBefore(req) ?? await this.#start(req, undefined, req.id);
+    if (req.caller.kind === "bot") this.#showIn(req.caller.session, req, started);
+    return started;
+  }
+
+  /** The card of an agent a bot started, in the conversation that started it, once it is up. One that didn't come up leaves nothing there:
+   *  its bot is told. */
+  #showIn(session: string, req: AgentRequest, started: StartedAgent): void {
+    const show = (): void => {
+      const v = this.#o.host.get(started.sessionId);
+      const title = (v?.title ?? req.title)?.trim();
+      const folder = this.#o.tree.resolve(req.root);
+      const computer = v?.computer ?? req.computer ?? (folder.area === "home" ? folder.computer : this.#o.computer);
+      try {
+        (this.#o.host as Partial<Pick<DurableSessionHost, "recordCore">>).recordCore?.(session, { type: "agent_opened", agent: started.sessionId, backend: req.backend, computer, ...(title ? { title: title.slice(0, 200).toWellFormed() } : {}) });
+      } catch { /* the conversation is gone */ }
+    };
+    if (started.up === undefined) show();
+    else void started.up.then((u) => { if (u.up) show(); }, () => undefined);
   }
 
   /** The session this start made before, with what is left of the start: the engine may have ended before the person's first words were in it. */
@@ -2248,6 +2267,8 @@ export class AgentManager {
       origin: e.driver.currentOrigin() ?? "agent",
       computers: [e.computer],
       effect: "other",
+      words: { title: titleWithName({ kind: "bundled", bundled: this.#o.bundledPlugin?.(e.backend.pluginId) === true }, name, (n) => `Download ${n}'s adapter?`, "Download an agent's adapter?"), does: `download the code from npm that ${nameInLine(name) ?? "an agent"} needs, and run it`, acts: ["source"] },
+      options: verbs("Download"),
       fields: {
         // The agent's name comes from a plugin or a registry entry, so it is a row of its own (a name), never a word of the engine's sentence.
         title: { type: "text", text: titleWithName({ kind: "bundled", bundled: this.#o.bundledPlugin?.(e.backend.pluginId) === true }, name, (n) => `Download ${n}'s adapter?`, "Download an agent's adapter from npm?") },
@@ -2296,6 +2317,7 @@ export class AgentManager {
       origin: e.driver.currentOrigin() ?? "agent",
       computers: [e.computer],
       effect: "other",
+      words: { title: titleWithName({ kind: "bundled", bundled: this.#o.bundledPlugin?.(e.backend.pluginId) === true }, name, (n) => `Start ${n}?`, "Start an agent?"), does: `download code from npm and start ${nameInLine(name) ?? "an agent"} with it${facts.sandboxed ? "" : ", without a sandbox"}`, acts: ["source"] },
       fields: {
         title: { type: "text", text: titleWithName({ kind: "bundled", bundled: this.#o.bundledPlugin?.(e.backend.pluginId) === true }, name, (n) => `Start ${n}?`, "Start an agent with code downloaded from npm?") },
         what: { type: "text", text: `The agent below needs an adapter that MOSS doesn't have yet. If you say yes, MOSS downloads the package named below from npm (code from npm that MOSS will run, not MOSS's own) and starts the agent${facts.sandboxed ? "" : " without a sandbox"}. ${risk}While it runs, it could read MOSS's logins and approve its own cards.${facts.sandboxed || !this.#readRulesHeld() ? "" : " It is not held to your read rules either: it can read a file you ruled out. Once started, the bot can keep sending it requests while it runs."} Nothing is downloaded unless you say yes, and nothing is started.` },
@@ -2537,6 +2559,10 @@ export class AgentManager {
       origin: e.driver?.currentOrigin() ?? "agent",
       computers: [e.computer],
       effect: "other",
+      words: {
+        title: titleWithName({ kind: "bundled", bundled: this.#o.bundledPlugin?.(e.backend.pluginId) === true }, name, (n) => sandboxed ? `Start an untested ${n}?` : `Start ${n} without a sandbox?`, sandboxed ? "Start an untested agent?" : "Start an agent without a sandbox?"),
+        does: sandboxed ? `start a version of ${nameInLine(name) ?? "an agent"} that MOSS hasn't tested` : `start ${nameInLine(name) ?? "an agent"} without a sandbox MOSS can count on`, acts: nameInLine(name) === undefined ? ["source"] : [],
+      },
       fields: {
         // The agent's name stands in the title only where it may (`titleWithName`: MOSS's own and its bundled plugins'); it is
         // always a row of its own, marked as a name.
@@ -2695,6 +2721,8 @@ export class AgentManager {
       // there would answer the bot's own calls too. Without a rule key the card offers no "always".
       ...(e.bot !== undefined || ruleKeyOf(e.backend.id, ask) === undefined ? {} : { ruleKey: ruleKeyOf(e.backend.id, ask)! }),
       fields: cardFields(e, ask),
+      // What the agent says its command is for: the card's sentence, which says whose word it is.
+      ...(effect === "execute" ? { words: { described: { text: (ask.rawInput as { description?: unknown } | undefined)?.description } } } : {}),
       agent: {
         backend: e.backend.id,
         toolCallId: ask.toolCallId,

@@ -97,7 +97,7 @@ describe("a terminal's pairing and removal, and the person's apps", () => {
     expect(a.broker.cards().find((c) => c.id === rm.card)?.change).toBe("device-revoke");
     // In the words of the button that raised it; the device's name stands on its row, never in the question.
     const asked = a.broker.cards().find((c) => c.id === rm.card)!;
-    expect([asked.fields.title, asked.options]).toEqual([{ type: "text", text: "Remove this device?" }, [{ id: "approve", kind: "approve", label: "Remove" }, { id: "deny", kind: "deny", label: "Keep it" }]]);
+    expect([asked.fields.title, asked.options]).toEqual([{ type: "text", text: "Remove this device?" }, [{ id: "approve", kind: "approve", label: "Remove" }, { id: "deny", kind: "deny", label: "Keep" }]]);
     expect(a.registry.get(b.key.id)?.revokedAt).toBeUndefined();
     // A wrong word from the terminal ends a pairing with no card.
     const v2 = (await a.call("device.pair.begin", {}, terminal)) as { pairingId: string; qr: string };
