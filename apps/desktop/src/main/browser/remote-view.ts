@@ -43,13 +43,15 @@ export interface RemoteViewDeps {
 }
 
 interface Picture { stream?: unknown; format?: unknown; width?: unknown; height?: unknown; data?: unknown }
-interface Open { view: string; tab: string; stream?: string; vp: RemoteViewport; opening: boolean; closed: boolean; pictured?: boolean }
+interface Open { view: string; tab: string; stream?: string; vp: RemoteViewport; opening: boolean; closed: boolean; pictured?: boolean; /** Input waiting for the call before it. */ typed: TabInputEvent[]; sending?: boolean }
 
 const SHOWN_HERE = (t: TabView) => t.place === "shown";
 /** A tab that runs in another environment's browser: shown here as its live picture whoever runs this computer's own pages. */
 const isAway = (id: string) => id.startsWith(AWAY_TAB_PREFIX);
 /** How much pasted text goes in one input event (a line on the link is at most 4 KiB), and at most. */
 const PASTE_PIECE = 600, PASTE_MAX = 100_000;
+/** How much text, and how many events, go in one call (its schema takes 256 events). */
+const CALL_TEXT = 24_000, CALL_EVENTS = 200;
 
 export class RemoteViews {
   readonly #tabs = new Map<string, TabView>();
@@ -151,7 +153,7 @@ export class RemoteViews {
     const vp = this.deps.makeViewport();
     vp.place(target);
     vp.setLoading?.(tab.loading);
-    const o: Open = { view, tab: tab.id, vp, opening: true, closed: false };
+    const o: Open = { view, tab: tab.id, vp, opening: true, closed: false, typed: [] };
     this.#open.set(view, o);
     vp.onInput((ev, focused) => this.#input(o, ev, focused));
     const size = { width: Math.max(16, Math.round(target.bounds.width)), height: Math.max(16, Math.round(target.bounds.height)) };
@@ -191,14 +193,37 @@ export class RemoteViews {
     if (t === undefined) return;
     // The person's own press in the panel's own frame, or nothing (remote-input.ts).
     if (!o.vp.real.takes(t, focused)) { this.deps.log?.(`browser: input to the host's tab ${o.tab} refused (${t.kind}: no real press in the panel)`); return; }
-    const events: TabInputEvent[] = [t];
-    void this.deps.request("browser.view.input", { stream: o.stream, events }).catch(() => undefined);
+    this.#send(o, [t]);
+  }
+
+  /** One call at a time, and what comes meanwhile goes together in the next: the engine may take up two calls at once, and a letter would
+   *  overtake the one before it. A pointer that only moves on needs its last place alone. */
+  #send(o: Open, events: readonly TabInputEvent[]): void {
+    for (const e of events) {
+      const last = o.typed.at(-1);
+      if (e.kind === "mouse" && e.type === "move" && last?.kind === "mouse" && last.type === "move") o.typed.pop();
+      o.typed.push(e);
+    }
+    if (o.sending === true) return;
+    o.sending = true;
+    void (async () => {
+      while (o.typed.length > 0 && !o.closed && o.stream !== undefined) {
+        let n = 0, text = 0;
+        while (n < Math.min(o.typed.length, CALL_EVENTS)) {
+          const e = o.typed[n]!;
+          text += e.kind === "ime" ? e.text.length : 0;
+          if (n > 0 && text > CALL_TEXT) break;
+          n++;
+        }
+        await this.deps.request("browser.view.input", { stream: o.stream, events: o.typed.splice(0, n) }).catch(() => undefined);
+      }
+    })().finally(() => { o.sending = false; });
   }
 
   /** The person's paste into a page of another environment, whose own clipboard isn't theirs: the text of theirs, as if typed. */
   #paste(o: Open, focused: boolean): void {
     if (!focused || !o.vp.real.pasted()) { this.deps.log?.(`browser: a paste into the tab ${o.tab} refused (no real key in the panel)`); return; }
-    void this.deps.clipboardText?.().then(async (text) => {
+    void this.deps.clipboardText?.().then((text) => {
       const all = text.slice(0, PASTE_MAX);
       const events: TabInputEvent[] = [];
       for (let at = 0; at < all.length;) {
@@ -208,7 +233,7 @@ export class RemoteViews {
         events.push({ kind: "ime", text: all.slice(at, end) });
         at = end;
       }
-      if (events.length > 0 && !o.closed && o.stream !== undefined) await this.deps.request("browser.view.input", { stream: o.stream, events });
+      if (events.length > 0 && !o.closed && o.stream !== undefined) this.#send(o, events);
     }).catch(() => undefined);
   }
 }
