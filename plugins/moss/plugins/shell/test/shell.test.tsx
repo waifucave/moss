@@ -97,6 +97,7 @@ const COMPONENTS: Record<string, EntryComponent> = {
       <button type="button" onClick={() => (props.onOpenPanel as (k: string) => void)("diff")}>open the changes</button>
       <button type="button" onClick={() => (props.onOpenAgent as (id: string) => void)("agent-1")}>open the agent</button>
       <button type="button" onClick={() => (props.onOpenAddress as (url: string) => void)("http://localhost:5173/")}>open the server</button>
+      <button type="button" onClick={() => (props.onShowMessage as (seq: number) => void)(42)}>go to the answer</button>
     </>
   ),
   Settings: stub("main:settings"),
@@ -912,6 +913,18 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     await act(async () => { browserHost!.onFocused(); });
     await act(() => settle(20));
     expect(browserHost!.focus).toBe(false);
+  });
+
+  test("a pinned answer in the column is gone to in the conversation beside it, each press anew; another tab, and it is not gone to again", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["session"] }, [
+      entry("moss/linked", "panel", "LinkedColumn", { key: "session", when: { session: "coding" }, enabledAt: 5, source: "installed" }),
+    ]);
+    const press = async () => { fireEvent.click(screen.getByRole("button", { name: "go to the answer", hidden: true })); await act(() => settle(20)); };
+    expect(stubText("conversation")).not.toContain('"at"');
+    await press();
+    expect(stubText("conversation")).toContain('"at":{"seq":42,"ask":1}');
+    await press();
+    expect(stubText("conversation")).toContain('"at":{"seq":42,"ask":2}');
   });
 
   test("the column opens a server's address in a browser tab of its own; the tab already on that server comes forward", async () => {

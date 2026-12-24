@@ -1,4 +1,4 @@
-import { iconComponent, MossBrandMark } from "@waifucave/moss-plugin-sdk/ui";
+import { iconComponent, MossBrandMark, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 
 export const IconCheck = iconComponent("check", 16, "cl-conv-icon");
 export const IconCross = iconComponent("close", 16, "cl-conv-icon");
@@ -23,6 +23,7 @@ export const IconSparkles = iconComponent("spark", 16, "cl-conv-icon");
 export const IconImage = iconComponent("image", 16, "cl-conv-icon");
 export const IconArrowDown = iconComponent("arrow-down", 16, "cl-conv-icon");
 export const IconBranch = iconComponent("branch", 16, "cl-conv-icon");
+export const IconPin = ({ selected }: { selected: boolean }) => <MossIcon name="pin" size={16} className="cl-conv-icon" selected={selected} />;
 export const IconSideChat = iconComponent("chats", 16, "cl-conv-icon");
 export const IconSendOn = iconComponent("reply", 16, "cl-conv-icon");
 export const IconMessage = iconComponent("chat", 16, "cl-conv-icon");
