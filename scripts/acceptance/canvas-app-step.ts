@@ -421,6 +421,11 @@ async function canvasMaterial(s: Ctx, canvas: Doc, reduced: boolean) {
   if (reduced && (state.bar !== "none" || !state.side.startsWith("rgb("))) s.x.fail("reduced transparency must give the sidebar a solid fill and turn off the bar blur");
 }
 
+/** The window's own buttons where the system draws them over the page: the width of the page, and where the free part of its title bar ends. */
+async function windowButtons(s: Ctx): Promise<{ page: number; free: number | null; window: number }> {
+  return rootDoc(s).eval(`(() => { const o = navigator.windowControlsOverlay, r = o?.visible ? o.getTitlebarAreaRect() : null; return { page: innerWidth, free: r === null ? null : r.x + r.width, window: outerWidth }; })()`);
+}
+
 async function plusRow(s: Ctx, cp: CpState): Promise<string> {
   const { x, c } = s;
   const canvas = await canvasDoc(s);
@@ -434,18 +439,24 @@ async function plusRow(s: Ctx, cp: CpState): Promise<string> {
   await canvasMaterial(s, canvas, false);
   // One bar: the window's own, its title the canvas's count of sessions, a plain + at its right end named New session; the canvas has no
   // bar of its own, no zoom buttons and no Fit, and runs up under the window's bar (frosted).
-  const bar = await canvas.eval<{ bars: number; title: boolean; plus: { name: string | null; tip: string | null; text: string; right: number; barRight: number } | null; line: string | null; zoom: number; under: number | null; frost: string }>(`(() => {
+  const bar = await canvas.eval<{ bars: number; title: boolean; plus: { name: string | null; tip: string | null; text: string; right: number; barRight: number; kept: number } | null; line: string | null; zoom: number; under: number | null; frost: string }>(`(() => {
     const bar = document.querySelector('.cl-window__bar'); const plus = bar?.querySelector('.cv-plus'); const line = bar?.querySelector('.cv-barline [role=status]');
     const cv = document.querySelector('section.cv'); const main = document.querySelector('.cl-window__main');
     return { bars: document.querySelectorAll('.cl-window__bar, .cv-bar').length, title: !!bar?.querySelector('.cl-window__title'),
-      plus: plus ? { name: plus.getAttribute('aria-label'), tip: plus.getAttribute('title'), text: plus.textContent.trim(), right: plus.getBoundingClientRect().right, barRight: bar.getBoundingClientRect().right } : null,
+      plus: plus ? { name: plus.getAttribute('aria-label'), tip: plus.getAttribute('title'), text: plus.textContent.trim(), right: plus.getBoundingClientRect().right, barRight: bar.getBoundingClientRect().right, kept: parseFloat(getComputedStyle(bar).getPropertyValue('--cl-safe-right')) || 0 } : null,
       line: line ? line.textContent : null, zoom: [...document.querySelectorAll('button')].filter((b) => /zoom|^fit/i.test(b.getAttribute('aria-label') || b.textContent.trim())).length,
       under: cv && main ? Math.round(cv.getBoundingClientRect().top - main.getBoundingClientRect().top) : null, frost: bar ? getComputedStyle(bar).backdropFilter : '' }; })()`);
   if (bar.bars !== 1) x.fail(`the start page has ${bar.bars} bars, not one`);
   if (bar.title) x.fail("the window's bar still shows the shell's own title on the canvas");
   if (bar.plus === null) x.fail("no + on the window's bar");
   if (bar.plus!.name !== "New session" || bar.plus!.tip !== "New session" || bar.plus!.text !== "") x.fail(`the bar's + isn't a plain + named New session: ${JSON.stringify(bar.plus)}`);
-  if (bar.plus!.barRight - bar.plus!.right > 24) x.fail(`the bar's + isn't at its right end (${Math.round(bar.plus!.barRight - bar.plus!.right)} px from it)`);
+  // Its right end is the window's edge on a Mac, and the window's own buttons where the system draws them over the page (Windows, Linux).
+  const buttons = await windowButtons(s);
+  const { barRight, right, kept } = bar.plus!;
+  console.log(`CODE_BAR ${JSON.stringify({ barRight, right, kept, ...buttons })}`);
+  // (Three buttons of 46. The page's own width can be a pretended one here, after the pictures, so the room kept may be more; never less.)
+  if (process.platform === "win32" && (buttons.free === null || kept < 130)) x.fail(`the bar keeps ${Math.round(kept)} px free for the window's own buttons, which are drawn over it (${JSON.stringify(buttons)})`);
+  if (barRight - kept - right > 24 || right > barRight - kept) x.fail(`the bar's + isn't at its right end (${Math.round(barRight - right)} px from the window's edge, where ${Math.round(kept)} are kept for the window's own buttons)`);
   if (bar.line === null || !/^(No sessions|\d+ sessions?)$/.test(bar.line)) x.fail(`the bar's line isn't the canvas's count: ${JSON.stringify(bar.line)}`);
   if (bar.zoom !== 0) x.fail(`${bar.zoom} zoom or Fit buttons still show`);
   if (bar.under !== 0) x.fail(`the canvas starts ${bar.under} px below the main column's top, not under the bar`);

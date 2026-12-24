@@ -260,7 +260,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
             onArchive: () => does.onOrganize!(session.id, { archived: !session.archived }),
           } : {})}
           {...(does.onCopy ? { onCopyId: () => does.onCopy!(session.id), ...(session.branch ? { onCopyBranch: () => does.onCopy!(session.branch!) } : {}) } : {})}
-          {...(does.onDelete ? { onDelete: () => does.onDelete!(session.id) } : {})}
+          {...(does.onDelete ? { onDelete: () => does.onDelete!(session.id), ...(does.isOut && session.computer !== undefined ? { isOut: () => does.isOut!(session.computer!) } : {}) } : {})}
         />
       )}
     </li>

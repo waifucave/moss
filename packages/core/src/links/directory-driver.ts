@@ -34,7 +34,7 @@ export interface DirectoryDriverOptions {
 
 export class DirectoryDriver {
   readonly #o: DirectoryDriverOptions;
-  readonly #pairSockets = new Map<string, { close?: () => void; attempt: number; timer?: ReturnType<typeof setTimeout> }>();
+  readonly #pairSockets = new Map<string, { /** The pair it is open for. */ pair?: string; close?: () => void; attempt: number; timer?: ReturnType<typeof setTimeout> }>();
   #accountSocket: { ws?: WebSocket; attempt: number; timer?: ReturnType<typeof setTimeout> } | undefined;
   #republish: ReturnType<typeof setInterval> | undefined;
   #closed = false;
@@ -111,7 +111,11 @@ export class DirectoryDriver {
     if (this.#closed) return;
     if (this.#o.pairs) {
       for (const p of this.#o.registry.pairs()) {
-        if (p.endedAt !== undefined || p.registeredAt === undefined || this.#pairSockets.has(p.peer)) continue;
+        if (p.endedAt !== undefined || p.registeredAt === undefined) continue;
+        const open = this.#pairSockets.get(p.peer);
+        // Paired once more: the socket of the pair before it is no use to either.
+        if (open?.pair === p.pairId) continue;
+        this.#closePair(p.peer);
         this.#openPair(p.peer);
       }
     }
@@ -121,9 +125,12 @@ export class DirectoryDriver {
   #openPair(device: string): void {
     const pairs = this.#o.pairs!;
     const entry = this.#pairSockets.get(device) ?? { attempt: 0 };
+    const pair = this.#o.registry.pairWith(device)?.pairId;
+    if (pair !== undefined) entry.pair = pair;
     this.#pairSockets.set(device, entry);
     void pairs.connectSocket(device, (code) => {
       entry.close = undefined;
+      if (this.#pairSockets.get(device) !== entry) return;
       // Ended or revoked at the service: no point coming back.
       if (code === 4003 || this.#closed) {
         this.#pairSockets.delete(device);
@@ -131,13 +138,15 @@ export class DirectoryDriver {
       }
       this.#retryPair(device, entry);
     }).then((close) => {
+      // Closed here while it opened.
+      if (this.#pairSockets.get(device) !== entry) return close();
       entry.close = close;
       entry.attempt = 0;
     }, () => this.#retryPair(device, entry));
   }
 
-  #retryPair(device: string, entry: { attempt: number; timer?: ReturnType<typeof setTimeout> }): void {
-    if (this.#closed || !this.#pairSockets.has(device)) return;
+  #retryPair(device: string, entry: { pair?: string; attempt: number; timer?: ReturnType<typeof setTimeout> }): void {
+    if (this.#closed || this.#pairSockets.get(device) !== entry) return;
     const wait = this.#backoff(entry.attempt++);
     entry.timer = setTimeout(() => {
       if (this.#registered(device)) this.#openPair(device);
