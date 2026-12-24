@@ -155,8 +155,8 @@ final class DeliveryTests: XCTestCase {
     @MainActor func testWhatBecomesOfAMessageInABotsConversation() async {
         let c = FakeEngineClient()
         let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c), s = "s_alpha"
-        func said(_ id: String, _ role: MessageRole = .bot, _ text: String, files: Bool = false) {
-            var x = ChatMessage(id: id, role: role, text: text, at: 9_000_000_000_000, files: files ? [ChatReplyFile(n: 1, name: "plan.pdf", picture: false, state: "ok")] : [])
+        func said(_ id: String, _ text: String, files: Bool = false) {
+            var x = ChatMessage(id: id, role: .bot, text: text, at: 9_000_000_000_000, files: files ? [ChatReplyFile(n: 1, name: "plan.pdf", picture: false, state: "ok")] : [])
             x.message = "m1-\(id)"; x.withMessage = files
             m.apply(.message(subject: s, x))
         }
