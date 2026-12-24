@@ -501,6 +501,8 @@ describe("pairing", () => {
       const done = paired(second, view.pairingId);
       await second.pairing.confirm(view.pairingId, view.words!, { terminal: true });
       await done;
+      // The phone's side is written down; the host's may take its drive a moment longer.
+      for (let i = 0; i < 500 && host.registry.pairWith(second.key.id) === undefined; i++) await Bun.sleep(10);
       expect(host.registry.phoneFamily(second.key.id)).toEqual([first.key.id, second.key.id]);
       expect(host.registry.pairWith(second.key.id)).toBeDefined();
       expect(await phoneIntroduction(host.registry, second.key.publicKey, request)).toBeUndefined();
