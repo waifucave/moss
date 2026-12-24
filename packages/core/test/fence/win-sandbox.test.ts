@@ -735,6 +735,11 @@ describe("the launch session protocol (ruling 1)", () => {
     expect(a).toEqual(["s", "exec", "--quiet", "--user", "moss-sb-a-1", "--write-restricted-token",
       "--deny-read", "dr", "--deny-write", "dw", "--write-root", "w", "--env", "HOME=h", "--", "bash"]);
   });
+  test("the launcher passes its input on only for a run whose input is kept open", () => {
+    const o = { launcher: "s", shell: ["bash"], denyRead: [], denyWrite: [], env: {}, writeRoots: [], user: "moss-sb-a-1" };
+    expect(execArgs({ ...o, forwardStdin: true })).toEqual(["s", "exec", "--quiet", "--forward-stdin", "--user", "moss-sb-a-1", "--write-restricted-token", "--", "bash"]);
+    expect(execArgs(o)).not.toContain("--forward-stdin");
+  });
   test("a session ends with revoke then forget/restore", () => {
     expect(sessionRevokeArgs({ launcher: "s", sid, holderPid: 7 })).toEqual(
       ["s", "acl", "revoke", "--holder-pid", "7", "--sandbox-user-sid", sid]);
