@@ -41,6 +41,10 @@ public final class SessionsListModel {
     }
     /// The side chat to show once its session is on the screen: a notification or a card led to it.
     var openingSideChat: String?
+    /// The session whose changes `/diff` opens.
+    var openingChanges: String?
+    /// Words for a side chat that didn't go when it was begun: they wait in its box.
+    @ObservationIgnored var unsent: [String: String] = [:]
     public private(set) var loaded = false
     public private(set) var errorText: String?
     public private(set) var connection: ConnectionState = .connected
@@ -65,7 +69,11 @@ public final class SessionsListModel {
     }
 
     /// A side chat's conversation, read and answered as any session's.
-    func conversation(with chat: SessionRow) -> ConversationModel { ConversationModel(source: .session(chat), client: client) }
+    func conversation(with chat: SessionRow) -> ConversationModel {
+        let model = ConversationModel(source: .session(chat), client: client)
+        if let words = unsent.removeValue(forKey: chat.id) { model.draft = words }
+        return model
+    }
 
     func memberActivity(session: String) async -> String? { try? await client.memberActivity(session: session) }
 

@@ -189,7 +189,7 @@ enum Records {
         case .replyBubble(let text, let first): return .replyBubble(text, first: first)
         case .messageDelivery(let messages, let state, let why):
             let change: DeliveryChange
-            switch state { case .taken: change = .taken; case .waiting: change = .waiting; case .notDelivered: change = .notDelivered }
+            switch state { case .taken: change = .taken; case .waiting: change = .waiting; case .notDelivered: change = .notDelivered; case .takenBack: change = .takenBack }
             return .delivery(messages: messages, change: change, why: why)
         // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
         case .agentStartRefused(let backend, let reason):
@@ -404,8 +404,11 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
     }
 
-    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws -> UInt64 {
-        try await mapped { try await c.sendMessage(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files) }
+    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64 {
+        try await mapped {
+            wait ? try await c.sendWaitingMessage(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files)
+                : try await c.sendMessage(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files)
+        }
     }
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String) {
         try await mapped { let f = try await c.stageFile(session: session, name: name, data: data); return (f.computersName, f.path) }

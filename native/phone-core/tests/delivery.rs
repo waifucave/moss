@@ -34,6 +34,12 @@ fn each_delivery_state_decodes_and_keeps_its_why() {
 }
 
 #[test]
+fn a_message_the_person_took_back_is_no_message() {
+    let v = json!({ "type": "message_delivery", "seq": 30, "sessionId": "s1", "ts": 9, "messages": [4], "state": "not_delivered", "why": "you took it back", "takenBack": true });
+    assert!(matches!(engine::session_item(&v).unwrap().kind, ItemKind::MessageDelivery { state: DeliveryState::TakenBack, .. }));
+}
+
+#[test]
 fn a_why_is_capped_and_shown_plainly() {
     let Some(ItemKind::MessageDelivery { why, .. }) = delivery(json!("not_delivered"), json!([1]), Some(json!("x".repeat(900)))) else { panic!("decodes") };
     assert_eq!(why.unwrap().chars().count(), 500);

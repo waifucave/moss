@@ -205,7 +205,10 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     }])),
     ...Object.fromEntries([SESSIONS_METHODS.sessionSideChat, SESSIONS_METHODS.sessionBranch].map((spec): [string, AgentMethod] => [spec.name, async (raw, ctx) => {
       const { id } = parse(spec, raw);
-      if (ctx.caller.kind !== "user" || isPhoneCaller(ctx.caller)) throw new ContractError("refused", "only the person does this, at one of their computers");
+      const phone = ctx.caller.kind === "user" && isPhoneCaller(ctx.caller);
+      if (ctx.caller.kind !== "user" || (phone && spec !== SESSIONS_METHODS.sessionSideChat)) throw new ContractError("refused", "only the person does this, at one of their computers");
+      // A side chat starts an agent, so a phone's is held to what `agent.start` holds it to.
+      if (phone) requirePairedPhone(ctx.caller, o.phoneMayStart, "begin a side chat");
       const at = o.besides?.();
       if (at === undefined) throw new ContractError("refused", "MOSS isn't ready for this yet. Try again in a moment.");
       await o.moves?.()?.settled(id);

@@ -28,6 +28,8 @@ sealed class Delivery {
 
     data object Queued : Delivery()
     data class NotDelivered(val why: String? = null) : Delivery()
+    /** The person took it back before the agent had it: it is no message any more, and is not drawn. */
+    data object TakenBack : Delivery()
 
     /** The person's own Stop dropped it (the engine's `why`, trimmed, is `STOPPED_BEFORE_RUN_WHY`). */
     private val stopped: Boolean
@@ -36,14 +38,14 @@ sealed class Delivery {
     /** The leading words: "Not delivered", or "Not run" for a Stop; `null` for Queued. Only "Not delivered" is in danger tone ([danger]). */
     val word: String?
         get() = when (this) {
-            Queued, Taken -> null
+            Queued, Taken, TakenBack -> null
             is NotDelivered -> if (stopped) DeliveryWords.notRun else DeliveryWords.notDelivered
         }
 
     /** What follows the word, after ": ". */
     val detail: String?
         get() = when (this) {
-            Queued, Taken -> null
+            Queued, Taken, TakenBack -> null
             is NotDelivered -> if (stopped) DeliveryWords.stoppedBeforeRunText else why?.takeIf { it.isNotBlank() }
         }
 
@@ -56,12 +58,13 @@ sealed class Delivery {
         get() = when (this) {
             Taken -> DeliveryWords.seen
             Queued -> DeliveryWords.queued
+            TakenBack -> ""
             is NotDelivered -> listOfNotNull(word, detail).joinToString(": ")
         }
 }
 
 /** How `message_delivery` says messages stand now. */
-enum class DeliveryChange { taken, waiting, notDelivered }
+enum class DeliveryChange { taken, waiting, notDelivered, takenBack }
 
 /** A mark that changed on a message already shown: its seq, and its mark now (`null`: none). */
 data class MarkChange(val seq: Long, val mark: Delivery?)
@@ -98,6 +101,7 @@ class DeliveryTracker(private val cap: Int = 4000, recordTaken: Boolean = false)
         apply(it, at, when (change) {
             DeliveryChange.taken -> acknowledged
             DeliveryChange.waiting -> Delivery.Queued
+            DeliveryChange.takenBack -> Delivery.TakenBack
             DeliveryChange.notDelivered -> Delivery.NotDelivered(why?.trim()?.takeIf { w -> w.isNotEmpty() })
         })
     }

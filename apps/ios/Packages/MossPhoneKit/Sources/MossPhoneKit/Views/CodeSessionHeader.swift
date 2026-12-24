@@ -96,6 +96,11 @@ struct CodeSessionHeader: View {
             sessions.openingSideChat = nil
             side = Side(chat: chat)
         }
+        .onChange(of: sessions.openingChanges == row.id, initial: true) { _, opens in
+            guard opens else { return }
+            sessions.openingChanges = nil
+            panel = .changes
+        }
         .sheet(item: $panel) { item in
             CodePanelSheet(panel: item, session: row.id).environment(sessions)
         }
