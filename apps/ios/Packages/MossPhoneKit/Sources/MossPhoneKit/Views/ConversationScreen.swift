@@ -788,6 +788,9 @@ struct MessageRow: View, Equatable {
                     }
                 }
             }
+        } else if style.hasBubble {
+            // The web addresses in them open, in the words' own colour.
+            KnownSite.text(Linked.attributed(words), own: true).tint(visual?.accent.map { CardPalette.bubbleInk($0) } ?? Theme.userBubbleText)
         } else { Text(words) }
     }
 

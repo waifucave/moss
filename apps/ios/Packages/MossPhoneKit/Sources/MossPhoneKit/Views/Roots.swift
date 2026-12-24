@@ -29,6 +29,7 @@ public struct AppLaunch {
             case "headerFade": l.scenario = .headerFade
             case "bottomEdge": l.scenario = .bottomEdge
             case "replyFiles": l.scenario = .replyFiles
+            case "everything": l.scenario = .everything
             case "codeLayout": l.scenario = .codeLayout
             case "privateEntry": l.scenario = .privateEntry
             case "quiet": l.scenario = .quiet
@@ -420,7 +421,7 @@ public struct MossRoot: View {
                             routines: { botTab = .routines }, settings: { settingsBot = bot }, look: { lookBot = bot }, open: { railOpen = true },
                             bell: { showCards = true },
                             notices: { showCards = true }, count: cards.waitingCount + notices.unseen, hasNotices: !notices.notices.isEmpty, side: { sideOpen.toggle() }, search: { showSearch = true }, appSettings: { showSettings = true },
-                            showFile: { file, message in sideFile = BotSideStrip.File(file: file, message: message); sideEntry = .files; sideOpen = true }))
+                            showFile: { file, message in sideFile = .sent(file, message); sideEntry = .files; sideOpen = true }))
                 } else if !bots.loaded || !bots.rows.isEmpty {
                     DaybreakConnecting(loading: "Opening your bots", retry: { await bots.load() })
                 } else {

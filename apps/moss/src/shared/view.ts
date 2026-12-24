@@ -225,7 +225,20 @@ export interface Attachment {
   seq?: number;
   /** The entry's state as recorded (`ok`, `too_large`, `unchecked`). */
   state?: string;
+  /** Its id in the library's list, for one that is opened from there. */
+  library?: string;
 }
+
+/** One file of the library's list (`library.list`): what bots and sessions sent, and the person. */
+export interface LibraryRow {
+  id: string; name: string; kind: string; at: number; size?: number;
+  /** The bot's name or the session's title. */
+  of?: string; attached?: true; own?: true;
+  /** It lies only on this environment, which is off. */
+  away?: string;
+}
+/** A page of it, newest first. `asking`: it is still being brought up to date, so asked again in a moment it may have more. */
+export type LibraryPage = { items: LibraryRow[]; next?: string; asking: boolean } | { why: string };
 
 /** A file as the window shows it, and whose it is: one a bot or the person sent (`seq` and `n` where the engine knows it by them), or one in
  *  the bot's own folder (`path`). */
@@ -545,7 +558,10 @@ export interface MossBridge {
   /** A file's tab is in front, and how it is closed: W with Cmd or Ctrl closes it before the window. None: the chat is in front. */
   fileInFront?(close: (() => void) | undefined): void;
   /** Opens a shown file in its own app, or shows it in its folder. */
-  openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean }>;
+  openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }>;
+  /** The library's list; `query`: words of a name. And a small preview of one of its files: a picture (a data URL) or a text's beginning. */
+  library?(query: string, cursor?: string): Promise<LibraryPage>;
+  libraryPreview?(id: string): Promise<{ picture?: string; text?: string }>;
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
   createBot(name: string, model?: string, face?: BotFace, effort?: string, /** What it should do, in the person's words; its instructions. */ instructions?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
   markRead(bot: string): void;
@@ -736,6 +752,8 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   dragOut: "none",
   fileInFront: "none",
   openShown: "none",
+  library: "none",
+  libraryPreview: "none",
   createBot: "call",
   markRead: "none",
   placeBot: "none",

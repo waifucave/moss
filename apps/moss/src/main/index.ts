@@ -1036,10 +1036,14 @@ function wireBridge(): void {
     handTo(bot, item === undefined ? [] : [item], item === undefined ? `“${f.name}” can’t be attached now. ${at.why ?? ""}`.trim() : undefined);
   });
   handle("moss:open-shown", (w, a) => {
-    const f = fileNameOf(a.file), action = a.action === "open" || a.action === "reveal" ? a.action : undefined;
+    const action = a.action === "open" || a.action === "reveal" ? a.action : undefined, folder = a.file as { bot?: unknown; path?: unknown } | undefined;
+    // (A bot's own folder is shown, too.)
+    const f = fileNameOf(a.file) ?? (action === "reveal" && folder?.path === "" && typeof folder.bot === "string" ? { bot: folder.bot.slice(0, 200), file: { path: "" } } : undefined);
     if (f === undefined || action === undefined || headless || !personPressed(w)) return { ok: false };
     return engine.openShown(f.bot, f.file, action);
   });
+  handle("moss:library", (_w, a) => engine.library(typeof a.query === "string" ? a.query.trim().slice(0, 200) : "", str(a.cursor, 800)));
+  handle("moss:library-preview", (_w, a) => { const id = str(a.id, 700); return id === undefined ? {} : engine.libraryPreview(id); });
   handle("moss:drag-out", (w, a) => {
     if (headless) return false;
     if (a.start !== true) return dragsOut.ready(a.file);

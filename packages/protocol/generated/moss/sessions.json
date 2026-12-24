@@ -10759,12 +10759,24 @@
                 "properties": {
                   "path": {
                     "type": "string",
-                    "minLength": 1,
                     "maxLength": 1024
                   }
                 },
                 "required": [
                   "path"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "library": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 700
+                  }
+                },
+                "required": [
+                  "library"
                 ]
               }
             ]
@@ -10810,6 +10822,7 @@
       "roles": [
         "app",
         "cli",
+        "remote",
         "layer"
       ],
       "capability": "memory.read",
@@ -10873,6 +10886,7 @@
       "roles": [
         "app",
         "cli",
+        "remote",
         "layer"
       ],
       "capability": "memory.read",

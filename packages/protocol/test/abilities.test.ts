@@ -26,3 +26,8 @@ test("what a phone does where it changes or starts something is held to its bein
     ]
   `);
 });
+
+test("a phone can't change a bot's memory: of the calls about it, it has the two that read", () => {
+  const phone = [...MOSS_METHODS.values()].filter((m) => m.name.startsWith("memory.") && m.roles.includes("remote")).map((m) => m.name);
+  expect(phone).toEqual(["memory.list", "memory.read"]);
+});

@@ -1720,6 +1720,8 @@ public actor CoreEngineClient: EngineClient {
     public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece { try await fileWords { try await link().filePiece(at, offset: offset) } }
     public func library(_ query: String, cursor: String?) async throws -> LibraryPage { try await link().library(query, cursor: cursor) }
     public func librarySpace() async throws -> LibrarySpace { try await link().librarySpace() }
+    public func memory(bot: String) async throws -> [BotMemoryFile] { try await link().memory(bot: bot) }
+    public func memoryText(bot: String, path: String) async throws -> String { try await link().memoryText(bot: bot, path: path) }
     public func removeFromLibrary(_ files: [String]) async throws { try await link().removeFromLibrary(files) }
     /// Why an environment doesn't give a file, in its own words: it is off, too large, or not there any more.
     private func fileWords(_ body: () async throws -> FilePiece) async throws -> FilePiece {

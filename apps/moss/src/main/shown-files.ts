@@ -12,11 +12,12 @@ import { basename, join } from "node:path";
 import type { ShownFile } from "../shared/view";
 
 /** Which file the window means, as the engine's door takes it; undefined for one it has no name for. */
-export type FileName = { seq: number; n: number } | { path: string };
+export type FileName = { seq: number; n: number } | { path: string } | { library: string };
 export function fileNameOf(a: unknown): { bot: string; name: string; file: FileName } | undefined {
   const f = (a ?? {}) as Partial<ShownFile>;
   if (typeof f.bot !== "string" || f.bot === "" || f.bot.length > 200 || typeof f.name !== "string") return undefined;
   const name = f.name.slice(0, 255);
+  if (typeof f.library === "string" && f.library !== "" && f.library.length <= 700) return { bot: f.bot, name, file: { library: f.library } };
   if (typeof f.path === "string" && f.path !== "" && f.path.length <= 1024) return { bot: f.bot, name, file: { path: f.path } };
   const whole = (v: unknown, least: number, most: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= least && v <= most;
   return whole(f.seq, 0, Number.MAX_SAFE_INTEGER) && whole(f.n, 1, 20) ? { bot: f.bot, name, file: { seq: f.seq, n: f.n } } : undefined;

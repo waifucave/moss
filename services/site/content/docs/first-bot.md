@@ -54,7 +54,7 @@ A routine can also start when a webhook arrives. It uses the environment’s app
 
 The button at the top right of the conversation opens a strip with what belongs to the bot.
 
-Use [the strip](/docs/side-panel/) to watch the browser, take over an available tab, check routines and coding agents, browse the bot’s files and memory or open documents from replies.
+Use [the strip](/docs/side-panel/) to watch the browser, take over an available tab, check routines and coding agents, browse the bot’s files or open documents from replies.
 
 ## Its memory
 

@@ -376,9 +376,11 @@ final class CardGateUITests: XCTestCase {
         print("IW switch: second question appeared \(second) at \(at()) s")
         XCTAssertTrue(second, "the second question took its place")
         XCTAssertEqual(app.state, .runningForeground, "no crash")
-        XCTAssertFalse(app.buttons["Thursday"].exists, "the first question's options are gone")
+        // The press answered the first one (since 2026-12-24 nothing has to be submitted): it stays as it was answered and takes no more presses.
+        XCTAssertFalse(app.buttons["Thursday"].exists && app.buttons["Thursday"].firstMatch.isEnabled, "the first question can't be answered again")
         for label in ["Yes", "No"] { XCTAssertFalse(app.buttons[label].firstMatch.isSelected, "\(label) is not ticked: the person never chose it") }
-        XCTAssertFalse(app.buttons["Submit"].firstMatch.isEnabled, "nothing chosen: nothing to submit")
+        // (A question that takes one answer has no button of its own since 2026-12-24: the press is the answer.)
+        XCTAssertFalse(app.buttons["Done"].exists)
         app.terminate()
     }
 

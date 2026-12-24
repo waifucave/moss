@@ -44,7 +44,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window &&
 }
 
 /** Which file the window means, without its preview picture. */
-const named = ({ bot, name, seq, n, path }: ShownFile): Record<string, unknown> => ({ bot, name, seq, n, path });
+const named = ({ bot, name, seq, n, path, library }: ShownFile): Record<string, unknown> => ({ bot, name, seq, n, path, library });
 /** Closes the file's tab in front of the chat. */
 let closeFile: (() => void) | undefined;
 
@@ -94,6 +94,8 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     handFile: (bot, file) => ipcRenderer.invoke("moss:hand-file", { bot, file: named(file) }),
     onHanded: (fn) => listen<[string, Attached[], string | undefined]>("moss:handed", fn),
     openShown: (file, action) => ipcRenderer.invoke("moss:open-shown", { file: named(file), action }),
+    library: (query, cursor) => ipcRenderer.invoke("moss:library", { query, ...(cursor !== undefined ? { cursor } : {}) }),
+    libraryPreview: (id) => ipcRenderer.invoke("moss:library-preview", { id }),
     dragOut: (file, start) => ipcRenderer.invoke("moss:drag-out", { file: named(file), start }),
     fileInFront: (close) => { closeFile = close; ipcRenderer.send("moss:file-in-front", { front: close !== undefined }); },
     pickAttachments: () => ipcRenderer.invoke("moss:pick-attachments"),

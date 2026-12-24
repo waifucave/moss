@@ -5,7 +5,7 @@ description: Take over a browser tab, check routines, browse the bot’s home fo
 
 > **Not released yet.** This page describes the apps in development.
 
-In MOSS on macOS, Windows or Linux, open a conversation and press the button at the top right. A strip opens with the bot’s screen, library, agents, routines and memory, another environment’s screen, your plugins and the bot’s settings. Press one to open it, and press it again to go back to the strip.
+In MOSS on macOS, Windows or Linux, open a conversation and press the button at the top right. A strip opens with the bot’s screen, library, your bots’ coding agents and its routines, another environment’s screen, your plugins and the bot’s settings. Press one to open it, and press it again to go back to the strip.
 
 ## The bot’s screen
 
@@ -17,11 +17,12 @@ Open **Computer** to see one of your other environments and work on it. Press th
 
 What an environment needs before you can watch it is in [Phones](/docs/phones/).
 
-## Agents, routines and memory
+## Agents and routines
 
-- **Agents** lists the coding agents the bot started and what each is doing. Press one to open it in MOSS Code.
+- **Agents** lists the coding agents your bots started, a card for each bot, and what each is doing. Press one to open it in MOSS Code.
 - **Routines** shows the schedule and state of each [routine](/docs/routines/). Run one now, pause or resume it, or edit it.
-- **Memory** shows [notes the bot keeps](/docs/memory/).
+
+The [notes the bot keeps](/docs/memory/) are in its settings, under **Memory**.
 
 ## Files and reply documents
 

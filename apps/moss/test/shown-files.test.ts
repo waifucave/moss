@@ -15,6 +15,7 @@ const drags = (over: Partial<ConstructorParameters<typeof DragsOut<string>>[0]> 
 test("a file is meant by its place in a reply or by its path in the bot's folder; anything else is none", () => {
   expect(fileNameOf(list)).toEqual({ bot: "luna", name: "Packing list.md", file: { path: "notes/Packing list.md" } });
   expect(fileNameOf(sent)).toEqual({ bot: "luna", name: "a.pdf", file: { seq: 7, n: 1 } });
+  expect(fileNameOf({ bot: "luna", name: "a.pdf", kind: "file", library: "k.file_1" })).toEqual({ bot: "luna", name: "a.pdf", file: { library: "k.file_1" } });
   for (const none of [undefined, {}, { bot: "luna", name: "x" }, { ...sent, n: 0 }, { ...sent, seq: 1.5 }, { ...list, path: "" }]) expect(fileNameOf(none)).toBeUndefined();
 });
 

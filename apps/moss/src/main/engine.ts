@@ -10,7 +10,7 @@
 // Pure apart from the client it is given: the tests drive it under Bun.
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
-import { AccessIcons, pairJoinNotice } from "@waifucave/moss-protocol";
+import { AccessIcons, pairJoinNotice, type LibraryItem } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
   type ActivityState, type ActivityView, type AgentBackendView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView, type SessionView,
@@ -29,7 +29,7 @@ import { sessionKey } from "../shared/basic-reply";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type { FileName } from "./shown-files";
 import type {
-  Attachment, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  Attachment, LibraryPage, LibraryRow, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -1974,9 +1974,24 @@ export class MossEngine {
   }
 
   /** Opens a file the window shows in its usual app, or shows it in its folder. */
-  async openShown(bot: string, file: FileName, action: "open" | "reveal"): Promise<{ ok: boolean }> {
-    const r = await this.act<{ why?: string }>("bot.file", { bot, file, action }, "Opening a file", 30 * 60_000);
-    return { ok: r.ok && r.value.why === undefined };
+  async openShown(bot: string, file: FileName, action: "open" | "reveal"): Promise<{ ok: boolean; why?: string }> {
+    const r = await this.act<{ why?: string }>("bot.file", { bot, file, action }, "Opening a file", 30 * 60_000), why = r.ok ? r.value.why : r.why;
+    return why === undefined ? { ok: true } : { ok: false, why };
+  }
+
+  /** The library's list (`library.list`), a page at a time, newest first. */
+  async library(query: string, cursor?: string): Promise<LibraryPage> {
+    const r = await this.act<{ items: LibraryItem[]; more: boolean; cursor?: string; asking: boolean }>("library.list", { limit: 60, ...(query === "" ? {} : { query }), ...(cursor === undefined ? {} : { cursor }) }, "Reading the library");
+    if (!r.ok) return { why: r.why };
+    const items = r.value.items.map((i): LibraryRow => {
+      const of = i.kept?.bot ?? i.title;
+      return { id: i.id, name: i.name, kind: i.kind, at: i.at, ...(i.size !== undefined ? { size: i.size } : {}), ...(of !== undefined ? { of } : {}), ...(i.kept?.attached === true ? { attached: true as const } : {}), ...(i.own !== undefined ? { own: true as const } : {}), ...(i.off === true ? { away: i.computer } : {}) };
+    });
+    return { items, asking: r.value.asking, ...(r.value.more && r.value.cursor !== undefined ? { next: r.value.cursor } : {}) };
+  }
+  async libraryPreview(id: string): Promise<{ picture?: string; text?: string }> {
+    const r = await this.act<{ picture?: string; text?: string }>("library.preview", { id }, "Reading a file", 30_000);
+    return !r.ok ? {} : r.value.picture !== undefined ? { picture: `data:image/jpeg;base64,${r.value.picture}` } : r.value;
   }
 
   /** Stops the bot's turn now (`session.interrupt`): the one step ends, background tasks keep running. */

@@ -916,6 +916,8 @@
       "library.space",
       "main.get",
       "main.set",
+      "memory.list",
+      "memory.read",
       "models.list",
       "notices.dismiss",
       "notices.list",
