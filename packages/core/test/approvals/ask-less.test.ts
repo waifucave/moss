@@ -587,7 +587,9 @@ describe("a bot's calls: what MOSS knows beyond a tool's name", () => {
     // write_stdin gives more input to a command exec_command already started and judged, one of this session's own: never a new command.
     // get_file copies a file this conversation was given into the session's own folder.
     for (const t of ["TaskStop", "Agent", "write_stdin", "get_file"]) expect([t, await call(t, { id: "x" })]).toMatchObject([t, { effect: "other", contained: true }]);
-    expect([...CORE_TOOL_RULES.keys()].sort()).toEqual(["Agent", "AgentModels", "AppScreenshot", "EditBot", "Glossary", "ListAgents", "MakeBot", "McpResources", "PluginInstall", "PluginStatus", "PluginValidate", "RequestAccess", "Secrets", "SendMessage", "SettingsAction", "SettingsGet", "SettingsSearch", "SettingsSet", "Suggest", "TaskStop", "attach_environment", "get_file", "list_environments", "transfer_files", "write_stdin"]);
+    expect([...CORE_TOOL_RULES.keys()].sort()).toEqual(["Agent", "AgentModels", "AppScreenshot", "EditBot", "EditMessage", "Glossary", "ListAgents", "MakeBot", "McpResources", "MessagePerson", "PluginInstall", "PluginStatus", "PluginValidate", "ReactToMessage", "ReadConversation", "RequestAccess", "SearchConversation", "Secrets", "SendMessage", "SettingsAction", "SettingsGet", "SettingsSearch", "SettingsSet", "Suggest", "TaskStop", "attach_environment", "get_file", "list_environments", "transfer_files", "write_stdin"]);
+    // A bot's talk with its own person: a message, a correction, a reaction, a look at their own conversation. Its words were never on a card.
+    for (const t of ["MessagePerson", "EditMessage", "ReactToMessage", "SearchConversation", "ReadConversation"]) expect([t, await call(t, {})]).toMatchObject([t, { effect: "read" }]);
     // A settings request owns its own change card. A command and web request go back to the broker at use.
     for (const t of ["Secrets", "SettingsAction", "SettingsGet", "SettingsSearch", "SettingsSet"]) {
       expect([t, await call(t, {})]).toMatchObject([t, { effect: "read" }]);
