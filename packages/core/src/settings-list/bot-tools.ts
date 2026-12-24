@@ -12,6 +12,9 @@ import type { SettingsList } from "./service";
 import type { RoutineEngine } from "../routines/engine";
 import type { ProjectTexts } from "../agents/moss-code/project-texts";
 import { ReadRule as readRule, readRules, setReadRule } from "./reads";
+import { nameInLine } from "../approvals/title-name";
+import { verbs } from "../approvals/verbs";
+import type { CardWords } from "../approvals/card-words";
 
 /** MOSS itself, and no other bot: nothing gives these tools to another one. */
 export function managesSettings(record: Pick<BotRecordView, "madeBy"> | undefined) {
@@ -134,11 +137,24 @@ export function wisher(d: Pick<SettingsTools, "origin" | "started" | "nameOf">):
   }
 }
 
+const verbOf = (title: string): string => { const v = title.split(" ")[0]!; return v === "Always" ? "Allow" : v === "Raise" ? "Change" : v; };
+/** The two lines of our card for a change: "Change Appearance to Dark" where both read as words, else what the question says, with its rows
+ *  in view. */
+function changeSaid(title: string, details: Record<string, string>): CardWords {
+  const setting = nameInLine(details.Setting), to = nameInLine(details.To);
+  const act = title.replace(/\?$/, "").replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase()).replace(/^always allow/, "have you always allow").replace(/^use this saved secret/, "use a saved secret");
+  const short = title.replace(/\b(this|these) (?=\p{L}+\?$|saved secret|read restriction)/u, (_m, w: string) => (w === "this" ? "a " : ""));
+  return setting !== undefined && to !== undefined && title === "Change this setting?"
+    ? { title: "Change a setting?", does: `change ${setting} to ${to}` }
+    : { title: short, does: act, acts: ["detail"] };
+}
+
 export async function confirmChange(d: SettingsTools, title: string, details: Record<string, string>, signal?: AbortSignal) {
   const who = wisher(d);
   const card: ApprovalRequest = {
     kind: "change", change: "core-setting", origin: d.origin(), session: d.session, ...(d.bot === undefined ? {} : { bot: d.bot }), computers: [], effect: "other",
     fields: { title: { type: "text", text: title }, detail: { type: "rows", rows: Object.entries(details).map(([label, value]) => ({ label, value, name: true })) } },
+    words: changeSaid(title, details), options: verbs(verbOf(title)),
   };
   const ok = await d.request(who === undefined ? card : wantedBy(card, who), signal);
   return ok && !signal?.aborted && d.granted();

@@ -25,7 +25,7 @@ import { isReadOnlyShellCommand } from "@waifucave/clover-agent-runtime";
 import { isReadOnlyPowerShellCommand } from "./powershell-read-only";
 import { getLongPathName } from "../platform/long-name";
 import { TOOL_TITLES } from "./card-words";
-import { idInSentence } from "./title-name";
+import { describedAct, nameInLine, idInSentence } from "./title-name";
 import { LEVELS, canonicalJson, type Level, type Os, type SealedValue, type TurnOrigin } from "@waifucave/moss-protocol";
 import type { ActionEffect, ApprovalBroker, ApprovalDecision } from "../contracts/approval-broker";
 import { ContractError } from "../contracts/common";
@@ -582,7 +582,9 @@ export const OUTSIDE_TAB_ACT = "run a command in your own shell, outside the san
 /** Added to that sentence when the person has read rules: outside the sandbox nothing holds a command to them. */
 export const OUTSIDE_SANDBOX_READ_RULES_SENTENCE = "Your read rules won't hold for it.";
 
-/** MOSS's words after the bot's name on the card for a command that leaves the sandbox (`headlineByBot`). */
+/** The short question on the card for a command that leaves the sandbox. */
+export const OUTSIDE_SANDBOX_TITLE = "Run a command outside the sandbox?";
+/** MOSS's words after the bot's name on it (`headlineByBot`). */
 export const OUTSIDE_SANDBOX_HEADLINE_WORDS = "wants to run a command outside the sandbox";
 
 /** The card's headline for a command that leaves the sandbox, for the bot's name as the user sees it (the broker
@@ -677,6 +679,8 @@ export function botApprovalCheck(
     /** The plugin whose server serves `tool` (the router's binding): a Browser tool's kept "Always allow" is keyed with it,
      *  so another plugin's server and tool of the same names never inherit it. */
     toolPlugin?: (ctx: BotSessionContext, tool: string) => string | undefined;
+    /** A plugin's name, where a card's title may carry it (`trustedTitleName`: one of MOSS's own). */
+    pluginTitle?: (plugin: string) => string | undefined;
     /** The site the bot's own browser tab is on (the host of its address), or undefined: it has no tab. */
     browserHost?: (ctx: BotSessionContext) => Promise<string | undefined>;
     /** What the session's last Browser `read` said a ref was (its role and name), for the card's words. */
@@ -804,7 +808,11 @@ export function botApprovalCheck(
         const said = ["title"];
         const model = startModel(req, start.model, labels, said);
         // What Always keeps names the agent alone: never a model, never a key.
-        req.words = { act: `start ${start.name ?? "a coding agent"}${model}`, may: `start ${start.name ?? plainOf(start.backend)}`, labels, said };
+        req.words = { act: `start ${start.name ?? "a coding agent"}${model}`, may: `start ${start.name ?? plainOf(start.backend)}`, labels, said,
+          title: start.name === undefined ? "Start a coding agent?" : `Start ${start.name}?`,
+          // What the bot says it is for; without that, the task itself stands under the sentence.
+          ...(describedAct(input.description) === undefined ? { does: `start ${start.name ?? "a coding agent"}${model.replace(/,$/, "")}`, acts: ["detail", "source"] } : { described: { text: input.description, it: true as const }, acts: ["source"] }),
+        };
         startsOn(req, start.computer, ctx, opts.levelOf);
         // A card shows the whole task, so a task past what one holds is refused where a card would show it. Where none will
         // show (fully automatic, a kept "Always allow"), the task's length is no reason to refuse it: the broker's decision
@@ -831,8 +839,10 @@ export function botApprovalCheck(
       ...(known.effect === undefined ? {} : { effect: known.effect }), ...(known.contained === true ? { contained: true } : {}),
     });
     if (known.ruleKey !== undefined) req.ruleKey = known.ruleKey;
+    // What a command or a call is for, in the asker's own words: the card's sentence, which says whose they are.
+    if (isBuiltinTool(tool, hostTools) && typeof input.description === "string") req.words = { ...req.words, described: { text: input.description } };
     if (known.what !== undefined) req.fields.what = { type: "code", code: plainOf(known.what) };
-    if (known.act !== undefined) req.words = { ...req.words, act: known.act };
+    if (known.act !== undefined) req.words = { ...req.words, act: known.act, title: "Send a message?", does: "send this message to another session", acts: ["detail", "source"] };
     if (known.source !== undefined && req.fields.source === undefined) req.fields.source = { type: "rows", rows: known.source.map((r) => ({ label: r.label, value: plainOf(r.value.toWellFormed()).slice(0, 4000), ...(r.name === true ? { name: true as const } : {}) })) };
     if (known.command !== undefined) req.fields.command = { type: "code", code: plainOf(known.command) };
     if (known.host !== undefined) req.fields.host = { type: "code", code: plainOf(known.host) };
@@ -842,10 +852,12 @@ export function botApprovalCheck(
     if (!hostTools.has(tool)) {
       const plugin = opts.toolPlugin?.(ctx, tool);
       if (plugin !== undefined) req.toolPlugin = plugin;
+      const name = plugin === undefined ? undefined : opts.pluginTitle?.(plugin);
+      if (name !== undefined && known.what === undefined) req.words = { ...req.words, title: `Use ${name}?` };
     }
     // A bot's agent's call to a plugin tool (agents/plugin-reach.ts): its bot's saved rules answer it as they would the
     // bot's own, but its card offers no "always", which would be saved under the bot's id and answer the bot's own calls.
-    if ((ctx as { offersAlways?: boolean }).offersAlways === false) req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+    if ((ctx as { offersAlways?: boolean }).offersAlways === false) req.options = [{ id: "approve", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }];
     // A call from an agent's session (agents/plugin-reach.ts): the card says which agent asks and who started it, as the
     // agent's own permission card does, so a bot's agent asks as itself, never as its bot.
     const asking = (ctx as { agentAsking?: { backend: string; bot?: string; folder: string } }).agentAsking;
@@ -876,9 +888,10 @@ export function botApprovalCheck(
       req.fields.host = { type: "code", code: said(starts.folder) };
       req.fields.source = { type: "rows", rows: [{ label: "Agent", value: said(starts.agent) }, ...(starts.model === undefined ? [] : [{ label: "Model", value: said(starts.model) }])] };
       const on = /^home\/([^/]+)/.exec(starts.folder)?.[1];
-      req.words = { ...req.words, ask: `This coding session wants to start another session${on === undefined ? "" : ` on ${said(on)}`}`, labels: { ...req.words?.labels, what: "Good to know", detail: "What it is asked to do", host: "Folder", source: "Works with" }, said: ["title"] };
+      req.words = { ...req.words, ask: `This coding session wants to start another session${on === undefined ? "" : ` on ${said(on)}`}`, labels: { ...req.words?.labels, what: "Good to know", detail: "What it is asked to do", host: "Folder", source: "Works with" }, said: ["title"],
+        title: "Start a session?", does: `start another session${on === undefined ? "" : ` on ${said(on)}`}, which works by itself`, acts: ["detail"] };
       startsOn(req, on, ctx, opts.levelOf);
-      req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+      req.options = [{ id: "approve", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }];
       delete req.ruleKey;
     }
     const routine = (ctx as MakesRoutineContext).makesRoutine;
@@ -894,9 +907,10 @@ export function botApprovalCheck(
         ...(routine.level === undefined ? [] : [{ label: "Works at most at", value: LEVEL_NAMES[routine.level] }]),
       ] };
       const on = /^home\/([^/]+)/.exec(routine.folder)?.[1];
-      req.words = { ...req.words, ask: `This coding session wants to ${routine.changes ? "change" : "make"} a routine${on === undefined ? "" : ` on ${said(on)}`}`, labels: { ...req.words?.labels, what: "Good to know", detail: "What each run is told", host: "Folder", source: "The routine" }, said: ["title"] };
+      req.words = { ...req.words, ask: `This coding session wants to ${routine.changes ? "change" : "make"} a routine${on === undefined ? "" : ` on ${said(on)}`}`, labels: { ...req.words?.labels, what: "Good to know", detail: "What each run is told", host: "Folder", source: "The routine" }, said: ["title"],
+        title: routine.changes ? "Change a routine?" : "Make a routine?", does: `${routine.changes ? "change" : "make"} ${nameInLine(routine.name) ?? "a routine"}, which starts by itself`, acts: ["detail", "source"] };
       startsOn(req, on, ctx, opts.levelOf);
-      req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+      req.options = [{ id: "approve", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }];
       delete req.ruleKey;
     }
     const removes = (ctx as RemovesWorktreesContext).removesWorktrees;
@@ -905,18 +919,19 @@ export function botApprovalCheck(
       req.fields.title = { type: "text", text: many ? "Remove worktrees" : "Remove a worktree" };
       req.fields.what = { type: "text", text: `${many ? "They are" : "It is"} merged or pushed, and nothing in ${many ? "them" : "it"} is uncommitted. The folder${many ? "s go" : " goes"} for good.` };
       req.fields.detail = { type: "code", code: shownCode(removes.join("\n")), language: "text" };
-      req.words = { ...req.words, ask: `This coding session wants to remove ${many ? `${removes.length} worktrees` : "a worktree"}`, labels: { ...req.words?.labels, what: "Good to know", detail: many ? "Folders" : "Folder" }, said: ["title"] };
-      req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+      req.words = { ...req.words, ask: `This coding session wants to remove ${many ? `${removes.length} worktrees` : "a worktree"}`, labels: { ...req.words?.labels, what: "Good to know", detail: many ? "Folders" : "Folder" }, said: ["title"],
+        title: many ? "Remove worktrees?" : "Remove a worktree?", does: `remove ${many ? "these worktrees" : "this worktree"} for good`, acts: ["detail"] };
+      req.options = [{ id: "approve", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }];
       delete req.ruleKey;
     }
     const page = (ctx as { pageAsking?: { plugin: string } }).pageAsking;
     if (page !== undefined) {
       const said = (x: string) => plainOf(x.toWellFormed()).slice(0, 300);
       req.fields.reason = { type: "text", text: `A page shown by ${said(page.plugin)} asks to run ${said(tool.split("__").slice(2).join("__") || tool)}. The model didn't ask for this call; the page did.` };
-      req.words = { ...req.words, asker: "page" };
+      req.words = { ...req.words, asker: "page", described: { text: undefined } };
       req.cardAlways = true;
       delete req.ruleKey;
-      req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+      req.options = [{ id: "approve", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }];
     }
     // The user's secret places (`SECRET_READ_PLACES`: keys, cloud and tool credentials, the Keychain, browser profiles,
     // password managers, sign-ins, shell history), by the place each path really reaches: a read or a search of one is
@@ -1026,10 +1041,10 @@ export function botApprovalCheck(
       req.outsideSandbox = { cwd: tab.cwd };
       delete req.contained;
       delete req.ruleKey;
-      req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+      req.options = [{ id: "approve", kind: "approve", label: "Allow" }, { id: "deny", kind: "deny", label: "Deny" }];
       req.fields.command = { type: "code", code: shownCode(command), language: tool === "PowerShell" ? "powershell" : "sh" };
       req.fields.reason = { type: "text", text: `${OUTSIDE_TAB_SENTENCE}${opts.readRulesHeld?.() === true ? ` ${OUTSIDE_SANDBOX_READ_RULES_SENTENCE}` : ""}` };
-      req.words = { ...req.words, act: OUTSIDE_TAB_ACT };
+      req.words = { ...req.words, act: OUTSIDE_TAB_ACT, title: OUTSIDE_SANDBOX_TITLE, does: "run this command in your own shell, outside the sandbox" };
     } else if (escape === "odd") {
       // A value the runtime would never honor (`resolveExecutionPath` tests `=== true`, and its Bash validator
       // refuses a non-boolean flag): refused outright, never passed through unflagged, with no card.
@@ -1069,11 +1084,13 @@ export function botApprovalCheck(
       delete req.ruleKey;
       // The headline names the bot as the user sees it: the broker writes it from the bot side, never from here.
       req.headlineByBot = OUTSIDE_SANDBOX_HEADLINE_WORDS;
+      req.words = { ...req.words, title: OUTSIDE_SANDBOX_TITLE, does: "run this command outside the sandbox" };
       req.fields.command = { type: "code", code: shownCode(command), language: tool === "PowerShell" ? "powershell" : "sh" };
       const rulesHold = opts.readRulesHeld?.() === true;
       req.fields.reason = { type: "text", text: `${OUTSIDE_SANDBOX_SENTENCE}${rulesHold ? ` ${OUTSIDE_SANDBOX_READ_RULES_SENTENCE}` : ""}` };
       // The call's own time limit, when it carries one (validated above): one plain line MOSS builds, sealed like
-      // the other card fields. When absent, no line. The bot's `description` is never shown as a fact: the bot wrote it.
+      // the other card fields. When absent, no line. The bot's `description` is its own word: the card's
+      // sentence says so (card-words.ts `described`), and the command stands under it.
       if (typeof input.timeout === "number") req.fields.detail = { type: "text", text: outsideSandboxTimeoutLine(input.timeout) };
     } else if (opts.commandsAlwaysCard && builtin && COMMAND_TOOLS.has(tool)) req.cardAlways = true;
     // A command that stays in the sandbox (`dangerouslyDisableSandbox` absent or `false`) is contained, as before.
@@ -1514,7 +1531,7 @@ export function botPathsJudge(
           paths: { type: "code", code: op.paths.slice(0, PATHS_MAX).map(plainOf).join("\n") + (op.paths.length > PATHS_MAX ? `\n… and ${op.paths.length - PATHS_MAX} more` : "") },
         };
         delete req.fields.detail;
-        if (op.resultFolder !== undefined) req.words = { ...req.words, act: "save files", said: ["title"], labels: { what: "From", paths: "Into" } };
+        if (op.resultFolder !== undefined) req.words = { ...req.words, act: "save files", said: ["title"], labels: { what: "From", paths: "Into" }, title: "Save files?", does: "save files in this folder", described: { text: undefined } };
         const d = await broker.request(req, signal === undefined ? {} : { signal });
         if (!d.allowed) {
           const action = op.resultFolder === undefined ? "The transfer" : "Saving files";

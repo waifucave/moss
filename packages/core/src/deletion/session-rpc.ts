@@ -12,6 +12,7 @@ import { agentSessionsOf, placedOf } from "./agent-sessions";
 import { orderThere, settleThere, unorderThere, type PlacedDeps } from "./placed";
 import { MOSS_CODE_ID } from "../agents/moss-code/backend";
 import { IN_PROCESS_BACKEND_ID } from "../runtime-sdk/turn-loop/subagent-backend";
+import { nameInLine } from "../approvals/title-name";
 
 export interface SessionDeletionMethodsDeps {
   home: string;
@@ -172,7 +173,7 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
           return byThePerson(ctx, {
             what: "take a session off the lists", confirm: p.confirm, openCard: deps.openCard,
             card: {
-              change: "session-delete", title: "Take this session off your lists?", yes: "Take off",
+              change: "session-delete", title: "Take this session off your lists?", yes: "Take off", asks: "Take a session off?", does: `take ${nameInLine(v.title) ?? "this session"} off your lists. The session itself stays there`,
               what: `${there} isn't one of your environments any more. The session itself stays there. It goes from the lists of all your environments, and is back if ${there} is ever paired again.`,
               rows: [
                 { label: "The session", value: (v.title ?? "").trim() || p.id }, { label: "Its id", value: p.id },
@@ -198,6 +199,8 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
         card: {
           change: "session-delete",
           title: main && left === undefined ? "Delete this conversation?" : left !== undefined ? "Some of its files couldn't be deleted. Try again?" : why !== undefined ? "The session wasn't deleted. Try again?" : "Delete this session?",
+          asks: left !== undefined || why !== undefined ? "Try again?" : main ? "Delete this conversation?" : "Delete a session?",
+          ...(left !== undefined || why !== undefined ? {} : { does: `delete ${nameInLine(name) ?? (main ? "this conversation" : "this session")} for good. It can't be undone` }),
           yes: "Delete",
           what: why !== undefined ? why : kept === undefined ? "This deletes it from this environment for good. It can't be undone." : `This deletes it from ${kept}, where it runs, and from this environment for good. It can't be undone.`,
           rows: [

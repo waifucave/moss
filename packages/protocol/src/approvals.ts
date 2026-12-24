@@ -221,12 +221,22 @@ export type TreeTransferParams = z.infer<typeof TreeTransferParams>;
  *  which a screen may keep behind its "show everything" instead of repeating them. Written by the broker alone, from the same
  *  request the fields come from, and inside the card's hash. Never on a card that binds a call (`binds`): the computer that
  *  holds the call rebuilds that card from its own tables, and an older one doesn't know this. A screen without it (an older
- *  engine, a bound card) draws the fields under its own headings. */
+ *  engine, a bound card) draws the fields under its own headings.
+ *
+ *  The same in two lines, for a screen that draws a card as a short question over one sentence: `title`, two to five words with a
+ *  question mark ("Run a command?"); `line`, who asks and what will happen ("Alpha wants to delete the old build folder."); `acts`,
+ *  the fields that always stand open under it (what runs, is written or is sent: the command, the file or folder, the address), the
+ *  first look's own, while every other field, `always` and `words` stand behind "Details"; `words`, on a card whose `line` is what
+ *  the asker wrote of its own call, the sentence that says so. An older engine sends none of the four. */
 export const CardSay = z.object({
   ask: sealed(1000),
   labels: z.record(utf16(64, 1), sealed(80)),
   always: sealed(1000).optional(),
   said: z.array(utf16(64, 1)).max(32),
+  title: sealed(200).optional(),
+  line: sealed(1000).optional(),
+  acts: z.array(utf16(64, 1)).max(32).optional(),
+  words: sealed(300).optional(),
 });
 export type CardSay = z.infer<typeof CardSay>;
 

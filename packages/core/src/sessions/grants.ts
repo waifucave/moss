@@ -23,6 +23,9 @@ import { ContractError } from "../contracts/common";
 import type { SessionRecord } from "../contracts/session-host";
 import type { DurableSessionHost } from "./durable-host";
 
+/** The card that asks for the person's own browser, in two lines. */
+export const OWN_BROWSER_WORDS = { title: "Use your own browser?", does: "use your own browser tabs, with your sign-ins" };
+
 /** The grant for driving the person's own browser partition (R10). */
 export const USER_BROWSER_PARTITION_GRANT = "browser.partition.user";
 
@@ -96,6 +99,8 @@ export class SessionGrants {
     const { ruleKey: _ruleKey, options: _options, kind, ...rest } = card as GrantCard & Partial<Pick<ApprovalRequest, "ruleKey" | "options">>;
     const request: ApprovalRequest = {
       ...rest,
+      // (The one grant that is a person's own browser: its card, in two lines.)
+      ...(rest.effect !== "screen" || rest.words !== undefined ? {} : { words: OWN_BROWSER_WORDS }),
       kind: kind === "change" ? "change" : "confirm",
       session: asker,
       ...(caller.bot === undefined ? {} : { bot: caller.bot }),

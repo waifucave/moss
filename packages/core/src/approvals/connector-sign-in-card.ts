@@ -6,6 +6,7 @@
 // One card per session and connector at a time. After "Not now" that session isn't asked again until the connector was signed in once.
 import type { ApprovalRequest } from "../contracts/approval-broker";
 import type { MossApprovalBroker } from "./broker";
+import { nameInLine } from "./title-name";
 
 export interface ConnectorAsk {
   session: string;
@@ -26,6 +27,7 @@ export function connectorSignInCard(a: ConnectorAsk): ApprovalRequest {
       what: { type: "text", text: `${a.why === undefined ? "" : `${a.why} `}Its page opens in your browser.` },
       source: { type: "rows", rows: [{ label: "Connector", value: a.name, name: true }, { label: "Address", value: a.site }] },
     },
+    words: { title: "Sign in to a connector?", says: `needs you to sign in to ${nameInLine(a.name) ?? "this connector"}`, acts: ["source"] },
     options: [{ id: "later", kind: "deny", label: "Not now" }, { id: "sign-in", kind: "approve", label: "Sign in" }],
   };
 }

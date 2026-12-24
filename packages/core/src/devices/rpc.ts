@@ -33,6 +33,8 @@ import { publicKeyFromBase64, verifyEd25519 } from "../identity/keys";
 import { LINK_FEATURE_ONE_GROUP } from "../links/one-group";
 import type { FileDeviceRegistry } from "./registry";
 import { ANSWER_KEY_ROTATE_MAX_SKEW_MS, type AnswerKeyRotationRefusal, rotateOwnAnswerKey } from "../approvals/answer-key-rotation";
+import { nameInLine } from "../approvals/title-name";
+import type { CardWords } from "../approvals/card-words";
 
 /** A JSON-RPC failure with the code a client branches on (lane D's shape). Its message never holds a secret. */
 export class MethodError extends Error {
@@ -206,9 +208,10 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
   const { registry, pairing } = deps;
   /** A device's card (§5.5): the engine's own title and sentence, and what a device calls itself only as the value of a row of its
    *  own, never inside a sentence, so no character in a name can close or continue what the engine says. */
-  const changeCard = (change: "device-add" | "device-revoke" | "main-computer", options: ApprovalRequest["options"], title: string, what: string | undefined, rows: { label: string; value: string; name?: true }[], aboutDevice?: string, computersOnly?: ApprovalRequest["computersOnly"]): ApprovalRequest => ({
+  const changeCard = (words: CardWords, change: "device-add" | "device-revoke" | "main-computer", options: ApprovalRequest["options"], title: string, what: string | undefined, rows: { label: string; value: string; name?: true }[], aboutDevice?: string, computersOnly?: ApprovalRequest["computersOnly"]): ApprovalRequest => ({
     kind: "change", origin: "user", computers: [], effect: "other", change, ...(options === undefined ? {} : { options }), ...(aboutDevice === undefined ? {} : { aboutDevice }), ...(computersOnly === undefined ? {} : { computersOnly }),
     fields: { title: { type: "text", text: title }, ...(what === undefined ? {} : { what: { type: "text", text: what } }), detail: { type: "rows", rows } },
+    words,
   });
 
   // The add card (§5.5): the engine raises it, with its own four words and the other device's name, on every pairing an app began
@@ -233,7 +236,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       watchPairings();
       const ctl = new AbortController();
       withdraw.set(pairingId, ctl);
-      const opened = await deps.openCard(changeCard("device-add", verbs("Add", "Don't add"), "Add this device?", `${ADD_CARD_WORDS_LEAD}${real.join(" ")}`, [
+      const opened = await deps.openCard(changeCard({ title: "Add this device?", does: `add ${nameInLine(peer.name) ?? "this device"} to your devices. Compare the four words first`, acts: ["what", "detail"] }, "device-add", verbs("Add", "Don't add"), "Add this device?", `${ADD_CARD_WORDS_LEAD}${real.join(" ")}`, [
         { label: ADD_CARD_ROW_LABELS.name, value: peer.name, name: true },
         { label: ADD_CARD_ROW_LABELS.kind, value: deviceKindWords(peer.kind) },
         { label: ADD_CARD_ROW_LABELS.joins, value: registry.self().name, name: true },
@@ -337,12 +340,12 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
     const name = shownName(c.name);
     // A computer made the main one from a terminal (lane XC 5c): said, OK only (making another one the main is the way back).
     const req = c.kind === "main"
-      ? changeCard("main-computer", undefined, terminalChangeWords(c), undefined, [{ label: "This environment", value: name, name: true }])
-      : changeCard("device-revoke", undefined, terminalChangeWords(c), still ? "Remove it if it isn't yours." : undefined, [
+      ? changeCard({ title: "Main environment changed", line: `${nameInLine(name) ?? "This environment"} was made the main environment from a terminal.`, acts: ["detail"] }, "main-computer", undefined, terminalChangeWords(c), undefined, [{ label: "This environment", value: name, name: true }])
+      : changeCard({ title: still ? "Remove a device?" : "Device removed", line: `${nameInLine(name) ?? "A device"} was ${c.kind === "paired" ? "paired" : "removed"} from a terminal.${still ? " Remove it if it isn't yours." : ""}`, acts: ["detail"] }, "device-revoke", undefined, terminalChangeWords(c), still ? "Remove it if it isn't yours." : undefined, [
         { label: "The device", value: name, name: true },
       ], c.device);
     if (!still) req.options = [{ id: "approve", kind: "approve", label: "OK" }];
-    else req.options = [{ id: "approve", kind: "approve", label: "Remove it" }, { id: "deny", kind: "deny", label: "Keep it" }];
+    else req.options = [{ id: "approve", kind: "approve", label: "Remove" }, { id: "deny", kind: "deny", label: "Keep" }];
     const opened = await deps.openCard(req);
     const yes = await opened.allowed;
     const answered = opened.answered === undefined ? yes : await opened.answered;
@@ -365,6 +368,12 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
     }
     void opened.allowed.then((ok) => (ok ? run() : undefined)).catch((e: unknown) => deps.log?.(`[devices] a change after its card's yes: ${e instanceof Error ? e.message : String(e)}`));
     return { applied: false, card: opened.card };
+  };
+
+  /** Whose request this is, where it came from another of the person's devices. */
+  const askedFrom = (ctx: MethodContext): Pick<CardWords, "by"> => {
+    const from = ctx.caller.kind === "user" && ctx.caller.device !== undefined && ctx.caller.device !== registry.self().id ? registry.get(ctx.caller.device)?.name : undefined;
+    return from === undefined ? {} : { by: from };
   };
 
   /** Another phone here has the same name: which of them this is, as the list says it. */
@@ -450,7 +459,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       const phone = ctx.caller.kind === "user" && ctx.caller.device !== undefined ? registry.get(ctx.caller.device) : undefined;
       if (phone !== undefined && phone.id !== registry.self().id) {
         // Its own leaving, so it answers the card itself (or a computer does); no other phone sees it.
-        return confirmed(ctx, () => revokeDevice({ registry, ...deps.revoke }, phone.id, "left"), changeCard("device-revoke", verbs("Leave", "Stay"), "Leave your devices?", LEAVE_WORDS.phone, [
+        return confirmed(ctx, () => revokeDevice({ registry, ...deps.revoke }, phone.id, "left"), changeCard({ title: "Leave your devices?", does: `take ${nameInLine(phone.name) ?? "this device"} out of your devices` }, "device-revoke", verbs("Leave", "Stay"), "Leave your devices?", LEAVE_WORDS.phone, [
           { label: "The device", value: phone.name, name: true }, { label: "What it is", value: deviceKindWords(phone.kind) },
         ], undefined, { askedBy: phone.id }));
       }
@@ -460,7 +469,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       const main = deps.main === undefined ? null : mainForList(deps.main);
       if (main === registry.self().id && others.some((d) => d.runsCore)) throw new MethodError(ERR.INVALID_REQUEST, "this is the main environment: make another one the main one first");
       const one = deps.oneGroup;
-      return confirmed(ctx, () => one.leave(), changeCard("device-revoke", verbs("Leave", "Stay"), "Leave your devices?", LEAVE_WORDS.computer, [
+      return confirmed(ctx, () => one.leave(), changeCard({ title: "Leave your devices?", does: `take ${nameInLine(registry.self().name) ?? "this environment"} out of your devices` }, "device-revoke", verbs("Leave", "Stay"), "Leave your devices?", LEAVE_WORDS.computer, [
         { label: "This environment", value: registry.self().name, name: true },
       ], undefined, { thisOnly: true }));
     }),
@@ -469,7 +478,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       requireUser(ctx, "add a device");
       const d = deps.oneGroup?.removedHere().find((x) => x.id === p.id);
       if (!d) throw new MethodError(ERR.NOT_FOUND, `no removed device ${p.id}`);
-      return confirmed(ctx, () => { deps.oneGroup!.addBack(p.id); }, changeCard("device-add", verbs("Add", "Don't add"), "Add this device back?", "It was removed on this environment alone. Your others have it.", [
+      return confirmed(ctx, () => { deps.oneGroup!.addBack(p.id); }, changeCard({ title: "Add this device back?", does: `add ${nameInLine(d.name) ?? "this device"} to your devices again`, acts: nameInLine(d.name) === undefined ? ["detail"] : [] }, "device-add", verbs("Add", "Don't add"), "Add this device back?", "It was removed on this environment alone. Your others have it.", [
         { label: "The device", value: d.name, name: true }, { label: "What it is", value: deviceKindWords(d.kind) },
       ], undefined, { thisOnly: true }));
     }),
@@ -512,7 +521,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
         noteTerminal({ kind: "removed", device: p.id, name: d.name, at: deps.clock.now() });
         return { applied: true };
       }
-      const opened = await deps.openCard(changeCard("device-revoke", verbs("Remove", "Keep it"), "Remove this device?", words, [
+      const opened = await deps.openCard(changeCard({ title: "Remove a device?", does: `remove ${nameInLine(d.name) ?? "this device"} from your devices`, acts: nameInLine(d.name) === undefined ? ["detail"] : [], ...askedFrom(ctx) }, "device-revoke", verbs("Remove", "Keep"), "Remove this device?", words, [
         { label: "The device", value: d.name, name: true }, { label: "What it is", value: deviceKindWords(d.kind) },
         ...(registry.phoneHasApp(p.id, "moss") && registry.phoneHasApp(p.id, "code") ? [{ label: "The apps", value: "MOSS and MOSS Code" }] :
           d.kind === "phone" && (d.app === "moss" || d.app === "code") ? [{ label: "The app", value: PHONE_APP_NAMES[d.app] }] : []),
@@ -762,6 +771,7 @@ const MAIN_CONFIRMED_MS = 60_000;
 
 const mainCard = (name: string, other = false): ApprovalRequest => ({
   kind: "change", origin: "user", computers: [], effect: "other", change: "main-computer", options: verbs(other ? "Transfer" : "Make main"),
+  words: { title: other ? "Transfer main?" : "Make this the main environment?", does: `make ${nameInLine(name) ?? "this environment"} the main environment, where your bots run`, acts: nameInLine(name) === undefined ? ["detail"] : [] },
   // This computer's name is a row of its own, never a word inside the engine's title (the add card does the same).
   fields: { title: { type: "text", text: other ? "Transfer main?" : "Make this the main environment?" }, detail: { type: "rows", rows: [{ label: other ? "To" : "This environment", value: name, name: true }] } },
 });
