@@ -37,6 +37,7 @@ import { toMethodError } from "../../rpc/handler";
 import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
 import { MOSS_CODE_ID } from "../moss-code/backend";
 import { composerOffersMethods } from "../../sessions/composer-offers";
+import { sessionSearch } from "../../sessions/search-rpc";
 import { doored } from "../../links/tests/doored";
 import { closePair, LAPTOP, make, STUDIO, type Pair } from "./pair";
 import { waitFor, type World, type WorldOptions } from "./world";
@@ -91,6 +92,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     doors.set(w.computer, (id, _device, message) => peerDoor({ id, device: "studio0000000000000", sentAt: w.clock.now(), message: { text: message.text, clientMessageId: message.clientMessageId, ...(message.images === undefined ? {} : { images: message.images }), ...(message.files === undefined ? {} : { files: message.files }) } }, { caller: { kind: "peer", device: peer } } as never) as Promise<{ seq: number }>);
     const models = async () => ({ models: [], default: `${w.computer}/model`, options: [{ id: "work-mode", name: "Mode", current: "agent", values: [{ value: "agent", name: "Agent" }, { value: "plan", name: "Plan" }] }] }) as never;
     const there: KeptThere = new KeptThere({
+      others: () => [named(peer).computer], up: (c) => isUp(c),
       host, send: (c, id, input, message) => sendThere(c, id, input.device, message), settled: (id) => moves.settled(id), opened: (id) => moves.opened(id), fetch: (_c, id) => sync.fetch(peer, id),
       ask: (c, call, params) => {
         if (call === "session.file") box.asked.push(`${c} ${params["preview"] === true ? "preview" : params["offset"] === undefined ? "look" : "read"}`);
@@ -126,6 +128,9 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const refusal = async (_id: string, real: string) => (real.includes("Diary") ? "that file is one the person's read rules keep this session from reading" : undefined);
     const told: KeptTold = new KeptTold({ host, up: () => (transport.links().some((l) => l.peer === peer && l.up) ? [named(peer).computer] : []), tell: (c, sessions) => place.ask(c, "session.told", { sessions }) });
     const lists: SessionLists = new SessionLists({ host, soonMs: 20, up: () => (transport.links().some((l) => l.peer === peer && l.up) ? [named(peer).computer] : []), offer: (c, offered) => { if (box.noLists === true) throw new OlderPlace("refused", `${c}'s MOSS is older`); return place.ask(c, "session.offer", offered); }, log: (l) => { box.log.push(l); } });
+    const search = sessionSearch({ home: w.mossHome, list: () => host.list() });
+    closers.push(() => search.close());
+    Object.assign(methods, search.handlers);
     const throughDoor = doored(methods, () => there, () => true);
     /** One of the person's calls from this computer's app, or from the phone linked to it: what it answers, or the sentence. */
     const press = async (method: string, params: unknown, from: "app" | "phone" = "app"): Promise<unknown> => {
@@ -133,7 +138,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     };
     const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
     const place: AnyPlace = new AnyPlace({
-      kept: { cards: () => ({ ok: true }), act: (raw) => actHere({ host, method: (name) => (name === "models.list" ? models : methods[name]), models, moves: () => moves, besides: () => besides }, raw), told: (from, raw) => told.hear(from, raw), offered: (from, raw) => lists.hear(from, raw), begin: (raw) => over.begin(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal }, host), raw), made: (raw) => answerMade({ home: w.mossHome, own: own.dir, keeps: (id) => host.get(id)?.kind === "coding" && !host.runsElsewhere(id) }, raw), remove: (id) => deleteKeptHere(deletion, id) },
+      kept: { cards: () => ({ ok: true }), changed: () => ({ ok: true }), act: (raw) => actHere({ host, method: (name) => (name === "models.list" ? models : methods[name]), models, moves: () => moves, besides: () => besides }, raw), told: (from, raw) => told.hear(from, raw), offered: (from, raw) => lists.hear(from, raw), begin: (raw) => over.begin(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal }, host), raw), made: (raw) => answerMade({ home: w.mossHome, own: own.dir, keeps: (id) => host.get(id)?.kind === "coding" && !host.runsElsewhere(id) }, raw), remove: (id) => deleteKeptHere(deletion, id) },
       self: () => w.computer, picture: (x) => stagePictureHere({ home: w.mossHome, host }, x), files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => dirs, over }),
       here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (r) => w.manager.startRoot(r) }),
@@ -1345,6 +1350,20 @@ describe("a move that fails", () => {
 });
 
 describe("every coding session on every environment", () => {
+  test("words said in a session that is only listed here are found by asking where it is; that one away, the answer names it", async () => {
+    const w = world({ b: [[{ say: "The lantern hangs by the door." }]] });
+    await link(w);
+    const id = await laptops(w);
+    await waitFor(() => w.host.get(id)?.listed === true && w.host.get(id)?.status === "idle", "listed");
+    const find = async (): Promise<{ hits: { session: string; text: string }[]; reading: boolean; away?: string[] }> => { for (;;) { const r = await w.press("session.search", { query: "lantern" }) as Awaited<ReturnType<typeof find>>; if (!r.reading) return r; await Bun.sleep(20); } };
+    const found = await find();
+    expect([found.hits.map((h) => h.session), found.away]).toEqual([[id], undefined]);
+    expect(found.hits[0]!.text).toContain("lantern hangs");
+    w.p.net.partition(STUDIO, LAPTOP);
+    await waitFor(() => !w.p.net.endpoint(STUDIO).links().some((l) => l.up), "the link down");
+    expect(await find()).toMatchObject({ hits: [], away: ["Laptop"] });
+  });
+
   const link = (w: W) => w.p.net.endpoint(LAPTOP).connect(STUDIO);
   const back = async (w: W) => { w.p.net.heal(STUDIO, LAPTOP); await link(w); };
   const words = (events: unknown): string => JSON.stringify(events);

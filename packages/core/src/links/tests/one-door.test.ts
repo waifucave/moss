@@ -10,18 +10,19 @@ const PHONE = { kind: "user", client: "remote", device: "phone" } as Caller;
 const FAR = "agent_far";
 
 /** An environment that keeps every session but `agent_far`, which is Laptop's. */
-function setup(answer: (method: string) => unknown = () => ({ ok: true }), mayStart = true) {
+function setup(answer: (method: string, computer: string) => unknown = () => ({ ok: true }), mayStart = true, o: { others?: string[]; up?: string[] } = {}) {
   const went: unknown[] = [], settled: string[] = [];
   const door = new OneDoor({
-    there: () => ({ acts: (id: string) => (id === FAR ? "Laptop" : undefined), settled: async (id: string) => { settled.push(id); }, act: async (keeper: string, call: { method: string }) => { went.push([keeper, call]); return answer(call.method); } }) as never,
+    listMs: 50, routineHere: (id) => id === "r_here",
+    there: () => ({ others: () => o.others ?? [], linked: (c: string) => (o.up ?? o.others ?? []).includes(c), acts: (id: string) => (id === FAR ? "Laptop" : undefined), settled: async (id: string) => { settled.push(id); }, act: async (keeper: string, call: { method: string }) => { went.push([keeper, call]); return answer(call.method, keeper); } }) as never,
     phoneMay: () => mayStart,
   });
-  const press = (method: string, params: unknown, caller = APP) => door.through(method, params, caller, () => "here");
+  const press = (method: string, params: unknown, caller = APP, here: () => unknown = () => "here") => door.through(method, params, caller, here);
   return { press, went, settled };
 }
 
 describe("the one door", () => {
-  const all = [...LIVES.keys()].flatMap((m) => { const l = carried(m); return l === undefined ? [] : [[m, l.key] as const]; });
+  const all = [...LIVES.keys()].flatMap((m) => { const l = carried(m); return l?.key === undefined || l.of !== "session" ? [] : [[m, l.key] as const]; });
 
   test("every call it carries runs where the session is kept, as it was made; the same call for one kept here runs here", async () => {
     const { press, went } = setup(() => { throw new ContractError("refused", "said there"); });
@@ -66,6 +67,43 @@ describe("the one door", () => {
   test("connectors there: one that waits for a sign-in says so with no button here, as its browser is there", async () => {
     const { press } = setup(() => ({ total: 2, needSignIn: 1, items: [{ plugin: "acme/issues", name: "Issues", needSignIn: true, canSignIn: true }, { plugin: "acme/files", name: "Files", needSignIn: false, off: true }] }));
     expect(await press("session.connectors", { id: FAR })).toEqual({ total: 2, needSignIn: 1, items: [{ plugin: "acme/issues", name: "Issues", needSignIn: true }, { plugin: "acme/files", name: "Files", needSignIn: false, off: true }] });
+  });
+
+  const routine = (id: string, computer: string, state = "active") => ({ id, name: id, bot: "alpha", computer, file: `home/${computer}/.moss/routines/alpha/${id}.md`, triggers: [], level: "ask", state });
+
+  test("a bot's routines: one list of every environment's, those that can't be asked are named, and each routine's calls go to where it runs", async () => {
+    const { press, went } = setup((method, computer) => (method === "routine.list" ? (computer === "Laptop" ? { routines: [routine("r_far", "Laptop"), routine("r_here", "Laptop", "duplicate")] } : new Promise(() => {})) : { runs: [] }), true, { others: ["Attic", "Laptop", "Shed"], up: ["Laptop", "Shed"] });
+    const here = () => ({ routines: [routine("r_here", "Studio")] });
+    // Attic has no link; Shed's is up and it doesn't answer.
+    expect(await press("routine.list", { bot: "alpha" }, APP, here)).toEqual({ routines: [routine("r_here", "Studio"), routine("r_far", "Laptop")], away: ["Attic", "Shed"] });
+    went.length = 0;
+    expect(await press("routine.runs", { id: "r_far" })).toEqual({ runs: [] });
+    expect(went).toEqual([["Laptop", { method: "routine.runs", params: { id: "r_far" } }]]);
+    expect(await press("routine.runs", { id: "r_here" })).toBe("here");
+    expect(await press("routine.runs", { id: "r_nobodys" })).toBe("here");
+  });
+
+  test("a routine nobody listed yet is found by asking; a phone that isn't paired with a key changes none there", async () => {
+    const answer = (method: string) => (method === "routine.list" ? { routines: [routine("r_far", "Laptop")] } : { session: "s_run0001" });
+    const w = setup(answer, true, { others: ["Laptop"] });
+    expect(await w.press("routine.runNow", { id: "r_far" }, PHONE)).toEqual({ session: "s_run0001" });
+    expect(w.went.at(-1)).toEqual(["Laptop", { method: "routine.runNow", params: { id: "r_far" }, phone: true }]);
+    const not = setup(answer, false, { others: ["Laptop"] });
+    for (const m of ["routine.runNow", "routine.get", "routine.edit"]) await expect(not.press(m, { bot: "alpha", id: "r_far" }, PHONE)).rejects.toBeInstanceOf(MethodError);
+    expect(not.went.map((x) => (x as [string, { method: string }])[1].method)).toEqual(["routine.list"]);
+  });
+
+  test("search by what was said: every environment's hits, newest first, each session once, and who couldn't be asked", async () => {
+    const hit = (session: string, at: number, text: string) => ({ session, seq: 1, at, by: "agent", text });
+    const { press } = setup(() => ({ hits: [hit("agent_two", 9, "new"), hit("agent_one", 5, "theirs")], old: [], reading: true, cut: false }), true, { others: ["Attic", "Laptop"], up: ["Laptop"] });
+    const here = () => ({ hits: [hit("agent_one", 3, "a copy"), hit("agent_zero", 7, "mine")], old: [{ id: "o1", at: 1 }], reading: false, cut: false });
+    expect(await press("session.search", { query: "oak" }, APP, here)).toEqual({ hits: [hit("agent_two", 9, "new"), hit("agent_zero", 7, "mine"), hit("agent_one", 5, "theirs")], old: [{ id: "o1", at: 1 }], reading: true, cut: false, away: ["Attic"] });
+    expect(((await press("session.search", { query: "oak", limit: 1 }, APP, here)) as { hits: unknown[] }).hits).toHaveLength(1);
+  });
+
+  test("every list it carries has a way to be joined", async () => {
+    const { press } = setup();
+    for (const [method] of LIVES) if (carried(method)?.all === true) expect(await press(method, {}, APP, () => ({ routines: [], hits: [], old: [], reading: false, cut: false }))).toBeObject();
   });
 
   test("the calls it carries are the person's", () => {
