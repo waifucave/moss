@@ -56,6 +56,16 @@ export interface KeptThereOptions {
   log?(line: string): void;
 }
 
+/** Waits until a session another environment keeps is listed here; false when it isn't in that time. */
+export function listedHere(host: Pick<DurableSessionHost, "get" | "watch">, id: string, ms = LIST_WAIT_MS): Promise<boolean> {
+  if (host.get(id) !== undefined) return Promise.resolve(true);
+  return new Promise((done) => {
+    const end = (is: boolean): void => { off(); clearTimeout(late); done(is); };
+    const off = host.watch((v) => { if (v.id === id) end(true); });
+    const late = setTimeout(() => end(false), ms);
+  });
+}
+
 /** This side: which environment keeps a session, and what the person does with it, done there. */
 export class KeptThere {
   constructor(private readonly o: KeptThereOptions) {}
@@ -89,11 +99,7 @@ export class KeptThere {
    *  listed here yet is waited for a moment, and its conversation comes. */
   async open(computer: string, id: string): Promise<void> {
     const { host } = this.o;
-    if (host.get(id) === undefined) await new Promise<void>((done, fail) => {
-      const off = host.watch((v) => { if (v.id === id) end(done); });
-      const late = setTimeout(() => end(() => fail(new ContractError("not_found", `That session can't be opened from here now. Open it on ${computer}.`))), this.o.waitMs ?? LIST_WAIT_MS);
-      const end = (then: () => void): void => { off(); clearTimeout(late); then(); };
-    });
+    if (!(await listedHere(host, id, this.o.waitMs))) throw new ContractError("not_found", `That session can't be opened from here now. Open it on ${computer}.`);
     if (host.get(id)?.listed !== true || this.o.fetch === undefined) return;
     // (Pressed there, so that it can't come is said there.)
     try { await this.o.fetch(computer, id); } catch { throw new ContractError("computer_offline", `${computer} can't be reached now.`, { about: "environment" }); }
@@ -216,6 +222,9 @@ export class SessionLists {
   readonly #due = new Set<string>();
   /** Environments whose MOSS knows no such list: asked again at their next link. */
   readonly #older = new Set<string>();
+  /** Environments that didn't take what they were last told (one that is still starting answers its link before it can): told all of it again
+   *  when they say what they keep themselves, which is as they are ready, or with the next change here. */
+  readonly #missed = new Set<string>();
   readonly #off: Unsubscribe;
   #soon: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
@@ -224,6 +233,7 @@ export class SessionLists {
     host: Pick<DurableSessionHost, "get" | "list" | "watch" | "keptHere" | "toList" | "listAs" | "listNoMore">;
     up(): readonly string[]; offer(computer: string, p: z.input<typeof Offered>): Promise<unknown>;
     /** The person deleted it here: it isn't listed again. */ deleted?(id: string): boolean;
+    /** Everything a link that has come up is told, for one that missed it; without it, the list alone. */ again?(computer: string): void;
     log?(line: string): void; soonMs?: number;
   }) {
     this.#off = o.host.watch((v) => {
@@ -233,7 +243,7 @@ export class SessionLists {
       if (this.#said.get(v.id) === now) return;
       this.#said.set(v.id, now);
       this.#due.add(v.id);
-      this.#soon ??= setTimeout(() => { this.#soon = undefined; const ids = [...this.#due]; this.#due.clear(); for (const c of o.up()) if (!this.#older.has(c.toLowerCase())) void this.#send(c, ids); }, o.soonMs ?? OFFER_SOON_MS);
+      this.#soon ??= setTimeout(() => { this.#soon = undefined; const ids = [...this.#due]; this.#due.clear(); for (const c of o.up()) if (this.#missed.has(c.toLowerCase())) this.#again(c); else if (!this.#older.has(c.toLowerCase())) void this.#send(c, ids); }, o.soonMs ?? OFFER_SOON_MS);
     });
   }
 
@@ -242,7 +252,12 @@ export class SessionLists {
   /** A link to `computer` is up: it is told of all this environment keeps, and lets go of what isn't here any more. */
   up(computer: string): Promise<void> {
     this.#older.delete(computer.toLowerCase());
+    this.#missed.delete(computer.toLowerCase());
     return this.#send(computer, this.o.host.list().filter((v) => this.#mine(v)).map((v) => v.id), true);
+  }
+
+  #again(computer: string): void {
+    if (this.o.again !== undefined) this.o.again(computer); else void this.up(computer);
   }
 
   async #send(computer: string, ids: readonly string[], all = false): Promise<void> {
@@ -250,8 +265,7 @@ export class SessionLists {
     for (let i = 0; !this.#closed && (i < known.length || (all && i === 0)); i += OFFER_MAX) {
       const last = i + OFFER_MAX >= known.length;
       try { await this.o.offer(computer, { sessions: known.slice(i, i + OFFER_MAX).map((id) => this.o.host.toList(id)), ...(all && last && known.length <= ALL_MAX ? { all: known } : {}) }); } catch (err) {
-        if (err instanceof OlderPlace) this.#older.add(computer.toLowerCase());
-        // (Away: its next link brings all of it.)
+        if (err instanceof OlderPlace) this.#older.add(computer.toLowerCase()); else this.#missed.add(computer.toLowerCase());
         this.o.log?.(`sessions: ${computer} doesn't list this environment's sessions yet: ${err instanceof Error ? err.message : String(err)}`);
         return;
       }
@@ -266,6 +280,7 @@ export class SessionLists {
       this.o.host.listAs(view, meta as HandedMeta, computer);
     }
     if (all !== undefined) this.o.host.listNoMore(computer, new Set(all));
+    if (all !== undefined && this.#missed.has(computer.toLowerCase())) this.#again(computer);
     return { ok: true };
   }
 

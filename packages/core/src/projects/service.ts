@@ -16,12 +16,15 @@ import {
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import type { DurableSessionHost } from "../sessions/durable-host";
+import { listedHere } from "../sessions/kept-there";
 import { askingWords, lookAt, suggestionsOf } from "./suggest";
 
 const SESSIONS_MAX = 1_000;
 /** How long one session's environment has to say that it took the person's words, before it is called unsure. */
 const TELL_MS = 10_000;
 const LATE = Symbol("late");
+/** How long a project's main conversation is waited for that its environment hasn't listed here yet. */
+const LISTED_MS = 10_000;
 /** Words of another place, on one line. */
 const oneLine = (text: string, max: number): string => { const t = text.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}\u2026` : t; };
 const Made = z.record(z.string(), z.object({ at: z.number(), items: z.array(ProjectSuggestion) }));
@@ -45,6 +48,7 @@ export interface ProjectsOptions {
   keptBack?(path: string): boolean;
   suggest?(words: string, model?: string): Promise<string>;
   log?(line: string): void;
+  waitMs?: number;
 }
 
 const offline = (err: unknown): boolean => err instanceof ContractError && err.code === "computer_offline";
@@ -150,7 +154,11 @@ export class Projects {
     if (project !== undefined) {
       const r = this.#record(project);
       if (r.finishedAt !== undefined) throw new ContractError("refused", "This project is finished. Choose another one.");
-      if (this.at(project) !== undefined && (!this.#reachable(r.computer) || host.get(project) === undefined)) throw this.#away(r);
+      if (this.at(project) !== undefined) {
+        if (!this.#reachable(r.computer)) throw this.#away(r);
+        // (Its record is here before its main conversation is listed, just after the project began or the two environments met.)
+        if (!(await listedHere(host, project, this.o.waitMs ?? LISTED_MS))) throw new ContractError("refused", `${r.computer} hasn't said yet what is in this project. Try again in a moment.`);
+      }
       const before = v.project;
       host.setProject(session, { id: project, name: r.name });
       const asked = this.#firstWords(session);

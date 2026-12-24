@@ -53,7 +53,7 @@ function world(o: { suggest?: (words: string) => Promise<string> } = {}) {
       home: w.mossHome, self: () => w.computer, host, now: () => Date.now(), open: (c, id) => there.open(c, id), folder: (r) => w.manager.startRoot(r),
       // The person's message to a session of the other environment goes over the link the bots' part keeps; here it is that host's own.
       send: (id, m) => { const there = host.runsElsewhere(id) ? sides.find((x) => x.host !== host)!.host : host; return there.sendUser(id, { ...m, device: self, sentAt: Date.now() }); },
-      reachable: () => up,
+      reachable: () => up, waitMs: 2_000,
       suggest: (words) => { asked.push(words); return (o.suggest ?? (async () => OFFERS))(words); },
     });
     projects.start();
@@ -277,6 +277,22 @@ test("the project deleted on its own environment, a session another one keeps go
   await b.call("projects.moveSession", { session: id, project });
   await a.host.remove(project);
   expect(b.host.get(id)).toMatchObject({ title: "stock", computer: "Laptop" });
+  expect(b.host.get(id)?.project).toBeUndefined();
+});
+
+test("a session pressed into a project whose main conversation isn't listed here yet waits for it and goes in; one that never comes is said as that", async () => {
+  const { b, a } = world();
+  const id = await own(b, "stock");
+  const { project } = await shop(a);
+  // The record is here first.
+  expect(b.host.projects.get(project)).toBeDefined();
+  expect(b.host.get(project)).toBeUndefined();
+  await b.call("projects.moveSession", { session: id, project });
+  expect(b.host.get(id)?.project?.id).toBe(project);
+  expect(notes(a, project)).toHaveLength(1);
+  await b.call("projects.moveSession", { session: id, project: null });
+  b.host.projects.put("agent_neverlisted", b.host.projects.get(project));
+  expect(await b.call("projects.moveSession", { session: id, project: "agent_neverlisted" }).catch((e: Error) => e.message)).toBe("Studio hasn't said yet what is in this project. Try again in a moment.");
   expect(b.host.get(id)?.project).toBeUndefined();
 });
 
