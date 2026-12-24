@@ -208,7 +208,8 @@ public struct CardView: View {
 
     /// The card's answers, each a button under its own label. A broken card keeps its refusals alone, or a "Not now" that puts it away.
     @ViewBuilder private var answers: some View {
-        let options = card.broken == nil ? card.options : card.options.filter { $0.kind == .deny }
+        // What says yes first, the refusal last, as on the desktop.
+        let options = card.broken == nil ? card.options.filter { $0.kind == .approve } + card.options.filter { $0.kind != .approve && $0.kind != .deny } + card.options.filter { $0.kind == .deny } : card.options.filter { $0.kind == .deny }
         if options.isEmpty {
             Button { onSettle() } label: { Text("Not now").frame(maxWidth: .infinity) }.buttonStyle(.bordered).tint(Theme.subtle)
         } else {
@@ -220,10 +221,10 @@ public struct CardView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Button { onAnswer(option) } label: {
                             Text(Sealed.visible(option.label)).frame(maxWidth: .infinity)
-                                .foregroundStyle(quiet || (yes && rests) ? Theme.subtle : yes ? CardPalette.reply(accent, .ink) : Color.primary)
+                                .foregroundStyle(quiet || (yes && rests) ? Theme.subtle : yes ? CardPalette.answer(accent, .ink) : Color.primary)
                         }
                         .modifier(CardButtonLook(filled: yes, rests: card.away != nil))
-                        .tint(quiet ? Theme.subtle : CardPalette.reply(accent))
+                        .tint(quiet ? Theme.subtle : CardPalette.answer(accent))
                         .controlSize(.regular)
                         .disabled(rests)
                         .accessibilityLabel(option.rememberAlways ? "\(option.label), and remember" : option.label)

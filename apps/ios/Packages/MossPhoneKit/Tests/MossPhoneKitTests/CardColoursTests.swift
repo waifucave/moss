@@ -296,6 +296,12 @@ final class CardColoursTests: XCTestCase {
         XCTAssertGreaterThan(count(p, CardPalette.uiColor(accent), dark: false), 40)
         XCTAssertEqual(hex(UIColor(CardPalette.reply("#22765B", .ink)), dark: false), "#FFFFFF")
         XCTAssertEqual(hex(UIColor(CardPalette.reply("#EEEEEE", .ink)), dark: true), "#000000")
+        // An answer that says yes: the bot's bright colour in both looks, with black letters; a black bot is white in dark.
+        for dark in [false, true] {
+            XCTAssertEqual(hex(UIColor(CardPalette.answer("ember")), dark: dark), "#F4893A")
+            XCTAssertEqual(hex(UIColor(CardPalette.answer("ember", .ink)), dark: dark), "#000000")
+            XCTAssertEqual(hex(UIColor(CardPalette.answer("ink")), dark: dark), dark ? "#FAFAFA" : "#141414")
+        }
         XCTAssertNil(CardPalette.customPin("invalid"))
         XCTAssertFalse(showsAnyName(p))
     }
