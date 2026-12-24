@@ -4,6 +4,9 @@
 #   page [<code>]    a picture of a page on the input, its lines of words with their places on the output, as JSON
 # A word is [text, left, top, right, bottom] in the picture's own pixels; Windows does not say how sure it is of one.
 $ErrorActionPreference = 'Stop'
+# The one module the script needs, by its place: looked for by name, PowerShell goes through every module on the computer first (17 s, each time).
+$PSModuleAutoLoadingPreference = 'None'
+Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1"
 $ask = "$env:MOSS_READ".Split(' ')
 $out = New-Object System.IO.StreamWriter([Console]::OpenStandardOutput(), (New-Object System.Text.UTF8Encoding($false)))
 function Answer($value) { $out.Write((ConvertTo-Json $value -Depth 6 -Compress)); $out.Flush() }
