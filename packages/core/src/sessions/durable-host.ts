@@ -2888,7 +2888,7 @@ export class DurableSessionHost implements SessionHost {
     const same = o.version === undefined ? {} : { ...(s.meta.title === undefined ? {} : { title: s.meta.title, titleBy: s.meta.titleBy }), ...(s.meta.pinned === true ? { pinned: true } : {}), ...(s.meta.label === undefined ? {} : { label: s.meta.label }) };
     if (o.side === true) Object.assign(rest, { sideOf: id, level: "read-only", branchOf: undefined });
     else if (o.upTo !== undefined) rest.branchOf = id;
-    const meta: SessionMeta = { ...rest, id: as, ...same, ...(title === undefined ? {} : { title, titleBy: "user" as const }), kept: { by: this.#computer, move: as }, ended: { status: "stopped", at, reason: "stopped" } };
+    const meta: SessionMeta = { ...rest, computer: this.#computer, id: as, ...same, ...(title === undefined ? {} : { title, titleBy: "user" as const }), kept: { by: this.#computer, move: as }, ended: { status: "stopped", at, reason: "stopped" } };
     const file = new SessionLogFile(sessionLogPath(this.#home, meta.bot, as), as, this.#warn);
     file.load();
     const from = this.#logOf(s);

@@ -21,6 +21,8 @@
 // its agent's memory are there, so nothing is copied but what MOSS keeps beside it, and its agent hears nothing. Only at rest,
 // the latest used first, one after another, never while the person or an agent uses the link; an archived one when it is opened; and
 // what the person sends in that moment waits for it (`settled`).
+import { chatWordsAlone } from "./chat";
+import { wordsOf } from "./beside";
 import type { z } from "zod";
 import { SESSIONS_METHODS, type AgentPlaceCall, type MoveState, type MoveThing, type SessionView } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
@@ -56,7 +58,7 @@ export interface MovesHost {
   handing(id: string): SessionHanding | undefined;
   setHanding(id: string, handing: SessionHanding | undefined): void;
   handOver(id: string, root: string): void;
-  duplicate(id: string, as: string, title: string, o?: { root?: string }): void;
+  duplicate(id: string, as: string, title: string, o?: { root?: string; upTo?: number }): void;
   addMoved(id: string, moved: Moved): void;
   organize(id: string, edit: { archived: boolean; why?: string }): void;
   /** The other versions of a chat that this computer has. */
@@ -79,6 +81,7 @@ export interface MovesOptions {
     copyRecord(id: string, as: string, agentSessionId: string | undefined, o?: { root?: string; first?: string }): void;
     /** A folder of its own for the copy of a chat. */
     chatBeside(root: string, as: string, how: "branch"): Promise<{ root?: string; first?: string; drop(): Promise<void> }>;
+    chatOfWords(backend: string, as: string, first: (folder: string) => string): Promise<{ root: string; drop(): Promise<void> }>;
     newSessionId(): string;
   };
   /** A copy of the agent's saved session, under an id of its own. */
@@ -560,6 +563,7 @@ export class SessionMoves {
   /** The person doesn't wait: a session of its own here, from the state this computer has. */
   async copy(id: string): Promise<string> {
     const { host, record } = this.o;
+    if (host.get(id)?.chat !== undefined && !host.keptHere(id) && host.handing(id) === undefined) return this.#copyOfWords(id);
     const quiet = host.handing(id)?.quiet === true;
     if ((await this.settle(id)) !== "waiting") throw refuse(host.keptHere(id) ? "This session is here. Go on with it." : `${host.get(id)?.computer ?? "The other environment"} has it. Go on there.`);
     const h = host.handing(id)!;
@@ -575,6 +579,23 @@ export class SessionMoves {
       host.duplicate(id, as, `${title === undefined ? (chat === undefined ? "Session" : "Chat") : title.slice(0, 150)} (copy on ${this.o.self()})`, { ...(own?.root === undefined ? {} : { root: own.root }) });
     } catch (err) { await own?.drop().catch(() => {}); throw err; }
     host.setHanding(id, { ...h, copy: as });
+    return as;
+  }
+
+  /** A chat whose environment is away: what was said, where that is here, in a chat of its own. Its files aren't, and its agent hears so. */
+  async #copyOfWords(id: string): Promise<string> {
+    const { host, record } = this.o;
+    const v = host.get(id)!;
+    if (v.listed === true) throw refuse(`${v.computer} can't be reached now, and this chat's conversation isn't here.`);
+    if (v.sideOf !== undefined || v.backend === undefined) throw refuse("This chat can't be copied.");
+    const said = host.history(id).flatMap((r) => {
+      const text = r.type === "input" && r.input.from === "user" && r.requeues === undefined ? r.input.text : wordsOf(r);
+      return text === undefined || text === "" ? [] : [{ by: r.type === "input" ? "user" as const : "agent" as const, text }];
+    });
+    const as = record.newSessionId();
+    const own = await record.chatOfWords(v.backend, as, (folder) => chatWordsAlone({ from: v.computer, folder, said }));
+    try { host.duplicate(id, as, `${v.title === undefined ? "Chat" : v.title.slice(0, 150)} (copy on ${this.o.self()})`, { root: own.root, upTo: host.length(id) }); }
+    catch (err) { await own.drop().catch(() => {}); throw err; }
     return as;
   }
 

@@ -1301,7 +1301,7 @@ describe("the composer entry", () => {
       expect(screen.queryByRole("button", { name: /Studio/, expanded: false })).toBeNull();
     });
 
-    test("a chat another environment runs says so over its box, and Move here brings it; one that is off can't be brought", async () => {
+    test("a chat another environment runs says so over its box, and Move here brings it", async () => {
       const { core } = await mount(mine({ chat: {}, computer: "Laptop" }), { computers: THREE, calls: { ...calls, "session.move": () => ({ ok: true }), "session.offers": () => ({ joins: true, compacts: true, commands: [] }) } as never, onOpenSession: () => undefined });
       expect(screen.getByText("This chat runs on Laptop.")).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Move here" }));
@@ -1309,8 +1309,20 @@ describe("the composer entry", () => {
       expect(screen.getByRole("dialog", { name: "Move Garden calendar to Studio" })).toBeTruthy();
       expect(core.calls.find((c) => c.method === "session.move")?.params).toEqual({ id: "code-1", computer: "Studio", ask: false });
       cleanup();
-      await mount(mine({ chat: {}, computer: "Attic" }), { computers: THREE, calls, onOpenSession: () => undefined });
-      expect((screen.getByRole("button", { name: "Move here" }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    test("that environment off: a copy with what was said, and what it lacks is said before the press; where nothing of it is here, no button", async () => {
+      const opened: string[] = [];
+      const { core } = await mount(mine({ chat: {}, computer: "Attic" }), { computers: THREE, calls: { ...calls, "session.moveCopy": () => ({ id: "copy-1" }) } as never, onOpenSession: (id: string) => { opened.push(id); } });
+      expect(screen.getByText("Attic is off. A copy here has what was said, without the files: they are on Attic and stay there.")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Move here" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Go on here with a copy" }));
+      await act(() => settle());
+      expect([core.calls.find((c) => c.method === "session.moveCopy")?.params, opened]).toEqual([{ id: "code-1" }, ["copy-1"]]);
+      cleanup();
+      await mount(mine({ chat: {}, computer: "Attic", listed: true }), { computers: THREE, calls, onOpenSession: () => undefined });
+      expect(screen.getByText("Attic is off.")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /copy|Move here/ })).toBeNull();
     });
 
     test("Continue on opens the page that moves it, and nothing is asked of the session before a press there", async () => {

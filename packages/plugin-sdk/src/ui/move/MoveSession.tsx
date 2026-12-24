@@ -267,7 +267,13 @@ export function MoveButton({ to, here, disabled = false, onPress }: { to: string
   return <button type="button" className="cl-move__button" title={S.moveGo(to)} disabled={disabled} onClick={() => onPress(to)}>{here ? S.moveHere : S.moveGo(to)}</button>;
 }
 
-/** The line over a chat's box where another environment runs it: which one, and the button that brings it here. */
-export function MoveHere({ from, to, disabled = false, onPress }: { from: string; to: string; disabled?: boolean; onPress(to: string): void }) {
-  return <div className="cl-move__here" role="status"><span>{S.moveRunsOn(from)}</span><MoveButton to={to} here disabled={disabled} onPress={onPress} /></div>;
+/** The line over a chat's box where another environment runs it: which one, and the button that brings it here. That one off (`off`), the
+ *  chat goes on here only in a copy of what was said, where that is here (`onCopy`), and what such a copy lacks stands there before the press. */
+export function MoveHere({ from, to, off = false, busy = false, refused, onPress, onCopy }: { from: string; to: string; off?: boolean; busy?: boolean; refused?: string; onPress(to: string): void; onCopy?(): void }) {
+  return (
+    <div className="cl-move__here" role="status">
+      <span>{refused === "" ? S.moveRefused : refused ?? (!off ? S.moveRunsOn(from) : onCopy === undefined ? S.moveIsOff(from) : S.moveWordsStay(from))}</span>
+      {!off ? <MoveButton to={to} here onPress={onPress} /> : onCopy !== undefined && <button type="button" className="cl-move__button" disabled={busy} onClick={onCopy}>{S.moveCopy}</button>}
+    </div>
+  );
 }

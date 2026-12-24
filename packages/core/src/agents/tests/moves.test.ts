@@ -1487,8 +1487,8 @@ describe("every coding session on every environment", () => {
 describe("a chat goes to another environment", () => {
   const where = (w: W, x: World, id: string) => join(dirname(x.mossHome), `${basename(x.mossHome)}-chats`, id);
   /** A chat on Studio that has said something, with files of its own. */
-  async function chat(w: W): Promise<string> {
-    const { sessionId: id } = await w.p.a.manager.startChat({ caller: { kind: "user", device: STUDIO, clientMessageId: "c1" }, prompt: "Go" });
+  async function chat(w: W, message = "c1"): Promise<string> {
+    const { sessionId: id } = await w.p.a.manager.startChat({ caller: { kind: "user", device: STUDIO, clientMessageId: message }, prompt: "Go" });
     await idle(w, id, 1);
     remembered(w, id);
     const folder = where(w, w.p.a, id);
@@ -1498,6 +1498,7 @@ describe("a chat goes to another environment", () => {
     if (process.platform !== "win32") symlinkSync("list.txt", join(folder, "same.txt"));
     return id;
   }
+  const linked = (w: W) => w.p.net.endpoint(LAPTOP).connect(STUDIO);
   const all = (dir: string) => readdirSync(dir, { recursive: true }).map(String).sort();
   const chats = (scripts: { a?: unknown[]; b?: unknown[] } = {}) => world(scripts, { backendId: "moss-code" });
   /** The person's press, and the go once they saw how large it is. */
@@ -1597,6 +1598,41 @@ describe("a chat goes to another environment", () => {
     await idle(w, as, 2);
     expect(String(w.p.a.report("prompt").at(-1)!["text"])).toContain(realpathSync(folder));
     expect(w.host.get(as)!.root).toBe(`home/Studio/${basename(w.p.a.mossHome)}-chats/${as}`);
+  });
+
+  test("Move here, pressed on the environment that wants it: the one that runs the chat hands it over", async () => {
+    const w = chats();
+    await linked(w);
+    const id = await chat(w);
+    await waitFor(() => w.there.host.get(id) !== undefined, "Laptop lists it");
+    await w.there.call("session.move", { id, computer: "Laptop" });
+    const state = async (...of: string[]) => { let s: any; await waitFor(async () => { s = await w.there.call("session.moveStatus", { id }); return of.includes(s?.state); }, of.join(" or "), 40_000); return s; };
+    expect(await state("ready", "failed")).toMatchObject({ state: "ready", agent: "unasked" });
+    await w.there.call("session.moveGo", { id, take: [] });
+    expect(await state("done", "failed", "waiting")).toMatchObject({ state: "done", computer: "Laptop" });
+    oneKeeper(w, id, "Laptop");
+    expect(all(where(w, w.p.b, id))).toEqual(all(where(w, w.p.a, id)));
+  });
+
+  test("Studio off: where the conversation is here a copy goes on with the words alone, and its agent is told where the files are; where it isn't, there is none", async () => {
+    const w = chats({ a: [[{ say: "The list is ready." }]], b: [[{ say: "I have only the words." }]] });
+    await linked(w);
+    const opened = await chat(w), closed = await chat(w, "c2");
+    await waitFor(() => w.there.host.get(opened) !== undefined && w.there.host.get(closed) !== undefined, "Laptop lists both");
+    await w.there.press("session.history", { id: opened, limit: 50 });
+    await waitFor(() => w.there.host.get(opened)?.listed !== true, "its conversation came");
+    w.p.net.partition(STUDIO, LAPTOP);
+    await expect(w.there.call("session.moveCopy", { id: closed })).rejects.toThrow("this chat's conversation isn't here");
+    const { id: as } = await w.there.call("session.moveCopy", { id: opened }) as { id: string };
+    expect(w.there.host.get(as)).toMatchObject({ computer: "Laptop", chat: {}, root: `home/Laptop/${basename(w.p.b.mossHome)}-chats/${as}` });
+    expect(readdirSync(where(w, w.p.b, as))).toEqual([]);
+    const turns = w.there.host.history(as).filter((r) => r.type === "turn_ended").length;
+    await say(w, as, "And now?", w.there.host);
+    await idle(w, as, turns + 1, w.there.host);
+    const asked = String(w.p.b.report("prompt").at(-1)!["text"]);
+    for (const words of ["User: Go", "You: The list is ready.", "its files are on Studio and stay there", "And now?"]) expect(asked).toContain(words);
+    // Studio's own is as it was.
+    oneKeeper(w, opened, "Studio");
   });
 
   test("a MOSS there that knows no chats is asked for an update, and one at work isn't moved", async () => {

@@ -1230,7 +1230,7 @@ export const SESSIONS_METHODS = {
     name: "session.moveCopy", owner: "K", roles: ["app", "cli"], userOnly: true,
     chat: NOT_A_SETTING.move,
     params: SessionParams, result: z.object({ id: SessionId }),
-    doc: "While a moved session waits for an environment that can't be reached (`moveStatus` says `waiting`): a session of its own here, from everything this environment holds of it. The other one may have gone on with it.",
+    doc: "While a moved session waits for an environment that can't be reached (`moveStatus` says `waiting`): a session of its own here, from everything this environment holds of it. The other one may have gone on with it. Of a chat whose environment can't be reached: what was said, where that is here, in a chat of its own with an empty folder; its files stay where they are, and its agent is told.",
   }),
   sessionSideChat: defineMethod({
     name: "session.sideChat", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,

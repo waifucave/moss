@@ -23,6 +23,8 @@ export const S = {
   moveStays: "The folder here stays as it is.",
   moveGo: (to: string) => `Move to ${to}`,
   moveHere: "Move here",
+  moveIsOff: (computer: string) => `${computer} is off.`,
+  moveWordsStay: (computer: string) => `${computer} is off. A copy here has what was said, without the files: they are on ${computer} and stay there.`,
   moveRunsOn: (computer: string) => `This chat runs on ${computer}.`,
   moveCancel: "Cancel",
   moveStop: "Stop",

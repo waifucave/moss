@@ -288,7 +288,12 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       if (spec === SESSIONS_METHODS.sessionMove) { if (keeper === undefined) movedBy.delete(id); else movedBy.set(id, keeper); }
       const by = spec === SESSIONS_METHODS.sessionMoveStatus ? movedBy.get(id) ?? (mine.status(id) === null ? keeper : undefined) : keeper;
       if (by === undefined || there === undefined) return moveCall(mine, spec.name, raw);
-      return there.act(by, { method: spec.name, params: raw as Record<string, unknown> }).catch((err: unknown) => { if (keeper === undefined) return null; throw err; });
+      return there.act(by, { method: spec.name, params: raw as Record<string, unknown> }).catch((err: unknown) => {
+        if (keeper === undefined) return null;
+        // That environment is away: what is here of a chat goes on in a copy.
+        if (spec === SESSIONS_METHODS.sessionMoveCopy && err instanceof ContractError && err.code === "computer_offline" && o.session?.(id)?.chat !== undefined) return moveCall(mine, spec.name, raw);
+        throw err;
+      });
     }])),
     ...Object.fromEntries([SESSIONS_METHODS.sessionSideChat, SESSIONS_METHODS.sessionBranch].map((spec): [string, AgentMethod] => [spec.name, async (raw, ctx) => {
       const { id } = parse(spec, raw);

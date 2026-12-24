@@ -44,6 +44,20 @@ export async function makeChatFolder(o: { mossHome: string; userHome: string }, 
   return realpath(folder);
 }
 
+/** What the agent of such a copy hears first: the environment that runs the chat is away, so neither its files nor its agent's memory are
+ *  here, only what was said. The newest `WORDS_MAX` characters of it. */
+export function chatWordsAlone(o: { from: string; folder: string; said: readonly { by: "user" | "agent"; text: string }[] }): string {
+  const lines = o.said.map((s) => `${s.by === "user" ? "User" : "You"}: ${s.text}`);
+  let from = lines.length;
+  for (let n = 0; from > 0 && n + lines[from - 1]!.length <= WORDS_MAX;) n += lines[--from]!.length;
+  return [
+    `[The user goes on here with a copy of a chat that runs on ${o.from}, which can't be reached now. You have the words of it alone: its files are on ${o.from} and stay there, and your folder ${o.folder} is empty. If you need one of those files, say so. This is what was said, as far as it is here${from > 0 ? "; the beginning is left out" : ""}:`,
+    ...lines.slice(from),
+    "That was the chat so far. The user's next message follows.]",
+  ].join("\n\n");
+}
+const WORDS_MAX = 100_000;
+
 /** A chat's folder into another's, which is empty: as it is, a link staying a link. */
 export const copyChatFolder = (from: string, to: string): Promise<void> => cp(from, to, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true, mode: constants.COPYFILE_FICLONE });
 
