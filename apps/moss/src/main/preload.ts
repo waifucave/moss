@@ -53,17 +53,19 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
   };
   markMaterial(ipcRenderer.sendSync("moss:material"));
   listen<[string]>("moss:material", markMaterial);
-  const markPaused = (paused: unknown): void => {
-    const on = paused === true;
+  const mark = (attribute: "data-moss-paused" | "data-moss-resting") => (said: unknown): void => {
+    const on = said === true;
     const set = (): void => {
-      const prev = document.documentElement.hasAttribute("data-moss-paused");
-      document.documentElement.toggleAttribute("data-moss-paused", on);
+      const prev = document.documentElement.hasAttribute(attribute);
+      document.documentElement.toggleAttribute(attribute, on);
       if (prev !== on) document.dispatchEvent(new Event("moss:visibilitychange"));
     };
     if (document.documentElement !== null) set(); else document.addEventListener("DOMContentLoaded", set, { once: true });
   };
+  const markPaused = mark("data-moss-paused");
   markPaused(ipcRenderer.sendSync("moss:window-paused-now"));
   listen<[boolean]>("moss:window-paused", markPaused);
+  listen<[boolean]>("moss:window-resting", mark("data-moss-resting"));
   const bridge: MossBridge = {
     menuDraft: bot => ipcRenderer.invoke("moss:menu-draft", { bot }),
     menuPreferences: change => ipcRenderer.invoke("moss:menu-preferences", change),

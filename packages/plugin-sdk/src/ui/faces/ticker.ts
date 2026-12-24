@@ -3,7 +3,9 @@
 // Keeps `living-bots.js` unmodified (preserving iOS/Android/golden byte parity) while replacing its unconditional
 // 60 fps requestAnimationFrame loop with one shared scheduler per window:
 //   1. Zero frames when the document is hidden/occluded (`document.visibilityState === "hidden"`) or paused by the
-//      Electron main process (`data-moss-paused` via hide/minimize/lock-screen/suspend/user-inactive).
+//      Electron main process (`data-moss-paused` via hide/minimize/lock-screen/suspend/user-inactive). While its window
+//      rests (`data-moss-resting`: not in front, and nobody at the computer for some minutes) the faces stand as they are;
+//      a new one, or one whose mood changes, is still drawn.
 //   2. Zero frames for faces scrolled out of view (`IntersectionObserver`), stopping the loop completely when none
 //      are visible.
 //   3. Full `requestAnimationFrame` rate only for active moods (`working`, `thinking`, `listening`, `asking`, `stuck`,
@@ -32,6 +34,7 @@ import type { BotFace } from "@waifucave/moss-protocol";
 type FaceOptions = MountOptions & Pick<BotFace, "material">;
 
 const WINDOW_PAUSED_ATTR = "data-moss-paused";
+const WINDOW_RESTING_ATTR = "data-moss-resting";
 const WINDOW_VISIBILITY_EVENT = "moss:visibilitychange";
 
 /** Full-rate settling window after mount, `setBot`, or `setMood` (ms). */
@@ -107,6 +110,8 @@ function surfaceVisible(): boolean {
   return true;
 }
 
+const windowRests = (): boolean => typeof document !== "undefined" && document.documentElement?.hasAttribute(WINDOW_RESTING_ATTR) === true;
+
 /** Advance `life` by `elapsedSec` in stable `<= 0.05 s` sub-steps. When `stopAtBlink` is true (settled idle),
  *  pauses sub-stepping if a blink hits its closed peak so the closed-eye frame is actually painted. */
 function stepElapsed(bot: Bot, life: Life, elapsedSec: number, calm: boolean, stopAtBlink: boolean): boolean {
@@ -132,15 +137,16 @@ function stepElapsed(bot: Bot, life: Life, elapsedSec: number, calm: boolean, st
 
 function needsFullRate(h: FaceEntry, now: number): boolean {
   const S = h.life;
-  if (isActiveMood(S.mood)) return true;
   if (now < h.transitionUntil) return true;
+  if (windowRests()) return false;
+  if (isActiveMood(S.mood)) return true;
   if (now < h.pokedUntil) return true;
   if (S.look && S.t < S.lookUntil && S.mood !== "asleep") return true;
   return false;
 }
 
 function restIntervalOf(h: FaceEntry): number {
-  if (h.isCalm()) return Number.POSITIVE_INFINITY;
+  if (h.isCalm() || windowRests()) return Number.POSITIVE_INFINITY;
   return h.life.mood === "asleep" ? ASLEEP_INTERVAL_MS : IDLE_INTERVAL_MS;
 }
 
