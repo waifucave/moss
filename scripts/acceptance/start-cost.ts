@@ -117,7 +117,7 @@ async function one(name: string, seconds: number, session: boolean, profile = fa
   const { MOSS_PROFILE: _dev, ...release } = env;
   const engine = ENGINE !== undefined ? start("engine", ENGINE, ["daemon", "run"], { ...release, ...USAGE_INERT_ENV })
     : start("engine", process.execPath, [...(profile ? ["--cpu-prof", `--cpu-prof-dir=${join(root, "prof")}`] : []), join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env, ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_COMPUTER_NAME: "Alpha" });
-  const roots: Record<string, string> = { [String(engine.pid)]: "engine" };
+  const roots: Record<string, string> = { [String(engine.pid)]: "engine" }, began = Date.now();
   const watching = watch(roots, seconds, 150), ports: [number, number] | undefined = profile ? [freePort(), freePort()] : undefined;
   let ended: (() => Promise<void>) | undefined;
   if (APP) {
@@ -133,8 +133,10 @@ async function one(name: string, seconds: number, session: boolean, profile = fa
   await ended?.();
   const of = [...watched.seen.values()];
   say(name, watched, seconds, [30, 60, 120].filter((x) => x <= seconds));
+  row(`${name}_plugins_running`, timed().flatMap((l) => { const m = /^(\S+) .*\[plugin-host\] (\S+) is running$/.exec(l), at = m === null ? NaN : (Date.parse(m[1]!) - began) / 1000; return at >= 0 ? [`${m![2]!} at ${at.toFixed(1)} s`] : []; }).join(", ") || "none");
   if (name === "next_start" && ENGINE === undefined) {
-    const used = of.reduce((n, s) => n + usedBy(s, 30), 0), plugins = [...new Set(of.filter((s) => s.name.startsWith("plugins ")).map((s) => s.name.slice(8)))], tools = of.filter(isDeveloperTool);
+    const used = of.reduce((n, s) => n + usedBy(s, 30), 0), programs = of.filter((s) => /\/plugins\/opensky\//.test(s.words)).map(() => "OpenSky's program"),
+      plugins = [...new Set([...of.filter((s) => s.name.startsWith("plugins ")).map((s) => s.name.slice(8)), ...programs])], tools = of.filter(isDeveloperTool);
     check("a_next_start_stays_small", used <= LIMIT_SECONDS, `${used.toFixed(1)} s of processor in 30 s, at most ${LIMIT_SECONDS}`);
     check("a_next_start_starts_no_plugin_to_ask_it", plugins.every((p) => p === "moss"), `started: ${plugins.join(", ") || "none"}`);
     check("a_next_start_runs_no_developer_tool", tools.length === 0, `${tools.length} ran`);
@@ -235,6 +237,8 @@ async function main(): Promise<void> {
   `], { cwd: REPO, env: { ...process.env, HOME: user, MOSS_HOME: home }, encoding: "utf8", timeout: 600_000 });
   if (built.status !== 0) throw new Error(`the bundled plugins didn't build: ${built.stderr.slice(-300)}`);
   row("cores", cpus().length);
+  // Without its runtime OpenSky's program ends at once, at every start, and its tools are never listed: not what a person has.
+  if (ENGINE === undefined) check("opensky_is_here", existsSync(join(REPO, "plugins/moss/plugins/opensky/runtime/src/cli.mjs")), "scripts/fetch-runtime.ts of the opensky plugin");
   row("git_of_the_path", spawnSync("which", ["-a", "git"], { encoding: "utf8" }).stdout.trim().split("\n").join(", "));
   await one("first_start", 45, false);
   await one("next_start", 60, ENGINE === undefined);

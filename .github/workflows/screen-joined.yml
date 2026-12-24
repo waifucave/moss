@@ -66,6 +66,10 @@ jobs:
           pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
           [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js" || node "$pkg/install.js"
           test -f "$pkg/path.txt"
+      # As a person has it: without it the plugin's program only ends, at every start, and is never listed.
+      - name: OpenSky's runtime
+        timeout-minutes: 5
+        run: bun plugins/moss/plugins/opensky/scripts/fetch-runtime.ts
       - name: Start it twice, and look on
         timeout-minutes: 10
         run: mkdir -p /private/tmp/st && TMPDIR=/private/tmp/st bun scripts/acceptance/start-cost.ts ${{ inputs.only == 'start-profile' && '--profile' || '' }}
