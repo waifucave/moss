@@ -432,7 +432,7 @@ new file mode 100644
 index 0000000..2f1ac47
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,896 @@
+@@ -0,0 +1,987 @@
 +//! MOSS: Documents in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble
 +//! at what is selected, and the outline, the options, the exports, each task pane and each of the ribbon's tabs as a
 +//! card that shows when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -441,9 +441,11 @@ index 0000000..2f1ac47
 +use std::sync::Arc;
 +
 +use craft::keymap::CommandRef;
++use craft::ui::buttons::IconButton;
 +use craft::ui::contract::{BodyCx, Props as _, Show as _, ShowContainer as _, Trigger};
 +use craft::ui::display::Divider;
 +use craft::ui::menu::{Menu, MenuItem};
++use craft::ui::style::GlyphRole;
 +use egui::{Align2, Color32, FontId, Rect, Response, Sense, Ui, pos2, vec2};
 +use serde_json::{Value, json};
 +use wordcraft_doc::props::{Align, LineSpacing, Rgb};
@@ -778,20 +780,68 @@ index 0000000..2f1ac47
 +    }
 +}
 +
++/// The commands the person has put in the bar: what the editor calls the Quick Access Toolbar, without what the strip over
++/// the page and the bar itself have.
++fn own_tools(app: &WordApp) -> Vec<String> {
++    let there = |id: &str| wordcraft_engine::ribbon::DEFAULT_QAT.contains(&id) || BAR.iter().any(|(t, _)| t.command().is_some_and(|c| c.0 == id));
++    app.session.ribbon.qat().into_iter().filter(|id| !there(id)).map(str::to_string).collect()
++}
++
++/// How soon a command of the person's own gives way in a narrow panel: after the bar's own less used ones.
++const OWN_KEEP: u8 = 4;
++
 +fn bar(app: &mut WordApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
-+    let (rect, at) = parts::lay_bar(places, &BAR.map(|(_, keep)| keep));
++    let own = own_tools(app);
++    let (tools, last) = BAR.split_at(BAR.len() - 1);
++    let mut keep: Vec<u8> = tools.iter().map(|t| t.1).collect();
++    if !own.is_empty() {
++        keep.push(parts::GAP_ITEM);
++        keep.extend(own.iter().map(|_| OWN_KEEP));
++    }
++    keep.extend(last.iter().map(|t| t.1));
++    let (rect, at) = parts::lay_bar(places, &keep);
 +    ui.interact(rect, ui.scope_id().with("quiet_bar"), Sense::click_and_drag());
 +    parts::surface(ui.painter(), rect, parts::BAR_R, look);
 +    let st = wordcraft_engine::cmd::format::cached_state(&app.session);
 +    let mut hidden = Vec::new();
-+    for ((tool, _), r) in BAR.into_iter().zip(at) {
++    let mut hidden_own = Vec::new();
++    let mut at = at.into_iter();
++    for (&(tool, _), r) in tools.iter().zip(&mut at) {
 +        match (tool, r) {
 +            (Tool::Gap, Some(r)) => parts::divider(ui.painter(), r.min.x, r.center().y, look),
 +            (Tool::Gap, None) => {}
-+            (_, Some(r)) => tool_cell(app, ui, tool, r, &st, &hidden, p),
++            (_, Some(r)) => tool_cell(app, ui, tool, r, &st, (&hidden, &hidden_own), p),
 +            (_, None) => hidden.push(tool),
 +        }
 +    }
++    if !own.is_empty() {
++        if let Some(Some(r)) = at.next() {
++            parts::divider(ui.painter(), r.min.x, r.center().y, look);
++        }
++        for (id, r) in own.into_iter().zip(&mut at) {
++            match r {
++                Some(r) => own_cell(app, ui, &id, r),
++                None => hidden_own.push(id),
++            }
++        }
++    }
++    for (&(tool, _), r) in last.iter().zip(&mut at) {
++        if let Some(r) = r {
++            tool_cell(app, ui, tool, r, &st, (&hidden, &hidden_own), p);
++        }
++    }
++}
++
++/// A command of the person's own in the bar; a secondary press takes it off again.
++fn own_cell(app: &mut WordApp, ui: &mut Ui, id: &str, r: Rect) {
++    let layout = egui::Layout::centered_and_justified(egui::Direction::LeftToRight);
++    let mut cell = ui.new_child(egui::UiBuilder::new().id_salt(("quiet_own", id)).max_rect(r).layout(layout));
++    let enabled = crate::chrome::qat_enabled(ui.ctx(), app, id);
++    let out = IconButton::command(crate::icons::for_command(id), CommandRef::new(id)).glyphs(GlyphRole::Tool).enabled(enabled).show(&mut cell);
++    let qat = [id.to_string()];
++    let command = CommandRef::new(id);
++    let _ = Menu::context(tl!("Tools").to_string(), &out.response).show(ui, |ui, _| crate::ribbon::bar_rows(ui, Some(&command), &qat));
++    seen(id, r);
 +}
 +
 +fn flag(st: &Value, key: &str) -> bool {
@@ -802,7 +852,7 @@ index 0000000..2f1ac47
 +    }
 +}
 +
-+fn tool_cell(app: &mut WordApp, ui: &mut Ui, tool: Tool, r: Rect, st: &Value, hidden: &[Tool], p: &Palette) {
++fn tool_cell(app: &mut WordApp, ui: &mut Ui, tool: Tool, r: Rect, st: &Value, hidden: (&[Tool], &[String]), p: &Palette) {
 +    let list = app.session.doc.para_at(&app.session.sel.focus).map(|_| wordcraft_engine::cmd::para::selection_para(&app.session));
 +    let lists = wordcraft_engine::cmd::para::list_buttons(&app.session.doc, list.as_ref().and_then(|r| r.numbering));
 +    let on = match tool {
@@ -903,7 +953,7 @@ index 0000000..2f1ac47
 +}
 +
 +/// What the bar had no room for, then every tab of the ribbon: each opens as a card over the bar.
-+fn more(app: &mut WordApp, ui: &mut Ui, hidden: &[Tool]) {
++fn more(app: &mut WordApp, ui: &mut Ui, (hidden, own): (&[Tool], &[String])) {
 +    for tool in hidden {
 +        match tool.command() {
 +            Some((id, params)) => item(ui, tool.name(), id, params),
@@ -914,7 +964,12 @@ index 0000000..2f1ac47
 +            }
 +        }
 +    }
-+    if !hidden.is_empty() {
++    for id in own {
++        if let Some(spec) = app.session.registry.get(id) {
++            item(ui, tl!(spec.label), id, json!({}));
++        }
++    }
++    if !hidden.is_empty() || !own.is_empty() {
 +        line(ui);
 +    }
 +    for (tab, label) in crate::ribbon::quiet_tabs(app) {
@@ -923,6 +978,7 @@ index 0000000..2f1ac47
 +        }
 +    }
 +    line(ui);
++    item(ui, tl!("Choose tools for the bar…"), "ui.dialog", json!({"name": "customizeQuickAccess"}));
 +    item(ui, tl!("Search commands…"), "ui.dialog", json!({"name": "commands"}));
 +    item(ui, tl!("Word Count…"), "ui.dialog", json!({"name": "wordCount"}));
 +    item(ui, tl!("Language…"), "ui.dialog", json!({"name": "language"}));
@@ -1210,7 +1266,12 @@ index 0000000..2f1ac47
 +fn text_options(app: &mut WordApp, ui: &mut Ui, st: &Value, p: &Palette) {
 +    heading(ui, tl!("Text"), p);
 +    let style = st.get("style").and_then(Value::as_str).unwrap_or("Normal");
-+    let style = app.previews.style_gallery(&app.session.doc, app.session.rev()).iter().find(|(id, _)| id == style).map_or_else(|| style.to_string(), |(_, n)| n.clone());
++    let style = app
++        .previews
++        .style_gallery(&app.session.doc, app.session.rev())
++        .iter()
++        .find(|(id, _)| id == style)
++        .map_or_else(|| style.to_string(), |(_, n)| n.clone());
 +    pick(ui, tl!("Style"), &style, p, |ui, _| styles_menu(app, ui, st));
 +    let family = st.get("font").and_then(Value::as_str).unwrap_or("").to_string();
 +    let mut text = family.clone();
@@ -1219,7 +1280,10 @@ index 0000000..2f1ac47
 +        run(app, "format.font", json!({"name": name}));
 +    }
 +    if app.font_box_warning(&family).is_some() {
-+        ui.add(egui::Label::new(egui::RichText::new("Not on this computer, shown in a similar font").font(FontId::proportional(12.0)).color(p.muted)).wrap());
++        ui.add(
++            egui::Label::new(egui::RichText::new("Not on this computer, shown in a similar font").font(FontId::proportional(12.0)).color(p.muted))
++                .wrap(),
++        );
 +    }
 +    let size = st.get("size").and_then(Value::as_f64).map(|s| format!("{s}")).unwrap_or_default();
 +    pick(ui, tl!("Size"), &size, p, |ui, _| {
@@ -1233,19 +1297,32 @@ index 0000000..2f1ac47
 +        ("underline", tl!("Underline"), "format.underline"),
 +        ("strike", tl!("Strikethrough"), "format.strikethrough"),
 +    ];
-+    let pressed = parts::segments(ui, ui.scope_id().with("kinds"), &kinds.map(|k| k.1), |i| kinds.get(i).is_some_and(|k| flag(st, k.0)), p, |painter, r, i| {
-+        if let Some(k) = kinds.get(i) {
-+            crate::icons::mark(painter, r, k.0, p.text);
-+        }
-+    });
++    let pressed = parts::segments(
++        ui,
++        ui.scope_id().with("kinds"),
++        &kinds.map(|k| k.1),
++        |i| kinds.get(i).is_some_and(|k| flag(st, k.0)),
++        p,
++        |painter, r, i| {
++            if let Some(k) = kinds.get(i) {
++                crate::icons::mark(painter, r, k.0, p.text);
++            }
++        },
++    );
 +    if let Some(k) = pressed.and_then(|i| kinds.get(i)) {
 +        run(app, k.2, json!({}));
 +    }
 +    // The words' colour: a few, and all the others behind the last round.
-+    let rounds: Vec<(Color32, &str)> = [((0x1F, 0x1F, 0x1F), "Black"), ((0x6B, 0x6B, 0x6B), "Gray"), ((0xB4, 0x3A, 0x34), "Red"), ((0x2F, 0x7D, 0x4F), "Green"), ((0x3F, 0x6F, 0x8F), "Slate")]
-+        .into_iter()
-+        .map(|((r, g, b), name)| (Color32::from_rgb(r, g, b), name))
-+        .collect();
++    let rounds: Vec<(Color32, &str)> = [
++        ((0x1F, 0x1F, 0x1F), "Black"),
++        ((0x6B, 0x6B, 0x6B), "Gray"),
++        ((0xB4, 0x3A, 0x34), "Red"),
++        ((0x2F, 0x7D, 0x4F), "Green"),
++        ((0x3F, 0x6F, 0x8F), "Slate"),
++    ]
++    .into_iter()
++    .map(|((r, g, b), name)| (Color32::from_rgb(r, g, b), name))
++    .collect();
 +    let top = ui.cursor().min;
 +    if let Some((c, _)) = parts::swatches(ui, ui.scope_id().with("colours"), &rounds, text_colour(st), p).and_then(|i| rounds.get(i)) {
 +        run(app, "format.color", json!({"color": format!("{:02X}{:02X}{:02X}", c.r(), c.g(), c.b())}));
@@ -1262,11 +1339,18 @@ index 0000000..2f1ac47
 +    }
 +    let rp = wordcraft_engine::cmd::para::selection_para(&app.session);
 +    let now = rp.align.visual(rp.bidi);
-+    let pressed = parts::segments(ui, ui.scope_id().with("align"), &ALIGN.map(|a| a.1), |i| ALIGN.get(i).is_some_and(|a| a.3 == now), p, |painter, r, i| {
-+        if let Some(a) = ALIGN.get(i) {
-+            crate::icons::mark(painter, r, a.0, p.text);
-+        }
-+    });
++    let pressed = parts::segments(
++        ui,
++        ui.scope_id().with("align"),
++        &ALIGN.map(|a| a.1),
++        |i| ALIGN.get(i).is_some_and(|a| a.3 == now),
++        p,
++        |painter, r, i| {
++            if let Some(a) = ALIGN.get(i) {
++                crate::icons::mark(painter, r, a.0, p.text);
++            }
++        },
++    );
 +    if let Some(a) = pressed.and_then(|i| ALIGN.get(i)) {
 +        run(app, a.2, json!({}));
 +    }
@@ -1320,11 +1404,18 @@ index 0000000..2f1ac47
 +        ("webLayout", tl!("Web Layout"), "view.webLayout", mode == wordcraft_layout::ViewMode::Web),
 +        ("readMode", tl!("Read Mode"), "view.readMode", false),
 +    ];
-+    let pressed = parts::segments(ui, ui.scope_id().with("views"), &views.map(|v| v.1), |i| views.get(i).is_some_and(|v| v.3), p, |painter, r, i| {
-+        if let Some(v) = views.get(i) {
-+            crate::icons::mark(painter, r, v.0, p.text);
-+        }
-+    });
++    let pressed = parts::segments(
++        ui,
++        ui.scope_id().with("views"),
++        &views.map(|v| v.1),
++        |i| views.get(i).is_some_and(|v| v.3),
++        p,
++        |painter, r, i| {
++            if let Some(v) = views.get(i) {
++                crate::icons::mark(painter, r, v.0, p.text);
++            }
++        },
++    );
 +    if let Some(v) = pressed.and_then(|i| views.get(i)) {
 +        run(app, v.2, json!({}));
 +    }
@@ -1334,7 +1425,7 @@ new file mode 100644
 index 0000000..b07b4be
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,200 @@
 +//! MOSS: Documents in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -1516,19 +1607,41 @@ index 0000000..b07b4be
 +    }
 +    assert!(!crate::canvas::dark_page(p.app()), "the paper stays white");
 +}
++
++#[test]
++fn the_person_puts_a_command_of_their_own_in_the_bar() {
++    let mut p = Panel::new(1286.0);
++    assert!(p.at("view.marks").is_none());
++    // What the strip over the page has is not in the bar a second time.
++    assert!(p.at("file.save").is_none() && p.at("edit.undo").is_none());
++    p.app().run("tools.customizeRibbon", json!({"qatAdd": "view.marks"})).unwrap();
++    p.frames(5);
++    let (own, more) = (p.at("view.marks").expect("it is not in the bar"), p.at("more").unwrap());
++    assert!(own.max.x <= more.min.x && (own.center().y - more.center().y).abs() < 1.0, "{own:?} is not beside {more:?}");
++    let marks = p.app().session.view.marks;
++    p.press("view.marks");
++    assert!(p.app().session.view.marks != marks, "a press does not run it");
++    p.app().run("tools.customizeRibbon", json!({"qatRemove": "view.marks"})).unwrap();
++    crate::quiet::SEEN.with_borrow_mut(std::collections::BTreeMap::clear);
++    p.frames(5);
++    assert!(p.at("view.marks").is_none(), "it stays in the bar");
++}
 diff --git a/crates/ui-egui/src/ribbon.rs b/crates/ui-egui/src/ribbon.rs
-index 6bbbf26..03dab58 100644
+index 6bbbf26..8ac739a 100644
 --- a/crates/ui-egui/src/ribbon.rs
 +++ b/crates/ui-egui/src/ribbon.rs
-@@ -37,6 +37,7 @@ mod view;
+@@ -37,8 +37,9 @@ mod view;
  pub(crate) use arrange::wrap_text_items;
  use charts::{chart_design, smart_art_design};
  use common::custom_groups;
 +pub(crate) use common::size_menu as quiet_size_menu;
  pub(crate) use common::weight_menu;
- pub(crate) use context_menu::command_menu;
+-pub(crate) use context_menu::command_menu;
++pub(crate) use context_menu::{bar_rows, command_menu};
  use design::design;
-@@ -219,6 +220,40 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) -> RibbonOutput<String> {
+ use draw::draw;
+ use home::home;
+@@ -219,6 +220,43 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) -> RibbonOutput<String> {
      out
  }
  
@@ -1552,7 +1665,10 @@ index 6bbbf26..03dab58 100644
 +    let none: [RibbonTab<String>; 0] = [];
 +    let custom = app.session.ribbon.tabs().iter().find(|t| t.name == app.ui.tab).cloned();
 +    let look = RibbonLook::new(36, 17).arrow(10).row(24).tabs(3).body(craft::menu::ribbon::RibbonBody::Plain);
++    // The menu's body captures these, never `app`, which the row's body borrows.
++    let qat: Vec<String> = app.session.ribbon.qat().into_iter().map(str::to_string).collect();
 +    let _ = Ribbon::new(tl!("Ribbon").to_string(), &none, Bind::given(app.ui.tab.clone()))
++        .context_menu(&mut |ui, request, _| bar_rows(ui, request.command.as_ref(), &qat))
 +        .look(look)
 +        .launcher_icon(IconId::new("launcher"))
 +        .show(ui, |row, key| {
@@ -1569,6 +1685,29 @@ index 6bbbf26..03dab58 100644
  /// The groups of the built-in tab `tab`.
  // PLAN: the tab functions (`home`, `insert`, ..., `equation_tab::show`, `custom_groups`) still take `(app, ui)` at the
  // base; their owners (ribbon-w9, w15-w19) port them to `(row, app)`, which is what is called here. `RibbonRow` has no
+diff --git a/crates/ui-egui/src/ribbon/context_menu.rs b/crates/ui-egui/src/ribbon/context_menu.rs
+index 2dc5a28..f40b951 100644
+--- a/crates/ui-egui/src/ribbon/context_menu.rs
++++ b/crates/ui-egui/src/ribbon/context_menu.rs
+@@ -31,6 +31,18 @@ pub(crate) fn rows(ui: &mut Ui, req: &RibbonMenuRequest, qat: &[String], qat_sho
+     customize_rows(ui, qat_shown);
+ }
+ 
++/// MOSS: the same choice in the panel, where the person's commands stand in the bar over the page ([`crate::quiet`]).
++pub(crate) fn bar_rows(ui: &mut Ui, command: Option<&CommandRef>, qat: &[String]) {
++    if let Some(id) = command.map(|c| c.id.as_str()) {
++        if qat.iter().any(|q| q == id) {
++            row(ui, tl!("Remove from the bar"), "tools.customizeRibbon", json!({"qatRemove": id}));
++        } else {
++            row(ui, tl!("Add to the bar"), "tools.customizeRibbon", json!({"qatAdd": id}));
++        }
++    }
++    row(ui, tl!("Choose tools for the bar…"), "ui.dialog", json!({"name": "customizeQuickAccess"}));
++}
++
+ /// The rows of a command's context menu from the app's state: the title bar's Quick Access Toolbar uses it.
+ pub(crate) fn command_menu(ui: &mut Ui, app: &mut WordApp, req: &RibbonMenuRequest) {
+     let qat: Vec<String> = app.session.ribbon.qat().into_iter().map(str::to_string).collect();
 diff --git a/crates/ui-egui/src/widgets/font_box.rs b/crates/ui-egui/src/widgets/font_box.rs
 index 73f92d4..c90672c 100644
 --- a/crates/ui-egui/src/widgets/font_box.rs
