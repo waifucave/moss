@@ -43,7 +43,7 @@ enum class PermissionLevel(val id: String, val title: String, val detail: String
         /** The question over the levels, and what its "Learn more" opens in place (the iPhone's words). */
         fun question(chat: Boolean): String = "What may this ${if (chat) "chat" else "session"} do without asking?"
         fun more(chat: Boolean): String =
-            "The level is this ${if (chat) "chat" else "session"}'s own: your other ${if (chat) "chats and " else ""}sessions keep theirs. Cards still come for what a level asks about."
+            "This is for this ${if (chat) "chat" else "session"} alone: your other ${if (chat) "chats and " else ""}sessions keep theirs. You still get a card for whatever it asks about."
         const val APPLIES_LATER = "Applies when this turn ends."
         const val UPDATE_LINE = "Update MOSS on the environment to change this here."
         const val CHANGE_FAILED = "That didn't work."
@@ -52,6 +52,6 @@ enum class PermissionLevel(val id: String, val title: String, val detail: String
 
         /** What the sheet says when the session carries no level this phone knows: it follows its computer's level, read only. */
         fun followsLine(computer: String?): String =
-            if (computer.isNullOrEmpty()) "Follows your environment's level" else "Follows $computer's level"
+            if (computer.isNullOrEmpty()) "Same as your environment" else "Same as $computer"
     }
 }

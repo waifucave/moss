@@ -28,7 +28,7 @@ extension CodingProjectTests {
         let draft = NewSessionModel(client: client, computer: "Studio", creatingProject: true)
         await draft.open()
         XCTAssertFalse(draft.canStart)
-        XCTAssertTrue(draft.leadHint.contains("by instruction"))
+        XCTAssertTrue(draft.leadHint.contains("asked to hand out the work"))
         draft.typedFolder = "website"
         draft.projectName = "  Shopping cart  "
         XCTAssertTrue(draft.canStart)

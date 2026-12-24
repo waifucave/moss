@@ -89,7 +89,7 @@ public final class NewSessionModel {
     func noted() { note = nil; pendingID = nil }
     var opening = false
     func levelFailed() {
-        errorText = "The session was created but the level couldn’t be applied. Your message hasn’t been sent."
+        errorText = "The session was created, but its permission mode couldn’t be set. Your message wasn’t sent."
     }
 
     /// An explicit path takes precedence over a previously selected folder.
@@ -197,9 +197,9 @@ public final class NewSessionModel {
             errorText = nil
             return id
         } catch StartError.folderRefused {
-            errorText = chat ? "Update MOSS on your environment to begin a chat from here." : creatingProject ? "Choose a folder inside your home on \(computer)." : "That folder can't be used. Pick a folder of your environment's, not MOSS's own."
+            errorText = chat ? "Update MOSS on your environment to begin a chat from here." : creatingProject ? "Choose a folder inside your home on \(computer)." : "That folder can't be used. Choose one of your own, not MOSS's."
         } catch is MayHaveReached {
-            errorText = creatingProject ? "Check Projects before trying again. The environment did not confirm the start." : "Your environment didn't answer, so the \(chat ? "chat" : "session") may have started. Check your \(chat ? "chats" : "sessions") before trying again."
+            errorText = creatingProject ? "Your environment didn't answer, so the project may have started. Check Projects before trying again." : "Your environment didn't answer, so the \(chat ? "chat" : "session") may have started. Check your \(chat ? "chats" : "sessions") before trying again."
         } catch StartError.notInstalled {
             errorText = "That agent isn't installed on \(place)."
         } catch let refused as EnvironmentRefused {

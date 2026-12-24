@@ -83,13 +83,13 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
 enum ComposerControls {
     /// What the sheet says when the session carries no level it knows.
     static func followsLine(_ computer: String?) -> String {
-        guard let computer, !computer.isEmpty else { return "Follows your environment's level" }
-        return "Follows \(computer)'s level"
+        guard let computer, !computer.isEmpty else { return "Same as your environment" }
+        return "Same as \(computer)"
     }
     /// The approval sheet's question, and what its "Learn more" opens in place.
     static func permissionQuestion(chat: Bool = false) -> String { "What may this \(chat ? "chat" : "session") do without asking?" }
     static func permissionMore(chat: Bool = false) -> String {
-        "The level is this \(chat ? "chat" : "session")'s own: your other \(chat ? "chats and " : "")sessions keep theirs. Cards still come for what a level asks about."
+        "This is for this \(chat ? "chat" : "session") alone: your other \(chat ? "chats and " : "")sessions keep theirs. You still get a card for whatever it asks about."
     }
     /// The model and effort sheet's title (the desktop's own words for that menu).
     static let modelSheetTitle = "Advanced"
