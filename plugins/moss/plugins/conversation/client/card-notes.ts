@@ -22,7 +22,7 @@ export function writeNote(session: string, card: { cardId: string; at: number },
 }
 
 /** What they wrote on it before, when the card is drawn again (they looked at another session meanwhile). */
-export const noteOn = (card: string): string => held.get(card)?.text ?? "";
+export const noteOn = (session: string, card: string): string => { const n = held.get(card); return n?.session === session ? n.text : ""; };
 
 /** How long a note's message may come after its card is over before the page says it didn't. */
 export const NOTE_GRACE_MS = 2_000;

@@ -297,14 +297,12 @@ export async function perform(page, id, act) {
   return { x: x + dx, y, release: async () => { await page.mouse.up(); await page.mouse.move(0, 0); } };
 }
 
-/** "Add note" on a card: the note has the cursor as it is first drawn, and neither it nor the card's lower edge moves in the half second after. */
+/** "Add note" on a card: the note has the cursor as it is first drawn, and doesn't move in the half second after (the answers make room under it). */
 export const checkNoteStays = (page, id, target) =>
   page.evaluate(async ([id, target]) => {
     const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
     const button = story?.querySelector(target);
     if (!button) return [`${target} is not drawn`];
-    const lower = () => Math.round(story.querySelector(".cl-conv-approval__card").getBoundingClientRect().bottom * 10) / 10;
-    const was = lower();
     button.click();
     const seen = [], out = [], until = performance.now() + 500;
     while (performance.now() < until) {
@@ -316,7 +314,6 @@ export const checkNoteStays = (page, id, target) =>
       seen.push([r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10).join(","));
     }
     if (new Set(seen).size > 1) out.push(`the note moved after it was drawn (${[...new Set(seen)].join(" -> ")})`);
-    if (Math.abs(lower() - was) > 0.5) out.push(`the card's lower edge moved (${was} -> ${lower()})`);
     return out;
   }, [id, target]);
 

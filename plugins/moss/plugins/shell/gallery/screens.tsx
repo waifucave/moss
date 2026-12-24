@@ -646,7 +646,7 @@ const LOOK_TABS: ScreenConfig = { start: { route: { route: "agent", params: { se
 const LONG_NOTE = "Yes, but leave the tests alone for now: the two in the panel's folder are red on purpose until the names are settled, and I'd rather see them red than changed to fit.\n\nWhen you come to the next file, name it after this one and keep the same order of parts, so the two read alike. Don't touch the lockfile.\n\nIf the push is refused, stop there and tell me what it said. Don't force it a second time, and don't open a pull request yet: I want to read the whole change once more on my own before anyone else sees it.";
 const NOTE = "Yes, but leave the tests alone";
 const noted = (id: string, text: string, asks: boolean): ScreenConfig => {
-  const card = `card_${id}`;
+  const card = asks ? APPROVAL_PENDING_CARD : `card_${id}`;
   writeNote(id, { cardId: card, at: NOW }, text);
   return {
     start: { route: { route: "agent", params: { session: id } }, tabs: [id] },
