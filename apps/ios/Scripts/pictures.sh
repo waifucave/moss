@@ -419,8 +419,6 @@ for AP in light dark; do
   shoot $AP moss $MOSS library-largest -screen conversation -scenario keptFiles -open alpha -settingsTab library -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   # More files than a screen holds: they fade under the tab row, and the last one comes free of it.
   shoot $AP moss $MOSS library-many -screen conversation -scenario keptFiles -open alpha -settingsTab library -libraryMany
-  shoot $AP moss $MOSS library-many-tryclear -screen conversation -scenario keptFiles -open alpha -settingsTab library -libraryMany -tabEdge clear
-  shoot $AP moss $MOSS library-many-trysame -screen conversation -scenario keptFiles -open alpha -settingsTab library -libraryMany -tabEdge same
   shoot $AP moss $MOSS library-many-end -screen conversation -scenario keptFiles -open alpha -settingsTab library -libraryMany -scrollTo o.many.30
   shoot $AP moss $MOSS library-many-largest -screen conversation -scenario keptFiles -open alpha -settingsTab library -libraryMany -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS library-many-end-largest -screen conversation -scenario keptFiles -open alpha -settingsTab library -libraryMany -scrollTo o.many.30 -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL

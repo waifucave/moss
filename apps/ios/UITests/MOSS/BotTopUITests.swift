@@ -287,7 +287,8 @@ final class BotTopUITests: XCTestCase {
         for _ in 0..<10 where !foot.exists { app.swipeUp() }
         app.swipeUp()
         XCTAssertTrue(last.exists && foot.exists)
-        XCTAssertLessThanOrEqual(foot.frame.maxY, tabs.buttons["Files"].frame.minY)
+        // (Free of the fade above the row too, which is 28 tall.)
+        XCTAssertLessThanOrEqual(foot.frame.maxY, tabs.buttons["Files"].frame.minY - 28)
         XCTAssertTrue(last.isHittable)
     }
 
