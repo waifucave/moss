@@ -44,7 +44,7 @@ const arg = (name: string): string => {
   if (v === undefined || !existsSync(v)) { console.error(`screen-joined: --${name} <path> is missing or names no file`); process.exit(2); }
   return resolve(v);
 };
-const RELAY = process.argv.includes("--relay"), PAGE = process.argv.includes("--page"), SESSIONS = process.argv.includes("--sessions");
+const RELAY = process.argv.includes("--relay"), PAGE = process.argv.includes("--page"), SESSIONS = process.argv.includes("--sessions"), LOOKS = process.argv.includes("--looks");
 if (RELAY && process.env.GITHUB_ACTIONS !== "true") throw new Error("--relay sends pictures through a public relay: a runner only");
 const HELPER = arg("helper"), HARNESS = arg("harness"), LINK = arg("link");
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -197,12 +197,15 @@ const watchCanvas = (points: number): string => `(() => {
   const P = CanvasRenderingContext2D.prototype, real = P.drawImage;
   const small = new OffscreenCanvas(42, 1).getContext("2d", { willReadFrequently: true });
   const smallDraw = OffscreenCanvasRenderingContext2D.prototype.drawImage;
-  const w = window.__joined = { pictures: [], presses: [], last: undefined, sizes: {}, unread: false };
+  const w = window.__joined = { pictures: [], presses: [], last: undefined, sizes: {}, unread: false, given: [], drawn: [], configured: [] };
   const D = window.VideoDecoder?.prototype, decode = D?.decode, handed = new Map();
-  if (D) D.decode = function (chunk) { handed.set(chunk.timestamp, performance.now()); return decode.call(this, chunk); };
+  const configure = D?.configure;
+  if (D) D.configure = function (c) { w.configured.push(Date.now()); return configure.call(this, c); };
+  if (D) D.decode = function (chunk) { w.given.push([Date.now(), chunk.timestamp, chunk.byteLength, chunk.type]); handed.set(chunk.timestamp, performance.now()); return decode.call(this, chunk); };
   const crc8 = (v) => { let c = 0; for (let s = 24; s >= 0; s -= 8) { c ^= (v >>> s) & 255; for (let i = 0; i < 8; i++) c = (c & 128) ? ((c << 1) ^ 7) & 255 : (c << 1) & 255; } return c; };
   P.drawImage = function (img, ...a) {
     const r = real.call(this, img, ...a);
+    if (this.canvas.classList.contains("cl-screen__canvas")) w.drawn.push([Date.now(), img.timestamp]);
     if (this.canvas.classList.contains("cl-screen__canvas") && !w.unread) {
       const now = Date.now(), given = handed.get(img.timestamp), decoder = given === undefined ? null : performance.now() - given, width = img.displayWidth ?? img.width, height = img.displayHeight ?? img.height, k = width / ${points};
       for (const ts of handed.keys()) if (ts <= img.timestamp) handed.delete(ts);
@@ -733,6 +736,27 @@ async function pageRows(alpha: Engine, beta: Engine): Promise<void> {
   }
 }
 
+/** From the press on the computer's name to a screen that moves: when the stream was there, when the decoder had its first packet, when the first picture
+ *  stood, and from when on two seconds went by with no more than a fifth of a second between two pictures and none half a second in the decoder. */
+let seenLines = 0;
+async function look(name: string, page: string): Promise<void> {
+  await cdp.evaluate(page, "Object.assign(window.__joined, { unread: true, presses: [], given: [], drawn: [], configured: [] }); true");
+  await press("Beta in the picker", "[data-computer=Beta]");
+  await sleep(9_000);
+  const s = (await cdp.evaluate(page, "(() => { const w = window.__joined; return { presses: w.presses, given: w.given, drawn: w.drawn, configured: w.configured }; })()")) as { presses: number[]; given: [number, number, number, string][]; drawn: [number, number][]; configured: number[] };
+  const from = s.presses[0] ?? 0, since = (t: number | undefined): string => (t === undefined ? "never" : String(t - from)), handed = new Map(s.given.map((g) => [g[1], g[0]]));
+  const drawn = s.drawn.map(([at, ts]) => ({ at, late: at - (handed.get(ts) ?? at) }));
+  const even = drawn.findIndex((d, i) => { const rest = drawn.slice(i).filter((x) => x.at <= d.at + 2_000); return rest.length > 5 && rest.at(-1)!.at > d.at + 1_700 && rest.every((x, n) => x.late < 500 && (n === 0 || x.at - rest[n - 1]!.at <= 200)); });
+  row(`look_${name}_ms`, `the stream ${since(s.configured[0])}, the first packet ${since(s.given[0]?.[0])}, the first picture ${since(drawn[0]?.at)}, even from ${since(even < 0 ? undefined : drawn[even]!.at)}`);
+  row(`look_${name}_first_pictures`, drawn.slice(0, 14).map((d) => `${d.at - from} (${d.late} in the decoder)`).join(", ") || "none");
+  row(`look_${name}_first_packets`, s.given.slice(0, 14).map((g) => `${g[0] - from}${g[3] === "key" ? ` key ${g[2]} bytes` : ""}`).join(", ") || "none");
+  row(`look_${name}_each_second`, `given ${[...Array(9).keys()].map((k) => s.given.filter((g) => Math.floor((g[0] - from) / 1000) === k).length).join(" ")}, drawn ${[...Array(9).keys()].map((k) => drawn.filter((d) => Math.floor((d.at - from) / 1000) === k).length).join(" ")}`);
+  for (const l of logOf("Beta").split("\n").filter((x) => /\[screen\] (displays listed|watch \S+ of display|capture started)/.test(x)).slice(seenLines)) { seenLines++; row(`look_${name}_there`, l.replace(/^.*\[screen\] /, "").slice(0, 300)); }
+  await press("Stop watching", "[data-screen-stop]");
+  await until("the picker again", 15_000, () => docWith("[data-computer=Beta]:not([disabled])"));
+  await sleep(2_000);
+}
+
 async function main(): Promise<void> {
   const fake = startFakeAnthropic({ key: dummyKey, writePath: join(root, "w.txt"), writeContent: "x\n" });
   const [alpha, beta] = await Promise.all([
@@ -780,6 +804,29 @@ async function main(): Promise<void> {
     const cardCount = (what: string): number => Number([...cardSaid.matchAll(new RegExp(`${what}:(\\d+)`, "g"))].at(-1)?.[1] ?? 0);
     await until("the card on the screen", 20_000, () => cardSaid.includes("card_up=true"));
 
+    if (LOOKS) {
+      for (const name of ["first", "second", "third"]) await look(name, page);
+      // The watched Mac's capture program goes to rest half a minute after the last use: how somebody who looks now and then finds it.
+      await sleep(40_000);
+      await look("after_a_rest", page);
+      // The app begun anew: its own processes start again, what the system keeps of them is still there.
+      const app = children.find((c) => c.name === "app")!;
+      cdp.close();
+      try { process.kill(-app.proc.pid!, "SIGTERM"); } catch { /* gone */ }
+      await sleep(5_000);
+      const next = startApp("app-again", alpha);
+      cdp = await until("the app's devtools", 90_000, () => Cdp.connect(next).catch(() => undefined), 500);
+      await until("the window's shell", 120_000, () => docWith(".cl-window, .cl-sidebar"));
+      if ((await docWith("[data-computer=Beta]")) === undefined) {
+        await press("the session's row", sessionRowSelector(session), 60_000);
+        if ((await until("the panel", 5_000, () => docWith("[data-computer=Beta]")).catch(() => undefined)) === undefined) { await press("the panel button", "button[data-panel-button]"); await press("the Screen panel", "[data-panel-option$=\"#screen\"]"); }
+      }
+      const again = await until("the panel's page", 20_000, () => docWith("[data-computer=Beta]:not([disabled])"));
+      await cdp.evaluate(again, watchCanvas(display.width));
+      await sleep(3_000);
+      await look("in_the_app_begun_anew", again);
+      return;
+    }
     // Watch: live from the first second, and no press reaches the card before the person takes over.
     await press("Beta in the picker", "[data-computer=Beta]");
     await until("the first picture", 30_000, () => docWith("[data-screen-view][data-phase=live]"));
