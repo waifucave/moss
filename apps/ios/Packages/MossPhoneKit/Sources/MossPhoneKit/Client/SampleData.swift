@@ -429,16 +429,16 @@ public enum SampleData {
              options: [CardOption(id: "keep", kind: .deny, label: "Not now"), CardOption(id: "use", kind: .approve, label: "Use Opus 5.5")])
     /// Whether a bot may use an app (`approvals/app-access.ts`), one that can run commands, and the mouse and keyboard.
     public static func accessCard(_ n: Int, app: String, row: String, note: String? = nil, access: String = "app") -> Card {
-        let ask = "Use \(app)?"
+        let ask = "Allow Alpha to use \(app)?"
         let does = access == "foreground" ? "Alpha wants to move the pointer and type on Studio." : "Alpha wants to use this app on Studio."
         var c = Card(id: "card_access000\(n)", kind: "tool", computer: computerName, session: "s_alpha", bot: "alpha", origin: "bot",
                      issuedAt: ago(20), expiresAt: Int64.max, hash: String(repeating: String(n), count: 64),
-                     fields: ["title": .text(ask), "what": .text(does), "computer": .text(computerName)],
+                     fields: ["title": .text(ask), "computer": .text(computerName)],
                      options: [CardOption(id: "always", kind: .approve, label: "Always allow"), CardOption(id: "session", kind: .approve, label: "Allow until MOSS restarts", more: true),
                                CardOption(id: "once", kind: .approve, label: "Allow once", more: true), CardOption(id: "refuse", kind: .deny, label: "Refuse", more: true)])
         if let note { c.fields["reason"] = .text(note) }
         c.access = access; c.accessRow = row
-        c.say = .init(ask: ask, labels: ["title": "Request", "computer": "Environment", "reason": "Good to know"], always: "Always allow counts for all bots and agents.", said: ["title", "computer"])
+        c.say = .init(ask: ask, labels: ["title": "Request", "computer": "Environment", "reason": "Good to know"], always: "Always allow counts for all bots and agents.", said: ["title", "computer"], title: "Use \(app)?", line: does)
         return c
     }
     public static let accessCards = [accessCard(1, app: "Notebook", row: "opensky:com.example.notebook"),

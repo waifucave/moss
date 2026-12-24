@@ -132,7 +132,7 @@ final class CardColoursTests: XCTestCase {
     func testBoldItalicCodeAndLinksAreDrawnInline() {
         let a = VisualInline.attributed("Fixed **three** crashes, *two* more, `code` and [a link](https://example.com/x).")
         let r = runs(a)
-        XCTAssertEqual(String(a.characters), "Fixed three crashes, two more, code and a link (example.com).")
+        XCTAssertEqual(String(a.characters), "Fixed three crashes, two more, code and a link.", "a link shows its words alone (the owner, 2026-12-23)")
         XCTAssertEqual(r.filter { $0.intent?.contains(.stronglyEmphasized) == true }.map(\.text), ["three"])
         XCTAssertEqual(r.filter { $0.intent?.contains(.emphasized) == true }.map(\.text), ["two"])
         XCTAssertEqual(r.filter { $0.intent?.contains(.code) == true }.map(\.text), ["code"])
@@ -154,9 +154,9 @@ final class CardColoursTests: XCTestCase {
         XCTAssertTrue(runs(a).allSatisfy { ($0.intent ?? []).isEmpty }, "nothing is bold, italic or code")
     }
 
-    func testALinkInAPressableRowShowsAsItsWordsAndWhereItGoes() {
+    func testALinkInAPressableRowShowsItsWordsAlone() {
         let a = VisualInline.attributed("See [the docs](https://example.com/d)", links: false)
-        XCTAssertEqual(String(a.characters), "See the docs (example.com)")
+        XCTAssertEqual(String(a.characters), "See the docs")
         XCTAssertTrue(runs(a).allSatisfy { $0.link == nil })
         XCTAssertEqual(VisualInline.spoken("See [the docs](https://example.com/d)"), "See the docs")
     }

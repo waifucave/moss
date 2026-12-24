@@ -146,7 +146,7 @@ final class CardGateUITests: XCTestCase {
     func testACardAboutAnAppIsAnsweredWhereItStands() throws {
         for (opens, answer) in [(false, "Always allow"), (true, "Allow once"), (true, "Refuse")] {
             let app = launch(["-screen", "conversation", "-scenario", "appAccess"])
-            let title = app.staticTexts["Allow Alpha to use Notebook?"]
+            let title = app.staticTexts["Use Notebook?"]
             XCTAssertTrue(title.waitForExistence(timeout: 10))
             XCTAssertTrue(app.staticTexts["Always allow counts for all bots and agents."].exists)
             XCTAssertFalse(app.buttons["Refuse"].exists, "the other answers wait behind More options")
