@@ -358,11 +358,17 @@ jobs:
             exit 0
           fi
           DEST="id=$SIM"
-          RETRY="-retry-tests-on-failure -test-iterations 2"
+          RETRY="-run-tests-until-failure -test-iterations 120"
+          # Try only: what the simulator's test process does when it keeps working long after a check was given up on.
+          ( busy=0; n=0; while sleep 5; do
+              line="$(ps -Ao pid,pcpu,comm | awk '/RuntimeRoot.*testmanagerd/ {print $1, int($2); exit}')"; cpu="${line#* }"
+              if [ "${cpu:-0}" -gt 80 ]; then busy=$((busy+1)); else busy=0; fi
+              if [ "$busy" -ge 6 ] && [ "$n" -lt 3 ]; then n=$((n+1)); busy=0; echo "IW BUSY $(date -u +%T) testmanagerd $cpu %"; sample "${line% *}" 3 -mayDie -file "$RUNNER_TEMP/busy-$n.txt" >/dev/null 2>&1; fi
+            done ) &
           # Each test gets xcodebuild's own execution-time allowance (300 s, 600 s at most), so a test that hangs fails by name at its
           # allowance instead of taking the job down unnamed. The filter prints as lines arrive (awk flushes every printed line; a
           # piped grep block-buffers and a run can print nothing for tens of minutes, 50507936025/50507938627).
-          TIMEOUTS="-test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 600"
+          TIMEOUTS=""
           run_scheme() {
             local scheme="$1" log="$2" bundle="$3"; shift 3
             echo "== $scheme: $*"
@@ -399,6 +405,10 @@ jobs:
             ${{ runner.temp }}/quick-code.xcresult
           if-no-files-found: ignore
           retention-days: 7
+      - name: What the test process was doing (try only)
+        if: ${{ !cancelled() }}
+        run: |
+          for f in "$RUNNER_TEMP"/busy-*.txt; do [ -f "$f" ] || continue; echo "=== $(basename "$f")"; sed -n '/Call graph/,/Total number in stack/p' "$f" | cut -c1-230 | head -260; sed -n '/Sort by top of stack/,/Binary Images/p' "$f" | head -30; done
 
   # By hand only: the tall-card test again and again until it fails, with its step prints.
   tall-card:
