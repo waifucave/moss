@@ -1641,13 +1641,27 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
   const thinking = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   console.log(`moss: THINKING-MEASURE ${process.platform} ${String(thinking.framesPerSec)} fps, CPU seconds ${JSON.stringify(thinkingCpu.byType)}`);
 
+  // The same over a conversation longer than its page, read at its end: what stands under the top goes soft there (the window's blurred edge), and the
+  // bot's face moves right over it. The window is made low for it, so the fixture's few messages are enough.
+  const [wide, high] = win.getSize() as [number, number], [leastWide, leastHigh] = win.getMinimumSize() as [number, number];
+  win.setMinimumSize(leastWide, 200);
+  win.setSize(wide, 400);
+  await sleep(1_500);
+  const soft = await win.webContents.executeJavaScript(`(() => { const m = document.querySelector(".messages"); m.scrollTop = m.scrollHeight; return m.scrollHeight > m.clientHeight + 40; })()`).catch(() => false) as boolean;
+  await sleep(1_000);
+  const edge = await win.webContents.executeJavaScript(`(() => { const e = document.querySelector(".soft-edge--top"); return e !== null && getComputedStyle(e).display !== "none"; })()`).catch(() => false) as boolean;
+  await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
+  const softBefore = snapshotCpu();
+  await sleep(10_000);
+  const softCpu = diffCpu(softBefore, snapshotCpu());
+  const longer = { ...await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>, soft: soft && edge, cpuByType: softCpu.byType };
   // PROBE (never merged): what each piece of the look costs while a bot thinks, each switched off by itself.
   {
     const out = join((await import("node:os")).tmpdir(), "moss-probe.txt"), { appendFileSync } = await import("node:fs");
     const facts = await win.webContents.executeJavaScript(`JSON.stringify({ start: document.querySelector(".messages").hasAttribute("data-at-start"), end: document.querySelector(".messages").hasAttribute("data-at-end"), high: [document.querySelector(".messages").scrollHeight, document.querySelector(".messages").clientHeight], edges: [...document.querySelectorAll(".soft-edge")].map((e) => getComputedStyle(e).display), blurred: [...document.querySelectorAll("*")].filter((e) => getComputedStyle(e).backdropFilter !== "none").map((e) => String(e.className.baseVal ?? e.className)), will: [...document.querySelectorAll("*")].filter((e) => getComputedStyle(e).willChange !== "auto").map((e) => String(e.className.baseVal ?? e.className) + ":" + getComputedStyle(e).willChange), animations: document.getAnimations().map((a) => (a.animationName ?? "?") + " " + a.playState + " " + (a.effect?.target?.className ?? "")) })`);
     appendFileSync(out, `[probe] ${process.platform} ${facts}\n`);
     const off = (q: string): string => `${q} { visibility: hidden !important }`, STEP = ".step, .step *, [data-shines]";
-    const ways: [string, string][] = [["as built", ""], ["step away", off(STEP)], ["step and faces away", off(`canvas, ${STEP}`)], ["page away", "body { display: none !important }"], ["faces rest", "/*rest*/"], ["faces rest, step away", "/*rest*/" + off(STEP)], ["no blur, step away", off(STEP) + "*, *::before, *::after { backdrop-filter: none !important }"], ["no shadows, step away", off(STEP) + "*, *::before, *::after { box-shadow: none !important }"], ["header alone", ".messages, .list, .composer, .side { display: none !important }"], ["header alone, face away", ".messages, .list, .composer, .side, canvas { display: none !important }"], ["as built again", ""]];
+    const ways: [string, string][] = [["long: as built", ""], ["long: step away", off(STEP)], ["long: no blur", "*, *::before, *::after { backdrop-filter: none !important }"], ["long: no edges", ".soft-edge { display: none !important }"], ["long: faces rest", "/*rest*/"], ["long: one edge blur", ".soft-edge > i:first-child { display: none !important }"], ["long: plain capsule", ".conversation__capsule, .round-button { backdrop-filter: none !important }"], ["long: as built again", ""]];
     for (const [name, css] of ways) {
       const key = await win.webContents.insertCSS(css === "" ? "/* */" : css);
       const rest = css.startsWith("/*rest*/");
@@ -1667,20 +1681,6 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
     }
   }
 
-  // The same over a conversation longer than its page, read at its end: what stands under the top goes soft there (the window's blurred edge), and the
-  // bot's face moves right over it. The window is made low for it, so the fixture's few messages are enough.
-  const [wide, high] = win.getSize() as [number, number], [leastWide, leastHigh] = win.getMinimumSize() as [number, number];
-  win.setMinimumSize(leastWide, 200);
-  win.setSize(wide, 400);
-  await sleep(1_500);
-  const soft = await win.webContents.executeJavaScript(`(() => { const m = document.querySelector(".messages"); m.scrollTop = m.scrollHeight; return m.scrollHeight > m.clientHeight + 40; })()`).catch(() => false) as boolean;
-  await sleep(1_000);
-  const edge = await win.webContents.executeJavaScript(`(() => { const e = document.querySelector(".soft-edge--top"); return e !== null && getComputedStyle(e).display !== "none"; })()`).catch(() => false) as boolean;
-  await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
-  const softBefore = snapshotCpu();
-  await sleep(10_000);
-  const softCpu = diffCpu(softBefore, snapshotCpu());
-  const longer = { ...await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>, soft: soft && edge, cpuByType: softCpu.byType };
   win.setSize(wide, high);
   win.setMinimumSize(leastWide, leastHigh);
   await sleep(500);
