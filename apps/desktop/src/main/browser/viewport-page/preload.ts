@@ -8,6 +8,7 @@
 // Here → main:  input (an Electron input event, or {kind}), ack (seq), size ({w, h})
 
 import { pictureFit, pictureOffset } from "../picture-offset";
+import { HELD_CHANNEL, tellHeld } from "../../held-press";
 import { tabChord } from "../../shortcuts";
 
 export {};
@@ -117,6 +118,7 @@ function send(ev: Record<string, unknown>): void {
 }
 
 function setup(): void {
+  tellHeld(window, (held) => ipc.send(HELD_CHANNEL, held));
   canvas = document.getElementById("frame") as HTMLCanvasElement;
   ctx = canvas.getContext("2d", { alpha: false });
   keys = document.getElementById("keys") as HTMLTextAreaElement;

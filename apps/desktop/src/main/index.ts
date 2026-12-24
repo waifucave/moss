@@ -114,6 +114,7 @@ import { FrameWatches } from "./ui/frame-watches";
 import { LAYER_SCHEME } from "./ui/documents";
 import { micHandlers } from "./ui/microphone";
 import { LayerError, surfaceSettingHolds, UiRuntime, type SealedAskOutcome } from "./ui/runtime";
+import { HELD_CHANNEL } from "./held-press";
 import { PluginKeys, keysMayRun, type HoldStep } from "./plugin-keys";
 import { WebViews, isWebViewContents, webSpec } from "./ui/web-views";
 import type { Os } from "./ui/spots";
@@ -4242,6 +4243,11 @@ ipcMain.on("moss:press-seen", (event) => {
   // A test build's one line when a page's trusted pointerdown found no press of the main process's to name its frame for (the
   // press's own mouse-down never came through `before-mouse-event`, or was spent or late): window id only.
   if (!taken && (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string")) log(`press: a pointerdown was reported in window ${win.id} with no press to take it`);
+});
+// The person took hold of something in a frame of a window, or in the browser's view over it, or let go: the window's shell moves nothing meanwhile.
+ipcMain.on(HELD_CHANNEL, (event, held: unknown) => {
+  const win = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getAllWindows().find((w) => w.contentView.children.some((v) => "webContents" in v && v.webContents === event.sender));
+  if (win !== undefined) runtime.rootPartMessage(win.id, { type: "command", name: "panel-held", args: { held: held === true ? "yes" : "no" } });
 });
 // The preload's synchronous ask, from a frame's capture-phase keydown: whether that key-down is the window's held key binding's
 // (its down or a repeat), which the page must not get. Main's `before-input-event` already ran for that same event.

@@ -53,6 +53,7 @@ import { useCloseGuard } from "./close-guard";
 import { Bell } from "./Bell";
 import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { FoundKind } from "./find";
+import { type Held, useStill } from "./held";
 import { type Look, waitsUnder, sameRoute } from "./looks";
 import { IconApp, IconArchive, IconGear, IconNewSession, IconPlugin, IconSidebar } from "./icons";
 import * as Way from "./places";
@@ -131,6 +132,8 @@ export interface ShellProps {
    *  panel (`where: "panel"` for a browser page's, whose focus is in the native view), else the session strip's. */
   /** Counts the Escape presses made inside a browser page of the panel (the page's keys never reach this document). */
   panelEscape?: number;
+  /** Whether the person holds something with the pointer anywhere in the window, as the app says it. */
+  held?: Held;
   tabKey?: { n: number; chord: "new" | "close" | "next" | "prev"; where?: "panel" };
   /** A session window (`app.root`'s `session`): the one session this window is given to. Its route stays on it (Settings may open
    *  over it); its bar holds that session's tab alone; going anywhere else is the main window's. None: the main window. */
@@ -550,6 +553,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const first = waits[0]?.title, more = waits.length - 1, aside = looks.length;
   const overState = useMemo(() => ({ aside, ...(first === undefined ? {} : { waits: { who: first, more, go: () => waitsGo.current() } }) }), [aside, first, more]);
   const conversationCard = cards.some((c) => !ownChange(c) && (c.session === undefined || c.session === tabSession));
+  // The split comes (and goes again) only once the person has let go of what they hold: it moves the panel's page under their pointer.
+  const cardSplits = useStill(conversationCard, props.held, tabSession ?? "");
 
   const appButtons = useSpotEntries("sidebar.app").entries;
   // A page's own line and controls on the bar (`page.bar`, keyed by route as `main` is): only from the plugin whose `main`
@@ -1122,7 +1127,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     return true;
   };
   // The panel fills the area right of the sidebar: kept per session tab with the tab's other panel state, ended by hiding the panel.
-  const panelFull = Boolean(kind) && model.shown && model.full === true && !conversationCard;
+  const panelFull = Boolean(kind) && model.shown && model.full === true && !cardSplits;
   // What the tab in front shows live: a page of the browser, or a screen; its sign floats it, or ends that.
   const front = T.frontTab(model);
   const livePage = front?.kind === "browser" && front.page !== undefined && (pages.info[front.page]?.url ?? "") !== "" ? front.page : undefined;
