@@ -487,7 +487,8 @@ public struct MossRoot: View {
                         onUnpaired: { switchToHost(nil) },
                         onDone: { showSettings = false }
                     )
-                    .environment(\.settingsOpensAt, settingsAt ?? launch.settingsTab)
+                    // The launch option names a page of Settings only where it opens Settings.
+                    .environment(\.settingsOpensAt, settingsAt ?? (launch.screen == .settings ? launch.settingsTab : nil))
                     .onDisappear { settingsAt = nil }
                 }
                 .sheet(isPresented: $showCards) {
