@@ -3511,7 +3511,7 @@ export class AgentManager {
           e.loaded ??= new Set<string>();
           for (const n of r.load) e.loaded.add(n);
           await this.#syncTools(e).catch(() => {});
-          return { ...r, note: `The tools you loaded are on your tool list now${this.#listChangeMode(e) === "next-turn" ? ": you have them from your next message" : ""}.` };
+          return { ...r, note: [...(r.note === undefined ? [] : [r.note]), `The tools you loaded are on your tool list now${this.#listChangeMode(e) === "next-turn" ? ": you have them from your next message" : ""}.`].join("\n") };
         }
         return r;
       },

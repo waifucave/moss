@@ -186,6 +186,8 @@ const set = z.strictObject({ id: key, environment_id: env, value: SettingValue }
 const action = z.strictObject({ action: z.enum(Object.keys(actions) as Action[]), params: z.record(z.string(), z.unknown()).default({}) });
 const page = (rows: unknown[], offset: number) => ({ rows: rows.slice(offset, offset + 40), ...(rows.length > offset + 40 ? { nextOffset: offset + 40 } : {}) });
 const matches = (text: string, query: string) => query.toLowerCase().split(/\s+/).every(word => text.toLowerCase().includes(word));
+/** A setting's choices where they are few, with a search already: it is then set without being read first. */
+const few = <T>(choices: readonly T[] | undefined) => (choices === undefined || choices.length > 8 ? {} : { choices });
 const NOT_HERE = "That can't be done on this environment now.";
 /** Why nothing changed, each cause in its own words: a no of the person's is never taken for a wrong id. */
 const unchanged = (why: string) => ({ text: `No change made. ${why}`, isError: true });
@@ -403,15 +405,15 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
   const windowRow = (w: WindowSetting) => ({ ...w, change: "yes" });
   return [
     tool("SettingsSearch", "Find settings by words in the title, section, help or options. Empty query lists all. Use nextOffset as offset. byHand names what only the person can do and where: say that place in plain words.", search, async p => {
-      const c = await here(p.environment);
+      const c = await here(p.environment_id);
       const own = (await inWindow(c)).filter(w => matches(["menu bar window appearance", w.title, w.id, ...w.choices?.map(x => x.title) ?? []].join(" "), p.query))
-        .map(({ id, title, value, kind }) => ({ id, title, value, kind, change: "yes" }));
+        .map(({ id, title, value, kind, choices }) => ({ id, title, value, kind, change: "yes", ...few(choices) }));
       const hand = p.offset === 0 && c.self ? Object.values(BY_HAND).filter(h => matches([h.title, h.where].join(" "), p.query)) : [];
       return show({ environment: (d.environments ?? PLAIN_ENVIRONMENTS).said(c.computer), online: c.online, ...page([...c.entries.filter(e => matches([e.section, e.title, e.help, e.id, ...e.choices?.map(x => x.title) ?? []].join(" "), p.query))
-        .map(({ id, title, value, kind, change }) => ({ id, title, value, kind, change })), ...own], p.offset), ...(hand.length ? { byHand: hand } : {}), ...(p.offset === 0 && matches("let give another bot change manage settings secrets access", p.query) && p.query !== "" ? { note: ONLY_MOSS } : {}) });
+        .map(({ id, title, value, kind, change, choices }) => ({ id, title, value, kind, change, ...few(choices) })), ...own], p.offset), ...(hand.length ? { byHand: hand } : {}), ...(p.offset === 0 && matches("let give another bot change manage settings secrets access", p.query) && p.query !== "" ? { note: ONLY_MOSS } : {}) });
     }, true),
     tool("SettingsGet", "Read by ID. For long lists such as models, filter choices with query and page with offset.", get, async p => {
-      const c = await here(p.environment);
+      const c = await here(p.environment_id);
       const e = c.entries.find(x => x.id === p.id);
       const w = e === undefined && p.id.startsWith("window.") ? (await inWindow(c)).find(x => x.id === p.id) : undefined;
       if (w) return show(windowRow(w));
@@ -419,7 +421,7 @@ export function settingsTools(d: SettingsTools): CoreToolDef[] {
       return show({ ...e, ...(e.choicesFrom ? page((await d.list.choices({ computer: c.computer, list: e.choicesFrom })).filter(x => matches(x.title + " " + x.value, p.query)), p.offset) : {}) });
     }, true),
     tool("SettingsSet", "Set an ID to a listed value. Use Secrets for secret values. Null removes a key. Tell the person what changed.", set, async (p, signal) => {
-      const c = await here(p.environment);
+      const c = await here(p.environment_id);
       const e = c.entries.find(x => x.id === p.id);
       if (!e && p.id.startsWith("window.")) {
         const before = (await inWindow(c)).find(x => x.id === p.id);
