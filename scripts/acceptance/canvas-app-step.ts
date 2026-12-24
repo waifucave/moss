@@ -454,6 +454,8 @@ async function plusRow(s: Ctx, cp: CpState): Promise<string> {
   const buttons = await windowButtons(s);
   const { barRight, right, kept } = bar.plus!;
   console.log(`CODE_BAR ${JSON.stringify({ barRight, right, kept, ...buttons })}`);
+  // (Three buttons of 46. The page's own width can be a pretended one here, after the pictures, so the room kept may be more; never less.)
+  if (process.platform === "win32" && (buttons.free === null || kept < 130)) x.fail(`the bar keeps ${Math.round(kept)} px free for the window's own buttons, which are drawn over it (${JSON.stringify(buttons)})`);
   if (barRight - kept - right > 24 || right > barRight - kept) x.fail(`the bar's + isn't at its right end (${Math.round(barRight - right)} px from the window's edge, where ${Math.round(kept)} are kept for the window's own buttons)`);
   if (bar.line === null || !/^(No sessions|\d+ sessions?)$/.test(bar.line)) x.fail(`the bar's line isn't the canvas's count: ${JSON.stringify(bar.line)}`);
   if (bar.zoom !== 0) x.fail(`${bar.zoom} zoom or Fit buttons still show`);
