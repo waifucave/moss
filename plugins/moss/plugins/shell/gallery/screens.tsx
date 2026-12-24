@@ -804,10 +804,10 @@ const TAB_SCREENS: { id: string; title: string; notes: string; config: ScreenCon
   { id: "tabs-canvas", title: "The start page's tab selected", notes: "The fixed first tab (the canvas mark) is the selected one; no session tab is. (The gallery's world has no canvas plugin, so the page itself is the shell's own new-session page.)", config: tabbed(FIVE, undefined, {}) },
 ];
 // The page a session is started from (the canvas plugin's, over sample data: ../../canvas/gallery/new-session.tsx), at rest and with each menu.
-const starting = (menu?: "folder" | "where" | "environment" | "model", words?: string): ScreenConfig => ({
+const starting = (menu?: "folder" | "where" | "environment" | "model", words?: string, news?: boolean): ScreenConfig => ({
   start: { route: { route: "new", params: {} }, tabs: ["session-panels", "session-docs"] },
   // An id of its own per screen: the gallery's screens share one register of components.
-  world: { extra: [{ pluginId: `canvas-${menu ?? "rest"}`, entries: [{ id: "new", spot: "main", key: "new", component: "NewSessionStart" }], components: { NewSessionStart: () => <NewSessionSample {...(menu !== undefined ? { menu } : {})} {...(words !== undefined ? { words } : {})} /> } }] },
+  world: { extra: [{ pluginId: `canvas-${menu ?? (news ? "news" : "rest")}`, entries: [{ id: "new", spot: "main", key: "new", component: "NewSessionStart" }], components: { NewSessionStart: () => <NewSessionSample {...(news ? { news } : {})} {...(menu !== undefined ? { menu } : {})} {...(words !== undefined ? { words } : {})} /> } }] },
 });
 /** The page with another session's request opened from its line, as a press on "Needs permission" does. */
 function WaitingSample({ props }: { props: { belowRef?: (el: HTMLElement | null) => void } }) {
@@ -820,6 +820,7 @@ function WaitingSample({ props }: { props: { belowRef?: (el: HTMLElement | null)
 }
 const NEW_SESSION: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "new-session", title: "A new session", notes: "A greeting, the person's shard on the box, room for two lines, and under it where the session works. Everything is preselected from the last start.", config: starting() },
+  { id: "new-session-news", title: "A new session after an update", notes: "What's new stands at the page's end until the person has looked: it leads to the release notes.", config: starting(undefined, undefined, true) },
   { id: "new-session-folder", title: "Choosing the folder", notes: "The recent folders, then every folder of the environment, the person's repositories and the app's own dialog.", config: starting("folder") },
   { id: "new-session-where", title: "The folder itself or a worktree", notes: "Only for a folder in a repository.", config: starting("where") },
   { id: "new-session-environment", title: "Choosing the environment", notes: "This one, the paired ones (one that is off can't be chosen), and adding another.", config: starting("environment") },

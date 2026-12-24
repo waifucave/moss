@@ -522,6 +522,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "point.active.list": { needs: ["app.settings"], gesture: false },
   "point.active.set": { needs: ["app.settings"], gesture: true },
   "computer.list": { needs: ["computers.read"], gesture: false },
+  "update.status": { needs: ["computers.read"], gesture: false },
   "screen.remote.displays": { needs: ["screen.remote"], gesture: false },
   "screen.remote.watch": { needs: ["screen.remote"], gesture: true },
   "screen.remote.stop": { needs: ["screen.remote"], gesture: false },
@@ -705,6 +706,7 @@ const WORST: Record<string, Worst> = {
   "plugin.dev.list": "read",
   "plugin.grant.list": "read", // the files and folders picked for one plugin: paths only the user chose
   "command.list": "read", // each command's default key and whether it is bound, for the Plugins page's Keys lines
+  "update.status": "read", // the version that runs, and whether an update could be installed now: nothing of the person's
   "computer.list": "read", // the computers' names, to tick which a plugin's server runs on
   "screen.remote.displays": "read", // the displays of one of the person's own computers: sizes and which is the main one
   "screen.remote.watch": "user's permission press", // starts a view of another of the person's own computers' screens (the watched computer's own consent is unchanged); the person's own press on Watch
@@ -1043,6 +1045,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
       [SHELL_PART]: ["session.search", "account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
       "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize", "session.read", "session.programs"],
       "moss/panel": ["session.outputs", "session.context", "session.connectors", "session.keepAwake", "session.setPlugin", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen", "library.list", "library.preview", "library.read", "library.own", "library.place", "library.open"],
+      "moss/canvas": ["update.status"],
       "moss/browser-view": ["session.servers"],
       "moss/panel-diff": ["session.diff", "session.diffLines", "session.turnChanges", "session.markSeen"],
       "moss/archive": ["archive.list", "archive.history"],

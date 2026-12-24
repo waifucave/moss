@@ -76,6 +76,7 @@ export const S = {
   keys: "Keys and sign-ins",
   help: "Help",
   feedback: "Give feedback",
+  getApps: "Get the apps",
   planUse: (line: string) => `Plan: ${line}`,
   resets: (when: string) => `resets ${when}`,
   collapse: "Hide the sidebar",

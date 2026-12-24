@@ -7,7 +7,7 @@
 // * + asks for the last start and the recent folders (`agent.recent`, `ui.pick` with `recent`), the agent's models and
 //   efforts (`agent.options`), the folder dialog (`ui.pick`) and starts the session (`agent.start`), then opens its tab.
 // Until lanes CA and CG serve them, the calls that aren't served yet fail soft: the agent's own default, the dialog.
-import { MossIcon, SessionShard, Spot, useCodeRoutines, useProjects, useKept, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, SessionShard, Spot, useCodeRoutines, useProjects, useKept, useOpenLink, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { barLink, useBar, type BarLink } from "./bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, type CanvasProps, type View } from "./Canvas";
@@ -18,6 +18,7 @@ import { projectSource } from "./project-source";
 import { ProjectsPage, type ProjectsPageProps } from "./ProjectsPage";
 import { routineSource } from "./routine-source";
 import { RoutinesPage } from "./RoutinesPage";
+import { useNews } from "./news";
 import { startSource, type StartSource } from "./start";
 import type { FolderToken } from "./preselect";
 import { decodePlaces, encodePlaces, readLastLine, useSessionGraph } from "./source";
@@ -186,6 +187,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   useEffect(() => { if (about !== undefined) setKept((was) => (was.includes(about) ? was : `"${about}" ${was}`)); }, [about]); // eslint-disable-line react-hooks/exhaustive-deps
   const source = useMemo(() => startSource(coreCall(coreRef)), []);
   const projects = useMemo(() => projectSource(coreCall(coreRef)), []);
+  const news = useNews(coreCall(coreRef), useOpenLink(), compose === undefined);
   /** A project made of it, with the words written so far. */
   const [goal, setGoal] = useState<string | undefined>();
   // The voice plugin's button, as the composer has it (its `voice` key): dictation works before there is a session.
@@ -193,7 +195,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   return (
     <div className="cv-project-room">
     <NewSessionPage
-      onProject={setGoal}
+      onProject={setGoal} onNews={news}
       {...(mics.length > 0
         ? { mic: (insert: (words: string) => void) => mics.map((e) => <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ insert }} />) }
         : {})}

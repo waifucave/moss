@@ -17,7 +17,7 @@ export function SidebarDemo(props: Partial<SidebarProps> & { start?: SidebarRout
       projects={PROJECTS}
       apps={BUNDLED_APPS}
       account={ACCOUNT}
-      accountLinks={{ onLanguage: noop, onHelp: noop, onFeedback: noop }}
+      accountLinks={{ onLanguage: noop, onHelp: noop, onFeedback: noop, onApps: noop }}
       onNew={noop}
       onSearch={noop}
       onOutputs={noop}
