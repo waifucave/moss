@@ -172,8 +172,8 @@ struct LibraryView: View {
                     .overlay { Preview(item: item, client: client, sign: strip ? 28 : 34) }
                     .overlay { if let coming { FetchRing(coming: coming).foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.35)).environment(\.colorScheme, .dark) } }
                     .clipShape(shape).cardRim(strip ? 16 : 20).padding(.bottom, 5)
-                Text(verbatim: FileSign.short(item.name)).font(.footnote).foregroundStyle(Color.primary).lineLimit(1)
-                Text(verbatim: away || coming != nil ? model.line(item) : whose(item)).font(.caption).foregroundStyle(Theme.subtle).lineLimit(1)
+                Text(verbatim: FileSign.short(item.name)).font(.footnote).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 1)
+                Text(verbatim: away ? "\(item.on) is off" : coming != nil || model.kept.refused[LibraryModel.key(item)] != nil ? model.line(item) : whose(item)).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
             }
             .opacity(away ? 0.5 : 1)
             .contentShape(.rect)
