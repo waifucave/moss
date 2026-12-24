@@ -33,13 +33,17 @@ on:
         description: "Only the glass on Windows (acrylic)"
         type: boolean
         default: false
+      floating_only:
+        description: "Only the floating picture: its real window on the three systems' own screens"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   packages: read
 
 concurrency:
-  group: pictures-code-${{ github.ref }}-${{ inputs.glass_windows && 'windows' || 'mac' }}
+  group: pictures-code-${{ github.ref }}-${{ inputs.floating_only && 'floating' || inputs.glass_windows && 'windows' || 'mac' }}
   cancel-in-progress: true
 
 env:
@@ -72,7 +76,7 @@ env:
 jobs:
   moss-code:
     name: pictures · moss-code (${{ matrix.mode }})
-    if: ${{ !inputs.glass_windows }}
+    if: ${{ !inputs.glass_windows && !inputs.floating_only }}
     runs-on: macos-latest
     timeout-minutes: 80
     strategy:
@@ -265,3 +269,51 @@ jobs:
         run: |
           for f in "$RUNNER_TEMP/pc-logs/daemon.log" "$RUNNER_TEMP/pc-logs/app.log"; do echo "=== $f"; [ -f "$f" ] && tail -n 60 "$f" | cut -c1-300 || echo "(none)"; done
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code
+
+  # The small window that floats what the side panel shows (apps/desktop/scripts/float-live.ts): a real one above another window, on each system.
+  floating:
+    name: pictures · the floating picture (${{ matrix.os }})
+    if: ${{ inputs.floating_only }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      MOSS_PINNED_BUN: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build MOSS Code (the acceptance build) and Electron's binary
+        working-directory: apps/desktop
+        run: |
+          set -e
+          bun run build --acceptance
+          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
+          [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
+          test -f "$pkg/path.txt"
+      - name: A window manager (Linux's screen here is a virtual one)
+        if: ${{ runner.os == 'Linux' }}
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends xvfb openbox picom
+      - name: The small window on the screen
+        working-directory: apps/desktop
+        run: |
+          export PICTURES_OUT="$RUNNER_TEMP/pc-out"
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a -s "-screen 0 1440x900x24" bash -c 'openbox & picom --backend xrender & sleep 2; bun scripts/float-live.ts'
+          else
+            bun scripts/float-live.ts
+          fi
+      - name: The pictures, printed
+        if: ${{ !cancelled() }}
+        run: bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" "floating-$RUNNER_OS"

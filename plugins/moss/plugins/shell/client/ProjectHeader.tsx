@@ -52,7 +52,7 @@ export function ProjectLead({ session, open, onEdit, menu = false }: { session: 
   const items: MenuItem[] = [
     ...(about === undefined ? [] : [
       { id: "edit", label: S.editProject, icon: <MossIcon name="edit" size={16} />, action: true, onPick: onEdit },
-      { id: "pin", label: about.pinned ? S.unpin : S.pin, icon: <MossIcon name={about.pinned ? "unpin" : "pin"} size={16} />, action: true, onPick: pin },
+      { id: "pin", label: about.pinned ? S.unpinProject : S.pinProject, icon: <MossIcon name={about.pinned ? "unpin" : "pin"} size={16} />, action: true, onPick: pin },
     ]),
     { id: "finish", label: S.finishProject, icon: <MossIcon name="check-circle" size={16} />, action: true, onPick: () => { setError(""); setAsking(true); } },
   ];

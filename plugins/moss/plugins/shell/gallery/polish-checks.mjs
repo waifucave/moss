@@ -53,6 +53,17 @@ export async function readStill(page, id) {
       if (win.hasAttribute("data-plain-bar")) { if (bar && getComputedStyle(bar).borderBottomColor !== "rgba(0, 0, 0, 0)") out.problems.push(`a page with no line under its bar draws one (${getComputedStyle(bar).borderBottomColor})`); }
       else side(bar, "Bottom", "the bar's rule");
       side(win.querySelector(".cl-window__panel"), "Left", "conversation | panel");
+      // The panel's one sign has one place, whether it stands in the bar (closed) or in the panel's row (open): 8 px from the window's right
+      // edge and the window's own buttons, in the middle of the row above its line. A second press at that spot takes back the first.
+      const signs = [...win.querySelectorAll("[data-panel-button]")];
+      if (signs.length > 1) out.problems.push(`the panel has ${signs.length} signs, not one`);
+      else if (signs.length === 1) {
+        const w = win.getBoundingClientRect(), b = signs[0].getBoundingClientRect(), row = signs[0].closest(".cl-window__bar, .cl-panel-tabs").getBoundingClientRect();
+        const safe = parseFloat(getComputedStyle(win).getPropertyValue("--cl-safe-right")) || 0;
+        const right = w.right - safe - b.right, mid = b.top + b.height / 2 - w.top, want = (row.height - 3) / 2;
+        if (Math.abs(right - 8) > 0.6 || Math.abs(mid - want) > 0.6 || Math.abs(row.top - w.top) > 0.6) out.problems.push(`the panel's sign stands ${right.toFixed(1)} px from the right edge and ${mid.toFixed(1)} px down, not 8 and ${want.toFixed(1)}`);
+        else out.notes.push(`the panel's sign ${win.querySelector(".cl-window__panel") ? "in its row" : "in the bar"}: ${right.toFixed(1)} px from the right edge, ${mid.toFixed(1)} px down`);
+      }
       side(win.querySelector(".cl-panel-tabs"), "Bottom", "the panel row's rule");
       // Between two tabs there is no line: the open one's rim tells them apart.
       for (const el of win.querySelectorAll(".cl-tab + .cl-tab")) if (getComputedStyle(el, "::before").content !== "none") { out.problems.push("a line is drawn between two tabs"); break; }
@@ -63,11 +74,17 @@ export async function readStill(page, id) {
       win.appendChild(probe);
       const want = { width: getComputedStyle(probe).width, color: getComputedStyle(probe).backgroundColor };
       probe.remove();
+      // A menu stands on raised ground: its lines have one colour of their own, the same in every menu (`--cl-menu-line`).
+      const menus = new Map();
+      const lineOf = (menu) => {
+        if (!menus.has(menu)) { probe.style.background = "var(--cl-menu-line)"; menu.appendChild(probe); menus.set(menu, getComputedStyle(probe).backgroundColor); probe.remove(); }
+        return menus.get(menu);
+      };
       if (first && (first.width !== want.width || first.color !== want.color || want.width === "0px" || want.width === "auto")) out.problems.push(`the separators are ${first.color} ${first.width}, not the theme's line (${want.color} ${want.width})`);
       for (const l of lines) if (first && (l.color !== first.color || l.width !== first.width)) out.problems.push(`the separator ${l.name} is ${l.color} ${l.width}, not ${first.name}'s ${first.color} ${first.width}`);
       if (lines.length > 0) out.notes.push(`${lines.length} separators, all ${first.color} ${first.width}`);
       // 3b. Every other dividing line in the window, panels' own included: an element that draws a 1 px border on some of its sides but not all
-      // four (all four is a control's or a card's outline) draws it in the line's colour. A border in the colour of the ground behind it is a gap,
+      // four (all four is a control's or a card's outline) draws it in the line's colour (in a menu, the menus' own). A border in the colour of the ground behind it is a gap,
       // not a line. The steps of a run stand in a frame of their own, fainter than the window's lines (the owner's picture 168): what divides them there is
       // the frame's colour.
       const groundOf = (el) => { for (let e = el; e; e = e.parentElement) { const b = getComputedStyle(e).backgroundColor; if (b !== "rgba(0, 0, 0, 0)" && b !== "transparent") return b; } return ""; };
@@ -80,7 +97,7 @@ export async function readStill(page, id) {
           const color = cs[`border${k}Color`];
           if (cs[`border${k}Width`] !== "1px" || color === "rgba(0, 0, 0, 0)" || color === groundOf(el)) continue;
           const steps = el.closest(".cl-conv-tools__calls");
-          if (color !== (steps ? getComputedStyle(steps).borderTopColor : want.color)) {
+          if (color !== (steps ? getComputedStyle(steps).borderTopColor : el.closest(".cl-menu") ? lineOf(el.closest(".cl-menu")) : want.color)) {
             const name = `${el.tagName.toLowerCase()}.${[...el.classList].join(".")} (${k.toLowerCase()} ${color})`;
             off.set(name, (off.get(name) ?? 0) + 1);
           }

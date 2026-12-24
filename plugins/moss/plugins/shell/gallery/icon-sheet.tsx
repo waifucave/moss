@@ -52,7 +52,7 @@ const row = { display: "grid", gridTemplateColumns, alignItems: "center", justif
 const letters = { color: "var(--moss-color-text)", background: "var(--moss-color-surface)", fontFamily: "var(--moss-font-sans)", padding: 24 };
 export const families: { title: string; names: MossIconName[] }[] = [
   { title: "Essentials", names: ["sidebar", "list", "browser", "attach", "search", "plus", "minus", "close", "check", "more", "gear", "controls", "filter", "filter-lines"] },
-  { title: "Navigation", names: ["arrow-up", "arrow-right", "arrow-down", "arrow-left", "chevron-up", "chevron-right", "chevron-down", "chevron-left", "chevrons-left", "chevrons-vertical", "open", "expand", "collapse", "focus"] },
+  { title: "Navigation", names: ["arrow-up", "arrow-right", "arrow-down", "arrow-left", "chevron-up", "chevron-right", "chevron-down", "chevron-left", "chevrons-left", "chevrons-vertical", "open", "expand", "collapse", "float", "focus"] },
   { title: "Workspace", names: ["window", "menu-bar", "tab", "panel", "show-panel", "split", "grid", "canvas", "home", "layers", "pin", "unpin", "pinboard", "preview"] },
   { title: "Actions", names: ["undo", "redo", "reply", "send", "copy", "clipboard", "paste", "paperclip", "share", "share-nodes", "save", "save-as", "print", "edit"] },
   { title: "Flow", names: ["sort", "shuffle", "refresh", "sync", "restore", "reset", "spinner", "history", "route", "link", "link-add", "search-off", "zoom-in", "zoom-out"] },

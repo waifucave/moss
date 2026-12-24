@@ -42,6 +42,7 @@ export interface ConversationEntryProps {
   waitingStatus?: boolean;
   bot: { id: string; name: string; face?: Parameters<typeof botFaceLook>[1] };
   session: string;
+  sessionKind?: string;
   /** Opens an agent's live tab: a bot's tab opens it in the panel (the owner's item 90). */
   onOpenAgent?: (agentId: string) => void;
   /** This conversation leads a project; `opening`: what stands at its very beginning (the shell's welcome), once it is known. */
@@ -211,7 +212,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   /** An archived session's next page: the cursor `archive.history` gave, while there is more. */
   const [later, setLater] = useState<string | undefined>(undefined);
   /** Which read is current (a new session starts another), and whether a next page is on its way. */
-  const reading = useRef({ session: "", loading: false });
+  const reading = useRef<{ session: string; loading: boolean; /** The cursor read last: not drawn yet, it isn't read again. */ last?: string }>({ session: "", loading: false });
   const archived = props.archived === true;
   // The kind of the session shown, from the session itself (never from what the placing part says): a live session's own
   // view says it; an archived one's can't be told, so its spots need both reads.
@@ -311,22 +312,27 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   // The pages before (earlier.tsx): one at a time, each put in above what is there.
   const held = useRef({ events, hasEarlier });
   held.current = { events, hasEarlier };
-  const back = useRef<{ session: string } | undefined>(undefined);
+  /** The page read last, by the event it stands before. It has come a moment before it is drawn, and a reader who scrolls in that moment still stands over the
+   *  old first event: the same page isn't asked for again, or it would be there twice. */
+  const back = useRef<{ session: string; before: number; reading: boolean } | undefined>(undefined);
   const loadEarlier = useCallback(async (until?: number): Promise<void> => {
     const before = firstOf(held.current.events);
-    if (archived || !conv?.history || !held.current.hasEarlier || before === undefined || back.current?.session === props.session) return;
-    const read = { session: props.session };
+    if (archived || !conv?.history || !held.current.hasEarlier || before === undefined) return;
+    if (back.current?.session === props.session && (back.current.reading || back.current.before === before)) return;
+    const read = { session: props.session, before, reading: true };
     back.current = read;
     try {
       const got = await readBack((page) => conv.history(props.session, page), before, until);
       if (back.current !== read) return;
+      // Read before it is drawn: the drawing may ask for the page before it at once.
+      read.reading = false;
       setEvents((list) => [...got.events, ...list]);
       setHasEarlier(got.hasMore);
       setEarlierFailed(false);
     } catch {
-      if (back.current === read) setEarlierFailed(true);
-    } finally {
-      if (back.current === read) back.current = undefined;
+      if (back.current !== read) return;
+      back.current = undefined;
+      setEarlierFailed(true);
     }
   }, [archived, conv, props.session]);
   useEffect(() => () => { back.current = undefined; }, [conv, props.session]);
@@ -341,7 +347,8 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   }, [ready, goTo, events, hasEarlier, earlierFailed, loadEarlier]);
   const backAtEnd = useCallback(() => {
     const kept = archived ? undefined : keptAtEnd(held.current.events);
-    if (kept === undefined || back.current !== undefined) return;
+    if (kept === undefined || back.current?.reading === true) return;
+    back.current = undefined;
     // From the same event on, whatever has come since.
     setEvents((list) => list.slice(Math.max(0, list.indexOf(kept[0]!))));
     setHasEarlier(true);
@@ -349,13 +356,14 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
 
   const loadLater = useCallback(() => {
     const read = reading.current;
-    if (!archived || !core || later === undefined || read.loading) return;
+    if (!archived || !core || later === undefined || read.loading || read.last === later) return;
     read.loading = true;
     const session = props.session;
     core.call("archive.history", { id: session, cursor: later, limit: HISTORY_PAGE }).then(
       (page) => {
         if (reading.current !== read) return;
         read.loading = false;
+        read.last = later;
         setEvents((list) => [...list, ...(page.events as CoreEvent[])]);
         setLater(page.cursor);
       },
@@ -480,7 +488,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     () => (cardsKey === "" ? [] : (JSON.parse(cardsKey) as { issuedAt?: number }[]).map((card) => ({ type: "card_pending", card, ...(typeof card.issuedAt === "number" ? { ts: card.issuedAt } : {}) }))),
     [cardsKey],
   );
-  const { items, turn, came } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session }), [events, cardEvents, names, nameOf]);
+  const { items, turn, came } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session, waitingAbove: props.sessionKind === "coding" }), [events, cardEvents, names, nameOf, props.sessionKind]);
   // How far the person has seen this session, on any device (`SessionView.seen`): once both it and the session's end are here. The bots' conversations have a look of their own.
   const onSeen = useCallback((upTo: number) => void core?.call("session.read", { id: props.session, upTo }).catch(() => undefined), [core, props.session]);
   const fresh = useMemo<Fresh | undefined>(

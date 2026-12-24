@@ -685,6 +685,13 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
   // 3: Settings opens.
   const settingsOpen = async (): Promise<{ session: string }> => {
     const before = cdp.console.length;
+    // A Settings window still open is closed first, by its cross: a press on the gear under it is a press beside it, which closes it and opens nothing.
+    for (const d of await treeDocs(cdp)) {
+      const cross = await cdp.centerOf(d.session, ".cl-settings__close").catch(() => undefined);
+      if (cross === undefined) continue;
+      await cdp.click(d.session, cross.x, cross.y);
+      await until("Settings closed", 10_000, async () => ((await cdp.evaluate(d.session, "document.querySelector('.cl-settings') === null").catch(() => false)) === true ? true : undefined));
+    }
     const button = await until("the Settings button", 20_000, async () => {
       for (const d of await treeDocs(cdp)) {
         const c = await cdp.centerOf(d.session, "button[aria-label=Settings]").catch(() => undefined);
@@ -751,7 +758,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     for (const end = Date.now() + scaled(10_000); kept !== flipped.on && Date.now() < end;) { await sleep(300); kept = await readKept(); }
     if (kept !== flipped.on) fail(`the daemon keeps notifications.needsYou = ${String(kept)}, the switch shows ${flipped.on}`);
     ctx.onSetting?.("notifications.needsYou", kept);
-    // Leave Settings (the first sidebar item) and open it again.
+    // Leave Settings and open it again.
     await settingsOpen();
     await section();
     const again = await readSwitch();
@@ -978,8 +985,8 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     return `clear outside their own shape: ${said.join(", ")} of the window painted`;
   });
 
-  // 10: the slash menu. A / in the composer lists the installed echo plugin's command with its plugin's name; the line
-  // `/say <tag>` and a click on the command run it (the click is the user's gesture): the result row says the handler
+  // 10: the slash menu. A / in the composer opens it with the way to all commands; `/say` lists the installed echo plugin's command, whose
+  // note names its plugin; the line `/say <tag>` and a click on the command run it (the click is the user's gesture): the result row says the handler
   // heard the tag from the user, the box is empty, and neither the fake model nor the conversation got the tag.
   await step(10, async () => {
     const tag = `SLASH-${randomBytes(4).toString("hex").toUpperCase()}`;
@@ -996,14 +1003,16 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     const asked = ctx.requests().length;
     await cdp.evaluate(s, `(() => { const t = document.querySelector('${COMPOSER_BOX}'); t.focus(); t.select(); return true; })()`);
     await cdp.send("Input.insertText", { text: "/" }, s);
-    const listShown = async () => String(await cdp.evaluate(s, "(document.querySelector('.cl-composer__slash') || {}).innerText || 'no list'").catch(() => "gone")).replace(/\s+/g, " ").slice(0, 300);
-    const rows = await until("the slash menu's echo command", 15_000, async () => {
-      const r = JSON.parse(String(await cdp.evaluate(s, "JSON.stringify([...document.querySelectorAll('.cl-composer__slash [role=option]')].map((e) => (e.innerText || '').replace(/\\s+/g, ' ').trim()))"))) as string[];
-      return r.some((t) => t.startsWith("/say") && t.includes("Acceptance echo")) ? r : undefined;
-    }, listShown);
+    const listShown = async () => String(await cdp.evaluate(s, "(document.querySelector('.cl-slash') || {}).innerText || 'no list'").catch(() => "gone")).replace(/\s+/g, " ").slice(0, 300);
+    const listed = async () => JSON.parse(String(await cdp.evaluate(s, "JSON.stringify([...document.querySelectorAll('.cl-slash [role=option]')].map((e) => (e.innerText || '').replace(/\\s+/g, ' ').trim()))"))) as string[];
+    await until("the slash menu", 15_000, async () => ((await listed()).includes("All commands") ? true : undefined), listShown);
     await cdp.send("Input.insertText", { text: `say ${tag}` }, s);
-    await sleep(300);
-    const item = await cdp.centerOf(s, ".cl-composer__slash-item", "/say");
+    const rows = await until("the slash menu's echo command", 15_000, async () => {
+      const r = await listed();
+      const note = String(await cdp.evaluate(s, "(document.querySelector('.cl-slash__note, .cl-slash__foot') || {}).innerText || ''"));
+      return r.includes("say") && note.includes("Acceptance echo") ? r : undefined;
+    }, listShown);
+    const item = await cdp.centerOf(s, ".cl-slash__row", "say");
     if (item === undefined) fail(`the menu has no /say row after typing (${await listShown()})`);
     await cdp.click(s, item!.x, item!.y);
     const result = await until("the command's result by the composer", 20_000, async () => {
@@ -1023,7 +1032,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       const h = await rpc.request<{ events: Record<string, unknown>[] }>("session.history", { id: main, limit: 200 });
       if (JSON.stringify(h.events).includes(tag)) fail("the line is in the bot's conversation");
     }
-    return `the menu listed ${rows.length} command(s), /say among them with its plugin's name; a click ran it: "${result.t.slice(0, 120)}"; the box is empty and neither the model nor the conversation got ${tag}`;
+    return `the menu listed ${rows.length} command(s), /say among them, its note naming its plugin; a click ran it: "${result.t.slice(0, 120)}"; the box is empty and neither the model nor the conversation got ${tag}`;
   });
 
   // 11: the Theme choice. Chosen in Settings the user's way (the segmented Dark / Light / System in Appearance), it is the

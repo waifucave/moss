@@ -105,6 +105,11 @@ export class RemoteViews {
     return n;
   }
 
+  /** A tab as the engine last said it. */
+  tab(id: string): TabView | undefined {
+    return this.#tabs.get(id);
+  }
+
   /** The views showing a tab now (diagnostics and tests). */
   showing(): { view: string; tab: string; stream?: string }[] {
     return [...this.#open].map(([view, o]) => ({ view, tab: o.tab, ...(o.stream !== undefined ? { stream: o.stream } : {}) }));
