@@ -3,8 +3,8 @@
 // * **The engine is the bots' own** (`routines/engine.ts`), a second one over files of another kind: `<home>/settings/code-routines/code/<name>.md`,
 //   inside the settings folder, which no bot and no agent writes. Only these calls, the person's own, make a file there; one with a raised level
 //   or any trigger but a schedule isn't loaded.
-// * **It runs where its folder is.** Another environment's routines are asked of it, and changed by it; that one away, the list has them as
-//   it last told them, and nothing can be changed.
+// * **It runs where its folder is.** This is that environment's part: the person's calls from another one come here by the one door
+//   (links/one-door.ts), which also keeps what each environment last listed.
 // * **A run** is a coding session at the environment's own level, started by the routine (`startedBy`). What it needs an answer for
 //   waits for the person however long, as in a turn they started (`codingRoutineRun`, approvals' rule 6); no other run starts meanwhile, and
 //   the times that pass are counted on it. It is written down as it begins, so one that MOSS's own restart cut off still ends in the list. Its agent rests afterwards; a message goes on from there.
@@ -26,18 +26,12 @@ import type { DurableSessionHost } from "../sessions/durable-host";
 
 /** The one folder its files are in: the engine reads a folder per owner, and these have one. */
 const OWNER = "code";
-const WAIT_MS = 1_500;
-const FRESH_MS = 5_000;
 /** How much of the last run's own words the next one is told. */
 const LAST_WORDS_MAX = 1_500;
 /** The shortest pause between two runs: each is a whole session. */
 const EVERY_MIN_MS = 5 * 60_000;
 
-const Seen = z.record(z.string(), z.array(CodeRoutineView));
 const Going = z.record(z.string(), z.object({ session: z.string(), startedAt: z.number(), after: z.number() }));
-const Do = z.object({ op: z.enum(["create", "edit", "delete", "run", "stop"]), id: CodeRoutineId.optional(), details: z.unknown().optional(), patch: z.unknown().optional() });
-
-export type CodeRoutineCall = "coderoutines.list" | "coderoutines.get" | "coderoutines.do";
 
 export interface CodeRoutinesOptions {
   home: string;
@@ -49,18 +43,12 @@ export interface CodeRoutinesOptions {
   startable?(backend: string): boolean;
   level(): Level;
   userTimeZone?(): string;
-  /** The person's other environments, by name. */
-  others?(): string[];
-  /** One question to another of them (`AnyPlace.ask`): `computer_offline` when it can't be reached. */
-  ask?(computer: string, call: CodeRoutineCall, params: Record<string, unknown>): Promise<unknown>;
-  /** Makes the session of a run on another environment readable here (`Projects.follow`). */
-  follow?(computer: string, session: string): Promise<void>;
+  /** Opens the session of a run on another environment (`KeptThere.open`). */
+  open?(computer: string, session: string): Promise<void>;
   watchSleep?: RoutineEngineOptions["watchSleep"];
   watchFiles?: boolean;
   log?(line: string): void;
 }
-
-const offline = (err: unknown): boolean => err instanceof ContractError && err.code === "computer_offline";
 
 /** What a run is given: the instructions, how the last one went, and what the next one will want to read. */
 export function runWords(instructions: string, last: RoutineRunView | undefined): string {
@@ -86,8 +74,6 @@ export class CodeRoutines {
   readonly #changes = new Listeners<void>();
   readonly #offs: Unsubscribe[] = [];
   readonly #engine: RoutineEngine;
-  readonly #theirs = new Map<string, { at: number; offline: boolean; going?: Promise<void> }>();
-  #seen: z.infer<typeof Seen>;
   #going: z.infer<typeof Going>;
   /** Since when a run waits for the person, by routine. */
   readonly #waits = new Map<string, number>();
@@ -95,7 +81,6 @@ export class CodeRoutines {
   #closed = false;
 
   constructor(private readonly o: CodeRoutinesOptions) {
-    this.#seen = this.#read(this.#file("others.json"), Seen);
     this.#going = this.#read(this.#file("going.json"), Going);
     this.#engine = new RoutineEngine({
       home: o.home, computer: o.self(), clock: o.clock, computerLevel: () => o.level(), places: { files: this.#folder, state: this.#kept }, refuse,
@@ -133,63 +118,25 @@ export class CodeRoutines {
 
   // -- the person's calls ----------------------------------------------------------------------------------------------------
 
-  async list(): Promise<CodeRoutineView[]> {
-    const others = (this.o.others?.() ?? []).filter((c) => this.#away(c));
-    let waiting: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([Promise.all(others.map((c) => this.#askList(c))), new Promise<void>((r) => { waiting = setTimeout(r, WAIT_MS); })]);
-    clearTimeout(waiting);
-    return [...this.#mine(), ...others.flatMap((c) => (this.#seen[c] ?? []).map((r) => (this.#theirs.get(c)?.offline ? lastTold(r) : r)))];
-  }
+  list(): CodeRoutineView[] { return this.#engine.list().flatMap((v) => this.#view(v.id) ?? []); }
 
-  async get(computer: string, id: string): Promise<CodeRoutineOpened> {
-    return (this.#away(computer) ? await this.#ask(computer, "coderoutines.get", { id }) : this.#open(id)) as CodeRoutineOpened;
-  }
-
-  async create(computer: string, details: CodeRoutineDetails): Promise<CodeRoutineView> {
-    return this.#away(computer) ? this.#do(computer, { op: "create", details }) : this.#create(details);
-  }
-
-  async edit(computer: string, id: string, patch: CodeRoutinePatch): Promise<CodeRoutineView> {
-    return this.#away(computer) ? this.#do(computer, { op: "edit", id, patch }) : this.#edit(id, patch);
-  }
-
-  async remove(computer: string, id: string): Promise<void> {
-    if (this.#away(computer)) await this.#do(computer, { op: "delete", id });
-    else await this.#engine.remove(id);
-  }
-
-  async runNow(computer: string, id: string): Promise<string> {
-    return this.#away(computer) ? this.#do<{ session: string }>(computer, { op: "run", id }, "session").then((r) => r.session) : this.#runNow(id);
-  }
-
-  async stop(computer: string, id: string): Promise<void> {
-    if (this.#away(computer)) await this.#do(computer, { op: "stop", id });
-    else await this.#stop(id);
-  }
+  get(computer: string, id: string): CodeRoutineOpened { this.#here(computer); return this.#open(id); }
+  async create(computer: string, details: CodeRoutineDetails): Promise<CodeRoutineView> { this.#here(computer); return this.#create(details); }
+  async edit(computer: string, id: string, patch: CodeRoutinePatch): Promise<CodeRoutineView> { this.#here(computer); return this.#edit(id, patch); }
+  async remove(computer: string, id: string): Promise<void> { this.#here(computer); await this.#engine.remove(id); }
+  async runNow(computer: string, id: string): Promise<string> { this.#here(computer); return this.#runNow(id); }
+  async stop(computer: string, id: string): Promise<void> { this.#here(computer); await this.#stop(id); }
 
   async openRun(computer: string, session: string): Promise<void> {
-    if (this.o.host.get(session) !== undefined) return;
-    if (!this.#away(computer) || this.o.follow === undefined) throw new ContractError("not_found", "That session isn't there any more.");
-    await this.o.follow(computer, session);
+    if (this.o.host.get(session) === undefined && (this.#isHere(computer) || this.o.open === undefined)) throw new ContractError("not_found", "That session isn't there any more.");
+    await this.o.open?.(computer, session);
   }
 
-  /** What another of the person's environments asks this one. */
-  async answer(call: string, raw: unknown): Promise<unknown> {
-    if (call === "coderoutines.list") return { routines: this.#mine() };
-    if (call === "coderoutines.get") return this.#open(z.object({ id: CodeRoutineId }).parse(raw).id);
-    const p = Do.parse(raw);
-    if (p.op === "create") return { routine: await this.#create(CodeRoutineDetails.parse(p.details)) };
-    if (p.id === undefined) throw new ContractError("invalid", "which routine?");
-    if (p.op === "edit") return { routine: await this.#edit(p.id, CodeRoutinePatch.parse(p.patch)) };
-    if (p.op === "run") return { session: await this.#runNow(p.id) };
-    if (p.op === "stop") await this.#stop(p.id);
-    else await this.#engine.remove(p.id);
-    return { ok: true };
-  }
+  #isHere(computer: string): boolean { return computer.toLowerCase() === this.o.self().toLowerCase(); }
+  /** (A call for an environment of the person's went there before it came here.) */
+  #here(computer: string): void { if (!this.#isHere(computer)) throw new ContractError("computer_offline", `${computer} isn't one of your environments now.`); }
 
   // -- here ------------------------------------------------------------------------------------------------------------------
-
-  #mine(): CodeRoutineView[] { return this.#engine.list().flatMap((v) => this.#view(v.id) ?? []); }
 
   #view(id: string): CodeRoutineView | undefined {
     const v = this.#engine.get(id), r = this.#engine.file(id), t = r?.triggers[0];
@@ -331,40 +278,6 @@ export class CodeRoutines {
     return { routine: id, session, startedAt, endedAt: this.o.clock.now(), outcome: end.reason === "end_turn" ? "done" : "failed", summary: sideThreadResult(end), ...(passed > 0 ? { passedOver: passed } : {}) };
   }
 
-  // -- the other environments ------------------------------------------------------------------------------------------------
-
-  #away(computer: string): boolean { return computer.toLowerCase() !== this.o.self().toLowerCase(); }
-
-  #ask(computer: string, call: CodeRoutineCall, params: Record<string, unknown>): Promise<unknown> {
-    if (this.o.ask === undefined) return Promise.reject(new ContractError("computer_offline", `${computer} can't be reached now.`));
-    return this.o.ask(computer, call, params);
-  }
-
-  async #do<T = CodeRoutineView>(computer: string, params: Record<string, unknown>, whole?: "session"): Promise<T> {
-    const r = (await this.#ask(computer, "coderoutines.do", params)) as { routine?: unknown };
-    this.#theirs.delete(computer);
-    this.#changed();
-    return (whole === undefined ? r?.routine : r) as T;
-  }
-
-  #askList(computer: string): Promise<void> {
-    const had = this.#theirs.get(computer);
-    if (had?.going !== undefined) return had.going;
-    if (had !== undefined && this.o.clock.now() - had.at < FRESH_MS) return Promise.resolve();
-    const going = (async () => {
-      let got: CodeRoutineView[] | undefined, away = false;
-      try { got = z.object({ routines: z.array(CodeRoutineView) }).parse(await this.#ask(computer, "coderoutines.list", {})).routines; } catch (err) { away = offline(err); }
-      this.#theirs.set(computer, { at: this.o.clock.now(), offline: away });
-      if (got !== undefined && !Bun.deepEquals(got, this.#seen[computer])) {
-        this.#seen = { ...this.#seen, [computer]: got };
-        this.#keep("others.json", this.#seen);
-        this.#changed();
-      } else if (had?.offline !== away) this.#changed();
-    })();
-    this.#theirs.set(computer, { at: had?.at ?? 0, offline: had?.offline ?? false, going });
-    return going;
-  }
-
   // -- what is kept ----------------------------------------------------------------------------------------------------------
 
   get #folder(): string { return join(this.o.home, "settings", "code-routines"); }
@@ -387,9 +300,4 @@ export class CodeRoutines {
     if (this.#closed || this.#due !== undefined) return;
     this.#due = setTimeout(() => { this.#due = undefined; this.#changes.emit(); }, 200);
   }
-}
-
-/** A routine of an environment that is away: when it runs next, and what runs now, isn't known. */
-function lastTold({ nextRunAt: _next, running: _running, needsYou: _needs, ...r }: CodeRoutineView): CodeRoutineView {
-  return { ...r, offline: true };
 }

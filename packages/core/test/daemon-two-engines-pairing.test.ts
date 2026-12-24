@@ -4,7 +4,7 @@
 // Then the device list on both sides, the
 // removal's own card, and the relay choice kept across a restart.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
@@ -14,7 +14,9 @@ import { notifyingSecretStore, type NotifyingSecretStore } from "../src/sync/key
 import { Drivers } from "../src/bots/tests/fixtures";
 import { FakePluginRegistry } from "../src/contracts/fakes/plugin-registry";
 import { startDaemon, type RunningDaemon } from "../src/daemon";
+import { orderThere, placedOrders } from "../src/deletion/placed";
 import { MemoryNetwork } from "../src/links/memory-wire";
+import { storeHomeFor } from "../src/agent/paths";
 
 setDefaultTimeout(90_000);
 
@@ -53,7 +55,7 @@ async function rpc(path: string) {
 
 type Engine = { daemon: RunningDaemon; home: string; app: Awaited<ReturnType<typeof rpc>>; keys: NotifyingSecretStore };
 
-async function engine(root: string, name: string, net: MemoryNetwork): Promise<Engine> {
+async function engine(root: string, name: string, net: MemoryNetwork, agents: false | { defaultModel: () => string } = false): Promise<Engine> {
   const home = join(root, name);
   const keys = notifyingSecretStore(new FileSecretStore(join(home, "secrets.json")));
   const daemon = await startDaemon({
@@ -66,7 +68,7 @@ async function engine(root: string, name: string, net: MemoryNetwork): Promise<E
       userHome: join(root, `${name}-user`),
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
       bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: () => new Drivers().factory, defaultModel: () => ({ model: "winter-test/calls" }) },
-      agents: false,
+      agents,
     },
   });
   running.push(daemon);
@@ -151,6 +153,28 @@ test("two engines on two temp homes pair without an account, list each other, an
   await approve(a, removal.card!);
   await until("the laptop gone from A", async () => (await ok<Devices>(a, "device.list", {})).devices.length === 1);
   expect((await ok<Devices>(a, "device.list", {})).devices[0]!.name).toBe("Studio");
+});
+
+test("what a deleted session's agent left on the other environment goes there once the two engines are linked", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-dv-placed-")));
+  const net = new MemoryNetwork();
+  const session = "agent_placed01", saved = "22222222-0000-4000-8000-000000000001", other = "22222222-0000-4000-8000-000000000002";
+  // Studio still owes the deletion: Laptop couldn't be reached when the session was deleted.
+  orderThere(join(root, "Studio"), [{ id: session, computer: "Laptop", saved: [saved] }]);
+  const kept = join(storeHomeFor(join(root, "Laptop")), "projects", "-there");
+  mkdirSync(kept, { recursive: true });
+  for (const id of [saved, other]) writeFileSync(join(kept, `${id}.jsonl`), "{}\n");
+  const agents = { defaultModel: () => "winter-test/calls" };
+  const a = await engine(root, "Studio", net, agents);
+  const b = await engine(root, "Laptop", net, agents);
+  const begun = await ok<{ pairingId: string; qr: string }>(a, "device.pair.begin", {});
+  await ok(b, "device.pair.join", { code: begun.qr });
+  const broker = a.daemon.mossParts.broker()!;
+  await until("the host's card", async () => broker.cards().length === 1);
+  expect(existsSync(join(kept, `${saved}.jsonl`))).toBe(true);
+  await approve(a, broker.cards()[0]!.id);
+  await until("the agent's files gone there", async () => !existsSync(join(kept, `${saved}.jsonl`)) && placedOrders(a.home).length === 0);
+  expect(existsSync(join(kept, `${other}.jsonl`))).toBe(true);
 });
 
 test("the relay choice: n0's public relays until chosen, kept in the settings, refused without an https address, and read back after a restart", async () => {

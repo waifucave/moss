@@ -23,14 +23,16 @@ import kotlinx.coroutines.launch
 interface BarStore {
     fun ids(computer: String): List<String>?
     fun save(ids: List<String>, computer: String)
+    /** Whether the person was in a chat last, not in a session: a new one begins there. */
+    var chatLast: Boolean
     /** What an unpair leaves of this app's own settings: nothing (the bar named that computer's sessions). */
     fun clearAll()
 }
 
-class MemoryBarStore(val lists: MutableMap<String, List<String>> = mutableMapOf()) : BarStore {
+class MemoryBarStore(val lists: MutableMap<String, List<String>> = mutableMapOf(), override var chatLast: Boolean = false) : BarStore {
     override fun ids(computer: String): List<String>? = lists[computer]
     override fun save(ids: List<String>, computer: String) { lists[computer] = ids }
-    override fun clearAll() { lists.clear() }
+    override fun clearAll() { lists.clear(); chatLast = false }
 }
 
 /** The phone's own settings: one ordered string per computer (ids joined by newlines; a set would lose the order), scoped per host. */
@@ -39,6 +41,10 @@ class PrefsBarStore(context: Context, private val hostID: String = "default") : 
     private fun key(computer: String) = if (hostID == "default") computer else "host.$hostID.$computer"
     override fun ids(computer: String): List<String>? = prefs.getString(key(computer), null)?.let { s -> if (s.isEmpty()) emptyList() else s.split('\n') }
     override fun save(ids: List<String>, computer: String) { prefs.edit().putString(key(computer), ids.joinToString("\n")).apply() }
+    /** No environment is named so. */
+    override var chatLast: Boolean
+        get() = prefs.getBoolean(key("#chat"), false)
+        set(on) { prefs.edit().putBoolean(key("#chat"), on).apply() }
     override fun clearAll() { clear(prefs, hostID) }
 
     companion object {

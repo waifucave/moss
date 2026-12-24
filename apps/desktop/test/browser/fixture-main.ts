@@ -27,6 +27,8 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Fixture pa
   setInterval(() => { window.__t.ticks++; }, 50);
   window.addEventListener("message", (e) => { (window.__t.msgs ||= []).push(String(e.data)); });
 </script></body></html>`;
+/** Drawn once: nothing in it moves. */
+const STILL = "<!doctype html><title>still</title><body style='margin:0;background:#fff'><h1>A still page</h1>";
 const POPUP = `<!doctype html><html><head><title>Fixture popup</title></head><body>popup<script>
   try { window.opener && window.opener.postMessage("popup:hello", "*"); } catch (e) {}
   let n = 0; (function f(){ n++; document.title = "Fixture popup " + (n % 2); requestAnimationFrame(f); })();
@@ -92,7 +94,7 @@ async function main(): Promise<void> {
   const created: { id: number; tab: boolean; contents: boolean }[] = [];
   app.on("web-contents-created", (_e, wc) => { created.push({ id: wc.id, tab: isBrowserTab(wc), contents: isBrowserContents(wc) }); });
   const server = createServer((req, res) => {
-    const body = req.url?.startsWith("/popup") ? POPUP : PAGE;
+    const body = req.url?.startsWith("/popup") ? POPUP : req.url?.startsWith("/still") ? STILL : PAGE;
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     res.end(body);
   });
@@ -415,6 +417,33 @@ async function main(): Promise<void> {
     await reader.command("tab_reader", { kind: "place", place: "headless", viewport: { width: 1280, height: 800 } });
     const back = await until(async () => { const s = await evalIn(reader, "tab_reader", "innerWidth + 'x' + innerHeight"); return s === "1280x800" ? s : undefined; });
     return { ok: size === "900x600" && back === "1280x800" && before === after, detail: { size, back, sameDocument: before === after } };
+  });
+
+  await step("a still page gives its picture at once in each size the panel takes, a real view or not, in a window that is shown or hidden", async () => {
+    const took: string[] = [];
+    let ok = true;
+    for (const [name, h] of [["reader", reader], ["offscreen", host]] as const) {
+      const t = await h.open({ id: `tab_still_${name}`, owner: alpha, url: `${origin}/still`, place: "headless" });
+      await until(() => evalIn(h, t.id, "document.title === 'still' && document.readyState === 'complete'"), 15_000);
+      h.setView("still", viewTarget);
+      for (const shown of [true, false]) {
+        if (shown) appWindow.showInactive(); else appWindow.hide();
+        for (const [width, height] of [[900, 600], [608, 693], [608, 738], [390, 667]] as const) {
+          await h.command(t.id, { kind: "place", place: "shown", view: "still", viewport: { width, height } });
+          const at = Date.now();
+          const said = await h.command(t.id, { kind: "screenshot", format: "png" }).then((r) => { const s = pngSize((r as { data: string }).data); return s.w === width && s.h === height ? "" : `${s.w}x${s.h}`; }, (e: Error) => e.message);
+          if (said !== "") ok = false;
+          took.push(`${name} ${shown ? "shown" : "hidden"} ${width}x${height}: ${said === "" ? `${Date.now() - at} ms` : said}`);
+        }
+      }
+      // Shown again, it stands in its own window as before.
+      appWindow.showInactive();
+      const back = await evalIn(h, t.id, "innerWidth + 'x' + innerHeight");
+      if (back !== "390x667") { ok = false; took.push(`${name} back in its window: ${back}`); }
+      if (name === "reader" && !appWindow.contentView.children.some((v) => (v as unknown as { webContents?: { getURL(): string } }).webContents?.getURL().endsWith("/still") === true)) { ok = false; took.push("the view didn't come back to its window"); }
+      await h.command(t.id, { kind: "close" });
+    }
+    return { ok, detail: took };
   });
 
   // R13 with the real policies, under `--no-proxy-server` as the app runs (lane E): every tab's fixed proxy, the

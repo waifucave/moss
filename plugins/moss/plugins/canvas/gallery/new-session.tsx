@@ -10,7 +10,7 @@ const folder = (name: string, more: Record<string, unknown> = {}) => ({ token: `
 const RECENT = [folder("web-app", { repository: true, branch: "main" }), folder("docs-site", { repository: true, branch: "spring-notes" }), folder("api-server", { repository: true, branch: "main" }), folder("photo-sorter")];
 const HOME = [...RECENT.map((f) => folder(f.name)), folder("garden-planner"), folder("mobile-app"), folder("recipes"), folder("weather-widget")];
 const calls: Record<string, (p: { at?: string; backend?: string }) => unknown> = {
-  "computer.list": () => ({ computers: [{ name: "Studio", link: "self" }, { name: "Laptop", state: "online" }, { name: "Workshop PC", state: "offline" }] }),
+  "computer.list": () => ({ computers: [{ name: "Studio", link: "self", level: "ask-risky" }, { name: "Laptop", state: "online" }, { name: "Workshop PC", state: "offline" }] }),
   "agent.backends": () => ({ backends: BACKENDS.map((b) => ({ ...b, canOrchestrate: b.id === "moss-code" || b.id === "claude-code" })) }),
   "agent.recent": () => ({ backend: "moss-code", model: "anthropic/claude-opus-5-5", effort: "high", computer: "Studio" }),
   "agent.options": (p) => OPTIONS[p.backend!] ?? { backend: p.backend, known: false, models: [] },

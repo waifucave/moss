@@ -68,10 +68,6 @@ describe("models.list", () => {
     const withOptions = await listModels({ ...deps, sessionModels: () => ({ kind: "own" as const, models: own, options: [{ id: "verbosity", name: "Verbosity", current: "terse", values: [{ value: "terse" }, { value: "chatty", name: "Chatty" }] }] }) }, { session: "s_agent" });
     expect(MODELS_LIST.result.safeParse(withOptions).success).toBe(true);
     expect(withOptions.options?.[0]).toMatchObject({ id: "verbosity", current: "terse" });
-    // A session another of the person's computers keeps: that computer's list, and this one's own while it can't be reached.
-    const theirs = { models: [own[0]!], default: "x/y" };
-    expect(await listModels({ ...deps, there: (id) => (id === "agent_far" ? Promise.resolve(theirs) : undefined) }, { session: "agent_far" })).toEqual(theirs);
-    expect(await listModels({ ...deps, there: () => Promise.reject(new Error("away")) }, { session: "s_agent" })).toEqual(agent);
     const bot = await listModels(deps, { session: "b_alpha" });
     expect(bot.models.length).toBeGreaterThan(100);
     const methods = modelsMethods(deps);

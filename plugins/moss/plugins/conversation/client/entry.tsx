@@ -23,7 +23,7 @@ import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { failureEndWhenIdle } from "@waifucave/moss-plugin-sdk/session-words";
-import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, useKept, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
 import { ConversationView, DEFAULT_RENDERERS, type MessageRenderers } from "./ConversationView";
@@ -225,13 +225,13 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   const archived = props.archived === true;
   // The kind of the session shown, from the session itself (never from what the placing part says): a live session's own
   // view says it; an archived one's can't be told, so its spots need both reads.
-  const [kindOf, setKindOf] = useState<{ session: string; kind: string; computer?: string } | undefined>(undefined);
+  const [kindOf, setKindOf] = useState<{ session: string; kind: string; computer?: string; /** Only listed here (`SessionView.listed`). */ listed?: boolean } | undefined>(undefined);
   useEffect(() => {
     if (archived) return;
     let live = true;
     conv?.get?.(props.session).then((v) => {
       if (!live) return;
-      setKindOf({ session: props.session, kind: String(v.kind), ...(v.computer === undefined ? {} : { computer: v.computer }) });
+      setKindOf({ session: props.session, kind: String(v.kind), ...(v.computer === undefined ? {} : { computer: v.computer }), listed: v.listed === true });
       setChosen({ session: props.session, view: viewOf(v), ...(v.chat !== undefined ? { chat: true } : {}) });
       setSeen({ session: props.session, upTo: v.seen });
     }, () => undefined);
@@ -295,7 +295,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         if (frame === undefined) frame = raf(flush);
       }, ...(since === undefined ? [] : [{ since }]));
     };
-    const read = conv?.history?.(props.session, { limit: HISTORY_PAGE });
+    const read = conv?.history?.(props.session, { limit: HISTORY_PAGE, opened: true });
     if (read === undefined) {
       setLoadedFor(props.session);
       follow();
@@ -346,7 +346,11 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   }, [archived, conv, props.session]);
   useEffect(() => () => { back.current = undefined; }, [conv, props.session]);
   // The message it is opened at lies before what was read: read back to it first (the view goes to it once it is there).
-  const goTo = props.at, ready = loadedFor === props.session;
+  // The window's document loaded anew (a plugin was installed) while the reader was up in it: they are put back where they were.
+  const [place, setPlace] = useKept<{ seq: number; top: number } | undefined>(`place:${props.session}`, undefined);
+  const returning = useRef<{ session: string; at?: { seq: number; top: number; ask: number } } | undefined>(undefined);
+  if (returning.current?.session !== props.session) returning.current = { session: props.session, ...(place === undefined ? {} : { at: { ...place, ask: -1 } }) };
+  const goTo = props.at ?? returning.current.at, ready = loadedFor === props.session;
   const reached = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!ready || goTo === undefined || reached.current === goTo.ask) return;
@@ -463,6 +467,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       const me = (e as { session?: SessionView }).session;
       if (me?.id !== props.session) return;
       setChosen({ session: me.id, view: viewOf(me), ...(me.chat !== undefined ? { chat: true } : {}) });
+      setKindOf((k) => (k?.session !== me.id || k.listed === (me.listed === true) ? k : { ...k, listed: me.listed === true }));
       setSeen({ session: me.id, upTo: me.seen });
     });
   }, [core, archived, props.session]);
@@ -597,8 +602,9 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         earlierFailed={earlierFailed}
         onLoadEarlier={() => void loadEarlier()}
         onBackAtEnd={backAtEnd}
+        onPlace={setPlace}
         {...(goTo !== undefined ? { goTo } : {})}
-        {...(kindOf?.session === props.session && kindOf.computer !== undefined ? { environment: kindOf.computer } : {})}
+        {...(kindOf?.session === props.session && kindOf.computer !== undefined ? { environment: kindOf.computer, notHere: kindOf.listed === true } : {})}
         {...(connectors?.session === props.session ? { connectors: connectors.pictures } : {})}
         loaded={loadedFor === props.session}
         {...(leads ? { members } : {})}
@@ -694,8 +700,10 @@ function useNames(api: ReturnType<typeof usePluginApi>, backendName: (backend: s
     ]).then(([sessions, devices]) => {
       if (!live) return;
       const out: Record<string, string> = {};
+      // A bot's agent reads by what it is; a coding session's by what it works on, as in the sidebar (many of one kind work at once).
+      const own = sessions.find((s) => s.id === session), ofBot = own?.kind === "bot" || own?.bot !== undefined;
       for (const s of sessions) {
-        out[`agent:${s.id}`] = backendName(s.backend) ?? s.title ?? s.id;
+        out[`agent:${s.id}`] = (ofBot ? backendName(s.backend) ?? s.title : s.title ?? backendName(s.backend)) ?? s.id;
         // A sending session reads by its title, its agent's name when it has none.
         out[`session:${s.id}`] = s.title ?? backendName(s.backend) ?? s.id;
         if (startedBy(s, session)) out[`nested:${s.id}`] = session;

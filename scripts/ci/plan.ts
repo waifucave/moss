@@ -61,7 +61,7 @@ export function readWorkflow(file = "ci.yml", root = ROOT): { jobs: Record<strin
 export function evaluate(cond: string | undefined, ctx: { event: PlanEvent; only: string; areas: Record<string, boolean | string>; units?: readonly string[]; mac?: MacPart }): boolean {
   if (cond === undefined) return true;
   const text = cond.trim().replace(/^\$\{\{\s*/, "").replace(/\s*\}\}$/, "");
-  const tokens = text.match(/contains\(fromJSON\(needs\.changes\.outputs\.(?:mac_units \|\| needs\.changes\.outputs\.)?acceptance_units\),\s*'[^']*'\)|!contains\(needs\.changes\.outputs\.mac_off,\s*'[^']*'\)|!cancelled\(\)|\(|\)|&&|\|\||always\(\)|[A-Za-z_.]+\s*(?:==|!=)\s*'[^']*'/g) ?? [];
+  const tokens = text.match(/contains\(fromJSON\(needs\.changes\.outputs\.(?:mac_units \|\| needs\.changes\.outputs\.)?acceptance_units\),\s*'[^']*'\)|!contains\(needs\.changes\.outputs\.mac_off,\s*'[^']*'\)|!cancelled\(\)|\(|\)|&&|\|\||always\(\)|[A-Za-z_.-]+\s*(?:==|!=)\s*'[^']*'/g) ?? [];
   if (tokens.join("").replace(/\s/g, "") !== text.replace(/\s/g, "")) throw new Error(`plan: cannot read the condition ${JSON.stringify(cond)}`);
   let at = 0;
   const atom = (t: string): boolean => {
@@ -72,9 +72,9 @@ export function evaluate(cond: string | undefined, ctx: { event: PlanEvent; only
     // A Mac job an own run left out (scripts/ci/mac-jobs.ts); no other run prints the list.
     const off = /^!contains\(needs\.changes\.outputs\.mac_off,\s*'([^']*)'\)$/.exec(t);
     if (off !== null) return !(ctx.mac?.off ?? []).includes(off[1]!);
-    // The Mac jobs ask `!cancelled()` (so a skipped typecheck does not skip them) and `needs.typecheck.result != 'failure'`: a plan models a run in which every job passed.
+    // The Mac jobs ask `!cancelled()` (so a skipped need does not skip them) and that no quick Linux job they wait for failed: a plan models a run in which every job passed.
     if (t === "!cancelled()") return true;
-    const m = /^([A-Za-z_.]+)\s*(==|!=)\s*'([^']*)'$/.exec(t)!;
+    const m = /^([A-Za-z_.-]+)\s*(==|!=)\s*'([^']*)'$/.exec(t)!;
     const left = m[1]!;
     let value: string;
     if (left === "github.event_name") value = ctx.event;
@@ -143,13 +143,14 @@ export function planFor(areas: Record<CiArea, boolean> & Partial<Record<string, 
   for (const [id, job] of Object.entries(wf.jobs)) {
     if (!evaluate(job.if, ctx)) { skipped.push(id); continue; }
     if (job.uses !== undefined) {
-      // A workflow this one calls: its jobs are this job's checks (all Windows today).
+      // A workflow this one calls: its jobs are this job's checks. An own run calls parity twice, its macOS leg by itself (`legs`).
+      const legsIn = id === "parity-mac" ? "mac" : id === "parity" && String(ctx.areas.own) === "true" ? "no-mac" : "";
       const called = readWorkflow(job.uses.replace(/^\.\/\.github\/workflows\//, ""), root);
       // In an own run the Windows consumers can request just the two unit runners.
-      const rows = Object.values(called.jobs).filter((j) => id !== "windows-fence" || areas.windows_suite !== false || !j.if?.includes("inputs.only != 'unit'"));
+      const rows = Object.values(called.jobs).filter((j) => legsIn === "" || !(j.if ?? "").includes(`inputs.legs != '${legsIn}'`)).filter((j) => id !== "windows-fence" || areas.windows_suite !== false || !j.if?.includes("inputs.only != 'unit'"));
       const n = rows.reduce((sum, j) => sum + legs(j, units).length, 0);
       const win = rows.flatMap((j) => legs(j, units)).filter((r) => r.startsWith("windows")).length;
-      jobs.push({ id, checks: n, macos: 0, windows: win || Object.values(called.jobs).filter((j) => (j["runs-on"] ?? "").startsWith("windows")).length });
+      jobs.push({ id, checks: n, macos: rows.flatMap((j) => legs(j, units)).filter((r) => r.startsWith("macos")).length, windows: win || legsIn === "mac" ? win : Object.values(called.jobs).filter((j) => (j["runs-on"] ?? "").startsWith("windows")).length });
       continue;
     }
     const runners = legs(job, units, ctx.areas, mac);

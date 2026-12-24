@@ -205,10 +205,11 @@ agents/plugin-reach.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 agents/plugin-reach.ts | statSync | 2 | NOT YET JUDGED (LS)
 agents/program-path.ts | existsSync | 1 | NOT YET JUDGED (LS)
 agents/program-path.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-agents/records.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
-agents/records.ts | readFileSync | 2 | kept sync: one small file in MOSS's own run folder; a move changes the session's two records in one step, with nothing running in between
+agents/records.ts | appendFileSync | 2 | kept sync: one line added to a small file in MOSS's own run folder when an agent session begins; written before anything runs on it
+agents/records.ts | mkdirSync | 3 | NOT YET JUDGED (LS)
+agents/records.ts | readFileSync | 4 | kept sync: one small file in MOSS's own run folder; a move changes the session's two records in one step, with nothing running in between
 agents/records.ts | renameSync | 1 | NOT YET JUDGED (LS)
-agents/records.ts | rmSync | 2 | kept sync: one small file in MOSS's own run folder; a move changes the session's two records in one step, with nothing running in between
+agents/records.ts | rmSync | 3 | kept sync: one small file in MOSS's own run folder; a move changes the session's two records in one step, with nothing running in between
 agents/records.ts | writeFileSync | 2 | kept sync: one small file in MOSS's own run folder; a move changes the session's two records in one step, with nothing running in between
 agents/remote.ts | closeSync | 2 | NOT YET JUDGED (LS)
 agents/remote.ts | existsSync | 1 | NOT YET JUDGED (LS)
@@ -439,6 +440,8 @@ browser/headless/winpipe.ts | ffi CreateProcessW | 1 | NOT YET JUDGED (LS)
 browser/headless/winpipe.ts | ffi TerminateJobObject | 1 | NOT YET JUDGED (LS)
 browser/headless/winpipe.ts | ffi TerminateProcess | 1 | NOT YET JUDGED (LS)
 browser/headless/winpipe.ts | ffi WriteFile | 1 | NOT YET JUDGED (LS)
+browser/own-browser.ts | existsSync | 2 | kept sync: what was kept of the connection, once at start, and one folder a browser when the person opens Settings or presses Connect
+browser/own-browser.ts | readFileSync | 1 | kept sync: what was kept of the connection (three short values), once at start
 build-kind.ts | existsSync | 1 | NOT YET JUDGED (LS)
 bundled-plugins-dir.ts | closeSync | 1 | NOT YET JUDGED (LS)
 bundled-plugins-dir.ts | fstatSync | 1 | NOT YET JUDGED (LS)
@@ -722,7 +725,11 @@ deletion/erase-home.ts | rmSync | 5 | NOT YET JUDGED (LS)
 deletion/erase-home.ts | rmdirSync | 1 | NOT YET JUDGED (LS)
 deletion/erase-home.ts | unlinkSync | 3 | NOT YET JUDGED (LS)
 deletion/erase-home.ts | writeFileSync | 3 | NOT YET JUDGED (LS)
+deletion/placed.ts | mkdirSync | 1 | kept sync: one small file in MOSS's own transcripts folder, touched when the person deletes a session or an environment is back
+deletion/placed.ts | readFileSync | 1 | kept sync: one small file in MOSS's own transcripts folder, touched when the person deletes a session or an environment is back
+deletion/placed.ts | rmSync | 1 | kept sync: one small file in MOSS's own transcripts folder, touched when the person deletes a session or an environment is back
 deletion/session-files.ts | existsSync | 1 | NOT YET JUDGED (LS)
+deletion/session-files.ts | lstatSync | 1 | kept sync: one look at a path in MOSS's own folders just removed, when the person deletes a session
 deletion/session-files.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 deletion/session-files.ts | readFileSync | 2 | NOT YET JUDGED (LS)
 deletion/session-files.ts | renameSync | 1 | NOT YET JUDGED (LS)
@@ -1113,6 +1120,7 @@ login-shell-path.ts | lstatSync | 1 | NOT YET JUDGED (LS)
 login-shell-path.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 login-shell-path.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 login-shell-path.ts | statSync | 1 | NOT YET JUDGED (LS)
+loop-witness.ts | readFileSync | 1 | Linux, and only where a test unit runs the witness: one look at its own /proc status file as it starts
 migration/builtin-skills.ts | lstatSync | 2 | NOT YET JUDGED (LS)
 migration/builtin-skills.ts | readFileSync | 2 | NOT YET JUDGED (LS)
 migration/builtin-skills.ts | rmdirSync | 1 | NOT YET JUDGED (LS)

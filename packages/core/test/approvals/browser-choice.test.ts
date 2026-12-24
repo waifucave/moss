@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { Card, accessCardOf, cardHashInput, splitOptions } from "@waifucave/moss-protocol";
 import { AccessQuestion, AppAccess, type AccessAsker } from "../../src/approvals/app-access";
 import { MossApprovalBroker } from "../../src/approvals/broker";
-import { BlockedQuestion, BrowserChoice, BusyQuestion, type BlockedWhy } from "../../src/approvals/browser-choice";
+import { BlockedQuestion, BrowserChoice, BusyQuestion, type BlockedWhy, type ScreenAccess } from "../../src/approvals/browser-choice";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 
 const CHROME = "com.google.Chrome", OWN = "browser-extension";
@@ -14,18 +14,18 @@ const agent = (over: Partial<AccessAsker> = {}): AccessAsker => ({ session: "s_c
 const blocked = (why: BlockedWhy, session = "s_alpha") => BlockedQuestion.parse({ version: 1, kind: "blocked", id: CHROME, name: "Google Chrome", system: "mac", action: "", session, why });
 const busy = (session = "s_alpha") => BusyQuestion.parse({ version: 1, kind: "busy", id: CHROME, name: "Google Chrome", system: "mac", action: "", session });
 
-function world(o: { allowed?: boolean; readOnly?: boolean; wait?: number } = {}) {
+function world(o: { access?: ScreenAccess; readOnly?: boolean; wait?: number } = {}) {
   const cards: Card[] = [];
   const settled: string[] = [];
   const told: [string, string][] = [];
   const waits: [string, string | undefined][] = [];
   const watchers: ((open: boolean) => void)[] = [];
-  const mac = { allowed: o.allowed ?? false, guides: 0 };
+  const mac = { access: o.access ?? "missing" as ScreenAccess, fails: false, guides: 0 };
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "automatic" });
   broker.watch((e) => { if (e.type === "requested") cards.push(e.card); else settled.push(`${e.outcome}${e.optionId === undefined ? "" : ` ${e.optionId}`}`); });
   const choice = new BrowserChoice({
     broker: () => broker, computer: () => "Studio", readOnly: () => o.readOnly === true, tell: (s, t) => told.push([s, t]), waits: (s, app) => waits.push([s, app]), agentWaitMs: o.wait ?? 2_000,
-    screen: () => ({ allowed: async () => mac.allowed, guide: async () => { mac.guides++; }, watch: (fn) => { watchers.push(fn); return () => {}; } }),
+    screen: () => ({ access: async () => { if (mac.fails) throw new Error("no answer"); return mac.access; }, guide: async () => { mac.guides++; }, watch: (fn) => { watchers.push(fn); return () => {}; } }),
   });
   const answer = async (option: string, card = cards.at(-1)!) => {
     expect(await broker.answer(card.id, { optionId: option, hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" })).toBe("accepted");
@@ -42,7 +42,7 @@ describe("the card when their browser can't be used", () => {
       refused: ["Use MOSS's browser instead?", "You don't let bots and agents use Google Chrome. You can change that in Settings.", [["Use MOSS's browser", "Not now"], []]],
       permissions: ["Allow MOSS to use Google Chrome?", "macOS asks you for two permissions first.", [["Set up access", "Use MOSS's browser"], ["Not now"]]],
       reopen: ["Close Google Chrome and open it again once", "Then your bots and agents can use it.", [["It's open again", "Use MOSS's browser"], ["Not now"]]],
-      unavailable: ["Use MOSS's browser instead?", "Google Chrome can't be used in this desktop session.", [["Use MOSS's browser", "Not now"], []]],
+      unavailable: ["Use MOSS's browser instead?", "Google Chrome can't be used here right now.", [["Use MOSS's browser", "Not now"], []]],
     };
     for (const [why, [title, note, buttons]] of Object.entries(said) as [BlockedWhy, [string, string, string[][]]][]) {
       const w = world();
@@ -120,7 +120,7 @@ describe("macOS's permissions", () => {
     await w.answer("setup");
     expect(w.mac.guides).toBe(1);
     expect(w.told).toEqual([]);
-    w.mac.allowed = true;
+    w.mac.access = "given";
     await w.guideCloses();
     await w.guideCloses();
     expect(w.told).toEqual([["s_alpha", "Google Chrome can be used now. Go on with what you needed it for."]]);
@@ -129,7 +129,7 @@ describe("macOS's permissions", () => {
   test("given without the card (the guide came up by itself): the card goes and the conversation hears it", async () => {
     const w = world();
     await w.choice.blocked(blocked("permissions"), bot());
-    w.mac.allowed = true;
+    w.mac.access = "given";
     await w.guideCloses();
     expect([w.broker.cards().length, w.told.length, w.mac.guides]).toEqual([0, 1, 0]);
   });
@@ -142,9 +142,24 @@ describe("macOS's permissions", () => {
     expect(w.told).toEqual([]);
     await w.choice.blocked(blocked("permissions"), bot());
     expect(w.cards).toHaveLength(2);
-    const has = world({ allowed: true });
+    const has = world({ access: "given" });
     expect(await has.choice.blocked(blocked("permissions"), bot())).toBe("decline");
     expect(has.cards).toEqual([]);
+  });
+
+  test("where MOSS Screen can't run or doesn't answer, there is nothing to set up: the card says so and has MOSS's browser", async () => {
+    for (const access of ["none", "fails"] as const) {
+      const w = world(access === "none" ? { access } : {});
+      if (access === "fails") w.mac.fails = true;
+      // Its app was never looked up, so it comes by its name alone.
+      const q = BlockedQuestion.parse({ ...blocked("permissions"), id: "Google Chrome" });
+      expect(await w.choice.blocked(q, bot())).toBe("cancel");
+      expect(accessCardOf(w.cards[0]!)).toMatchObject({ title: "Use MOSS's browser instead?", note: "Google Chrome can't be used here right now.", mark: "browser" });
+      expect(labels(w.cards[0]!)).toEqual([["Use MOSS's browser", "Not now"], []]);
+      await w.answer("no");
+      // The next try in that turn shows no second card.
+      expect([await w.choice.blocked(q, bot()), w.cards.length]).toEqual(["decline", 1]);
+    }
   });
 });
 

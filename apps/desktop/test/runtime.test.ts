@@ -762,6 +762,20 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(reloads()[0]!.m).toMatchObject({ type: "child-reload", child: item.mount });
   });
 
+  test("a panel that holds unsaved work keeps the window from being loaded again for a new layer, and what shows stays; once it is closed, what is new comes", () => {
+    const { s, shell, tab, item, child } = withFixtureFrame();
+    const second = composerFixture().map((p) => ({ ...p, id: "second-composer", topId: "second-composer", layer: "second-composer", enabledAt: p.enabledAt + 1_000, entries: p.entries.map((e) => ({ ...e, pluginId: "second-composer" })) }));
+    s.rt.holdAwake(child, true);
+    s.rt.setRegistry([...readUiPlugins([...mossViews(), alphaView()] as never), ...composerFixture(), ...second]);
+    s.sent.length = 0;
+    const now = () => s.rt.resolve(shell.shellFrame, tab.mount, "composer").items.map((i) => i.pluginId);
+    const reloads = () => s.sent.filter((x) => x.m.type === "child-reload").length;
+    expect([now(), reloads()]).toEqual([["fixture-composer"], 0]);
+    s.rt.release(shell.shellFrame, [item.mount]);
+    expect(s.sent.filter((x) => x.m.type === "respot").length).toBe(1);
+    expect([now(), reloads()]).toEqual([["second-composer"], 1]);
+  });
+
   test("a document loaded again for a changed module is sent its address once: a load of the address it replaced, a moment later, sends it no second time (the parent would load the spent one twice)", () => {
     let t = 2_000_000;
     const waits: unknown[] = [];
@@ -1240,6 +1254,26 @@ describe("the E-M1 review's fixes", () => {
     const token = new URL(url).searchParams.get("mount")!;
     const again = s.rt.serveDocument("moss", token);
     expect(s.rt.mountForDocument(again!).layers).toEqual(["alpha", "fixture-composer", "moss"]);
+  });
+
+  test("a document that holds something of the person's isn't loaded again for a new layer: what is new waits, what shows stays, and it comes once the document lets go", () => {
+    const s = setup();
+    const shell = mountShell(s);
+    const reloads = () => s.sent.filter((x) => x.m.type === "child-reload").map((x) => (x.m as { child: string }).child);
+    const respots = () => s.sent.filter((x) => x.m.type === "respot").length;
+    // Settings is open.
+    s.rt.holdAwake(shell.shellFrame, true, true);
+    s.rt.setRegistry([...readUiPlugins([...mossViews(), alphaView()] as never), ...composerFixture()]);
+    s.sent.length = 0;
+    const composer = () => {
+      const tab = s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "agent").items[0]!;
+      return s.rt.resolve(shell.shellFrame, tab.mount, "composer").items.map((i) => i.pluginId);
+    };
+    expect([composer(), reloads(), respots()]).toEqual([["moss/composer"], [], 0]);
+    // Shut: the document asks for its parts again, and is loaded again for the new one.
+    s.rt.holdAwake(shell.shellFrame, false);
+    expect([reloads(), respots()]).toEqual([[], 1]);
+    expect([composer(), reloads()]).toEqual([["fixture-composer"], [shell.info.mount]]);
   });
 });
 

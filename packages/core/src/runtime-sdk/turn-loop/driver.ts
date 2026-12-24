@@ -64,7 +64,9 @@ import { clearQueuedInput, hostInputFoldedCount } from "../fold";
 import { createHostPromptQueue, type HostPromptQueue } from "../prompt-queue";
 import { rowForTag, testProviderNameFor, toolsRefusedFor } from "../provider-selection";
 import { modelProviderKey } from "../model-plugins";
-import { mossSessions } from "../sessions";
+import { sessionKept } from "../session-kept";
+import { MEMORY_GONE } from "../../agents/heard";
+import { earlyReason, RuntimeNeverUp } from "../../projector/errors";
 import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hooks";
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
 import { toolsLoadingNote } from "./plugin-mcp";
@@ -358,6 +360,9 @@ export interface BotDriverDeps {
   canUseTool(ctx: BotSessionContext, origin: () => TurnOrigin | undefined): CanUseTool;
   /** The device line due before a user's message (`sessions/device-line.ts`); undefined when none is due. */
   deviceLine?(ctx: BotSessionContext, input: TurnInput): string | undefined;
+  /** The session's conversation as MOSS keeps it (`agents/heard.ts`), for a runtime that begins without a record of its own. Undefined: nothing
+   *  was said in it yet. */
+  kept?(ctx: BotSessionContext): string | undefined;
   /** A session's reply-file checks for its `send_file` tool (`sessions/reply-files.ts`); without it the tool is not offered. */
   replyFiles?(ctx: BotSessionContext): ReplyFilesDeps | undefined;
   /** Records the files one `send_file` call showed, in that session's conversation. */
@@ -576,6 +581,8 @@ interface Incarnation {
   projector: Projector;
   pump: Promise<void>;
   closed: boolean;
+  /** It was opened to go on with the session's saved conversation. */
+  resumed: boolean;
   /** The runtime's background tasks (shells, monitors) still running, by task id. */
   tasks: Set<string>;
   /** Tasks that ended, in the runtime's order, not yet handed to the host (`#promptHold`, `ctx.wake`). */
@@ -1033,6 +1040,10 @@ export class BotSessionDriver implements SessionDriver {
   #attachedLost: string | undefined;
   /** The local model's driver: its runtime just opened (the next input is led by what was said before), or its context is nearly full. */
   #smallFresh = false;
+  /** What a runtime begun without a record of the conversation is given ahead of its next input; `told`: the person hears that its own is gone. */
+  #keptOwed: { text: string; told: boolean } | undefined;
+  /** This driver ran the conversation here before: its state was on the disk. */
+  #ranBefore = false;
   #smallFull = false;
 
   constructor(ctx: BotSessionContext, deps: BotDriverDeps) {
@@ -1117,12 +1128,16 @@ export class BotSessionDriver implements SessionDriver {
     try {
       const raw = JSON.parse(readFileSync(this.#statePath, "utf8")) as Partial<DriverState>;
       if (typeof raw.backendSessionId === "string" && /^[0-9a-f-]{36}$/.test(raw.backendSessionId)) {
+        this.#ranBefore = true;
         const tasks = keptTasks(raw.tasks);
         const cut = keptTasks(raw.cut);
         return (this.#state = { backendSessionId: raw.backendSessionId, ...(tasks === undefined ? {} : { tasks }), ...(cut === undefined ? {} : { cut }), ...(Array.isArray(raw.texts) ? { texts: raw.texts.filter((t): t is string => typeof t === "string").slice(0, 500) } : {}) });
       }
-    } catch {
-      // none yet
+    } catch (err) {
+      // None yet, or nothing in it that can be read as one. A file that can't be read just now (too many open files) is not "none": a new
+      // conversation written over its id would leave the bot remembering nothing.
+      const code = (err as { code?: unknown } | null)?.code;
+      if (typeof code === "string" && code !== "ENOENT") throw err;
     }
     const state = { backendSessionId: backendIdFor() };
     mkdirSync(join(this.#d.home, "sessions-runtime"), { recursive: true, mode: 0o700 });
@@ -1180,13 +1195,8 @@ export class BotSessionDriver implements SessionDriver {
     this.#writeState(cut.length === 0 ? rest : { ...rest, cut });
   }
 
-  async #hasTranscript(id: string): Promise<boolean> {
-    try {
-      await mossSessions(this.#d.home).getSessionInfo(id);
-      return true;
-    } catch {
-      return false;
-    }
+  #hasTranscript(id: string): Promise<boolean> {
+    return sessionKept(this.#d.home, id);
   }
 
   #mcpServers(): readonly BotMcpServer[] {
@@ -2267,6 +2277,13 @@ export class BotSessionDriver implements SessionDriver {
     this.#tasksCutOff();
     const state = this.#readState();
     const resume = small === undefined && await during("bot runtime: transcript check", () => this.#hasTranscript(state.backendSessionId));
+    if (small === undefined && !resume) {
+      // Its own record is gone, or it never had one here (the conversation came from another computer, or was the local model's so far).
+      let text: string | undefined;
+      try { text = this.#d.kept?.(ctx); } catch { /* the host says nothing of it */ }
+      this.#keptOwed = text === undefined ? undefined : { text, told: this.#ranBefore };
+      if (text !== undefined) this.#log(`bot driver ${ctx.sessionId}: its runtime has no record of this conversation; it goes on from the one MOSS keeps`);
+    }
     const all = this.#mcpServers();
     const refused = new Set<string>();
     const merged = mergedServers(all, (r, holder) => {
@@ -2509,7 +2526,7 @@ export class BotSessionDriver implements SessionDriver {
       takeToolDisplay: (callId) => displays.take(callId),
       takeToolApp: (callId) => apps.take(callId),
     });
-    const inc: Incarnation = { names, query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, tasks: new Set(), stopping: new Set(), taskWhat: new Map(), ended: [], wakes: [] };
+    const inc: Incarnation = { names, query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, resumed: resume, tasks: new Set(), stopping: new Set(), taskWhat: new Map(), ended: [], wakes: [] };
     inc.pump = this.#pump(inc);
     this.#rebuild = false;
     return inc;
@@ -2553,10 +2570,15 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   async #pump(inc: Incarnation): Promise<void> {
+    let up = false;
     try {
-      for await (const msg of inc.query) this.#accept(inc, msg as Record<string, unknown>);
-    } catch (err) {
-      this.#log(`bot driver ${this.#ctx.sessionId}: the runtime ended: ${err instanceof Error ? err.message : String(err)}`);
+      for await (const msg of inc.query) {
+        up = true;
+        this.#accept(inc, msg as Record<string, unknown>);
+      }
+    } catch (thrown) {
+      this.#log(`bot driver ${this.#ctx.sessionId}: the runtime ended: ${thrown instanceof Error ? thrown.message : String(thrown)}${up ? "" : earlyReason(thrown)}`);
+      const err = !up && (thrown as Error | null)?.name === "CLIConnectionError" ? new RuntimeNeverUp(inc.resumed) : thrown;
       const t = this.#turn;
       if (t !== undefined && this.#inc === inc) {
         for (const e of inc.projector.acceptError(err).persist) this.#emit(e);
@@ -3089,6 +3111,11 @@ export class BotSessionDriver implements SessionDriver {
     const cut = this.#readState().cut ?? [];
     const earlier = this.#d.small !== undefined && this.#smallFresh ? this.#d.small.earlier(this.#ctx) : undefined;
     this.#smallFresh = false;
+    const kept = this.#keptOwed;
+    if (kept?.told === true) {
+      kept.told = false;
+      ctl.record({ type: "continuity_warning", threadId: this.#ctx.sessionId, warning: "memory_gone", text: MEMORY_GONE });
+    }
     const lead = [
       ...(cut.length === 0 ? [] : [formatTurnInput({ from: "notice", label: "Background tasks cut off", text: cutTasksNote(cut) }, this.#ctx.kind)]),
       ...(mcpNote === undefined ? [] : [mcpNote]),
@@ -3096,6 +3123,7 @@ export class BotSessionDriver implements SessionDriver {
       ...notes.map((n) => formatTurnInput({ from: "note", label: n.label, text: n.text, by: { kind: "hook", pluginId: n.pluginId, hook: n.hook } }, this.#ctx.kind)),
       ...carried,
       ...(earlier === undefined ? [] : [earlier]),
+      ...(kept === undefined ? [] : [kept.text]),
     ];
     const text = lead.length === 0 ? first : `${lead.join("\n\n")}\n\n${first}`;
     this.#continueWith = undefined;
@@ -3107,6 +3135,7 @@ export class BotSessionDriver implements SessionDriver {
     const onTaken = () => {
       if (mcpNote !== undefined) this.#builtMcp = mcpFingerprint(nowServers);
       if (cut.length > 0) this.#cutToldOf(cut);
+      if (this.#keptOwed === kept) this.#keptOwed = undefined;
     };
     let end = await this.#runtimeTurn(inc, { text, index: 1, onTaken }, book);
     // A core tool ended the runtime's turn to go on (`CoreToolResult.endTurn`): the runtime opens again if the host's

@@ -1888,19 +1888,15 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     protectedCopyPath,
     isProtectedCopy,
     installerTargetSid,
-    warmUpArgs,
     profileQueryArgs,
     sandboxProfileImagePath: parseProfileImagePath,
     startupFolders,
-    mkdirArgs,
     removeDirArgs,
     claimDirArgs,
-    icaclsDenyArgs,
     icaclsRemoveDenyArgs,
     setDescriptionArgs,
     getDescriptionArgs,
     principalOwner,
-    profileLaunchCheck,
     isTemporaryProfile,
     knownFolderArgs,
     installMarkerPath,
@@ -1925,6 +1921,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     isFreshGeneration,
     poolDirAclArgs,
     poolFileAclArgs,
+    setUpAccountProfile,
     createWindowsLockStore,
     WINFSP_BLOCK, winfspCliStep, ensureWinFsp, winfspSetupLine, winfspStatus,
     dcomEditArgs, settleDcomEdit, dcomStatePath, dcomProbeArgs, dcomQueryArgs, dcomProblem, parseRegValue, regBinary, registerReapTaskArgs, reapTaskName, reapTaskQueryArgs, parseReapTaskQuery, reapFile, reapedFile, reapConfirmed, psEncodedArgs, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY,
@@ -2084,6 +2081,22 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         process.exitCode = 1;
         return;
       }
+      // The pool's state (`poolStateDir`): administrators' folder, the owner may only read it and read or write the
+      // files made here (no file of its own, no link). Before the accounts: each one's lock lies in it, which a command and
+      // the reset take too, and setup holds while it works on that account.
+      const poolRoot = join(markersRoot, "pool");
+      const poolDir = poolStateDir(programData, ownerSid);
+      for (const [dir, claim] of [[poolRoot, claimDirArgs(poolRoot)], [poolDir, claimDirArgs(poolDir)], [poolDir, poolDirAclArgs(poolDir, ownerSid)]] as const) {
+        const r = await run([...claim]);
+        if (r.code !== 0) { console.error(`sandbox setup: cannot secure ${dir} (exit ${r.code})${r.out.trim() ? `\n${r.out.trim().slice(0, 500)}` : ""}`); process.exitCode = 1; return; }
+      }
+      let locks: ReturnType<typeof createWindowsLockStore>;
+      try { locks = createWindowsLockStore(poolDir, { poolState: true }); } catch (e) {
+        console.error(`sandbox setup: the pool's state can't be locked (${(e as Error).message})`);
+        process.exitCode = 1;
+        return;
+      }
+      phase("pool state folder");
       // One install per pool member: each principal gets its own account, WFP filters (per-slot
       // sublayer), warm-up logon, resolved profile and locked-down Startup folders.
       const members: { principal: string; principalSid: string; sublayer: string; network?: boolean }[] = [];
@@ -2099,56 +2112,22 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           { say: (line) => console.error(`sandbox setup: ${principal}: ${line}`) });
         const message = setupExitMessage(code);
         if (message !== null) { fail(`${message}${out.trim() ? `\n${out.trim().slice(0, 2000)}` : ""}`); break; }
-        // Finish the profile work in the same call (brief item 5): stamp the owner SID, warm up
-        // (first logon creates the profile), resolve by SID, lock down Startup.
+        // Finish the profile work in the same call (brief item 5): stamp the owner SID, then the profile, under the account's lock
+        // (`setUpAccountProfile`): a fresh one from the first logon, its Startup folders locked down, marked new.
         const stamp = await run([...setDescriptionArgs(principal, ownerSid)]);
         if (stamp.code !== 0) { fail(`stamping the owner SID failed (exit ${stamp.code})${stamp.out.trim() ? `\n${stamp.out.trim().slice(0, 2000)}` : ""}`); break; }
-        // A profile left from before (a setup run again over commands' profiles) goes first, so the warm-up's logon
-        // makes a fresh one: the pool starts with every principal remade and unused (its generation, below).
-        const before = await memberSid(launcher, principal);
-        if (before.sid !== null) {
-          // A command of an earlier run on this account may still be ending, or its reset be taking the profile down: the delete is asked again
-          // for up to two minutes (said once) before the account is given up on.
-          let gone = await run([...deleteProfileArgs(before.sid)]);
-          if (gone.code !== 0) {
-            console.error(`sandbox setup: ${principal}: its old profile is in use; waiting for it (up to two minutes)`);
-            for (const until = Date.now() + 120_000; gone.code !== 0 && Date.now() < until; ) { await new Promise((r) => setTimeout(r, 3_000)); gone = await run([...deleteProfileArgs(before.sid)]); }
-          }
-          if (gone.code !== 0) { fail(`its old profile couldn't be deleted (exit ${gone.code}); a command may be running as it`); break; }
-        }
-        const warm = await run([...warmUpArgs({ launcher, systemRoot, user: principal, allowLoopback: slot.network !== true })]);
-        if (warm.code !== 0) { fail(`the first logon failed (exit ${warm.code})${warm.out.trim() ? `\n${warm.out.trim().slice(0, 2000)}` : ""}`); break; }
-        const { sid: principalSid } = await memberSid(launcher, principal);
-        if (principalSid === null) { fail("the principal's SID isn't reported; set up again"); break; }
-        const profileRoot = await memberProfile(principalSid);
-        const check = profileLaunchCheck(profileRoot === null ? null : { sid: principalSid, path: profileRoot });
-        if (!check.ok) { fail(`${check.reason}; set up again`); break; }
-        const allStartups = startupFolders({ profileRoot: profileRoot!, realUserProfile, commonStartup });
-        const startups = realUserProfile !== profileRoot ? allStartups : [allStartups[0]!, allStartups[2]!];
-        for (const path of startups) {
-          const made = await run([...mkdirArgs(path)]);
-          if (made.code !== 0) { fail(`creating ${path} failed (exit ${made.code})${made.out.trim() ? `\n${made.out.trim().slice(0, 2000)}` : ""}`); break; }
-        }
-        if (failed) break;
-        for (const path of startups) {
-          const deny = await run([...icaclsDenyArgs(path, principalSid)]);
-          if (deny.code !== 0) { fail(`denying ${path} failed (exit ${deny.code})${deny.out.trim() ? `\n${deny.out.trim().slice(0, 2000)}` : ""}`); break; }
-        }
-        if (failed) break;
+        const profile = await setUpAccountProfile({
+          run, store: locks, files: poolStateFiles(poolDir, principal), write: (path, text) => writeFile(path, text), newGeneration,
+          sidOf: async () => (await memberSid(launcher, principal)).sid, profileOf: memberProfile,
+          launcher, systemRoot, principal, allowLoopback: slot.network !== true, realUserProfile, commonStartup,
+          say: (line) => console.error(`sandbox setup: ${principal}: ${line}`),
+        });
+        if (!profile.ok) { fail(profile.reason); break; }
+        const { principalSid } = profile;
         members.push({ principal, principalSid, sublayer, ...(slot.network === true ? { network: true } : {}) });
         phase(`account ${principal}`);
       }
       if (failed) return;
-      // The pool's state (`poolStateDir`): administrators' folder, the owner may only read it and read or write the
-      // files made here (no file of its own, no link). Each principal starts remade and unused: its profile is the
-      // warm-up's, fresh, under a new generation.
-      const poolRoot = join(markersRoot, "pool");
-      const poolDir = poolStateDir(programData, ownerSid);
-      for (const [dir, claim] of [[poolRoot, claimDirArgs(poolRoot)], [poolDir, claimDirArgs(poolDir)], [poolDir, poolDirAclArgs(poolDir, ownerSid)]] as const) {
-        const r = await run([...claim]);
-        if (r.code !== 0) { console.error(`sandbox setup: cannot secure ${dir} (exit ${r.code})${r.out.trim() ? `\n${r.out.trim().slice(0, 500)}` : ""}`); process.exitCode = 1; return; }
-      }
-      phase("pool state folder");
       // `<principal>.reap`: the cutoff a command's end writes before it starts the reap task (processes of the account older than it are
       // ended by SYSTEM), the owner's to write like `.used`.
       for (const m of members) {
@@ -2168,9 +2147,8 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       for (const m of members) {
         const files = poolStateFiles(poolDir, m.principal);
         try {
-          await writeFile(files.lock, "", { flag: "a" });
-          await writeFile(files.used, "");
-          await writeFile(files.gen, await newGeneration());
+          // Made with the account (`setUpAccountProfile`); a command may have used it since, so what they say stays.
+          for (const f of [files.lock, files.used, files.gen]) await writeFile(f, "", { flag: "a" });
         } catch (e) { console.error(`sandbox setup: ${m.principal}'s pool state can't be written (${(e as Error).message})`); process.exitCode = 1; return; }
         for (const [file, write] of [[files.lock, true], [files.used, true], [files.gen, false]] as const) {
           const r = await run([...poolFileAclArgs(file, ownerSid, write)]);
