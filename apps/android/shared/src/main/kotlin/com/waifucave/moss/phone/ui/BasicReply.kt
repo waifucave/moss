@@ -214,7 +214,8 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
                     pending = true
                     scope.launch { try { failed = !reply.send(words) } finally { pending = false } }
                 }
-                "session" -> SessionBlocks(part.rows)
+                // One the conversation already shows as started stands there alone.
+                "session" -> { val opened = LocalOpenedSessions.current; SessionBlocks(part.rows.filter { (opened[it.session] ?: message.id) == message.id }) }
                 "links" -> BlockColumn {
                     part.rows.forEach { item ->
                         LinkBlock(item.title, item.caption ?: item.url?.let { runCatching { java.net.URI(it).host }.getOrNull() }.orEmpty(), enabled = !pending) {

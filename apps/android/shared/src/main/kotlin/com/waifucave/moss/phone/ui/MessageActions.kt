@@ -62,7 +62,7 @@ internal fun QuoteStrip(text: String, edits: Boolean = false, close: (() -> Unit
 
 @Composable
 internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, /** A message of a chat the person can write anew. */ edit: (() -> Unit)? = null, content: @Composable () -> Unit) {
-    if (message.role !in setOf(MessageRole.bot, MessageRole.user, MessageRole.agent) || message.text.isBlank()) {
+    if (message.role !in setOf(MessageRole.bot, MessageRole.user, MessageRole.agent) || message.text.isBlank() || message.opened != null) {
         content()
         return
     }

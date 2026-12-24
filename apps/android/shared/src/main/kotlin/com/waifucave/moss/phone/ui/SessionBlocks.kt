@@ -28,6 +28,8 @@ import com.waifucave.moss.phone.vm.SessionsListModel
 import com.waifucave.moss.phone.vm.badge
 import kotlinx.coroutines.launch
 
+/** The sessions the conversation says its bot started, each with the message that has its block. */
+internal val LocalOpenedSessions = staticCompositionLocalOf<Map<String, String>> { emptyMap() }
 internal val LocalLinkedSessions = staticCompositionLocalOf<SessionsListModel?> { null }
 
 /** What a coding session is doing, in the lists' own words, and "Done" when it has finished; nothing where there is nothing to say. */
@@ -40,7 +42,7 @@ internal const val SESSION_LINE = .68f
 /** Keeps what is known of the sessions current while the conversation on the screen points to one. */
 @Composable
 internal fun KeepSessions(messages: List<ChatMessage>, known: SessionsListModel?) {
-    val points = remember(messages) { messages.any { it.role == MessageRole.bot && it.text.contains("```moss-bot") && it.text.contains("\"session\"") } }
+    val points = remember(messages) { messages.any { (it.role == MessageRole.bot || it.opened != null) && it.text.contains("```moss-bot") && it.text.contains("\"session\"") } }
     if (!points || known == null) return
     LaunchedEffect(known) { known.run() }
     LaunchedEffect(known, known.connection) { if (known.loadFailed && known.connection == ConnectionState.Connected) known.load() }

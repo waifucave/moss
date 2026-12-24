@@ -39,6 +39,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class QuestionRunTest {
     private fun part(text: String, vararg options: String, several: Boolean = false) = AskQuestion.Part(null, text, options.map { AskQuestion.Option(it) }, several)
 
@@ -68,6 +70,14 @@ class QuestionRunTest {
         assertEquals("Neither, next week", own.text)
         assertNull(own.answersQuestion)
         assertEquals(listOf("1"), read("Skipped").messages.map { it.id })
+    }
+
+    @Test fun aBotsChatLeavesOutWhatOnlyTheBotIsTold() = runTest {
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots.first { it.id == "alpha" }), FakeEngineClient(Scenario.quiet))
+        m.load()
+        assertTrue(m.messages.none { it.forBot })
+        assertEquals("an agent it started is there as its session's block", listOf("c2"), m.messages.mapNotNull { it.opened })
+        assertEquals("Settings page", com.waifucave.moss.phone.ui.basicPart(m.messages.first { it.opened != null }.text.lines()[1])!!.rows.single().title)
     }
 
     @Test fun aFileIsToldByItsName() {

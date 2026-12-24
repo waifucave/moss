@@ -50,7 +50,9 @@ class ConversationModel(
     /** What the conversation shows: a message that waits stands over the box, not in it. */
     val messages: List<ChatMessage> by derivedStateOf {
         val above = box?.waiting.orEmpty().map { "$sessionID#${it.seq}" }.toSet()
-        if (above.isEmpty()) kept else kept.filter { it.id !in above }
+        // A bot's chat leaves out what only the bot is told; an agent it started is there as its session's block.
+        val bot = source is Source.OfBot
+        if (above.isEmpty() && !bot) kept else kept.filter { it.id !in above && !(bot && it.forBot) }
     }
     /** The turn's own line ("Alpha is thinking"), as the computer says it. */
     // Only live insertions count. Loading history or reconnecting must not announce an old answer.

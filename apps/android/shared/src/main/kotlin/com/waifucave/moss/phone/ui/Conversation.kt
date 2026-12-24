@@ -508,7 +508,8 @@ fun ConversationScreen(
         }
     }
     AsksBeforeLarge(model.keptFiles)
-    CompositionLocalProvider(LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked, LocalLinkedSessions provides model.linkedSessions) {
+    CompositionLocalProvider(LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked, LocalLinkedSessions provides model.linkedSessions,
+        LocalOpenedSessions provides remember(model.messages) { model.messages.filter { it.opened != null }.asReversed().associate { it.opened!! to it.id } }) {
     // Both headers float over the transcript.
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
     Column(Modifier.fillMaxSize()) {
@@ -922,7 +923,7 @@ internal fun MessageRow(
             val galleryFiles = remember(message.id, segments, message.files) { mutableStateMapOf<Any, Set<Int>>() }
             // A bot's words stand in bubbles and its components between them, on the conversation's own ground. One message still:
             // one speaker's small gap between the pieces, read in the order it was written.
-            val pieces = remember(segments, message.role) { if (message.role == MessageRole.bot) replyPieces(segments, always = message.coming || message.cameAt != null) else null }
+            val pieces = remember(segments, message.role) { if (message.role == MessageRole.bot || message.opened != null) replyPieces(segments, always = message.coming || message.cameAt != null) else null }
             Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (pieces != null) 4.dp else 6.dp)) {
                 if (quote != null) QuoteStrip(quote)
                 if (pieces == null) Box(Modifier.moves(room, after, comes)) { ReplySurface(segments, message, speaker, style, true, 0, onOpenReplyFile, galleryFiles) }

@@ -240,7 +240,7 @@ object SampleData {
         ChatMessage("d5", MessageRole.user, "Then archive the old branch.", ago(120),
             delivery = Delivery.NotDelivered(DeliveryWords.stoppedBeforeRunWhy)),
         ChatMessage("d6", MessageRole.note, DeliveryWords.interrupted, ago(100)),
-        ChatMessage("d7", MessageRole.note, DeliveryWords.agentNotStarted("Codex", "The tool was refused: the person declined it."), ago(60)),
+        ChatMessage.agentNotStarted("d7", "codex", "The tool was refused: the person declined it.", ago(60)),
     )
 
     fun conversation(bot: String): List<ChatMessage> = when (bot) {
@@ -257,7 +257,9 @@ object SampleData {
             ChatMessage("m7", MessageRole.bot, "The release notes are written up at https://example.com/notes", ago(140)),
             ChatMessage("m8", MessageRole.bot, "", ago(130), file = ChatFile("Release notes.pdf", "12 pages · 1.2 MB")),
             ChatMessage("m9", MessageRole.bot, MARKDOWN_REPLY, ago(120)),
-            // A background agent's message while it works, then each way an agent's end is told.
+            ChatMessage("m9a", MessageRole.bot, "I put Claude Code on the settings page.", ago(119)),
+            ChatMessage.agentOpened("m9b", "c2", "claude-code", "Settings page", ago(118)),
+            // What the bot alone is told: an agent's message while it works, then each way it ends. Not in the chat.
             ChatMessage.agentMessage("m10", null, "Tests pass; opening the PR next.", ago(125), "s_agent_1")!!,
             ChatMessage.agentFinished("m11", "codex", AgentEnd.finished, "Fixed the login bug; PR #12.\n\n- 3 files changed\n- the tests pass", ago(120), "s_agent_1"),
             ChatMessage.agentFinished("m12", "claude-code", AgentEnd.finished, "", ago(115)),

@@ -135,7 +135,9 @@ object Typed {
             is ItemKind.TurnError -> note("Something went wrong: ${k.text}")
             is ItemKind.TurnEnded -> if (k.reason == "aborted") note(DeliveryWords.interrupted) else null
             // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
-            is ItemKind.AgentStartRefused -> note(DeliveryWords.agentNotStarted(com.waifucave.moss.phone.ui.AgentLook.of(k.backend).name, k.reason))
+            is ItemKind.AgentStartRefused -> ChatMessage.agentNotStarted(i.id, k.backend, k.reason, i.at)
+            // A coding agent the bot started is up: its session's block.
+            is ItemKind.AgentOpened -> if (bot) ChatMessage.agentOpened(i.id, k.agent, k.backend, k.title, i.at) else null
             // A question where it was asked, then how it closed (the core decided the ending once: `QuestionEnd`).
             is ItemKind.QuestionAsked -> k.question.questions.firstOrNull()?.let { q ->
                 // Only drawn, never sent back: a hidden character reads as its escape. (The answer's own key stays as it came: [question].)
