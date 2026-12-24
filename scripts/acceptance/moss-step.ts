@@ -12,6 +12,7 @@
 // placed off MOSS while it isn't in front, the side panel's live picture and routines, the Plugins page's tool setting,
 // a bot's instructions edited in Settings, making bots (the person's and a bot's MakeBot), and archive and bring back.
 // Kept apart from run.ts: run.ts gives it the run's helpers (`MossUnitCtx`) and records its rows.
+import { HEARD, LISTEN, missed, type Landed } from "./press-landed";
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, randomUUID, sign } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -313,8 +314,15 @@ class MossWindow {
       return hit ? p : undefined;
     }, 150);
     if (moved > 0) console.error(`acceptance: MOSS click: ${selector}${text !== undefined ? ` "${text}"` : ""} moved ${moved} time(s) before it held still; pressed where it settled`);
+    const what = `${selector}${text !== undefined ? ` "${text}"` : ""}`;
+    await this.eval(LISTEN(selector, text)).catch(() => undefined);
     await this.cdp.click(s, at.x, at.y);
     await sleep(150);
+    // A press that opened another page leaves nothing to ask.
+    const landed = await this.eval<Landed | null>(HEARD).catch(() => null);
+    const miss = missed(what, at, landed);
+    if (miss !== undefined) this.x.fail(miss);
+    if (landed?.hit === true && !landed.clicked) console.error(`acceptance: MOSS click: the press came down on ${what}, and no click came of it there`);
   }
 
   /** Types into a field the way the keyboard does (focused by a click, its old text selected, the new text inserted). */
