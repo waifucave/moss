@@ -1332,7 +1332,7 @@ describe("the side panel's routines", () => {
     const r = render(h(SidePanel, { bot, onClose: () => {} }));
     await until(() => r.container.querySelectorAll("[data-routine]").length === 3);
     expect([...r.container.querySelectorAll(".routine__when")].map((x) => / · on (\w+)$/.exec(x.textContent ?? "")?.[1])).toEqual(["Laptop", undefined, undefined]);
-    expect(r.container.querySelector("[data-routines-away]")?.textContent).toBe("Attic can't be reached now, so its routines aren't shown.");
+    expect(r.container.querySelector("[data-routines-away]")?.textContent).toBe("Attic can't be reached now, so its routines may be missing or out of date.");
   });
 
   test("pause and resume, run now, and edit (name, schedule, what it does) each reach the engine's routine methods", async () => {
