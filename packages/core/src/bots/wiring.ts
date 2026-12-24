@@ -640,10 +640,6 @@ export function createBotSide(o: BotSideOptions): BotSide {
         botModel: (bot) => bots.get(bot)?.model,
         models: deps.composer.models, commands: deps.composer.commands,
         filesOpen: true, ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }),
-        there: (v, phone) => {
-          const keeper = deps.there?.acts(v.id);
-          return keeper === undefined ? undefined : deps.there!.act(keeper, { method: SESSIONS_METHODS.sessionComposerOffers.name, params: { id: v.id }, ...(phone ? { phone: true as const } : {}) });
-        },
       })),
       // Lane G's `user.send`: the Dispatch pill's words go through the same session.send as the composer's, and to a
       // `pill.target` entry's handler through the plugin host, when there is one.

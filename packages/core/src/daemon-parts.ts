@@ -109,7 +109,7 @@ import type { EngineNoticeStore } from "./engine-notices/store";
 import { appTerminals } from "./computers/app-terminals";
 import type { ApprovalBroker } from "./contracts/approval-broker";
 import type { FencedSpawner } from "./fence/spawn";
-import { laneMethodHandlers, type MossHandler } from "./ipc/moss";
+import { laneMethodHandlers, personMethods, type MossHandler } from "./ipc/moss";
 import { MossUsageCounter } from "./usage/counter";
 import { mossUsageDbPath, UsageLedger } from "./usage/ledger";
 import { usageMethods } from "./usage/rpc";
@@ -130,7 +130,6 @@ import { answerMade, Library } from "./sessions/library";
 import { ownFolder } from "./sessions/library/own";
 import { libraryMethods } from "./sessions/library/rpc";
 import { answerFile, namedFilesDeps, openNamed, type NamedFilesDeps } from "./sessions/named-files";
-import type { MethodHandler } from "./rpc/handler";
 import { MoveHalves } from "./agents/move-halves";
 import { SessionMoves } from "./agents/moves";
 import { Besides } from "./agents/beside";
@@ -538,8 +537,6 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         await forgetWindowsRoots("stop", { log: (line) => log(line) });
       });
     }
-    /** The person's methods on the sessions here, for what another of their computers asks of one kept here. */
-    let sessionMethods: Record<string, MethodHandler> = {};
     /** Why a session may not read a file here, by this computer's read rules. */
     let replyRefusalOf: ((sessionId: string, realPath: string) => Promise<string | undefined>) | undefined;
     let moves: SessionMoves | undefined;
@@ -1086,7 +1083,6 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const made = s.methods({ localDevice: links?.key.id ?? "local", there: elsewhere,
           deletion: { there: { up: isUp, delete: (computer, id) => elsewhere.delete(computer, id) }, gone: (ids) => { for (const id of ids) library.forget(id); } },
           ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) });
-        sessionMethods = made;
         Object.assign(input.handlers, laneMethodHandlers(made));
         // The session panels' reads: a coding session's or an agent's changes (its folder on this computer, through the
         // tree), its outputs, its context use and its connectors (sessions/panel-reads.ts).
@@ -1140,15 +1136,12 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             modelOf: (v) => (v.backend === undefined || listedBackendOf(v.backend) === MOSS_BACKEND ? v.model : undefined),
           }) }),
           ...(b.contextWindowOf === undefined ? {} : { contextWindowOf: b.contextWindowOf }),
-          contextThere: (v, parts) => { const keeper = elsewhere.acts(v.id); return keeper === undefined ? undefined : elsewhere.act(keeper, { method: SESSIONS_METHODS.sessionContext.name, params: { id: v.id, ...(parts ? { parts: true } : {}) } }); },
           agentWindowOf: (id) => agents?.manager.windowOf(id),
           compactPlaceOf: (id) => agents?.manager.compactPlace(id), compactingOf: (id) => s.host.compactingOf(id),
           ...(b.connectorsOf === undefined ? {} : { connectorsOf: b.connectorsOf }),
           ...(b.signInConnector === undefined ? {} : { signInConnector: b.signInConnector }),
-          connectorsThere: (v) => { const keeper = elsewhere.acts(v.id); return keeper === undefined ? undefined : elsewhere.act(keeper, { method: SESSIONS_METHODS.sessionConnectors.name, params: { id: v.id } }); },
         };
         const panels = sessionPanelMethods(panelDeps, wired.service);
-        sessionMethods = { ...made, ...Object.fromEntries([SESSIONS_METHODS.sessionConnectors.name, SESSIONS_METHODS.sessionContext.name].map((name) => [name, panels[name]!])) };
         Object.assign(input.handlers, laneMethodHandlers(panels));
         // The person's press in the browser panel, of a session wherever it runs (`session.openPage`): here, or asked of that computer.
         openPage = async (session, page) => (await wired.service.handlers[SESSIONS_METHODS.sessionOpenPage.name]!({ id: session, ...page }, { caller: { kind: "user", client: "app" } } as MethodContext) as { tab: TabView }).tab;
@@ -1348,7 +1341,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         projects: () => projects, codeRoutines: () => codeRoutines,
         files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         kept: {
-          act: (raw) => actHere({ host: side!.host, methods: sessionMethods, ...(input.bots === false || input.bots?.composerModels === undefined ? {} : { models: input.bots.composerModels }), moves: () => moves, besides: () => besides }, raw),
+          act: (raw) => actHere({ host: side!.host, method: personMethods(input.handlers), ...(input.bots === false || input.bots?.composerModels === undefined ? {} : { models: input.bots.composerModels }), moves: () => moves, besides: () => besides }, raw),
           told: (from, raw): unknown => told.hear(from, raw), offered: (from, raw): unknown => lists.hear(from, raw), cards: (from, raw) => everywhere?.heard(from, raw) ?? { ok: true }, begin: (raw) => arriving.begin(raw),
           file: (raw) => answerFile(namedFilesDeps({ ...fileDoor(), own: ownFolder(input).dir }, side!.host), raw),
           made: (raw) => answerMade({ home: input.mossHome, own: ownFolder(input).dir, keeps: (id) => side!.host.get(id)?.kind === "coding" && !side!.host.runsElsewhere(id) }, raw),

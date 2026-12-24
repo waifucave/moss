@@ -12,6 +12,7 @@ import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { pairedPhone } from "../../agents/tests/phone";
 import type { StageLimits } from "../staged-files";
 import { boot, removeTemps, tempDir } from "./fixtures";
+import { doored } from "../../links/tests/doored";
 import { KeptThere, type KeptThereOptions } from "../../sessions/kept-there";
 import type { BotRelay } from "../service";
 
@@ -47,7 +48,8 @@ async function setup(o: { limits?: Partial<StageLimits>; relay?: BotRelay; /** W
   mkdirSync(home, { recursive: true });
   const phone = await pairedPhone(clock);
   const b = await boot({ home, userHome, clock, plugins: [], botSource: "records", computer: "Studio", ...(o.relay === undefined ? {} : { relay: o.relay }) });
-  const all = b.side.methods({ localDevice: "studio0000000000000", phoneMay: phone.mayStart, ...(o.ask === undefined ? {} : { there: new KeptThere({ host: b.host, ask: o.ask, send: (computer, id, input, message) => b.bots.sendUserToSession(computer, id, input, message) }), composer: { models: async () => ({ models: [] }), commands: () => [] } }), ...(o.limits === undefined ? {} : { stageLimits: o.limits }) });
+  const kept = o.ask === undefined ? undefined : new KeptThere({ host: b.host, ask: o.ask, send: (computer, id, input, message) => b.bots.sendUserToSession(computer, id, input, message) });
+  const all = doored(b.side.methods({ localDevice: "studio0000000000000", phoneMay: phone.mayStart, ...(kept === undefined ? {} : { there: kept, composer: { models: async () => ({ models: [] }), commands: () => [] } }), ...(o.limits === undefined ? {} : { stageLimits: o.limits }) }), () => kept, phone.mayStart);
   /** Every request a call makes, measured as the phone link would carry it. */
   const frames: number[] = [];
   const call = (method: string, params: unknown, caller: Caller = phone.caller()) => {

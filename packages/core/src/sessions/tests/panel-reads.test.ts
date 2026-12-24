@@ -134,7 +134,7 @@ describe("the session panels' reads", () => {
   const view = (o: Partial<SessionView> = {}): SessionView => ({ id: "s_code", kind: "coding", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, model: "anthropic/claude-sonnet-5-5", root: "home/Studio/work", ...o }) as SessionView;
   const turn = (seq: number, contextTokens?: number): SessionRecord => ({ type: "turn_ended", seq, sessionId: "s_code", ts: seq, end: { reason: "end_turn", usage: { inputTokens: 100, outputTokens: 10, ...(contextTokens === undefined ? {} : { contextTokens }) } } }) as unknown as SessionRecord;
 
-  function methods(o: { view?: SessionView; awaiting?: string; records?: SessionRecord[]; folder?: string; home?: string; window?: number; there?: unknown; place?: { limit: number; room: number }; compacting?: "now" | "waits" } = {}) {
+  function methods(o: { view?: SessionView; awaiting?: string; records?: SessionRecord[]; folder?: string; home?: string; window?: number; place?: { limit: number; room: number }; compacting?: "now" | "waits" } = {}) {
     const records = o.records ?? [];
     return sessionPanelMethods({
       home: o.home ?? temp("home"),
@@ -145,15 +145,8 @@ describe("the session panels' reads", () => {
       localFolder: (root) => (o.folder !== undefined ? { path: o.folder } : { reason: `The session's folder is on Laptop (${root}).` }),
       contextWindowOf: () => o.window, compactPlaceOf: () => o.place, compactingOf: () => o.compacting,
       connectorsOf: async () => ({ total: 3, needSignIn: 1 }),
-      ...(o.there === undefined ? {} : { connectorsThere: () => Promise.resolve(o.there) }),
     }) as Record<string, (params: unknown, ctx: unknown) => Promise<unknown>>;
   }
-
-  test("a session on another environment has that environment's connectors; one that waits for a sign-in says so with no button here, as its browser is there", async () => {
-    const m = methods({ there: { total: 1, needSignIn: 1, items: [{ plugin: "acme/issues", name: "Issues", needSignIn: true, canSignIn: true }, { plugin: "acme/files", name: "Files", needSignIn: false, off: true }] } });
-    expect(await m["session.connectors"]!({ id: "s_code" }, {})).toEqual({ total: 1, needSignIn: 1, items: [{ plugin: "acme/issues", name: "Issues", needSignIn: true }, { plugin: "acme/files", name: "Files", needSignIn: false, off: true }] });
-    expect(await methods()["session.connectors"]!({ id: "s_code" }, {})).toEqual({ total: 3, needSignIn: 1 });
-  });
 
   test("where the person's git writes files with other line ends (Git for Windows' own setting), only what they changed is a change, in a folder and in a worktree of it", async () => {
     const home = temp("crlf-home");
@@ -319,18 +312,6 @@ describe("the session panels' reads", () => {
     expect(windowOf({ model: "a/other", window: 200_000 }, undefined, catalog)).toBe(200_000);
     expect(windowOf(undefined, "a/known", catalog)).toBe(1_000_000);
     expect(windowOf(undefined, undefined, catalog)).toBeUndefined();
-  });
-
-  test("session.context of a session another environment keeps is that one's answer; with that one away, what is known here", async () => {
-    const there = { used: 0.5, tokens: 100_000, window: 200_000, place: { limit: 200_000, room: 16_000 } };
-    const asked: unknown[] = [];
-    const read = (answer: () => Promise<unknown>) => sessionPanelMethods({
-      home: temp("home"), view: () => view(), history: () => [turn(1, 50_000)], length: () => 1, localFolder: () => ({ reason: "" }), contextWindowOf: () => 1_000_000,
-      contextThere: (v, parts) => { asked.push([v.id, parts]); return answer(); },
-    })["session.context"]!({ id: "s_code", parts: true }, USER);
-    expect(await read(async () => there)).toEqual(there);
-    expect(await read(async () => { throw new Error("away"); })).toMatchObject({ tokens: 50_000, window: 1_000_000 });
-    expect(asked).toEqual([["s_code", true], ["s_code", true]]);
   });
 
   test("session.connectors: the counts the daemon gives", async () => {
