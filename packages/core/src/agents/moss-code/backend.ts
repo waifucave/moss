@@ -36,7 +36,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { DEFAULT_COMPACTION_THRESHOLD, query as sdkQuery, SDK_VERSION, type CanUseTool, type HookCallbackMatcher, type McpSdkServerConfigWithInstance, type Options } from "@waifucave/clover-agent-sdk";
-import { serveAcpAgent, type AcpAgentServer, type AcpQuery, type AcpQueryFn } from "@waifucave/clover-agent-sdk/acp";
+import { serveAcpAgent, toolKindOf, type AcpAgentServer, type AcpQuery, type AcpQueryFn } from "@waifucave/clover-agent-sdk/acp";
 import type { AgentBackend, AgentDetection, AgentQuirks } from "../../contracts/agent-backend";
 import type { Clock } from "../../contracts/clock";
 import { MidTurn } from "./mid-turn";
@@ -95,7 +95,7 @@ export interface CodeAgentServed {
  *  person's answer), is added to these for a session MOSS runs when the core hands the question bridge (`questions`): never for
  *  the one-off served query, which has no session to show a card in. */
 export const MOSS_CODE_TOOLS: readonly string[] = [
-  "Bash", "Read", "Write", "Edit", "Glob", "Grep", "NotebookEdit", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TaskOutput", "TaskStop",
+  "Bash", "Read", "Write", "Edit", "Glob", "Grep", "NotebookEdit", "Agent", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TaskOutput", "TaskStop",
   "Monitor", "EnterPlanMode", "ExitPlanMode",
   ...(process.platform === "win32" ? ["PowerShell"] : []),
 ];
@@ -126,8 +126,8 @@ export const MOSS_CODE_QUIRKS: AgentQuirks = {
   progress: { countsChildProcesses: false },
   placement: "local",
   marks: [],
-  // The runtime's `Agent` tool, titled by its name (`toolTitleOf`) on the ACP wire: not in `MOSS_CODE_TOOLS` today, so no
-  // row yet (§9.5 "Subagents").
+  // The runtime's `Agent` tool, titled by its name (`toolTitleOf`) on the ACP wire
+  // (§9.5 "Subagents").
   subagents: { toolNameAt: "title", tools: ["Agent", "Task"], name: ["description", "subagent_type"], model: "model" },
 };
 
@@ -526,13 +526,22 @@ export class MossCodeBackend implements AgentBackend {
     // Nor does it carry what an edit did: the files are read here, just before and just after.
     const edits = new EditWatch(spec.root);
     let activeSession: AcpAgentSession | undefined;
+    /** The agents it sent into the background, by their task: the call that sent each. */
+    const away = new Map<string, string>();
     const midTurn = new MidTurn(deps.log);
-    const { query, options, abort, bridgeCalls, asking, routing } = await this.#agentParts({ ...spec, shellSession: spec.sessionId, session: () => activeSession, ownTurn: (words, signal) => midTurn.ownTurn(words, signal) }, bridge, spec.pause ?? deps.pause ?? CLOSED_GATE, usage.report, tasks === undefined ? undefined : {
-      started: (task, info) => tasks.started(spec.sessionId, task, info),
-      ended: (task, failed) => tasks.ended(spec.sessionId, task, failed),
-      output: (task, file) => tasks.output?.(spec.sessionId, task, file),
-      compacted: () => tasks.compacted?.(spec.sessionId),
-      gone: () => tasks.gone(spec.sessionId),
+    const { query, options, abort, bridgeCalls, asking, routing } = await this.#agentParts({ ...spec, shellSession: spec.sessionId, session: () => activeSession, ownTurn: (words, signal) => midTurn.ownTurn(words, signal) }, bridge, spec.pause ?? deps.pause ?? CLOSED_GATE, usage.report, {
+      started: (task, info) => {
+        if (info?.call !== undefined) { away.set(task, info.call); activeSession?.agentAway(info.call, true); }
+        tasks?.started(spec.sessionId, task, info);
+      },
+      ended: (task, failed) => {
+        const call = away.get(task);
+        if (call !== undefined) { away.delete(task); activeSession?.agentAway(call, false); }
+        tasks?.ended(spec.sessionId, task, failed);
+      },
+      output: (task, file) => tasks?.output?.(spec.sessionId, task, file),
+      compacted: () => tasks?.compacted?.(spec.sessionId),
+      gone: () => tasks?.gone(spec.sessionId),
     }, scripts, edits, usage.spent);
     const files = await this.#instructionFiles(spec);
     const wire = deps.wire?.(spec.sessionId) ?? {};
@@ -553,7 +562,7 @@ export class MossCodeBackend implements AgentBackend {
       cwd: spec.root,
       // No stdio bridge on the wire: the agent's query serves the in-process one under the session's bridge name.
       mcpServers: [],
-      ...(options.execTool === true ? { scripts } : {}),
+      scripts,
       editsOf: (id, call) => edits.take(id, call),
       linesOf: (id) => edits.takeLines(id),
       // The bridge's essentials, and for an attached session how its computers work (and where it starts, when that isn't where it was).
@@ -699,6 +708,18 @@ export class MossCodeBackend implements AgentBackend {
         return {};
       }],
     }];
+    // Agents of its own only in the person's sessions: a bot sends off its agents itself, with its own limit on how many.
+    // Sending an agent off does nothing yet, so it is never asked about: each step of that agent is judged as the session's own are. It works in
+    // the background unless the call says otherwise, so the person writes on meanwhile. A chat has no repository, so its agents work in its folder.
+    const sendsAgents = spec.bot === undefined && spec.served !== true && spec.coordinating !== true && !small;
+    const agentHook: HookCallbackMatcher[] = !sendsAgents ? [] : [{
+      matcher: "Agent",
+      failClosed: true,
+      hooks: [async (input) => {
+        const { isolation, ...rest } = (input as { tool_input?: Record<string, unknown> }).tool_input ?? {};
+        return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", ...(chat === undefined || isolation === undefined ? {} : { updatedInput: rest }) } };
+      }],
+    }];
     // The coding agent's commands always run in the sandbox (`BOT_SANDBOX` above): a call asking to leave it is
     // refused by this hook, ahead of every allow rule and the approval check, so there is no card. Fail-closed, like
     // the pause hook: a hook that breaks must never wave the call through.
@@ -744,7 +765,7 @@ export class MossCodeBackend implements AgentBackend {
       const text = fittedResult((input as { tool_response?: unknown }).tool_response);
       return text === undefined ? {} : { hookSpecificOutput: { hookEventName: "PostToolUse", updatedToolOutput: text } };
     }] }] : [];
-    const hooks = mergedHooks(base.hooks, { PreToolUse: [...ownCalls, ...taskCalls, ...(routing?.hooks.handOff ?? [])], UserPromptSubmit: turnHook, PostToolUse: [...personSearchHook(deps.readRules === undefined ? undefined : () => deps.readRules?.() as PersonReadRules | undefined, deps.home!, spec.root), ...fitted, ...afterCall], PostToolUseFailure: afterCall }, { last: { PreToolUse: [...ownCalls, ...(edits === undefined ? [] : [edits.before])], ...(edits === undefined ? {} : { PostToolUse: [edits.after] }) } });
+    const hooks = mergedHooks(base.hooks, { PreToolUse: [...ownCalls, ...taskCalls, ...agentHook, ...(routing?.hooks.handOff ?? [])], UserPromptSubmit: turnHook, PostToolUse: [...personSearchHook(deps.readRules === undefined ? undefined : () => deps.readRules?.() as PersonReadRules | undefined, deps.home!, spec.root), ...fitted, ...afterCall], PostToolUseFailure: afterCall }, { last: { PreToolUse: [...ownCalls, ...(edits === undefined ? [] : [edits.before])], ...(edits === undefined ? {} : { PostToolUse: [edits.after] }) } });
     // Spelled as the runtime can check them (`runtimeDenyForms`): a rule's place is also a sandbox deny inside it.
     const denyOs = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
     // A rule can't have a hole: the home, which holds the session's memory folder, is then kept closed by the sandbox (the runtime's file
@@ -760,7 +781,7 @@ export class MossCodeBackend implements AgentBackend {
     const deleteFile = chat === undefined || small ? undefined : chatDeleteTool(chat);
     const servedTools = [...(shellTools ?? []), ...(small ? [] : routing?.tools ?? []), ...(sendFile === undefined ? [] : [sendFile]), ...(deleteFile === undefined ? [] : [deleteFile])].filter((t) =>
       !spec.coordinating || ["Bash", "PowerShell", "exec_command", "write_stdin"].includes(t.name));
-    const nativeTools = spec.coordinating ? MOSS_CODE_TOOLS.filter((t) => ["Bash", "PowerShell", "TaskOutput", "TaskStop"].includes(t)) : chat !== undefined ? chatTools(denyOs) : MOSS_CODE_TOOLS;
+    const nativeTools = spec.coordinating ? MOSS_CODE_TOOLS.filter((t) => ["Bash", "PowerShell", "TaskOutput", "TaskStop"].includes(t)) : (chat !== undefined ? chatTools(denyOs) : MOSS_CODE_TOOLS).filter((t) => t !== "Agent" || sendsAgents);
     const shellServer = servedTools.length === 0 ? undefined : coreToolsServer(() => servedTools);
     // The runtime's capability switch and its explicit built-in list must both offer exec.
     const script = !small && chat === undefined && spec.served !== true && deps.execTool?.(spec.bot) === true;
@@ -869,7 +890,13 @@ export class MossCodeBackend implements AgentBackend {
         if (answer?.behavior === "allow" && !(await holdWhilePaused(gate, AbortSignal.any([opts.signal, abort.signal])))) return { behavior: "deny", message: PAUSED };
         return answer;
       };
-      const canUseTool = checked(o.canUseTool);
+      // A step of an agent in the background is asked about for itself: the turn that sent it off may be over.
+      const canUseTool = checked(async (name, input, opts) => {
+        const session = spec.session?.();
+        if (session?.ofAgentAway(opts.toolUseID) !== true) return o.canUseTool!(name, input, opts);
+        const ok = await session.agentPermission({ id: opts.toolUseID, name, kind: toolKindOf(name), input }, AbortSignal.any([opts.signal, abort.signal]));
+        return ok ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "The user refused this." };
+      });
       // The session's own temp folder is a socket root too (tools keep their sockets under TMPDIR): the runtime always grants it to the command as a write root, and its path is
       // the runtime's own `sessionTempDir` of this session's id (the ACP layer's `sessionId`, or the `resume` id) and START folder, so the host names exactly that folder.
       // Where the core serves the shell itself (`windowsShell`: the runtime's own Bash is not offered) the session's sandbox stays as drawn: that shell has its own fence.
@@ -900,7 +927,7 @@ export class MossCodeBackend implements AgentBackend {
       const q = run({ prompt: args.prompt, options: { ...opened(o), ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
       const watched = stoppingTasksWhilePaused(q, gate, abort.signal, deps.log);
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log);
-      return onContext === undefined ? told : reportingContext(told, onContext, options.execTool === true ? scripts : undefined, onSpent);
+      return onContext === undefined ? told : reportingContext(told, onContext, scripts, onSpent);
     };
     return { query, options, abort, bridgeCalls, asking: () => asked > 0, routing };
   }
@@ -1031,10 +1058,10 @@ export function noteToolFrames(m: unknown, names: Map<string, string>, log: (lin
 
 /** What a `task_started` frame says the task is, for the session's list of tasks. */
 function taskInfoOf(raw: unknown, stop: (() => Promise<unknown>) | undefined, inside = false): TaskInfo {
-  const m = raw as { description?: unknown; task_type?: unknown; subagent_type?: unknown };
+  const m = raw as { description?: unknown; task_type?: unknown; subagent_type?: unknown; tool_use_id?: unknown };
   const agent = (typeof m.subagent_type === "string" && m.subagent_type !== "") || (typeof m.task_type === "string" && /agent/i.test(m.task_type));
   const title = typeof m.description === "string" && m.description.trim() !== "" ? m.description.trim() : agent ? "Agent" : "Background command";
-  return { kind: agent ? "agent" : "command", title: title.slice(0, 2_000), ...(stop === undefined ? {} : { stop }), ...(inside && !agent ? { inside: true } : {}) };
+  return { kind: agent ? "agent" : "command", title: title.slice(0, 2_000), ...(stop === undefined ? {} : { stop }), ...(inside && !agent ? { inside: true } : {}), ...(agent && typeof m.tool_use_id === "string" && m.tool_use_id !== "" ? { call: m.tool_use_id } : {}) };
 }
 
 /** The runtime's own answer to a call it put in the background names the task and the file its output goes to. Only its
@@ -1102,8 +1129,11 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
                 const patch = msg.subtype === "task_updated" ? msg.patch : undefined;
                 if (msg.subtype === "task_started") what.set(id, taskInfoOf(m, typeof stopTask === "function" ? () => stopTask.call(q, id, { by: "host" }) : undefined, ownNetwork && !outside.has(String((m as { tool_use_id?: unknown }).tool_use_id))));
                 if (msg.subtype === "task_notification" || (patch !== undefined && (patch.status === "completed" || patch.status === "failed" || patch.status === "killed"))) {
+                  const status = patch?.status ?? (m as { status?: unknown }).status;
+                  // (An agent that was stopped isn't done, as a call that was cut off isn't.)
+                  const failed = status === "failed" || (what.get(id)?.kind === "agent" && status !== undefined && status !== "completed");
                   what.delete(id);
-                  say(() => tell.ended(id, patch?.status === "failed" || (m as { status?: unknown }).status === "failed"));
+                  say(() => tell.ended(id, failed));
                 } else if ((msg.subtype === "task_started" && msg.is_backgrounded !== false) || patch?.is_backgrounded === true) say(() => tell.started(id, what.get(id)));
               }
               outputs();

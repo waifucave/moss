@@ -1788,6 +1788,8 @@ export class AgentManager {
       // The agent answered on its own after its last turn (its background work finished): a turn of its session starts,
       // and its end carries that answer to the bot. An agent run here for another computer has no session here: the
       // answer goes with its next turn there.
+      // (One that runs here for another computer has no session here.)
+      ...(entry.peer ? {} : { apart: (event) => { try { (this.#o.host as Partial<Pick<DurableSessionHost, "recordCore">>).recordCore?.(id, event); } catch { /* the session is gone */ } } }),
       lateResult: () => {
         // An agent run here for another computer: that computer keeps its session, and starts the turn there.
         if (entry.peer) {

@@ -27,6 +27,8 @@ import { BridgeTokens } from "../bridge/tokens";
 import { StallWatchdog } from "../watchdog";
 import { waitFor, World, type WorldOptions } from "./world";
 import { projectRecords } from "../../sessions/wire";
+import { StepReader } from "../../sessions/work/steps";
+import { sessionWork } from "../../sessions/work/rpc";
 
 /** Under the real sandbox: Seatbelt on the macOS job, bubblewrap on Linux. */
 const commandTest = onDarwin ? darwinTest : test.if(process.platform === "linux");
@@ -36,9 +38,10 @@ let world: World | undefined;
 let server: ReturnType<typeof Bun.serve> | undefined;
 afterEach(async () => { await world?.close(); world = undefined; await server?.stop(true); server = undefined; });
 
-/** `afterwards`: what it calls when it hears that a command in the background has ended. */
-function anthropic(): { url: string; asked: Asked[]; afterwards?: string } {
+/** `HOLD` in a message: its answer waits for `release`. `afterwards`: what it calls when it hears that a command in the background has ended. */
+function anthropic(): { url: string; asked: Asked[]; release(): void; afterwards?: string } {
   const asked: Asked[] = [];
+  const gate = Promise.withResolvers<void>();
   let n = 0;
   server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
@@ -48,6 +51,7 @@ function anthropic(): { url: string; asked: Asked[]; afterwards?: string } {
       // (At read-only a note of the runtime's own follows the person's words.)
       const { content } = body.messages.findLast((m) => m.role === "user")!;
       const blocks = Array.isArray(content) ? content as { type?: string; text?: string }[] : [{ type: "text", text: String(content) }];
+      if (blocks.some((b) => b.text === undefined ? false : /^HOLD$/m.test(b.text) && !b.text.includes("CALL Agent"))) await gate.promise;
       const calls = blocks.some((b) => b.type === "tool_result") ? []
         : [...[...blocks.map((b) => b.text ?? ""), ...(blocks.some((b) => b.text?.includes("<task-notification>")) ? [api.afterwards ?? ""] : [])].join("\n").matchAll(/^CALL (\w+) (\{.*\})$/gm)].map((m) => ({ name: m[1]!, input: m[2]! }));
       const said: [string, object][] = calls.length === 0
@@ -64,11 +68,11 @@ function anthropic(): { url: string; asked: Asked[]; afterwards?: string } {
       return new Response(events.map(([type, d]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
     },
   });
-  const api: ReturnType<typeof anthropic> = { url: `http://127.0.0.1:${server.port}`, asked };
+  const api: ReturnType<typeof anthropic> = { url: `http://127.0.0.1:${server.port}`, asked, release: () => gate.resolve() };
   return api;
 }
 
-interface More { chatFiles?: MossCodeDeps["chatFiles"]; routing?: MossCodeDeps["routing"] }
+interface More { chatFiles?: MossCodeDeps["chatFiles"]; tasks?: MossCodeDeps["tasks"]; routing?: MossCodeDeps["routing"] }
 const mossCode = (spawn: SpawnClaudeCodeProcess, url: string, mossHome: string, wire: MossCodeDeps["wire"], more: More = {}): MossCodeBackend => new MossCodeBackend({
   clock: { now: () => Date.now() } as never, wire, defaultModel: () => MODEL, sandboxReady: () => true, home: mossHome, ...more,
   baseOptions: (x) => ({
@@ -333,6 +337,165 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     await waitFor(() => all().includes("What about now?") && all().includes("task-notification") && w.host.get(id)?.status === "idle", "both answered");
     await say(w, id, "And then?");
     expect(JSON.stringify(api.asked.at(-1)!.messages.at(-1))).toContain("And then?");
+  }, 60_000);
+
+  const sendOff = (prompt: string[], o: object = { run_in_background: false }) => call("Agent", { description: "Write the plan", prompt: prompt.join("\n"), subagent_type: "general-purpose", ...o });
+  const calls = (w: World, id: string) => w.host.history(id).flatMap((r) => (r.type === "driver" && r.event.type === "agent_tool_call" ? [r.event as { id: string; title: string; subagent?: string }] : []));
+
+  const rows = (w: World, id: string) => (w.host.get(id)?.subagents ?? []).map((a) => `${a.name} ${a.state}`).sort();
+  /** With the session's list of tasks, as the engine has it. */
+  const tasked = (url: string): World => {
+    const w: World = make(spawn, url, { durableHost: true }, { tasks: { started: (s, t, info) => w.host.taskStarted(s, t, info), ended: (s, t, failed) => w.host.taskEnded(s, t, failed), gone: (s) => w.host.tasksGone(s) } });
+    return w;
+  };
+
+  test("an agent it sends off keeps to the chat's rules: it writes in the chat's folder with no card, a file elsewhere is refused to it too, and each step says whose it is", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    w.level = "ask";
+    const letter = put(join(w.userHome, "Documents", "letter.txt"), "dear-aunt");
+    const { id, folder } = await start(w, "hello");
+    // (A copy of a repository is asked for: a chat has none, and the agent works in its folder.)
+    await say(w, id, sendOff([call("Write", { file_path: join(folder, "plan.md"), content: "a plan" }), call("Read", { file_path: letter })], { run_in_background: false, isolation: "worktree" }));
+    expect(readFileSync(join(folder, "plan.md"), "utf8")).toBe("a plan");
+    expect([JSON.stringify(api.asked).includes("dear-aunt"), JSON.stringify(api.asked).includes("outside this chat's folder"), w.approvals.cards().length]).toEqual([false, true, 0]);
+    const [sent, wrote, read] = calls(w, id);
+    expect([sent!.title, sent!.subagent, wrote!.subagent, read!.subagent]).toEqual(["Agent", undefined, sent!.id, sent!.id]);
+    expect(w.host.get(id)?.subagents).toMatchObject([{ id: sent!.id, name: "Write the plan", state: "done" }]);
+  }, 60_000);
+
+  test("two the session waits for work at the same time", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    const { id, folder } = await start(w, "hello");
+    const one = (name: string) => sendOff(["HOLD", call("Write", { file_path: join(folder, name), content: name })], { run_in_background: false, description: name });
+    const before = ends(w, id);
+    await w.host.sendUser(id, { text: [one("a.md"), one("b.md")].join("\n"), device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => rows(w, id).length === 2 && api.asked.filter((a) => JSON.stringify(a.messages).includes('"HOLD')).length === 2, "both at work");
+    expect([rows(w, id), ends(w, id), w.host.get(id)?.status]).toEqual([["a.md running", "b.md running"], before, "prompting"]);
+    api.release();
+    await waitFor(() => ends(w, id) === before + 1, "the turn");
+    expect([rows(w, id), readFileSync(join(folder, "a.md"), "utf8"), readFileSync(join(folder, "b.md"), "utf8")]).toEqual([["a.md done", "b.md done"], "a.md", "b.md"]);
+  }, 60_000);
+
+  test("by itself one works in the background: the person writes on meanwhile and is answered, then the session hears what came of it; its steps stand under it", async () => {
+    const api = anthropic();
+    const w = tasked(api.url);
+    const { id, folder } = await start(w, "hello");
+    await say(w, id, sendOff(["HOLD", call("Write", { file_path: join(folder, "plan.md"), content: "a plan" })], {}));
+    await waitFor(() => w.host.get(id)?.status === "idle", "the session free");
+    expect([rows(w, id), w.host.get(id)?.waiting?.tasks]).toEqual([["Write the plan running"], 1]);
+    await say(w, id, "And meanwhile?");
+    expect([JSON.stringify(api.asked.at(-1)!.messages.at(-1)).includes("And meanwhile?"), rows(w, id)]).toEqual([true, ["Write the plan running"]]);
+    const before = ends(w, id);
+    api.release();
+    await waitFor(() => ends(w, id) === before + 1, "the turn that hears of it");
+    expect([readFileSync(join(folder, "plan.md"), "utf8"), rows(w, id), w.host.get(id)?.waiting?.tasks]).toEqual(["a plan", ["Write the plan done"], undefined]);
+    const sent = calls(w, id).find((c) => c.title === "Agent")!;
+    expect((await new StepReader(w.host as never).of(id, sent.id)).steps.map((s) => [s.title.split(" ")[0], s.state])).toEqual([["Write", "done"]]);
+    const drawn = projectRecords(w.host.history(id), { kind: "coding" } as never) as { type: string; callId?: string; parentCallId?: string }[];
+    expect(drawn.filter((e) => e.type === "tool_call").map((e) => e.parentCallId)).toEqual([undefined, sent.id]);
+  }, 60_000);
+
+  test("one in the background is stopped by itself, from the list of tasks: it does nothing more, and the session goes on", async () => {
+    const api = anthropic();
+    const w = tasked(api.url);
+    const { id, folder } = await start(w, "hello");
+    await say(w, id, sendOff(["HOLD", call("Write", { file_path: join(folder, "plan.md"), content: "no" })], {}));
+    await waitFor(() => rows(w, id)[0] === "Write the plan running", "the agent at work");
+    const work = sessionWork({ view: (x) => w.host.get(x), localFolder: () => ({ reason: "not looked at" }), host: w.host as never }).handlers as never as Record<string, (p: unknown, ctx: unknown) => Promise<never>>;
+    const list = async () => ((await work["session.tasks"]!({ id }, { caller: { kind: "user", client: "app" } })) as { tasks: { id: string; kind: string; title: string; state: string; canStop: boolean }[] }).tasks;
+    const [one, ...others] = await list();
+    expect([one, others]).toMatchObject([{ kind: "agent", title: "Write the plan", state: "running", canStop: true }, []]);
+    await work["session.stopTask"]!({ id, task: one!.id }, { caller: { kind: "user", client: "app" } });
+    await waitFor(() => rows(w, id)[0] === "Write the plan failed", "it stopped");
+    api.release();
+    await waitFor(() => w.host.get(id)?.status === "idle", "the session at rest");
+    await say(w, id, "And now?");
+    expect([existsSync(join(folder, "plan.md")), (await list())[0]!.canStop]).toEqual([false, false]);
+  }, 60_000);
+
+  test("the person's stop ends the turn they stopped, and the agent in the background goes on; an engine that starts anew says it didn't finish", async () => {
+    const api = anthropic();
+    const w = tasked(api.url);
+    const { id } = await start(w, "hello");
+    await say(w, id, sendOff(["HOLD", "Look around."], {}));
+    await waitFor(() => rows(w, id)[0] === "Write the plan running", "the agent at work");
+    const before = ends(w, id);
+    await w.host.sendUser(id, { text: "HOLD\nAnd meanwhile?", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => api.asked.some((a) => JSON.stringify(a.messages).includes("And meanwhile?")), "the message at the model");
+    await w.host.interrupt(id);
+    await waitFor(() => ends(w, id) === before + 1 && w.host.get(id)?.status === "idle", "the stopped turn");
+    expect(rows(w, id)).toEqual(["Write the plan running"]);
+    const again = new DurableSessionHost({ home: w.mossHome, clock: w.clock as never } as never);
+    try {
+      expect(again.get(id)!.subagents!.map((a) => [a.name, a.state])).toEqual([["Write the plan", "failed"]]);
+    } finally { await again.close(); }
+    api.release();
+  }, 60_000);
+
+  test("one in the background asks on a card of the session once its turn is over, and goes on with the answer", async () => {
+    const api = anthropic();
+    const w = tasked(api.url);
+    w.level = "ask";
+    const { sessionId: id } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, computer: "Studio", root: "home/Studio/project1", prompt: "hello", model: MODEL });
+    await waitFor(() => ends(w, id) === 1, "the first turn");
+    await w.host.sendUser(id, { text: sendOff(["HOLD", call("Write", { file_path: join(w.project, "plan.md"), content: "a plan" })], {}), device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => ends(w, id) === 2 && w.host.get(id)?.status === "idle", "the turn that sent it off");
+    api.release();
+    const card = await waitFor(() => w.approvals.cards()[0], "the card");
+    expect([card.session, w.host.get(id)?.status, existsSync(join(w.project, "plan.md"))]).toEqual([id, "idle", false]);
+    const frame = w.approvals.frameChannel(card.id)!;
+    await w.approvals.answer(card.id, { optionId: card.options.find((o) => o.kind === "approve")!.id, hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: w.clock.now() } }, { role: "app" });
+    await waitFor(() => ends(w, id) === 3, "the turn that hears of it");
+    expect([readFileSync(join(w.project, "plan.md"), "utf8"), rows(w, id)]).toEqual(["a plan", ["Write the plan done"]]);
+  }, 60_000);
+
+  test("the person stops the session: its agent stops with it, and does nothing more", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    const { id, folder } = await start(w, "hello");
+    await w.host.sendUser(id, { text: sendOff(["HOLD", call("Write", { file_path: join(folder, "plan.md"), content: "no" })]), device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => w.host.get(id)?.subagents?.[0]?.state === "running", "the agent at work");
+    await w.host.interrupt(id);
+    await waitFor(() => w.host.get(id)?.status === "idle", "the session at rest");
+    api.release();
+    await say(w, id, "And now?");
+    expect([existsSync(join(folder, "plan.md")), w.host.get(id)?.subagents?.[0]?.state]).toEqual([false, "failed"]);
+  }, 60_000);
+
+  test("at read-only its agents change nothing either", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    w.level = "read-only";
+    const { id, folder } = await start(w, "hello");
+    await say(w, id, sendOff([call("Write", { file_path: join(folder, "plan.md"), content: "a plan" })]));
+    expect([calls(w, id).map((c) => c.title.split(" ")[0]), existsSync(join(folder, "plan.md"))]).toEqual([["Agent", "Write"], false]);
+  }, 60_000);
+
+  commandTest("its agent's command runs in the chat's folder with no card, and reads no other file of the person's", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    w.level = "ask";
+    const letter = put(join(w.userHome, "Documents", "letter.txt"), "dear-aunt");
+    const { id, folder } = await start(w, "hello");
+    await say(w, id, sendOff([call("Bash", { command: `echo here > made.txt; cat '${letter}'; true` })]));
+    expect([readFileSync(join(folder, "made.txt"), "utf8"), JSON.stringify(api.asked).includes("dear-aunt"), w.approvals.cards().length]).toEqual(["here\n", false, 0]);
+  }, 60_000);
+
+  test("in a coding session at ask, its agent's change asks on a card of that session", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    w.level = "ask";
+    const { sessionId: id } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, computer: "Studio", root: "home/Studio/project1", prompt: "hello", model: MODEL });
+    await waitFor(() => ends(w, id) === 1, "the first turn");
+    await w.host.sendUser(id, { text: sendOff([call("Write", { file_path: join(w.project, "plan.md"), content: "a plan" })]), device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    const card = await waitFor(() => w.approvals.cards()[0], "the card");
+    expect([card.session, existsSync(join(w.project, "plan.md"))]).toEqual([id, false]);
+    const frame = w.approvals.frameChannel(card.id)!;
+    await w.approvals.answer(card.id, { optionId: card.options.find((o) => o.kind === "approve")!.id, hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: w.clock.now() } }, { role: "app" });
+    await waitFor(() => ends(w, id) === 2, "the turn");
+    expect(readFileSync(join(w.project, "plan.md"), "utf8")).toBe("a plan");
   }, 60_000);
 
   test("at read-only it changes nothing", async () => {
