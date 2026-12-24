@@ -74,8 +74,9 @@ const call = async (t: CoreToolDef, input: Record<string, unknown>, o: { refusal
   const started = Date.now();
   const r = await t.run(input, o.signal === undefined ? undefined : { signal: o.signal });
   // A background start says "started", never "ok": it answers before its launch is known (the standard-user job's
-  // fail-closed check counts every "-> ok" as a command that ran).
-  const how = r.isError ? "error" : input.run_in_background === true ? "started" : "ok";
+  // fail-closed check counts every "-> ok" as a fenced command that ran). One approved to run as the person has no fence to
+  // fail closed: it runs in any session, and its line says what it is.
+  const how = r.isError ? "error" : input.run_in_background === true ? "started" : input.dangerouslyDisableSandbox === true ? "ok as the person" : "ok";
   console.log(`[e2e] ${t.name} ${JSON.stringify(input.command).slice(0, 120)} -> ${how} in ${Date.now() - started} ms: ${r.text.slice(0, 300).replace(/\s+/g, " ")}`);
   if (o.refusal !== true) expect(r.text).not.toContain("was refused:");
   return r;

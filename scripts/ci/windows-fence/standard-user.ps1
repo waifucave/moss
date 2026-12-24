@@ -217,8 +217,9 @@ if ($left.Count -gt 0) { Write-Output "left after forget and remove: $($left -jo
 # srt-win's patch 0002 opens the global BaseNamedObjects there and goes on without its grant.
 # In the user's own session the runner can't host it, and every launch must fail CLOSED: the runner's one interactive
 # session is the administrator's, and srt-win's broker must own the session's BaseNamedObjects (0xC0000022 in another
-# user's), so a standard user's own logon is an owner live check. No command may run there at all (one that ran would
-# print "-> ok"; one refused by the fence it ran under would print the fence's own error, not srt-win's).
+# user's), so a standard user's own logon is an owner live check. No fenced command may run there at all (one that ran would
+# print "-> ok"; one refused by the fence it ran under would print the fence's own error, not srt-win's). A command approved to
+# run as the person has no fence and does run: "-> ok as the person", in one row of suite-c, which this pass never reached before the suite was in parts.
 function Assert-FailedClosed([string]$Text, [string]$Where, [string]$Known) {
   if (-not ($files | Where-Object { $Text -notmatch "(?m)^$([regex]::Escape($_.marker))=0" })) { Write-Output "every file of the part passed as the standard user $Where"; return }
   $ran = @([regex]::Matches($Text, "\[e2e\] (Bash|PowerShell) .* -> ok in") | Where-Object { $_ }) + @([regex]::Matches($Text, "\[auto\] [^\r\n]*: ran \(") | Where-Object { $_ })

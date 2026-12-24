@@ -37,9 +37,9 @@ export const FENCE_FILES: readonly FenceFile[] = [
   // Lane PW3: the person's Read deny rules in the shells of bots, their children, a routine and another environment.
   { path: e2e("win-bots-read-rules"), marker: "bots-read-rules", timeoutMs: HALF_HOUR, fails: "the Read rules in bots' shells failed", slices: [{ part: "bots" }] },
   // Lane M16: a bot's command the person allowed, run by MOSS in the background, writes in the bot's folder and is refused outside its reach.
-  { path: "test/fence/approved-run-fence.test.ts", marker: "approved-run", timeoutMs: HALF_HOUR, fails: "a command the person allowed didn't write in the bot's folder, or wasn't refused outside its reach,", slices: [{ part: "bots" }] },
+  { path: "test/fence/approved-run-fence.test.ts", marker: "approved-run", timeoutMs: HALF_HOUR, fails: "a command the person allowed didn't write in the bot's folder, or wasn't refused outside its reach,", slices: [{ part: "home" }] },
   // Lane PW2: a pool account's loopback.
-  { path: e2e("win-loopback"), marker: "loopback", timeoutMs: HALF_HOUR, fails: "a bot's loopback rows failed", slices: [{ part: "folders" }] },
+  { path: e2e("win-loopback"), marker: "loopback", timeoutMs: HALF_HOUR, fails: "a bot's loopback rows failed", slices: [{ part: "loopback" }] },
   // Lane PW: a fenced command's PATH and tools, and the write roots' run-later folders, links and forgets.
   { path: e2e("win-path"), marker: "win-path", timeoutMs: HALF_HOUR, fails: "the PATH and write-root rows failed", slices: [
     { part: "path" },
@@ -51,7 +51,7 @@ export const FENCE_FILES: readonly FenceFile[] = [
   // Lane PW2: the person's Read deny rules in a coding session's Bash.
   { path: e2e("win-read-rules"), marker: "read-rules", timeoutMs: HALF_HOUR, fails: "the person's Read deny rules failed in a coding session's Bash", slices: [{ part: "path" }] },
   // Lane PW3: a bot's file tools at a path that goes through a junction in its scratch.
-  { path: e2e("win-tool-junction"), marker: "tool-junction", timeoutMs: HALF_HOUR, fails: "the file tools through a junction rows failed", slices: [{ part: "path" }] },
+  { path: e2e("win-tool-junction"), marker: "tool-junction", timeoutMs: HALF_HOUR, fails: "the file tools through a junction rows failed", slices: [{ part: "folders" }] },
   // The suite itself. Its rows run in the administrator's job too (`e2e` in the workflow), in the same parts.
   { path: e2e("win-fenced"), marker: "win-fenced", timeoutMs: 900_000, fails: "the fenced suite failed", slices: [
     { part: "suite-a" },
