@@ -1086,7 +1086,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         });
         closers.push(() => library.close());
         const filesOf = (): NamedFilesDeps => namedFilesDeps({
-          history: (id) => s.host.history(id), mossHome: input.mossHome, userHome: input.userHome, computer: runner.self, own: own.dir, ...(replyRefusalOf === undefined ? {} : { refusal: replyRefusalOf }),
+          history: (id) => s.host.history(id), mossHome: input.mossHome, userHome: input.userHome, computer: runner.self, own: own.dir, out: (computer) => elsewhere.out(computer), ...(replyRefusalOf === undefined ? {} : { refusal: replyRefusalOf }),
         }, s.host, (computer, q) => elsewhere.askFile(computer, q));
         Object.assign(input.handlers, laneMethodHandlers(libraryMethods({ library, files: filesOf, own, localDevice: links?.key.id ?? "local" })));
         // What the runtime keeps of an agent that ran on another environment, once its session is deleted here (deletion/placed.ts).
@@ -1107,7 +1107,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         closers.push(() => { if (placedAgain !== undefined) clearTimeout(placedAgain); });
         if (links) closers.push(links.transport.watch((v) => { const c = v.up ? links!.registry.get(v.peer)?.computer : undefined; if (c !== undefined) settlePlaced(c); }));
         const made = s.methods({ localDevice: links?.key.id ?? "local", there: elsewhere,
-          deletion: { there: { up: isUp, delete: (computer, id) => elsewhere.delete(computer, id) }, gone: (ids) => { for (const id of ids) library.forget(id); }, placed },
+          deletion: { there: { up: isUp, out: (computer) => elsewhere.out(computer), delete: (computer, id) => elsewhere.delete(computer, id) }, gone: (ids) => { for (const id of ids) library.forget(id); }, placed },
           ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) });
         Object.assign(input.handlers, laneMethodHandlers(made));
         // The session panels' reads: a coding session's or an agent's changes (its folder on this computer, through the

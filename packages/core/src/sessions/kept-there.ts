@@ -9,6 +9,7 @@
 //   whichever computer the person is at, reachable or not, and go both ways: each with its time, the last change wins.
 import { z } from "zod";
 import { carried, DeviceId, MOSS_METHODS, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
+import { awayError, awayWords, type OutOf } from "../links/away";
 import { CONTRACT_ERROR_CODES, ContractError, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
 import { MethodError, type MethodHandler } from "../rpc/handler";
 import type { DurableSessionHost, HandedMeta, ToldSession } from "./durable-host";
@@ -29,9 +30,6 @@ export type KeptAct = z.infer<typeof KeptAct>;
 
 /** A session that has just begun there is listed here a moment later. */
 const LIST_WAIT_MS = 3_000;
-const awayWords = (computer: string, thing: string): string => `${computer} can't be reached now${thing === "environment" ? "" : `, and this ${thing} is there`}. Try again when it is back.`;
-/** The same for one that isn't among the person's devices any more: nothing brings it back but a new pairing. */
-const outWords = (computer: string, thing: string): string => `${computer} isn't one of your environments any more${thing === "environment" ? "" : `, and this ${thing} is there`}.`;
 
 /** What the keeper of a session is asked over the link (`agents/places.ts`). */
 export type ThereCall = "session.act" | "session.file" | "session.made" | "session.delete" | "picture.put" | "file.put";
@@ -54,7 +52,7 @@ export interface KeptThereOptions {
   others?(): string[];
   up?(computer: string): boolean;
   /** Whether it was one of the person's environments and isn't any more. */
-  out?(computer: string): boolean;
+  out?: OutOf;
   log?(line: string): void;
 }
 
@@ -78,6 +76,8 @@ export class KeptThere {
   /** The person's other environments, and whether one can be asked now. */
   others(): string[] { return this.asks ? this.o.others?.() ?? [] : []; }
   linked(computer: string): boolean { return this.o.up?.(computer) === true; }
+  /** Whether it was one of the person's environments and isn't any more. */
+  out(computer: string): boolean { return this.o.out?.(computer) === true; }
 
   /** The other environment that keeps and runs this session; undefined for one kept here. */
   keeper(id: string): string | undefined { return this.o.host.runsElsewhere(id) ? this.o.host.get(id)?.computer : undefined; }
@@ -104,7 +104,7 @@ export class KeptThere {
     if (!(await listedHere(host, id, this.o.waitMs))) throw new ContractError("not_found", `That session can't be opened from here now. Open it on ${computer}.`);
     if (host.get(id)?.listed !== true || this.o.fetch === undefined) return;
     // (Pressed there, so that it can't come is said there.)
-    try { await this.o.fetch(computer, id); } catch { throw new ContractError("computer_offline", `${computer} can't be reached now.`, { about: "environment" }); }
+    try { await this.o.fetch(computer, id); } catch { throw new ContractError("computer_offline", awayWords(computer, { out: this.o.out, there: "this session is there" }), { about: "environment" }); }
   }
   /** Opened while their environment was away. */
   readonly #wanted = new Set<string>();
@@ -125,7 +125,7 @@ export class KeptThere {
 
   /** The act done on `computer`, or a sentence saying it can't be reached. */
   act(computer: string, act: KeptAct, thing = "session"): Promise<unknown> {
-    return this.ask(computer, "session.act", act).catch((err: unknown) => { throw err instanceof ContractError && err.code === "computer_offline" ? new ContractError("computer_offline", (this.o.out?.(computer) === true ? outWords : awayWords)(computer, thing)) : err; });
+    return this.ask(computer, "session.act", act).catch((err: unknown) => { throw err instanceof ContractError && err.code === "computer_offline" ? awayError(computer, { out: this.o.out, ...(thing === "environment" ? {} : { there: `this ${thing} is there` }) }) : err; });
   }
 
   /** The person's message to a session `computer` runs. */
