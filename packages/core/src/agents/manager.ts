@@ -100,6 +100,7 @@ import { redactDeep, AgentTranscript, type AgentRecordFile } from "./transcript"
 import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remote";
 import type { StallWatchdog } from "./watchdog";
 import { StepTimer } from "./start-timing";
+import { failedToOpen, heardInLog, NOT_OPENED_AGAIN } from "./heard";
 import { RESERVED_BACKEND_IDS } from "./plugin-backends";
 import { secretPlaceOf } from "../fence/secret-reads";
 import { homeTreePath, sessionScratchDir } from "../bots/paths";
@@ -441,6 +442,8 @@ export interface RemoteAgentEntry {
   promptOf(input: TurnInput): Promise<{ text: string; images?: PromptPicture[] }>;
   /** The agent's own session id, once it started there. */
   started(agentSessionId: string): void;
+  /** Whether the agent has said anything on the saved session the record names. */
+  heard(): boolean | undefined;
   /** The plugin whose backend runs it there, as that computer said at its first open. */
   pinned(pluginId: string): void;
   /** The session ended: its records go. */
@@ -1216,10 +1219,19 @@ export class AgentManager {
       promptOf: (input) => promptOf(input, (id) => this.#o.host.get(id)?.title),
       started: (agentSessionId) => {
         if (r.daemon.agentSessionId === agentSessionId) return;
-        r.daemon = { ...r.daemon, agentSessionId };
+        const { heard: _of, ...before } = r.daemon;
+        r.daemon = { ...before, agentSessionId };
         writeAgentRecord(this.#o.home, r.daemon);
         r.record = { ...r.record, agentSessionId };
         r.transcript.writeRecord(r.record);
+      },
+      heard: () => {
+        if (r.daemon.agentSessionId === undefined || r.daemon.heard !== undefined) return r.daemon.heard;
+        const heard = this.#saidOn(id, r.daemon.agentSessionId);
+        if (!heard) return false;
+        r.daemon = { ...r.daemon, heard };
+        if (!preparing || this.#remote.has(id)) writeAgentRecord(this.#o.home, r.daemon);
+        return true;
       },
       pinned: (pluginId) => {
         if (r.daemon.pluginId === pluginId) return;
@@ -1272,7 +1284,8 @@ export class AgentManager {
     const daemon: DaemonAgentRecord = {
       v: 1, sessionId: o.id, backend: backend.id, computer: this.#o.computer, root: o.root, startedAt: this.#o.clock.now(), ...who,
       ...(o.level === undefined ? {} : { level: o.level }), ...(o.chosen === undefined ? {} : { chosen: o.chosen }),
-      ...(o.reattach === undefined ? {} : { agentSessionId: o.reattach }),
+      // (A computer from before the mark doesn't say: such a session begins afresh when it can't be opened, as it did.)
+      ...(o.reattach === undefined ? {} : { agentSessionId: o.reattach, heard: o.heard === true }),
       ...(o.visual === true ? { visual: true as const } : {}), ...(o.folders === undefined ? {} : { folders: o.folders }), ...(o.style === undefined ? {} : { style: o.style }), ...(o.compactAt === undefined ? {} : { compactAt: o.compactAt }), ...(o.compactSize === undefined ? {} : { compactSize: o.compactSize }),
     };
     const record: AgentRecordFile = {
@@ -1299,8 +1312,8 @@ export class AgentManager {
     const read = readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
     if (view?.root === undefined || read.kind !== "ok") throw new ContractError("refused", "The session's record can't be read.");
     const before = read.record;
-    const { agentSessionId, ...rest } = before;
-    const after: DaemonAgentRecord = { ...rest, computer: to.computer, root: to.root, ...(to.fresh || agentSessionId === undefined ? {} : { agentSessionId }) };
+    const { agentSessionId, heard, ...rest } = before;
+    const after: DaemonAgentRecord = { ...rest, computer: to.computer, root: to.root, ...(to.fresh || agentSessionId === undefined ? {} : { agentSessionId, ...(heard === undefined ? {} : { heard }) }) };
     const set = (r: DaemonAgentRecord): SessionView => {
       markMoving(this.#o.home, before, after);
       const v = host.update(id, { computer: r.computer, root: r.root });
@@ -1361,7 +1374,7 @@ export class AgentManager {
     const read = readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
     if (read.kind !== "ok") throw new ContractError("refused", "The session's record can't be read.");
     // (Its bridge keeps its name, which the conversation it goes on from names its tools by.)
-    const { agentSessionId: _was, fork: _fork, first: _first, ...rest } = read.record;
+    const { agentSessionId: _was, heard: _said, fork: _fork, first: _first, ...rest } = read.record;
     writeAgentRecord(this.#o.home, { ...rest, sessionId: as, ...(agentSessionId === undefined ? {} : { agentSessionId }), ...o });
   }
 
@@ -2181,6 +2194,11 @@ export class AgentManager {
     const t = new StepTimer();
     try {
       return await this.#startAgentTimed(e, reattach, t, warm);
+    } catch (err) {
+      this.#o.log?.(`[agents] ${e.id}: ${e.backend.id} ${reattach === undefined ? "didn't start" : "couldn't open its saved session"}: ${(err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").slice(0, 500)}`);
+      // The saved session is kept, and the next message tries it again (`#reattachOf`): the person is told that, not the program's words.
+      if (reattach !== undefined && failedToOpen(err) && this.#reattachOf(e, reattach.agentSessionId) !== undefined) throw new ContractError("failed", NOT_OPENED_AGAIN);
+      throw err;
     } finally {
       // One line a start, whether it ended well or not: where the time went before the agent's first answer.
       this.#o.log?.(`[agents] ${e.id}: ${e.backend.id} ${warm ? "warm " : ""}${reattach === undefined ? "" : "reattached "}${t.line()}`);
@@ -2265,7 +2283,7 @@ export class AgentManager {
     const pid = (session as { pid?: number }).pid;
     if (pid) this.#o.tokens.bind(e.id, pid);
     const { fork: _begun, ...daemon } = e.daemon;
-    e.daemon = { ...daemon, agentSessionId: session.agentSessionId, bridge: e.serverName };
+    e.daemon = { ...daemon, agentSessionId: session.agentSessionId, bridge: e.serverName, ...(reattach !== undefined ? {} : { heard: fork !== undefined }) };
     // The computer that keeps the session keeps the record of an agent run for it.
     if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
     e.record = { ...e.record, agentSessionId: session.agentSessionId };
@@ -2276,6 +2294,10 @@ export class AgentManager {
     session.onEvent((ev) => {
       if (ev.type !== "text" && ev.type !== "thought" && ev.type !== "tool_call" && ev.type !== "usage") return;
       e.heard = true;
+      if (e.daemon.heard !== true && ev.type !== "usage") {
+        e.daemon = { ...e.daemon, heard: true };
+        if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
+      }
       if (e.daemon.first === undefined || !e.driver.busy()) return;
       const { first: _said, ...told } = e.daemon;
       e.daemon = told;
@@ -3304,9 +3326,15 @@ export class AgentManager {
   }
 
   /** How an agent opened again takes up its session: by its history when it has one, and afresh when it has said nothing yet
-   *  (a session whose first turn is only beginning has no history, and resuming one fails before the new process starts). */
+   *  (a session whose first turn is only beginning has no history, and resuming one fails before the new process starts). An agent not
+   *  running here yet has its history from before: its record says so (`heard`), or the session's own. */
   #reattachOf(e: Entry, agentSessionId: string): { agentSessionId: string } | undefined {
-    return e.heard === true ? { agentSessionId } : undefined;
+    return (e.heard ?? e.daemon.heard ?? this.#saidOn(e.id, agentSessionId)) ? { agentSessionId } : undefined;
+  }
+
+  /** The session's own record: its agent said something on the saved session. One that can't be read counts as said: nothing is given up for it. */
+  #saidOn(id: string, agentSessionId: string): boolean {
+    try { return heardInLog(this.#o.host.history(id), agentSessionId); } catch { return true; }
   }
 
   /** What the person is told at a turn's start when their agent keeps the tool list it started with (`next-session`):

@@ -93,6 +93,8 @@ const OpenParams = z.object({
   id: AgentId, backend: z.string().min(1).max(128), root: TreePath, projectMember: z.literal(true).optional(),
   bot: BotId.optional(), parent: SessionId.optional(), level: Level.optional(), chosen: Level.optional(),
   model: Model.optional(), effort: Model.optional(), reattach: z.string().min(1).max(256).optional(),
+  /** With `reattach`: the agent has said something on that saved session, so it is never replaced by an empty one. */
+  heard: z.boolean().optional(),
   /** On a re-open: the plugin whose backend ran it, which must still be the one (#233's review). */
   pluginId: z.string().min(1).max(256).optional(), visual: z.literal(true).optional(),
   /** What the person gave the session, which its opener keeps: more folders there, an answer style, where its conversation is made short. */
@@ -1268,7 +1270,7 @@ export class RemoteAgentDriver implements SessionDriver {
       ...(e.bot === undefined ? {} : { bot: e.bot }), ...(e.parent === undefined ? {} : { parent: e.parent }),
       ...(e.level === undefined ? {} : { level: e.level }), ...(e.daemon.chosen === undefined ? {} : { chosen: e.daemon.chosen }),
       ...(e.model === undefined ? {} : { model: e.model }), ...(e.effort === undefined ? {} : { effort: e.effort }),
-      ...(e.daemon.agentSessionId === undefined ? {} : { reattach: e.daemon.agentSessionId }),
+      ...(e.daemon.agentSessionId === undefined ? {} : { reattach: e.daemon.agentSessionId, heard: e.heard() === true }),
       ...(e.daemon.pluginId === undefined ? {} : { pluginId: e.daemon.pluginId }), ...(e.daemon.visual === true ? { visual: true } : {}),
       ...(e.daemon.folders === undefined ? {} : { folders: e.daemon.folders }), ...(e.daemon.style === undefined ? {} : { style: e.daemon.style }), ...(e.daemon.compactAt === undefined ? {} : { compactAt: e.daemon.compactAt }), ...(e.daemon.compactSize === undefined ? {} : { compactSize: e.daemon.compactSize }),
     });
