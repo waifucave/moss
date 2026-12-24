@@ -34,7 +34,8 @@ export interface BotDeletionMethodsDeps {
 }
 
 export async function deleteBot(deps: BotDeletionMethodsDeps, id: string): Promise<void> {
-  const as = (ids: string[]) => ids.map((s) => ({ id: s, bot: id, kind: "bot" }));
+  // (Its main conversation is always among them: with it goes the bot's scratch folder.)
+  const as = (ids: string[]) => [...new Set([mainSessionIdFor(id), ...ids])].map((s) => ({ id: s, bot: id, kind: "bot" }));
   const at = deps.now?.() ?? Date.now();
   // Before anything goes: sync never brings back its memory or its sessions; its main conversation's id is reused by a
   // bot made again with this id, so there only what was written before now is refused.

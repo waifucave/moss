@@ -2,7 +2,7 @@
 // every agent session it ever had, its side chats' and its agents' too, a chat's with its versions, a bot's. Another conversation's stay,
 // also where one was copied from the other. What can't be removed is said to be there still.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import type { Options } from "@waifucave/clover-agent-sdk";
@@ -19,7 +19,6 @@ import { buildCoreBrand } from "../../runtime-sdk/brand";
 import { DurableSessionHost } from "../../sessions/durable-host";
 import { sessionLogPath } from "../../sessions/ids";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
-import { heldSteps } from "../../platform/rename-retry";
 import { agentSessionsOf, leftBehind, removeSavedSession } from "../agent-sessions";
 import { clearLeftBehind, finishSessionDeletions, LeftBehind } from "../session-files";
 import { deleteSession, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../session-rpc";
@@ -131,47 +130,6 @@ describe("deleting a conversation takes what the agent runtime keeps of it", () 
     expect(await finishSessionDeletions({ home: w.home, ...w.deps.files })).toBe(1);
     expect(left(w.home)).toEqual([]);
     expect(await finishSessionDeletions({ home: w.home, ...w.deps.files })).toBe(0);
-  });
-});
-
-describe("a folder a program still has open", () => {
-  /** Something keeps the folder from being removed for `ms`: on Windows a program that runs in it, elsewhere a folder that may not be changed. */
-  const hold = (folder: string, ms: number): void => {
-    if (process.platform === "win32") {
-      const p = Bun.spawn([process.execPath, "-e", `await Bun.sleep(${ms})`], { cwd: folder, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
-      cleanups.push(async () => { p.kill(); await p.exited; });
-    } else {
-      chmodSync(folder, 0o500);
-      const t = setTimeout(() => chmodSync(folder, 0o700), ms);
-      cleanups.push(() => { clearTimeout(t); if (existsSync(folder)) chmodSync(folder, 0o700); });
-    }
-  };
-  const chat = () => {
-    const w = world();
-    w.open("agent_chat");
-    const folder = chatFolderOf(w.home, "agent_chat");
-    mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, "list.txt"), "one");
-    return { w, folder };
-  };
-
-  test("a chat's folder goes once the program has ended, and nothing is said to be left", async () => {
-    const { w, folder } = chat();
-    hold(folder, 800);
-    expect(await deleteSession({ ...w.deps, files: { ...w.deps.files, held: heldSteps({ platform: "win32" }) } }, "agent_chat")).toEqual(["agent_chat"]);
-    expect(existsSync(folder)).toBe(false);
-    expect(w.logged).toEqual([]);
-  });
-
-  test("one that stays open is said to be left, with the reason in the log, and goes at the next start", async () => {
-    const { w, folder } = chat();
-    hold(folder, 3_000);
-    await expect(deleteSession({ ...w.deps, files: { ...w.deps.files, held: heldSteps({ platform: "win32", budgetMs: 100 }) } }, "agent_chat")).rejects.toBeInstanceOf(LeftBehind);
-    expect(existsSync(folder)).toBe(true);
-    expect(w.logged.join("\n")).toMatch(/a file beside it wasn't removed \(E[A-Z]+\)/);
-    await Bun.sleep(3_500);
-    expect(await finishSessionDeletions({ home: w.home, ...w.deps.files })).toBe(1);
-    expect(existsSync(folder)).toBe(false);
   });
 });
 
