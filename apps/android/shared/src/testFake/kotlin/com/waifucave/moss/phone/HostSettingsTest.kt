@@ -315,7 +315,10 @@ class HostSettingsTest {
         for (i in lines.fetchSemanticsNodes().indices) {
             val drawn = mutableListOf<TextLayoutResult>()
             lines[i].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(drawn) }
-            assertFalse(drawn.first().layoutInput.text.text, drawn.first().hasVisualOverflow)
+            val d = drawn.first(); val last = d.lineCount - 1; val words = d.layoutInput.text.text
+            assertEquals(words, words.length, d.getLineEnd(last))
+            assertFalse(words, d.isLineEllipsized(last))
+            assertTrue("$words is inside its place", (0..last).all { d.getLineRight(it) <= d.size.width + 1 } && d.getLineBottom(last) <= d.size.height + 1)
         }
         compose.onNodeWithText("Phone · Online now", useUnmergedTree = true).assertExists()
     }
