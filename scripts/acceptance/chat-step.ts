@@ -14,6 +14,15 @@ const START_BOX = ".cv-start__field";
 const MADE = "eggs and flour";
 const FIRST = "ACCEPTANCE-TAG-PLAINBREAD", ANEW = "ACCEPTANCE-TAG-SWEETBREAD";
 
+/** The conversation's rows in their order, those far out of view too: a row off screen isn't laid out (`content-visibility`), and `innerText` leaves it out. */
+export const ROWS_JS = "(() => { const rows = [...document.querySelectorAll('.cl-conv__unit')].filter((u) => u.checkVisibility()); return rows.length === 0 ? '' : JSON.stringify(rows.map((u) => u.textContent)); })()";
+
+/** Whether `line` stands in the conversation once more than the `before` times it did, with an answer under it, below `answered`. */
+export function toldOnce(text: string, line: string, before: number, answered: string): boolean {
+  const last = text.slice(text.lastIndexOf(answered) + answered.length).split(line);
+  return text.includes(answered) && text.split(line).length - 1 === before + 1 && last.length === 2 && last[1]!.includes("ACCEPTANCE-REPLY-OK");
+}
+
 export async function chatStep(ctx: ExampleCtx): Promise<string> {
   const { cdp, rpc } = ctx;
   const done: string[] = [];
@@ -64,9 +73,25 @@ export async function chatStep(ctx: ExampleCtx): Promise<string> {
     await picture(ctx, "chat-by-itself");
     await rest(one);
     done.push("a command that ended after its turn brought the agent's answer by itself");
+    // An agent it sends off works in the background: the next message is answered meanwhile, and what the agent did is told by itself. (Its order is spelled
+    // so that the pretend model doesn't take it for the session's own.)
+    // (And long, so the line of the command before is far out of view by the end, whatever this environment is called.)
+    const order = `ACCEPTANCE-CALL Bash ${JSON.stringify({ command: "sleep 12 && printf plan > plan.txt", description: `Write the plan down${", and every step of it".repeat(30)}` })}`;
+    const sent = JSON.stringify({ description: "Write the plan", prompt: order, subagent_type: "general-purpose" }).replace("ACCEPTANCE-CALL", "ACCEPTANCE\\u002dCALL");
+    await rpc.request("session.send", { id: first, message: { text: `ACCEPTANCE-CALL Agent ${sent}`, clientMessageId: crypto.randomUUID() } });
+    await shows("Started an agent");
+    await rest(one);
     await rpc.request("session.send", { id: first, message: { text: FIRST, clientMessageId: crypto.randomUUID() } });
     await shows(`ACCEPTANCE-REPLY-OK ${FIRST}`);
     await rest(one);
+    await picture(ctx, "chat-agent-away");
+    if (existsSync(join(folder(one), "plan.txt"))) fail("the agent was done before the next message was answered, so this showed nothing");
+    await until("the file the agent wrote", 90_000, () => (existsSync(join(folder(one), "plan.txt")) ? true : undefined));
+    const spoken = async () => (await seen(ROWS_JS)).map((x) => (JSON.parse(x.says) as string[]).join("\n"));
+    await until("what the agent did, told by itself", 60_000, async () => ((await spoken()).some((t) => toldOnce(t, AFTER, 1, `ACCEPTANCE-REPLY-OK ${FIRST}`)) ? true : undefined), async () => (await spoken()).map((t) => t.slice(-600)).join(" | "));
+    const laidOut = (await talk()).split(AFTER).length - 1;
+    await rest(one);
+    done.push(`an agent worked in the background while the next message was answered, wrote its file in the chat's folder, and its end was told by itself, once (${laidOut} of the 2 lines "${AFTER}" near enough to the view to be laid out)`);
     // (Every message of the person's has an Edit: the last one's, scrolled to as a person does.)
     const { doc, x, y } = await until("Edit, under the last message", 30_000, async () => {
       for (const d of await treeDocs(cdp)) {

@@ -62,6 +62,30 @@
           }
         ]
       }
+    ],
+    "moss.voice.conversations": [
+      {
+        "id": "fish-audio",
+        "name": "Fish Audio",
+        "talk": "talk",
+        "ready": "ready",
+        "models": [
+          {
+            "id": "live-3",
+            "title": "Live 3",
+            "words": "agent",
+            "detail": "$1 an hour",
+            "help": "It speaks the agent's own words: English, Chinese, Japanese, Spanish, Portuguese, French, German and Korean. $1 an hour on your own Fish Audio account (as of 23 December 2026), beside what the agent costs."
+          },
+          {
+            "id": "realtime-1-mini",
+            "title": "Realtime 1 mini",
+            "words": "itself",
+            "detail": "$1.20 an hour",
+            "help": "It talks by itself and hands work to the agent. $1.20 an hour (as of 23 December 2026), beside what the agent costs. Its maker has tried it in English only."
+          }
+        ]
+      }
     ]
   }
 }

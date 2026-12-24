@@ -15,6 +15,7 @@ import { API_CALLS, type ApiCallInfo, type ApiCallPath } from "@waifucave/moss-p
 import { createApiRouter } from "../api/router";
 import { apiHas, apiMember, HARMLESS_KEYS } from "../runtime";
 import { commandsApi } from "../../commands/views";
+import { talkApi } from "../../talks/doors";
 import { NotifyService } from "../../notify/service";
 import { modelPluginApiHandlers } from "../../runtime-sdk/model-plugins/plugin-api";
 import { areasParts } from "../api/areas";
@@ -56,6 +57,7 @@ function served(): Set<string> {
     outsideSpawnsApi(f),
     new PointMessages({ registry: { entries: () => [], points: () => [] } }).handlers(),
     new NotifyService({ registry: { entries: () => [] }, home: "/nonexistent" } as never).apiHandlers(),
+    talkApi(() => undefined as never),
     modelPluginApiHandlers(f),
     turnsApi(f),
     streamsApi(f),
@@ -139,7 +141,7 @@ describe("every call the catalog lists for host code is served", () => {
     expect([...list.matchAll(/^\s+"([a-z.]+[A-Za-z]*)": /gm)].map((m) => m[1]).sort()).toEqual([...INLINE].sort());
     const daemon = read("daemon.ts");
     // The notifier's, and a component's `plugins.install` through the user's install door (api/install.ts).
-    expect(daemon).toContain("handlers: [notify.apiHandlers(), pluginsInstallApi(() => componentInstall),");
+    expect(daemon).toContain("handlers: [notify.apiHandlers(), talkApi(() => talks), pluginsInstallApi(() => componentInstall),");
     expect(daemon).toContain("modelApi({");
     // confirmApi joins only when the host is given the broker (`approvals`): the daemon passes it, or every host half's
     // confirm and confirmCard answer "not served on this computer" (the acceptance's add-ons row found it, 2026-11-13).

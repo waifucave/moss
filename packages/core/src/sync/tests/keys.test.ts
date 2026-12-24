@@ -16,7 +16,7 @@ import { makeLinkCluster, recordFor, type ClusterDevice } from "../../links/test
 import { startKeySync } from "../../links/node";
 import type { NoticeInput } from "../../engine-notices/store";
 import { keyItemDisplayName, keyItemKind, pluginSignInsOf } from "../key-items";
-import { notifyingSecretStore, type KeySync, type NotifyingSecretStore } from "../keys";
+import { KeySync, notifyingSecretStore, type NotifyingSecretStore } from "../keys";
 
 const clock = new SystemClock();
 setDefaultTimeout(20_000);
@@ -407,6 +407,81 @@ describe("the person's keys across his environments", () => {
     await waitFor(() => laptop.notices.length > 0);
     expect(laptop.notices.map((n) => n.kind)).toEqual(["keys-removed-revoked"]);
     await waitFor(() => !readdirSync(join(laptop.home, "sync")).includes("keys-left.json"));
+  });
+
+  test("a copy the store calls removed but still holds is removed again, and only then said to be gone", async () => {
+    const w = await world(["Studio", "Laptop"], { leftRetryMs: 50 });
+    await w.link("Studio", "Laptop");
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await studio.named.set("anthropic:default", apiKey(DUMMIES[0]!));
+    await studio.named.set("openai:default", apiKey(DUMMIES[1]!));
+    await waitFor(() => ["openai:default", "anthropic:default"].every((n) => laptop.inner.items.has(n) && laptop.sync.stream.meta(`named:${n}`) !== undefined));
+    let kept = 2;
+    const del = laptop.inner.delete.bind(laptop.inner);
+    laptop.inner.delete = async (name) => (name === "openai:default" && kept-- > 0 ? true : del(name));
+    await studio.d.registry.revoke(laptop.d.id);
+    await waitFor(() => laptop.logs.some((l) => l.includes("openai:default is still here after it was removed; it is tried again")));
+    await waitFor(() => laptop.inner.items.size === 0);
+    await waitFor(() => laptop.notices.length === 2);
+    // The first notice names the one that went, the second the one that went later.
+    expect(laptop.notices.map((n) => n.text.includes(keyItemDisplayName(OPENAI)))).toEqual([false, true]);
+    await waitFor(() => !readdirSync(join(laptop.home, "sync")).includes("keys-left.json"));
+  });
+
+  test("a key that is on its way in as the environment learns of its removal isn't kept, and none is taken afterwards; its own stays", async () => {
+    const w = await world(["Studio", "Laptop"], { leftRetryMs: 50 });
+    await w.link("Studio", "Laptop");
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await laptop.named.set("exa-api-key", DUMMIES[2]!);
+    await waitFor(() => studio.inner.items.has("exa-api-key"));
+    // The Laptop's store takes its time with the key that arrives.
+    let write!: () => void;
+    const slow = new Promise<void>((r) => { write = r; });
+    let writing = false;
+    const set = laptop.inner.set.bind(laptop.inner);
+    laptop.inner.set = async (name, value) => { writing = true; await slow; return set(name, value); };
+    await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await waitFor(() => writing);
+    await studio.d.registry.revoke(laptop.d.id);
+    await waitFor(() => laptop.d.transport.link(studio.d.id).revokedByPeer);
+    write();
+    await waitFor(() => laptop.notices.some((n) => n.kind === "keys-removed-revoked"));
+    expect([...laptop.inner.items.keys()]).toEqual(["exa-api-key"]);
+    await studio.named.set("anthropic:default", apiKey(DUMMIES[1]!));
+    await laptop.sync.catchUp().catch(() => 0);
+    await Bun.sleep(150);
+    expect([...laptop.inner.items.keys()]).toEqual(["exa-api-key"]);
+  });
+
+  test("a key another of the person's environments brings again while the old copy is still to be removed stays", async () => {
+    const w = await world(["Studio", "Laptop", "Tower"], { leftRetryMs: 50 });
+    await w.link("Studio", "Laptop");
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    const tower = w.get("Tower");
+    await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await waitFor(() => laptop.inner.items.has("openai:default") && laptop.sync.stream.meta("named:openai:default") !== undefined);
+    const del = laptop.inner.delete.bind(laptop.inner);
+    laptop.inner.delete = async () => { throw new ContractError("busy", "not now"); };
+    await studio.d.registry.revoke(laptop.d.id);
+    await waitFor(() => laptop.logs.some((l) => l.includes("tried again")));
+    laptop.sync.close();
+    // It takes part again, with the Tower alone; the Studio stays away.
+    const again = await KeySync.start({
+      home: laptop.home, self: laptop.d.id, key: laptop.d.key, transport: laptop.d.transport, registry: laptop.d.registry, now: () => DAY + 60_000,
+      contract: laptop.contract, named: laptop.named, notices: { add: (n) => laptop.notices.push(n) }, scanEveryMs: 0, leftRetryMs: 50, log: (l) => laptop.logs.push(l),
+    });
+    stops.push(() => again.close());
+    await w.link("Tower", "Laptop");
+    for (let i = 0; i < 90; i++) w.tick(); // the Tower's key is the later one
+    await tower.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await waitFor(() => again.stream.meta("named:openai:default")?.by === tower.d.id);
+    laptop.inner.delete = del;
+    await waitFor(() => !readdirSync(join(laptop.home, "sync")).includes("keys-left.json"));
+    expect(laptop.inner.items.get("openai:default")).toBe(apiKey(DUMMIES[0]!));
+    expect(laptop.notices).toEqual([]);
   });
 
   test("an engine that stops before its copies are gone removes them at its next start, never offers them as its own, and keeps a key the person has set there since", async () => {

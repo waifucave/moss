@@ -2,13 +2,14 @@
 // kept up from there, so a long session is read whole only the first time its steps are asked for; the newest are kept.
 import type { SessionTaskStep } from "@waifucave/moss-protocol";
 import type { SessionRecord } from "../../contracts/session-host";
+import { SUBAGENT_ENDED_EVENT } from "../subagent-ended";
 
 export const STEPS_KEPT = 200;
 const PAGE = 500;
 const SESSIONS_KEPT = 200;
 
 interface Group { failed: number; count: number; steps: SessionTaskStep[] }
-interface Read { upto: number; own: Group; under: Map<string, Group>; open: Map<string, { group: Group; step: SessionTaskStep }>; busy?: Promise<void> }
+interface Read { upto: number; own: Group; under: Map<string, Group>; open: Map<string, { group: Group; step: SessionTaskStep; /** Of an agent in the background, by the call that sent it off. */ away?: string }>; busy?: Promise<void> }
 
 export interface StepLog {
   history(id: string, opts: { afterSeq: number; limit: number }): readonly SessionRecord[];
@@ -48,13 +49,17 @@ export class StepReader {
   }
 
   #take(r: Read, rec: SessionRecord): void {
-    // A turn's end closes what it left open: nothing is still running after it.
+    // A turn's end closes what it left open: nothing is still running after it but agents in the background, whose steps end with them.
     if (rec.type === "turn_ended") {
-      for (const [id] of r.open) this.#close(r, id, rec.ts, false);
+      for (const [id, o] of r.open) if (o.away === undefined) this.#close(r, id, rec.ts, false);
       return;
     }
     if (rec.type !== "driver") return;
     const e = rec.event;
+    if (e.type === SUBAGENT_ENDED_EVENT) {
+      for (const [id, o] of r.open) if (o.away !== undefined && o.away === e["id"]) this.#close(r, id, rec.ts, false);
+      return;
+    }
     const agent = e.type === "agent_tool_call";
     if (agent || e.type === "tool_call") {
       const id = str(agent ? e["id"] : e["callId"]);
@@ -70,7 +75,7 @@ export class StepReader {
       g.count++;
       g.steps.push(step);
       if (g.steps.length > STEPS_KEPT) g.steps.shift();
-      r.open.set(id, { group: g, step });
+      r.open.set(id, { group: g, step, ...(e["away"] === true && under !== undefined ? { away: under } : {}) });
       if (agent && (e["status"] === "completed" || e["status"] === "failed")) this.#close(r, id, rec.ts, e["status"] === "failed");
       return;
     }

@@ -164,6 +164,22 @@ describe("the view", () => {
     expect(container.querySelector(".cl-conv-call .cl-conv-call .cl-conv-result__range")?.textContent).toBe("Line 1");
   });
 
+  test("an agent sent into the background: its call has the words it was sent off with, its steps stand under it, and a step after the turn's end starts no turn", () => {
+    const sent = { type: "tool_call", callId: "a", name: "Agent", argsJson: JSON.stringify({ description: "Write the plan", prompt: "Write it." }), ts: NOW };
+    const away = { type: "tool_result", callId: "a", output: JSON.stringify({ status: "async_launched", agentId: "x", description: "Write the plan" }), ts: NOW };
+    const over = { type: "turn_completed", usage: { inputTokens: 1, outputTokens: 1 }, ts: NOW };
+    const step = [{ type: "tool_call", callId: "w", name: "Write", argsJson: JSON.stringify({ file_path: "/x/plan.md" }), parentCallId: "a", ts: NOW }, { type: "tool_result", callId: "w", output: "ok", ts: NOW }];
+    // Waited for: the turn runs while it works.
+    expect(project([sent, step[0]!]).turn?.running).toBe(true);
+    const { items, turn } = project([sent, away, over, ...step]);
+    expect([items.filter((i) => i.kind === "tool").length, turn?.running ?? false]).toEqual([1, false]);
+    const { container } = renderView({ items });
+    expect(container.querySelector(".cl-conv-tools__summary")?.textContent).toMatch(/Started an agent.*Write the plan/);
+    fireEvent.click(container.querySelector(".cl-conv-tools__summary")!);
+    expect(container.querySelector(".cl-conv-call__children")?.textContent).toContain("plan.md");
+    expect(container.querySelector("[data-result=agent]")?.textContent).toBe("Write the planIn the background");
+  });
+
   test("a pinned card leaves one waiting announcement without a second visible working row", async () => {
     const { container } = await renderSettled({ items: APPROVAL_PENDING, waitingStatus: true, turn: { running: true, phase: "waiting" } });
     expect(container.querySelector(".cl-conv__stack")).toBeTruthy();
@@ -290,6 +306,26 @@ describe("user and bot messages", () => {
     // The language label of a code block (model text beside the Copy button) is isolated.
     const code = renderView({ items: [bot(at(0, 1, 0), "```\u202Esh\nnpm test\n```")] });
     expect(code.container.querySelector(".cl-conv-code__lang bdi")).not.toBeNull();
+  });
+
+  test("in a coding session a link to a file and code that is one whole path open it, as they are written; an address never does, nor a command or a pattern", () => {
+    const onOpenLink = mock((_url: string) => undefined), onOpenFile = mock((_path: string) => undefined);
+    const text = "[shell](/Users/me/shop/src/shell.ts:12) [notes](docs/my%20notes.md) [plan](<docs/the plan.md>) [disk](file:///Users/me/a.txt) [win](C:/shop/a.txt) [line](shell.ts:12) "
+      + "[bad](javascript:alert(1)) [proto](//evil.example/x) [web](https://moss.dev/a) `/Users/me/shop/out` `~/shop/a b.txt` `/api/users` `~/bin/run --all` `/Users/me/*.ts` `npm test`\n\n```\n/Users/me/shop/out\n```";
+    const { container } = renderView({ items: [bot(at(0, 1, 0), text)], onOpenLink, onOpenFile });
+    const files = [...container.querySelectorAll<HTMLElement>("[data-file]")];
+    for (const f of files) fireEvent.click(f);
+    expect(onOpenFile.mock.calls.map((c) => c[0])).toEqual(["/Users/me/shop/src/shell.ts:12", "docs/my%20notes.md", "docs/the%20plan.md", "file:///Users/me/a.txt", "C:/shop/a.txt", "shell.ts:12", "/Users/me/shop/out", "~/shop/a b.txt"]);
+    expect(files.map((f) => f.title)).toEqual(onOpenFile.mock.calls.map((c) => c[0]));
+    fireEvent.keyDown(files[0]!, { key: "Enter" });
+    expect(onOpenFile).toHaveBeenLastCalledWith("/Users/me/shop/src/shell.ts:12");
+    for (const name of ["bad", "proto"]) expect(linkNamed(container, name).hasAttribute("data-blocked")).toBe(true);
+    expect(onOpenLink).not.toHaveBeenCalled();
+    fireEvent.click(linkNamed(container, "web"));
+    expect(onOpenLink).toHaveBeenCalledWith("https://moss.dev/a");
+    // Where nothing opens files (a bot's conversation), they are plain text.
+    const plain = renderView({ items: [bot(at(0, 2, 0), "[there](/Users/me/a.ts) `/Users/me/shop/out`")] });
+    expect([plain.container.querySelector("[data-file]"), linkNamed(plain.container, "there").hasAttribute("data-blocked")]).toEqual([null, true]);
   });
 
   test("one link rule: only absolute http, https and mailto reach the host; footnotes stay inside", () => {

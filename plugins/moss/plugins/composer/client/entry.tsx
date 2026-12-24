@@ -40,6 +40,7 @@ import { chatLevels, MOSS_LEVELS } from "./levels";
 import { isAway, planNote, type PlanReading, putAway, readAway } from "./plan-note";
 import { useHint, type HintId } from "./hints";
 import { S } from "./strings";
+import { useTalkHere } from "./talk-now";
 import type { ComposerActionId, ComposerBranches, ComposerFolders, ComposerGoBack, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting, ContextFill } from "./types";
 
 /** An environment's folders as one-use tokens and names (`agent.folders`): inside one, or its home with the ones used last. */
@@ -294,7 +295,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const added = useSpotEntries("composer.action", "*", { bot: props.bot }).entries.filter((e) => e.key !== undefined);
   const isMicKey = (key: string): boolean => key === "voice" || key.includes("talk");
   const micEntries = added.filter((e) => e.key !== undefined && isMicKey(e.key));
-  const addedEntries = added.filter((e) => e.key === undefined || !isMicKey(e.key));
+  // And its `conversation` key is the wave that opens a talk, beside the microphone.
+  const waveEntry = added.find((e) => e.key === "conversation");
+  const addedEntries = added.filter((e) => e.key === undefined || (!isMicKey(e.key) && e.key !== "conversation"));
   // A pick changes the session's own model: the session is read again after it, so the label says what the next turn runs on.
   const [rev, setRev] = useState(0);
   const loadedSession = useLoad(() => api.sessions?.get?.(props.session), [api, props.session, rev]);
@@ -470,14 +473,20 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // A side chat only reads, where its session works: the session's composer has the level and the place.
   const beside = session?.sideOf !== undefined;
   const lead = props.lead === true;
+  // The person speaks with a session aloud: this one or, said here too, another.
+  const titleOf = useCallback(async (id: string) => (await api.sessions?.get?.(id))?.title, [api]);
+  const talk = useTalkHere({
+    core, session: props.session, can: kind === "coding" && !beside && waveEntry !== undefined, titleOf,
+    ...(where !== undefined ? { environment: where } : {}), ...(props.onOpenSession !== undefined ? { onOpenSession: props.onOpenSession } : {}),
+  });
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
   const cardPending = cards.some((c) => c.session === props.session);
-  // Where the session can go on: the engine moves a coding session of the person's own that works here (no bot's task, no project's; a chat goes from its menu), so only that one's
+  // Where the session can go on: the engine moves a coding session of the person's own that works here (no bot's task, no project's session without its project; a chat goes from its menu), so only that one's
   // environment name opens a menu. The page itself is the one the sidebar's menu opens.
   const call = useCallback((method: string, params: unknown) => (core!.call as (m: string, p: unknown) => Promise<unknown>)(method, params), [core]);
   const goTo = props.onOpenSession;
   const move = useMoveSession({ call: core ? call : undefined, aside: cardPending, onOpen: (id) => { if (id !== props.session) goTo?.(id); } });
-  const own = core && goTo !== undefined && kind === "coding" && session !== undefined && session.bot === undefined && session.project === undefined && session.chat === undefined && session.archived !== true && computer?.link === "self";
+  const own = core && goTo !== undefined && kind === "coding" && session !== undefined && session.bot === undefined && (session.project === undefined || session.project.id === session.id) && session.chat === undefined && session.archived !== true && computer?.link === "self";
   // A chat another environment runs says so over its box, with the button that brings it here.
   const self = computers?.find((c) => c.link === "self")?.name;
   const runsThere = core && goTo !== undefined && session?.chat !== undefined && !beside && session.archived !== true && self !== undefined && where !== undefined && where !== self;
@@ -496,7 +505,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const moves = own === true && others.length > 0;
   const environments: ComposerProps["environments"] = !moves && begin === undefined ? undefined : {
     others,
-    ...(moves ? { onContinue: (name: string) => move.open(props.session, session?.title?.trim() || S.thisSession, name) } : {}),
+    ...(moves ? { onContinue: (name: string) => move.open(props.session, session?.title?.trim() || S.thisSession, name, session?.project !== undefined ? "project" : false) } : {}),
     ...(begin !== undefined ? { onNew: begin } : {}),
   };
   const current = session?.model;
@@ -975,6 +984,10 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       onAttach={attach}
       onAddFiles={addFiles}
       onRemoveAttachment={removeAttached}
+      {...(talk.wave !== undefined && waveEntry !== undefined
+        ? { wave: <Spot name="composer.action" spotKey="conversation" entry={`${waveEntry.pluginId}#${waveEntry.id}`} props={{ bot: props.bot, session: props.session, talk: talk.wave }} /> }
+        : {})}
+      {...(talk.now !== undefined ? { talk: talk.now } : {})}
       {...(micEntries.length > 0
         ? {
             mic: micEntries.map((e) => (

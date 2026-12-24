@@ -14,6 +14,8 @@ export interface SandboxMarks {
 }
 
 const SYNCHRONIZE = 0x0010_0000;
+/** What Windows reads by its address in the call under way: held here, so the collector leaves it until the next one. */
+let lent: unknown;
 const wide = (s: string) => Buffer.from(`${s}\0`, "utf16le");
 
 export function markSddl(ownerSid: string): string {
@@ -37,19 +39,23 @@ export function windowsMarks(ownerSid: string | null): SandboxMarks | undefined 
   const nameOf = (name: MarkName) => wide(`Global\\MOSS-sandbox-${ownerSid}-${name}`);
   return {
     hold(name) {
-      const sd = new BigUint64Array(1);
-      if ((a.ConvertStringSecurityDescriptorToSecurityDescriptorW!(ffiPtr(wide(markSddl(ownerSid))), 1, ffiPtr(sd), null) as number) === 0) return null;
+      const sd = new BigUint64Array(1), sddl = wide(markSddl(ownerSid)), called = nameOf(name);
+      lent = [sd, sddl, called];
+      if ((a.ConvertStringSecurityDescriptorToSecurityDescriptorW!(ffiPtr(sddl), 1, ffiPtr(sd), null) as number) === 0) return null;
       let h: bigint;
       try {
         const attributes = new BigUint64Array([24n, sd[0]!, 0n]); // SECURITY_ATTRIBUTES: its length, the descriptor, not inherited
-        h = BigInt(k.CreateMutexW!(ffiPtr(attributes), 0, ffiPtr(nameOf(name))) as bigint | number);
+        lent = [attributes, called];
+        h = BigInt(k.CreateMutexW!(ffiPtr(attributes), 0, ffiPtr(called)) as bigint | number);
       } finally { k.LocalFree!(sd[0]!); }
       if (h === 0n) return null;
       let held = true;
       return { release: () => { if (held) { held = false; k.CloseHandle!(h); } } };
     },
     there(name) {
-      const h = BigInt(k.OpenMutexW!(SYNCHRONIZE, 0, ffiPtr(nameOf(name))) as bigint | number);
+      const called = nameOf(name);
+      lent = called;
+      const h = BigInt(k.OpenMutexW!(SYNCHRONIZE, 0, ffiPtr(called)) as bigint | number);
       if (h === 0n) return false;
       k.CloseHandle!(h);
       return true;
@@ -76,18 +82,23 @@ export function elevatedGate(marks: SandboxMarks | undefined, token: string): El
   return {
     token,
     here: () => marks.there(`here-${token}`),
-    answer: (yes) => { if (yes) go = marks.hold(`go-${token}`); wait.release(); },
+    answer: (yes) => { if (yes) go = marks.hold(`go-${token}`) ?? marks.hold(`go-${token}`); wait.release(); },
     end: () => { wait.release(); go?.release(); },
   };
 }
 
-/** The elevated step's side: true once the engine said go; false when it said no, ended, or said nothing for `maxMs`. */
-export async function waitAtGate(marks: SandboxMarks | undefined, token: string, o: { maxMs?: number; pollMs?: number } = {}): Promise<boolean> {
+/** The elevated step's side: true once the engine said go; false when it said no, ended, or said nothing for `maxMs`. An app that
+ *  isn't seen at one look is looked for again for `sureMs`: a Repair the person allowed doesn't end on a single look. */
+export async function waitAtGate(marks: SandboxMarks | undefined, token: string, o: { maxMs?: number; pollMs?: number; sureMs?: number } = {}): Promise<boolean> {
   const here = marks?.hold(`here-${token}`) ?? null;
   if (marks === undefined || here === null) return false;
   try {
+    let missed: number | undefined;
     for (const until = Date.now() + (o.maxMs ?? 15 * 60_000); Date.now() < until; await Bun.sleep(o.pollMs ?? 100)) {
-      if (!marks.there(`wait-${token}`)) return marks.there(`go-${token}`);
+      if (marks.there(`go-${token}`)) return true;
+      if (marks.there(`wait-${token}`)) { missed = undefined; continue; }
+      missed ??= Date.now();
+      if (Date.now() - missed >= (o.sureMs ?? 3_000)) return false;
     }
     return false;
   } finally { here.release(); }

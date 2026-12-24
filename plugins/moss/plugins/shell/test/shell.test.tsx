@@ -823,6 +823,21 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(stubText("panel:sheets")).toContain('"session":"code-1"');
   });
 
+  test("the engine is told which plugins' panels the window shows: the list once the person has opened it, then the panel they open; nothing before", async () => {
+    const told: unknown[] = [];
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [added("sheets", "sheets", "Sheets"), added("docs", "docs", "Documents")], SESSIONS, undefined, {}, { "plugin.shown": (p) => { told.push(p); return { ok: true }; } });
+    expect(told).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle(20));
+    expect(told).toEqual([{ open: [], listed: ["docs", "sheets"] }]);
+    fireEvent.click(document.querySelector('[data-panel-option="docs#docs"]')!);
+    await act(() => settle(20));
+    expect(told.slice(1)).toEqual([{ opened: "docs" }, { open: ["docs"], listed: ["docs", "sheets"] }]);
+    // A stock panel is no plugin's of the list.
+    await openOption("terminal");
+    expect(told).toHaveLength(3);
+  });
+
   test("the shell's report carries what the log says about the panels: a press taken, and the shell's own rule closing a panel whose filler is missing", async () => {
     const reports: { state: { panels: { open: string[] } }; trail?: { n: number; kind?: string; why?: string; press?: { id: string; to: string } } }[] = [];
     const report = (r: (typeof reports)[number]) => { reports.push(r); };
@@ -1952,6 +1967,24 @@ test("a session of a project can be taken out of it from the bar", async () => {
   await act(() => settle(20));
   expect(core.calls.filter((c) => c.method === "projects.moveSession").map((c) => c.params)).toEqual([{ session: "ui", project: null }]);
   expect(document.body.textContent).toContain("Laptop can't be reached now.");
+});
+
+test("a project's menu moves it to an environment that can be reached, from the one it runs on alone", async () => {
+  const at = (name: string, more: object = {}) => ({ name, device: name.toLowerCase(), state: "online", level: "automatic", link: "up", ...more });
+  const all = [at("Studio", { link: "self" }), at("Laptop"), at("Attic", { state: "offline" }), at("Phone", { kind: "phone" })];
+  const { core, api } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE })], undefined, {}, {
+    "projects.list": () => ({ projects: [projectView()] }), "session.move": () => ({ ok: true }), "session.moveStatus": () => ({ state: "packing", computer: "Laptop", asking: false }),
+  });
+  Object.assign(api, { computers: { list: async () => all, watch: () => () => undefined } });
+  fireEvent.click(screen.getByRole("button", { name: "More for Storefront" }));
+  await act(() => settle(20));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Move to" }));
+  expect(screen.queryByRole("menuitem", { name: "Attic" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Phone" })).toBeNull();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Laptop" }));
+  await act(() => settle(20));
+  expect(core.calls.filter((c) => c.method === "session.move").map((c) => c.params)).toEqual([{ id: "store", computer: "Laptop", ask: false }]);
+  expect(screen.getByRole("dialog", { name: "Move Storefront to Laptop" })).toBeDefined();
 });
 
 test("finishing a project asks first, once, and keeps every session", async () => {

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { keychainService, resolveMossProfile } from "../profile";
+import { inTurn } from "./in-turn";
 import { isolatedTestBackend, underTest } from "./test-isolation";
 
 export interface SecretStore {
@@ -52,6 +53,9 @@ function explicitMossHome(): string | undefined {
 /** `app-token-acl.ts`'s `APP_TOKEN_SHADOW_SUFFIX`, spelled here so this module stays free of the FFI. */
 export const MIGRATION_SHADOW_SUFFIX = ".migrating";
 
+/** Windows: this process's one line of calls to the credential store (`in-turn.ts`). */
+const windowsStore = inTurn(() => Bun.secrets);
+
 let testBackend: Pick<typeof Bun.secrets, "get" | "set" | "delete"> | undefined;
 
 /** Tests only: the backend every store built without one gets while this is set (an in-memory recorder), so a test
@@ -70,7 +74,10 @@ export function osSecretsBackend(): Pick<typeof Bun.secrets, "get" | "set" | "de
   if (testBackend !== undefined) return testBackend;
   // Under a test (a test daemon too, by the variables it inherits): an isolated store only (test-isolation.ts). On
   // macOS the pinned backend below already opens the test keychain file, or throws.
-  if (process.platform !== "darwin") return underTest() ? isolatedTestBackend(Bun.secrets) : Bun.secrets;
+  if (process.platform !== "darwin") {
+    const os = process.platform === "win32" ? windowsStore : Bun.secrets;
+    return underTest() ? isolatedTestBackend(os) : os;
+  }
   const { pinnedSecretsBackend } = require("./login-keychain") as typeof import("./login-keychain");
   return pinnedSecretsBackend();
 }

@@ -6,6 +6,10 @@
 // stands here, and a turn that needs the tools brings the rest of their listings forward (`ask`). Everything in line starts: with nothing else
 // running the first always goes, and one that takes long lets the next go after `HOLD_MS`. While something a person opened is starting (`first`)
 // no other start begins, so what they wait for has the processors.
+//
+// The order: what the window shows comes first (`expect`: the panels that stand open, then those in a list the person has opened), then the
+// rank, and among those alike the ones the person opened last; the first few of these (`OPENED_FIRST`) go before every plugin that is only there for
+// its tools, so the panel somebody works in every day is up when the window is. Being brought forward changes the order alone, never how many run at once.
 import { cpus } from "node:os";
 
 /** What wakes first: a service that is to run at once, something added just now, MOSS's own (all in one process), the ones with a process or a program
@@ -13,6 +17,8 @@ import { cpus } from "node:os";
 export const START_RANK = { service: 0, added: 1, moss: 2, own: 3, adapter: 4 } as const;
 export type StartRank = (typeof START_RANK)[keyof typeof START_RANK];
 
+/** How many of the plugins opened last go right after the services and what was just added. */
+export const OPENED_FIRST = 3;
 /** A start keeps its place this long at most: one that waits for something itself doesn't keep the others out. */
 export const HOLD_MS = 6_000;
 /** From here on the processors are busy, whoever keeps them so: then one at a time. */
@@ -28,8 +34,10 @@ export interface StartLineOptions {
   times?(): { busy: number; whole: number };
   now?(): number;
   after?(ms: number, fn: () => void): () => void;
+  /** The place of a plugin among those the person opened last: 0 the last one; undefined, never opened. */
+  openedLast?(pluginId: string): number | undefined;
 }
-interface Waiting { id: string; rank: number; go: () => void }
+interface Waiting { id: string; rank: number; plugin: string | undefined; at: number; go: () => void }
 
 const systemTimes = (): { busy: number; whole: number } => {
   let busy = 0, whole = 0;
@@ -43,7 +51,12 @@ export class StartLine {
   readonly #times: () => { busy: number; whole: number };
   readonly #now: () => number;
   readonly #after: (ms: number, fn: () => void) => () => void;
-  readonly #waiting: Waiting[] = [];
+  readonly #openedLast: (pluginId: string) => number | undefined;
+  #waiting: Waiting[] = [];
+  #arrived = 0;
+  /** The plugins the window shows: their open panels, and those in a list it has opened. */
+  #open: ReadonlySet<string> = new Set();
+  #listed: ReadonlySet<string> = new Set();
   #running = 0;
   /** Starts a person waits for. */
   #pressed = 0;
@@ -56,6 +69,7 @@ export class StartLine {
     this.#times = o.times ?? systemTimes;
     this.#now = o.now ?? (() => performance.now());
     this.#after = o.after ?? timer;
+    this.#openedLast = o.openedLast ?? (() => undefined);
   }
 
   /** Those still in line, the next one first. */
@@ -63,11 +77,11 @@ export class StartLine {
     return this.#waiting.map((w) => w.id);
   }
 
-  /** Runs `start` when it is `id`'s turn. */
-  async run<T>(id: string, rank: StartRank, start: () => Promise<T>): Promise<T> {
+  /** Runs `start` when it is `id`'s turn; `plugin`: the plugin it wakes. */
+  async run<T>(id: string, rank: StartRank, start: () => Promise<T>, plugin?: string): Promise<T> {
     await new Promise<void>((go) => {
-      const at = this.#waiting.findIndex((w) => w.rank > rank);
-      this.#waiting.splice(at < 0 ? this.#waiting.length : at, 0, { id, rank, go });
+      this.#waiting.push({ id, rank, plugin, at: this.#arrived++, go });
+      this.#sort();
       this.#next();
     });
     let held = true;
@@ -79,6 +93,24 @@ export class StartLine {
       stop();
       leave();
     }
+  }
+
+  /** What the window shows now: the plugins whose panels stand open, and those in a list the person has opened. Kept for the ones that join the line later. */
+  expect(shown: { open?: Iterable<string>; listed?: Iterable<string> }): void {
+    if (shown.open !== undefined) this.#open = new Set(shown.open);
+    if (shown.listed !== undefined) this.#listed = new Set(shown.listed);
+    this.#sort();
+  }
+
+  #sort(): void {
+    const key = (w: Waiting): number[] => {
+      const p = w.plugin, last = (p === undefined ? undefined : this.#openedLast(p)) ?? Number.MAX_SAFE_INTEGER;
+      const first = last < OPENED_FIRST && w.rank > START_RANK.added && w.rank < START_RANK.adapter;
+      return [p === undefined ? 2 : this.#open.has(p) ? 0 : this.#listed.has(p) ? 1 : 2, first ? START_RANK.added + 0.5 : w.rank, last, w.at];
+    };
+    const keyed = this.#waiting.map((w) => ({ w, k: key(w) }));
+    keyed.sort((a, b) => { for (let i = 0; i < 4; i++) if (a.k[i] !== b.k[i]) return a.k[i]! - b.k[i]!; return 0; });
+    this.#waiting = keyed.map((x) => x.w);
   }
 
   /** Runs what a person waits for, at once; until it is done (or `HOLD_MS` have passed) nothing in line begins. */

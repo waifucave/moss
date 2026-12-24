@@ -24,3 +24,18 @@ test("a session the person started has it and its words go on; a bot's agent has
   expect((await call(bots.sessionId, { message: "hello" })).isError).toBe(true);
   expect(said).toEqual([[mine.sessionId, "The build is green."]]);
 });
+
+test("the same sessions have Suggest, loaded when it is looked for, and its answer comes back; a bot's agent has it from its bot", async () => {
+  const asked: [string, unknown][] = [];
+  const w = world = new World({ tellPerson: { may: mayTellPerson, say: () => "" }, suggest: async (id, input) => (asked.push([id, input]), { text: "MOSS's own list", isError: false }) });
+  const mine = await w.manager.start({ caller: { kind: "user", device: "d".repeat(16), clientMessageId: "m1", sentAt: w.clock.now() }, backend: "fake", prompt: "Hi.", root: "home/Studio/project1" });
+  const bots = await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: "fake", prompt: "Go.", root: "home/Studio/project1" });
+  const h = w.manager.bridgeHandlers();
+  const tool = async (id: string) => (await h.tools(id)).tools.find((t) => t.name === "Suggest");
+  expect(await tool(mine.sessionId)).toBeDefined();
+  expect((await tool(mine.sessionId))!.preload).toBeUndefined();
+  expect(await tool(bots.sessionId)).toBeUndefined();
+  expect(await h.call(mine.sessionId, { callId: "c1", tool: "Suggest", input: { words: "notion" } })).toMatchObject({ content: [{ type: "text", text: "MOSS's own list" }], isError: false });
+  expect((await h.call(bots.sessionId, { callId: "c2", tool: "Suggest", input: { words: "notion" } })).isError).toBe(true);
+  expect(asked).toEqual([[mine.sessionId, { words: "notion" }]]);
+});

@@ -52,13 +52,30 @@ export async function requestSendWith(
   return saying(() => sendWith((method, params) => client.request(method, params, 90_000), session, text, images, files, wait), log, kind);
 }
 
-async function saying(send: () => Promise<{ seq?: number }>, log: (line: string) => void, kind: (err: unknown) => string): Promise<{ seq?: number }> {
+/** The person's press on a part that opens a talk to one session (`useTalk`): the engine keeps it from here on. */
+export async function requestTalk<T>(
+  client: { request<R>(method: string, params?: unknown, timeoutMs?: number): Promise<R> },
+  params: { session: string; environment?: string; plugin: string; window: string },
+  log: (line: string) => void,
+  kind: (err: unknown) => string,
+): Promise<T> {
+  return saying(() => client.request<T>("talk.open", params, 30_000), log, kind, "talk.open");
+}
+
+async function saying<T>(send: () => Promise<T>, log: (line: string) => void, kind: (err: unknown) => string, what = "user.send"): Promise<T> {
   try {
     return await send();
   } catch (err) {
-    log(`send: the core refused user.send (${kind(err)})`);
+    log(`send: the core refused ${what} (${kind(err)})`);
     const said = engineSentence(err);
     if (said !== undefined) throw new LayerError(`${ENGINE_SAID}${said}`);
     throw err;
   }
+}
+
+/** A talk ends as this computer goes to sleep, and again as it wakes: the word before the sleep may not have got out, and a talk left open would cost money and
+ *  hold the microphone. */
+export function endTalksWithSleep(power: { on(event: "suspend" | "resume", fn: () => void): unknown }, end: () => void): void {
+  power.on("suspend", end);
+  power.on("resume", end);
 }

@@ -772,6 +772,17 @@
   font-size: var(--moss-font-size-code);
 }
 
+/* A file or folder named by its path: it opens at a press. Code keeps its look and gets a link's line under the pointer. */
+.cl-conv-md__link[data-file],
+.cl-conv-md__path {
+  cursor: pointer;
+}
+
+.cl-conv-md__path:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
 .cl-conv-md pre code {
   padding: 0;
   border-radius: 0;

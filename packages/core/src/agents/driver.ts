@@ -103,6 +103,8 @@ export interface AgentDriverOptions {
    *  turn for it (an input of task `LATE_RESULT_TASK`), whose end carries that answer to the bot. Absent: the answer
    *  waits for the next turn. */
   lateResult?(): void;
+  /** An event of an agent in the background, for the session's record whether a turn runs or not. */
+  apart?(event: AgentLogEvent): void;
   /** What the conversation shows of a plugin tool's call beside its name, as a bot's turn shows it: the tool's declared
    *  title by the call's title (`tool_call.displayTitle`), and what its successful result showed, taken once
    *  (`tool_result.display`). Display only. */
@@ -140,8 +142,8 @@ export type AgentLogEvent =
    *  `agent_thought` as the block's `thinking_block`. */
   | { type: "thinking_delta"; [key: string]: unknown }
   /** `subagent`: the call that started the subagent this call is a step of. */
-  | { type: "agent_tool_call"; id: string; parentCallId?: string; subagent?: string; kind: string; title: string; status: string; rawInput?: unknown; displayTitle?: string }
-  | { type: "agent_tool_call_update"; id: string; parentCallId?: string; status: string; refused?: boolean; closedByMoss?: boolean; output?: string; display?: ToolDisplay; app?: ToolApp; edits?: FileEdit[] }
+  | { type: "agent_tool_call"; id: string; parentCallId?: string; subagent?: string; away?: true; kind: string; title: string; status: string; rawInput?: unknown; displayTitle?: string }
+  | { type: "agent_tool_call_update"; id: string; parentCallId?: string; status: string; background?: true; refused?: boolean; closedByMoss?: boolean; output?: string; display?: ToolDisplay; app?: ToolApp; edits?: FileEdit[] }
   /** The lines file `n` of the call changed: never in the log, kept beside it. */
   | { type: typeof EDIT_LINES_EVENT; call: string; n: number; path: string; patch?: string }
   /** What fills the context as the turn ends: never in the log, kept beside it. */
@@ -311,9 +313,18 @@ export class AgentDriver implements SessionDriver {
   #watchLate(s: AgentSession): void {
     this.#offLate?.();
     this.#offLate = undefined;
+    // What its agents in the background do is said beside the turns, whether one runs or not.
+    const offAway = this.#opts.apart === undefined ? undefined : s.onEvent((e) => {
+      const made = "away" in e && e.away === true ? recordOf(e) : undefined;
+      if (made === undefined) return;
+      const shown = this.#shown(made);
+      this.#opts.apart?.(this.#opts.redact ? this.#opts.redact(shown) : shown);
+    });
+    this.#offLate = offAway;
     const late = lateResultsOf(s);
     if (late === undefined || this.#opts.lateResult === undefined) return;
-    this.#offLate = late.onLate(() => { if (this.#session === s && this.#origin === undefined) this.#askLate(); });
+    const offLate = late.onLate(() => { if (this.#session === s && this.#origin === undefined) this.#askLate(); });
+    this.#offLate = () => { offAway?.(); offLate(); };
   }
 
   #askLate(): void {
@@ -442,7 +453,7 @@ export class AgentDriver implements SessionDriver {
     if (notice !== undefined) this.#record(ctl, { type: "agent_notice", text: notice });
     const flusher = new TextRuns((e) => this.#record(ctl, e), this.#opts.coalesceMs ?? 250, this.#opts.threadId);
     let heard = false;
-    const off = session.onEvent((e) => { if (e.type === "written") { ctl.written?.(e.tokens); return; } if (e.type !== "progress") heard = true; flusher.push(e); if (e.type === "edit_lines") this.#lines(ctl, e); if (e.type === "notice" && e.moved !== undefined) this.#opts.moved?.(e.moved); });
+    const off = session.onEvent((e) => { if ("away" in e && e.away === true) return; if (e.type === "written") { ctl.written?.(e.tokens); return; } if (e.type !== "progress") heard = true; flusher.push(e); if (e.type === "edit_lines") this.#lines(ctl, e); if (e.type === "notice" && e.moved !== undefined) this.#opts.moved?.(e.moved); });
     const onAbort = () => {
       this.#opts.stopChildren?.();
       if (!this.#stopping) void session.cancel();
@@ -604,6 +615,24 @@ export class AgentDriver implements SessionDriver {
 /** The most one reply's message holds. */
 const REPLY_MAX = 200_000;
 
+/** What the record says of an event that isn't said in pieces. */
+function recordOf(e: AgentEvent): AgentLogEvent | undefined {
+  switch (e.type) {
+    case "tool_call":
+      return { type: "agent_tool_call", id: e.id, ...(e.parentCallId ? { parentCallId: e.parentCallId } : {}), kind: e.kind, title: e.title, status: e.status, ...(e.rawInput === undefined ? {} : { rawInput: e.rawInput }), ...(e.subagent === undefined ? {} : { subagent: e.subagent }), ...(e.away === true ? { away: true } : {}) };
+    case "tool_call_update":
+      return { type: "agent_tool_call_update", id: e.id, ...(e.parentCallId ? { parentCallId: e.parentCallId } : {}), status: e.status, ...(e.background === true ? { background: true } : {}), ...(e.refused ? { refused: true } : {}), ...(e.closedByMoss ? { closedByMoss: true } : {}), ...(e.output !== undefined ? { output: e.output } : {}), ...(e.edits !== undefined ? { edits: e.edits } : {}) };
+    case "usage":
+      return { type: "agent_usage", inputTokens: e.inputTokens, outputTokens: e.outputTokens };
+    case "subagent":
+      return { type: "agent_subagent", id: e.id, name: e.name, ...(e.model === undefined ? {} : { model: e.model }) };
+    case "notice":
+      return { type: "agent_notice", text: e.text, warning: e.warning };
+    default:
+      return undefined;
+  }
+}
+
 /** Coalesces text and thinking chunks into runs, so the log isn't one record per word. */
 class TextRuns {
   #kind: "agent_text" | "agent_thought" | undefined;
@@ -669,25 +698,8 @@ class TextRuns {
     }
     // Only what the person reads in order closes a reply: a tool call or its end, a subagent. Usage and progress don't.
     if (e.type === "tool_call" || (e.type === "tool_call_update" && e.late !== true) || e.type === "subagent" || e.type === "notice") this.flush();
-    switch (e.type) {
-      case "tool_call":
-        this.record({ type: "agent_tool_call", id: e.id, ...(e.parentCallId ? { parentCallId: e.parentCallId } : {}), kind: e.kind, title: e.title, status: e.status, ...(e.rawInput === undefined ? {} : { rawInput: e.rawInput }), ...(e.subagent === undefined ? {} : { subagent: e.subagent }) });
-        return;
-      case "tool_call_update":
-        this.record({ type: "agent_tool_call_update", id: e.id, ...(e.parentCallId ? { parentCallId: e.parentCallId } : {}), status: e.status, ...(e.refused ? { refused: true } : {}), ...(e.closedByMoss ? { closedByMoss: true } : {}), ...(e.output !== undefined ? { output: e.output } : {}), ...(e.edits !== undefined ? { edits: e.edits } : {}) });
-        return;
-      case "usage":
-        this.record({ type: "agent_usage", inputTokens: e.inputTokens, outputTokens: e.outputTokens });
-        return;
-      case "subagent":
-        this.record({ type: "agent_subagent", id: e.id, name: e.name, ...(e.model === undefined ? {} : { model: e.model }) });
-        return;
-      case "notice":
-        this.record({ type: "agent_notice", text: e.text, warning: e.warning });
-        return;
-      default:
-        return;
-    }
+    const made = recordOf(e);
+    if (made !== undefined) this.record(made);
   }
 
   /** The text said since the last piece, recorded as a piece of the open reply (what a crash keeps; the app shows it as

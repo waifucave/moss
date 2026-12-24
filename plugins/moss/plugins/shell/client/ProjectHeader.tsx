@@ -5,8 +5,9 @@
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { ReturnMark } from "@waifucave/moss-plugin-sdk/answers";
-import { MossIcon, needsYouWords, ProjectMark, runTitle, useCodeRoutines, useCore, useProjects, type ProjectOpened, type ProjectToldAll, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
+import { MossIcon, needsYouWords, ProjectMark, runTitle, useCodeRoutines, useCore, usePluginApi, useProjects, type ProjectOpened, type ProjectToldAll, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { S } from "./strings";
 import { TellAll } from "./TellAll";
@@ -29,6 +30,19 @@ export function ProjectLead({ session, open, onEdit, menu = false }: { session: 
   const [error, setError] = useState("");
   const dots = useRef<HTMLButtonElement>(null);
   const of = session.project!, name = about?.name ?? of.name;
+  // Where it can go: the environments that can be reached, for one that runs here.
+  const { computers } = usePluginApi();
+  const [places, setPlaces] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (!shown || of.id !== session.id) return;
+    let live = true;
+    void computers?.list?.().then((all) => {
+      if (live) setPlaces(all.find((c) => c.link === "self")?.name !== session.computer ? [] : all.filter((c) => c.link !== "self" && c.kind !== "phone" && c.state === "online").map((c) => c.name));
+    }, () => undefined);
+    return () => { live = false; };
+  }, [shown, computers, of.id, session.id, session.computer]);
+  const call = useCallback((method: string, params: unknown) => (core!.call as (m: string, p: unknown) => Promise<unknown>)(method, params), [core]);
+  const move = useMoveSession({ call: core ? call : undefined, aside: (session.needsYou?.cards ?? 0) > 0, onOpen: (id) => { if (id !== session.id) open(id); } });
   const failed = (e: unknown) => { setError(e instanceof Error ? e.message : S.projectNotDone); setBusy(false); };
   if (of.id !== session.id) {
     const out = () => { setError(""); void core?.call("projects.moveSession", { session: session.id, project: null }).then((r: { refused?: { why: string } } | undefined) => { if (r?.refused !== undefined) setError(r.refused.why); }, failed); };
@@ -54,6 +68,7 @@ export function ProjectLead({ session, open, onEdit, menu = false }: { session: 
       { id: "edit", label: S.editProject, icon: <MossIcon name="edit" size={16} />, action: true, onPick: onEdit },
       { id: "pin", label: about.pinned ? S.unpinProject : S.pinProject, icon: <MossIcon name={about.pinned ? "unpin" : "pin"} size={16} />, action: true, onPick: pin },
     ]),
+    ...(places.length === 0 ? [] : [{ id: "move", label: S.moveProject, icon: <MossIcon name="go-out" size={16} />, submenu: { label: S.moveProject, sections: [{ items: places.map((to) => ({ id: `move:${to}`, label: to, action: true, onPick: () => move.open(of.id, name, to, "project") })) }] } }]),
     { id: "finish", label: S.finishProject, icon: <MossIcon name="check-circle" size={16} />, action: true, onPick: () => { setError(""); setAsking(true); } },
   ];
   const note = error || (about?.offline ? S.projectOff(about.computer) : "");
@@ -63,6 +78,7 @@ export function ProjectLead({ session, open, onEdit, menu = false }: { session: 
       {shown && <Under opener={dots}><ChoiceMenu label={S.projectMenu(name)} side="start" place="below" sections={[{ items }]} opener={dots} onClose={() => setShown(false)} /></Under>}
       {note !== "" && !asking && <span className="cl-project__note" role="status">{note}</span>}
       {asking && <FinishProject name={name} busy={busy} error={error} from={dots.current} onFinish={finish} onClose={() => { setAsking(false); setError(""); }} />}
+      {move.page !== null && createPortal(move.page, dots.current?.closest(".cl-window") ?? document.body)}
     </span>
   );
 }

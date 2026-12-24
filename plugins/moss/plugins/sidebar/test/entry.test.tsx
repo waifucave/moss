@@ -257,6 +257,24 @@ describe("the sidebar entry", () => {
       expect(moves(core)[1]).toEqual(["session.moveGo", { id: "chat-1", take: [] }]);
     });
 
+    test("a project: who goes, who stays and why stand before the yes, no agent is asked, and one of its sessions has no such row", async () => {
+      let stand: unknown = null;
+      const project = { id: "store", name: "Store" };
+      const { core } = await mount(undefined, { computers: TWO, list: async () => [s("store", { kind: "coding", title: "Store", project }), s("ui", { kind: "coding", title: "Design", project })], calls: {
+        "session.moveStatus": () => stand, "session.move": () => { stand = { state: "ready", computer: "Laptop", agent: "unasked", place: "home/Laptop/MOSS/store", worktree: false, size: 2_000_000, free: 80_000_000_000, things: [], project: { sessions: 2, folders: ["home/Studio/Pictures/shop"], apart: ["store"], stays: [
+          { session: "a", title: "Check the prices", environment: "Studio", why: "program", agent: "Codex" }, { session: "b", title: "Photos", environment: "Attic", why: "elsewhere" }, { session: "c", environment: "Studio", why: "folder" }] } }; return { ok: true }; },
+        "session.moveGo": () => { stand = { state: "done", computer: "Laptop", root: "home/Laptop/MOSS/store" }; return { ok: true }; } } as never });
+      await open("store", "Laptop");
+      const page = screen.getByRole("dialog", { name: "Move Store to Laptop" });
+      expect(moves(core)).toEqual([["session.move", { id: "store", computer: "Laptop", ask: false }]]);
+      for (const words of ["The project goes to Laptop with its 2 sessions. Its folder will lie there in MOSS/store.", "The project's other folder, shop, stays too.", "Its sessions that are on Laptop already work in a copy of store from before. What goes now comes with a copy of its own, so they work in two folders there.", "The folders here stay as they are."]) expect(page.textContent).toContain(words);
+      expect(within(within(page).getByRole("list", { name: "Stay where they are, and in the project" })).getAllByRole("listitem").map((l) => l.title)).toEqual([
+        "Check the prices · A session of Codex", "Photos · Runs on Attic", "Its folder isn't there any more"]);
+      fireEvent.click(within(page).getByRole("button", { name: "Move to Laptop" }));
+      await act(() => settle());
+      expect(screen.getByRole("button", { name: "Open the project" })).toBeTruthy();
+    });
+
     test("a chat's press asks by itself; refused, the page says why and offers it again", async () => {
       let works = true;
       const { core } = await mount(undefined, { computers: TWO, props: { side: "chat", onSide: () => undefined }, list: async () => [s("chat-1", { kind: "coding", chat: {}, root: "home/Studio/.moss-chats/chat-1", title: "Trip ideas" })], calls: {
@@ -929,4 +947,16 @@ test("a press discovers sessions grouped by local folder and another opens the s
   expect(routes.at(-1)).toEqual({ route: "agent", params: { session: "adopted" } });
   expect(screen.queryByText("Budget")).toBeNull();
   expect(core.calls.find(c => c.method === "agent.adoptOutside")?.params).toEqual({ token: "row1" });
+});
+
+test("the session the person talks with is marked from the engine's word, and a press on the mark ends the talk", async () => {
+  const talk = { id: "talk_1", session: "code-1", environment: "Studio", plugin: "moss/voice", since: 0, until: 1 };
+  const { core, routes } = await mount(undefined, { calls: { "talk.list": () => ({ talks: [], on: true }), "talk.end": () => ({ ok: true }) } });
+  expect(screen.queryByRole("img", { name: "You are talking with it" })).toBeNull();
+  await act(async () => { core.emit("talks_changed", { talks: [talk], on: true }); await settle(); });
+  fireEvent.click(screen.getByRole("button", { name: "End the talk" }));
+  await act(() => settle());
+  expect([core.calls.filter((c) => c.method === "talk.end").map((c) => c.params), routes]).toEqual([[{ id: "talk_1" }], []]);
+  await act(async () => { core.emit("talks_changed", { talks: [], on: true }); await settle(); });
+  expect(screen.queryByRole("img", { name: "You are talking with it" })).toBeNull();
 });
