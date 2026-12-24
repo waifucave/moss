@@ -266,9 +266,9 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   }, [section]);
-  const keyCall = (id: string, method: "plugin.auth.signIn" | "plugin.auth.signOut", extra: Record<string, unknown> = {}): Promise<{ state?: string; authorizeUrl?: string; applied?: boolean }> => {
+  const keyCall = (id: string, method: "plugin.auth.signIn" | "plugin.auth.signOut", extra: Record<string, unknown> = {}): Promise<{ state?: string; applied?: boolean }> => {
     const at = id.lastIndexOf("#");
-    return (core!.call as (m: string, p: unknown) => Promise<{ state?: string; authorizeUrl?: string; applied?: boolean }>)(method, { id: id.slice(0, at), index: Number(id.slice(at + 1)), ...extra });
+    return (core!.call as (m: string, p: unknown) => Promise<{ state?: string; applied?: boolean }>)(method, { id: id.slice(0, at), index: Number(id.slice(at + 1)), ...extra });
   };
   const [own, setOwn] = useState<{ appearance?: SettingsValues["appearance"]; notifications?: SettingsValues["notifications"] }>({});
   // The controls pressed since the last read of the settings began: that read was asked before the press, so its answer holds the
@@ -347,7 +347,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       setAttachRev((n) => n + 1);
       // The rest (the theme, the plugins, the notifier's switches, the tools) once a burst has settled.
       clearTimeout(timer);
-      timer = setTimeout(() => { setRevision((n) => n + 1); setToolsRev((n) => n + 1); }, 300);
+      timer = setTimeout(() => { setRevision((n) => n + 1); setToolsRev((n) => n + 1); setKeysRev((n) => n + 1); }, 300);
     });
     return () => { clearTimeout(timer); off?.(); };
   }, [core]);
@@ -643,7 +643,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
               const at = id.lastIndexOf("#");
               return (core.call as (m: string, p: unknown) => Promise<unknown>)("ui.secret", { id: id.slice(0, at), index: Number(id.slice(at + 1)) }).then(() => { setKeysRev((n) => n + 1); return undefined; });
             },
-            onKeySignIn: (id: string) => keyCall(id, "plugin.auth.signIn").then((r) => { if (r.authorizeUrl) void openLink(r.authorizeUrl); setKeysRev((n) => n + 1); return r.state === "signed-in" ? S.keysSignedIn : S.finishSigningIn; }),
+            onKeySignIn: (id: string) => keyCall(id, "plugin.auth.signIn").then((r) => { setKeysRev((n) => n + 1); return r.state === "signed-in" ? S.keysSignedIn : S.finishSigningIn; }),
             onKeyRemove: (id: string) => keyCall(id, "plugin.auth.signOut").then(() => { setKeysRev((n) => n + 1); return S.keysCardNote; }),
           }
         : {})}

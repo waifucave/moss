@@ -56,6 +56,8 @@ export const S = {
   connectorsState: (total: number, needSignIn: number) =>
     needSignIn > 0 ? n(needSignIn, "1 to sign in again", "# to sign in again") : n(total, "1 connected", "# connected"),
   signIn: "Sign in",
+  signInTo: (name: string) => `Sign in to ${name}`,
+  signInRuns: "Finish signing in in your browser.",
   useHere: (name: string) => `Use ${name} in this session`,
   keepAwake: "Keep awake",
   keepAwakeTitle: "It doesn't go to sleep until you archive this session or turn this off. Closing a laptop still puts it to sleep.",
