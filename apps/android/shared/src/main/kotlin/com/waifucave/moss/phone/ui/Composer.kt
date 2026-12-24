@@ -49,6 +49,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.AskQuestion
+import com.waifucave.moss.phone.model.BoxPanel
 import com.waifucave.moss.phone.model.ComposerOffers
 import com.waifucave.moss.phone.model.ConversationKind
 import com.waifucave.moss.phone.model.ModelGroup
@@ -60,10 +61,10 @@ import java.io.ByteArrayOutputStream
 
 /** The rules the composer follows, kept out of the drawing so tests can hold them (the iPhone's `ComposerView`). */
 object ComposerRules {
-    enum class Primary { stop, send, microphone }
-    /** Stop while a turn runs, Send while there is text, otherwise the microphone. */
-    fun primary(running: Boolean, draft: String): Primary = when {
-        running -> Primary.stop
+    enum class Primary { stop, both, send, microphone }
+    /** Stop while a turn runs, Send while there is text, otherwise the microphone. Both where what is typed can go to the working agent ([takes]). */
+    fun primary(running: Boolean, draft: String, takes: Boolean = false): Primary = when {
+        running -> if (takes && draft.isNotEmpty()) Primary.both else Primary.stop
         draft.isNotEmpty() -> Primary.send
         else -> Primary.microphone
     }
@@ -111,13 +112,22 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     }
     val offers = model.offers ?: ComposerOffers()
     val hasRows = if (twoRow) offers.pictures || offers.files || offers.modes.isNotEmpty() || offers.commands.isNotEmpty() else ComposerRules.rows(offers, true).isNotEmpty()
-    val primary = ComposerRules.primary(model.isRunning, model.draft)
+    val primary = ComposerRules.primary(model.isRunning, model.draft, takes = model.box != null)
     val box = rememberBoxText(model, { model.draft }, { model.draft = it })
     val dictation = rememberDictation(model, covered = pickerOpen)
     // Spoken words in the box: the microphone stays beside Send until it is empty again.
     var spoken by remember(model) { mutableStateOf(false) }
     if (dictation.isOn) spoken = true else if (model.draft.isEmpty()) spoken = false
-    val hint = dictationHint(dictation, model.placeholder)
+    // What can be done just now, once the environment says it.
+    val hint = dictationHint(dictation, model.hint?.words ?: model.placeholder)
+    LaunchedEffect(model.opens) {
+        val sheet = when (model.opens) { BoxPanel.Model -> Controls.MODEL; BoxPanel.Permissions -> Controls.LEVEL; else -> return@LaunchedEffect }
+        model.opens = null
+        dictation.end()
+        onControls(sheet)
+    }
+    // The keyboard and the field's focus stay as they are (the owner, 2026-12-22: "sending a message shouldnt close the keyboard").
+    val send = { queue: Boolean -> dictation.off(); scope.launch { model.send(queue) }; Unit }
 
     LaunchedEffect(presetOpen) { if (presetOpen) { withFrameNanos { }; focus.requestFocus() } }
 
@@ -151,11 +161,11 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                     if (model.isInterrupting) CircularProgressIndicator(Modifier.size(18.dp), color = c.onInverse, strokeWidth = 2.dp)
                     else Icon(MossIcon.Stop.vector, null, tint = c.onInverse, modifier = Modifier.size(20.dp))
                 }
-                ComposerRules.Primary.send -> InverseCircle(36.dp, "Send", enabled = model.canSend, onClick = {
-                    // The keyboard and the field's focus stay as they are (the owner, 2026-12-22: "sending a message shouldnt close the keyboard").
-                    dictation.off()
-                    scope.launch { model.send() }
-                }) { Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse, modifier = Modifier.size(20.dp)) }
+                ComposerRules.Primary.both -> {
+                    QuietStop(model.isInterrupting) { scope.launch { model.stop() } }
+                    SendWhileWorking(joins = model.box?.joins == true, enabled = model.canSend, send)
+                }
+                ComposerRules.Primary.send -> InverseCircle(36.dp, "Send", enabled = model.canSend, onClick = { send(false) }) { Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse, modifier = Modifier.size(20.dp)) }
                 // Nothing to press on a phone without it: the slot stays, so the hint keeps its place.
                 ComposerRules.Primary.microphone -> if (!mic) Spacer(Modifier.size(44.dp))
             }
@@ -169,7 +179,11 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
         keyboard?.hide()
     }) {
         model.quote?.let { QuoteStrip(it) { model.replyTo(null) } }
+        model.box?.let { b ->
+            if (b.waiting.isNotEmpty()) WaitingMessages(b.waiting, b.joins, sendNow = { m -> scope.launch { model.sendNow(m) } }, takeBack = { m -> scope.launch { model.takeBack(m) } })
+        }
         if (model.staged.isNotEmpty() || model.stagedFiles.isNotEmpty()) StagedStrip(model)
+        if (model.commandRows.isNotEmpty()) CommandList(model.commandRows) { model.draft = "/${it.name} " }
         ComposerFrame(tall, field, { if (hasRows || twoRow) plus() else Spacer(Modifier.width(44.dp)) }, trailing) {
             val group = ModelGroup.groupOf(offers.model, ModelGroup.groups(offers.models))
             ModelEffortChip(group?.base?.shortName ?: group?.title ?: "Model and effort", offers.effort,

@@ -52,6 +52,8 @@ export interface ConversationEntryProps {
   onSideChat?: (about: string) => void;
   onBranch?: (seq: number) => void;
   branchFrom?: "answer" | "end";
+  /** Goes back to before a message of a chat, with its words in the box of a chat of its own (the shell's). */
+  onEditMessage?: (at: { text: string; after?: number }) => void;
   /** This is a side chat: the session it stands beside, which the person may send words of it to. */
   sendOnTo?: string;
   onOpenFile?: (path: string) => void;
@@ -132,6 +134,9 @@ const RENDERERS = spotRenderers();
 
 /** The view a press of the key goes on to. */
 const NEXT_VIEW: Record<TranscriptView, TranscriptView> = { standard: "all", all: "short", short: "standard" };
+/** A chat is short unless every step was asked for: one line for a turn's work, then the answer. (The engine keeps the usual view as none.) */
+const viewOf = (v: Pick<SessionView, "transcript" | "chat">): TranscriptView => v.transcript ?? (v.chat !== undefined ? "short" : "standard");
+const nextView = (view: TranscriptView, chat: boolean): TranscriptView => (chat && view === "short" ? "all" : NEXT_VIEW[view]);
 
 /** An agent session's statuses while it works. */
 const AGENT_AT_WORK: ReadonlySet<string> = new Set(["starting", "prompting", "working", "cancelling"]);
@@ -221,7 +226,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     conv?.get?.(props.session).then((v) => {
       if (!live) return;
       setKindOf({ session: props.session, kind: String(v.kind), ...(v.computer === undefined ? {} : { computer: v.computer }) });
-      setChosen({ session: props.session, view: v.transcript ?? "standard" });
+      setChosen({ session: props.session, view: viewOf(v), ...(v.chat !== undefined ? { chat: true } : {}) });
       setSeen({ session: props.session, upTo: v.seen });
     }, () => undefined);
     return () => {
@@ -425,19 +430,20 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   }), [agentStatus, own, props.session]);
 
   // How much of the work it shows: the person's choice for this session, kept with it (`session.organize`); the archive's is this look's own.
-  const [chosen, setChosen] = useState<{ session: string; view: TranscriptView } | undefined>(undefined);
+  const [chosen, setChosen] = useState<{ session: string; view: TranscriptView; chat?: boolean } | undefined>(undefined);
   const code = shownKind === "coding" || shownKind === "agent" || archived;
   // A press shows at once and stands until the engine has answered: what a working session says of itself meanwhile still has the old view.
   const [seen, setSeen] = useState<{ session: string; upTo: number | undefined } | undefined>(undefined);
   const [asked, setAsked] = useState<{ session: string; view: TranscriptView } | undefined>(undefined);
   const said = asked?.session === props.session ? asked : chosen?.session === props.session ? chosen : undefined;
+  const isChat = chosen?.session === props.session && chosen.chat === true;
   const show: TranscriptView = code && said !== undefined ? said.view : "standard";
   useEffect(() => {
     if (!core || archived) return;
     return core.on("session_changed", (e) => {
       const me = (e as { session?: SessionView }).session;
       if (me?.id !== props.session) return;
-      setChosen({ session: me.id, view: me.transcript ?? "standard" });
+      setChosen({ session: me.id, view: viewOf(me), ...(me.chat !== undefined ? { chat: true } : {}) });
       setSeen({ session: me.id, upTo: me.seen });
     });
   }, [core, archived, props.session]);
@@ -452,7 +458,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       if (at?.closest('[data-view="terminal"]') || frame.current?.checkVisibility?.() === false || (mine?.getAttribute("data-place") === "panel" && !mine.contains(at))) return;
       if (mine?.getAttribute("data-place") !== "panel" && at?.closest('.cl-agent-tab[data-place="panel"]')) return;
       e.preventDefault();
-      const next = { session: props.session, view: NEXT_VIEW[show] };
+      const next = { session: props.session, view: nextView(show, isChat), ...(isChat ? { chat: true } : {}) };
       if (archived || !core) return setChosen(next);
       setAsked(next);
       // Of several presses only the last one's answer counts; a refused one leaves the view the session has.
@@ -461,7 +467,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [code, show, core, archived, props.session]);
+  }, [code, show, isChat, core, archived, props.session]);
 
   const nameOf = useBackendNames();
   const { names, here } = useNames(api, nameOf, props.session);
@@ -603,6 +609,10 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
             return { session: was.session, seqs };
           }), (err: unknown) => { throw new Error(pinRefusal(err)); }),
         } : {})}
+        {...(archived || !isChat || props.onEditMessage === undefined || send === undefined || core === undefined ? {} : {
+          onEditMessage: props.onEditMessage,
+          onAgain: (text: string, failed: boolean) => (failed ? core.call("session.resend", { session: props.session }) : send({ session: props.session }, { text })),
+        })}
         {...(archived || props.sendOnTo === undefined || send === undefined ? {} : {
           // The person's own words now: their press, through the one door for them.
           onSendOn: (text: string) => send({ session: props.sendOnTo! }, { text }).catch((err: unknown) => { throw new Error(sendOnRefusal(err)); }),
