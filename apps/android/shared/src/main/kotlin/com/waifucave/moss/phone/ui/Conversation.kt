@@ -1124,7 +1124,11 @@ internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
                 ) {
                     Icon(if (f.picture) MossIcon.Image.vector else MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(12.dp))
-                    NameText(detail, MossType.line.copy(fontWeight = FontWeight.SemiBold), c.text, Modifier.weight(1f))
+                    if (word == null) NameText(detail, MossType.line.copy(fontWeight = FontWeight.SemiBold), c.text, Modifier.weight(1f))
+                    else Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        NameText(f.name, MossType.line.copy(fontWeight = FontWeight.SemiBold), c.text)
+                        Text(word, style = MossType.footnote, color = c.secondary)
+                    }
                     Spacer(Modifier.width(20.dp))
                     if (getting) CircularProgressIndicator(Modifier.size(24.dp), color = c.secondary, strokeWidth = 2.dp)
                     else if (available) Icon(MossIcon.DownCircle.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))

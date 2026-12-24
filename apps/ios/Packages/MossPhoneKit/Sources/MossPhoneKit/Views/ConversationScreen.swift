@@ -1085,10 +1085,15 @@ struct ReplyFilesRow: View {
                     .disabled(shut(f) || getting(f))
                     .accessibilityLabel("Picture: \(detail(f))")
                 } else {
-                    Button { onOpen?(f) } label: {
+                    Button { if !shut(f) { onOpen?(f) } } label: {
                         HStack(spacing: 8) {
                             MossGlyph(f.picture ? .image : .file).foregroundStyle(.secondary)
-                            Text(detail(f)).font(.subheadline).fadesWhenLong(wrapLines: 1)
+                            if let word = kept?.word(f) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(f.name).font(.subheadline).fadesWhenLong(wrapLines: 1)
+                                    Text(word).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2)
+                                }
+                            } else { Text(detail(f)).font(.subheadline).fadesWhenLong(wrapLines: 1) }
                             Spacer(minLength: 8)
                             if getting(f) { ProgressView().frame(width: 23, height: 23) }
                             else if !shut(f) { MossGlyph(.downCircle, size: 23).foregroundStyle(.secondary) }
@@ -1097,8 +1102,9 @@ struct ReplyFilesRow: View {
                         .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.primary.opacity(0.14), lineWidth: 0.5))
                     }
-                    .disabled(shut(f) || getting(f))
-                    .accessibilityLabel("File: \(detail(f))")
+                    // Why it can't be opened stays readable: a press does nothing, and nothing is dimmed.
+                    .disabled(f.state == "too_large" || getting(f)).allowsHitTesting(!shut(f))
+                    .accessibilityLabel("File: \(detail(f))").accessibilityRemoveTraits(shut(f) ? .isButton : [])
                 }
             }
         }
