@@ -420,10 +420,10 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     await until("the other chat's line", 30_000, () => says("This chat runs on Beta."));
     await press("Move here", ".cl-move__here .cl-move__button");
     check("the_page_says_how_large_it_is", await until("the page", 60_000, () => says("The whole chat goes to Alpha, with every file in its folder.")).then(() => true, () => false) && await says("free there"), await movePage());
-    await press("Move to Alpha", ".cl-move__foot .cl-answer[data-main]");
+    await press("Move to Alpha", ".cl-move .cl-answer[data-main]");
     check("it_is_moved", await until("the end of the move", 120_000, () => says("It is on Alpha now.")).then(() => true, () => false), await movePage());
     check("its_file_is_here", existsSync(join(chatFolder(alpha, moved), "list.txt")) && readFileSync(join(chatFolder(alpha, moved), "list.txt"), "utf8") === "eggs");
-    await press("Open the chat", ".cl-move__foot .cl-answer[data-main]");
+    await press("Open the chat", ".cl-move .cl-answer[data-main]");
     await until("no line any more", 30_000, async () => !(await says("This chat runs on Beta.")));
     await say(`ACCEPTANCE-CALL Bash ${J({ command: "printf ' and milk' >> list.txt", description: "Add to the list" })}`);
     check("it_works_on_here_in_its_folder", await until("the file changed here", 90_000, () => readFileSync(join(chatFolder(alpha, moved), "list.txt"), "utf8") === "eggs and milk").then(() => true, () => false));
