@@ -98,13 +98,16 @@ export function evaluate(cond: string | undefined, ctx: { event: PlanEvent; only
 /** What an own run takes on Macs (ci-changes.ts OwnScope.mac). */
 export interface MacPart { off: readonly string[]; units: readonly string[] }
 
-/** A matrix's include: the list, or one expression over two lists, the first for an own run that leaves the job's Mac leg out (or takes the macOS job in
+/** A matrix's include: the list, or one expression over two lists or more, the first ones for an own run that leaves the job's Mac leg out (or takes it in
  *  one leg). Any other form throws. */
 function includeOf(include: unknown, mac: MacPart | undefined): Array<Record<string, unknown>> {
   if (typeof include !== "string") return Array.isArray(include) ? (include as Array<Record<string, unknown>>) : [];
-  const m = /^\$\{\{\s*fromJSON\(contains\(needs\.changes\.outputs\.mac_off, '([a-z-]+)'\) && '(\[[^']*\])' \|\| '(\[[^']*\])'\)\s*\}\}$/.exec(include.trim());
+  // One or more `contains(…mac_off, '<word>') && '<list>' ||`, then the list of every other run.
+  const text = /^\$\{\{\s*fromJSON\((.*)\)\s*\}\}$/.exec(include.trim())?.[1] ?? "";
+  const m = /^((?:contains\(needs\.changes\.outputs\.mac_off, '[a-z-]+'\) && '\[[^']*\]' \|\| )+)'(\[[^']*\])'$/.exec(text);
   if (m === null) throw new Error(`plan: cannot read the matrix include ${JSON.stringify(include)}`);
-  return JSON.parse((mac?.off ?? []).includes(m[1]!) ? m[2]! : m[3]!) as Array<Record<string, unknown>>;
+  const first = [...m[1]!.matchAll(/mac_off, '([a-z-]+)'\) && '(\[[^']*\])'/g)].find((x) => (mac?.off ?? []).includes(x[1]!));
+  return JSON.parse(first?.[2] ?? m[2]!) as Array<Record<string, unknown>>;
 }
 
 /** Every leg of a matrix's include in the runs that leave none out (for the tests that read a job's machines). */

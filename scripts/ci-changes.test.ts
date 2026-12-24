@@ -102,7 +102,12 @@ describe("ci-changes", () => {
       });
     };
     // The machine job runs every machine, macOS among them, and never on a pull request.
-    expect(fullInclude(jobs.machine!.strategy!.matrix!.include).map((r) => r.runner)).toEqual(["macos-latest", "ubuntu-24.04", "ubuntu-24.04-arm"]);
+    expect(fullInclude(jobs.machine!.strategy!.matrix!.include).map((r) => r.runner)).toEqual(["macos-latest", "macos-latest", "ubuntu-24.04", "ubuntu-24.04-arm"]);
+    // Every machine runs every part of the job, a Mac in two legs and Linux in one; the Windows twin likewise.
+    const partsOn = (list: Array<Record<string, unknown>>) => Object.fromEntries([...new Set(list.map((l) => String(l.target)))].map((t) => [t, list.filter((l) => l.target === t).flatMap((l) => String(l.parts).split(", ")).sort()]));
+    const every = ["app", "daemon", "workspaces"];
+    expect(partsOn(fullInclude(jobs.machine!.strategy!.matrix!.include))).toEqual({ "darwin-arm64": every, "linux-x64": every, "linux-arm64": every });
+    expect(partsOn(fullInclude(jobs["machine-windows"]!.strategy!.matrix!.include))).toEqual({ "windows-x64": every });
     expect(jobs.machine!.if).toContain("github.event_name != 'pull_request' && ");
     expect(macJobs(["packages/core/src/daemon.ts"])).toEqual(["machine", "sealed-core", "macos"]);
     expect(macJobs(["bun.lock"])).toEqual(["machine", "sealed-core", "macos"]);
@@ -174,8 +179,8 @@ describe("ci-changes", () => {
     // The file copy's speed table: a manual run's (`only=transfer-speed`), never a push, a pull request or a queue group; in no gate.
     expect(["transfer-speed", on("pull_request").includes("transfer-speed"), on("merge_group").includes("transfer-speed"), on("push").includes("transfer-speed"), on("workflow_dispatch").includes("transfer-speed")]).toEqual(["transfer-speed", false, false, false, true]);
     // The machines: Windows is its own job, so the lane gate can leave it out.
-    expect(runners(jobs.machine!).sort()).toEqual(["macos-latest", "ubuntu-24.04", "ubuntu-24.04-arm"]);
-    expect(runners(jobs["machine-windows"]!)).toEqual(["windows-latest"]);
+    expect(runners(jobs.machine!).sort()).toEqual(["macos-latest", "macos-latest", "ubuntu-24.04", "ubuntu-24.04-arm"]);
+    expect(runners(jobs["machine-windows"]!)).toEqual(["windows-latest", "windows-latest"]);
     // gate: always, and it needs every job any of the three runs can take (the dispatch-only Cowork jobs aside, which
     // were never part of it).
     const gate = jobs.gate!;

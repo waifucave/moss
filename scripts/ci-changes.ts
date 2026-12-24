@@ -679,7 +679,7 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
     outputs.macos_legs = rest.outputs.macos_legs || reach.has("macos");
     // (the installers do not run for every edit of ci.yml, NARROW_GLOBAL: an edit of their own job does run them)
     if (reach.has("installers") || reach.has("installers-windows")) areas.installers = true;
-    const off = rest.mac.off.filter((o) => !reach.has(o === "mount" ? "mount-tests" : o === "macos-legs" ? "macos" : o)).filter((o) => o !== "macos-legs" || !areas.link);
+    const off = rest.mac.off.filter((o) => !reach.has(o === "mount" ? "mount-tests" : o === "macos-legs" ? "macos" : o)).filter((o) => (o !== "macos-legs" || !areas.link) && o !== "whole-build");
     const macUnits = new Set([...rest.mac.units, ...(reach.has("acceptance") ? STANDING_MAC_UNITS : []), ...(reach.has("acceptance-packaged") ? ["computers"] : [])]);
     return { areas, outputs, units: list, mac: { off, units: list.filter((u) => macUnits.has(u)) }, mode: "full", fullWhy };
   }
@@ -772,6 +772,8 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
   const off: MacOff[] = [];
   const workspacesMac = areas.workspaces && (force.includes("workspaces") || files.some((p) => named.get(p)!.mac && matchesAny(p, WORKSPACE_FILES)));
   if (!workspacesMac && !areas.daemon && (!areas.app || appTestsOnly)) off.push("machine");
+  // (its app's window tests have a Mac of their own only beside the other half of the job)
+  else if (!areas.app || !(workspacesMac || areas.daemon)) off.push("whole-build");
   if (!areas.daemon) off.push("sealed-core");
   if (!areas.installers) off.push("installers");
   if (!areas.mount) off.push("mount");

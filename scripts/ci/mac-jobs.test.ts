@@ -137,6 +137,9 @@ describe("the Mac jobs beside the units", () => {
     const win = job(own([f], { head: { [f]: "if (isWindows) {}\n" } }), "machine")!;
     expect([win.checks, win.macos]).toEqual([2, 0]);
     expect(job(own(["apps/moss/electron-builder.yml"]), "machine")!.macos).toBe(1);
+    // One Mac does it all while only one half of the job has work there; both halves take one each.
+    expect(own([f], { head: { [f]: "if (isMac) {}\n" } }).own.mac.off).toContain("whole-build");
+    expect(job(own([f], { force: ["app", "daemon"] }), "machine")!.macos).toBe(2);
   });
 
   test("an area the lane names keeps its Mac job", () => {
@@ -151,7 +154,7 @@ test("no job or unit is lost: a full run takes every unit on Macs and on Linux, 
   const areas = Object.fromEntries(CI_AREA_NAMES.map((a) => [a, true])) as ReturnType<typeof areasFor>;
   const p = planFor(areas, ON_GITHUB, "merge_group");
   expect([job(p, "acceptance")!.macos, job(p, "acceptance-linux")!.checks]).toEqual([ON_GITHUB.length, ON_GITHUB.length]);
-  for (const [id, n] of [["machine", 1], ["sealed-core", 1], ["installers", 1], ["macos", 3], ["mount-tests", 1], ["acceptance-packaged", 1]] as const) expect([id, job(p, id)!.macos]).toEqual([id, n]);
+  for (const [id, n] of [["machine", 2], ["sealed-core", 1], ["installers", 1], ["macos", 3], ["mount-tests", 1], ["acceptance-packaged", 1]] as const) expect([id, job(p, id)!.macos]).toEqual([id, n]);
 });
 
 test("the run says what it left off the Macs, in one line", () => {

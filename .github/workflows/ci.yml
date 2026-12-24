@@ -347,7 +347,7 @@ jobs:
   # Windows jobs out, so a lane whose only red is a known Windows break still has a usable result, while `gate` (the
   # merge queue's) needs them all.
   machine:
-    name: ${{ matrix.target }} (workspaces, daemon, app)
+    name: ${{ matrix.target }} (${{ matrix.parts }})
     needs: [changes, typecheck, workspaces-pr, core-linux-own, scripts]
     # Not on a pull request (its workspaces' tests run in `workspaces-pr`, on linux-x64): the merge queue and a manual run.
     if: ${{ !cancelled() && (needs.typecheck.result != 'failure' || github.event_name == 'merge_group') && (needs.changes.outputs.own != 'true' || (needs.workspaces-pr.result != 'failure' && needs.core-linux-own.result != 'failure' && needs.scripts.result != 'failure')) && (github.event_name != 'pull_request' && (needs.changes.outputs.workspaces == 'true' || needs.changes.outputs.daemon == 'true' || needs.changes.outputs.app == 'true')) }}
@@ -358,12 +358,15 @@ jobs:
       # macOS and Linux: the job runs in the merge queue and on a manual run only (a
       # pull request takes none of them).
       matrix:
-        # (the first list: an own run that leaves this job's Mac leg out, scripts/ci/mac-jobs.ts)
-        include: ${{ fromJSON(contains(needs.changes.outputs.mac_off, 'machine') && '[{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"}]' || '[{"target":"darwin-arm64","runner":"macos-latest"},{"target":"linux-x64","runner":"ubuntu-24.04"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm"}]') }}
+        # `parts`: what a leg runs. On a Mac and on Windows the app's window tests have a runner of their own: one after the other the two took 25 to 30
+        # minutes (run 51606709080). Linux does all of it in 18.
+        # (the first list: an own run that leaves this job's Mac leg out; the second: one whose Mac leg has the app's tests or the others' alone, so one Mac
+        # does it all; scripts/ci/mac-jobs.ts)
+        include: ${{ fromJSON(contains(needs.changes.outputs.mac_off, 'machine') && '[{"target":"linux-x64","runner":"ubuntu-24.04","parts":"workspaces, daemon, app"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm","parts":"workspaces, daemon, app"}]' || contains(needs.changes.outputs.mac_off, 'whole-build') && '[{"target":"darwin-arm64","runner":"macos-latest","parts":"workspaces, daemon, app"},{"target":"linux-x64","runner":"ubuntu-24.04","parts":"workspaces, daemon, app"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm","parts":"workspaces, daemon, app"}]' || '[{"target":"darwin-arm64","runner":"macos-latest","parts":"workspaces, daemon"},{"target":"darwin-arm64","runner":"macos-latest","parts":"app"},{"target":"linux-x64","runner":"ubuntu-24.04","parts":"workspaces, daemon, app"},{"target":"linux-arm64","runner":"ubuntu-24.04-arm","parts":"workspaces, daemon, app"}]') }}
     env: &machine-env
-      WORKSPACES: ${{ needs.changes.outputs.workspaces }}
-      DAEMON: ${{ needs.changes.outputs.daemon }}
-      APP: ${{ needs.changes.outputs.app }}
+      WORKSPACES: ${{ needs.changes.outputs.workspaces == 'true' && contains(matrix.parts, 'workspaces') }}
+      DAEMON: ${{ needs.changes.outputs.daemon == 'true' && contains(matrix.parts, 'daemon') }}
+      APP: ${{ needs.changes.outputs.app == 'true' && contains(matrix.parts, 'app') }}
     steps: &machine-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -617,7 +620,7 @@ jobs:
 
   # The machine job's Windows leg: the same steps (the anchor above), kept out of `lane-gate`.
   machine-windows:
-    name: ${{ matrix.target }} (workspaces, daemon, app)
+    name: ${{ matrix.target }} (${{ matrix.parts }})
     needs: changes
     # (an own run: only when a changed file names Windows, or the daemon's or the app's build changed)
     if: github.event_name != 'pull_request' && (needs.changes.outputs.workspaces == 'true' || needs.changes.outputs.daemon == 'true' || needs.changes.outputs.app == 'true') && needs.changes.outputs.windows_legs != 'false'
@@ -627,7 +630,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: windows-x64, runner: windows-latest }
+          - { target: windows-x64, runner: windows-latest, parts: "workspaces, daemon" }
+          - { target: windows-x64, runner: windows-latest, parts: "app" }
     env: *machine-env
     steps: *machine-steps
 

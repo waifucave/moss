@@ -31,15 +31,15 @@ describe("evaluate: the forms ci.yml's job conditions use", () => {
 });
 
 describe("planFor: the checks and macOS runners a run starts", () => {
-  test("every area on a push: one macOS job per unit of the acceptance, the machine's, the sealed core's, the core's three legs and the installers'", () => {
+  test("every area on a push: one macOS job per unit of the acceptance, the machine's two, the sealed core's, the core's three legs and the installers'", () => {
     const p = planForFiles(undefined, "push");
     expect(p.jobs.find((j) => j.id === "acceptance")!.checks).toBe(ON_GITHUB.length);
     expect(p.jobs.find((j) => j.id === "macos")!.macos).toBe(3);
-    expect(p.jobs.find((j) => j.id === "machine")!.macos).toBe(1);
+    expect(p.jobs.find((j) => j.id === "machine")!.macos).toBe(2);
     expect(p.jobs.find((j) => j.id === "acceptance-packaged")!.macos).toBe(1);
     // ...and the computers unit's packaged form, its own macOS job, and the mount helper's `go test` leg.
     // ...and the parity rows' macOS leg.
-    expect(p.macos).toBe(ON_GITHUB.length + 3 + 1 + 1 + 1 + 1 + 1 + 1);
+    expect(p.macos).toBe(ON_GITHUB.length + 3 + 2 + 1 + 1 + 1 + 1 + 1);
     // A push takes the Linux acceptance and the computers unit on Windows (two jobs), and none of the dispatch-only jobs.
     for (const id of ["acceptance-linux", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"]) expect(p.jobs.map((j) => j.id)).toContain(id);
     for (const id of ["acceptance-windows", "swift", "swift-cowork-launcher", "libkrun-queue"]) expect(p.skipped).toContain(id);
@@ -119,7 +119,7 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     // and every acceptance unit's (the 30 units, the computers unit's packaged form and that one leg; the parity rows' leg besides)
     const evidence = planForFiles(["scripts/acceptance/evidence-lines.ts"]);
     expect(evidence.units.length).toBe(30);
-    expect(evidence.macos).toBe(33);
+    expect(evidence.macos).toBe(34);
     const p = planForFiles(["scripts/acceptance/canvas-step.ts"]);
     expect(p.jobs.find((j) => j.id === "acceptance")!.checks).toBe(1);
     expect(p.jobs.filter((j) => j.macos > 0).map((j) => [j.id, j.macos])).toEqual([["parity", 1], ["acceptance", 1]]);
@@ -208,9 +208,9 @@ describe("own: a lane's own checks", () => {
     expect(p.macos).toBe(0);
     expect(p.windows).toBe(0);
     // The same file in the scoped run started the builds, the Windows fence and parity: 49 checks, 5 on macOS (lane/link-stop-older-test, run 49610655034), and
-    // twenty more since: the link job runs its tests in three parts on each Linux machine, the packages are installed in a job of their own, and the
-    // Windows fence's rows are shared out over more runners (win-parts.ts).
-    expect(planForFiles(["packages/core/src/links/tests/session-delivery-hosts.test.ts"]).checks).toBe(69);
+    // twenty-two more since: the link job runs its tests in three parts on each Linux machine, the packages are installed in a job of their own, and the
+    // Windows fence's rows are shared out over more runners (win-parts.ts), and the app's window tests have a runner of their own on a Mac and on Windows.
+    expect(planForFiles(["packages/core/src/links/tests/session-delivery-hosts.test.ts"]).checks).toBe(71);
     // A core test with no other home: the Linux shards alone.
     expect(jobIds(own(["packages/core/test/sessions/rename.test.ts"])).filter((id) => !["changes", "names", "typecheck", "lockfiles", "protocol-codegen", "lane-gate", "gate"].includes(id)).sort()).toEqual(["core-linux-old-bwrap", "core-linux-own"]);
     // The app's UI test runs over the built app, on the machines only: that is its own job (a stand-in text that names no system: Linux and macOS legs).
