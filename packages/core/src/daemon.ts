@@ -4404,7 +4404,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let personInstall: PersonInstallDoor | undefined;
   let wrappedNames: () => string[] = () => [];
   const takeOver = new TakeOver({
-    userHome: homedir(), sdkHome: join(mossHome, "sdk"), wrapped: () => wrappedNames(), reads: () => readRules(mossHome),
+    userHome: homedir(), sdkHome: join(mossHome, "sdk"), stagingDir: installStagingDir(mossHome), wrapped: () => wrappedNames(), reads: () => readRules(mossHome),
     install: async (source, o) => { if (personInstall === undefined) throw new ContractError("busy", "The plugins are still starting."); return personInstall(source, o); },
     instructions: () => projectTexts.read({}), setInstructions: (text) => projectTexts.set({}, text),
     denyRead: async (rule) => { setReadRule(mossHome, rule, true); listChanged("reads"); },
