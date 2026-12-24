@@ -22,7 +22,7 @@ Say hello, or give her a job straight away.
 
 The name gives the bot its first face. You can [change its look](/docs/faces/) later, including from your phone.
 
-A new bot uses your default model unless you pick another. If no model is set up yet, press **Choose a provider** in the conversation to reopen [setup](/docs/setup/).
+If no model is set up yet, open **Settings**, **Account**, **Setup guide** and [add a provider](/docs/setup/) first.
 
 ## Talk to it
 
@@ -66,7 +66,7 @@ Open a bot's settings from the side panel's settings button, the settings button
 
 On **Model**, choose [Tool type](/docs/plugins/#tool-type) for this bot. On **Instructions**, choose whether it can [manage settings and use saved secrets](/docs/settings/).
 
-**Effort.** On the **Model** tab, below the model, an **Effort** choice shows when the model the bot runs on (its own, or your default model) offers effort levels. **Model's default** leaves it to the model, and names the level that means. When you switch to a model that doesn't offer the effort you picked, the effort goes back to the model's default.
+**Speed and effort.** On the **Model** tab, below the model, **Speed** shows when the model has faster modes, and **Effort** when the model the bot runs on (its own, or your default model) offers effort levels. **Default** leaves the effort to the model, and names the level that means. When you switch to a model that doesn't offer the effort you picked, the effort goes back to the model's default.
 
 When you're done with a bot, **Archive** puts it away. Nothing is deleted: its conversation, memory and routines come back with it when you bring it back from Settings.
 
@@ -74,6 +74,6 @@ To delete instead, open the bot's settings, on the **Archive and delete** tab: u
 
 ## Talking out loud
 
-The microphone button in the message box works once a voice is set up with your own key for its provider; MOSS comes with a voice plugin for Fish Audio. Hold the button while you talk, or hold Ctrl+Shift+Space. With a voice set up, the bot's replies are spoken too, unless you turn **Speak replies** off in the voice plugin's settings.
+Hold the microphone button in the message box while you talk, or hold Ctrl+Shift+Space, and let go to send. On a Mac this works right away; on Windows and Linux, first add a key for a voice provider. With a voice set up, the bot says its replies too, unless you turn **Speak replies** off in **Settings**, **Voice**. [Voice](/docs/voice/) has the rest.
 
-Without a voice, the button stays dimmed and says why, and everything works in text.
+Where nobody can write down what you say, the button is dimmed. Press it to read why. Everything works in text.

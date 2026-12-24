@@ -9,7 +9,7 @@ description: MOSS Code runs the coding agents you already use, each in a session
 
 MOSS Code is the app for working with coding agents. A session in it is a conversation with one coding agent, the one you pick, working in one folder. Its window has a sidebar of your sessions, the conversation, the box you type in, and panels beside it: a terminal, the changes the agent made, the session's files, and a browser.
 
-Its window is made of plugins, so it can be restyled and rearranged. There are no bots in MOSS Code; they live in MOSS.
+Its window is made of plugins, so it can be restyled and rearranged. You talk to your bots in MOSS. In MOSS Code you see only the coding sessions they start.
 
 You can [design your shard](/docs/shard/) in the first-run guide or Settings. To get a finished file from an agent, ask it to [attach the file to its reply](/docs/reply-files/).
 

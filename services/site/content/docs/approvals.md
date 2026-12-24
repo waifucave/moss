@@ -64,7 +64,7 @@ At **Ask before risky actions**, a bot works on its own for whatever its sandbox
 - Changing the hooks or the settings of a repository that was already there (its `.git/hooks` and `.git/config`), which run later, outside any sandbox. This is about a bot's shell commands: at fully automatic git works freely there, and below it ordinary git (commit, branch, a new repository) needs no card. The bot's file tools (Write and Edit) are unchanged: they still never write inside a `.git`.
 - Changing a folder on your `PATH`, where a program runs the next time you type its name.
 
-**At every level, fully automatic included,** changes to MOSS's own settings, levels, permissions, plugins and trusted folders come to you on a card.
+**At every level, fully automatic included,** a bot that wants to raise a level, set a tool to always run, loosen a read rule, add or remove a plugin or a device, or delete something of MOSS's asks you on a card. The first bot, and others you allow, can change ordinary settings when you ask ([Change settings in conversation](/docs/settings/)).
 
 ## Using your apps
 

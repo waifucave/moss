@@ -11,7 +11,7 @@ Your devices are one group. Pair a new one with any of them, confirm it once, an
 
 ## Pair two environments
 
-On both environments, open MOSS's Settings (press **You** at the bottom of the list of bots) and find **Devices**, then **Pair a device**.
+On both environments, open **Settings** and **Devices**, then find **Pair a device**. In MOSS, Settings is behind the person button (**You**) at the bottom of the list of bots. MOSS Code has the same page.
 
 1. On the first environment, press **Show a code**. MOSS shows a code, a picture of it to scan with a phone's camera, and until when it works. A code works for up to 10 minutes.
 2. On the second environment, type the code in **Code from another device** and press **Join**.

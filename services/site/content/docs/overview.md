@@ -3,7 +3,9 @@ title: What MOSS is
 description: Two apps on one engine. MOSS is where you talk to your bots; MOSS Code is where you run coding agents. This page says how they fit together, and what the first release holds.
 ---
 
-MOSS is a desktop app where you talk to AI bots that do things for you on your environment. Its second app, MOSS Code, runs the coding agents you already use. Both run on macOS, Windows and Linux, on your own model accounts.
+MOSS is a desktop app where you talk to AI bots that do things for you on your computer. Its second app, MOSS Code, runs the coding agents you already use. Both run on macOS, Windows and Linux, on your own model accounts.
+
+The apps and these pages call each computer that runs MOSS an **environment**. Your laptop is one, and so is a server.
 
 > **Not released yet.** Everything on these pages describes the first release, which is still being built. Where something is not finished, the page says so.
 
@@ -50,9 +52,9 @@ MOSS comes with a small model of its own. Where your computer can run it, it ans
 
 MOSS keeps your conversations, memory, settings and logs in `~/.moss`, on your environment. What leaves it:
 
-- **Your model provider** gets what you write and what a bot reads to answer you: files, pages, command output, pictures you attach. It goes with your own key or sign-in. A few background jobs use the same provider: titles, a safety check before commands, and, in MOSS Code, passes that read idle sessions to keep its memory and to clear away sessions with nothing worth keeping.
+- **Your model provider** gets what you write and what a bot reads to answer you: files, pages, command output, pictures you attach. It goes with your own key or sign-in. A few background jobs use the same provider, such as titles and a safety check before commands.
 - **Your voice provider**, once you set a voice up with your own key, gets the replies to speak and what you say while you hold the talk button.
-- **Web searches go to Exa**, a search company, and this is on from the start, with no account or key. Exa gets the words searched for and your IP address. There is no separate switch: to stop it, switch off the *Web search and fetch* plugin in MOSS Code, or with `moss plugin disable moss/web` in a terminal. Pages a bot reads are fetched straight from your environment.
+- **Web searches go to Exa**, a search company, and this is on from the start, with no account or key. Exa gets the words searched for and your IP address. To stop it, switch off the *Web search and fetch* plugin in **Settings**, **Plugins**, or with `moss plugin disable moss/web` in a terminal. Pages a bot reads are fetched straight from your environment.
 - **Updates** come from MOSS releases on GitHub. Both apps check when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. This can't be turned off. GitHub sees your IP address and the version you have.
 - **Paired devices** find each other through a small WaifuCave service, learn their own network address from Cloudflare's and Google's public STUN servers, use n0's address lookup, and, when they can't connect directly, talk through a relay: n0's public relays, unless you choose your own. What passes between your devices is encrypted end to end; a relay still sees their IP addresses, which are online, and how much they send. While devices are linked they also ask Cloudflare's and Google's public time servers for the time.
 - **Webhook routines**, a routine that starts when a service calls its webhook, get that call through a WaifuCave forwarder, which seals it for your environments on arrival and holds it at most 7 days.
@@ -81,4 +83,4 @@ MOSS is for people 13 and older.
 **Not in the first release:**
 
 - **Bots together in one conversation.** Each conversation is you and one bot; bots work together by messaging each other.
-- **The [phone apps](/docs/phones/).** On iPhone and Android, use MOSS for bots and MOSS Code for coding sessions. They connect to your own running environments.
+- **The [phone apps](/docs/phones/).** MOSS and MOSS Code for iPhone and Android are still being built. Their pages here describe them as they are today.

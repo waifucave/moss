@@ -34,7 +34,7 @@ A face shows what its bot is doing, and the word for it is always beside it:
 | Mood | When |
 | :- | :- |
 | **Idle** | waiting for you |
-| **Listening** | hearing you while you hold the talk button. Not in this release yet: no bot shows it so far |
+| **Listening** | you are writing to it, or holding the talk button |
 | **Thinking** | working out what to do |
 | **Working** | using a tool: files, commands, the web, its browser |
 | **Needs you** | a card or a question is waiting for you |

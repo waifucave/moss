@@ -11,7 +11,7 @@ Open the bot's settings, the **Archive and delete** tab, and press **Archive** a
 
 ## Bringing it back
 
-MOSS's Settings (press **You** at the bottom of the list of bots) list your archived bots under **Archived bots**. Press **Bring back** beside one: its conversation, memory and routines come back with it, whole.
+MOSS's Settings list your archived bots under **Archived bots**. To open them, press the person button (**You**) at the bottom of the list of bots, then **Settings**. Press **Bring back** beside one: its conversation, memory and routines come back with it, whole.
 
 ## Deleting
 
