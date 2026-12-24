@@ -1156,7 +1156,7 @@ button.cl-conv-working__beside:hover {
 }
 
 .cl-conv__column .cl-conv-ask__own {
-  padding: 11.5px 10px;
+  padding: 11.5px 11.5px 11.5px 10px;
   cursor: text;
 }
 
@@ -1164,10 +1164,13 @@ button.cl-conv-working__beside:hover {
   margin-top: 0;
 }
 
+/* The words, and at the end of their line the microphone and the arrow; words that need the whole line have the two under them. */
 .cl-conv-ask__write {
   display: flex;
   flex: 1 1 auto;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -1175,7 +1178,8 @@ button.cl-conv-working__beside:hover {
 .cl-conv-ask__input {
   box-sizing: border-box;
   field-sizing: content;
-  width: 100%;
+  flex: 1 1 auto;
+  max-width: 100%;
   min-height: 28px;
   max-height: 208px;
   padding: 4px 0;
@@ -1188,14 +1192,16 @@ button.cl-conv-working__beside:hover {
   resize: none;
 }
 
-/* The microphone and the arrow, under the words at the row's end: only while the person writes there or something stands there. */
+/* The microphone and the arrow, at the row's end: only while the person writes there or something stands there. */
 .cl-conv-ask__tools {
   display: none;
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
+  min-width: 0;
+  max-width: 100%;
   min-height: 28px;
-  margin: 4px 0 -1px;
+  margin-left: auto;
 }
 
 .cl-conv-ask__own:is(:focus-within, [data-selected]) .cl-conv-ask__tools:not(:empty) {

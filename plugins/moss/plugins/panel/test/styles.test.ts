@@ -71,4 +71,13 @@ describe("side cards give a name the room, then fade it, never an ellipsis (docs
     // Its end stands under the switches above it, inside the rows' own padding.
     expect([decl(".cl-session__create", "margin-right"), decl(".cl-session__connector > .cl-session__switch", "margin-right"), decl(".cl-session__row", "padding")]).toEqual(["8px", "8px", "4px 8px"]);
   });
+
+  test("the overview's signs are drawn 20, their words 10 after them, and Create PR is a small button of small words", () => {
+    expect([decl(".cl-session__row > .cl-panel-icon", "width"), decl(".cl-session__row", "gap"), decl(".cl-session__tile", "margin")]).toEqual(["20px", "10px", "0 2px"]);
+    expect([decl(".cl-session__button", "font-size"), decl(".cl-session__button", "height"), decl(".cl-session__button", "padding")]).toEqual(["var(--moss-font-size-label)", "24px", "0 8px"]);
+  });
+
+  test("a task's steps stand 36 apart in small words, its row's end 10 from the card's", () => {
+    expect([decl(".cl-tasks .cl-tasks__step", "min-height"), decl(".cl-tasks .cl-tasks__step", "font-size"), decl(".cl-tasks__inside", "padding"), decl(".cl-tasks__row", "padding-right")]).toEqual(["36px", "var(--moss-font-size-label)", "0", "10px"]);
+  });
 });

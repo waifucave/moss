@@ -79,7 +79,7 @@
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 10px;
   width: 100%;
   min-height: 32px;
   padding: 4px 8px;
@@ -106,6 +106,14 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-session__row > .cl-panel-icon {
   color: var(--moss-color-text-muted);
+}
+
+/* A row's sign is drawn 20, so it is 16 high as the reference's are; it takes no more height than its line. */
+.cl-session__row > .cl-panel-icon,
+.cl-session__pr-icon > .cl-panel-icon {
+  width: 20px;
+  height: 20px;
+  margin-block: -2px;
 }
 
 /* A name keeps to one line and fades at its end where the row is too narrow (docs/brand.md, the fade); its tooltip has it whole. */
@@ -270,6 +278,7 @@ button.cl-session__row[aria-current="true"] {
   justify-content: center;
   width: 16px;
   height: 16px;
+  margin: 0 2px;
   border-radius: 4px;
   background: var(--moss-color-control);
   color: var(--moss-color-text-muted);
@@ -318,12 +327,14 @@ button.cl-session__row[aria-current="true"] {
   flex: none;
   color: var(--moss-color-diff-added);
   font-size: var(--moss-font-size-label);
+  font-variant-numeric: tabular-nums;
 }
 
 .cl-session__removed {
   flex: none;
   color: var(--moss-color-diff-removed);
   font-size: var(--moss-font-size-label);
+  font-variant-numeric: tabular-nums;
 }
 
 .cl-session__button {
@@ -331,12 +342,19 @@ button.cl-session__row[aria-current="true"] {
   max-width: 100%;
   height: 24px;
   margin-left: auto;
-  padding: 0 10px;
+  padding: 0 8px;
   border: none;
   border-radius: var(--cl-small-button-radius, var(--moss-radius-small));
   background: var(--moss-color-selected);
   color: var(--moss-color-text);
+  font-size: var(--moss-font-size-label);
   cursor: pointer;
+}
+
+.cl-session__button > svg {
+  width: 12px;
+  height: 12px;
+  color: var(--cl-quiet-lifted, var(--moss-color-text-muted));
 }
 
 /* The two halves of one button: what it does, and its other way. */
@@ -359,7 +377,7 @@ button.cl-session__row[aria-current="true"] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
+  width: 24px;
   padding: 0;
   border-radius: 0 var(--cl-small-button-radius, var(--moss-radius-small)) var(--cl-small-button-radius, var(--moss-radius-small)) 0;
 }
@@ -532,7 +550,7 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-session__pr {
   align-items: flex-start;
-  padding-top: 6px;
+  padding-top: 5px;
   padding-bottom: 6px;
 }
 
@@ -565,15 +583,16 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-session__meta [data-checks] {
   flex: none;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 /* Checks that still run: a dot before how many are over. */
 .cl-session__meta [data-checks="running"]::before {
   display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 5px;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
   border-radius: 50%;
   background: currentColor;
   content: "";
@@ -583,8 +602,10 @@ button.cl-session__row[aria-current="true"] {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
+  /* Two lines 20 apart in a row of 50. */
+  padding-bottom: 2px;
 }
 
 /* In a column a name takes its own line's height, never the column's room. */
@@ -595,7 +616,11 @@ button.cl-session__row[aria-current="true"] {
 /* The folder gives its counts the place right after it. */
 /* The name and its two counts are one line of words. */
 .cl-session__diffstat > :is(.cl-session__added, .cl-session__removed) {
-  margin-left: -8px;
+  margin-left: -4px;
+}
+
+.cl-session__diffstat > .cl-session__added {
+  margin-left: 0;
 }
 
 .cl-session__diffstat > .cl-session__name {
@@ -608,7 +633,7 @@ button.cl-session__row[aria-current="true"] {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 10px 13px 16px;
+  padding: 8px 12px 16px;
   color: var(--moss-color-text);
   font-family: var(--moss-font-sans);
   font-size: var(--moss-font-size-control);
@@ -665,12 +690,24 @@ button.cl-session__row[aria-current="true"] {
   display: flex;
   align-items: center;
   min-height: 44px;
-  padding-right: 6px;
+  padding-right: 10px;
   border-radius: var(--moss-radius-large);
 }
 
 .cl-tasks__card[data-open] > .cl-tasks__row {
-  background: var(--moss-color-control);
+  background: light-dark(var(--moss-color-control), color-mix(in srgb, var(--moss-color-text) 11%, var(--moss-color-surface)));
+}
+
+/* The arrow after a name: quiet, 4 by 7, a little apart. */
+.cl-tasks :is(.cl-tasks__toggle, .cl-tasks__step) > svg {
+  width: 12px;
+  height: 12px;
+  margin-left: 2px;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-tasks :is(.cl-tasks__toggle, .cl-tasks__step) > svg[data-moss-icon][width] path {
+  stroke-width: 2.4;
 }
 
 .cl-tasks__row:hover {
@@ -712,8 +749,9 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-tasks__failed {
   flex: none;
+  margin-right: 3px;
   color: var(--moss-color-danger);
-  font-size: var(--moss-font-size-control);
+  font-size: var(--moss-font-size-label);
 }
 
 .cl-tasks__stop {
@@ -743,10 +781,10 @@ button.cl-session__row[aria-current="true"] {
 }
 
 .cl-tasks__inside {
-  padding: 2px 0 6px;
+  padding: 0;
 }
 
-.cl-tasks__step {
+.cl-tasks .cl-tasks__step {
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -754,10 +792,11 @@ button.cl-session__row[aria-current="true"] {
   width: 100%;
   min-height: 36px;
   margin: 0;
-  padding: 0 6px 0 12px;
+  padding: 0 10px 0 12px;
   border: none;
   background: transparent;
   color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
   text-align: left;
 }
 
@@ -767,7 +806,7 @@ button.cl-session__row[aria-current="true"] {
 
 /* The words at a row's end stand in one line with the ones that have a stop after them. */
 .cl-tasks__step > :is(.cl-tasks__failed, .cl-session__time):last-child {
-  margin-right: 6px;
+  margin-right: 2px;
 }
 
 .cl-tasks__link {

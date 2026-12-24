@@ -579,7 +579,8 @@ button.cl-tab--start[data-selected] {
   flex: none;
   width: 320px;
   min-height: 0;
-  padding: calc(var(--moss-plugin-moss-bar-height) + 4px) 14px var(--moss-space-m) 9px;
+  /* Its rows reach 8 past their words, which stand 16 from either edge. */
+  padding: var(--moss-plugin-moss-bar-height) 8px var(--moss-space-m);
   border-left: var(--moss-line-width) solid var(--moss-color-hairline);
   overflow-y: auto;
 }

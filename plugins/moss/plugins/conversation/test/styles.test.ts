@@ -354,7 +354,9 @@ test("the line that waits for the person: a ringed dot, small medium words in a 
 
 test("a question's rows are 51 high and 2 apart, their letters in boxes of 28 with a button's corner, its quiet words let the card through", () => {
   const row = said(".cl-conv__column .cl-conv-ask__option"), own = said(".cl-conv__column .cl-conv-ask__own"), letter = said(".cl-conv-ask__letter"), tag = said(".cl-conv-ask__tag");
-  expect([row.padding, own.padding, said(".cl-conv-ask__choices").gap]).toEqual(["6px 10px", "11.5px 10px", "2px"]);
+  expect([row.padding, own.padding, said(".cl-conv-ask__choices").gap]).toEqual(["6px 10px", "11.5px 11.5px 11.5px 10px", "2px"]);
+  // The arrow stands in the words' own line while there is room for it.
+  expect([said(".cl-conv-ask__write")["flex-wrap"], said(".cl-conv-ask__input").flex, said(".cl-conv-ask__tools")["margin-left"]]).toEqual(["wrap", "1 1 auto", "auto"]);
   expect([letter.width, letter.height, letter["border-radius"]]).toEqual(["28px", "28px", "var(--moss-radius-medium)"]);
   expect([tag.padding, tag["line-height"], tag["font-size"]]).toEqual(["0 7px", "18px", "var(--moss-plugin-moss-size-meta)"]);
   expect(said(".cl-conv__column .cl-conv-ask")["--moss-color-text-muted"]).toStartWith("var(--cl-quiet-lifted,");
