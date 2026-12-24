@@ -204,6 +204,9 @@ export type PhoneBrowserPart = z.infer<typeof PhoneBrowserPart>;
 const Tab = z.object({ id: utf16(128, 1) });
 const API = { roles: ["app", "layer"] as const, capability: "browser" };
 
+/** How the id of a tab begins that runs in another environment's browser and is shown here as its live picture. */
+export const AWAY_TAB_PREFIX = "away_";
+
 /** The link stream a device that took a tab (`browser.take`) sends its input on, and its meta. */
 export const BROWSER_INPUT_LABEL = "browser.input";
 export const BrowserInputMeta = z.object({ stream: utf16(128, 1) });

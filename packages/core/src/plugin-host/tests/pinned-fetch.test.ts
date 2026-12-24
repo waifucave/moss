@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PinnedFetchRefused, pinnedFetch } from "../pinned-fetch";
+import { PinnedFetchRefused, pinnedConnect, pinnedFetch } from "../pinned-fetch";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -152,4 +152,59 @@ describe("pinnedFetch", () => {
     expect(await pinnedFetch(seam)("https://dual.example.com/", { method: "POST", body }).then(() => "sent", () => "failed")).toBe("failed");
     expect(tried).toEqual(["https://[2606:2800:220:1::1]/"]);
   });
+});
+
+describe("the connection under a plugin's socket", () => {
+  const dial = (addresses: string[], fail: string[] = []) => {
+    const dialled: string[] = [];
+    const connect = pinnedConnect({ resolve: async () => addresses }, async (host, port, o) => {
+      dialled.push(`${host}:${port} as ${o.servername}`);
+      if (fail.includes(host)) throw Object.assign(new Error("no"), { code: "ECONNREFUSED" });
+      return "connected" as never;
+    });
+    return { dialled, go: (host = "voice.example.test") => connect(host, 443, { tls: true, servername: host }) };
+  };
+  test("it goes to an address the name has, under the name, and to the next where one doesn't answer", async () => {
+    const d = dial(["203.0.114.7", "203.0.114.8"], ["203.0.114.7"]);
+    expect(await d.go()).toBe("connected" as never);
+    expect(d.dialled).toEqual(["203.0.114.7:443 as voice.example.test", "203.0.114.8:443 as voice.example.test"]);
+  });
+  test("a name with a private address, a private address itself and a name with none are refused, and nothing is dialled", async () => {
+    for (const [addresses, host] of [[["203.0.114.7", "10.0.0.4"], undefined], [[], undefined], [[], "127.0.0.1"], [[], "192.168.1.4"]] as [string[], string | undefined][]) {
+      const d = dial(addresses);
+      await expect(d.go(host)).rejects.toBeInstanceOf(PinnedFetchRefused);
+      expect(d.dialled).toEqual([]);
+    }
+  });
+
+  test("over real TLS: reached at the pinned address, the certificate checked against the name; another name's is refused", async () => {
+    const tls = certificates("voice.example.test");
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: { cert: tls.cert, key: tls.key }, fetch: (req, srv) => (srv.upgrade(req) ? undefined : new Response("?")), websocket: { message(ws, m) { ws.send(m); } } });
+    const dir = mkdtempSync(join(tmpdir(), "moss-pinned-wss-"));
+    temps.push(dir);
+    writeFileSync(join(dir, "ca.pem"), tls.ca);
+    // In a process of its own, which trusts the test's CA: the connection is the one plugins get, with nothing put in its place.
+    writeFileSync(join(dir, "open.ts"), `
+      import { createKeyedSocket } from ${JSON.stringify(import.meta.resolve("@waifucave/clover-provider-runtime"))};
+      import { pinnedConnect } from ${JSON.stringify(new URL("../pinned-fetch.ts", import.meta.url).href)};
+      const connect = pinnedConnect({ resolve: async () => ["127.0.0.1"], reach: (_h, a) => a === "127.0.0.1" });
+      const out = {};
+      for (const name of ["voice.example.test", "other.example.test"]) {
+        try {
+          const s = await createKeyedSocket({ hosts: [name + ":${server.port}"], connect })("wss://" + name + ":${server.port}/", {}, { bytes: true });
+          s.sendBytes(new Uint8Array([1, 2]));
+          out[name] = await new Promise((r) => (s.onbytes = (b) => r([...b])));
+          s.close();
+        } catch (e) { out[name] = e.code; }
+      }
+      console.log(JSON.stringify(out));
+      process.exit(0);`);
+    try {
+      const p = Bun.spawn([process.execPath, join(dir, "open.ts")], { env: { PATH: process.env.PATH ?? "", HOME: dir, NODE_EXTRA_CA_CERTS: join(dir, "ca.pem") }, stdout: "pipe", stderr: "pipe" });
+      const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+      expect([out.trim(), err]).toEqual([JSON.stringify({ "voice.example.test": [1, 2], "other.example.test": "network" }), ""]);
+    } finally {
+      server.stop(true);
+    }
+  }, 30_000);
 });

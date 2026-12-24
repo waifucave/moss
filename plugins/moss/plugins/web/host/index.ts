@@ -22,7 +22,7 @@ import { WEB_TOOLS, webTools } from "../src/tools";
  *  reader for a WebFetch `prompt`: the engine runs it under the serving session's provider credentials, so this
  *  half never sees a key. It is feature-read (`"model" in api` would throw on a stand-in): a host half built
  *  before the call existed simply has no reader, and WebFetch says so in its answer. */
-type WebPluginApi = Pick<HostPluginApi, "net"> & { readonly settings?: Pick<SettingsApi, "get">; readonly points?: Pick<HostPluginApi["points"], "entries" | "call">; readonly model?: Partial<ModelApi> };
+type WebPluginApi = { readonly net: Pick<HostPluginApi["net"], "fetch"> } & { readonly settings?: Pick<SettingsApi, "get">; readonly points?: Pick<HostPluginApi["points"], "entries" | "call">; readonly model?: Partial<ModelApi> };
 
 /** The `blockedDomains` setting's value as domains: a string of domains split at commas or white space (a setting
  *  has no list type), or a list. */
