@@ -508,6 +508,8 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "library.place": { needs: ["sessions.work"], all: ["files"], gesture: false },
   ...Object.fromEntries(["library.preview", "library.read"].map((m) => [m, { needs: ["sessions.read"], all: ["files"], gesture: false }])),
   "library.open": { needs: ["sessions.work"], gesture: true },
+  "library.space": { needs: ["sessions.read", "devices.read"], gesture: false },
+  "library.remove": { needs: ["sessions.work"], gesture: true },
   "session.programs": { needs: ["sessions.work"], gesture: false },
   "session.read": { needs: ["sessions.read"], gesture: false },
   "account.delete": { needs: ["data.delete"], gesture: true },
@@ -581,6 +583,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "session.sideChat": { needs: ["sessions.work"], gesture: true },
   "session.branch": { needs: ["sessions.work"], gesture: true },
   "session.skipQuestion": { needs: ["sessions.work"], gesture: true },
+  "session.answerProposal": { needs: ["sessions.work"], gesture: true },
   "agent.repositories": { needs: ["sessions.start"], gesture: false },
   "agent.clone": { needs: ["sessions.start"], gesture: true },
   "agent.cloneStatus": { needs: ["sessions.start"], gesture: false },
@@ -633,6 +636,8 @@ const WORST: Record<string, Worst> = {
   "library.place": "harmless change", // makes that folder and gives a new file a free name in it; nothing is written
   "library.preview": "read", // a small picture or the first lines of one of them
   "library.read": "read", // one of them, to show beside the list
+  "library.space": "read", // how much space the kept files take, and how many are still being copied
+  "library.remove": "user's permission press", // deletes files the library keeps: the originals stay
   "library.open": "user's permission press", // opens one of them in its usual app, as a double-click would; the engine checks the read rules again
   "session.context": "read", // a session's last measured prompt size against its model's window
   "session.pins": "read", // a session's pinned answers, each with its first line
@@ -757,6 +762,7 @@ const WORST: Record<string, Worst> = {
   "session.moveCopy": "harmless change",
   "session.sideChat": "harmless change",
   "session.branch": "harmless change",
+  "session.answerProposal": "starts a model turn", // the session an agent proposed, on the press of the card that has its whole task
   "session.skipQuestion": "harmless change", // the agent that waits is told to go on without an answer
   "session.export": "main-owned dialog", // main's own save dialog says where; the file holds what a reader of the session sees
   "agent.clone": "harmless change", // a new folder in the person's MOSS folder; never over one that is there
@@ -1014,6 +1020,10 @@ describe("the door, table by table: what each entry needs, with what press", () 
             expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Projects are MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
             continue;
           }
+          if (method === "session.answerProposal") {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Starting a proposed session is MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
           if (method === "session.skipQuestion") {
             expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Skipping a question is MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
             const own = route({ tree: { windowId: 1, pluginId: CONVERSATION_PART }, method, params: { id: "s_code", callId: "c1" }, gesture, request: async (m, p) => JSON.stringify([m, p]) });
@@ -1058,13 +1068,13 @@ describe("the door, table by table: what each entry needs, with what press", () 
   test("no test or table names a bundled id to allow a call: the bundled parts pass by the capabilities their manifests list", async () => {
     // Every call each bundled part makes today, from its own manifest's capabilities.
     const makes: Record<string, string[]> = {
-      [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set", "others.look", "others.take", "device.rename", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set", "release.status"],
+      [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set", "others.look", "others.take", "device.rename", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set", "release.status", "library.space"],
       [PLUGINS_PART]: ["plugin.install", "plugin.remove", "plugin.get", "plugin.settings.get", "plugin.settings.set", "ui.pick", "ui.secret", "plugin.logs", "notify.setMuted", "computer.list", "command.list"],
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
-      [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen", "session.skipQuestion"],
+      [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen", "session.skipQuestion", "session.answerProposal"],
       [SHELL_PART]: ["session.search", "account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
       "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize", "session.read", "session.programs"],
-      "moss/panel": ["session.outputs", "session.context", "session.connectors", "session.keepAwake", "session.setPlugin", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen", "library.list", "library.preview", "library.read", "library.own", "library.place", "library.open"],
+      "moss/panel": ["session.outputs", "session.context", "session.connectors", "session.keepAwake", "session.setPlugin", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen", "library.list", "library.preview", "library.read", "library.own", "library.place", "library.open", "library.space", "library.remove"],
       "moss/canvas": ["app.news", "app.openNews"],
       "moss/browser-view": ["session.servers"],
       "moss/panel-diff": ["session.diff", "session.diffLines", "session.turnChanges", "session.markSeen"],

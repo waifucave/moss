@@ -519,6 +519,12 @@ export const COMPUTERS_METHODS = {
     result: z.object({ terminalId: TerminalId }),
     doc: "Opens a terminal on a computer, in the user's shell; its output streams as `terminal_output`. A computer at read-only never opens one for a plugin (`refused`).",
   }),
+  terminalJoin: defineMethod({
+    name: "terminal.join", owner: "J", roles: ["app", "layer"], capability: "terminal",
+    params: z.object({ session: SessionId, terminalId: TerminalId }),
+    result: z.object({ data: utf16(1_000_000), exited: z.object({ code: z.number().int().nullable() }).optional() }),
+    doc: "Shows a terminal tab the session's agent opened (`SessionView.terminals`): what it said so far, and from then on its output as `terminal_output`; the person types into it, stops it and closes it by the calls their own terminals take.",
+  }),
   terminalWrite: defineMethod({
     name: "terminal.write", owner: "J", roles: ["app", "layer", "peer"], capability: "terminal",
     params: z.object({

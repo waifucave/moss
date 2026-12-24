@@ -322,6 +322,36 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(requests.last?.root, "home/Workstation/project")
     }
 
+    /// Another environment starts it with its own agents and folders, a chat as well, and says itself why it can't.
+    func testAnotherEnvironmentIsAskedAndAnswersForItself() async {
+        let c = fake()
+        let m = NewSessionModel(client: c, computer: "Studio")
+        await m.load()
+        await m.move(to: "Workstation")
+        var asked = await c.asked
+        XCTAssertEqual(asked, [nil, "Workstation"])
+        XCTAssertTrue(m.folders.allSatisfy { $0.hasPrefix("home/Workstation/") })
+        m.typedFolder = "~/project"
+        _ = await m.start()
+        var requests = await c.started
+        XCTAssertEqual(requests.last?.root, "home/Workstation/project")
+        m.begin(chat: true)
+        // Its agent's models are read first; the button rests until then.
+        while m.loading { await Task.yield() }
+        _ = await m.start()
+        requests = await c.started
+        XCTAssertEqual(requests.last?.computer, "Workstation")
+        XCTAssertEqual(requests.last?.chat, true)
+        await c.refuseStarts("Workstation can't be reached now.")
+        let none = await m.start()
+        XCTAssertNil(none)
+        XCTAssertEqual(m.errorText, "Workstation can't be reached now.")
+        await m.move(to: "Studio")
+        XCTAssertNil(m.environment); XCTAssertNil(m.errorText)
+        asked = await c.asked
+        XCTAssertEqual(asked.last, .some(nil))
+    }
+
     func testCanvasLinksAndRoutineDatesDecodeFromEngineRecords() throws {
         let decoder = JSONDecoder()
         let session = try decoder.decode(SessionConnection.self, from: Data(#"{"from":{"end":"session","session":"a"},"to":{"session":"b"},"count":3}"#.utf8))

@@ -17,7 +17,7 @@ internal class FakeHostSettings(name: String, now: Long) {
     class Plugin(val id: String, val name: String, val source: String = "bundled", var enabled: Boolean = true, val reason: String? = null,
                  val model: Boolean = false, var stored: Boolean? = null)
     class Device(val id: String, var name: String, val kind: String, val apps: List<String> = emptyList(), val isThis: Boolean = false, var isMain: Boolean = false,
-                 val online: Boolean = false, val lastSeenAt: Long? = null)
+                 val online: Boolean = false, val lastSeenAt: Long? = null, val isCaller: Boolean = false)
     class Routine(val id: String, var name: String, var state: String, var schedule: String, var text: String, val next: Long? = null, val last: Long? = null, var model: String? = null, var effort: String? = null) {
         fun view(bot: String) = com.waifucave.moss.phone.model.PhoneRoutine(id, bot, name, state, listOf(schedule), next, lastRunAt = last, schedule = schedule, model = model, effort = effort)
     }
@@ -38,7 +38,7 @@ internal class FakeHostSettings(name: String, now: Long) {
     private val devices = mutableListOf(
         Device("studio0000000001", name, "desktop", isThis = true, isMain = true, online = true),
         Device("laptop0000000002", "Laptop", "desktop", lastSeenAt = now - 7_200_000),
-        Device("phone00000000003", "My phone", "phone", apps = listOf("moss", "code"), online = true),
+        Device("phone00000000003", "My phone", "phone", apps = listOf("moss", "code"), online = true, isCaller = true),
     )
     private val muted = mutableListOf<String>()
     val routines = listOf(
@@ -134,11 +134,12 @@ internal class FakeHostSettings(name: String, now: Long) {
             "secret.remove" -> { secrets.removeAll { it.name == p.getString("name") }; secretList() }
             "device.list" -> answer("devices" to list(devices.map { d ->
                 json("id" to d.id, "name" to d.name, "kind" to d.kind, "runsCore" to (d.kind == "desktop"), "isThis" to d.isThis, "isMain" to d.isMain, "online" to d.online,
-                    "apps" to d.apps.ifEmpty { null }?.let { list(it) }, "lastSeenAt" to d.lastSeenAt)
+                    "apps" to d.apps.ifEmpty { null }?.let { list(it) }, "lastSeenAt" to d.lastSeenAt, "isCaller" to true.takeIf { d.isCaller })
             }))
             "device.rename" -> { (devices.firstOrNull { it.id == id } ?: throw SettingsRefused("no such device")).name = p.getString("name"); answer("applied" to true) }
             "main.set" -> asks("Make this the main environment?", "detail" to rows("This environment" to devices.first { it.id == p.getString("device") }.name))
             "device.revoke" -> asks("Remove this device?", "detail" to rows("The device" to devices.first { it.id == id }.name))
+            "device.leave" -> asks("Leave your devices?", "detail" to rows("The device" to devices.first { it.isCaller }.name))
             else -> throw SettingsRefused("no such method $method")
         }
     }
@@ -149,6 +150,7 @@ internal class FakeHostSettings(name: String, now: Long) {
             "plugin.remove" -> { plugins.removeAll { it.id == p.getString("id") }; tools.removeAll { it.plugin == p.getString("id") } }
             "main.set" -> devices.forEach { it.isMain = it.id == p.getString("device") }
             "device.revoke" -> devices.removeAll { it.id == p.getString("id") }
+            "device.leave" -> devices.removeAll { it.isCaller }
         }
     }
 }

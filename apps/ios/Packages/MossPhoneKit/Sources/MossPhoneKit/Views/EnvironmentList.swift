@@ -7,10 +7,11 @@ struct EnvironmentList: View {
     @State private var computers = [CodeEnvironment]()
     let draft: NewSessionModel
     let compose: (SessionRow) -> Void
-    private var selected: String? { draft.environment }
+    /// The environment whose sessions are shown; none: all. A new one begins there too.
+    @State private var selected: String?
 
     private var groups: [SessionGroup] {
-        let visible = sessions.sessions.filter {
+        let visible = sessions.rows.filter {
             $0.archived != true && ($0.kind == "coding" || $0.kind == "agent") && (selected == nil || $0.computer == selected)
         }
         let byPath = Dictionary(grouping: visible) { $0.chat ? "chats" : $0.computer + "\u{0}" + ($0.root ?? "") }
@@ -25,7 +26,7 @@ struct EnvironmentList: View {
 
     private func chip(_ name: String?) -> some View {
         let state = computers.first { $0.name == name }?.state
-        return Button { draft.environment = name } label: {
+        return Button { pick(name) } label: {
             HStack(spacing: 6) {
                 if name != nil { StateDot(state: state) }
                 Text(name ?? "All").font(.subheadline.weight(.medium)).fixedSize()
@@ -95,12 +96,17 @@ struct EnvironmentList: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Environments")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear { selected = draft.environment }
         .task { await refresh() }
         .refreshable { await sessions.load(); await refresh() }
     }
 
     private func refresh() async {
         computers = (try? await client.environmentStates()) ?? []
-        if let selected, !names.contains(selected) { draft.environment = nil }
+        if let selected, !names.contains(selected) { pick(nil) }
+    }
+    private func pick(_ name: String?) {
+        selected = name
+        Task { await draft.move(to: name) }
     }
 }

@@ -36,7 +36,8 @@ import { exposureOf } from "../exposure";
 import { MOSS_CODE_QUIRKS } from "../moss-code/backend";
 import { agentBackendOf, agentGlossary, bridgeNamesOf, agentPluginParts, agentPluginTools, agentToolJudge, BRIDGE_TOOL_NAME_MAX, bridgeShortName, bridgeToolsOf, type AgentPluginReachDeps } from "../plugin-reach";
 import type { BotMcpServer } from "../../runtime-sdk/turn-loop/servers";
-import { SUGGEST, type AgentSessionFacts, type BridgeToolSource } from "../bridge/tools";
+import { TERMINAL } from "../bridge/terminal";
+import { SUGGEST, waitsToLoad, type AgentSessionFacts, type BridgeToolSource } from "../bridge/tools";
 import type { PluginPartsSource } from "../placement";
 import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
 import { projectRecords } from "../../sessions/wire";
@@ -1089,6 +1090,18 @@ describe("a plugin's skills and agent definitions for an agent", () => {
     expect((await agentPluginTools(offers).tools("s", facts())).some((t) => t.name === "McpResources")).toBe(true);
     expect(await agentGlossary(offers)("s", { load: "McpResources" }, facts())).toMatchObject({ load: ["McpResources"], loaded: [{ name: "McpResources", kind: "tool" }] });
   });
+});
+
+test("the on-demand tools of an agent whose list changes: held back until loaded, then there, and still there at the next look; an agent that loads them itself is listed them at once", async () => {
+  const { p } = await setup();
+  const deps = { ...p.deps, resources: { offersResources: () => true } as never };
+  const names = async (s: AgentSessionFacts) => [...(s.onDemand ?? []).filter((t) => !waitsToLoad(t, s)), ...(await agentPluginTools(deps).tools("s", s))].map((t) => t.name).filter((n) => ["Suggest", "Terminal", "McpResources"].includes(n));
+  const listing = facts({ exposure: "list", loaded: new Set<string>(), onDemand: [SUGGEST, TERMINAL] });
+  expect(await names(listing)).toEqual([]);
+  for (const n of ((await agentGlossary(deps)("s", { load: ["Terminal", "McpResources"] }, listing)).load ?? [])) listing.loaded!.add(n);
+  expect(await names(listing)).toEqual(["Terminal", "McpResources"]);
+  expect(await names(listing)).toEqual(["Terminal", "McpResources"]);
+  expect(await names(facts({ exposure: "host-search", onDemand: [SUGGEST, TERMINAL] }))).toEqual(["Suggest", "Terminal", "McpResources"]);
 });
 
 describe("one scope rule (servesScope) at every call site", () => {

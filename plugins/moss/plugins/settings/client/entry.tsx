@@ -10,6 +10,7 @@
 // settings until B says where they live.
 import { readShard, SHARD_ID, type CoreClient, Spot, useCore, useHoldAwake, useKept, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
+import { filesOf, watchCopying, type LibrarySpace } from "./copying";
 import { deviceKind, fieldText, plain } from "./local";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccount } from "./account";
@@ -336,6 +337,8 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     ];
     return () => offs.forEach((off) => off());
   }, [core, api]);
+  const [space, setSpace] = useState<LibrarySpace | undefined>(undefined);
+  useEffect(() => (section !== "devices" || core === undefined ? undefined : watchCopying(core.call as (m: string, p: unknown) => Promise<unknown>, setSpace)), [section, core]);
   // The relay the links use (§8.3): read when the devices are shown, and again after each choice.
   const [relay, setRelay] = useState<RelayChoice | undefined>(undefined);
   useEffect(() => {
@@ -502,7 +505,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       { id: "automatic", label: "Fully automatic" },
     ],
     ...(botsRun ? { botsRun } : {}),
-    devices: [...devices.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis ? { here: true } : {}), ...(d.isMain ? { main: true } : {}), ...(d.online ? { online: true } : {}), ...(d.lastSeenAt !== undefined ? { lastSeen: d.lastSeenAt } : {}), since: d.addedAt, ...(d.keys !== undefined && d.keys.length > 0 ? { keys: d.keys.map((k) => ({ program: k.program, words: k.words.join(" ") })) } : {}) })),
+    devices: [...devices.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), ...filesOf(space, d.name), ...(d.apps ? { apps: d.apps } : {}), ...(d.isThis ? { here: true } : {}), ...(d.isMain ? { main: true } : {}), ...(d.online ? { online: true } : {}), ...(d.lastSeenAt !== undefined ? { lastSeen: d.lastSeenAt } : {}), since: d.addedAt, ...(d.keys !== undefined && d.keys.length > 0 ? { keys: d.keys.map((k) => ({ program: k.program, words: k.words.join(" ") })) } : {}) })),
       ...removedHere.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), removedHere: true }))],
   };
 

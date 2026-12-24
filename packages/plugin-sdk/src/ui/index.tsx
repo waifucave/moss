@@ -969,6 +969,11 @@ function terminalApi(mount: string, pluginId: string): NonNullable<PluginApi["te
   const api = <T,>(method: string, params: unknown) => rt().bridge.api(mount, method, params) as Promise<T>;
   return {
     open: (opts) => api<{ terminalId: string }>("terminal.open", opts),
+    join: (session, terminalId) => {
+      // Its output is heard before it is asked for: nothing it says in between is missed.
+      subscribe(mount, pluginId, "computers");
+      return api<{ data: string; exited?: { code: number | null } }>("terminal.join", { session, terminalId });
+    },
     input: async (terminalId, event) => {
       if (!event.isTrusted) throw new Error("only the user's own key press or paste reaches a terminal");
       if (event.type === "paste") return rt().bridge.terminalInput(mount, terminalId, { kind: "paste" });

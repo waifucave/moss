@@ -517,6 +517,14 @@ public enum SampleData {
          "options":[{"id":"approve","kind":"approve","label":"Approve"},{"id":"deny","kind":"deny","label":"Deny"}],
          "say":{"ask":"Turn on this plugin?","labels":{"title":"Request","what":"What it asks","source":"From","reason":"Why"},"said":["title"]}}
         """)!]
+    /// A connector an agent proposed from its session: the card as the engine makes it (`Suggest`).
+    public static let proposalCards: [Card] = [Card.read(json: """
+        {"id":"card_proposal001","kind":"plugin-ok","computer":null,"pluginId":"mcp-tracker-example","origin":"user","issuedAt":1,"expiresAt":null,"hash":"\(String(repeating: "9", count: 64))",
+         "fields":{"title":{"type":"text","text":"Tracker"},"what":{"type":"list","items":["mcp-tracker-example is data only: files, no code.", "It adds: mcpServers.", "Its components reach only mcp.tracker.example.", "MOSS made this plugin around an MCP server's address; you can open and edit it in the plugins folder."]},
+                   "source":{"type":"text","text":"You added it in the app."},"reason":{"type":"rows","rows":[{"label":"Wanted by","value":"Fix the login","name":true}]}},
+         "options":[{"id":"approve","kind":"approve","label":"Approve"},{"id":"deny","kind":"deny","label":"Deny"}],
+         "say":{"ask":"Tracker","labels":{"title":"Request","what":"What it asks","source":"From","reason":"Why"},"said":["title"]}}
+        """)!]
     /// A small drawing, as a card would carry one (a PNG in base64): a green field under a blue sky.
     static let sketch = "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAoCAIAAACO8WhuAAAAjUlEQVR42u3Xuw2DQBBF0VeiC7Eoi5gyHLoSh8SkjhAYs9rPkW4FJ5k3md8f7RQEgAAButj6enwHaE/nrFEG1DlllDF1jhsBAgQIECBXzA6ypP1iAgSoZqDnMt1dM0AFLOpRS3Mihb3SAcqtWOkM5e9Y6dvlulSG0vkhQIAAAQIECBAgQAIECBAgQK21AeILxWqEstfiAAAAAElFTkSuQmCC"
 

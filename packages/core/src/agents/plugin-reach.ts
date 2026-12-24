@@ -17,6 +17,7 @@
 //   same scope (`partsServe`), for the backends that read their own folders (Claude Code's session
 //   plugin, claude-code/placement.ts); `Glossary` on the bridge serves them to every agent. Command hooks are never
 //   given: an outside agent can't run one under its plugin's fence.
+import type { MakesRoutine, StartsSession } from "../approvals/bot-check";
 import { RESOURCES_DESCRIPTION, RESOURCES_NAME, RESOURCES_SCHEMA, runResources, withResources, type ResourceDoor } from "../runtime-sdk/turn-loop/mcp-resources";
 import { createHash } from "node:crypto";
 import { skillItem } from "@waifucave/moss-plugin-sdk";
@@ -38,7 +39,7 @@ import { routedMcpServer, type BotMcpServer, type McpRunner } from "../runtime-s
 import { withBackgroundStart } from "../plugin-host/background";
 import type { McpAppsService } from "../mcp-apps/service";
 import type { UiResourceContent } from "../mcp-apps/resource";
-import type { AgentSessionFacts, BridgeCallContext, BridgeToolDef, BridgeToolSource, GlossaryAnswer, PendingApp } from "./bridge/tools";
+import { waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type BridgeToolDef, type BridgeToolSource, type GlossaryAnswer, type PendingApp } from "./bridge/tools";
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
 import { followPlace, type PhoneEnvironment } from "../tree/route";
 import type { TreeDirectory } from "../tree/tree";
@@ -63,7 +64,15 @@ export type AgentToolVerdict = { allowed: true; input: Record<string, unknown> }
 export type AgentToolJudge = (session: AgentSessionFacts, ctx: BridgeCallContext, call: AgentToolJudged) => Promise<AgentToolVerdict>;
 /** What a judge is asked: the call, and where it came from when it isn't the model's. */
 export interface AgentToolJudged {
+  /** A command for a terminal tab in the person's own shell, outside the sandbox (`Terminal`): a coding session of theirs alone. */
+  outsideTab?: { cwd: string };
+  /** The call starts a session of the person's (`Sessions`): what its card says of it. */
+  startsSession?: StartsSession;
+  removesWorktrees?: readonly string[];
+  makesRoutine?: MakesRoutine;
   served: string; input: Record<string, unknown>; callId: string;
+  /** The tool the agent called, where it is judged as another one (a `Terminal`'s command as Bash): a refusal says this name. */
+  as?: string;
   /** A plugin's `tool.before` hook said ask (its words): the check is told, as the runtime tells it for a bot's call. */
   ask?: string;
   /** The call is a PAGE's (MCP Apps), shown by this plugin: its card says so and offers no "always" (`approvals/bot-check.ts`). */
@@ -166,15 +175,22 @@ export function agentCheckContext(s: AgentSessionFacts, level: BridgeCallContext
 export function agentToolJudge(check: ((ctx: BotSessionContext, origin: () => TurnOrigin | undefined) => CanUseTool) | undefined): AgentToolJudge {
   return async (session, call, c) => {
     if (check === undefined) return { allowed: false, message: `${c.served} was refused: this environment has no approvals to judge it.` };
-    const base = agentCheckContext(session, call.level);
+    if (c.outsideTab !== undefined && (session.kind !== "coding" || session.bot !== undefined)) return { allowed: false, message: "The terminal was refused: only a coding session of the person's opens one in their own shell." };
+    const base = { ...agentCheckContext(session, call.level), ...(c.outsideTab === undefined ? {} : { outsideTab: c.outsideTab }), ...(c.startsSession === undefined ? {} : { startsSession: c.startsSession }), ...(c.removesWorktrees === undefined ? {} : { removesWorktrees: c.removesWorktrees }), ...(c.makesRoutine === undefined ? {} : { makesRoutine: c.makesRoutine }) };
     const decide = check(c.page === undefined ? base : ({ ...base, pageAsking: c.page } as BotSessionContext), () => call.origin);
     const r = await decide(c.served, c.input, {
       signal: c.signal ?? call.signal ?? new AbortController().signal, toolUseID: c.callId,
       ...(c.ask === undefined ? {} : { decisionReason: { type: "hook", reason: c.ask } }),
     } as unknown as Parameters<CanUseTool>[2]);
     if (r?.behavior === "allow") return { allowed: true, input: (r.updatedInput ?? c.input) as Record<string, unknown> };
-    return { allowed: false, message: r?.behavior === "deny" ? r.message : `${c.served} was refused.` };
+    return { allowed: false, message: refusalAs(r?.behavior === "deny" ? r.message : `${c.served} was refused.`, c) };
   };
+}
+
+/** A refusal in the name of the tool the agent called: the check says the name it judged by, or "The tool" for one it doesn't own. */
+function refusalAs(message: string, c: Pick<AgentToolJudged, "served" | "as">): string {
+  const said = c.as === undefined ? undefined : [c.served, "The tool"].find((name) => message.startsWith(`${name} was `));
+  return said === undefined ? message : `${c.as}${message.slice(said.length)}`;
 }
 
 /** The backend of a context `agentCheckContext` made (undefined for a bot's own session). */
@@ -428,7 +444,7 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
       // The listing now, not the one the session started with: a plugin turned off, stopped or refused since is gone.
       const listed = listing(s).get(c.tool);
       // A tool the session holds back until it is loaded is not callable before: a stale name an agent made up is refused.
-      const found = listed !== undefined && s.exposure === "list" && listed.tool.load !== "preload" && s.loaded?.has(listed.name) !== true ? undefined : listed;
+      const found = listed !== undefined && waitsToLoad({ name: listed.name, preload: listed.tool.load === "preload" }, s) ? undefined : listed;
       if (found === undefined) {
         // A tool the user turned off (the tool setting) is not on the listing, but the agent that cached its name is told why.
         const off = bridgeToolsOf(sessionServers(d, s, { keepOff: true })).get(c.tool);
@@ -495,8 +511,10 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
       // An agent with no search of its own whose list can change holds an on-demand tool back until the session loads it
       // (`Glossary`): the list is what the agent holds, and a load changes it.
       // A tool that has left the listing (set off, its plugin stopped or gone) is no longer loaded: it comes back by a load again.
-      if (session?.loaded !== undefined) for (const n of [...session.loaded]) if (!tools.has(n)) session.loaded.delete(n);
-      const held = (t: BridgeTool) => session?.exposure === "list" && t.tool.load !== "preload" && session.loaded?.has(t.name) !== true;
+      const resources = session !== undefined && offersResources(d, session) && !tools.has(RESOURCES_NAME) ? [RESOURCES] : [];
+      const own = [...(session?.onDemand ?? []), ...resources];
+      if (session?.loaded !== undefined) for (const n of [...session.loaded]) if (!tools.has(n) && !own.some((t) => t.name === n)) session.loaded.delete(n);
+      const held = (t: BridgeTool) => waitsToLoad({ name: t.name, preload: t.tool.load === "preload" }, session);
       const out: BridgeToolDef[] = [...tools.values()].filter((t) => !held(t)).map((t) => ({
         name: t.name,
         // A description stands on its own (some agents never show a server's instructions): it names its plugin.
@@ -509,7 +527,7 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
       // Its per-call concurrency answer (agent SDK 0.0.120) rides the def for the in-process bridge only: the
       // stdio bridge's listing never carries it, and an external agent schedules its own calls.
       if (offersRunTool(d, session) && !tools.has(RUN_TOOL_NAME)) out.push({ name: RUN_TOOL_NAME, description: RUN_TOOL_DESCRIPTION, inputSchema: RUN_TOOL_SCHEMA as unknown as Record<string, unknown>, preload: true, concurrentWhen: (input) => (session === undefined ? false : runToolConcurrent(runToolDeps(session), input)) });
-      if (session !== undefined && offersResources(d, session) && !tools.has(RESOURCES_NAME)) out.push(RESOURCES);
+      out.push(...resources.filter((t) => !waitsToLoad(t, session)));
       return out;
     },
     ...(d.settled === undefined ? {} : { settled: (ms: number) => d.settled!(ms) }),

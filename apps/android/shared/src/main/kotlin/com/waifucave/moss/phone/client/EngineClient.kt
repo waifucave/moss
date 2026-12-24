@@ -81,6 +81,10 @@ interface EngineClient {
     suspend fun sessionChanges(id: String): SessionChanges = throw UnsupportedOperationException()
     suspend fun sessionFiles(id: String, path: String, offset: Long): SessionFilePage = throw UnsupportedOperationException()
     suspend fun codeDirectory(): CodeDirectory
+    /** How a session's move stands; `null` when none was begun. */
+    suspend fun moveStand(session: String): MoveStand?
+    /** A refusal comes as [EnvironmentRefused], in the environment's words. [MoveAct.Copy] gives the new session's id. */
+    suspend fun move(session: String, act: MoveAct): String?
     suspend fun sessions(): List<SessionRow>
     /** `session.history`. */
     suspend fun history(session: String, before: Long?, limit: Int): MessagePage
@@ -107,8 +111,9 @@ interface EngineClient {
     suspend fun shows(card: Card, app: PhoneApp): Boolean
 
     /** Starting a coding session (MOSS Code): `agent.backends`, `agent.options`, `agent.recent`, `agent.start`. */
-    suspend fun backends(): List<AgentBackend>
-    suspend fun startOptions(backend: String): BackendOptions
+    /** `computer`: another of the person's environments, which answers for itself; none: the one this phone is linked to. */
+    suspend fun backends(computer: String? = null): List<AgentBackend>
+    suspend fun startOptions(backend: String, computer: String? = null): BackendOptions
     suspend fun recentStart(): RecentStart
     suspend fun startSession(request: StartRequest): String
     suspend fun finishProject(session: String)

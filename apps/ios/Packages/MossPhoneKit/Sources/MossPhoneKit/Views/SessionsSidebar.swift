@@ -43,7 +43,7 @@ struct SessionsSidebar: View {
     }
 
     private var matching: [SessionRow] {
-        let old = model.sessions.filter { $0.archived == true && $0.bot == nil && $0.parent == nil }
+        let old = model.rows.filter { $0.archived == true && $0.bot == nil && $0.parent == nil }
         return Self.filter(archived ? [SessionGroup(project: "", sessions: old)] : model.groups, query).flatMap(\.sessions)
             .filter { selected == nil || $0.computer == selected }
     }

@@ -436,6 +436,13 @@ object SampleData {
                 "source" to SealedValue.Text("From the folder you picked"), wantedByLuna),
             options = approveOrDeny, say = CardSay("Turn on this plugin?", mapOf("title" to "Request", "what" to "What it asks", "source" to "From", "reason" to "Why"), said = setOf("title"))),
     )
+    /** A connector an agent proposed from its session: the card as the engine makes it (`Suggest`). */
+    val proposalCards = listOf(
+        Card("card_proposal001", "plugin-ok", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "9".repeat(64),
+            fields = linkedMapOf("title" to SealedValue.Text("Tracker"), "what" to SealedValue.ListOf(listOf("mcp-tracker-example is data only: files, no code.", "It adds: mcpServers.", "Its components reach only mcp.tracker.example.", "MOSS made this plugin around an MCP server's address; you can open and edit it in the plugins folder.")),
+                "source" to SealedValue.Text("You added it in the app."), "reason" to SealedValue.Rows(listOf(SealedValue.Row("Wanted by", "Fix the login")))),
+            options = approveOrDeny, say = CardSay("Tracker", mapOf("title" to "Request", "what" to "What it asks", "source" to "From", "reason" to "Why"), said = setOf("title"))),
+    )
     /** Another bot's look and instructions changed in one call, as the engine sends it (`engine-cards.json`). */
     val editBotCard = Card("card_editbot001", "confirm", session = "s_alpha", bot = "alpha", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "a".repeat(64),
         fields = linkedMapOf("title" to SealedValue.Text("Change another bot?"),

@@ -64,6 +64,9 @@
 #                                               Exit 0 when the own run on the head FINISHED (red or green: reds are printed for you to judge) and ran every
 #                                               unit the change needs; non-zero when there is none, or it is queued, in progress or cancelled, or units are missing.
 #                                               --why "<reason>"  passes anyway (exit 0) and prints the reason in its first line.
+#   scripts/ci/lane reds                        what is red on lane-int/moss: the last finished run of every kind the twice-a-day job starts, its red jobs
+#                                               and rows with the first line of why, and since which commit each is red (scripts/ci/reds.ts; it only
+#                                               reads, for about a minute; that job's `last results` says the same in its summary)
 #   scripts/ci/lane result [sha]                the gate and every check that is not green, from the commit's check-runs (the run's job
 #                                               list often answers HTTP 502; this does not need it); default: HEAD
 #
@@ -89,8 +92,8 @@ command -v gh >/dev/null || die "the GitHub CLI (gh) is not installed"
 command -v jq >/dev/null || die "jq is not installed"
 branch="$(git rev-parse --abbrev-ref HEAD)"
 sha="$(git rev-parse HEAD)"
-# (`gate` is given its branch and reads origin/<branch>: it works from a detached checkout, a merge tree, or any branch)
-if [ "${1:-}" != gate ]; then
+# (`gate` is given its branch and reads origin/<branch>, `reds` reads lane-int/moss's runs: they work from a detached checkout, a merge tree, or any branch)
+if [ "${1:-}" != gate ] && [ "${1:-}" != reds ]; then
   [ "$branch" != HEAD ] || die "a detached HEAD: check out your lane's branch"
   case "$branch" in main) die "this is main: CI for main runs through the merge queue" ;; esac
 fi
@@ -499,6 +502,8 @@ case "$cmd" in
     fi
     [ -z "$why" ] || rc=0
     exit "$rc" ;;
+  reds)
+    exec "$(git rev-parse --show-toplevel)/scripts/pinned-bun" "$(git rev-parse --show-toplevel)/scripts/ci/reds.ts" "$@" ;;
   result)
     target="${1:-$sha}"
     full="$(git rev-parse --verify --quiet "${target}^{commit}" 2>/dev/null)" && target="$full"

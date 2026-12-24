@@ -19,6 +19,8 @@
      .cl-window__bar) and the same ground. */
   padding: 0 var(--moss-space-s) 2px;
   overflow-x: auto;
+  /* What is brought into view (a tab the keyboard reaches) stands clear of + and the signs, which lie over the row's end. */
+  scroll-padding: 0 calc(var(--moss-space-s) + var(--cl-row-end, 0px) + 36px) 0 var(--moss-space-s);
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   background: var(--moss-plugin-moss-bar-tint);
   scrollbar-width: none;
@@ -27,6 +29,7 @@
 /* With the panel open its row is the one beside the window's own buttons (Windows and Linux). */
 .cl-window__panel .cl-panel-tabs {
   padding-right: calc(var(--moss-space-s) + var(--cl-safe-right, 0px));
+  scroll-padding-right: calc(var(--moss-space-s) + var(--cl-safe-right, 0px) + var(--cl-row-end, 0px) + 36px);
 }
 
 .cl-panel-tabs::-webkit-scrollbar {

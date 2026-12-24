@@ -90,7 +90,7 @@ public final class ConversationModel {
     public var kind: ConversationKind { if case .bot = source { return .bot } else { return .codingSession } }
 
     @ObservationIgnored private let client: EngineClient
-    @ObservationIgnored private var sessionID: String
+    @ObservationIgnored private(set) var sessionID: String
     @ObservationIgnored private let draftSessionID: String
     @ObservationIgnored private let hostID: String
     @ObservationIgnored private let draftStore: HostDraftStore?
@@ -494,6 +494,7 @@ public final class ConversationModel {
     public func send(queue: Bool = false) async -> Bool {
         let body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty, !gone else { return false }
+        if let anew { return await send(body, inPlaceOf: anew) }
         var waits = queue && isRunning && box != nil
         if reply == nil, let (command, rest) = SlashCommands.meant(body, in: commands) {
             switch command.does {
@@ -530,6 +531,76 @@ public final class ConversationModel {
         }
     }
 
+    // MARK: A message written anew (a chat's)
+
+    /// The person writes one of their messages anew: what is sent next goes in its place, in another version of the chat.
+    struct Anew: Equatable {
+        var seq: Int64
+        /// What stood in the box before; it is back there afterwards.
+        var kept: String
+        let token = UUID()
+    }
+    private(set) var anew: Anew?
+    /// The place in the log a version is opened at; the end otherwise.
+    var startsAt: Int64?
+    /// The message that stands there, once it is read.
+    var startsAtMessage: String? {
+        guard let at = startsAt, loaded else { return nil }
+        return messages.first { $0.role == .user && (seq(of: $0.id) ?? -1) >= at }?.id
+    }
+
+    /// In a chat at rest: the person's first message after an answer, and the chat's first.
+    func canWriteAnew(_ m: ChatMessage) -> Bool {
+        guard isChat, !isSideChat, !isRunning, !gone, box != nil, staged.isEmpty, stagedFiles.isEmpty, m.role == .user, m.answersQuestion == nil,
+              seq(of: m.id) != nil, !MessageBox.words(of: m.text).isEmpty, let i = messages.firstIndex(where: { $0.id == m.id }) else { return false }
+        // Where the chat goes on above what is read, nobody knows what stood before the first message here.
+        guard let before = messages[..<i].last(where: { [.user, .bot, .agent].contains($0.role) }) else { return !hasEarlier }
+        return before.role != .user
+    }
+    /// The message of each place that has versions, as far as it is read.
+    func versions(_ places: [ChatVersions.Place]) -> [String: ChatVersions.Place] {
+        guard !places.isEmpty, let first = messages.lazy.compactMap({ self.seq(of: $0.id) }).first else { return [:] }
+        let mine = messages.filter { $0.role == .user }
+        return Dictionary(places.compactMap { p in
+            guard !hasEarlier || first < p.at, let m = mine.first(where: { (seq(of: $0.id) ?? -1) >= p.at }) else { return nil }
+            return (m.id, p)
+        }, uniquingKeysWith: { a, _ in a })
+    }
+    func writeAnew(_ m: ChatMessage) {
+        guard canWriteAnew(m), let seq = seq(of: m.id) else { return }
+        anew = Anew(seq: seq, kept: anew?.kept ?? draft)
+        reply = nil
+        draft = MessageBox.words(of: m.text)
+        errorText = nil
+    }
+    /// Words that didn't go when this version was begun: they are in its box.
+    func putBack(_ words: String) { draft = words; errorText = "Your message wasn't sent. It is still here." }
+    func leaveAnew() {
+        guard let anew else { return }
+        self.anew = nil
+        draft = anew.kept
+        errorText = nil
+    }
+    private func send(_ body: String, inPlaceOf at: Anew) async -> Bool {
+        guard !isRunning else { errorText = "It can be sent when this turn ends."; return false }
+        guard !sendingAnew else { return false }
+        sendingAnew = true
+        defer { sendingAnew = false }
+        do {
+            guard let id = try await client.act(session: sessionID, .anew(at.seq)) else { throw MessageBoxNotOffered() }
+            // The version is there: words that didn't go wait in its own box.
+            var unsent: String?
+            do { try await client.send(session: id, text: body, clientMessageId: makeID(), images: [], files: []) } catch { unsent = body }
+            if anew == at { leaveAnew() }
+            opens = .version(id, at: nil, unsent: unsent)
+            return true
+        } catch is MessageBoxNotOffered {
+            errorText = "Update MOSS on your environment to edit a message from here."
+        } catch { errorText = "It could not be sent. Try again." }
+        return false
+    }
+    @ObservationIgnored private var sendingAnew = false
+
     // MARK: The message box (a coding session's)
 
     /// What the box can do now; `nil` in a bot's conversation, and where the environment doesn't say (an older MOSS): nothing is offered then.
@@ -538,7 +609,8 @@ public final class ConversationModel {
     private(set) var hint: BoxHint?
     @ObservationIgnored private var hintsSeen: [BoxHint] = []
     /// What a command opens: the composer's sheets, or a panel of the session's.
-    enum BoxPanel: Equatable { case model, permissions, changes, sideChat(String, unsent: String?) }
+    /// `version`: another version of this chat, at the message with this place, and words that didn't go there.
+    enum BoxPanel: Equatable { case model, permissions, changes, sideChat(String, unsent: String?), version(String, at: Int64?, unsent: String?) }
     var opens: BoxPanel?
     /// The read on its way, if any (tests wait for it).
     @ObservationIgnored private(set) var boxTask: Task<Void, Never>?

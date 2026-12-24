@@ -128,6 +128,8 @@ export interface DaemonLinksInput {
   /** Settles once the engine's parts are up: until then a paired computer's call to what they serve is told "still
    *  starting" (`LinkTransportOptions.startingUntil`), from the transport's first moment. */
   startingUntil?: Promise<unknown>;
+  /** `KeptThere.carry`, once the sessions are up. */
+  carry?: DevicesMethodsDeps["carry"];
   /** The MOSS server's lane handlers, filled in once the links are up. */
   handlers: Record<string, MossHandler>;
   /** Opens a sensitive change's card (lane C's broker, `brokerCardOpener`); `refuseUntilBroker` until C-M3. */
@@ -241,7 +243,7 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
       revoke: links.revokeOptions(), ...(links.main ? { main: links.main } : {}), ...(links.oneGroup ? { oneGroup: links.oneGroup } : {}), whereIs: links.whereIs, ...(signedAccount ? { account: signedAccount } : {}),
       ...(input.answerKeyRotation ? { answerKeyRotation: input.answerKeyRotation } : {}),
       ...(input.answerKeyServed ? { answerKey: false as const } : {}),
-      ...(input.personAt ? { personAt: input.personAt } : {}),
+      ...(input.personAt ? { personAt: input.personAt } : {}), ...(input.carry ? { carry: input.carry } : {}),
       terminalChanges: new TerminalChanges(input.home), log,
       ...(input.programKeys ? { programKeys: input.programKeys } : {}),
     })));

@@ -11,6 +11,7 @@ import { open, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { REPLY_FILE_SEND_MAX, ReplyFile, STAGE_FILE_CHUNK_BYTES } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
+import type { KeptFiles } from "./kept-files";
 import { writtenPlace } from "./reply-files";
 
 export interface ReplyFileDoorDeps {
@@ -22,6 +23,8 @@ export interface ReplyFileDoorDeps {
   computer: string;
   /** Why THIS session may not read a local path now, or undefined (the daemon's `replyRefusal`). */
   refusal?(sessionId: string, realPath: string): Promise<string | undefined>;
+  /** The library's copies of what was sent (`kept-files/`). */
+  kept?(): KeptFiles | undefined;
   /** Opens (or reveals) a local file with the OS opener. Test seam; defaults to the platform's. */
   open?(path: string, reveal: boolean): Promise<void>;
 }

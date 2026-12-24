@@ -35,6 +35,7 @@ import { conversationPage } from "../sessions/conversation-page";
 import { TurnSteps } from "./turn-steps";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
 import { listedFile, fetchReplyChunk, openReplyFile, type ReplyFileDoorDeps } from "../sessions/reply-file-door";
+import type { KeptFiles } from "../sessions/kept-files";
 import { findFile, namedFilesDeps, openNamed, pieceOf, type Found, type NamedFilesDeps } from "../sessions/named-files";
 import { botHome, type HomeReads } from "./home-files";
 import { listMemory, readMemory } from "./memory";
@@ -111,6 +112,8 @@ export interface SessionsMethodsDeps {
   stageLimits?: Partial<StageLimits>;
   /** The reply-file door's re-check (`session.replyFile`): why THIS session may not read a listed file now. */
   replyRefusal?: (sessionId: string, realPath: string) => Promise<string | undefined>;
+  /** The library's kept files (`sessions/kept-files/`). */
+  keptFiles?: () => KeptFiles | undefined;
 }
 
 /** What a side thread answers the person (`DurableSessionHost.sendUser`'s own words). */
@@ -209,9 +212,12 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     computer: deps.computer,
     ...(deps.openPath === undefined ? {} : { open: deps.openPath }),
     ...(deps.replyRefusal === undefined ? {} : { refusal: deps.replyRefusal }),
+    ...(deps.keptFiles === undefined ? {} : { kept: deps.keptFiles }),
   });
   /** A coding session's named file, wherever it lies (sessions/named-files.ts). */
-  const namedDeps = (): NamedFilesDeps => namedFilesDeps(replyDoorDeps(), host, there.asks ? (computer, q) => there.askFile(computer, q) : undefined);
+  const namedDeps = (any = false): NamedFilesDeps => namedFilesDeps(replyDoorDeps(), host, there.asks ? (computer, q) => there.askFile(computer, q) : undefined, any);
+  /** A file of a bot's conversation that was sent into the library: found there, as a coding session's is. */
+  const isKept = (id: string, seq: number, n: number): boolean => deps.keptFiles?.() !== undefined && listedFile(replyDoorDeps(), id, seq, n)?.file !== undefined;
   const found = new Map<string, { at: number; file: Found }>();
   /** A bot's conversation is only reachable while its bot is installed. */
   const reachable = (id: string): SessionView => {
@@ -336,8 +342,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       refuseWhileUpdating(deps.updateGate);
       if (!isPhoneCaller(caller)) throw new ContractError("refused", "a reply's file is fetched from a paired phone");
       requirePairedPhone(caller, deps.phoneMay, "fetch a file");
-      if (reachable(p.id).kind === "coding") {
-        const d = namedDeps(), name = { seq: p.seq, n: p.n }, key = `${p.id} ${p.seq} ${p.n}`, offset = p.offset ?? 0;
+      if (reachable(p.id).kind === "coding" || isKept(p.id, p.seq, p.n)) {
+        const d = namedDeps(true), name = { seq: p.seq, n: p.n }, key = `${p.id} ${p.seq} ${p.n}`, offset = p.offset ?? 0;
         const entry = listedFile(d, p.id, p.seq, p.n);
         for (const [k, f] of found) if (deps.clock.now() - f.at > 60_000) found.delete(k);
         if (entry?.state === "too_large") throw new ContractError("refused", `${entry.name} is too large to send to a phone.`);
@@ -346,7 +352,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         if (file === undefined) throw new ContractError("not_found", `${entry?.name ?? "The file"} isn't there any more.`);
         if (file.size > REPLY_FILE_SEND_MAX) throw new ContractError("refused", `${file.name} is too large to send to a phone.`);
         if (offset > file.size) throw new ContractError("invalid", "that offset is past the end of the file");
-        if ("computer" in file) found.set(key, { at: deps.clock.now(), file });
+        if (!("path" in file)) found.set(key, { at: deps.clock.now(), file });
         const piece = await pieceOf(d, p.id, name, file, offset, STAGE_FILE_CHUNK_BYTES);
         const next = offset + piece.length;
         if (piece.length === 0 || next >= file.size) found.delete(key);
@@ -360,7 +366,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionReplyFileOpen.name]: handler(M.sessionReplyFileOpen, async (p, ctx) => {
       const caller = requireUser(ctx, "open a file");
       if (!isLocal(caller)) throw new ContractError("refused", "a reply's file is opened from the app on this computer");
-      if (reachable(p.id).kind === "coding") return openNamed(namedDeps(), p.id, "path" in p ? { path: p.path } : { seq: p.seq, n: p.n }, p.action);
+      if (reachable(p.id).kind === "coding" || ("seq" in p && isKept(p.id, p.seq, p.n))) return openNamed(namedDeps(true), p.id, "path" in p ? { path: p.path } : { seq: p.seq, n: p.n }, p.action);
       if ("path" in p) throw new ContractError("refused", "only a coding session's file is opened by its path");
       return openReplyFile(replyDoorDeps(), p.id, p.seq, p.n, p.action);
     }),
@@ -749,7 +755,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ...offers, ...(sideChats === true && v.sideOf === undefined ? { sideChats } : {}), waiting: host.waitingMessages(id).slice(0, 200) };
     }),
     ...Object.fromEntries(([[M.sessionAddFolder, true], [M.sessionRemoveFolder, false]] as const).map(([m, on]) => [m.name, handler(m, async ({ id, folder }, ctx) => {
-      requireUser(ctx, "change a session's folders");
+      requirePairedPhone(requireUser(ctx, "change a session's folders"), deps.phoneMay, "change a session's folders");
       if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session takes more folders");
       if (deps.setAgentFolder === undefined) throw new ContractError("refused", "this session can't take more folders");
       await deps.setAgentFolder(id, folder, on);

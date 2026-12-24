@@ -103,6 +103,9 @@ describe("the one line", () => {
   test("a bot with no known name is its id, capitalised; no bot at all is \"A bot\"", () => {
     expect(summarize(card("Read", { file_path: "/a/b.txt" }))!.who).toBe("Alpha");
     expect(summarize({ kind: "tool", fields: card("Read", {}).fields })!.who).toBe("A bot");
+    // A coding session's own card is the session's, a bot's agent's its bot's.
+    expect(summarize({ kind: "tool", session: "agent_1", fields: card("Bash", { command: "ls" }).fields })!.who).toBe("This coding session");
+    expect(summarize({ kind: "tool", session: "agent_1", bot: "alpha", fields: card("Bash", { command: "ls" }).fields }, "Alpha")!.who).toBe("Alpha");
     expect(nameFromId("b_my-helper")).toBe("My helper");
   });
   test("a card that is not a tool call, or names no tool, has no summary", () => {
@@ -190,6 +193,11 @@ describe("the question", () => {
     const c = { ...card("Bash", { command: "ls" }, { title: text("Run a command"), command: { type: "code", code: "ls" } }), say: say("Alpha wants to run a command on Delta") };
     expect(ask(c, "Alpha")).toBe("Allow Alpha to run this on Delta?");
     expect(ask({ ...c, bot: undefined, kind: "agent-permission" })).toBe("Allow this coding session to run this on Delta?");
+  });
+  test("another session a coding session starts: who asks and where, then the task as it is written", () => {
+    const c = { ...card("mcp__moss__Sessions", {}, { title: text("Start a session"), what: text("It works by itself at this session's level or below, and shows in your list."), detail: { type: "code", code: "Write the tests.\nLeave the rest.", language: "text" } }), bot: undefined, session: "agent_1", say: say("This coding session wants to start another session on Delta") };
+    expect(ask(c)).toStartWith("Allow this coding session to start another session on Delta?");
+    expect(summarize(c, undefined, HOME)!.preview).toMatchObject({ kind: "lines", lines: ["Write the tests.", "Leave the rest."], hidden: 0, mono: false });
   });
   test("a title the engine doesn't count as said stays in sight", () => {
     const c = { ...card("Write", { content: "x" }, { title: text("Save files") }), say: say("Alpha wants to change files on Delta", []) };

@@ -303,6 +303,36 @@ describe("the library", () => {
     expect([ago(5_000), ago(300_000), ago(7_200_000), ago(3 * 86_400_000), ago(40 * 86_400_000)]).toEqual(["just now", "5 min ago", "2 h ago", "3 d ago", "Nov 13"]);
     expect([0, 999, 1_500, 25_000, 999_999, 3_200_000].map(sizeOf)).toEqual(["0 B", "999 B", "1.5 KB", "25 KB", "1.0 MB", "3.2 MB"]);
   });
+
+  test("what is kept: the space it takes at the list's foot, and a file deleted after its question, with every sending of it", async () => {
+    const KEPT = { id: "k.file_a", name: "notes.md", kind: "document", at: 10_000, computer: "Studio", kept: { files: ["file_a", "file_b"], attached: true } };
+    let there: unknown[] = [KEPT, ALL[0]!];
+    const w = mount({
+      "library.list": () => ({ items: there, more: false, asking: false }), "library.space": () => ({ on: "Studio", bytes: 1_240_000_000, files: 2, waiting: [] }),
+      "library.remove": () => { there = there.slice(1); return { ok: true }; },
+    });
+    await ready();
+    expect(document.querySelector(".cl-library__space")!.textContent).toBe("1.2 GB kept on Studio");
+    expect(document.querySelector(".cl-library__from")!.textContent).toBe("Sent by you");
+    await press(/^plan\.md/);
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    await press(/^notes\.md/);
+    await press("Delete");
+    expect(screen.getByRole("alertdialog").textContent).toContain("Delete notes.md from the library on Studio? Its messages can't open it any more.");
+    await press("Keep it");
+    expect([screen.queryByRole("alertdialog"), w.of("library.remove")]).toEqual([null, []]);
+    await press("Delete");
+    await act(async () => void fireEvent.click(screen.getByRole("alertdialog").querySelectorAll("button")[1]!));
+    await ready();
+    expect([w.of("library.remove"), names()]).toEqual([[{ files: ["file_a", "file_b"] }], ["plan.md"]]);
+  });
+
+  test("an engine that keeps no files: no line, no Delete", async () => {
+    mount({ "library.space": () => { throw new Error("no such method"); } });
+    await ready();
+    await press(/^plan\.md/);
+    expect([document.querySelector(".cl-library__space"), screen.queryByRole("button", { name: "Delete" })]).toEqual([null, null]);
+  });
 });
 
 test("in a session's panel: only what it made, with nothing of the page around it; a file shown there leads back to the others", async () => {

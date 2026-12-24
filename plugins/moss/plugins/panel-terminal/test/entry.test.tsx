@@ -23,7 +23,7 @@ describe("the terminal entry", () => {
           return { terminalId: `t${++n}` };
         },
         input: async (id, event) => void writes.push([id, event.type, (event as unknown as KeyboardEvent).key ?? null]),
-        onData: (id, fn) => {
+        join: async () => ({ data: "" }), onData: (id, fn) => {
           feeds.set(id, fn);
           return () => feeds.delete(id);
         },
@@ -64,7 +64,7 @@ describe("the terminal entry", () => {
       terminal: {
         open: async () => ({ terminalId: `t${++n}` }),
         input: async () => undefined,
-        onData: () => () => undefined,
+        join: async () => ({ data: "" }), onData: () => () => undefined,
         resize: async () => undefined,
         close: async (id: string) => void closed.push(id),
       },
@@ -88,6 +88,38 @@ describe("the terminal entry", () => {
     header.remove();
   });
 
+  test("a tab the session's agent opened: joined, not opened, with what it said, the name the agent gave it, and the person's keys", async () => {
+    const writes: unknown[] = [], closed: string[] = [], opens: unknown[] = [];
+    let feed: ((data: string, exited?: { code: number | null }) => void) | undefined;
+    const api = fakeApi({
+      sessions: { list: async () => [], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
+      terminal: {
+        open: async (o) => { opens.push(o); return { terminalId: "t1" }; },
+        join: async (session, id) => { feed!("your name? "); return { data: `${session} ${id}\r\nyour name? ` }; },
+        input: async (id, event) => void writes.push([id, (event as unknown as KeyboardEvent).key]),
+        onData: (_id, fn) => { feed = fn; return () => undefined; },
+        resize: async () => undefined,
+        close: async (id: string) => void closed.push(id),
+      },
+    });
+    const control: { current: { close(): void } | null } = { current: null };
+    render(<TestLayer runtime={runtimeWith({ api: () => api })}><TerminalEntry props={{ session: "code-1", single: { control }, agentTab: { id: "tab_1_x", title: "Sign in" } }} /></TestLayer>);
+    await act(() => settle());
+    expect(opens).toEqual([]);
+    // What came while it answered stands once.
+    expect(screen.getByRole("log").textContent).toBe("code-1 tab_1_x\nyour name? ");
+    fireEvent.keyDown(screen.getByRole("log"), { key: "A" });
+    expect(writes).toEqual([["tab_1_x", "A"]]);
+    act(() => feed!("Ada\r\nhello Ada\r\n"));
+    act(() => feed!("", { code: 0 }));
+    expect(screen.getByRole("log").textContent).toContain("your name? Ada\nhello Ada\n\nExited with code 0");
+    // The agent's next command in the same tab.
+    act(() => feed!("$ again\r\n"));
+    expect(screen.getByRole("log").textContent).not.toContain("Exited");
+    act(() => control.current!.close());
+    expect(closed).toEqual(["tab_1_x"]);
+  });
+
   test("a terminal whose shell runs on pipes says so in one line, once, and a console's doesn't", async () => {
     const feeds = new Map<string, (data: string, exited?: { code: number | null }, pipes?: boolean) => void>();
     let n = 0;
@@ -96,7 +128,7 @@ describe("the terminal entry", () => {
       terminal: {
         open: async () => ({ terminalId: `t${++n}` }),
         input: async () => undefined,
-        onData: (id, fn) => {
+        join: async () => ({ data: "" }), onData: (id, fn) => {
           feeds.set(id, fn);
           return () => feeds.delete(id);
         },
@@ -129,7 +161,7 @@ describe("a terminal's tab title", () => {
     const feeds = new Map<string, (data: string) => void>();
     const api = fakeApi({
       sessions: { list: async () => [], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
-      terminal: { open: async () => ({ terminalId: "t1" }), input: async () => undefined, onData: (id, fn) => { feeds.set(id, fn as (d: string) => void); return () => feeds.delete(id); }, resize: async () => undefined, close: async () => undefined },
+      terminal: { open: async () => ({ terminalId: "t1" }), join: async () => ({ data: "" }), input: async () => undefined, onData: (id, fn) => { feeds.set(id, fn as (d: string) => void); return () => feeds.delete(id); }, resize: async () => undefined, close: async () => undefined },
     });
     const titles: (string | null)[] = [];
     const control: { current: { close(): void } | null } = { current: null };

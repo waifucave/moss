@@ -54,8 +54,8 @@ function Thumb({ item, preview, draw }: { item: LibraryItem; preview: LibraryPro
 }
 
 /** The name of the session or the chat that made it. */
-const titleOf = (item: LibraryItem): string => item.title ?? (item.chat === true ? L.untitledChat : L.untitled);
-const from = (item: LibraryItem): string => (item.own !== undefined ? L.yours : titleOf(item));
+const titleOf = (item: LibraryItem): string => item.title ?? (item.kept !== undefined && item.session === undefined ? item.kept.bot ?? L.noConversation : undefined) ?? (item.chat === true ? L.untitledChat : L.untitled);
+const from = (item: LibraryItem): string => (item.own !== undefined ? L.yours : item.kept?.attached === true ? L.byYou : titleOf(item));
 /** Where it is from and when: the environment's name instead of the time while it is off. */
 const last = (item: LibraryItem, now: number): string => (item.off === true ? L.off(item.computer) : when(item.at, now));
 
@@ -102,11 +102,27 @@ function Leaving({ item, leaving, named }: { item: LibraryItem; leaving: NonNull
   );
 }
 
+/** Before a file is deleted from the library. */
+function Deleting({ item, deleting }: { item: LibraryItem; deleting: NonNullable<LibraryProps["deleting"]> }) {
+  const keep = useRef<HTMLButtonElement>(null);
+  useEffect(() => keep.current?.focus(), []);
+  const asks = L.removeAsk(item.name, item.computer);
+  return (
+    <div className="cl-library__leaving" role="alertdialog" aria-label={asks}>
+      <p className="cl-library__say">{asks}</p>
+      <Answers>
+        <Answer ref={keep} onPress={deleting.onKeep}>{L.keep}</Answer>
+        <Answer main onPress={deleting.onDelete} disabled={deleting.busy === true}>{L.remove}</Answer>
+      </Answers>
+    </div>
+  );
+}
+
 function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
   const { editing, leaving } = props;
   const fresh = editing?.name !== undefined;
   const named = editing?.name === undefined || editing.name.trim() === "" ? item.name : editing.name;
-  const facts = item.own === undefined ? [...(props.made ? [] : [titleOf(item)]), ...(item.project === undefined ? [] : [item.project.name]), item.computer, when(item.at, props.now)] : fresh ? [L.notSaved] : [...(item.own.path === undefined ? [item.computer] : [L.yourHome(item.own.folder)]), when(item.at, props.now)];
+  const facts = item.own === undefined ? [...(item.kept?.attached === true ? [L.byYou] : []), ...(props.made ? [] : [titleOf(item)]), ...(item.project === undefined ? [] : [item.project.name]), item.computer, when(item.at, props.now)] : fresh ? [L.notSaved] : [...(item.own.path === undefined ? [item.computer] : [L.yourHome(item.own.folder)]), when(item.at, props.now)];
   return (
     <aside className="cl-library__beside" aria-label={item.name} data-editing={editing !== undefined || undefined}>
       <header className="cl-library__beside-head">
@@ -118,12 +134,14 @@ function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
       {leaving !== undefined && (
         <Leaving item={item} leaving={leaving} {...(editing?.name === undefined ? {} : { named: { name: editing.name, onName: editing.onName } })} />
       )}
+      {leaving === undefined && props.deleting !== undefined && <Deleting item={item} deleting={props.deleting} />}
       {!fresh && <div className="cl-library__acts">
         {item.session !== undefined && !props.made && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onSession(item.session!)}>{item.chat === true ? L.chat : L.session}</button>}
         {item.own?.path !== undefined && props.onStart !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onStart!(item)}>{L.start}</button>}
         {item.off !== true && <button type="button" className="cl-library__act" onClick={() => props.onOpen("open")}>{item.kind === "page" ? L.openPage : L.open}</button>}
-        {item.off !== true && <button type="button" className="cl-library__act" onClick={() => props.onOpen("reveal")}>{L.reveal}</button>}
+        {item.off !== true && !item.id.startsWith("k.") && <button type="button" className="cl-library__act" onClick={() => props.onOpen("reveal")}>{L.reveal}</button>}
         {item.off !== true && props.source !== undefined && <button type="button" className="cl-library__act" aria-pressed={props.source.on} onClick={() => props.source!.onChange(!props.source!.on)}>{L.source}</button>}
+        {item.kept !== undefined && props.onAskDelete !== undefined && <button type="button" className="cl-library__act" onClick={props.onAskDelete}>{L.remove}</button>}
       </div>}
       {props.problem !== undefined && <p className="cl-library__say" role="alert">{props.problem}</p>}
       <div className="cl-library__body"><Body item={item} shown={props.shown} viewer={props.viewer} /></div>
@@ -192,6 +210,7 @@ export function Library(props: LibraryProps) {
             {items.map((i) => <File key={i.id} item={i} look={props.look} on={selected?.id === i.id} props={props} />)}
           </ul>
         )}
+        {props.made !== true && props.space !== undefined && props.space.bytes > 0 && <p className="cl-library__space">{L.space(props.space.bytes, props.space.on)}</p>}
         {props.more && <div className="cl-library__end" ref={end}><button type="button" className="cl-library__act" onClick={props.onMore}>{L.more}</button></div>}
       </Page>
       {selected !== undefined && <Beside item={selected} props={props} />}

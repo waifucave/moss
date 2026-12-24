@@ -5,8 +5,8 @@
 //   (`settings-list:`, one record per environment, its id the device id). Each entry's `change` is worked out here for
 //   the caller (who.ts), from the owner's rule in the record.
 // * Change (`set`): on this environment, the entry's rule for the caller (who.ts), the value against its kind, then the
-//   setter, which calls the handler that owns the value. On another environment, one live call over the link
-//   (`settings.set`, served only by a MOSS that names `settings-1`): refused at once when it is off, and with the
+//   setter, which calls the handler that owns the value. On another environment, the same call there by the one door (an older
+//   MOSS: a link request, served by one that names `settings-1`): refused at once when it is off, and with the
 //   older-MOSS line when its MOSS doesn't name the feature. A phone's change for an environment it isn't paired with goes
 //   through here the same way.
 // * Publish: after a change here or a heard change of a handler's value (`heard`), the list is built
@@ -37,7 +37,9 @@ export interface SettingsListOptions {
   computers(): SettingsComputer[];
   /** The link features a live link to this device named, or undefined with no live link. */
   peerFeatures(device: string): readonly string[] | undefined;
-  /** One request over the link to another environment. */
+  /** The call made on another environment, as the person's, by the one door (`KeptThere.carry`), once the sessions are up. */
+  carry?(computer: string, method: string, params: Record<string, unknown>, older: () => Promise<unknown>): Promise<unknown> | undefined;
+  /** One request over the link to another environment whose MOSS is older. */
   request(device: string, method: string, params: unknown): Promise<unknown>;
   /** When each environment's record was last written (the stream's own time), when the stream runs. */
   recordTime?(device: string): number | undefined;
@@ -268,12 +270,15 @@ export class SettingsList {
     }
   }
 
+  #carry(computer: string, method: string, params: Record<string, unknown>, older: () => Promise<unknown>): Promise<unknown> { return this.#o.carry?.(computer, method, params, older) ?? older(); }
+
   /** One change, for this caller, on the environment that owns the setting. */
   async set(caller: SettingsCaller, p: { computer: string; id: string; value: SettingValue; confirmed?: boolean; byBot?: boolean; secretOnly?: boolean }): Promise<{ applied: true; entry: SettingsEntry }> {
     const c = this.#find(p.computer);
     if (c.self) return this.setHere(caller, p);
     this.#reachable(c);
-    const r = (await this.#o.request(c.device, p.secretOnly ? "settings.setSecret" : "settings.set", { id: p.id, value: p.value, ...(p.byBot ? { byBot: true } : {}), ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}) })) as { entry?: unknown };
+    const said = { id: p.id, value: p.value, ...(p.byBot ? { byBot: true } : {}), ...(p.confirmed !== undefined ? { confirmed: p.confirmed } : {}) };
+    const r = (await this.#carry(c.name, "settings.set", { computer: c.name, ...said, ...(p.secretOnly ? { secretOnly: true } : {}) }, () => this.#o.request(c.device, p.secretOnly ? "settings.setSecret" : "settings.set", said))) as { entry?: unknown };
     const entry = SettingsEntry.safeParse(r?.entry);
     if (!entry.success) throw new ContractError("failed", `${c.name} didn't say what it holds now`);
     return { applied: true, entry: entry.data };
@@ -316,7 +321,7 @@ export class SettingsList {
     const c = this.#find(p.computer);
     if (c.self) return this.choicesHere(p.list);
     this.#reachable(c);
-    const r = (await this.#o.request(c.device, "settings.choices", { list: p.list })) as { choices?: unknown };
+    const r = (await this.#carry(c.name, "settings.choices", { computer: c.name, list: p.list }, () => this.#o.request(c.device, "settings.choices", { list: p.list }))) as { choices?: unknown };
     const parsed = z.array(z.unknown()).max(10_000).safeParse(r?.choices);
     return parsed.success ? (parsed.data as SettingChoice[]) : [];
   }
@@ -352,7 +357,7 @@ export class SettingsList {
     const c = this.#find(p.computer);
     if (c.self) return this.iconHere(p.id);
     if (!c.online || !(this.#o.peerFeatures(c.device) ?? []).includes(LINK_FEATURE_SETTINGS_ICON)) return null;
-    const r = SETTINGS_LIST_METHODS.settingsIcon.result.safeParse(await this.#o.request(c.device, "settings.icon", { id: p.id }));
+    const r = SETTINGS_LIST_METHODS.settingsIcon.result.safeParse(await this.#carry(c.name, "settings.icon", { computer: c.name, id: p.id }, () => this.#o.request(c.device, "settings.icon", { id: p.id })));
     return r.success ? r.data.png : null;
   }
 

@@ -60,6 +60,8 @@ public struct Card: Identifiable, Hashable, Sendable {
     /// (`AccessCard`).
     public var access: String?
     public var accessRow: String?
+    /// The environment that takes the answer, while it can't be reached.
+    public var away: String?
     /// Something of the card that couldn't be read at all, said in a few words; the card then can't be approved.
     public var unreadable: String?
 
@@ -142,6 +144,7 @@ public struct Card: Identifiable, Hashable, Sendable {
             card.say = Say(ask: clean(ask), labels: labels, always: CardReadable.words(s["always"]).map(clean), said: Set((s["said"]?.array ?? []).compactMap(\.string)))
         }
         card.access = o["access"]?.string; card.accessRow = o["accessRow"]?.string
+        card.away = o["away"]?.string.map(clean)
         card.unreadable = unreadable
         return card
     }

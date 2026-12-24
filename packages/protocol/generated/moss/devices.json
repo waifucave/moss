@@ -1816,6 +1816,13 @@
           "device": {
             "type": "string",
             "pattern": "^[a-z0-9]{16,64}$"
+          },
+          "step": {
+            "type": "string",
+            "enum": [
+              "check",
+              "confirmed"
+            ]
           }
         },
         "required": [
@@ -3517,6 +3524,61 @@
         "additionalProperties": false
       }
     },
+    "link.library": {
+      "doc": "Hands the library's kept files on to the main environment, and answers what another environment asks about one.",
+      "owner": "H",
+      "direction": "to-daemon",
+      "roles": [
+        "peer"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "call": {
+            "type": "string",
+            "enum": [
+              "offer",
+              "look",
+              "read",
+              "list",
+              "waiting",
+              "again",
+              "preview"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "computer",
+          "call",
+          "params"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "result": {}
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false
+      }
+    },
     "link.session.work": {
       "doc": "Answers one of a coding session's folder calls (its changes, branches, pull request, tasks) for the person on another of their computers.",
       "owner": "H",
@@ -3886,6 +3948,10 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 4096
+                    },
+                    "file": {
+                      "type": "string",
+                      "pattern": "^file_[0-9a-f]{32}$"
                     }
                   },
                   "required": [
@@ -3910,6 +3976,10 @@
                       "minLength": 1,
                       "maxLength": 4096,
                       "pattern": "^(home|bots|disk)(\\/|$)"
+                    },
+                    "file": {
+                      "type": "string",
+                      "pattern": "^file_[0-9a-f]{32}$"
                     }
                   },
                   "required": [
