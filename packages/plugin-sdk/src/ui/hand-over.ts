@@ -78,9 +78,11 @@ export function leave(self: string, last?: Element | null): void {
     for (const other of el.parentElement.children) if (other !== el) (other as HTMLElement).inert = true;
   }
   const name = field.getAttribute(TYPES_ON) ?? "";
-  let composing = false, over = false, at = 0;
+  let composing = false, over = false, begun = false, at = 0;
   const write = (): void => {
-    if (over) return;
+    // Gone: the new document has it all.
+    if (over || (begun && noteOf(self) === undefined)) return;
+    begun = true;
     const note: Typing = {
       doc: self, name, value: field.value, start: field.selectionStart, end: field.selectionEnd, dir: field.selectionDirection, scroll: field.scrollTop, at,
       ...(composing ? { composing: true as const } : {}),
@@ -92,7 +94,8 @@ export function leave(self: string, last?: Element | null): void {
   for (const type of ["keyup", "select", "scroll"]) field.addEventListener(type, write);
   document.addEventListener("selectionchange", write);
   field.addEventListener("compositionstart", () => { composing = true; write(); });
-  field.addEventListener("compositionend", () => { composing = false; write(); });
+  // A letter ends with the focus, too: no word of its end comes then.
+  for (const type of ["compositionend", "blur"]) field.addEventListener(type, () => { composing = false; write(); });
   // Sending, leaving the field and closing something need the core, or a place to go: they do nothing here, as a press doesn't. The words stay in the box.
   window.addEventListener("keydown", (e) => {
     if (e.isComposing || !((e.key === "Enter" && !e.shiftKey) || e.key === "Tab" || e.key === "Escape")) return;

@@ -234,10 +234,10 @@ async function startPageKeeps(s: Ctx): Promise<void> {
   const wanted = JSON.stringify([WORDS, 7, 11, true, ["Remove acceptance-notes.txt"]]);
   await page.waitFor("the words and the file on the start page", `${NOW} === ${JSON.stringify(wanted)}`, 10_000);
   const old = await page.session();
-  await s.x.installFixture(s.c, s.cdp, s.apps[0]!.log, "acceptance-line");
+  await s.x.installFixture(s.c, s.cdp, s.apps[0]!.log, "acceptance-line-start");
   let last = "";
   const anew = await s.x.until("the start page in a window that loaded anew, with its words, their selection and the file", 60_000, async () => {
-    if (await anyDoc(s, `iframe[data-moss-layer="acceptance-line"]`) === undefined) return undefined;
+    if (await anyDoc(s, `iframe[data-moss-layer="acceptance-line-start"]`) === undefined) return undefined;
     const d = await anyDoc(s, ".cv-start__field");
     if (d === undefined || (await d.session()) === old) return undefined;
     last = await d.eval<string>(NOW);
@@ -247,9 +247,9 @@ async function startPageKeeps(s: Ctx): Promise<void> {
   await anew.eval(`(() => { const f = document.querySelector(".cv-start__field"); f.focus(); f.select(); return true; })()`);
   for (const type of ["keyDown", "keyUp"]) await s.cdp.send("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, await anew.session());
   await anew.waitFor("the start page empty again", `document.querySelector(".cv-start__field").value === "" && document.querySelector(".cv-start__remove") === null`, 10_000);
-  await s.x.removeFixture(s.c, s.cdp, s.apps[0]!.log, "acceptance-line");
+  await s.x.removeFixture(s.c, s.cdp, s.apps[0]!.log, "acceptance-line-start");
   // Taking it out loads no window anew: its frame goes, and the page stands.
-  await s.x.until("the start page without the plugin", 30_000, async () => (await anyDoc(s, `iframe[data-moss-layer="acceptance-line"]`)) === undefined && (await anyDoc(s, ".cv-start__field")) !== undefined ? true : undefined, 400);
+  await s.x.until("the start page without the plugin", 30_000, async () => (await anyDoc(s, `iframe[data-moss-layer="acceptance-line-start"]`)) === undefined && (await anyDoc(s, ".cv-start__field")) !== undefined ? true : undefined, 400);
 }
 
 async function startRow(s: Ctx): Promise<string> {

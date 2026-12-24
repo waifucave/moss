@@ -66,6 +66,20 @@ test("typed during the change, with an emoji and a composed letter: in order, ex
   expect(now.value).toBe("");
 });
 
+test("a letter being put together ends with the focus, too; and once the new document has taken the note, the old one writes none", () => {
+  box().focus();
+  leave(from);
+  const old = box(), f = follow(() => undefined);
+  old.dispatchEvent(new Event("compositionstart"));
+  expect(f.ready()).toBe(false);
+  old.dispatchEvent(new Event("blur"));
+  expect(f.ready()).toBe(true);
+  f.arrived(false);
+  old.dispatchEvent(new Event("input"));
+  document.dispatchEvent(new Event("selectionchange"));
+  expect(note()).toBeNull();
+});
+
 test("the keyboard is taken at once in a pause, and never while a letter is being put together", async () => {
   box().focus();
   leave(from);
