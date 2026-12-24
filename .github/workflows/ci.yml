@@ -4101,6 +4101,25 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      # In the queue a red job ends the others (.github/workflows/queue-red.yml), so most jobs of a red run are `cancelled`: this names those that were
+      # red by themselves, the first one first. It only says; the verdict is the next step's.
+      - name: What is red, by name
+        if: ${{ github.event_name == 'merge_group' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          ids="$(echo "$NEEDS" | jq -r '[to_entries[] | select(.value.result == "failure") | .key] | join(", ")')"
+          gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '.jobs[] | select(.status == "completed" and (.conclusion | IN("success", "skipped", "neutral") | not)) | "\(.completed_at) \(.conclusion) \(.name)"' > ended.txt || true
+          names="$(sort ended.txt | grep -v '^[^ ]* cancelled ' | cut -d' ' -f3- | paste -sd ';' - | sed 's/;/; /g' || true)"
+          # None failed by itself: the first that ended without passing (a job cut off by its own time limit).
+          [ -n "$names" ] || names="$(sort ended.txt | head -1 | cut -d' ' -f3-)"
+          echo "::error title=red in the queue::${ids:-a job cut off}. The run's failed jobs, the first one first: ${names:-no list of them}"
+          echo "### Red in the queue: ${ids:-a job cut off} (the run's failed jobs, the first one first: ${names:-no list of them})" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Every job passed, or was not needed
         env:
           NEEDS: ${{ toJSON(needs) }}
