@@ -28,12 +28,12 @@ interface CommandRow { name: string; pluginId: string; hold?: true }
 
 /** The talk command from the plugins' declarations (above). */
 export function talkCommandOf(points: readonly PointRow[] | undefined, commands: readonly CommandRow[] | undefined): TalkCommand {
-  if (points === undefined || commands === undefined) return { why: "Talking waits for the engine's voice plugin list." };
+  if (points === undefined || commands === undefined) return { why: "Voice is still starting. Try again in a moment." };
   const voice = points.find((p) => p.point === VOICE_POINT);
   if (voice === undefined) return { why: "No voice plugin is on, so there's nothing to talk to. Turn one on in Plugins." };
   const held = (pluginId: string | undefined) => pluginId === undefined ? undefined : commands.find((c) => c.pluginId === pluginId && c.hold === true);
   const found = held(voice.active?.pluginId) ?? held(voice.declaredBy === "core" ? undefined : voice.declaredBy);
-  if (found === undefined) return { why: "The voice plugin on now has no talk command." };
+  if (found === undefined) return { why: "Your voice plugin can't take what you say. Choose another in Plugins." };
   return { command: found.name, pluginId: found.pluginId };
 }
 

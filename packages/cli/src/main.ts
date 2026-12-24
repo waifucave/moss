@@ -3620,7 +3620,7 @@ if (import.meta.main) {
     try {
       // Only daemon.status exposes engine uptime, version and endpoint. Installers read this exact line.
       const c = await openPluginDaemonDoor();
-      if (!c) throw new Error("MOSS isn't running or its token is unreadable.");
+      if (!c) throw new Error("MOSS isn't running, or this terminal can't sign in to it. Open MOSS and try again.");
       const s = await c.daemonStatus().finally(() => c.close());
       const profileTag = resolveMossProfile() === "dev" ? " (dev)" : "";
       console.log(`${AQUA}moss-core v${s.version}${profileTag}${RESET} ${DIM}up ${formatElapsed(s.uptimeMs)} · ${s.socketPath}${RESET}`);

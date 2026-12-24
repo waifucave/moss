@@ -71,7 +71,7 @@ export function pairStatusLine(s: PairState, stuck: boolean): string | undefined
     case "reconnecting": return "Reconnecting to MOSS…";
     case "unavailable": return stuck ? "MOSS Code isn't running" : "Starting MOSS…";
     case "starting-daemon": return "Starting MOSS…";
-    case "unverified": return "Can't verify the MOSS daemon";
+    case "unverified": return "MOSS Code can't connect safely. Quit it and open it again.";
     default: return undefined;
   }
 }

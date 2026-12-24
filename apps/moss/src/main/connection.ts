@@ -101,9 +101,9 @@ export function helloRefusal(err: unknown): ConnectionState {
   if (err instanceof RpcCallError && err.code === MOSS_ERR.SURFACE_REFUSED) {
     const r = SurfaceRefusal.safeParse(err.data);
     const why = r.success ? r.data.reason : "refused";
-    return { kind: "refused", reason: why === "older-copy" ? "A newer copy of MOSS is open." : why === "program-mismatch" ? "This copy of MOSS isn't signed as MOSS." : `The engine refused MOSS's window (${why}).` };
+    return { kind: "refused", reason: why === "older-copy" ? "A newer copy of MOSS is open." : why === "program-mismatch" ? "This copy of MOSS isn't an official one. Install MOSS again." : `MOSS couldn't connect (${why}). Quit it and open it again.` };
   }
-  return { kind: "unavailable", reason: `The engine refused MOSS (${err instanceof RpcCallError ? `${err.code}: ${err.message}` : String(err)}).` };
+  return { kind: "unavailable", reason: `MOSS couldn't connect (${err instanceof RpcCallError ? `${err.code}: ${err.message}` : String(err)}).` };
 }
 
 export class EngineConnection {
@@ -297,7 +297,7 @@ export class EngineConnection {
       if (this.stopped) return;
       const now = this.now();
       if (!this.answered && now - since >= 60_000 && this.state.kind !== "unavailable") {
-        this.setState({ kind: "unavailable", reason: "The local engine hasn’t started. Start MOSS again." });
+        this.setState({ kind: "unavailable", reason: "MOSS hasn’t started. Quit it and open it again." });
       }
       if (this.answered) quietSince = undefined;
       else quietSince ??= now;
