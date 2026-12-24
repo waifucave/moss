@@ -16,6 +16,8 @@ public actor FakeEngineClient: EngineClient {
         case replyFiles
         /// Files the library keeps: one that can be opened, one on an environment that is off, one deleted from the library.
         case keptFiles
+        /// The README's pictures; the same with a bot's card waiting.
+        case readme, readmeCard
         case paleRail
         case seenSpacing
         case headerFade
@@ -268,6 +270,19 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             conversations["s_alpha"] = SampleData.keptConversation
+        case .readme, .readmeCard:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = scenario == .readmeCard ? [SampleData.readmeCard] : []
+            conversations["s_juniper"] = SampleData.readmeChat
+            answeredQuestions.insert(SampleData.twoQuestions.callId)
+            conversations["c2"] = SampleData.readmeSession
+            keptStates[SampleData.readmeFile] = KeptFile(id: SampleData.readmeFile, state: .ready, on: "Studio", size: 1_240_000)
+            libraryItems = SampleData.readmeLibrary
+            if let i = sessionList.firstIndex(where: { $0.id == "c2" }) {
+                sessionList[i].title = "Faster orders page"
+                sessionList[i].root = "home/Studio/code/shop"
+                sessionList[i].needsYou = nil
+            }
         case .codeLayout:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1238,7 +1253,7 @@ public actor FakeEngineClient: EngineClient {
         let all = libraryItems.filter { i in words.allSatisfy { i.name.lowercased().contains($0) } }, from = cursor.flatMap(Int.init) ?? 0, to = min(from + 60, all.count)
         return LibraryPage(items: Array(all[min(from, to)..<to]), next: to < all.count ? String(to) : nil)
     }
-    public func librarySpace() async throws -> LibrarySpace { try await maybeFail(); return LibrarySpace(on: "Studio", bytes: 1_240_000_000, waiting: 2) }
+    public func librarySpace() async throws -> LibrarySpace { try await maybeFail(); return LibrarySpace(on: "Studio", bytes: 1_240_000_000, waiting: scenario == .readme ? 0 : 2) }
     public func removeFromLibrary(_ files: [String]) async throws {
         try await maybeFail()
         removed.append(files)

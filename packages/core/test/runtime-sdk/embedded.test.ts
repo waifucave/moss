@@ -198,6 +198,22 @@ describe("createEmbeddedSessionHost — workerProcess() over a real Worker", () 
     expect(host.live()).toEqual([]);
   }, 30_000);
 
+  test("a session whose thread never loads runs on a fresh one; with none that loads it ends before its first word, and the next session runs", async () => {
+    const never = join(temp("never"), "never.ts");
+    writeFileSync(never, "onmessage = () => {};");
+    let made = 0;
+    const logged: string[] = [];
+    const host = createEmbeddedSessionHost({ log: (l) => logged.push(l), thread: { silentMs: 15_000, make: (real) => (++made === 1 ? new Worker(never) : real()) } });
+    const ask = (h: typeof host) => drain(query({ prompt: "go", options: { model: "winter-test/tooluse", sessionId: crypto.randomUUID(), cwd: temp("cwd"), ...session(), spawnClaudeCodeProcess: (o) => h.spawn(o) } }));
+    expect(resultOf(await ask(host))).toMatchObject({ subtype: "success", result: "tool round done" });
+    expect([made, logged.filter((l) => l.includes("a fresh one takes its place")).length]).toEqual([2, 1]);
+
+    const other = createEmbeddedSessionHost({ log: () => {}, thread: { silentMs: 200, make: () => new Worker(never) } });
+    await expect(ask(other)).rejects.toThrow();
+    expect(other.live()).toEqual([]);
+    expect(resultOf(await ask(host))).toMatchObject({ subtype: "success" });
+  }, 60_000);
+
   test("shutdown() ends a HANGING session inside its budget, and no session can start afterwards", async () => {
     const logged: string[] = [];
     const host = createEmbeddedSessionHost({ log: (l) => logged.push(l) });

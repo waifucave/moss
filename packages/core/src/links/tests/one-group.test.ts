@@ -18,6 +18,7 @@ import { generateEd25519, type Ed25519Key } from "../../identity/keys";
 import { HandshakeClient } from "../handshake";
 import { startFakeHandshake, type FakeHandshake } from "../handshake-fake";
 import { MemoryNetwork } from "../memory-wire";
+import { slowDrive } from "../testing";
 import { type DeviceLinks, startDeviceLinks } from "../node";
 import { ONE_GROUP_LINK } from "../one-group";
 import { outOfDevices } from "../bot-relay";
@@ -245,6 +246,48 @@ for (const service of [false, true]) {
       await pair(b, c);
       await allList([a, b, c], ["Studio", "Laptop", "Server", "Phone"]);
       expect([a, b, c].map((d) => mayAnswerCards(d.links.registry.get(idOf(phone))!))).toEqual([true, true, true]);
+    }, 40_000);
+
+    test("with a slow drive, a computer paired again is linked as soon as both have it for good, and hears no word that it was removed", async () => {
+      const { ds: [a, b] } = await start("Studio", "Laptop");
+      await pair(a, b);
+      await waitFor(() => linked(a, b) && linked(b, a), "the first link");
+      const said: string[] = [], came: number[] = [];
+      for (const d of [a, b]) stops.push(d.links.transport.onRevokedByPeer((peer) => said.push(peer)));
+      await remove(a, b);
+      await waitFor(() => listOf(b).length === 0 && said.length > 0, "Laptop out, and told so");
+      expect(said.splice(0)).toEqual([idOf(a)]);
+      stops.push(slowDrive(300));
+      let up: number | undefined;
+      for (const [x, y] of [[a, b], [b, a]] as const) {
+        stops.push(x.links.registry.watch((c) => { if (c.type === "added" && c.device.id === idOf(y)) came.push(performance.now()); }));
+        stops.push(x.links.transport.watch(() => { if (linked(a, b) && linked(b, a)) up ??= performance.now(); }));
+      }
+      await pair(a, b);
+      await waitFor(() => up !== undefined, "the link");
+      expect(came.length).toBe(2);
+      expect(up! - Math.max(...came)).toBeLessThan(1_000);
+      // It stays, through everything the pairing still writes.
+      await waitFor(() => [a, b].every((d) => d.links.pairing.list().every((p) => p.status !== "confirmed")), "the pairing done");
+      expect([said, linked(a, b), linked(b, a)]).toEqual([[], true, true]);
+    }, 40_000);
+
+    test("a computer that left before the last step of its pairing ran, and is paired again with another member, is linked with every one", async () => {
+      const { ds: [a, b, c] } = await start("Studio", "Laptop", "Server");
+      await pair(a, b);
+      await pair(a, c);
+      await allList([a, b, c], ["Studio", "Laptop", "Server"]);
+      await b.links.oneGroup!.leave();
+      await waitFor(() => listOf(b).length === 0 && [a, c].every((d) => !listOf(d).includes("Laptop")), "Laptop out");
+      // The pairing with Studio reaches its end only now (its writes took their time).
+      await b.links.oneGroup!.paired(idOf(a));
+      expect([a, c].map((d) => b.links.registry.toldAtDoor(idOf(d)))).toEqual([true, true]);
+      const said: string[] = [];
+      for (const d of [a, b, c]) stops.push(d.links.transport.onRevokedByPeer((peer) => said.push(`${d.name} by ${[a, b, c].find((x) => idOf(x) === peer)!.name}`)));
+      await pair(c, b);
+      await allList([a, b, c], ["Studio", "Laptop", "Server"]);
+      await waitFor(() => linked(a, b) && linked(b, a) && linked(b, c), "all linked again");
+      expect(said).toEqual([]);
     }, 40_000);
 
     test("what a member says before this computer has signed for it is taken in once it has", async () => {

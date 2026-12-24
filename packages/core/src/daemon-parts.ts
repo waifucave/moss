@@ -328,6 +328,8 @@ export interface DaemonPartsInput {
    *  served over the device links, so it needs them. The helper (`moss-screen`, beside the engine) starts only when a call
    *  needs it; `helper` swaps it (tests), false for no screen control at all. */
   screen?: false | { helper?: ScreenHelperChoice; idleMs?: number };
+  /** Told when a live screen begins to be watched here, this computer's or another's, and when none is any more. */
+  screenLive?(on: boolean): void;
   /** Cloud computers (spec §9.2): the plugin registry's `computer` folders and its `computerProviders` handlers, run on
    *  the lease's holder only. Their cards (create, resize, delete, pair again) go through this daemon's own approval
    *  broker: nothing is created, resized or deleted without the person's answer. Without it no cloud computer runs. */
@@ -1446,6 +1448,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(sc?.helper !== undefined ? { helper: sc.helper } : {}),
         ...(sc?.idleMs !== undefined ? { tuning: { idleMs: sc.idleMs } } : {}),
         ...(coreEvent ? { emit: (device, event) => void coreEvent(event, { to: (c) => c.caller.kind === "user" && c.caller.device === device }) } : {}),
+        ...(input.screenLive !== undefined ? { live: input.screenLive } : {}),
         // The person's own app watching another of their computers through this engine: a computer by the name on the device list.
         remote: { deviceOf: screenOf, call: personThere(links.transport, screenOf) },
         log: (line) => log(`[screen] ${line}`),
@@ -1569,6 +1572,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         startable: (backend) => backends().find((b) => b.id === backend)?.userStartable !== false,
         ...(there === undefined ? {} : { open: (computer: string, session: string) => there!.open(computer, session) }), watchSleep: (onWake) => watchSleep(() => onWake()),
         ...(bots?.routines?.userTimeZone === undefined ? {} : { userTimeZone: bots.routines.userTimeZone }),
+        ...(bots?.pluginHost?.triggers === undefined ? {} : { pluginTriggers: bots.pluginHost.triggers }),
       });
       if (input.coreEvent) { const send = input.coreEvent; closers.push(made.watch(() => { send({ type: "code_routines_changed", ts: Date.now() }); tellOthers({ type: "code_routines_changed" }); })); }
       closers.push(() => made.close());

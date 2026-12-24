@@ -1,3 +1,4 @@
+import { place } from "../client/layout";
 import { describe, expect, test } from "bun:test";
 import { SAMPLE_SESSION_SCENE, sceneAt } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
@@ -143,6 +144,14 @@ describe("the model of the sample scene", () => {
     expect(m.byId.get("b")!.parent).toBe(botBlockId("alpha"));
     expect(m.byId.get(botBlockId("alpha"))!.title).toBe("Alpha");
   });
+});
+
+test("a session hangs from the one the person put it under, or from none; a round between two is drawn, each once", () => {
+  const v = (id: string, extra: Partial<SessionView>): SessionView => ({ id, kind: "coding", computer: "c", status: "idle", startedAt: 1, updatedAt: 1, startedBy: { kind: "session", session: "p" }, ...extra });
+  const m = buildModel({ p: v("p", { startedBy: { kind: "user" } }), a: v("a", { under: "o" }), o: v("o", { startedBy: { kind: "user" } }), top: v("top", { under: null }), x: v("x", { under: "y" }), y: v("y", { under: "x" }) }, new Map());
+  expect(["a", "top", "x", "y"].map((id) => m.byId.get(id)!.parent)).toEqual(["o", undefined, "y", "x"]);
+  const { slots } = place({ slots: {}, group: 0 }, m.blocks.map((b) => ({ id: b.id, type: b.type, parent: b.parent, startedAt: 1 })) as never);
+  expect(Object.keys(slots).sort()).toEqual(["a", "o", "p", "top", "x", "y"]);
 });
 
 test("project members have their own messageable blocks linked to the lead", () => {

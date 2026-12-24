@@ -178,6 +178,9 @@ export interface RoutineEngineOptions {
   pluginTriggers?: {
     arm(type: string, routine: string, fields: Record<string, unknown>): Promise<void>;
     disarm(type: string, routine: string): Promise<void>;
+    /** A schedule or a webhook, which this engine keeps itself: an enabled routine here uses that type, or no longer does. The plugin that adds the
+     *  type runs only while one does; no fire waits for it. */
+    uses?(type: string, routine: string, on: boolean): void;
   };
   /** Watches the folder for changes; tests turn it off and call `rescan`. */
   watchFiles?: boolean;
@@ -781,6 +784,7 @@ export class RoutineEngine {
     let onTime = false;
     let next: number | undefined;
     for (const [i, t] of l.routine.triggers.entries()) {
+      if (!wake && (t.type === "schedule" || t.type === "webhook")) this.#o.pluginTriggers?.uses?.(t.type, l.routine.id, true);
       if (t.type === "schedule" && "parsed" in t) {
         const key = triggerKey(l.routine.id, i);
         const last = this.#state.fires[key];
@@ -851,7 +855,8 @@ export class RoutineEngine {
     for (const t of l.timers) this.#o.clock.clearTimeout(t);
     l.timers = [];
     for (const t of l.routine.triggers) {
-      if (t.type !== "schedule" && t.type !== "webhook") void this.#o.pluginTriggers?.disarm(t.type, l.routine.id).catch(() => {});
+      if (t.type === "schedule" || t.type === "webhook") this.#o.pluginTriggers?.uses?.(t.type, l.routine.id, false);
+      else void this.#o.pluginTriggers?.disarm(t.type, l.routine.id).catch(() => {});
     }
   }
 

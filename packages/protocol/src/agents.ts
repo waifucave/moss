@@ -251,11 +251,12 @@ export const AGENTS_METHODS = {
   agentListOutside: defineMethod({
     name: "agent.listOutside", owner: "K", roles: ["app"], userOnly: true, windowOnly: true,
     chat: NOT_A_SETTING.session,
-    params: z.object({ backend: utf16(128, 1) }).strict(),
+    /** Without a backend: every installed agent that lists its own, asked at once. */
+    params: z.object({ backend: utf16(128, 1).optional() }).strict(),
     result: z.object({ sessions: z.array(z.object({
-      token: utf16(64, 1), folder: utf16(4096, 1), title: utf16(120, 1), updatedAt: z.number().optional(),
-    })) }),
-    doc: "List saved conversations reported by an installed local coding agent. Only the engine holds their ACP ids.",
+      token: utf16(64, 1), folder: utf16(4096, 1), title: utf16(120, 1), updatedAt: z.number().optional(), backend: utf16(128, 1).optional(),
+    })), /** The agents that couldn't be asked. */ failed: z.array(utf16(128, 1)).optional() }),
+    doc: "List saved conversations reported by one installed local coding agent, or by all of them. Only the engine holds their ACP ids.",
   }),
   agentAdoptOutside: defineMethod({
     name: "agent.adoptOutside", owner: "K", roles: ["app"], userOnly: true, windowOnly: true,
