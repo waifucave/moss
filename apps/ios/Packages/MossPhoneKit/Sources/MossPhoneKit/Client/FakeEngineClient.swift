@@ -389,7 +389,9 @@ public actor FakeEngineClient: EngineClient {
         case .inventedCard:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.inventedCard]
-        case .proposal: cardList = SampleData.proposalCards
+        case .proposal:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = SampleData.proposalCards
         case .wantedBy:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = SampleData.wantedCards
