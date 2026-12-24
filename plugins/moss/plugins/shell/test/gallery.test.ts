@@ -45,6 +45,15 @@ setDefaultTimeout(60_000);
 const outdir = mkdtempSync(join(tmpdir(), "lane-f-gallery-"));
 const errors: string[] = [];
 let root: HTMLElement | undefined;
+let drawn = new Map<string, HTMLElement>();
+/** A story as it is drawn. The page holds every story at once, a quarter of a million elements, and a lookup from its root walks them: the stories are found
+ *  in one walk, and a row asks within the one it means. */
+function storyOf(id: string): HTMLElement {
+  if (drawn.get(id)?.isConnected !== true) drawn = new Map([...root!.querySelectorAll<HTMLElement>("[data-story]")].map((el) => [el.getAttribute("data-story")!, el] as const));
+  const el = drawn.get(id);
+  if (el === undefined) throw new Error(`the gallery drew no story ${id}`);
+  return el;
+}
 // The gallery pins the clock to its fixtures' day; the other test files get theirs back.
 const realNow = Date.now;
 
@@ -182,23 +191,23 @@ describe("the gallery", () => {
     // A hidden sidebar is drawn nowhere: no sidebar element and no strip, and the button that shows it again in the bar.
     // A session window starts with its sidebar hidden too.
     const hiddenSide = (id: string) => id.includes("polish-sidebar-hidden") || ["screen/search-narrow", "screen/places-hidden"].includes(id) || /^screen\/session-window-\d/.test(id);
-    for (const story of screenStories.filter((s) => !hiddenSide(s.id))) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
+    for (const story of screenStories.filter((s) => !hiddenSide(s.id))) expect([story.id, storyOf(story.id).querySelector(".cl-window .cl-sidebar") !== null]).toEqual([story.id, true]);
     for (const story of screenStories.filter((s) => hiddenSide(s.id))) {
-      expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window__sidebar, [data-story="${story.id}"] .cl-sidebar`) === null]).toEqual([story.id, true]);
-      expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window__bar ~ .cl-window__reveal, [data-story="${story.id}"] .cl-window__main > .cl-window__reveal`) !== null]).toEqual([story.id, true]);
+      expect([story.id, storyOf(story.id).querySelector(".cl-window__sidebar, .cl-sidebar") === null]).toEqual([story.id, true]);
+      expect([story.id, storyOf(story.id).querySelector(".cl-window__bar ~ .cl-window__reveal, .cl-window__main > .cl-window__reveal") !== null]).toEqual([story.id, true]);
     }
     for (const story of tabScreens) {
-      const frame = root!.querySelector(`[data-story="${story.id}"]`);
-      if (!hiddenSide(story.id)) expect(frame?.querySelector(".cl-window .cl-sidebar")).toBeTruthy();
-      expect(frame?.querySelector(".cl-window__toggles .cl-panel-toggles")).toBeTruthy();
-      expect(frame?.querySelector(".cl-window__content .cl-conv")).toBeTruthy();
-      expect(frame?.querySelector(".cl-window__content .cl-composer")).toBeTruthy();
+      const frame = storyOf(story.id);
+      if (!hiddenSide(story.id)) expect(frame.querySelector(".cl-window .cl-sidebar")).toBeTruthy();
+      expect(frame.querySelector(".cl-window__toggles .cl-panel-toggles")).toBeTruthy();
+      expect(frame.querySelector(".cl-window__content .cl-conv")).toBeTruthy();
+      expect(frame.querySelector(".cl-window__content .cl-composer")).toBeTruthy();
     }
   });
 
   test("the tab-titles screen: tabs named after what they show, a site's icon, and the sheet's document light", () => {
     for (const width of [1024, 1440]) {
-      const frame = root!.querySelector(`[data-story="screen/tab-titles-${width}"]`)!;
+      const frame = storyOf(`screen/tab-titles-${width}`);
       const tabs = [...frame.querySelectorAll<HTMLElement>(".cl-window__panel [data-panel-tab]")];
       const names = tabs.map((t) => t.querySelector("[role=tab]")!.getAttribute("aria-label") ?? t.querySelector("[role=tab]")!.textContent);
       // The terminal is named after the session's folder; the page the session's browser holds joins the row with its title.
@@ -212,7 +221,7 @@ describe("the gallery", () => {
   });
 
   test("each panel screen shows its panel; two-panels shows two; the dialogs and the card are there", () => {
-    const frame = (id: string) => root!.querySelector(`[data-story="screen/${id}-1440"]`)!;
+    const frame = (id: string) => storyOf(`screen/${id}-1440`);
     expect(frame("terminal").querySelector(".cl-panel .cl-term")).toBeTruthy();
     expect(frame("diff").querySelector(".cl-panel .cl-diff")).toBeTruthy();
     // The browser screen has the Browser plugin on: its toggle, and its panel open with the tab row and the address line.
@@ -273,9 +282,9 @@ describe("the gallery", () => {
     expect(closed.querySelector('button[aria-expanded] svg[data-moss-icon="sidebar"]')?.getAttribute("aria-hidden")).toBe("true");
     expect(closed.querySelector('button[data-shortcut="browser"] svg[data-moss-icon="browser"]')?.getAttribute("aria-hidden")).toBe("true");
     // The options page lists every plugin's panel with its own picture, and the mixed tabs hold four.
-    const options = root!.querySelector('[data-story="screen/panel-options-1440"]')!;
+    const options = storyOf("screen/panel-options-1440");
     expect(options.querySelectorAll("[data-panel-options] [data-panel-option]").length).toBeGreaterThan(8);
-    expect(root!.querySelector('[data-story="screen/panel-tabs-1440"]')!.querySelectorAll(".cl-panel-tabs [role=tab]")).toHaveLength(4);
+    expect(storyOf("screen/panel-tabs-1440").querySelectorAll(".cl-panel-tabs [role=tab]")).toHaveLength(4);
     // Every story that names a subject draws it (the picture-taker fails the run otherwise).
     // A subject is a selector or a list of them (JSON on the section).
     for (const el of root!.querySelectorAll("[data-story][data-subject]")) for (const sel of ([] as string[]).concat(JSON.parse(el.getAttribute("data-subject")!))) expect([el.getAttribute("data-story"), sel, el.querySelector(sel) !== null]).toEqual([el.getAttribute("data-story"), sel, true]);
@@ -286,7 +295,7 @@ describe("the gallery", () => {
   });
 
   test("the card-under-bar screen has a waiting card at the end of a transcript longer than the view", () => {
-    const frame = root!.querySelector('[data-story="screen/card-under-bar-1512"]')!;
+    const frame = storyOf("screen/card-under-bar-1512");
     // The waiting card is drawn once, in the stack at the end; the transcript goes on under it.
     expect(frame.querySelectorAll(".cl-window__content .cl-conv__stack .cl-conv__unit[data-pending]").length).toBe(1);
     expect(frame.querySelectorAll(".cl-window__content .cl-conv__column .cl-conv__unit[data-pending]").length).toBe(0);
@@ -335,7 +344,7 @@ describe("the gallery", () => {
 });
 
 describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
-  const frame = (id: string) => root!.querySelector(`[data-story="screen/${id}-1440"]`)!;
+  const frame = (id: string) => storyOf(`screen/${id}-1440`);
 
   test("each page fills `main` from its own part", () => {
     expect(frame("plugin-index").querySelector(".cl-window__content .cl-plugin-index .cl-plugin-index__result")).toBeTruthy();
@@ -434,13 +443,13 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
 // dialog is covered by window.test.tsx.
 describe("Settings offers only the trust-changing controls the engine seals", () => {
   test("levels are shown, not changed; a device can be removed or made the main from here (each card is the engine's)", async () => {
-    const frame = root!.querySelector('[data-story="screen/settings-1024"]') as HTMLElement;
+    const frame = storyOf("screen/settings-1024");
     expect(frame.querySelector(".cl-window__dialog .cl-settings")).toBeTruthy();
     fireEvent.click(within(frame).getByRole("tab", { name: "Approval level" }));
     // Said, not a choice: MOSS Code shows each computer's level as text, and offers no control that changes it.
     await until(() => frame.querySelector(".cl-window__dialog [data-level]") !== null, 2000);
     expect(within(frame).queryByRole("radiogroup", { name: "Studio's level" })).toBeNull();
-    const wide = root!.querySelector('[data-story="screen/settings-1440"]') as HTMLElement;
+    const wide = storyOf("screen/settings-1440");
     fireEvent.click(within(wide).getByRole("tab", { name: "Devices" }));
     // The session rows behind Settings also name their environment. Wait for the device in the dialog itself.
     const devices = within(wide.querySelector<HTMLElement>(".cl-window__dialog .cl-settings")!);
