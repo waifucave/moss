@@ -105,7 +105,7 @@ describe("the house rule for tools", () => {
 
 const device = (c: string) => c.repeat(32);
 const names = environmentNames({
-  directory: { self: () => "Studio", get: (n) => ({ Studio: { name: "Studio", device: device("a"), online: true }, Laptop: { name: "Laptop", device: device("b"), online: true } } as Record<string, never>)[n] },
+  directory: { self: () => "Studio", get: (n) => ({ Studio: { name: "Studio", device: device("a"), online: true }, Laptop: { name: "Laptop", device: device("b"), online: true } } as unknown as Record<string, never>)[n] },
   names: () => ["Studio", "Laptop"], phones: () => [{ device: device("c"), name: "iPhone", online: true }, { device: device("d"), name: "iPhone-2", online: true }] as never,
 });
 
