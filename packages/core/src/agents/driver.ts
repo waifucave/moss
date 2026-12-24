@@ -31,7 +31,7 @@ export const LATE_RESULT_TASK = "late-result";
  *  is not repeated here. */
 export const LATE_RESULT_TEXT = "Your background work finished after your last turn ended, and what you said then goes to whoever started you with this turn's report. Add only what is still needed, briefly.";
 /** What stands over such a turn in a session of the person's own. */
-export const LATE_RESULT_NOTE = { label: "Background work finished", text: "The agent goes on by itself." };
+export const LATE_RESULT_NOTE = { label: "", text: "Background work finished" };
 
 /** A session that keeps an answer its runtime gave on its own after a turn (the in-process agent): it says when one
  *  waits, so a turn starts and that answer reaches the bot. */

@@ -292,8 +292,8 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     const last = w.host.history(id).findLast((r) => r.type === "turn_ended");
     expect([JSON.stringify(api.asked.at(-1)!.messages.at(-1)).includes("task-notification"), last?.type === "turn_ended" && last.end.text, w.host.get(id)?.status]).toEqual([true, "done", "idle"]);
     // Nothing was added to it: the runtime's own words were the only ones. The person reads one plain line over it.
-    expect(JSON.stringify(api.asked)).not.toContain("The agent goes on by itself");
-    expect(projectRecords(w.host.history(id), { kind: "coding" } as never).filter((e) => e.type === "note").map((e) => (e as { label?: string }).label)).toEqual(["Background work finished"]);
+    expect(JSON.stringify(api.asked)).not.toContain("Background work finished");
+    expect(projectRecords(w.host.history(id), { kind: "coding" } as never).filter((e) => e.type === "note").map((e) => { const n = e as { label?: string; text?: string }; return [n.label, n.text]; })).toEqual([["", "Background work finished"]]);
     await say(w, id, "And now?");
     expect(JSON.stringify(api.asked.at(-1)!.messages.at(-1))).toContain("And now?");
     await say(w, id, wait("two"));
