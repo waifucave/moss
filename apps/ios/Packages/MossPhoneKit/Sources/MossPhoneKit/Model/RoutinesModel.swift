@@ -6,6 +6,8 @@ import Observation
 @MainActor @Observable
 public final class RoutinesModel {
     public private(set) var routines: [PhoneRoutine]?
+    /// Which environments couldn't be asked, as the page says it.
+    public private(set) var away: String?
     public private(set) var failed = false
     /// The routine a change is on its way for.
     public private(set) var busy: String?
@@ -22,7 +24,8 @@ public final class RoutinesModel {
         do {
             let result = try await client.routines(bot: bot.id)
             guard !Task.isCancelled else { return }
-            routines = result.filter { $0.bot == bot.id }
+            routines = result.routines.filter { $0.bot == bot.id }
+            away = RoutineListing.words(result.away ?? [])
         } catch { if !Task.isCancelled { failed = true; routines = nil } }
     }
 

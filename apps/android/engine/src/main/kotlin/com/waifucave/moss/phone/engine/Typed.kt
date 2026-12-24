@@ -158,7 +158,7 @@ object Typed {
     /** One file a reply showed, as the screens draw it: no path ever crosses. */
     fun replyFile(f: CReplyFile) = ChatReplyFile(
         n = f.n.toInt(), name = f.name, picture = f.picture, state = f.state,
-        size = f.size?.takeIf { it in 0uL..Long.MAX_VALUE.toULong() }?.toLong(), preview = f.preview,
+        size = f.size?.takeIf { it in 0uL..Long.MAX_VALUE.toULong() }?.toLong(), preview = f.preview, file = f.file,
     )
 
     /** A command's approval note as the screens' model: the outcome, the exit code, who stopped it and the command's first line. */

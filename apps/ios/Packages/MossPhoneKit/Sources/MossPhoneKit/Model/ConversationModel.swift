@@ -102,9 +102,12 @@ public final class ConversationModel {
     /// A read failed while the link was down: the conversation is read again when it is back.
     @ObservationIgnored private var readAgain = false
 
+    /// What the library says of the files in this conversation.
+    @ObservationIgnored public let keptFiles: KeptFiles
     public init(source: Source, client: EngineClient, makeID: @escaping () -> String = { UUID().uuidString }, autoSend: String? = nil, hostID: String = "default", draftStore: HostDraftStore? = nil) {
         self.autoSend = autoSend
         self.source = source; self.client = client; self.makeID = makeID
+        keptFiles = KeptFiles(client: client)
         self.hostID = hostID; self.draftStore = draftStore
         switch source {
         case .bot(let b): sessionID = b.mainSession
@@ -167,7 +170,14 @@ public final class ConversationModel {
     /// conversation lists (by the message's own `seq` and the entry's `n`); the computer checks it again.
     public func fetchReplyFile(_ file: ChatReplyFile, in message: ChatMessage) async -> URL? {
         guard let seq = message.id.split(separator: "#").last.flatMap(String.init).flatMap(Int64.init) else { return nil }
-        guard let data = try? await client.replyFile(session: sessionID, seq: seq, n: file.n) else { return nil }
+        guard !keptFiles.isGetting(file, in: message) else { return nil }
+        keptFiles.gets(file, in: message, true)
+        defer { keptFiles.gets(file, in: message, false) }
+        guard let data = try? await client.replyFile(session: sessionID, seq: seq, n: file.n) else {
+            // Its card says why, when the library knows: its environment went off, or the person deleted it.
+            await keptFiles.ask([file.file].compactMap { $0 })
+            return nil
+        }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(file.name)
         do { try data.write(to: url, options: .atomic) } catch { return nil }
         return url

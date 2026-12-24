@@ -142,8 +142,10 @@ public struct ChatReplyFile: Hashable, Sendable {
     public var state: String
     public var size: Int64?
     public var preview: String?
-    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil) {
-        self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
+    /// Its id in the library, when the library keeps it (`KeptFile`).
+    public var file: String?
+    public init(n: Int, name: String, picture: Bool, state: String, size: Int64? = nil, preview: String? = nil, file: String? = nil) {
+        self.file = file; self.n = n; self.name = name; self.picture = picture; self.state = state; self.size = size; self.preview = preview
     }
 }
 
@@ -363,6 +365,21 @@ public struct PhoneActivity: Decodable, Hashable, Sendable {
     public let subject: Subject
     public let state: String
     public let since: Int64
+}
+
+/// What `routine.list` answers for one bot.
+public struct RoutineListing: Decodable, Sendable {
+    public var routines: [PhoneRoutine]
+    /// The environments that couldn't be asked now: their routines aren't in the list.
+    public var away: [String]?
+    public init(routines: [PhoneRoutine], away: [String]? = nil) { self.routines = routines; self.away = away }
+
+    /// The line under the list, when an environment is away.
+    static func words(_ away: [String]) -> String? {
+        guard !away.isEmpty else { return nil }
+        let names = away.map(Sealed.visible).formatted(.list(type: .and).locale(Locale(identifier: "en")))
+        return away.count == 1 ? "\(names) is off. Its routines aren't shown here." : "\(names) are off. Their routines aren't shown here."
+    }
 }
 
 public struct PhoneRoutine: Identifiable, Decodable, Sendable {

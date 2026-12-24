@@ -28,7 +28,7 @@ public protocol EngineClient: AnyObject, Sendable {
     func cancelPairing(_ proposal: PairingProposal) async
 
     /// Remote viewers can read a bot's routines and current activity.
-    func routines(bot: String) async throws -> [PhoneRoutine]
+    func routines(bot: String) async throws -> RoutineListing
     func botMoods() async -> [String: String]
     /// `bot.list` joined with `bot.summaries`.
     func bots() async throws -> [Bot]
@@ -106,6 +106,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func stageFile(session: String, name: String, data: Data) async throws -> StagedFile
     /// A file a reply listed (`session.replyFile`): only one an entry in this conversation lists, fetched whole.
     func replyFile(session: String, seq: Int64, n: Int) async throws -> Data
+    /// Whether files of a conversation can be opened now (`library.files`), by the ids their entries carry.
+    func keptFiles(_ ids: [String]) async throws -> [KeptFile]
     /// Making a bot from the phone: the models on offer, and the new bot (its conversation opens next).
     func newBotOptions() async throws -> NewBotOptions
     /// `instructions`: what the bot should do, in the person's words; nil when they left it empty.
@@ -260,7 +262,7 @@ public extension EngineClient {
     func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
     func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
-    func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
+    func routines(bot: String) async throws -> RoutineListing { throw RoutineListUnavailable() }
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
         let page = try await conversation(bot: bot, before: cursor, limit: 60)
         return (page.messages, page.hasMore ? page.messages.first?.at : nil)
@@ -301,6 +303,7 @@ public extension EngineClient {
     func saveSecret(name: String, purpose: String, value: String) async throws { throw NotSaved() }
     func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }
     /// Single-host fallback for clients that do not track multiple hosts.
+    func keptFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
     func hosts() async -> [PairedHost] {
         guard let c = await pairedComputer else { return [] }
         return [PairedHost(id: c.id, name: c.name, deviceName: c.deviceName, lastSeen: c.lastSeen, isActive: true)]

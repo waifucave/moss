@@ -60,6 +60,7 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.CardNote
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.ConversationModel
+import com.waifucave.moss.phone.vm.LocalKeptFiles
 import com.waifucave.moss.phone.ui.openui.LocalReplyInterface
 import com.waifucave.moss.phone.ui.openui.ReplyInterface
 import com.waifucave.moss.phone.ui.openui.VisualBlock
@@ -484,7 +485,7 @@ fun ConversationScreen(
             ConversationScreen(destination, cards, onBack = { linked = null })
         }
     }
-    CompositionLocalProvider(LocalReplyInterface provides reply, LocalOpenSession provides openLinked, LocalLinkedSessions provides model.linkedSessions) {
+    CompositionLocalProvider(LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked, LocalLinkedSessions provides model.linkedSessions) {
     // Both headers float over the transcript.
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
     Column(Modifier.fillMaxSize()) {
@@ -1079,10 +1080,15 @@ private fun FileCard(file: ChatFile) {
 @Composable
 internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Unit)?) {
     val c = MossTheme.colors
+    val library = LocalKeptFiles.current
+    val ids = message.files.mapNotNull { it.file }
+    LaunchedEffect(library, ids) { library?.follow(ids) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         message.replyCaption?.let { Text(it, style = MossType.footnote, color = c.secondary) }
         message.files.forEach { f ->
-            val available = f.state == "ok" || f.state == "unchecked"
+            val word = library?.word(f)
+            val getting = library?.isGetting(f, message) == true
+            val available = (f.state == "ok" || f.state == "unchecked") && word == null
             val bitmap = remember(f.picture, f.preview) {
                 if (f.picture && f.preview != null) {
                     try {
@@ -1101,23 +1107,31 @@ internal fun ReplyFilesRow(message: ChatMessage, onOpen: ((ChatReplyFile) -> Uni
             }
             if (bitmap != null) {
                 Image(bitmap.asImageBitmap(), contentDescription = "Picture: ${f.name}",
-                    modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = available && onOpen != null) { onOpen?.invoke(f) })
+                    modifier = Modifier.widthIn(max = 280.dp).heightIn(max = 320.dp).clip(RoundedCornerShape(12.dp)).clickable(enabled = available && !getting && onOpen != null) { onOpen?.invoke(f) })
+                (word ?: "Getting it".takeIf { getting })?.let { Text(it, style = MossType.footnote, color = c.secondary) }
             } else {
                 val detail = when {
                     f.state == "too_large" -> f.name + " · Too large to fetch"
+                    word != null -> f.name + " · " + word
+                    getting -> f.name + " · Getting it"
                     !available -> f.name + " · Unavailable"
                     else -> f.size?.let { f.name + " · " + readableBytes(it) } ?: f.name
                 }
                 Row(
-                    Modifier.cardSurface(c).clickable(enabled = onOpen != null && available) { onOpen?.invoke(f) }
+                    Modifier.cardSurface(c).clickable(enabled = onOpen != null && available && !getting) { onOpen?.invoke(f) }
                         .padding(12.dp).semantics(mergeDescendants = true) { contentDescription = "File: $detail" },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(if (f.picture) MossIcon.Image.vector else MossIcon.File.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(12.dp))
-                    NameText(detail, MossType.line.copy(fontWeight = FontWeight.SemiBold), c.text, Modifier.weight(1f))
+                    if (word == null) NameText(detail, MossType.line.copy(fontWeight = FontWeight.SemiBold), c.text, Modifier.weight(1f))
+                    else Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        NameText(f.name, MossType.line.copy(fontWeight = FontWeight.SemiBold), c.text)
+                        Text(word, style = MossType.footnote, color = c.secondary)
+                    }
                     Spacer(Modifier.width(20.dp))
-                    if (available) Icon(MossIcon.DownCircle.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
+                    if (getting) CircularProgressIndicator(Modifier.size(24.dp), color = c.secondary, strokeWidth = 2.dp)
+                    else if (available) Icon(MossIcon.DownCircle.vector, null, tint = c.secondary, modifier = Modifier.size(24.dp))
                 }
             }
         }

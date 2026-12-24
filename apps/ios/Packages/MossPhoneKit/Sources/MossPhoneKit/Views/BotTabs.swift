@@ -121,6 +121,7 @@ private struct BotFiles: View {
                     .allowsHitTesting(false)
             }
         }
+        .environment(\.keptFiles, model.keptFiles)
         .task(id: model.loaded) {
             if model.loaded && model.hasEarlier && replies.isEmpty && !scanned { await scan() }
         }

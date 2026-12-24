@@ -41,6 +41,9 @@ class ConversationModel(
         data class OfSession(val session: SessionRow) : Source()
     }
 
+    /** What the library says of the files in this conversation. */
+    val keptFiles = KeptFiles(client)
+
     var currentSession by mutableStateOf((source as? Source.OfSession)?.session)
         private set
     private var kept by mutableStateOf<List<ChatMessage>>(emptyList())
@@ -258,8 +261,15 @@ class ConversationModel(
         if (kept.none { it.id == inMessage.id && file in it.files } && fileHistory.none { it.id == inMessage.id && file in it.files }) return null
         val seq = inMessage.id.substringAfterLast('#', "").toLongOrNull() ?: return null
         if (seq < 0 || inMessage.id != "$sessionID#$seq" || file.n !in 1..20) return null
+        if (keptFiles.isGetting(file, inMessage)) return null
+        keptFiles.gets(file, inMessage, true)
         val bytes = try { client.replyFile(sessionID, seq, file.n) }
-        catch (e: CancellationException) { throw e } catch (_: Exception) { return null }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) {
+            // Its card says why, when the library knows: its environment went off, or the person deleted it.
+            keptFiles.ask(listOfNotNull(file.file))
+            return null
+        } finally { keptFiles.gets(file, inMessage, false) }
         val safe = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').takeLast(180).ifBlank { "file" }
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             // A fresh directory keeps an earlier reader's URI bound to the exact bytes it opened.
