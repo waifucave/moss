@@ -791,7 +791,9 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .soft-edge > i:nth-child(2) { backdrop-filter: blur(16px); opacity: var(--wide); mask-image: linear-gradient(var(--in), transparent 8px, rgb(0 0 0 / 25%) 36px, rgb(0 0 0 / 58%) 60px, rgb(0 0 0 / 94%) 90px, black 110px); }
 .soft-edge::after { opacity: var(--pale); background: linear-gradient(var(--in), transparent, color-mix(in srgb, var(--bg) 8%, transparent) 10px, color-mix(in srgb, var(--bg) 38%, transparent) 36px, color-mix(in srgb, var(--bg) 70%, transparent) 60px, color-mix(in srgb, var(--bg) 95%, transparent) 90px, var(--bg) 110px); }
 .conversation:has(.card) > .soft-edge, .messages[data-at-start] ~ .soft-edge--top, .messages[data-at-end] ~ .soft-edge--foot { display: none; }
+/* Only its room is used here. A blur that is only hidden is still worked out with each picture of a face, so it has none. */
 .conversation[data-floating] > .cl-conversation-edge { visibility: hidden; }
+.conversation[data-floating] > .cl-conversation-edge::before, .conversation[data-floating] > .cl-conversation-edge::after { content: none; }
 .conversation[data-floating] > .composer { z-index: 2; }
 /* A tall permission card reaches the open notifications: they lie over it. */
 .conversation[data-floating] > .conversation__head:has(.bell__list) { z-index: 3; }
