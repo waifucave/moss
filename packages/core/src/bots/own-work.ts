@@ -33,6 +33,8 @@ const WRITING_MS = 10 * MIN;
 export const LOOK_LIMIT = { ms: 4 * MIN, calls: 12 } as const;
 /** From this much of a plan's window on, no look runs until the window is new. */
 export const PLAN_NEARLY_USED = 90;
+/** Of a small amount a day that comes with the person's MOSS account, looks leave the person this much. */
+export const ACCOUNT_HALF = 50;
 /** So many looks in a row that wrote to the person and heard nothing back: one a day from then on, and none after `GIVE_UP` of them. */
 const UNANSWERED = 3, GIVE_UP = 7;
 /** After a time that passed while this environment was off or asleep: soon, but not at the door. (One that is never awake for hours at a stretch would
@@ -98,6 +100,10 @@ export interface OwnWorkDeps {
   canReach(id: string): Promise<boolean>;
   /** The light model of a model's family, where its provider serves one. */
   lightOf?(model: string): { model: string; effort?: string } | undefined;
+  /** Whether a model runs on the small amount a day that comes with the person's MOSS account; and whether that day is used up (a turn there would then wait
+   *  for the next one). */
+  onAccount?(model: string): boolean;
+  usedUp?(model: string): boolean;
   /** The windows of every plan that can be read here. */
   plans?(): Promise<PlanWindowNow[]>;
   /** Deletes MOSS's own record of a look that found nothing. */
@@ -277,12 +283,11 @@ export class OwnWork {
     const gap = this.#unanswered(id) >= UNANSWERED || !this.#light(id) ? SLOW_GAP_MS : LOOK_GAP_MS;
     return this.#set(id, this.#whenThere(now + gap.least + this.#random() * gap.more));
   }
-  /** Whether a look of it has a light model to run on. (A bot whose record came before it opened has no model yet: taken as yes.) */
+  /** Whether it may look a few times a day: it has a light model to look with, and doesn't live on the account's small daily amount. (A bot whose record came before it opened has no model yet: taken as yes.) */
   #light(id: string): boolean {
-    if (this.#d.lightOf === undefined) return true;
     let model: string;
     try { model = this.#d.bots.modelOf(id); } catch { return true; }
-    return this.#d.lightOf(model) !== undefined;
+    return this.#d.onAccount?.(model) !== true && (this.#d.lightOf === undefined || this.#d.lightOf(model) !== undefined);
   }
   #set(id: string, at: number): number {
     this.#of(id).next = Math.round(at);
@@ -374,7 +379,8 @@ export class OwnWork {
     this.#save();
     try {
       const found = await this.#run(id, it, model, recent);
-      if (found !== undefined) await this.#do(id, main, it, found);
+      if (found !== undefined && this.#d.usedUp?.(model) === true) it.outcome = "stopped";
+      else if (found !== undefined) await this.#do(id, main, it, found);
     } catch (err) {
       it.outcome = "failed";
       this.#warn(`${id}'s look didn't run: ${err instanceof Error ? err.message : String(err)}`);
@@ -446,6 +452,9 @@ export class OwnWork {
   /** The plan it runs on is nearly used up: no look, and the person is told once for each window. */
   async #planNearlyUsed(id: string, model: string): Promise<boolean> {
     const now = this.#d.clock.now(), windows = (await this.#plans()).filter((w) => spendsPlan(model, w.source));
+    // The account's own amount a day: half of it stays the person's, and nothing is said, since it is new tomorrow. (The month of everybody together, which
+    // only whoever runs the service reads, isn't this person's.)
+    if (this.#d.onAccount?.(model) === true) return windows.some((w) => !w.window.startsWith("other:everyone") && w.usedPercent >= ACCOUNT_HALF);
     const full = windows.filter((w) => w.usedPercent >= PLAN_NEARLY_USED).sort((a, b) => b.usedPercent - a.usedPercent)[0];
     if (full === undefined) return false;
     const key = `${full.plan} ${full.window}`;

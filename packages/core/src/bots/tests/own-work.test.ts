@@ -18,11 +18,11 @@ const MIN = 60_000, HOUR = 60 * MIN, NOON = Date.UTC(2026, 11, 24, 12);
 const BIG = "anthropic/claude-opus-5-5";
 type Own = Extract<TurnInput, { from: "routine" }>;
 
-async function world(o: { home?: string; clock?: FakeClock; keys?: () => boolean; plan?: () => PlanWindowNow[]; /** Left out: a light model there is; `real`: as the catalog has it. */ light?: OwnWorkDeps["lightOf"] | "real"; random?: () => number; defaultBot?: boolean; approvals?: FakeApprovalBroker; main?: Parameters<typeof boot>[0]["main"] } = {}) {
+async function world(o: { home?: string; clock?: FakeClock; keys?: () => boolean; plan?: () => PlanWindowNow[]; /** Left out: a light model there is; `real`: as the catalog has it. */ light?: OwnWorkDeps["lightOf"] | "real"; account?: Pick<OwnWorkDeps, "onAccount" | "usedUp">; random?: () => number; defaultBot?: boolean; approvals?: FakeApprovalBroker; main?: Parameters<typeof boot>[0]["main"] } = {}) {
   const clock = o.clock ?? new FakeClock({ start: NOON }), home = o.home ?? tempDir();
   const b = await boot({
     home, clock, plugins: [], botSource: "records", defaultBot: o.defaultBot ?? false, routines: { watchFiles: false, userTimeZone: () => "UTC" }, hasKeyFor: () => o.keys?.() ?? true,
-    ownWork: { random: o.random ?? (() => 0.5), ...(o.light === "real" ? {} : { lightOf: o.light ?? (() => ({ model: "fireworks/kimi-light" })) }), ...(o.plan === undefined ? {} : { plans: async () => o.plan!() }) }, modelOffer: () => "offered",
+    ownWork: { ...(o.account ?? {}), random: o.random ?? (() => 0.5), ...(o.light === "real" ? {} : { lightOf: o.light ?? (() => ({ model: "fireworks/kimi-light" })) }), ...(o.plan === undefined ? {} : { plans: async () => o.plan!() }) }, modelOffer: () => "offered",
     ...(o.approvals === undefined ? {} : { approvals: o.approvals }), ...(o.main === undefined ? {} : { main: o.main }),
   });
   const settle = async (): Promise<void> => { for (let i = 0; i < 3; i++) { await flush(); await new Promise((r) => setImmediate(r)); } };
@@ -467,6 +467,36 @@ describe("a bot's looks", () => {
       await none.settle();
     }
     await none.b.shutdown();
+  });
+
+  test("on the account's small daily amount: one look a day, none past half of it, none that would wait for midnight, and nobody is told", async () => {
+    let used = 10, up = false;
+    const everyone = { source: "moss-cloud", plan: "free", window: "other:everyone, this month", usedPercent: 97 };
+    const w = await world({ plan: () => [{ source: "moss-cloud", plan: "free", window: "other@1440", usedPercent: used }, everyone], account: { onAccount: (m) => m.startsWith("moss-cloud/"), usedUp: () => up } });
+    const { id } = await w.make("Nova", { model: "moss-cloud/claude-haiku-5.5" });
+    await w.answers(id, "Hello.");
+    let last = 0;
+    const talked = async () => { await w.wait(5 * MIN); await w.tells(id, "hello"); await w.answers(id, "hi"); };
+    for (let i = 0; i < 2; i++) {
+      await talked();
+      const s = await w.look(id);
+      if (last > 0) expect(w.clock.now() - last).toBeGreaterThanOrEqual(22 * HOUR);
+      last = w.clock.now();
+      s.end({ text: "NOTHING" });
+      await w.settle();
+    }
+    used = 55;
+    await talked(); await w.wait(48 * HOUR);
+    expect(w.sides(id)).toHaveLength(2);
+    // The reading is missing, or old: the day itself says so.
+    used = 0; up = true;
+    await talked(); await w.wait(48 * HOUR);
+    expect(w.sides(id)).toHaveLength(2);
+    expect(w.b.host.history(`b_${id}`).some((r) => r.type === "input" && r.input.from === "note")).toBe(false);
+    up = false;
+    await talked();
+    await w.look(id);
+    await w.b.shutdown();
   });
 
   test("its usage is its own kind, under the bot; what the person asked for isn't", async () => {

@@ -145,7 +145,7 @@ export interface BotSideOptions {
   /** `AppScreenshot` in a bot's own sessions: a look at a place in this computer's app (bots/app-screenshot.ts). */
   appScreenshot?: AppScreenshotDeps;
   /** What the bots do by themselves (own-work.ts), where the routines run; absent: nothing, and every new bot opens with its written greeting. */
-  ownWork?: Pick<OwnWorkDeps, "plans" | "random" | "lightOf">;
+  ownWork?: Pick<OwnWorkDeps, "plans" | "random" | "lightOf" | "onAccount" | "usedUp">;
   /** This computer's routines (§7): the engine runs when given. */
   routines?: Pick<RoutineEngineOptions, "userTimeZone" | "secrets" | "webhookBase" | "pluginTriggers" | "watchFiles" | "watchSleep"> & Partial<Pick<RoutineToolDeps, "computers" | "writeRemote">> & {
     /** The `webhook.ingress` entries and the plugin host that runs them (lane I's forwarder): webhooks.ts. */
@@ -555,6 +555,8 @@ export function createBotSide(o: BotSideOptions): BotSide {
       mayRun: () => gate.runsBots() && !gate.paused,
       canReach: async (id) => {
         const { model } = bots.effective(id), offer = o.modelOffer?.(model);
+        // A day that is used up is no refusal there, the turn would wait for midnight: no look, and no first words, begins like that.
+        if (o.ownWork?.usedUp?.(model) === true) return false;
         if (model === "" || isLocalModel(model) || offer === "absent" || offer === "not-running" || o.hasKeyFor?.(model) === false) return false;
         const row = rowForTag(model);
         if (row !== undefined && toolsRefusedFor(row)) return false;
