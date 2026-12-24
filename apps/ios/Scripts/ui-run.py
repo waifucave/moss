@@ -56,8 +56,8 @@ def one_run(xctestrun, sim, tests, attempts, log, bundle):
     return (None if ended else code), results
 
 
-def end_by_force(child, after=60):
-    """xcodebuild closes its results when it is asked to end; one that doesn't within a minute is ended all the same."""
+def end_by_force(child, after=10):
+    """Asked to end, xcodebuild may go on with the next attempt instead (run 51678523808): then it is ended all the same."""
     timer = threading.Timer(after, lambda: child.poll() is None and child.kill())
     timer.daemon = True
     timer.start()
