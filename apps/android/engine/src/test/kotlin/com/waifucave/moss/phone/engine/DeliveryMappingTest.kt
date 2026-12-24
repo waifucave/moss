@@ -88,7 +88,7 @@ class DeliveryMappingTest {
     }
 
     @Test fun aRefusedAgentStartIsANote() {
-        val m = message(item(6, ItemKind.AgentEnvironmentRefused("codex", "The tool was refused: the person declined it.")))!!
+        val m = message(item(6, ItemKind.AgentStartRefused("codex", "The tool was refused: the person declined it.")))!!
         assertEquals(MessageRole.note, m.role)
         assertEquals("Codex wasn't started: The tool was refused: the person declined it.", m.text)
     }
