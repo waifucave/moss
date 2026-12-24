@@ -166,37 +166,44 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     powershell: "[Environment]::UserName; Write-Output 'Which colour?'; $c = [Console]::In.ReadLine(); Write-Output \"painted it $c\"; $d = [Console]::In.ReadLine(); Write-Output \"then $d\"; Write-Output ('end=' + ($null -eq [Console]::In.ReadLine()))",
     bash: "whoami; echo 'Which colour?'; read c; echo \"painted it $c\"; read d; echo \"then $d\"; if read e; then echo end=False; else echo end=True; fi",
   };
-  const said = async (what: string, out: () => string) => {
-    for (const by = Date.now() + 300_000; !out().includes(what); await Bun.sleep(100)) if (Date.now() > by) throw new Error(`"${what}" was not said within 300 s: ${out().slice(-600)}`);
+  // (A command that is over says nothing more: where every launch is refused, its row ends then and not after the 300 s.)
+  const said = async (what: string, out: () => string, ended: Promise<unknown>) => {
+    let over = false;
+    void ended.then(() => { over = true; }, () => { over = true; });
+    for (const by = Date.now() + 300_000; !out().includes(what); await Bun.sleep(100)) {
+      if (over && !out().includes(what)) throw new Error(`"${what}" was not said before the command ended: ${out().slice(-600)}`);
+      if (Date.now() > by) throw new Error(`"${what}" was not said within 300 s: ${out().slice(-600)}`);
+    }
   };
-  for (const shell of ["powershell", "bash"] as const) {
-    test(`${shell} in the sandbox with its input kept open: what is written is what it reads, the first line first; the input closed, it reads the end; one that reads nothing ends`, async () => {
-      const start = fencedLocalStarter({
-        spawner: fencedSpawner({ fence }), caller: () => CALLER, sandbox: sandboxFor,
-        env: () => ({ PATH: process.env.Path ?? process.env.PATH ?? "", HOME: home, LANG: "en_US.UTF-8", TERM: "dumb", TMPDIR: fence.temp }),
-      });
-      const go = async (command: string) => {
-        let out = "";
-        const h = await start({ session: "e2e-bot", command, cwd: scratch, shell })({ signal: new AbortController().signal, onOutput: (t: string) => { out += t; } } as unknown as Parameters<ReturnType<typeof start>>[0]);
-        return { h, out: () => out };
-      };
-      const asks = await go(ASKS[shell]);
-      await said("Which colour?", asks.out);
-      await asks.h.input("gr", false);
-      await asks.h.input("een\n", false);
-      await said("painted it green", asks.out);
-      await asks.h.input("blue\n", true);
-      const end = await asks.h.done;
-      console.log(`[e2e] ${shell} with its input kept open: ${JSON.stringify(asks.out())} -> ${JSON.stringify(end)}`);
-      expect(asks.out()).toContain("moss-sb-");
-      expect(asks.out()).toContain("then blue");
-      expect(asks.out()).toContain("end=True");
-      expect([end.code, end.why]).toEqual([0, "exited"]);
-      const quiet = await go("echo done");
-      expect(await quiet.h.done).toMatchObject({ code: 0, why: "exited" });
-      expect(quiet.out()).toContain("done");
-    }, 900_000);
-  }
+  // (Two rows by name, not a loop: win-parts.ts reads the rows' names in this file's text.)
+  const keptOpen = (shell: "powershell" | "bash") => async () => {
+    const start = fencedLocalStarter({
+      spawner: fencedSpawner({ fence }), caller: () => CALLER, sandbox: sandboxFor,
+      env: () => ({ PATH: process.env.Path ?? process.env.PATH ?? "", HOME: home, LANG: "en_US.UTF-8", TERM: "dumb", TMPDIR: fence.temp }),
+    });
+    const go = async (command: string) => {
+      let out = "";
+      const h = await start({ session: "e2e-bot", command, cwd: scratch, shell })({ signal: new AbortController().signal, onOutput: (t: string) => { out += t; } } as unknown as Parameters<ReturnType<typeof start>>[0]);
+      return { h, out: () => out };
+    };
+    const asks = await go(ASKS[shell]);
+    await said("Which colour?", asks.out, asks.h.done);
+    await asks.h.input("gr", false);
+    await asks.h.input("een\n", false);
+    await said("painted it green", asks.out, asks.h.done);
+    await asks.h.input("blue\n", true);
+    const end = await asks.h.done;
+    console.log(`[e2e] ${shell} with its input kept open: ${JSON.stringify(asks.out())} -> ${JSON.stringify(end)}`);
+    expect(asks.out()).toContain("moss-sb-");
+    expect(asks.out()).toContain("then blue");
+    expect(asks.out()).toContain("end=True");
+    expect([end.code, end.why]).toEqual([0, "exited"]);
+    const quiet = await go("echo done");
+    expect(await quiet.h.done).toMatchObject({ code: 0, why: "exited" });
+    expect(quiet.out()).toContain("done");
+  };
+  test("PowerShell in the sandbox with its input kept open: what is written is what it reads, the first line first; the input closed, it reads the end; one that reads nothing ends", keptOpen("powershell"), 900_000);
+  test("Bash in the sandbox with its input kept open: what is written is what it reads, the first line first; the input closed, it reads the end; one that reads nothing ends", keptOpen("bash"), 900_000);
 
   test("another environment's command here with its input kept open reads what that environment sends, the first line first", async () => {
     const as = { kind: "peer", device: "d_laptop", computer: "Laptop" } as Caller;
@@ -209,9 +216,9 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
       as, cwd: join(home, "ws-e2e-plain"), signal: new AbortController().signal, output: (t: string) => { out += t; }, stdin: { attach: (w: StdinWriter) => { write = w; } },
     } as unknown as Parameters<ReturnType<typeof fencedExecutor>["run"]>[2]);
     void ended.then((r) => { if (r.isError) out += JSON.stringify(r.output); });
-    await said("Which colour?", () => out);
+    await said("Which colour?", () => out, ended);
     await write!.write(new TextEncoder().encode("green\n"));
-    await said("painted it green", () => out);
+    await said("painted it green", () => out, ended);
     await write!.write(new TextEncoder().encode("blue\n"));
     write!.end();
     const r = await ended;
