@@ -4,7 +4,7 @@
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { picture } from "./code-voice-step";
-import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { escape, fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
 export const TALK_STEP = "a talk with a coding session, aloud: no button while it is switched off; with nobody to talk through a press leads to Settings, Voice, where the switch and the pick are; the wave in the box opens one, the line over the box and the session's row show it, what is said arrives as the person's message and the answer sounds; the voice stops and the microphone goes off on a press; in another session a press moves the talk there; the row's mark and End end it, what it cost goes by itself and a reason stays until it is closed";
 
@@ -99,7 +99,7 @@ export async function talkStep(ctx: ExampleCtx): Promise<string> {
     await press(PICK, STAND_IN);
     await until("the pick kept", 10_000, () => find(`${PICK}[aria-checked=true]`, STAND_IN));
     await picture(ctx, "talk-settings-picked");
-    for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await escape(cdp);
     await until("Settings closed", 10_000, async () => ((await find(".cl-settings__sections")) === undefined ? true : undefined));
     done.push("with nobody to talk through a press led to Settings, where the switch and the pick were kept");
 
