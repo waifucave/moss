@@ -377,7 +377,7 @@ Documents (`wordcraft/patches/0004-quiet.patch`):
 
 | Was | Is |
 | --- | --- |
-| Quick Access Toolbar | At the end of the bar, once the person puts a command there: a secondary click on it in the cards, or "Choose tools for the bar…" under More |
+| Quick Access Toolbar | At the end of the bar, once the person puts a command there: a secondary click on it in the cards, or "Tools in the bar" under More |
 | The list beside Undo | A secondary click on Undo in the strip, or holding it |
 | Styles, bold, italic, underline, lists, alignment | The bar; the likely ones also in the bubble at the words |
 | Navigation pane | Outline, the left card |
