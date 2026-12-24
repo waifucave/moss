@@ -44,4 +44,6 @@ export interface FilesTitleProps {
   root: string;
   /** The computer that holds it. */
   computer: string;
+  /** What to call it, where the folder's own name says nothing (a chat's). */
+  name?: string;
 }

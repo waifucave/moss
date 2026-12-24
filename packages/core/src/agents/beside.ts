@@ -5,6 +5,7 @@
 //   the same folder and is held at `read-only`, the level that changes nothing. It has an empty log of its own: what is said in it stays
 //   there until the person sends it on themselves, as their message.
 // * **A branch** has the conversation up to one answer, in the same folder or in a worktree of its own, and goes on as any session.
+// * **Beside a chat** (chat.ts): a side chat reads the chat's folder; a branch has a copy of it, since each chat has a folder of its own.
 // * The agent's memory is copied by the agent's own means: MOSS's here at once (saved-fork.ts), another's as its program starts
 //   (`session/fork`, `DaemonAgentRecord.fork`). An agent with no such means has neither.
 // * Both run where the session runs, so they are made by the computer that keeps it (sessions/kept-there.ts).
@@ -55,6 +56,8 @@ export interface BesidesOptions {
   /** A copy of a saved session of MOSS's own agent. */
   fork(from: string, at?: AnswerPoint): Promise<string>;
   worktree: { make(root: string): Promise<{ root: string; branch: string }>; drop(w: { root: string; branch: string }): Promise<void> };
+  /** The folder of a session made beside a chat, `as` (`AgentManager.chatBeside`). */
+  chatFolder?(root: string, as: string, side: boolean): Promise<{ root?: string; first?: string; drop(): Promise<void> }>;
   /** A tree path as a folder here, for the agent's ears. */
   folder(root: string): Promise<string>;
 }
@@ -74,6 +77,7 @@ export class Besides {
   async branch(id: string, o: { seq?: number; place: "folder" | "worktree" }): Promise<Beside> {
     const { view, agent, can } = this.#of(id);
     if (can.branches === undefined) throw refuse(`${agent.name} can't copy a conversation, so a new session can't go on from this one.`);
+    if (view.chat !== undefined && o.place === "worktree") throw refuse("A chat has a folder of its own, so it can't go on in a worktree.");
     const answer = this.#answer(id, o.seq);
     if (agent.agentSession === undefined) throw refuse("The agent's memory of this conversation isn't here any more.");
     if (can.branches === "end") {
@@ -100,12 +104,16 @@ export class Besides {
     const as = manager.newSessionId();
     const { fork, whole } = o;
     const saved = o.own && fork !== undefined ? await this.o.fork(fork.from, fork.at).catch((err: unknown) => { if (whole === undefined) throw err; return this.o.fork(fork.from, whole); }) : undefined;
-    const root = o.root === undefined ? {} : { root: o.root };
-    manager.copyRecord(id, as, saved, { ...root, ...(saved === undefined && o.fork !== undefined ? { fork: o.fork } : {}), ...(o.first === undefined ? {} : { first: o.first }) });
+    const { chat, root: from } = host.get(id)!;
+    const own = chat === undefined ? undefined : await this.o.chatFolder?.(from!, as, o.side === true);
+    const root = own?.root !== undefined ? { root: own.root } : o.root === undefined ? {} : { root: o.root };
+    const first = own?.first ?? o.first;
     try {
+      manager.copyRecord(id, as, saved, { ...root, ...(saved === undefined && o.fork !== undefined ? { fork: o.fork } : {}), ...(first === undefined ? {} : { first }) });
       host.duplicate(id, as, title, { ...root, ...(o.upTo === undefined ? {} : { upTo: o.upTo }), ...(o.side === undefined ? {} : { side: o.side }) });
     } catch (err) {
       manager.dropRecord(as);
+      await own?.drop().catch(() => {});
       throw err;
     }
     manager.reopen(as);

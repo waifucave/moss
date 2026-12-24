@@ -373,13 +373,13 @@ export function Composer(props: ComposerProps) {
       )
     : null;
 
-  const levelName = (id: string) => level?.levels.find((l) => l.id === id)?.label ?? id;
+  const levelName = (id: string) => level?.levels.find((l) => l.id === id)?.label ?? level?.words?.[id]?.label ?? id;
   const levelLabel = level ? levelName(level.level) : "";
   const levelWords = level && (
     <>
       {place === undefined ? <IconShield /> : <span className="cl-composer__pill-icon"><IconShield /></span>}
       {/* One or two words, as in the owner's reference; the whole name is in the tooltip, the menu and the button's own label. */}
-      <span className="cl-composer__pill-label" data-short="" title={`${levelLabel}, ${level.computer}`}>{LEVEL_WORDS[level.level]?.short ?? levelLabel}</span>
+      <span className="cl-composer__pill-label" data-short="" title={`${levelLabel}, ${level.computer}`}>{(level.words ?? LEVEL_WORDS)[level.level]?.short ?? levelLabel}</span>
       {place === undefined && <span className="cl-composer__pill-detail" data-drop-order="2" title={level.computer}>{level.computer}</span>}
     </>
   );

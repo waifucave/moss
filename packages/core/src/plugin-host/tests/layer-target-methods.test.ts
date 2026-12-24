@@ -195,7 +195,7 @@ describe("command.run, from every route a plugin has", () => {
   test("every plugin API call that takes a target is gated by it", () => {
     // The calls whose capability names a target: a command's plugin, a URL's host.
     const targeted = Object.entries(API_CALLS).filter(([, i]) => (i as { capability?: string }).capability?.endsWith(":*")).map(([p]) => p).sort();
-    expect(targeted).toEqual(["commands.run", "net.fetch"]);
+    expect(targeted).toEqual(["commands.run", "net.fetch", "net.socket"]);
   });
 });
 

@@ -10,7 +10,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { previewTypeOf } from "./media";
 import { FilesPanel, FilesTitle, openersFor } from "./FilesPanel";
-import type { FileEntry } from "./types";
+import { S } from "./strings";
+import type { FileEntry, FilesTitleProps } from "./types";
 
 export interface FilesEntryProps {
   session?: string;
@@ -32,7 +33,7 @@ export function FilesEntry({ props }: { props: FilesEntryProps }) {
   const api = usePluginApi();
   const files = api.files as FilesWithWatch | undefined;
   const { entries: openers } = useSpotEntries("file.open");
-  const [where, setWhere] = useState<{ root: string; computer: string } | undefined>(undefined);
+  const [where, setWhere] = useState<FilesTitleProps | undefined>(undefined);
   const [listing, setListing] = useState<Record<string, FileEntry[]>>({});
   const [open, setOpen] = useState<{ path: string; text: string; mediaType?: string; binary?: true } | undefined>(undefined);
   const [matches, setMatches] = useState<{ query: string; items: { path: string; line: number; text: string }[]; truncated?: boolean } | undefined>(undefined);
@@ -49,7 +50,7 @@ export function FilesEntry({ props }: { props: FilesEntryProps }) {
     if (!props.session || !api.sessions?.get) return;
     let live = true;
     api.sessions.get(props.session).then(
-      (s) => live && s.root && setWhere({ root: s.root, computer: s.computer }),
+      (s) => live && s.root && setWhere({ root: s.root, computer: s.computer, ...(s.chat === undefined ? {} : { name: S.chatFiles }) }),
       () => undefined,
     );
     return () => {
@@ -104,7 +105,7 @@ export function FilesEntry({ props }: { props: FilesEntryProps }) {
   return (
     <>
       <Header slot={props.header}>
-        <FilesTitle root={where.root} computer={where.computer} />
+        <FilesTitle {...where} />
       </Header>
       <FilesPanel
         root={where.root}

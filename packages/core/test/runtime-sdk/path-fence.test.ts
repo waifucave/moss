@@ -1,12 +1,15 @@
 // WS-21 L3.6 (spec §7.1 "hook" column, §7.2): the path fence as a PreToolUse hook on both legs, and the
 // bridge's third layer — a protected write is never auto-allowed, under any policy.
-import { describe, expect, test } from "bun:test";
-import { linkSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CanUseTool, HookCallback, HookCallbackMatcher } from "@waifucave/clover-agent-sdk";
 import { ApprovalBroker } from "../../src/agent/approvals";
 import { QuestionBroker } from "../../src/agent/questions";
+import { persistencePaths } from "../../src/runtime-sdk/mode-options";
+import { protectedPathsFor, protectedWriteDecision } from "../../src/runtime-sdk/protected-paths";
 import { PermissionGate, type SessionApprovalPolicy } from "../../src/agent/gate";
 import { canUseToolFor, type BridgeLogger } from "../../src/runtime-sdk/approval-bridge";
 import { BASH_WRITE_CHECK_BOUND, _setInodeScanBudgetForTests, bashProtectedWriteHit, sessionHooksFor, type SessionHooksDeps } from "../../src/runtime-sdk/hooks";
@@ -632,26 +635,25 @@ describe("the MOSS home is MOSS's own folder: a session's write tools write only
   const places = ["levels/x", "plugins-state/oks/x", "connectors/x", "devices/x", "credentials/x", "user-layers/x", "transcripts/_/x.ndjson",
     "bots/b/memory/MEMORY.md", "trust/x", "rules/x", "sessions/s.jsonl", "sdk/agent-memory/x.md", "sdk/file-history/x", "sdk/workflows/x.js",
     "sdk/tasks/x.json", "sdk/teams/x.json", "sdk/projects/-other/memory/MEMORY.md", "sdk/projects/-mine/s.jsonl", "outputs/s_2/r.md", "cache/runs/r/settings.json"];
-  for (const homeName of [".moss", "moss-custom"]) {
-    test(`every level, a working directory holding the home and one elsewhere (home ${homeName}): each place refused; the own places and the carded kinds not`, async () => {
+  // One row per working directory: every one of these checks is real, and together they are 450.
+  for (const homeName of [".moss", "moss-custom"]) for (const where of ["a working directory holding the home", "one elsewhere", "one of its own in the home"] as const) {
+    test(`every level, ${where} (home ${homeName}): each place refused; the own places and the carded kinds not`, async () => {
       const person = real("moss-fence-person-");
       const home = join(person, homeName);
       mkdirSync(home);
-      const elsewhere = real("moss-fence-elsewhere-");
       const own = [join(home, "outputs", "s_1"), join(home, "sdk", "projects", "-mine", "memory"), join(home, "work", "proj")];
-      for (const cwd of [person, elsewhere, join(home, "work", "proj")]) {
-        for (const policy of ["plan", "dont-ask", "ask", "accept-edits", "auto", "bypass"] as const) {
-          const hook = fenceOf({ home, cwd, mode: "code", policy: () => policy, ownWritePlaces: () => own });
-          for (const rel of places) {
-            const r = await call(hook, "Write", { file_path: join(home, rel), content: "x" });
-            expect([cwd === person ? "holds" : "else", policy, rel, decisionOf(r)]).toEqual([cwd === person ? "holds" : "else", policy, rel, "deny"]);
-          }
-          expect(decisionOf(await call(hook, "Edit", { file_path: join(home, "levels", "x"), old_string: "a", new_string: "b" }))).toBe("deny");
-          expect(decisionOf(await call(hook, "NotebookEdit", { notebook_path: join(home, "devices", "n.ipynb"), new_source: "x" }))).toBe("deny");
-          // The controls: its own places; the carded kinds ask.
-          for (const p of [join(own[0]!, "r.md"), join(own[1]!, "MEMORY.md"), join(own[2]!, "a.ts")]) expect([p, decisionOf(await call(hook, "Write", { file_path: p, content: "x" }))]).toEqual([p, "none"]);
-          expect(decisionOf(await call(hook, "Write", { file_path: join(home, "sdk", "skills", "s", "SKILL.md"), content: "x" }))).toBe("ask");
+      const cwd = where === "a working directory holding the home" ? person : where === "one elsewhere" ? real("moss-fence-elsewhere-") : join(home, "work", "proj");
+      for (const policy of ["plan", "dont-ask", "ask", "accept-edits", "auto", "bypass"] as const) {
+        const hook = fenceOf({ home, cwd, mode: "code", policy: () => policy, ownWritePlaces: () => own });
+        for (const rel of places) {
+          const r = await call(hook, "Write", { file_path: join(home, rel), content: "x" });
+          expect([policy, rel, decisionOf(r)]).toEqual([policy, rel, "deny"]);
         }
+        expect(decisionOf(await call(hook, "Edit", { file_path: join(home, "levels", "x"), old_string: "a", new_string: "b" }))).toBe("deny");
+        expect(decisionOf(await call(hook, "NotebookEdit", { notebook_path: join(home, "devices", "n.ipynb"), new_source: "x" }))).toBe("deny");
+        // The controls: its own places; the carded kinds ask.
+        for (const p of [join(own[0]!, "r.md"), join(own[1]!, "MEMORY.md"), join(own[2]!, "a.ts")]) expect([p, decisionOf(await call(hook, "Write", { file_path: p, content: "x" }))]).toEqual([p, "none"]);
+        expect(decisionOf(await call(hook, "Write", { file_path: join(home, "sdk", "skills", "s", "SKILL.md"), content: "x" }))).toBe("ask");
       }
     });
   }
@@ -693,5 +695,68 @@ describe("the home fence's allow side is case-exact where the file system is (Li
     const linux = process.platform === "linux";
     expect(decisionOf(await call(hook, "Write", { file_path: join(home, "sdk", "projects", "-x-proj", "memory", "MEMORY.md"), content: "x" }))).toBe(linux ? "deny" : "none");
     expect(decisionOf(await call(hook, "Write", { file_path: join(home, "sdk", "SKILLS", "x", "SKILL.md"), content: "x" }))).toBe(linux ? "deny" : "ask");
+  });
+});
+
+// A session pays for this check at every tool call, on the engine's own thread: what it asks the disk is held, not a time.
+describe("what the fence asks the disk for one call", () => {
+  /** The paths whose real path was asked for while `run` ran. */
+  const asked = async (run: () => unknown): Promise<string[]> => {
+    const spy = spyOn(fs, "realpathSync");
+    try { await run(); return spy.mock.calls.map((c) => String(c[0])); } finally { spy.mockRestore(); }
+  };
+  const person = real("moss-fence-cost-");
+  const home = join(person, ".moss");
+  mkdirSync(home);
+  const hook = fenceOf({ home, cwd: person, mode: "code", policy: () => "ask", ownWritePlaces: () => [] });
+
+  test("a command and a read ask for none of the start files and settings a write is held to", async () => {
+    const listed = new Set(persistencePaths());
+    expect(listed.size).toBeGreaterThan(20);
+    const write = await asked(() => call(hook, "Write", { file_path: join(person, "a.ts"), content: "x" }));
+    expect(write.some((p) => listed.has(p))).toBe(true);
+    for (const [tool, input] of [["Bash", { command: "ls" }], ["Read", { file_path: join(person, "a.ts") }]] as const) {
+      expect((await asked(() => call(hook, tool, input))).filter((p) => listed.has(p))).toEqual([]);
+    }
+  });
+
+  test("a list asks for the folder its missing files share once, and a link made since counts at the next call", async () => {
+    const user = real("moss-fence-list-");
+    let first: string[] = [];
+    const calls = await asked(() => { first = persistencePaths(user); });
+    expect(calls.filter((p) => p === user)).toHaveLength(1);
+    // Nothing is there yet, so every place is its own real path.
+    expect(first).toContain(join(user, ".zshrc"));
+    const kept = real("moss-fence-dotfiles-");
+    writeFileSync(join(kept, "zshrc"), "");
+    symlinkSync(join(kept, "zshrc"), join(user, ".zshrc"));
+    symlinkSync(kept, join(user, ".config"));
+    const now = persistencePaths(user);
+    expect(now).toContain(join(user, ".zshrc"));
+    expect(now).toContain(join(kept, "zshrc"));
+    // A place in the linked folder, not made yet: held where it would land too.
+    const inside = first.find((p) => p.startsWith(join(user, ".config") + "/"))!;
+    expect(now).toContain(join(kept, inside.slice(join(user, ".config").length + 1)));
+  });
+
+  // Nothing of one call is kept for the next, so there is no stored answer that could be out of date: each change below counts at the very next call.
+  test("a start file that appears, becomes a link, or is led somewhere else after a call is noticed at the next one", async () => {
+    const user = real("moss-fence-next-"), kept = real("moss-fence-next-kept-"), other = real("moss-fence-next-other-");
+    writeFileSync(join(kept, "shell"), "");
+    writeFileSync(join(other, "shell"), "");
+    const write = (file_path: string) => protectedWriteDecision("Write", { file_path, content: "x" }, { mode: "code", cwd: user, protected: protectedPathsFor(home, null, { cwd: user, userHome: user }) })?.decision ?? "none";
+    expect([write(join(user, ".zshrc")), write(join(kept, "shell")), write(join(other, "shell"))]).toEqual(["ask", "none", "none"]);
+    writeFileSync(join(user, ".zshrc"), "");
+    expect([write(join(user, ".zshrc")), write(join(kept, "shell")), write(join(other, "shell"))]).toEqual(["ask", "none", "none"]);
+    rmSync(join(user, ".zshrc"));
+    symlinkSync(join(kept, "shell"), join(user, ".zshrc"));
+    expect([write(join(user, ".zshrc")), write(join(kept, "shell")), write(join(other, "shell"))]).toEqual(["ask", "ask", "none"]);
+    rmSync(join(user, ".zshrc"));
+    symlinkSync(join(other, "shell"), join(user, ".zshrc"));
+    expect([write(join(user, ".zshrc")), write(join(kept, "shell")), write(join(other, "shell"))]).toEqual(["ask", "none", "ask"]);
+    // A folder on the way becomes a link.
+    expect(write(join(kept, "git", "config"))).toBe("none");
+    symlinkSync(kept, join(user, ".config"));
+    expect([write(join(user, ".config", "git", "config")), write(join(kept, "git", "config"))]).toEqual(["ask", "ask"]);
   });
 });

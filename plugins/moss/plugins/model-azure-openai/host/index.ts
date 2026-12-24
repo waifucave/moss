@@ -13,8 +13,9 @@ export const PLUGIN_ID = "moss/model-azure-openai";
 /** This plugin's one `models[]` entry. */
 export const ENTRY = manifest.contributes.models[0] as unknown as ModelEntry;
 
-/** The adapter, as a `ModelAdapter` (this plugin's conformance runs on it). */
-export const modelAdapter = familyModelAdapter({ pluginId: PLUGIN_ID, entry: ENTRY, catalogFile, credential: { keyed: { name: "api-key", material: "api-key" } } });
+/** The adapter, as a `ModelAdapter` (this plugin's conformance runs on it). Its turns go over HTTP: the adapter would keep a
+ *  socket per conversation where the host has `net.socket`, which MOSS's turns haven't been tried on. */
+export const modelAdapter = familyModelAdapter({ pluginId: PLUGIN_ID, entry: ENTRY, catalogFile, websocket: { enabled: false }, credential: { keyed: { name: "api-key", material: "api-key" } } });
 
 /** The handler the core calls. */
 export const adapter = modelAdapterHandlers(modelAdapter);

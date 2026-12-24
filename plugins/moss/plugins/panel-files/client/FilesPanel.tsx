@@ -25,15 +25,15 @@ const Icon = ({ kind, open }: { kind: "dir" | "file"; open?: boolean }) => {
 export const folderName = (path: string) => path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
 
 /** The panel's header: the session's folder and the computer that holds it. */
-export function FilesTitle({ root, computer }: FilesTitleProps) {
+export function FilesTitle({ root, computer, name = folderName(root) }: FilesTitleProps) {
   // The computer's name drops whole before the folder's name is cut (its full name stays in the label).
   const row = useRef<HTMLDivElement>(null);
   useDropWhole(row, ".cl-files-title__name", `${root}|${computer}`);
   return (
-    <div className="cl-files-title" ref={row} title={`${root} · ${S.on(computer)}`} aria-label={S.title(folderName(root), computer)}>
+    <div className="cl-files-title" ref={row} title={`${root} · ${S.on(computer)}`} aria-label={S.title(name, computer)}>
       <MossIcon name="folder" className="cl-files-icon" size={14} />
       <span className="cl-files-title__name">
-        <ShowHidden text={folderName(root)} />
+        <ShowHidden text={name} />
       </span>
       <span className="cl-files-title__computer" data-drop-order="1">{S.on(computer)}</span>
     </div>

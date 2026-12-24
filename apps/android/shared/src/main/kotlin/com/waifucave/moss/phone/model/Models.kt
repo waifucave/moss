@@ -281,7 +281,8 @@ fun foldQuestions(messages: List<ChatMessage>): List<ChatMessage> {
 
 enum class SessionStatus { starting, ready, prompting, cancelling, idle, stopped, failed }
 
-data class SessionWaiting(val tasks: Int, val children: Int)
+/** [app]: the app the person is using, which the session waits for; nobody has to answer anything. */
+data class SessionWaiting(val tasks: Int, val children: Int, val app: String? = null)
 
 data class NeedsYou(val cards: Int, val questions: Int) {
     val total: Int get() = cards + questions
@@ -294,7 +295,7 @@ fun sessionMotion(status: SessionStatus, waiting: SessionWaiting?): SessionMotio
     SessionStatus.stopped, SessionStatus.failed -> SessionMotion.ended
     SessionStatus.starting, SessionStatus.prompting, SessionStatus.cancelling -> SessionMotion.running
     SessionStatus.ready, SessionStatus.idle ->
-        if (waiting != null && waiting.tasks + waiting.children > 0) SessionMotion.waiting else SessionMotion.still
+        if (waiting != null && (waiting.tasks + waiting.children > 0 || waiting.app != null)) SessionMotion.waiting else SessionMotion.still
 }
 
 /** A session as `session.list` serves it (`SessionView`, the fields the phone draws). */

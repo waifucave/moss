@@ -7,6 +7,7 @@ import { S } from "../strings";
 import type { Attachment, UserItem } from "../types";
 import { CopyButton } from "../parts";
 import { actionsFor, MessageActions, useMessageNote } from "./actions";
+import { AskedSigns } from "./asked";
 import { DeliveryMark } from "./DeliveryMark";
 
 const TOKEN = /\[(Image|File) #(\d+)\]/g;
@@ -86,6 +87,7 @@ export function UserMessage({ item, ctx }: { item: UserItem; ctx: MessageContext
         <time dateTime={new Date(item.at).toISOString()}>{time}</time>
         {item.late && <span>{S.arrivedLate}</span>}
         <div className="cl-conv-user__actions">
+          <AskedSigns item={item} ctx={ctx} onNote={setNote} />
           {words.trim() !== "" && <CopyButton text={words} label={S.copyMessage} onCopy={ctx.actions.onCopy} />}
           {plugged.length > 0 && ctx.actions.onMessageAction && <MessageActions actions={plugged} seq={item.seq!} ctx={ctx} onNote={setNote} />}
         </div>

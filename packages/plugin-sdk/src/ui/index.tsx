@@ -47,7 +47,7 @@ export { faceAccentPaint, FaceCanvas, makeBot, MOODS, faceMotion, type FaceCanva
 export { UltraThinMaterial, type UltraThinMaterialProps } from "./UltraThinMaterial";
 export { conversationChrome, ConversationEdge, useConversationDock } from "./conversation-chrome";
 export { ModelChoice } from "./daybreak/choices";
-export { placeWords, useWordsAtCursor } from "./words-at-cursor";
+export { placeWords, useFill, useWordsAtCursor } from "./words-at-cursor";
 export { ShardCreator } from "./shards/ShardCreator";
 export { SessionShard, sessionShardState, shardMotion, ShardProvider, useShard, readShard, shardBot, SHARD_KEY, SHARD_ID, DEFAULT_SHARD, type ShardDesign, type SessionShardProps, type SessionShardStateInput, type ShardAttention, type ShardMood } from "./shards";
 // Mouth levels from speech (./mouth), for any part that moves a mouth: the five vowel weights from a speech feed, and
@@ -898,11 +898,14 @@ const asking = new Map<string, AreaAsk>();
 /** Asks the core to send this plugin's connection the events of `area`. `onLate` is called when the answer comes only after
  *  a failed ask (what the area carries may have been missed meanwhile); the returned function takes it back. */
 function subscribe(mount: string, pluginId: string, area: string, onLate?: () => void): () => void {
-  const areas = subscribed.get(pluginId) ?? new Set<string>();
-  subscribed.set(pluginId, areas);
+  // The browser's events are kept for the parts that asked, one by one, and end with the last of them (`BrowserAreaFrames` in the
+  // app): each part asks for itself, or one that joined another's would hear nothing once that one is gone.
+  const own = area === "browser", whose = own ? `${pluginId}\n${mount}` : pluginId;
+  const areas = subscribed.get(whose) ?? new Set<string>();
+  subscribed.set(whose, areas);
   const nothing = (): void => undefined;
   if (areas.has(area)) return nothing;
-  const key = `${pluginId}\n${area}`;
+  const key = `${whose}\n${area}`;
   const joined = asking.get(key);
   if (joined !== undefined) {
     if (onLate === undefined) return nothing;
@@ -932,7 +935,7 @@ function subscribe(mount: string, pluginId: string, area: string, onLate?: () =>
         // Through the mount that asked while it is still there (an area may be judged per mount: `browser` is refused from a
         // background part); another mount of the plugin only when the asker's is gone.
         const mounts = mountedParts.get(pluginId);
-        const via = mounts?.has(ask.mount) ? ask.mount : mounts?.values().next().value;
+        const via = mounts?.has(ask.mount) ? ask.mount : own ? undefined : mounts?.values().next().value;
         if (via === undefined) asking.delete(key);
         else send(via);
       }, retryWaitMs(ask.retries++));

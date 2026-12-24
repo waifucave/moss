@@ -141,7 +141,7 @@ enum Records {
         return MossPhoneKit.SessionRow(id: r.id, kind: kind, bot: r.bot, parent: r.parent, computer: r.computer, title: r.title, status: status,
                                        startedAt: r.startedAt, updatedAt: r.updatedAt, backend: r.backend, model: r.model, root: r.root, branch: r.branch,
                                        changes: r.changes.map { Int($0) }, needsYou: r.needsYou.map { MossPhoneKit.NeedsYou(cards: Int($0.cards), questions: Int($0.questions)) },
-                                       waiting: r.waiting.map { SessionWaiting(tasks: Int($0.tasks), children: Int($0.children)) }, archived: r.archived, pinned: r.pinned,
+                                       waiting: r.waiting.map { SessionWaiting(tasks: Int($0.tasks), children: Int($0.children), app: $0.app) }, archived: r.archived, pinned: r.pinned,
                                        icon: r.icon, level: r.level,
                                        codingProject: r.projectId.flatMap { id in r.projectName.map { CodingProject(id: id, name: $0) } },
                                        failure: r.failure, sideOf: r.sideOf, seen: r.seen)
@@ -189,7 +189,7 @@ enum Records {
         case .replyBubble(let text, let first): return .replyBubble(text, first: first)
         case .messageDelivery(let messages, let state, let why):
             let change: DeliveryChange
-            switch state { case .taken: change = .taken; case .waiting: change = .waiting; case .notDelivered: change = .notDelivered }
+            switch state { case .taken: change = .taken; case .waiting: change = .waiting; case .notDelivered: change = .notDelivered; case .takenBack: change = .takenBack }
             return .delivery(messages: messages, change: change, why: why)
         // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.
         case .agentStartRefused(let backend, let reason):
@@ -404,8 +404,11 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
     }
 
-    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws -> UInt64 {
-        try await mapped { try await c.sendMessage(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files) }
+    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64 {
+        try await mapped {
+            wait ? try await c.sendWaitingMessage(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files)
+                : try await c.sendMessage(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files)
+        }
     }
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String) {
         try await mapped { let f = try await c.stageFile(session: session, name: name, data: data); return (f.computersName, f.path) }

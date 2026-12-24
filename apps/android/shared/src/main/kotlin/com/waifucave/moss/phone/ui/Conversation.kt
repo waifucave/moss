@@ -427,6 +427,13 @@ fun ConversationScreen(
     LaunchedEffect(opening) {
         if (opening != null) { sessions?.openingSideChat = null; sideChats = SideChatsAt(opening) }
     }
+    // A typed command's panel of the session (its changes open in the header).
+    LaunchedEffect(model.opens) {
+        val panel = model.opens as? BoxPanel.SideChat ?: return@LaunchedEffect
+        model.opens = null
+        panel.unsent?.let { sessions?.unsent?.put(panel.id, it) }
+        sessions?.openingSideChat = panel.id
+    }
     val headerHeight = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight() +
         (if (showProject) projectBarHeight(row?.isProjectLead == true) else 0.dp) + (if (sideWaits != null) sideChatWaitsHeight() else 0.dp)
     val appCtx = LocalContext.current
@@ -697,6 +704,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
     var menu by remember(session.id) { mutableStateOf(false) }
     val context = LocalContext.current
     var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
+    LaunchedEffect(model.opens) { if (model.opens == BoxPanel.Changes) { model.opens = null; action = CodeAction.Changes } }
     if (sessions != null) key(session.id) {
         SessionActionPanel(session, sessions, action, onArchived) { action = null }
     }

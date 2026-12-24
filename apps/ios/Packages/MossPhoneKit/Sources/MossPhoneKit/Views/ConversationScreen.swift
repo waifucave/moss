@@ -450,6 +450,12 @@ public struct ConversationScreen: View {
                 headerPose = (portrait, pose)
             }
         }
+        // The panels a command opens that are the session's, not the composer's.
+        .onChange(of: model.opens) { _, opens in
+            guard let opens, opens != .model, opens != .permissions else { return }
+            model.opens = nil
+            sessionControls?.opens(opens)
+        }
         .toolbar(.hidden, for: .navigationBar)
         .modifier(KeepsSessions(model: model))
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }

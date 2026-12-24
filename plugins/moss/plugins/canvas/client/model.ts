@@ -170,7 +170,7 @@ export function buildModel(
     });
     add({
       id: s.id, type: "main", session: s.id, ...(s.bot !== undefined ? { bot: s.bot } : {}), ...(parent !== undefined && parent !== s.id ? { parent } : {}),
-      title: s.title !== undefined && s.title.trim() !== "" ? s.title : S.untitled,
+      title: s.title !== undefined && s.title.trim() !== "" ? s.title : s.chat !== undefined ? S.untitledChat : S.untitled,
       meta: metaLine([s.project && (s.id === s.project.id ? "Project lead" : s.project.name), look?.icon === undefined ? agent : undefined, modelLabel(s.model), s.effort]),
       ...(agent !== undefined ? { agent } : {}),
       status: statusLine(s), motion, ...brandOf(s.backend, look), ...(s.backend !== undefined ? { backend: s.backend } : {}),

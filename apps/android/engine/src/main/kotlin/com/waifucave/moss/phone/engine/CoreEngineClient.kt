@@ -7,6 +7,7 @@ import android.util.Log
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.client.LevelChange
 import com.waifucave.moss.phone.client.LevelNotOffered
+import com.waifucave.moss.phone.client.MessageBoxNotOffered
 import com.waifucave.moss.phone.client.MessagePage
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.PrefsBarStore
@@ -585,6 +586,7 @@ class CoreEngineClient(
     private fun message(i: SessionItem): ChatMessage? {
         var m = Typed.message(i, isBot(i.session), ::deviceName) ?: return null
         m = tracker(i.session).let { t -> synchronized(t) { Typed.withMark(i, m, t) } }
+        if (m.delivery == Delivery.TakenBack) return null
         m = questions.answered(m)
         // A record shown as set aside ([EarlierShown]) has no place in the log to page back from.
         // A live reasoning event borrows the log's newest seq: no place to page back from either.
@@ -1149,6 +1151,29 @@ class CoreEngineClient(
         // Signed by the core with this phone's answer key. The same client id makes a resend the same message, so a retry
         // after a timeout (which doesn't mean the computer didn't get it) is never a second message.
         c().sendMessage(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files)
+    }
+
+    override suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = io {
+        c().sendWaitingMessage(session, ReadBack.withTokens(text, images.size, files.size), clientMessageId, images, files)
+    }
+
+    // A coding session's message box. An engine that doesn't offer it to a phone reads as `MessageBoxNotOffered`.
+    private suspend fun <T> boxed(call: suspend () -> T): T = try { call() } catch (e: EngineRpcError) {
+        if (e.code == -32601L || e.code == -32010L || (e.code == -32001L && "may not call" in e.words)) throw MessageBoxNotOffered() else throw e
+    }
+    override suspend fun messageBox(session: String): MessageBox = io { boxed { calls.messageBox(session) } }
+    override suspend fun act(session: String, act: BoxAct): String? = io {
+        when (act) {
+            // A conversation is made short in its own time, longer than a call waits: it goes on there.
+            BoxAct.Compact -> try { boxed { calls.act(session, act) } } catch (e: CoreException.Timeout) { null }
+            // A side chat whose answer never came is looked for among the session's own: never begun twice.
+            BoxAct.SideChat -> {
+                suspend fun beside() = sessions().filter { it.sideOf == session }.map { it.id }
+                val before = beside()
+                ReadBack.afterUncertain({ boxed { calls.act(session, act) } ?: throw MessageBoxNotOffered() }, ::uncertain) { beside().filter { it !in before }.singleOrNull() }
+            }
+            else -> boxed { calls.act(session, act) }
+        }
     }
 
     override suspend fun stop(session: String): Unit = io { c().stop(session) }

@@ -287,6 +287,22 @@ describe("the conversation entry", () => {
     } finally { focus.mockRestore(); }
   });
 
+  test("a chat shows a turn's work as one line and its answer; Ctrl+O shows every step, and the short view again", async () => {
+    const history = [ev("user_message", { text: "go" }), ev("tool_call", { callId: "a1", name: "Bash", argsJson: JSON.stringify({ command: "bun test" }) }), ev("tool_result", { callId: "a1", output: "3 pass" }), ev("assistant_message", { text: "Now the sum." }), ev("tool_call", { callId: "a2", name: "Bash", argsJson: JSON.stringify({ command: "bun sum" }) }), ev("tool_result", { callId: "a2", output: "108" }), ev("assistant_message", { text: "It is 108." })];
+    const { core } = mount({ kind: "coding", liveHistory: async () => ({ events: history, hasMore: false }) });
+    await act(() => settle());
+    await act(async () => core.emit("session_changed", { session: { id: "s_alpha", kind: "coding", status: "idle", chat: {} } }));
+    await act(() => settle());
+    const says = () => ["3 pass", "Now the sum.", "It is 108."].map((t) => document.querySelector(".cl-conv__column")!.textContent!.includes(t));
+    const press = async () => { fireEvent.keyDown(document.body, { key: "o", ctrlKey: true }); await act(() => settle()); };
+    expect(says()).toEqual([false, false, true]);
+    await press();
+    expect(says()).toEqual([true, true, true]);
+    await press();
+    expect(says()).toEqual([false, false, true]);
+    expect(core.calls.filter((c) => c.method === "session.organize").map((c) => (c.params as { edit: unknown }).edit)).toEqual([{ transcript: "all" }, { transcript: "short" }]);
+  });
+
   test("how much of its work it shows is the session's own: read with it, changed by Ctrl+O and kept, and followed when it is changed elsewhere; a bot's has no such key", async () => {
     const history = [ev("user_message", { text: "go" }), ev("tool_call", { callId: "a1", name: "Bash", argsJson: JSON.stringify({ command: "bun test" }) }), ev("tool_result", { callId: "a1", output: "3 pass" }), ev("assistant_message", { text: "Now the docs." }), ev("tool_call", { callId: "a2", name: "Bash", argsJson: "{}" }), ev("tool_result", { callId: "a2", output: "" }), ev("assistant_message", { text: "Done." })];
     const liveHistory = async () => ({ events: history, hasMore: false });

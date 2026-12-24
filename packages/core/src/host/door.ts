@@ -89,7 +89,17 @@ export interface HostDoorDeps {
   releaseTab?(tab: string): void;
   /** A tab's pictures (`tab-frames.ts`); `accept` takes `host.tab.frame`. */
   frames: TabFrames & Pick<EngineTabFrames, "accept" | "ownerGone" | "reown">;
+  /** The tabs shown here that run in another environment's browser (`browser/elsewhere.ts`): their pictures come over the link and the person's input goes back
+   *  there, so neither needs the host. */
+  away?(): AwayTabs | undefined;
   log?(line: string): void;
+}
+
+/** What the door needs of `TabsElsewhere`. */
+export interface AwayTabs {
+  view(id: string): TabView | undefined;
+  subscribe(id: string, fn: (frame: TabFrame) => void): () => void;
+  input(id: string, events: readonly TabInputEvent[]): Promise<void>;
 }
 
 export interface HostDoor {
@@ -122,6 +132,8 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
   let since = deps.now();
   let lastState: HostStatus["state"] | undefined;
   const views = new Map<string, ViewStream>();
+  const awayTab = (id: string): TabView | undefined => deps.away?.()?.view(id);
+  const tabOf = (id: string): TabView | undefined => deps.tab(id) ?? awayTab(id);
 
   const statusNow = (s: HostStatus) => ({ state: s.state, crashes: s.crashes, ...(s.release !== undefined ? { release: s.release } : {}), ...(s.bundlePath !== undefined ? { bundlePath: s.bundlePath } : {}), since, ...(s.gaveUp === true ? { gaveUp: true } : {}) });
   const unwatch = deps.supervisor.watch((s) => {
@@ -145,14 +157,14 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
   const leftTab = (tabId: string): void => {
     if (deps.releaseTab === undefined) return;
     for (const v of views.values()) if (v.tab === tabId && v.watch !== true) return;
-    if (deps.tab(tabId)?.heldByUser !== true) return;
+    if (tabOf(tabId)?.heldByUser !== true) return;
     try { deps.releaseTab(tabId); } catch (e) { log(`[host] giving tab ${tabId} back after its view closed failed: ${(e as Error).message}`); }
   };
 
   const hostClosed = (conn: MossConn): void => {
     if (host?.connId !== conn.connId) return;
     host = undefined;
-    for (const id of [...views.keys()]) closeView(id);
+    for (const [id, v] of [...views]) if (awayTab(v.tab) === undefined) closeView(id);
     deps.surfacesAt?.([]);
     deps.supervisor.exited();
   };
@@ -251,17 +263,18 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
       const p = HOST_METHODS.browserViewOpen.params.parse(raw);
       const program = programOf(conn);
       if (conn.role !== "app" || (program !== "moss" && program !== "code")) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, "a tab's view is a window's");
-      const tab = deps.tab(p.tab);
+      const tab = tabOf(p.tab), away = awayTab(p.tab) === undefined ? undefined : deps.away?.();
       if (tab === undefined) throw new MossRpcError(ERR.INVALID_PARAMS, "no such tab");
       if (!viewMayShow(program, tab, deps.botsShownIn?.())) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, program === "moss" ? "MOSS's window shows only bots' tabs" : "MOSS Code's window shows no bot's tab");
-      if (host === undefined) throw new MossRpcError(ERR.RETRY, "the background host isn't running; it starts again by itself");
+      if (host === undefined && away === undefined) throw new MossRpcError(ERR.RETRY, "the background host isn't running; it starts again by itself");
       const stream = `view-${randomUUID()}`;
       const view: ViewStream = { connId: conn.connId, tab: tab.id, program, ...(p.watch === true ? { watch: true as const } : {}) };
       views.set(stream, view);
       // Each frame goes on as this view's own picture: the window hears its stream id, never the tab stream's.
-      view.stop = deps.frames.subscribe(tab.id, (f: TabFrame) => {
+      const give = (f: TabFrame): void => {
         try { conn.notify("picture.frame", { stream, seq: f.seq, format: f.format, width: f.width, height: f.height, data: f.data, at: f.at }); } catch { /* it just closed */ }
-      }, p.maxFps !== undefined ? { maxFps: p.maxFps } : {});
+      };
+      view.stop = away !== undefined ? away.subscribe(tab.id, give) : deps.frames.subscribe(tab.id, give, p.maxFps !== undefined ? { maxFps: p.maxFps } : {});
       return { stream };
     },
     [HOST_METHODS.browserViewClose.name]: (conn, raw) => {
@@ -278,9 +291,13 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
       if (conn.role !== "app" || (program !== "code" && program !== "moss")) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, "only a MOSS window forwards the person's input");
       const v = views.get(p.stream);
       if (v === undefined || v.connId !== conn.connId || v.watch === true) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, "input goes only to a view this window opened to take it");
-      const tab = deps.tab(v.tab);
+      const tab = tabOf(v.tab);
       if (tab === undefined) throw new MossRpcError(ERR.INVALID_PARAMS, "the tab is gone");
       if (!viewTakesInput(program, tab, deps.botsShownIn?.())) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, "this tab takes no input from a view");
+      if (awayTab(tab.id) !== undefined) {
+        try { await deps.away!()!.input(tab.id, p.events as TabInputEvent[]); } catch (e) { throw new MossRpcError(ERR.INVALID_REQUEST, (e as Error).message); }
+        return { ok: true };
+      }
       const h = host;
       if (h === undefined) throw new MossRpcError(ERR.RETRY, "the background host isn't running");
       await deps.ask(h, HOST_METHODS.hostTabInput.name, { id: tab.id, events: p.events as TabInputEvent[] }, HOST_TAB_INPUT_TIMEOUT_MS);
@@ -300,7 +317,7 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
     viewing(conn, tabId) {
       const program = programOf(conn);
       if (conn.role !== "app" || (program !== "code" && program !== "moss")) return false;
-      const tab = deps.tab(tabId);
+      const tab = tabOf(tabId);
       if (tab === undefined || !viewTakesInput(program, tab, deps.botsShownIn?.())) return false;
       for (const v of views.values()) if (v.connId === conn.connId && v.tab === tabId && v.watch !== true) return true;
       return false;

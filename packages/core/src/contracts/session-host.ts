@@ -176,6 +176,8 @@ export interface SessionSpec {
   /** The session's own approval level (`SessionView.level`), recorded when an agent or coding session is first made: its computer's
    *  level then, or its parent's. A later open of the same session never changes it; `update` does. */
   level?: string;
+  /** A chat (`SessionView.chat`), recorded when the session is first made. */
+  chat?: SessionView["chat"];
 }
 
 export interface TurnEnd {
