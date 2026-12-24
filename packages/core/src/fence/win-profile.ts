@@ -1,13 +1,20 @@
 import { fileURLToPath } from "node:url";
 import { isCompiledBinary } from "../build-kind";
+import { threadThatLoads, type Thread } from "../loaded-thread";
 import type { HelperReply, HelperRequest, HostKill, HostNews, HostRequest, ProfileRequest, ProfileResult } from "./win-profile-worker";
 
 export const COMPILED_PROFILE_WORKER_ENTRY = "./win-profile-worker.ts";
 
 // Keep at most one idle worker. Concurrent operations still have independent
 // workers and deadlines. Do not retain a caller's environment in the worker.
-// TypeScript's DOM Worker omits Bun's event loop reference methods.
-type ProfileThread = Worker & Pick<Bun.Worker, "ref" | "unref">;
+type ProfileThread = Thread;
+let forTests: { entry: string; silentMs: number; answerMs: number } | undefined;
+/** Tests: another thread in the place of the real one, how long it may be silent before it has loaded, and how much longer than its time an answer is waited for. */
+export function setProfileThreadForTests(t?: { entry: string; silentMs: number; answerMs: number }): void { forTests = t; }
+/** One that never loads is replaced (`loaded-thread.ts`): nothing was sent to it. */
+const newThread = (): ProfileThread => threadThatLoads(() => new Worker(forTests?.entry ?? workerEntry(), { env: {} }), {
+  loaded: (m) => (m as { ready?: boolean } | null)?.ready === true, ...(forTests === undefined ? {} : { silentMs: forTests.silentMs }), said: (line) => console.error(`[win-fence] ${line}`),
+});
 let warm: ProfileThread | undefined;
 let expiry: ReturnType<typeof setTimeout> | undefined;
 function retire(worker: Worker): void {
@@ -23,7 +30,7 @@ export function runProfile(launcher: string, args: string[], env: Record<string,
     const reuse = warm;
     warm = undefined;
     clearTimeout(expiry);
-    const worker = reuse ?? (new Worker(workerEntry(), { env: {} }) as ProfileThread);
+    const worker = reuse ?? newThread();
     if (reuse) worker.ref();
     else worker.addEventListener("close", () => {
       if (warm === worker) { warm = undefined; clearTimeout(expiry); }
@@ -47,9 +54,11 @@ export function runProfile(launcher: string, args: string[], env: Record<string,
       else reject(new Error("The Windows profile worker stopped without a result."));
     };
     const closed = () => finish();
-    const start = setTimeout(closed, Math.max(0, deadline - Date.now()));
+    let start = setTimeout(closed, Math.max(0, deadline - Date.now()));
     const send = () => {
       clearTimeout(start);
+      // The worker ends the program at the deadline; one that says nothing even then isn't waited for.
+      start = setTimeout(closed, Math.max(0, deadline - Date.now()) + (forTests?.answerMs ?? HELPER_ANSWER_SLACK_MS));
       try { worker.postMessage({ launcher, args, env, deadline } satisfies ProfileRequest); }
       catch { finish(); }
     };
@@ -101,7 +110,7 @@ export function runHelper(argv: readonly string[], o: { env?: Record<string, str
     clearTimeout(helpersIdle);
     let worker = helpers;
     if (worker === undefined) {
-      const made = worker = helpers = new Worker(workerEntry(), { env: {} }) as ProfileThread;
+      const made = worker = helpers = newThread();
       unsent = [];
       made.addEventListener("close", () => stopHelpers(made), { once: true });
       made.onerror = (e: ErrorEvent) => { e.preventDefault(); stopHelpers(made); };
@@ -161,7 +170,7 @@ function loseKeeper(worker: ProfileThread): void {
 export function startBeside(o: Omit<HostRequest, "host">, on: { pid(pid: number): void; failed(why: string): void; line(line: string): void; exited(): void }): { kill(sig: "SIGTERM" | "SIGKILL"): void } {
   clearTimeout(keeperIdle);
   if (keeper === undefined) {
-    const made = keeper = new Worker(workerEntry(), { env: {} }) as ProfileThread;
+    const made = keeper = newThread();
     keeperUnsent = [];
     made.addEventListener("close", () => loseKeeper(made), { once: true });
     made.onerror = (e: ErrorEvent) => { e.preventDefault(); loseKeeper(made); };
@@ -199,8 +208,9 @@ export function startBeside(o: Omit<HostRequest, "host">, on: { pid(pid: number)
   return { kill: (sig) => { if (kept.has(host)) send({ host, kill: sig }); } };
 }
 
-// One outstanding open at a time. Never terminate the worker while it owns
-// an unclaimed handle. Keep it warm through the pool's half-second polls.
+// One outstanding open at a time. Keep it warm through the pool's half-second polls. An open that
+// gets no answer ends that worker and fails: at worst one handle stays open, with no lock on it.
+const OPEN_ANSWER_MS = 15_000;
 let opener: Worker | undefined;
 let idle: ReturnType<typeof setTimeout> | undefined;
 let previous = Promise.resolve();
@@ -208,8 +218,10 @@ export function openLeaseLater(lockPath: string): Promise<bigint> {
   const next = previous.then(() => new Promise<bigint>((resolve, reject) => {
     clearTimeout(idle);
     const fresh = !opener;
-    const worker = opener ??= new Worker(workerEntry(), { env: {} });
+    const worker = opener ??= newThread();
+    let late: ReturnType<typeof setTimeout> | undefined;
     const stop = () => {
+      clearTimeout(late);
       if (opener !== worker) return;
       opener = undefined;
       worker.terminate();
@@ -218,11 +230,13 @@ export function openLeaseLater(lockPath: string): Promise<bigint> {
     worker.addEventListener("close", stop, { once: true });
     worker.onerror = (e: ErrorEvent) => { e.preventDefault(); stop(); };
     const send = () => {
+      late = setTimeout(stop, forTests?.answerMs ?? OPEN_ANSWER_MS);
       try { worker.postMessage({ lockPath }); } catch { stop(); }
     };
     worker.onmessage = (e: MessageEvent) => {
       if (e.data?.ready === true) { send(); return; }
       if (typeof e.data !== "bigint") { stop(); return; }
+      clearTimeout(late);
       worker.removeEventListener("close", stop);
       resolve(e.data);
       idle = setTimeout(() => {
