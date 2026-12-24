@@ -63,6 +63,6 @@ struct BasicPlaces: View {
             .buttonStyle(.plain).accessibilityLabel("Open \(title) in Maps")
         }
         .fixedSize(horizontal: false, vertical: true)
-        .background(Theme.botBubble, in: BubbleRim.shape).bubbleRim()
+        .background(Color(uiColor: .systemBackground), in: BubbleRim.shape).bubbleRim()
     }
 }

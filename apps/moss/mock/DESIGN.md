@@ -52,7 +52,7 @@ Not looked at: a very long question, the card over the keys on the screen, a sma
 
 ## Links in a reply (the owner's word, 2026-12-24)
 
-Each link of a links form is a block of its own and looks as a coding session does: the bubble's grey, corner and rim, 4 apart (as sessions), 340 wide on the Mac and as wide as a session on the iPad and the iPhone. A grey globe, the title, one line under it, the arrow at the end. The line is what the bot says of the page; the site's name stands there only when it says nothing (on the Mac a hover names the address too).
+Each link of a links form is a block of its own and looks as a coding session does: a file card's ground (never the bubble's grey), a message's corner and the rim; a map's places too, 4 apart (as sessions), 340 wide on the Mac and as wide as a session on the iPad and the iPhone. A grey globe, the title, one line under it, the arrow at the end. The line is what the bot says of the page; the site's name stands there only when it says nothing (on the Mac a hover names the address too).
 
 ## A map in a reply (the owner's word, 2026-12-24)
 

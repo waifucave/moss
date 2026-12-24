@@ -158,7 +158,7 @@ private struct SessionBlockStyle: ButtonStyle {
         let shape = RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous)
         configuration.label
             .background(Color.primary.opacity(configuration.isPressed ? 0.1 : 0), in: shape)
-            .background(Theme.botBubble, in: shape)
+            .background(Color(uiColor: .systemBackground), in: shape)
             .bubbleRim()
             .contentShape(shape)
     }
