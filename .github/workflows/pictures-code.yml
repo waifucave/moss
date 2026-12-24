@@ -81,7 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest]
         offscreen: ["1"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -96,14 +96,10 @@ jobs:
       - name: Bench
         shell: bash
         env:
-          BENCH_OFFSCREEN: ${{ matrix.offscreen }}
+          MOSS_UI_TESTS: "1"
         run: |
-          cd apps/desktop
-          mkdir -p "$RUNNER_TEMP/faces"
-          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")).split(require("node:path").sep).join("/"))')"
-          [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
-          exe="$pkg/dist/$(cat "$pkg/path.txt")"
-          run="" ; more=""
-          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends xvfb xauth libgtk-3-0t64 libnss3 libasound2t64 libgbm1 >/dev/null; run="xvfb-run -a"; more="--no-sandbox"; fi
-          $run "$exe" $more "$GITHUB_WORKSPACE/scripts/face-bench/main.cjs" "$RUNNER_TEMP/faces"
-          if [ "$RUNNER_OS" = macOS ] && [ "$BENCH_OFFSCREEN" = 1 ]; then bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/faces" face; fi
+          cd apps/moss
+          run=""
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends xvfb xauth libgtk-3-0t64 libnss3 libasound2t64 libgbm1 >/dev/null; run="xvfb-run -a"; fi
+          $run bun test test/ui.test.ts 2>&1 | grep -E "MEASURE|pass|fail" | cut -c1-600 || true
+          for d in "$TEMP" "$TMPDIR" "$RUNNER_TEMP" /tmp; do [ -n "$d" ] && [ -f "$d/moss-probe.txt" ] && cat "$d/moss-probe.txt" && break; done

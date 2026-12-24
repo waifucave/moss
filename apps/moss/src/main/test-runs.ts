@@ -1641,6 +1641,26 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
   const thinking = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   console.log(`moss: THINKING-MEASURE ${process.platform} ${String(thinking.framesPerSec)} fps, CPU seconds ${JSON.stringify(thinkingCpu.byType)}`);
 
+  // PROBE (never merged): what each piece of the look costs while a bot thinks, each switched off by itself.
+  {
+    const out = join((await import("node:os")).tmpdir(), "moss-probe.txt"), { appendFileSync } = await import("node:fs");
+    const facts = await win.webContents.executeJavaScript(`JSON.stringify({ start: document.querySelector(".messages").hasAttribute("data-at-start"), end: document.querySelector(".messages").hasAttribute("data-at-end"), high: [document.querySelector(".messages").scrollHeight, document.querySelector(".messages").clientHeight], edges: [...document.querySelectorAll(".soft-edge")].map((e) => getComputedStyle(e).display), blurred: [...document.querySelectorAll("*")].filter((e) => getComputedStyle(e).backdropFilter !== "none").map((e) => String(e.className.baseVal ?? e.className)), will: [...document.querySelectorAll("*")].filter((e) => getComputedStyle(e).willChange !== "auto").map((e) => String(e.className.baseVal ?? e.className) + ":" + getComputedStyle(e).willChange), animations: document.getAnimations().map((a) => (a.animationName ?? "?") + " " + a.playState + " " + (a.effect?.target?.className ?? "")) })`);
+    appendFileSync(out, `[probe] ${process.platform} ${facts}\n`);
+    const ways: [string, string][] = [["as built", ""], ["no blur at all", "*, *::before, *::after { backdrop-filter: none !important }"], ["no soft edges", ".soft-edge { display: none !important }"], ["no edges, no blur", ".soft-edge { display: none !important } *, *::before, *::after { backdrop-filter: none !important }"],
+      ["no shadows", "*, *::before, *::after { box-shadow: none !important; filter: none !important }"], ["no will-change on glass", ".composer__box, .conversation__head, .cl-conversation-edge { will-change: auto !important }"], ["list face away", ".list canvas { visibility: hidden !important }"], ["header face away", ".conversation__head canvas { visibility: hidden !important }"],
+      ["list face away, no blur", ".list canvas { visibility: hidden !important } *, *::before, *::after { backdrop-filter: none !important }"], ["both away", "canvas { visibility: hidden !important }"], ["no round clip", ".middle, .conversation { border-radius: 0 !important; overflow: visible !important }"], ["as built again", ""]];
+    for (const [name, css] of ways) {
+      const key = await win.webContents.insertCSS(css === "" ? "/* */" : css);
+      await sleep(1_200);
+      await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
+      const from = snapshotCpu();
+      await sleep(6_000);
+      const spent = diffCpu(from, snapshotCpu()), read = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as { framesPerSec?: number };
+      appendFileSync(out, `[probe] ${name.padEnd(26)} ${String(read.framesPerSec).padStart(5)} fps  graphics ${((spent.byType.GPU ?? 0) / 6 * 100).toFixed(1)} %  page ${((spent.byType.Tab ?? 0) / 6 * 100).toFixed(1)} %\n`);
+      await win.webContents.removeInsertedCSS(key);
+    }
+  }
+
   // The same over a conversation longer than its page, read at its end: what stands under the top goes soft there (the window's blurred edge), and the
   // bot's face moves right over it. The window is made low for it, so the fixture's few messages are enough.
   const [wide, high] = win.getSize() as [number, number], [leastWide, leastHigh] = win.getMinimumSize() as [number, number];
