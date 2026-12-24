@@ -1,0 +1,107 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // MOSS Cloud (PROTOCOL.md): the model MOSS offers by itself, free, with an allowance that is new each day. README.md has what whoever runs it does
+  // themselves: the upstream, its key, the deploy, who is served.
+  //
+  // The top level is the local profile that the tests use, where the upstream is made up; env.production is what a deploy uses. Secrets are never in this
+  // file: UPSTREAM_KEY and STATUS_KEY come from `wrangler secret put` (scripts/services/deploy.ts) or the test harness.
+  //
+  // Observability stays off: nothing here should keep request lines.
+  "name": "moss-cloud-local",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": false,
+  "send_metrics": false,
+  "observability": { "enabled": false },
+  "vars": {
+    "ACCOUNT_ISSUER": "https://accounts.waifucave.invalid",
+    "ACCOUNT_JWKS": "{\"keys\":[]}",
+    "CLOUD_AUDIENCE": "cloud.waifucave.com",
+    "ACCESS": "list",
+    "ALLOWED_ACCOUNTS": "",
+    "OWNER_ACCOUNTS": "",
+    "MODEL": "muse-ember-1.1",
+    "UPSTREAM_URL": "",
+    "UPSTREAM_MODEL": "",
+    "UPSTREAM_DIALECT": "openai-chat",
+    "UPSTREAM_OUTPUT_FIELD": "max_completion_tokens",
+    "UPSTREAM_SESSION_HEADER": "",
+    "PRICE_INPUT": "0.07",
+    "PRICE_CACHED": "0.002",
+    "PRICE_OUTPUT": "0.35",
+    "DAY_PER_PERSON": "0.05",
+    "DAY_PER_PERSON_LEAST": "0.01",
+    "TURN_GRACE": "0.01",
+    "MONTH_FOR_ALL": "20",
+    "DAY_SPREAD": "1.5",
+    "SHARE_SPREAD": "2",
+    "REQUESTS_PER_MINUTE": "30",
+    "REQUESTS_AT_ONCE": "6",
+    "MAX_INPUT_TOKENS": "262144",
+    "MAX_OUTPUT_TOKENS": "16384",
+    "MAX_EFFORT": "medium",
+    "MAX_SECONDS": "600",
+    "KEEP_DAYS": "60"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "USE", "class_name": "AccountUseDO" },
+      { "name": "ALL", "class_name": "AllUseDO" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AccountUseDO", "AllUseDO"] }],
+  // Per client address (IPv6 by /64), before a token is checked; per Cloudflare location. An account's own limits are counted in its object.
+  "ratelimits": [{ "name": "ADDRESS_RATE", "namespace_id": "76001", "simple": { "limit": 600, "period": 60 } }],
+  "env": {
+    "production": {
+      "name": "moss-cloud",
+      "workers_dev": false,
+      "observability": { "enabled": false },
+      "routes": [{ "pattern": "cloud.waifucave.com", "custom_domain": true }],
+      // The account service's keys go through this binding: a Worker can't fetch another Worker's route on its own zone. ACCOUNT_JWKS_URL is the path
+      // asked for, and the fallback.
+      "services": [{ "binding": "ACCOUNT_SERVICE", "service": "moss-accounts" }],
+      "vars": {
+        "ACCOUNT_ISSUER": "https://waifucave.com/auth",
+        "ACCOUNT_JWKS_URL": "https://waifucave.com/auth/.well-known/jwks.json",
+        "CLOUD_AUDIENCE": "cloud.waifucave.com",
+        // Only the accounts named are served until this says "everyone"; an empty list serves nobody. All three come from the deploy's own settings.
+        "ACCESS": "list",
+        "ALLOWED_ACCOUNTS": "",
+        "OWNER_ACCOUNTS": "",
+        "MODEL": "muse-ember-1.1",
+        // Where the requests go, set at the deploy: nothing is named here.
+        "UPSTREAM_URL": "",
+        "UPSTREAM_MODEL": "",
+        "UPSTREAM_DIALECT": "openai-chat",
+        "UPSTREAM_OUTPUT_FIELD": "max_completion_tokens",
+        "UPSTREAM_SESSION_HEADER": "",
+        // Dollars per million tokens, as the maker's own price list has them for Muse Ember 1.1 (read 2026-12-23).
+        "PRICE_INPUT": "0.07",
+        "PRICE_CACHED": "0.002",
+        "PRICE_OUTPUT": "0.35",
+        // Dollars. README.md, "The numbers".
+        "DAY_PER_PERSON": "0.05",
+        "DAY_PER_PERSON_LEAST": "0.01",
+        "TURN_GRACE": "0.01",
+        "MONTH_FOR_ALL": "20",
+        "DAY_SPREAD": "1.5",
+        "SHARE_SPREAD": "2",
+        "REQUESTS_PER_MINUTE": "30",
+        "REQUESTS_AT_ONCE": "6",
+        "MAX_INPUT_TOKENS": "262144",
+        "MAX_OUTPUT_TOKENS": "16384",
+        "MAX_EFFORT": "medium",
+        "MAX_SECONDS": "600",
+        "KEEP_DAYS": "60"
+      },
+      "durable_objects": {
+        "bindings": [
+          { "name": "USE", "class_name": "AccountUseDO" },
+          { "name": "ALL", "class_name": "AllUseDO" }
+        ]
+      },
+      "ratelimits": [{ "name": "ADDRESS_RATE", "namespace_id": "76101", "simple": { "limit": 600, "period": 60 } }]
+    }
+  }
+}

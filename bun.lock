@@ -1176,6 +1176,18 @@
         "wrangler": "4.153.0",
       },
     },
+    "services/cloud": {
+      "name": "@waifucave/moss-service-cloud",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@cloudflare/vitest-plugin": "1.4.8",
+        "@cloudflare/workers-types": "5.20261023.1",
+        "@types/node": "26.6.5",
+        "typescript": "5.9.3",
+        "vitest": "4.1.12",
+        "wrangler": "4.153.0",
+      },
+    },
     "services/forwarder": {
       "name": "@waifucave/moss-service-forwarder",
       "version": "0.0.0",
@@ -1856,6 +1868,8 @@
     "@waifucave/moss-protocol": ["@waifucave/moss-protocol@workspace:packages/protocol"],
 
     "@waifucave/moss-service-accounts": ["@waifucave/moss-service-accounts@workspace:services/accounts"],
+
+    "@waifucave/moss-service-cloud": ["@waifucave/moss-service-cloud@workspace:services/cloud"],
 
     "@waifucave/moss-service-forwarder": ["@waifucave/moss-service-forwarder@workspace:services/forwarder"],
 

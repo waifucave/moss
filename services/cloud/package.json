@@ -1,0 +1,23 @@
+{
+  "name": "@waifucave/moss-service-cloud",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "MOSS Cloud: the model MOSS offers with a free daily allowance. Takes a signed-in account's model requests, checks the day's allowance, passes them to the upstream set for it and counts what it used.",
+  "type": "module",
+  "exports": {
+    "./harness": "./test/node/harness.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.4.8",
+    "@cloudflare/workers-types": "5.20261023.1",
+    "@types/node": "26.6.5",
+    "typescript": "5.9.3",
+    "vitest": "4.1.12",
+    "wrangler": "4.153.0"
+  }
+}
