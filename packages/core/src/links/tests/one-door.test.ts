@@ -94,6 +94,17 @@ describe("the one door", () => {
     expect(await press("routine.runs", { id: "r_nobodys" })).toBe("here");
   });
 
+  test("a call that names an environment runs there, whatever way its name is written; one for this one, or for one that isn't the person's, runs here", async () => {
+    const { press, went } = setup(() => ({ ok: true }), true, { others: ["Laptop"] });
+    for (const [method, lives] of LIVES) {
+      if (carried(method)?.key === undefined || lives.of !== "environment") continue;
+      expect(await press(method, { [lives.key!]: "laptop", id: "r1" })).toEqual({ ok: true });
+      expect(went.pop()).toEqual(["Laptop", { method, params: { [lives.key!]: "laptop", id: "r1" } }]);
+      for (const name of ["Studio", "Nobody"]) expect(await press(method, { [lives.key!]: name })).toBe("here");
+    }
+    expect(went).toEqual([]);
+  });
+
   test("a routine shows while its environment is off, as it last was, after a restart too, and a press says it can't be reached", async () => {
     let kept: unknown;
     const up = ["Laptop"], here = () => ({ routines: [] });

@@ -29,11 +29,11 @@ export type KeptAct = z.infer<typeof KeptAct>;
 
 /** A session that has just begun there is listed here a moment later. */
 const LIST_WAIT_MS = 3_000;
-const awayWords = (computer: string, thing: string): string => `${computer} can't be reached now, and this ${thing} is there. Try again when it is back.`;
+const awayWords = (computer: string, thing: string): string => `${computer} can't be reached now${thing === "environment" ? "" : `, and this ${thing} is there`}. Try again when it is back.`;
 
 /** What the keeper of a session is asked over the link (`agents/places.ts`). */
 export type ThereCall = "session.act" | "session.file" | "session.made" | "session.delete" | "picture.put" | "file.put"
-  | "projects.get" | "projects.states" | "projects.finish" | "coderoutines.list" | "coderoutines.get" | "coderoutines.do";
+  | "projects.get" | "projects.states" | "projects.finish";
 
 export interface KeptThereOptions {
   host: Pick<DurableSessionHost, "get" | "runsElsewhere" | "watch">;
@@ -141,10 +141,11 @@ export class KeptThere {
 }
 
 /** What another environment tells of a list it is asked for: that it changed, as the event a window here reads it again by. */
-export const ListChanged = z.object({ type: z.literal("routines_changed"), bot: z.string().max(128).optional() });
+export const ListChanged = z.object({ type: z.enum(["routines_changed", "code_routines_changed"]), bot: z.string().max(128).optional() });
+export type ListChanged = z.infer<typeof ListChanged>;
 
 /** The keeper's side: the act on this computer's own method. */
-export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; method(name: string): MethodHandler | undefined; models?: ComposerOffersDeps["models"]; moves?: () => SessionMoves | undefined; besides?: () => Besides | undefined }, raw: unknown, device?: string): Promise<unknown> {
+export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; method(name: string): MethodHandler | undefined; models?: ComposerOffersDeps["models"]; moves?: () => SessionMoves | undefined; besides?: () => Besides | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string } }, raw: unknown, device?: string): Promise<unknown> {
   const { method, params, phone } = KeptAct.parse(raw);
   // Its move, on from here: asked about to its end, when another computer keeps it.
   if (isMoveCall(method) && phone === undefined) {
@@ -159,6 +160,8 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   }
   const lives = carried(method), id = lives?.of === "session" && lives.all === undefined ? params[lives.key] : undefined;
   if (lives === undefined || (lives.of === "session" && lives.all === undefined && typeof id !== "string")) throw new ContractError("invalid", NOT_CARRIED);
+  const self = o.self?.();
+  if (lives.writes === true && self?.level === "read-only") throw new ContractError("refused", `${self.name} is set to read only, so nothing is changed there from another environment.`);
   if (typeof id === "string" && (o.host.get(id)?.kind !== "coding" || !o.host.keptHere(id))) throw new ContractError("not_found", "That session isn't here.");
   // What a phone can't press at the environment it is paired with, it can't press through it either.
   if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", "This is done on a computer.");
