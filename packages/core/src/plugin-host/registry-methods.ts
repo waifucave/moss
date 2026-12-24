@@ -34,7 +34,7 @@ import { readReviewTree, REVIEW_CHANGED, type PluginReviews, type ReviewTree } f
 import { folderTreeHash } from "../registry/tree";
 import { manifestPathIn } from "../old-names";
 import { homedir } from "node:os";
-import { connectorAt, connectorList, partList } from "../registry/connector-list";
+import { connectorAt, connectorList, partList, setUpList } from "../registry/connector-list";
 import { installWrapped } from "../registry/wrap";
 import { DataFolderBusy, forgetRemovedPlugin, hasRemovingMark, removingMarkIsBound, pendingRemovals, RemovalIncomplete, settleMarkedRemoval } from "../registry/leftovers";
 import { redactReadText } from "../computer-use/browser/http-read";
@@ -441,7 +441,7 @@ export function pluginRegistryMethods(o: {
       const partly = partlyRemovedIds(o.home, all);
       return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r, keptIcon(r.id)), partlyRemoved: true as const } : summaryOf(r, keptIcon(r.id)))), adultConfirmed: registry.adultConfirmed };
     }),
-    [M.pluginConnectorList.name]: handler(M.pluginConnectorList, () => { const parts = partList(registry.list()).map(({ finds: _, ...p }) => p); return { connectors: connectorList(registry.list()), ...(parts.length > 0 ? { parts } : {}) }; }),
+    [M.pluginConnectorList.name]: handler(M.pluginConnectorList, () => { const parts = [...partList(registry.list()).map(({ finds: _, ...p }) => p), ...setUpList(registry.list())]; return { connectors: connectorList(registry.list()), ...(parts.length > 0 ? { parts } : {}) }; }),
     [M.pluginGet.name]: handler(M.pluginGet, ({ id }) => {
       const r = must(id);
       const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id), keptIcon(id));

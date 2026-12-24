@@ -2390,7 +2390,7 @@
       }
     },
     "plugin.connector.list": {
-      "doc": "The connectors MOSS knows by itself, the makers' own MCP servers on the web, in the order they are shown. Reading it connects nothing: one is added with `plugin.install`, `{ from: \"wrap\", kind: \"mcp-url\", value: address }`. `parts`: the person's own apps on this Mac, connected with `{ from: \"part\", id: plugin }`; none on another system.",
+      "doc": "The connectors MOSS knows by itself, the makers' own MCP servers on the web, in the order they are shown. Reading it connects nothing: one is added with `plugin.install`, `{ from: \"wrap\", kind: \"mcp-url\", value: address }`. `parts`: MOSS's own parts that are off until connected: the person's own apps on this Mac, with `{ from: \"part\", id: plugin }`, and what is set up on its own page (`setUp`).",
       "owner": "B",
       "direction": "to-daemon",
       "roles": [
@@ -2505,6 +2505,10 @@
                 },
                 "on": {
                   "type": "boolean"
+                },
+                "setUp": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [

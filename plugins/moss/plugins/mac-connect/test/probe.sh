@@ -29,7 +29,7 @@ q() { bun "$T/ask.ts" "$T/h.sock" "$1" "${2:-60000}"; }
 st() { local a; a=$(q '{"op":"status","service":"'"$1"'"}'); say "status_$1=$a"; }
 call() { local a; a=$(q '{"op":"call","call":"'"$1"'","args":{"words":"nobody"}}'); say "call_$1=$a"; }
 for s in calendar reminders contacts history mail notes messages; do st "$s"; done
-for c in calendar.events reminders.find contacts.find history.chats mail.find notes.find messages.send shell.run; do call "$c"; done
+for c in calendar.events reminders.find contacts.find history.chats mail.find notes.find messages.send history.messages shell.run; do call "$c"; done
 say "asked_macos_before_the_press=$(log show --last 5m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS "Prompting"' 2>/dev/null | grep -c moss.connect)"
 # Now it is told to ask, as the press on Connect does. The question stays: nobody answers it here.
 q '{"op":"ask","service":"calendar"}' 15000 > "$T/asked.txt" &

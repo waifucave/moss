@@ -9,7 +9,7 @@ import type { CardWords } from "../approvals/card-words";
 import type { OkWords } from "./ok-words";
 import { verbs } from "../approvals/verbs";
 import type { MossApprovalRequest } from "../approvals/broker";
-import { wishNow, type Wish } from "../approvals/wanted-by";
+import { WANTED_BY, wishNow, type Wish } from "../approvals/wanted-by";
 
 /** The longest line a card's list holds (the protocol's sealed list item) and the most lines. */
 export const CARD_LINE_MAX = 4000;
@@ -45,15 +45,18 @@ export function cardLines(lines: readonly string[], max = CARD_LINE_MAX, most = 
   return out;
 }
 
-/** The small card that connects something MOSS knows by itself: its picture, the question, one line, Connect and Not now. It stands in the
- *  conversation that wanted it. */
+/** The small card that connects something MOSS knows by itself: its picture, the question, one line, Connect and Not now. In the conversation that
+ *  wanted it the bot has just said what for, so the line is the thing's alone; elsewhere it begins with who wants it. */
 export function connectCard(o: { row: string; name: string; note: string }, wish: Wish | undefined, computer?: string): MossApprovalRequest {
-  const why = wish?.why === undefined ? "" : `${wish.by.replace(/^The bot /, "")}: “${wish.why.replace(/[“”"]/g, "'")}” `;
+  const rows = wish === undefined ? [] : [{ label: WANTED_BY, value: wish.by, name: true as const }, ...(wish.why === undefined ? [] : [{ label: "What for", value: wish.why, name: true as const }])];
   return {
     kind: "plugin-ok", origin: "user", computers: computer === undefined ? [] : [computer], effect: "other", options: verbs("Connect", "Not now"),
     ...(wish?.session === undefined ? {} : { session: wish.session }), ...(wish?.bot === undefined ? {} : { bot: wish.bot }),
     access: { kind: "app", row: o.row, name: o.name, title: `Connect ${o.name}?` },
-    fields: { title: { type: "text", text: `Connect ${o.name}?` }, reason: { type: "text", text: `${why}${o.note}` }, ...(computer === undefined ? {} : { computer: { type: "text" as const, text: computer } }) },
+    fields: {
+      title: { type: "text", text: `Connect ${o.name}?` }, reason: { type: "text", text: `${wish === undefined || wish.session !== undefined ? "" : `${wish.by} wants it. `}${o.note}` },
+      ...(computer === undefined ? {} : { computer: { type: "text" as const, text: computer } }), ...(rows.length === 0 ? {} : { detail: { type: "rows" as const, rows } }),
+    },
   };
 }
 

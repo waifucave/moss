@@ -34,7 +34,8 @@ test("a connector of MOSS's own list an agent proposed: the small card, who want
   const { named, fields, provenance } = await cardOf(url("https://mcp.linear.app/mcp"), { by: "The session Fix the login", why: "To read the issue\nyou named" });
   expect(fields).toEqual({
     title: { type: "text", text: "Connect Linear?" },
-    reason: { type: "text", text: "The session Fix the login: “To read the issue\nyou named” Finds, writes and updates your Linear issues, projects and comments. You sign in at Linear next." },
+    reason: { type: "text", text: "The session Fix the login wants it. Finds, writes and updates your Linear issues, projects and comments. You sign in at Linear next." },
+    detail: { type: "rows", rows: [{ label: "Wanted by", value: "The session Fix the login", name: true }, { label: "What for", value: "To read the issue\nyou named", name: true }] },
   });
   // It is an address, no plugin with files: the card names none, so the apps show no inner name and offer no Review.
   expect(named).toBeUndefined();

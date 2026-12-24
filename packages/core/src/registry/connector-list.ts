@@ -70,14 +70,23 @@ export const MAC_PARTS: readonly MacPart[] = [
   { id: "apple-calendar", plugin: "moss/mac-calendar", name: "Apple Calendar", about: "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud.", asks: asks("Allow Full Access"), finds: "google calendar outlook exchange icloud appointments events schedule meeting" },
   { id: "apple-mail", plugin: "moss/mac-mail", name: "Apple Mail", about: "Finds, reads and writes your mail, in every account Mail has: Gmail, Outlook, iCloud.", asks: asks(), finds: "gmail google email e-mail mail outlook hotmail icloud inbox" },
   { id: "imessage", plugin: "moss/mac-messages", name: "iMessage", about: "Sends messages to people in your name, through Messages.", asks: asks(), finds: "messages sms text apple message send" },
-  { id: "imessage-history", plugin: "moss/mac-message-history", name: "iMessage history", about: "Reads the messages kept on your Mac, so a bot knows what somebody wrote you.", switch: true,
-    asks: "System Settings opens next on this Mac, at Full Disk Access: switch on MOSS Connect there. That switch reaches further than messages, to all your files; MOSS Connect reads the messages alone. MOSS notices by itself when it is on.",
+  { id: "imessage-history", plugin: "moss/mac-message-history", name: "iMessage history", about: "Reads the messages kept on your Mac.", switch: true,
+    asks: "System Settings opens next on this Mac, at Full Disk Access: switch on MOSS Connect there. That switch reaches further than messages, to all your files; MOSS Connect reads the messages alone.",
     finds: "messages sms text apple read chats conversation" },
   { id: "apple-reminders", plugin: "moss/mac-reminders", name: "Apple Reminders", about: "Looks up, adds and finishes your reminders.", asks: asks("Allow Full Access"), finds: "tasks todo to-do list icloud" },
   { id: "apple-contacts", plugin: "moss/mac-contacts", name: "Apple Contacts", about: "Looks up people's numbers and addresses, and adds new ones.", asks: asks(), finds: "address book people phone numbers google icloud" },
   { id: "apple-notes", plugin: "moss/mac-notes", name: "Apple Notes", about: "Finds, reads and writes your notes.", asks: asks(), finds: "notes icloud" },
 ];
 export const macPart = (plugin: string): MacPart | undefined => MAC_PARTS.find((p) => p.plugin === plugin);
+/** What a service that takes only registered apps is reached by: a part with an app of the person's own, set up on its page. Suggest doesn't offer one: it would lead
+ *  to a refusal. */
+const SET_UP: readonly Omit<KnownPart, "on">[] = [
+  { id: "google", plugin: "moss/google", name: "Google", about: "Gmail, Google Calendar and Google Drive, through a Google app of your own.", asks: "Google lets only registered apps in. Making one for yourself takes a few minutes and costs nothing.", setUp: true },
+];
+/** Those, whatever the system. */
+export const setUpList = (plugins: readonly Pick<PluginRecord, "id" | "state" | "enabled">[]): KnownPart[] =>
+  SET_UP.flatMap((p) => { const r = plugins.find((x) => x.id === p.plugin); return r === undefined ? [] : [{ ...p, on: r.enabled }]; });
+
 /** The parts this computer has: none where its system isn't macOS. */
 export function partList(plugins: readonly Pick<PluginRecord, "id" | "state" | "enabled">[], os: string = process.platform): (KnownPart & Pick<MacPart, "finds">)[] {
   if (os !== "darwin") return [];

@@ -33,9 +33,12 @@ export interface ConnectorAuth {
   accepted(): void;
 }
 
+/** The app a server lets sign in, where it takes no app it doesn't know: its id, its secret if it has one, and the one sign-in service they go to. */
+export interface ConnectorApp { clientId: string; secret?: string; scopes?: string[]; issuer: string; callbackPort?: number }
+
 export interface ConnectorSignInDeps {
   /** The sign-in doors, once the engine's own server has made them. */
-  doors(): Pick<McpOAuthDoors, "login" | "loginStatus" | "logout"> | undefined;
+  doors(): Pick<McpOAuthDoors, "login" | "loginStatus" | "logout" | "setClientSecret"> | undefined;
   /** The daemon's one MCP OAuth store as its readers see it. */
   store: McpOAuthStore;
   /** The one renewal (through the environment that renews the sign-in, when it is synced). */
@@ -56,6 +59,7 @@ interface Known {
   server: string;
   url: string;
   account: string;
+  app?: ConnectorApp;
   /** The person has to sign in: for the first time, or again. */
   waits?: "sign-in" | "again";
   loginId?: string;
@@ -91,7 +95,7 @@ export class ConnectorSignIns {
   }
 
   /** The bearer of one server the client is opening now. `headers`: the entry's own, filled. */
-  auth(pluginId: string, server: string, url: string, headers: Readonly<Record<string, string>>): ConnectorAuth | undefined {
+  auth(pluginId: string, server: string, url: string, headers: Readonly<Record<string, string>>, app?: ConnectorApp): ConnectorAuth | undefined {
     const key = keyOf(pluginId, server);
     if (hasOwnAuthorization(headers)) {
       this.#known.delete(key);
@@ -100,6 +104,7 @@ export class ConnectorSignIns {
     const account = mcpOAuthTokenAccount(url);
     const before = this.#known.get(key);
     const k: Known = before?.account === account ? before : { pluginId, server, url, account };
+    k.app = app;
     this.#known.set(key, k);
     return {
       token: () => this.#token(k),
@@ -231,8 +236,14 @@ export class ConnectorSignIns {
     const doors = this.#o.doors();
     if (k === undefined || doors === undefined) throw new ContractError("not_found", `${pluginId} has no sign-in for ${server} now`);
     let started;
+    const app = k.app;
+    const at = { name: this.#o.nameOf(pluginId), scope: "user" as const, type: "http" as const, url: k.url, ...(app === undefined ? {} : { oauth: {
+      clientId: app.clientId, ...(app.scopes === undefined ? {} : { scopes: app.scopes }), ...(app.callbackPort === undefined ? {} : { callbackPort: app.callbackPort }), ...(app.secret === undefined ? {} : { clientSecretRef: { kind: "keychain" as const } }),
+    } }) };
     try {
-      started = await doors.login({ name: this.#o.nameOf(pluginId), scope: "user", type: "http", url: k.url });
+      // The secret goes to the sign-in service the plugin names, and to no other: one that moved is refused there.
+      if (app?.secret !== undefined) await doors.setClientSecret(at, app.secret, app.issuer);
+      started = await doors.login(at);
     } catch (err) {
       if (err instanceof McpOAuthDoorRefusal && err.code === "mcp_issuer_change_requires_confirmation") {
         throw new ContractError("refused", `${this.#o.nameOf(pluginId)} now signs in somewhere else (${String(err.data.newIssuerOrigin)}, before ${String(err.data.storedIssuerOrigin)}). If that is right, sign out of it first and then sign in.`);

@@ -83,13 +83,16 @@ export const KnownConnector = z.object({
 });
 export type KnownConnector = z.infer<typeof KnownConnector>;
 
-/** One of the person's own apps on this Mac that MOSS can reach (`plugin.connector.list`): a part of MOSS's own tree, off until the person connects it. */
+/** Something MOSS reaches by a part of its own tree that is off until the person connects it (`plugin.connector.list`): one of their own apps on this Mac, or a
+ *  service that takes only an app of their own (`setUp`). */
 export const KnownPart = z.object({
   id: utf16(64, 1), name: utf16(80, 1), about: utf16(200, 1),
   /** What macOS will ask for at the press, one sentence for the person. */
   asks: utf16(500, 1),
   /** The part, as `plugin.install` takes it (`{ from: "part", id }`), and whether it is on. */
   plugin: AnyPluginId, on: z.boolean(),
+  /** The person has something to do first: its own page says what (the manifest's `guide`), and it is switched on there. */
+  setUp: z.literal(true).optional(),
 });
 export type KnownPart = z.infer<typeof KnownPart>;
 
@@ -667,7 +670,7 @@ export const PLUGINS_METHODS = {
   pluginConnectorList: defineMethod({
     name: "plugin.connector.list", owner: "B", roles: ["app", "cli"],
     params: Empty, result: z.object({ connectors: z.array(KnownConnector).max(200), parts: z.array(KnownPart).max(32).optional() }),
-    doc: "The connectors MOSS knows by itself, the makers' own MCP servers on the web, in the order they are shown. Reading it connects nothing: one is added with `plugin.install`, `{ from: \"wrap\", kind: \"mcp-url\", value: address }`. `parts`: the person's own apps on this Mac, connected with `{ from: \"part\", id: plugin }`; none on another system.",
+    doc: "The connectors MOSS knows by itself, the makers' own MCP servers on the web, in the order they are shown. Reading it connects nothing: one is added with `plugin.install`, `{ from: \"wrap\", kind: \"mcp-url\", value: address }`. `parts`: MOSS's own parts that are off until connected: the person's own apps on this Mac, with `{ from: \"part\", id: plugin }`, and what is set up on its own page (`setUp`).",
   }),
   pluginInstall: defineMethod({
     /** Whoever installs and from wherever (the app's plugin index, the CLI, a bot, a paste), the plugin lands `found`

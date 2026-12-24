@@ -1,0 +1,94 @@
+{
+  "manifest": 1,
+  "name": "Google",
+  "description": "Gmail, Google Calendar and Google Drive through Google's own service, with a Google app of your own. On a Mac there is a shorter way: add your Google account in System Settings › Internet Accounts, and connect Apple Mail and Apple Calendar here.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "enabledByDefault": false,
+  "guide": [
+    {
+      "text": "Open Google's own page for this, signed in with the Google account your bots shall use. It costs nothing, and only you can sign in with what you make there.",
+      "url": "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp,tasksmcp&clientType=desktop&isAgent=true"
+    },
+    {
+      "text": "Under Select Project choose Create a new project, unless you have one for this already."
+    },
+    {
+      "text": "Give the client a name, such as MOSS. Leave Desktop app and “Use this client for an AI-powered agent” as they are, read what Google asks you to agree to, and press Continue."
+    },
+    {
+      "text": "Copy the Client ID into App id below, and the Client Secret into App secret."
+    },
+    {
+      "text": "Press Turn on above. Under Sign-ins you then sign in to each one you want: Gmail, Google Calendar, Google Drive."
+    }
+  ],
+  "settings": {
+    "appId": {
+      "type": "string",
+      "title": "App id",
+      "required": true,
+      "scope": "account"
+    },
+    "appSecret": {
+      "type": "secret",
+      "title": "App secret"
+    }
+  },
+  "contributes": {
+    "mcpServers": {
+      "gmail": {
+        "type": "http",
+        "url": "https://gmailmcp.googleapis.com/mcp/v1",
+        "oauth": {
+          "clientId": "${setting:appId}",
+          "clientSecret": "${secret:appSecret}",
+          "scopes": [
+            "https://www.googleapis.com/auth/gmail.readonly",
+            "https://www.googleapis.com/auth/gmail.compose",
+            "https://www.googleapis.com/auth/gmail.modify"
+          ],
+          "issuer": "https://accounts.google.com"
+        },
+        "tools": {
+          "*": "on-demand"
+        }
+      },
+      "google-calendar": {
+        "type": "http",
+        "url": "https://calendarmcp.googleapis.com/mcp/v1",
+        "oauth": {
+          "clientId": "${setting:appId}",
+          "clientSecret": "${secret:appSecret}",
+          "scopes": [
+            "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
+            "https://www.googleapis.com/auth/calendar.events.freebusy",
+            "https://www.googleapis.com/auth/calendar.events.readonly",
+            "https://www.googleapis.com/auth/calendar.events"
+          ],
+          "issuer": "https://accounts.google.com"
+        },
+        "tools": {
+          "*": "on-demand"
+        }
+      },
+      "google-drive": {
+        "type": "http",
+        "url": "https://drivemcp.googleapis.com/mcp/v1",
+        "oauth": {
+          "clientId": "${setting:appId}",
+          "clientSecret": "${secret:appSecret}",
+          "scopes": [
+            "https://www.googleapis.com/auth/drive.readonly",
+            "https://www.googleapis.com/auth/drive.file"
+          ],
+          "issuer": "https://accounts.google.com"
+        },
+        "tools": {
+          "*": "on-demand"
+        }
+      }
+    }
+  }
+}

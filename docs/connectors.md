@@ -39,10 +39,20 @@ Fastmail, Calendly, Cal.com, TickTick, Any.do, Evernote, Granola, Readwise and R
 service registers an app by itself. Nobody has begun such a sign-in from MOSS yet, and the list says so at each (`everyday`). Whoever has, takes that
 sentence out.
 
+## With an app of one's own: Google
+
+`plugins/moss/plugins/google` reaches Gmail, Google Calendar and Google Drive with a Google app the person makes for themselves, on Google's one page for it
+(https://developers.google.com/workspace/guides/configure-mcp-servers, "Quick setup for personal use"). Its own page in MOSS has the steps and the two fields. A bot doesn't offer it: until an
+app is there it would lead to a refusal. **Nobody has tried it with Google yet**; the sign-in with a fixed app id is tested against a made-up service.
+Not known until somebody does: whether Google takes the runtime's way back (`http://127.0.0.1:<port>/callback`) and its `resource` parameter.
+
+**Slack** could be reached the same way in one's own workspace, but two things stand in the way: its server takes only apps with a secret, and its pages name only
+`http://localhost` as a way back on one's own computer (https://docs.slack.dev/authentication/using-pkce/), while the agent SDK's sign-in uses `127.0.0.1`. It needs a small option there first.
+
 ## Held back
 
-* **Gmail, Google Calendar, Google Drive** (and Docs, Sheets, Tasks, Contacts, Chat): Google's own servers, https://developers.google.com/workspace/guides/configure-mcp-servers. They take only an app registered with Google; a desktop app counts as public and its secret is optional (https://developers.google.com/identity/protocols/oauth2/native-app).
-* **Slack**: https://docs.slack.dev/ai/slack-mcp-server/. Only apps in Slack's Marketplace and apps internal to one workspace may use the server.
+* **Google for everyone** (Gmail, Calendar, Drive, and Docs, Sheets, Tasks, Contacts, Chat): Google's own servers, https://developers.google.com/workspace/guides/configure-mcp-servers. They take only an app registered with Google; a desktop app counts as public and its secret is optional (https://developers.google.com/identity/protocols/oauth2/native-app).
+* **Slack**: https://docs.slack.dev/ai/slack-mcp-server/. Only apps in Slack's Marketplace and apps internal to one workspace may use the server; the Marketplace asks for at least 10 active workspaces and 20 people a month.
 * **GitHub**: https://github.com/github/github-mcp-server/blob/main/docs/host-integration.md. It takes a registered app; its device sign-in needs the public id alone.
 * **Zapier**: only the apps Zapier names sign in; any other needs a token from its page (https://docs.zapier.com/mcp/overview/how-connections-work). What is asked and answered passes through Zapier.
 * **Canva**: needs an app of its own with a secret and Canva's check (https://www.canva.dev/docs/apps/mcp/access/). **Dropbox**: only the apps it names.

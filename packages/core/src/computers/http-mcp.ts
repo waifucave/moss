@@ -28,7 +28,7 @@ import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { McpChannel, PluginHost } from "../contracts/plugin-host";
 import type { Contribution, PluginRegistry } from "../contracts/plugin-registry";
 import type { Secret } from "../contracts/secret-store";
-import type { ConnectorAuth, ConnectorSignIns } from "../agent/mcp/connector-sign-in";
+import type { ConnectorAuth, ConnectorSignIns, ConnectorApp } from "../agent/mcp/connector-sign-in";
 import { currentHeaders } from "../agent/mcp/current-protocol";
 import { localHostName, type PlatformFetch } from "../plugin-host/pinned-fetch";
 
@@ -44,6 +44,7 @@ interface HttpEntry {
   name?: string;
   url: string;
   headers?: Record<string, string>;
+  oauth?: { clientId: string; clientSecret?: string; scopes?: string[]; issuer: string; callbackPort?: number };
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -78,7 +79,7 @@ export class HttpMcpOpener implements Pick<PluginHost, "openMcp"> {
     if (typeof entry.url !== "string") throw new ContractError("invalid", `${pluginId}'s MCP server ${server} has no url`);
     // The secrets it names, fetched now and kept only in the filled values.
     const names = new Set<string>();
-    for (const v of [entry.url, ...Object.values(entry.headers ?? {})]) {
+    for (const v of [entry.url, ...Object.values(entry.headers ?? {}), ...(entry.oauth === undefined ? [] : [entry.oauth.clientId, entry.oauth.clientSecret ?? ""])]) {
       const parsed = parseInterpolation(v);
       if (!parsed.ok) throw new ContractError("invalid", `${pluginId}'s MCP server ${server}: ${parsed.error}`);
       for (const p of parsed.parts) {
@@ -103,9 +104,13 @@ export class HttpMcpOpener implements Pick<PluginHost, "openMcp"> {
     };
     let url: URL;
     let headers: Record<string, string>;
+    let app: ConnectorApp | undefined;
     try {
       url = new URL(interpolate(entry.url, fill));
       headers = Object.fromEntries(Object.entries(entry.headers ?? {}).map(([k, v]) => [k, interpolate(v, fill)]));
+      const o = entry.oauth, secret = /^\$\{secret:(.+)\}$/.exec(o?.clientSecret ?? "")?.[1];
+      // A secret nobody entered is none: many apps have none.
+      if (o !== undefined) app = { clientId: interpolate(o.clientId, fill).trim(), issuer: o.issuer, ...(o.scopes === undefined ? {} : { scopes: o.scopes }), ...(o.callbackPort === undefined ? {} : { callbackPort: o.callbackPort }), ...(secret !== undefined && secrets.has(secret) ? { secret: secrets.get(secret)! } : {}) };
     } catch (err) {
       // Which value is missing, never the values.
       throw new ContractError("failed", `${pluginId}'s MCP server ${server} can't open: ${err instanceof Error ? err.message : "its url or headers don't fill"}`);
@@ -117,7 +122,7 @@ export class HttpMcpOpener implements Pick<PluginHost, "openMcp"> {
       throw new ContractError("refused", `${pluginId}'s MCP server ${server}: only https reaches a remote server (plain http only a local name such as localhost)`);
     }
     if (url.username !== "" || url.password !== "") throw new ContractError("refused", `${pluginId}'s MCP server ${server}: its url carries a user name or password`);
-    const auth = this.#o.signIns?.auth(pluginId, server, url.toString(), headers);
+    const auth = this.#o.signIns?.auth(pluginId, server, url.toString(), headers, app);
     return new HttpChannel({ url, headers, ...(auth === undefined ? {} : { auth }), fetch: local ? this.#o.localFetch : this.#o.fetch, label: `${pluginId}/${server}`, ...(this.#o.log ? { log: this.#o.log } : {}) });
   }
 }

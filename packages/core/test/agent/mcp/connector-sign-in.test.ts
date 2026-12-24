@@ -344,3 +344,32 @@ describe("the session's card", () => {
     expect(JSON.stringify(next.fields.what)).toContain("If it gives out a key or token");
   }, 60_000);
 });
+
+describe("a service that lets only registered apps in", () => {
+  const port = 20_000 + Math.floor(Math.random() * 20_000), ways = [`http://127.0.0.1:${port}/callback`];
+  const own = (secret?: string) => ({ clientId: "own-app", ...(secret === undefined ? {} : { secret }), scopes: ["read"], issuer: SITE, callbackPort: port });
+
+  test("it signs in with the person's own app, its secret kept where the sign-ins are and sent to that service alone", async () => {
+    const w = await world({ as: { dcr: false, preregistered: [{ clientId: "own-app", clientSecret: "dummy-secret-1", redirectUris: ways }] } });
+    w.signIns.auth(ID, "notes", URL_, {}, own("dummy-secret-1"));
+    const { authorizeUrl } = await w.signIns.signIn(ID, "notes");
+    expect(new URL(authorizeUrl).searchParams.get("client_id")).toBe("own-app");
+    await w.browser(authorizeUrl);
+    expect(await until("its tools", () => w.tools())).toEqual(["whoami", "step_up"]);
+    expect([await w.quiet(), JSON.stringify([w.lines, w.events]).includes("dummy-secret-1")]).toEqual([true, false]);
+  }, 60_000);
+
+  test("one with no secret signs in with its id alone", async () => {
+    const w = await world({ as: { dcr: false, preregistered: [{ clientId: "own-app", redirectUris: ways }] } });
+    w.signIns.auth(ID, "notes", URL_, {}, own());
+    await w.browser((await w.signIns.signIn(ID, "notes")).authorizeUrl);
+    expect(await until("its tools", () => w.tools())).toEqual(["whoami", "step_up"]);
+  }, 60_000);
+
+  test("a sign-in service that isn't the one the plugin names gets no secret", async () => {
+    const w = await world({ as: { dcr: false, preregistered: [{ clientId: "own-app", clientSecret: "dummy-secret-1", redirectUris: ways }] } });
+    w.signIns.auth(ID, "notes", URL_, {}, { ...own("dummy-secret-1"), issuer: "https://elsewhere.example" });
+    await expect(w.signIns.signIn(ID, "notes")).rejects.toThrow("couldn't start");
+    expect(w.service.tokenPosts).toEqual([]);
+  }, 60_000);
+});

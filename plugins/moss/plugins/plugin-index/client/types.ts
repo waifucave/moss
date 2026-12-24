@@ -106,7 +106,7 @@ export interface PopularPlugin {
   /** The plugin it is added as. */
   plugin?: string;
   /** Undefined: not added. */
-  step?: "asking" | "ok" | "sign-in" | "signing-in" | "added";
+  step?: "set-up" | "asking" | "ok" | "sign-in" | "signing-in" | "added";
   /** Why the last press didn't work. */
   failed?: string;
 }
@@ -158,6 +158,8 @@ export interface PluginDetailView extends InstalledPlugin {
   tools: string[];
   /** Its MCP servers, by name. */
   servers: string[];
+  /** What the person does before it works, one step each. */
+  guide?: { text: string; url?: string }[];
   settings: DetailSetting[];
   signIns: DetailSignIn[];
   /** A local server's plugin: whether it answers now, and how many models it lists. */
@@ -237,6 +239,8 @@ export interface DetailProps {
   onRemoveWithData?: () => void;
   /** Opens the app's own key dialog for a secret setting or a key sign-in. */
   onKey: (target: { key: string } | { index: number }) => void;
+  /** Opens a page in the person's browser. */
+  onOpenLink?: (url: string) => void;
   onSignIn: (index: number) => void;
   onSignOut: (index: number) => void;
   /** Holds its updates back on this computer (none offered), or lets them through (an index or npm plugin's). */

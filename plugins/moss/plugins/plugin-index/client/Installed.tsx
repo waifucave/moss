@@ -167,6 +167,8 @@ function Popular({ c, props }: { c: PopularPlugin; props: InstalledProps }) {
   const plugin = c.plugin;
   const next = c.step === undefined || c.step === "asking" ? (
     <button type="button" className="cl-plugin-index__button" aria-label={S.connectName(c.name)} disabled={c.step === "asking" || props.onConnect === undefined} onClick={() => props.onConnect?.(c.id)}>{S.connect}</button>
+  ) : c.step === "set-up" && plugin !== undefined ? (
+    <button type="button" className="cl-plugin-index__button" aria-label={S.setUpName(c.name)} onClick={() => props.onOpen(plugin)}>{S.setUp}</button>
   ) : c.step === "sign-in" || c.step === "signing-in" ? (
     <button type="button" className={c.step === "sign-in" ? "cl-plugin-index__install" : "cl-plugin-index__button"} aria-label={S.signInName(c.name)} onClick={() => props.onSignIn?.(c.id)}>{S.signIn}</button>
   ) : plugin !== undefined && (
@@ -373,7 +375,7 @@ export function Detail(props: DetailProps) {
             </button>
           )}
         </div>
-        {!p.notYet && (
+        {!p.notYet && !p.id.includes("/") && (
           <div className="cl-plugin-index__action-group" data-destructive="">
             <button type="button" className="cl-plugin-index__button" data-tone="danger" onClick={props.onRemove}>
               {S.remove}
@@ -500,6 +502,14 @@ export function Detail(props: DetailProps) {
               ))}
             </ul>
           )}
+        </Section>
+      )}
+
+      {p.guide !== undefined && (
+        <Section title={S.guide}>
+          <ol className="cl-plugin-index__facts" data-guide="">
+            {p.guide.map((g) => <li key={g.text}>{g.text}{g.url !== undefined && <>{" "}<button type="button" className="cl-plugin-index__link" data-guide-page={g.url} onClick={() => props.onOpenLink?.(g.url!)}>{S.guideOpen}</button></>}</li>)}
+          </ol>
         </Section>
       )}
 

@@ -63,7 +63,9 @@ describe("connecting one of the person's own apps", () => {
     }
     const c = partCard("moss/mac-calendar", "Studio", { by: "The bot Luna", why: "To look when you are free.", session: "s_1", bot: "luna" });
     expect([c.session, c.bot, (c.fields.reason as { text: string }).text]).toEqual(["s_1", "luna",
-      "Luna: “To look when you are free.” Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. macOS asks next on Studio: choose Allow Full Access for MOSS Connect."]);
+      "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. macOS asks next on Studio: choose Allow Full Access for MOSS Connect."]);
+    // What for is on the card all the same, behind what it shows first.
+    expect(c.fields.detail).toEqual({ type: "rows", rows: [{ label: "Wanted by", value: "The bot Luna", name: true }, { label: "What for", value: "To look when you are free.", name: true }] });
     // Full Disk Access reaches further than the messages, and the card says so.
     expect((partCard("moss/mac-message-history", "Studio", undefined).fields.reason as { text: string }).text).toContain("reaches further than messages, to all your files");
   });

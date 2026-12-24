@@ -3,7 +3,7 @@
 // (`plugin.install`, user-only: the `moss` layer's call is the user's, §5.5). An install starts with the plugin's
 // OK, a sealed card the core raises; the page says the plugin waits on it. Opened from a placeholder, `params.spot`
 // and `params.key` say what the user is looking for, and the first search is for the key.
-import { useCore, useKept } from "@waifucave/moss-plugin-sdk/ui";
+import { useCore, useKept, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { type CoreAnswers, type TypedCore, typedCore } from "./core-answers";
 import type { IndexEntryView, IndexView, PluginDetail, PluginSummary } from "@waifucave/moss-plugin-sdk";
 import { plain } from "./local";
@@ -210,7 +210,7 @@ export function toDetail(
   icons: Readonly<Record<string, string>> = {},
 ): PluginDetailView {
   const [base] = toInstalled([{ ...d, parent: undefined } as PluginSummary], lang, icons);
-  const m = d.manifest as { description?: unknown; contributes?: { mcpServers?: Record<string, { tools?: Record<string, unknown> }>; agents?: unknown[] } };
+  const m = d.manifest as { description?: unknown; guide?: { text: unknown; url?: string }[]; contributes?: { mcpServers?: Record<string, { tools?: Record<string, unknown> }>; agents?: unknown[] } };
   // Its agent definitions (the manifest's `agents`: an entry with its name, or a file by its path), as its OK says.
   const agents = (m.contributes?.agents ?? []).flatMap((a) => {
     if (typeof a === "string") return [a.replace(/^.*\//, "").replace(/\.md$/, "").slice(0, 80)];
@@ -238,6 +238,7 @@ export function toDetail(
     ...(more.parts !== undefined && more.parts.length > 0 ? { parts: more.parts } : {}),
     tools: [...servers.flatMap(([, s]) => Object.keys(s.tools ?? {})), ...(more.childTools ?? [])],
     servers: servers.filter(([, s]) => Object.keys(s.tools ?? {}).length === 0).map(([name]) => name),
+    ...(m.guide === undefined ? {} : { guide: m.guide.map((g) => ({ text: plain(g.text as never, lang), ...(g.url === undefined ? {} : { url: g.url }) })) }),
     settings: (more.settings ?? []).filter((s) => s.hidden !== true).map((s) => toDetailSetting(s, lang)),
     signIns: (more.auth ?? []).filter((a) => a.method !== "core").map((a) => ({
       index: a.index,
@@ -281,6 +282,7 @@ const EXTRA_MS = 6_000;
 
 export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   const core = typedCore(useCore());
+  const openLink = useOpenLink();
   const TABS: PluginsTab[] = ["installed", "add", "updates", "find", "indexes"];
   // The tab and the open plugin are the user's place: kept across a reload of the window's document (installing,
   // turning on or updating a plugin with its own layer loads it again). Kept per route, so a link that names its own
@@ -515,7 +517,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
 
   const failedAt = (id: string) => (connectFailed[id] !== undefined ? { failed: connectFailed[id]! } : {});
   // The person's own apps on a Mac: calendar, mail and messages stand first, the rest after the makers' services.
-  const own = parts.map((p): PopularPlugin => ({ id: p.id, name: p.name, about: p.about, site: S.popularPart, limit: p.asks, plugin: p.plugin, ...(connecting[p.id] !== undefined ? { step: "asking" } : p.on ? { step: "added" } : {}), ...failedAt(p.id) }));
+  const own = parts.map((p): PopularPlugin => ({ id: p.id, name: p.name, about: p.about, site: p.setUp === true ? S.popularSetUp : S.popularPart, limit: p.asks, plugin: p.plugin, ...(connecting[p.id] !== undefined ? { step: "asking" } : p.on ? { step: "added" } : p.setUp === true ? { step: "set-up" } : {}), ...failedAt(p.id) }));
   const services = known.map((c): PopularPlugin => {
     const plugin = c.plugin;
     const row = plugin === undefined ? undefined : installed?.find((p) => p.id === plugin);
@@ -764,6 +766,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
             if ((r as { applied?: unknown }).applied !== false) setOpen(null);
             return r;
           }, S.removeAsked)}
+          onOpenLink={(url) => void openLink(url)}
           onKey={(target) => act(() => core.call("ui.secret", { id, ...target } as never))}
           onSignIn={(index) => act(() => signIn(id, index))}
           onSignOut={(index) => act(() => core.call("plugin.auth.signOut", { id, index }), S.signOutAsked)}

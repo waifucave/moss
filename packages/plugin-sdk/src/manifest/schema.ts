@@ -164,6 +164,11 @@ export const McpServerSchema = z.strictObject({
   env: z.record(utf16(256, 1), utf16(8192)).optional(),
   url: Url.optional(),
   headers: z.record(utf16(256, 1), utf16(8192)).optional(),
+  /** `http` only: a server that lets only registered apps sign in. The app's id (the person's own, as a rule: `${setting:…}`), its secret where it
+   *  has one (`${secret:…}` alone), what the sign-in asks for, and the one sign-in service both may be sent to. MOSS's own plugins alone: no OK card
+   *  says it. */
+  oauth: z.strictObject({ clientId: utf16(512, 1), clientSecret: utf16(128, 1).regex(/^\$\{secret:[A-Za-z0-9_.-]+\}$/).optional(), scopes: z.array(utf16(300, 1)).min(1).max(32).optional(), issuer: Url,
+    /** Where the maker takes one fixed way back alone: the port of it on this computer. */ callbackPort: z.number().int().min(1024).max(65535).optional() }).optional(),
   /** Per tool, `preload` or `on-demand`; `"*"` sets the default for the rest (§6.7). */
   tools: z.record(utf16(64, 1), z.enum(["preload", "on-demand"])).optional(),
   /** The tools of this server that only read (lane C's ask): named on the OK card, and only as that card shows them, a
@@ -646,6 +651,8 @@ export const ManifestSchema = z.strictObject({
   /** They gate the plugin API; they are not containment (§5.4). */
   capabilities: z.array(utf16(300, 1)).max(256).optional(),
   settings: z.record(SettingKey, SettingSchema).optional(),
+  /** What the person does before it works, one step each (`url`: the page it is done on): a numbered list on its own page. */
+  guide: z.array(z.strictObject({ text: Text, url: Url.optional() })).min(1).max(16).optional(),
   /** Sign-ins for the plugin's own service (§5.1). */
   auth: z.array(AuthSchema).max(32).optional(),
   /** Runs add-ons of its own, in a format it chooses (§5.4). */

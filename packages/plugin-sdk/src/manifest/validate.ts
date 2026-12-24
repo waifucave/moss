@@ -1137,9 +1137,9 @@ function checkEntry(f: Findings, key: CoreContributionKey, e: Record<string, unk
     case "mcpServers": {
       const type = e.type as string;
       const forbidden: Record<string, string[]> = {
-        stdio: ["url", "headers", "perComputer"],
+        stdio: ["url", "headers", "oauth", "perComputer"],
         http: ["command", "args", "env", "perComputer"],
-        host: ["command", "args", "env", "url", "headers"],
+        host: ["command", "args", "env", "url", "headers", "oauth"],
       };
       for (const field of forbidden[type] ?? []) {
         if (e[field] !== undefined) {
@@ -1149,6 +1149,10 @@ function checkEntry(f: Findings, key: CoreContributionKey, e: Record<string, unk
       }
       if (type === "stdio" && e.command === undefined) {
         f.error("entry", "server_fields", at, "a `stdio` server needs a `command`");
+        return false;
+      }
+      if (isObject(e.oauth) && ctx.bundled !== true) {
+        f.error("entry", "server_oauth_own", [...at, "oauth"], "`oauth` is for MOSS's own plugins; a server that lets apps register by themselves needs none, and one that takes a key gets it in `headers`");
         return false;
       }
       if (type === "http" && e.url === undefined) {
@@ -1181,6 +1185,7 @@ function checkEntry(f: Findings, key: CoreContributionKey, e: Record<string, unk
       if (Array.isArray(e.args)) e.args.forEach((a, i) => { ok = checkInterpolated(f, [...at, "args", i], a, false, stdio, helper) && ok; });
       if (isObject(e.env)) for (const [k, v] of Object.entries(e.env)) ok = checkInterpolated(f, [...at, "env", k], v, true, stdio, helper) && ok;
       if (isObject(e.headers)) for (const [k, v] of Object.entries(e.headers)) ok = checkInterpolated(f, [...at, "headers", k], v, true) && ok;
+      if (isObject(e.oauth)) ok = checkInterpolated(f, [...at, "oauth", "clientId"], e.oauth.clientId, false) && checkInterpolated(f, [...at, "oauth", "clientSecret"], e.oauth.clientSecret, true) && ok;
       return ok;
     }
     case "agentBackends": {
