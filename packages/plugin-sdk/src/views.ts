@@ -63,6 +63,7 @@ export type SessionView = {
   attachedComputer?: string;
   level?: string;
   definition?: string;
+  queued?: number;
   needsYou?: {
     cards: number;
     questions: number;
@@ -105,6 +106,7 @@ export type SessionView = {
   }[];
   icon?: string;
   sideOf?: string;
+  branchOf?: string;
 };
 
 export type ArchivedSessionView = {

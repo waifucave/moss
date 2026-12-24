@@ -69,15 +69,25 @@ describe("the text agrees with `moss mcp serve --help`", () => {
 
 describe("the section", () => {
   test("with a command: it is the command, in every setup, and the one sentence is there", () => {
-    const { container } = render(<DelegationView command="/home/a/.moss/bin/daemon/moss-core" copy={() => undefined} />);
+    const copied: string[] = [];
+    const { container } = render(<DelegationView command="/home/a/.moss/bin/daemon/moss-core" copy={(t) => { copied.push(t); }} />);
     expect(screen.getByText("Any app you run on this environment can use these commands as you.")).toBeTruthy();
     const text = container.textContent ?? "";
     expect(text).toContain("/home/a/.moss/bin/daemon/moss-core mcp serve");
-    expect(text).toContain(`"command": "/home/a/.moss/bin/daemon/moss-core"`);
+    // A setup of several lines is copied, not shown: its row says which file it goes in.
+    fireEvent.click(screen.getByLabelText("Copy Cursor"));
+    expect(copied[0]).toContain(`"command": "/home/a/.moss/bin/daemon/moss-core"`);
+    expect([text.includes("mcpServers\": {"), text.includes("~/.cursor/mcp.json"), container.querySelector("pre, code, ul")]).toEqual([false, true, null]);
     expect(text).toContain("/home/a/.moss/bin/daemon/moss-core task start --bot");
     expect(text).not.toContain("must be on your PATH");
     for (const name of ["Claude Desktop", "Claude Code", "Cursor", "Codex", "VS Code"]) expect(container.querySelector(`[data-block="${name}"]`)).not.toBeNull();
-    expect(text).toContain("also put a moss command on the PATH");
+    // What is useful and not needed is behind the question marks.
+    const [can, path] = screen.getAllByLabelText("More about this");
+    fireEvent.focus(can!);
+    expect(screen.getByRole("tooltip").textContent).toContain("List your coding agents · Ask a bot something");
+    fireEvent.blur(can!);
+    fireEvent.focus(path!);
+    expect(screen.getByRole("tooltip").textContent).toContain("also put a moss command on the PATH");
   });
   test("without one: plain moss, and it says it must be on the PATH", () => {
     const { container } = render(<DelegationView copy={() => undefined} />);
@@ -90,7 +100,7 @@ describe("the section", () => {
     expect(byId("claude-code").text).toBe(`claude mcp add --transport stdio moss -- ${SAMPLE} mcp serve`);
     expect(appConfigs("/Users/a b/moss-core").find((c) => c.id === "claude-code")!.text).toContain(`-- "/Users/a b/moss-core" mcp serve`);
   });
-  test("a copy button hands over exactly the shown text", () => {
+  test("a copy button hands over exactly its app's text", () => {
     const copied: string[] = [];
     render(<DelegationView command={SAMPLE} copy={(t) => { copied.push(t); }} />);
     fireEvent.click(screen.getByLabelText("Copy Codex"));
@@ -126,7 +136,7 @@ describe("the look", () => {
     for (const file of ["src/DelegationView.tsx", "src/gallery.tsx", "client/index.tsx", "client/entries.tsx"]) {
       for (const [, prop] of readFileSync(join(root, file), "utf8").matchAll(/var\(\s*(--moss-[a-z0-9-]+)/g)) named.push(prop!);
     }
-    expect(named).toContain("--moss-color-raised");
+    expect(named).toContain("--moss-color-hairline");
     expect(named.filter((prop) => !known.has(prop))).toEqual([]);
   });
 });

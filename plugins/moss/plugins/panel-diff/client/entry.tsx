@@ -7,7 +7,7 @@
 import { useCore, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { DiffLayoutSwitch, DiffPanel, DiffTitle } from "./DiffPanel";
+import { DiffFiles, DiffLayoutSwitch, DiffPanel, DiffShows, DiffTitle } from "./DiffPanel";
 import { S } from "./strings";
 import { turnFiles, type KeptEdit, type MadeEdit } from "./turn";
 import type { DiffFile, DiffLayout } from "./types";
@@ -24,16 +24,6 @@ export interface DiffEntryProps {
 /** The most calls one read names. */
 const CALLS_MAX = 500;
 
-function ShowSwitch({ whole, onChange }: { whole: boolean; onChange: (whole: boolean) => void }) {
-  return (
-    <div className="cl-diff-switch" role="radiogroup" aria-label={S.shows}>
-      {[false, true].map((w) => (
-        <button key={String(w)} type="button" role="radio" aria-checked={whole === w} className="cl-diff-switch__option" onClick={() => onChange(w)}>{w ? S.showSession : S.showTurn}</button>
-      ))}
-    </div>
-  );
-}
-
 /** The most of the files asked for that open at once. */
 const OPENED_MAX = 10;
 
@@ -45,6 +35,7 @@ export function DiffEntry({ props }: { props: DiffEntryProps }) {
   const core = useCore();
   const api = usePluginApi();
   const [layout, setLayout] = useState<DiffLayout>("unified");
+  const [goTo, setGoTo] = useState<{ path: string } | undefined>(undefined);
   const [target, setTarget] = useState<string | undefined>(undefined);
   const [base, setBase] = useState<string | undefined>(undefined);
   // What the session's row says of its work: another count, branch or turn's end reads the changes again.
@@ -64,6 +55,7 @@ export function DiffEntry({ props }: { props: DiffEntryProps }) {
   const ask = props.openChanges;
   useEffect(() => {
     if (ask === undefined) return;
+    setGoTo(undefined);
     setBase(undefined);
     setTarget(undefined);
   }, [ask?.n]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -112,21 +104,22 @@ export function DiffEntry({ props }: { props: DiffEntryProps }) {
   const its = asksTurn && turn?.n === ask.n ? turn : undefined;
   // Its own changes are on their way: nothing else is drawn in their place for a moment.
   if (asksTurn && its === undefined) return null;
-  const which = its !== undefined && its.files !== false ? <ShowSwitch whole={whole} onChange={setWhole} /> : null;
+  const which = its !== undefined && its.files !== false ? <DiffShows whole={whole} onChange={(w) => { setGoTo(undefined); setWhole(w); }} /> : null;
   if (its !== undefined && its.files !== false && !whole) {
     const at = ask!;
     return (
       <>
         <Header slot={props.header}>
-          <span className="cl-diff-title__what" title={S.turnLong}>{S.turn}</span>
-          <span className="cl-diff-title__push" />
           {which}
+          <span className="cl-diff-title__push" />
+          <DiffFiles files={its.files} onPick={(path) => setGoTo({ path })} />
           <DiffLayoutSwitch layout={layout} onChange={setLayout} />
         </Header>
         <DiffPanel
           key={`turn:${at.n}`}
           files={its.files}
           layout={layout}
+          {...(goTo !== undefined ? { goTo } : {})}
           initialOpen={at.file !== undefined ? [at.file] : its.files.slice(0, OPENED_MAX).map((f) => f.path)}
           {...(at.file !== undefined ? { inSight: at.file } : {})}
           {...(props.onOpenFile ? { onOpenFile: props.onOpenFile } : {})}
@@ -163,9 +156,9 @@ export function DiffEntry({ props }: { props: DiffEntryProps }) {
   return (
     <>
       <Header slot={props.header}>
-        <span className="cl-diff-title__what" title={S.whatLong}>{S.what}</span>
-        {diff.base !== "" && <DiffTitle base={diff.base} bases={diff.bases ?? []} onBase={setBase} target={diff.target} targets={diff.targets} onTarget={setTarget} />}
         {which}
+        {diff.base !== "" ? <DiffTitle base={diff.base} bases={diff.bases ?? []} onBase={setBase} target={diff.target} targets={diff.targets} onTarget={setTarget} what={S.whatLong} /> : <span className="cl-diff-title" />}
+        <DiffFiles files={diff.files} onPick={(path) => setGoTo({ path })} />
         <DiffLayoutSwitch layout={layout} onChange={setLayout} />
       </Header>
       <DiffPanel
@@ -173,6 +166,7 @@ export function DiffEntry({ props }: { props: DiffEntryProps }) {
         files={diff.files}
         layout={layout}
         initialOpen={opened}
+        {...(goTo !== undefined ? { goTo } : {})}
         {...(first !== undefined ? { inSight: first } : {})}
         {...(without.length > 0 ? { without: S.without(without) } : {})}
         {...(core && session ? { onSeen: seen, readLines: (path: string, from: number, to: number) => core.call("session.diffLines", { id: session, path, from, to, ...asked }) } : {})}

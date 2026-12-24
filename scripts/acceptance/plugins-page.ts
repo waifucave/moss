@@ -8,6 +8,8 @@ export type PluginsView = "installed" | "add" | "add:dev" | "updates" | "find" |
 export const PLUGINS_PAGE = "[data-plugins-view]";
 /** Which view is on, null in a document without the page. */
 export const PLUGINS_VIEW = `document.querySelector('${PLUGINS_PAGE}')?.getAttribute('data-plugins-view') ?? null`;
+/** The way back to every plugin, which each other view and a plugin opened has. */
+const BACK = ".cl-page__head [aria-label='All plugins']";
 /** A plugin's row menu, by its id. */
 export const pluginMenu = (id: string): string => `li[data-plugin=${JSON.stringify(id)}] [aria-haspopup=menu]`;
 
@@ -31,10 +33,20 @@ export async function pluginsView(on: { read: (js: string) => Promise<unknown>; 
     }
     throw new Error(`the Plugins page shows ${String(await on.read(PLUGINS_VIEW))}, not ${view}`);
   };
-  const now = await on.read(PLUGINS_VIEW);
+  // A plugin with a layer of its own that comes or goes loads the window again: for that moment there is no page, so neither a view nor a way back.
+  const standing = async (): Promise<unknown> => {
+    let view: unknown;
+    for (let i = 0; i < 120; i++) {
+      view = await on.read(PLUGINS_VIEW);
+      if (view != null || await on.read(`document.querySelector(${JSON.stringify(BACK)}) !== null || null`) === true) break;
+      await wait(250);
+    }
+    return view;
+  };
+  const now = await standing();
   if (now !== to) {
     if (now !== "installed") {
-      await on.press("the way back to all plugins", ".cl-page__head [aria-label='All plugins']");
+      await on.press("the way back to all plugins", BACK);
       await reach("installed");
     }
     if (to !== "installed") {

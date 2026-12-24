@@ -733,3 +733,60 @@ export async function browserDeviceStep(ctx: ExampleCtx, fixture: BrowserFixture
   if (seenFit === undefined || /Mobile/.test(seenFit.agent) || /Android/.test(seenFit.agent) || seenFit.mobile === "?1" || seenFit.mobile !== before!.mobile) fail(`at Fit the page reported ${fit} and the panel drew ${await panelState()}, but the server saw ${serverSaw()}, not the desktop's User-Agent with the desktop's Sec-CH-UA-Mobile (${before!.mobile || "none"})`);
   return `Phone in the panel's device menu: the page reported ${phone}; the panel drew ${drawnPhone}; the server saw mobile ${seenPhone!.mobile || "(no header)"} and platform ${seenPhone!.platform || "(no header)"} (…${seenPhone!.agent.slice(-40)}); Fit: the page reported ${fit}, the server saw mobile ${seenFit!.mobile || "(no header)"} (…${seenFit!.agent.slice(-40)})`;
 }
+
+/** What the panel shows live floats (row 48 of the owner's list), with the pages in the background host: the person's own presses in the
+ *  window. The sign in the panel's row makes the small window with the page's picture in it; a press on the picture leads back to the panel's
+ *  tab and ends it; the cross ends it. A headless run's window is never shown: what its page drew is read from its canvas. */
+export async function floatingPictureStep(ctx: ExampleCtx, session: string, fixture: BrowserFixture): Promise<string> {
+  const { cdp } = ctx;
+  if ((await pluginsListing(ctx, "js").catch(() => [])).length === 0) return "not run: no OpenSky plugin lists js in this run";
+  const opened = await callTurn(ctx, session, "js", { code: `const floated = await (await cua.browsers.get("builtin")).tabs.new(${JSON.stringify(fixture.url)}); for (const t of await cua.listTabs()) { if (t.id !== floated.id) await (await cua.getTab(t.id)).close(); } nodeRepl.write("open");` });
+  if (opened.result.isError) fail(`the page to float: ${opened.result.text.slice(0, 300)}`);
+  const inPanel = async <T>(js: string): Promise<T | undefined> => {
+    for (const d of await treeDocs(cdp)) {
+      const v = await cdp.evaluate(d.session, js).catch(() => undefined);
+      if (v !== null && v !== undefined && v !== false) return v as T;
+    }
+    return undefined;
+  };
+  const press = async (what: string, selector: string, text?: string, ms = 20_000) => {
+    const at = await until(what, ms, async () => {
+      for (const d of await treeDocs(cdp)) {
+        const c = await cdp.centerOf(d.session, selector, text).catch(() => undefined);
+        if (c !== undefined) return { session: d.session, c };
+      }
+      return undefined;
+    }, () => dumpFrames(cdp));
+    await cdp.click(at.session, at.c.x, at.c.y);
+    await sleep(700);
+  };
+  /** The small window's page, while there is one (a page that closed stays in the client's own list, so the browser is asked). */
+  const small = async (): Promise<string | undefined> => {
+    const { targetInfos } = await cdp.send<{ targetInfos: { targetId: string; url: string }[] }>("Target.getTargets");
+    const id = targetInfos.find((t) => t.url.endsWith("/float.html"))?.targetId;
+    return id === undefined ? undefined : [...cdp.frames.values()].find((f) => f.targetId === id)?.session;
+  };
+  await toCodingSession(cdp, session, press);
+  if ((await inPanel<boolean>("!!document.querySelector('.cl-panel__view[data-view=browser]:not([hidden])')")) === undefined) {
+    if ((await inPanel<boolean>("!!document.querySelector('button.cl-panel-toggle[aria-label=Browser]')")) === undefined) await press("the panel button (to show the shortcuts)", "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]");
+    await press("the Browser toggle", "button.cl-panel-toggle[aria-label=Browser]");
+  }
+  const float = async (): Promise<{ session: string; size: string }> => {
+    await press("the sign that floats the page", "[data-panel-float]:not(:disabled):not([aria-pressed=true])", undefined, 45_000);
+    const s = await until("the small window's page", 30_000, async () => small(), async () => `the panel says ${JSON.stringify(await inPanel("document.querySelector('.cl-panel-tabs__problem')?.textContent"))}`);
+    // The page is a white ground with words: its middle column holds light and dark, which an empty canvas doesn't.
+    const size = await until("the page's picture drawn in the small window", 30_000, async () => (await cdp.evaluate(s!, `(() => { const c = document.getElementById("picture"); if (c.width < 50 || c.height < 50) return null; const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let light = 0, dark = 0; for (let i = 0; i < d.length; i += 4) { if (d[i] > 230) light++; else if (d[i] < 90) dark++; } return light > 100 && dark > 5 ? c.width + "x" + c.height : null; })()`).catch(() => undefined)) as string | undefined ?? undefined);
+    return { session: s!, size: size! };
+  };
+  const pressIn = async (s: string, selector: string) => { const c = await cdp.centerOf(s, selector) ?? fail(`no ${selector} in the small window`); await cdp.click(s, c.x, c.y); };
+  const gone = (what: string) => until(what, 15_000, async () => ((await small()) === undefined ? true : undefined));
+  const first = await float();
+  await pressIn(first.session, "#back");
+  await gone("the small window gone after a press on its picture");
+  if ((await until("the panel back at the page", 15_000, async () => inPanel<boolean>("!!document.querySelector('.cl-panel__view[data-view=browser]:not([hidden])')"))) !== true) fail("the panel doesn't show the page after the press");
+  const second = await float();
+  await pressIn(second.session, "#close");
+  await gone("the small window gone after its cross");
+  await until("the sign ready again", 10_000, async () => inPanel<boolean>("!!document.querySelector('[data-panel-float]:not(:disabled):not([aria-pressed=true])')"));
+  return `the page floated twice (${first.size}); a press on it led back to the panel, its cross ended it`;
+}

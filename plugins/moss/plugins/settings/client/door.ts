@@ -34,6 +34,15 @@ export interface CodingProjectRow { project: string; name: string; file?: string
 export interface CodingTextOf { project?: string; note?: string }
 export interface SavedSecretRow { name: string; purpose: string; lastUsedHere: number | null }
 
+/** `others.look`'s answer for one agent, and one thing's of `others.take`. */
+export interface OtherAgentFoundRow {
+  agent: "claude-code" | "codex" | "opencode";
+  items: { id: string; kind: "instructions" | "connector" | "rule" | "skill"; name: string; about?: string; asksForKey?: true; here?: true }[];
+  not: { kind: "deny" | "ask" | "other"; what: string; why: string }[];
+  mode?: { was: string; near?: string };
+}
+export interface TakenRow { id: string; ok: boolean; card?: string; why?: string }
+
 /** Each change answers nothing when it is kept, or the short line to show (a card to answer); it rejects when it wasn't taken. */
 export interface SettingsDoor {
   environments: readonly ListedEnvironment[];
@@ -56,6 +65,9 @@ export interface SettingsDoor {
   codingProjects(): Promise<CodingProjectRow[]>;
   codingText(of: CodingTextOf): Promise<string>;
   setCodingText(of: CodingTextOf, text: string | null): Promise<void>;
+  /** What other coding agents have set up here, read at this call and not before; and taking over what was ticked. */
+  lookAtOthers(): Promise<OtherAgentFoundRow[]>;
+  takeOver(ids: readonly string[]): Promise<TakenRow[]>;
   secrets?: {
     list(): Promise<SavedSecretRow[]>;
     save(name: string, purpose: string, value: string): Promise<SavedSecretRow[]>;
@@ -82,6 +94,8 @@ export function settingsDoor(call: SettingsCall, o: { environments: readonly Lis
     codingProjects: async () => ((await call("coding.list", {})) as { projects: CodingProjectRow[] }).projects,
     codingText: async (of) => ((await call("coding.get", of)) as { text: string }).text,
     setCodingText: async (of, text) => { await call("coding.set", { ...of, text }); },
+    lookAtOthers: async () => ((await call("others.look", {})) as { found: OtherAgentFoundRow[] }).found,
+    takeOver: async (ids) => { const { done } = (await call("others.take", { ids })) as { done: TakenRow[] }; await o.changed(); return done; },
     mutes: async () => ((await call("notify.mutes", {})) as { muted: string[] }).muted,
     setMuted: async (pluginId, muted) => { await call("notify.setMuted", { pluginId, muted }); },
     removePlugin: (id) => change("plugin.remove", { id }),

@@ -118,7 +118,7 @@ export const shellStories: Story[] = [
   {
     id: "shell/toggles",
     title: "The bar with the panel closed",
-    notes: "The four shortcuts in full (Terminal, Changes, Files, Browser) and the one panel button. With the panel open the shortcuts are not drawn.",
+    notes: "The four shortcuts in full (Terminal, Changes, Files, Browser) and the one panel button. With the panel open none of them is drawn here: the panel button stands at the end of the panel's own row.",
     width: 320,
     subject: ".cl-panel-toggles [data-shortcut]",
     render: () => <Toggles kind="coding" shown={false} />,
@@ -129,7 +129,7 @@ export const shellStories: Story[] = [
     notes: "The browser shortcut only (the terminal, changes and files belong to coding sessions), and the panel button.",
     width: 320,
     subject: ".cl-panel-toggles [data-panel-button]",
-    render: () => <Toggles kind="bot" shown />,
+    render: () => <Toggles kind="bot" shown={false} />,
   },
   {
     id: "shell/empty",

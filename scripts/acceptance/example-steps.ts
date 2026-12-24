@@ -709,17 +709,19 @@ async function slashCommand(ctx: ExampleCtx, name: string, arg: string, pluginNa
   await focusBox();
   await cdp.evaluate(box, "document.querySelector('.cl-composer textarea').select()");
   await cdp.send("Input.insertText", { text: "/" }, box);
-  const listShown = async () => String(await cdp.evaluate(box, "(document.querySelector('.cl-composer__slash') || {}).innerText || 'no list'").catch(() => "gone")).replace(/\s+/g, " ").slice(0, 300);
-  await until(`the slash menu's /${name}`, 15_000, async () => {
-    const rows = JSON.parse(String(await cdp.evaluate(box, "JSON.stringify([...document.querySelectorAll('.cl-composer__slash [role=option]')].map((e) => (e.innerText || '').replace(/\\s+/g, ' ').trim()))"))) as string[];
-    return rows.some((t) => t.startsWith(`/${name}`) && t.includes(pluginName)) ? true : undefined;
-  }, listShown);
+  const listShown = async () => String(await cdp.evaluate(box, "(document.querySelector('.cl-slash') || {}).innerText || 'no list'").catch(() => "gone")).replace(/\s+/g, " ").slice(0, 300);
+  const listed = async () => JSON.parse(String(await cdp.evaluate(box, "JSON.stringify([...document.querySelectorAll('.cl-slash [role=option]')].map((e) => (e.innerText || '').replace(/\\s+/g, ' ').trim()))"))) as string[];
+  await until("the slash menu", 15_000, async () => ((await listed()).includes("All commands") ? true : undefined), listShown);
   await focusBox();
   await cdp.send("Input.insertText", { text: `${name} ${arg}` }, box);
   await sleep(300);
   const typed = String(await cdp.evaluate(box, "document.querySelector('.cl-composer textarea').value").catch(() => "?"));
   if (typed !== `/${name} ${arg}`) fail(`the composer holds "${typed.slice(0, 80)}", not the line typed (/${name} ${arg})`);
-  const item = await cdp.centerOf(box, ".cl-composer__slash-item", `/${name}`);
+  await until(`the slash menu's /${name}`, 15_000, async () => {
+    const note = String(await cdp.evaluate(box, "(document.querySelector('.cl-slash__note, .cl-slash__foot') || {}).innerText || ''"));
+    return (await listed()).includes(name) && note.includes(pluginName) ? true : undefined;
+  }, listShown);
+  const item = await cdp.centerOf(box, ".cl-slash__row", name);
   if (item === undefined) fail(`the menu has no /${name} row after typing (${await listShown()})`);
   await cdp.click(box, item!.x, item!.y);
   const result = await until(`/${name}'s result by the composer`, 20_000, async () => {

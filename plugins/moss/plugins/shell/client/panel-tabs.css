@@ -64,25 +64,53 @@
   color: var(--moss-color-text);
 }
 
-/* The full-area button: the last thing in the row, at its right end. It sticks there while the tabs scroll, so it is reachable
-   however many tabs there are; the row's ground under it keeps a tab scrolling past from showing through. Only the column has
-   it: a drawer, a float or a sheet already covers what it covers. */
-.cl-panel-tabs__expand {
+/* The row's right end: the front tab's own buttons, then float, full area and hide, spaced as the bar's own signs. It sticks there while
+   the tabs scroll, so all of it is reachable however many tabs there are; the row's ground under it keeps a tab scrolling past from
+   showing through. The last sign, hide, stands exactly where the bar's sign for the panel stands while the panel is closed. */
+.cl-panel-tabs__end {
   position: sticky;
   right: 0;
   display: inline-flex;
   flex: none;
   align-items: center;
-  justify-content: center;
-  width: var(--moss-control-tab-height);
-  height: var(--moss-control-tab-height);
+  gap: 4px;
   margin-left: auto;
+  background: var(--moss-color-surface);
+}
+
+/* The open panel says itself that it is open: its sign has no ground at rest, as its neighbours. */
+.cl-panel-tabs__end > .cl-panel-toggle:not(:hover) {
+  background: transparent;
+}
+
+/* Full area only in the column: a drawer, a float or a sheet already covers what it covers. */
+.cl-panel-tabs__expand {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: none;
-  border-radius: var(--moss-control-tab-radius);
-  background: var(--moss-color-surface);
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
   color: var(--moss-color-text-secondary);
   cursor: pointer;
+}
+
+/* The front tab's own buttons, before it, parted by a line. */
+.cl-panel-tabs__tools:not(:empty) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-right: 4px;
+  padding-right: 8px;
+  background: linear-gradient(var(--moss-color-hairline-raised), var(--moss-color-hairline-raised)) right / var(--moss-line-width) 16px no-repeat;
+}
+
+.cl-panel-tabs__tools:empty {
+  display: none;
 }
 
 .cl-panel-tabs__expand:hover:not(:disabled),
@@ -98,6 +126,23 @@
 
 .cl-window:not([data-panel-mode="column"]) .cl-panel-tabs__expand {
   display: none;
+}
+
+/* The sign that floats what the panel shows: as it is while the small window is there. */
+.cl-panel-tabs__float:disabled svg {
+  opacity: 0.6;
+}
+
+.cl-panel-tabs__float[aria-pressed="true"] {
+  color: var(--moss-color-text);
+}
+
+.cl-panel-tabs__problem {
+  flex: none;
+  align-self: center;
+  margin: 0 var(--moss-space-s);
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-label);
 }
 
 /* The options page: every panel the session can open, one press each, in the middle of the panel: rows of 32 in a column of 256, 8 apart,
