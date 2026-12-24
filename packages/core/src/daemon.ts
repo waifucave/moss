@@ -4344,6 +4344,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     void mossServer?.coreEvent({ type: "secret_prompts_changed", ts: Date.now() });
   });
   // The person's lists beside the settings list (Settings reads them again on the same event): no values in it.
+  /** What MOSS's window keeps itself, one of them set first; undefined while it is closed. */
+  const windowSettings: NonNullable<SettingsTools["window"]> = async (set) => {
+    const app = mossServer?.connections().find((c) => c.role === "app" && c.program === "moss");
+    if (!app) return undefined;
+    const r = SETTINGS_LIST_METHODS.appWindowSettings.result.safeParse(await mossServer!.ask(app, "app.windowSettings", set ? { set } : {}, 10_000).catch(() => undefined));
+    return r.success ? r.data.settings : undefined;
+  };
   const listChanged = (what: "reads" | "secrets" | "mutes" | "neighbours") => {
     const computer = daemonParts?.node?.registry.self().name;
     // A relay or a point's filler may also be an entry of the list.
@@ -6200,7 +6207,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const granted = (ctx: BotSessionContext) => ctx.kind === "bot" && managesSettings(side()?.bots.records?.get(ctx.botId));
         const setupTools = (ctx: BotSessionContext, origin: SettingsTools["origin"], started?: SettingsTools["started"]) => {
           if (!granted(ctx) || !broker) return [];
-          const deps: SettingsTools = {
+          const deps: SettingsTools & { bot: string } = {
             bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, ...(started ? { started } : {}),
             nameOf: (kind, id) => {
               const n = kind === "bot" ? side()?.bots.records?.get(id)?.name : kind === "plugin" ? registry?.get(id)?.name : side()?.host.get(id)?.title;
@@ -6215,12 +6222,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               if (!app) return { ok: false };
               return mossServer!.ask(app, "app.setupStep", params, 45_000);
             },
-            window: async (set) => {
-              const app = mossServer?.connections().find(c => c.role === "app" && c.program === "moss");
-              if (!app) return undefined;
-              const r = SETTINGS_LIST_METHODS.appWindowSettings.result.safeParse(await mossServer!.ask(app, "app.windowSettings", set ? { set } : {}, 10_000).catch(() => undefined));
-              return r.success ? r.data.settings : undefined;
-            },
+            window: windowSettings,
           };
           return [...settingsTools(deps), secretsTool(deps, {
             prompts: secretPrompts, computer: ctx.computer, blocked: () => dangerousDomainsAdded() ?? [],
@@ -7164,6 +7166,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           },
           sessionStart: ({ title, ...params }, by) => agentCalls["agent.start"]!(params, { caller: { kind: "user", client: "app" }, by, named: title === undefined ? {} : { title } }) as Promise<{ session: string }>,
           proposals: () => proposals,
+          // Its `Settings`: the default bot's own tools for them, with its cards; the levels, the secrets and `SettingsAction` stay the person's.
+          settings: (session, { origin, started }) => {
+            const broker = daemonParts?.broker, bots = daemonParts?.bots;
+            return broker === undefined ? [] : settingsTools({
+              session, home: mossHome, origin, ...(started === undefined ? {} : { started: () => started }), granted: () => true, routines: () => undefined,
+              nameOf: (kind, id) => {
+                const n = kind === "bot" ? bots?.bots.records?.get(id)?.name : kind === "plugin" ? partsRegistry?.registry.get(id)?.name : bots?.host.get(id)?.title;
+                return typeof n === "string" ? n.trim() || undefined : n?.en;
+              },
+              list: settingsListWire.list, changed: listChanged, window: windowSettings, step: async () => ({ ok: false }), dispatch: async () => { throw new Error("not from here"); },
+              request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
+            });
+          },
           // MOSS's list, the project's and the person's additions to it, and the web plugin's own setting: what its WebFetch never reads.
           closedSite: (url, root) => {
             let more: unknown;

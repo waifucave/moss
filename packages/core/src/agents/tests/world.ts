@@ -88,6 +88,7 @@ export interface WorldOptions {
   sessionCalls?: AgentManagerOptions["sessionCalls"];
   sessionStart?: AgentManagerOptions["sessionStart"];
   workspace?: AgentManagerOptions["workspace"];
+  settings?: AgentManagerOptions["settings"];
   /** The plugins' turn hooks, as the manager reads them (`AgentManagerOptions.hooks`). */
   hooks?: AgentManagerOptions["hooks"];
   quirks?: AgentQuirks;
@@ -275,6 +276,7 @@ export class World {
       ...(o.sessionCalls === undefined ? {} : { sessionCalls: o.sessionCalls }),
       ...(o.sessionStart === undefined ? {} : { sessionStart: o.sessionStart }),
       ...(o.workspace === undefined ? {} : { workspace: o.workspace }),
+      ...(o.settings === undefined ? {} : { settings: o.settings }),
       ...(o.childCommandsHeld === undefined ? {} : { childCommandsHeld: o.childCommandsHeld }),
       ...(o.pathFolders === undefined ? {} : { pathFolders: o.pathFolders }),
       levelOf: () => this.level,

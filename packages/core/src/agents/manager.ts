@@ -39,6 +39,8 @@ import type { DurableSessionHost } from "../sessions/durable-host";
 import { keptContext, windowOf } from "../sessions/context-kept";
 import { HarnessGroup } from "./bridge/group";
 import { PANEL, panelCall, type PanelShow } from "./bridge/panel";
+import { SETTINGS, settingsCall } from "./bridge/settings";
+import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import { WORKSPACE, workspaceCall, type WorkspaceHere } from "./bridge/workspace";
 import { REPORTS, SESSIONS, STARTED_AT_ONCE, sessionsCall, type SessionBegin, type SessionStart, type SessionsCall } from "./bridge/sessions";
 import { TERMINAL, terminalCall } from "./bridge/terminal";
@@ -193,6 +195,8 @@ export interface AgentManagerOptions {
   proposals?(): Pick<SessionProposals, "of" | "propose"> | undefined;
   /** `Workspace`: what this environment gives it of what stands around the code. Without it none is offered it. */
   workspace?(): WorkspaceHere;
+  /** `Settings`: the default bot's own tools for them, for this session and what started its turn. Without it none is offered it. */
+  settings?(session: string, turn: { origin(): TurnOrigin; started?: TurnInput }): readonly CoreToolDef[];
   terminals?: {
     tabs: Pick<TerminalTabs, "list" | "read">; folder(treePath: string): Promise<string | undefined>;
     /** The tabs an agent opens itself (`computers/agent-terminals.ts`), and a folder of this disk as the tree names it. */
@@ -372,6 +376,8 @@ type ListingStart = Pick<Entry, "backend" | "root" | "computer" | "sandboxHeld">
 type AtRest = Pick<Entry, "id" | "backend" | "daemon" | "bot" | "model" | "said" | "peer">;
 
 interface Entry {
+  /** What started its turn. */
+  began?: TurnInput;
   /** What fills its context, as its agent last said it. */
   said?: SessionContextFill;
   importHistory?: OutsideHistory;
@@ -1839,6 +1845,7 @@ export class AgentManager {
         // The loop brake's depth of this turn (agents/bridge/messenger.ts): the host sets it too as the turn starts (the same store
         // when `depths` is the host's), so this only matters to a manager given no host store.
         this.#messenger.turnStarted(id, input);
+        entry.began = input;
         entry.toldNotOpened = entry.notOpened === true;
         entry.notOpened = false;
         this.#o.turnStarted?.(id, input, origin);
@@ -3305,6 +3312,11 @@ export class AgentManager {
               mayRemove: async (paths) => (await judged({ served: `mcp__moss__${WORKSPACE.name}`, input: { remove: [...paths] }, removesWorktrees: paths }))
                 ?? { allowed: false, message: "Nothing was removed: this environment has no approvals to judge it." },
             })
+            : c.tool === SETTINGS.name
+            ? await settingsCall(c.input, {
+              readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", ...(signal ? { signal } : {}),
+              tools: this.#o.settings!(e.id, { origin: () => e.driver.currentOrigin() ?? "agent", ...(e.began === undefined ? {} : { started: e.began }) }),
+            })
             : c.tool === PANEL.name
             ? await panelCall(c.input, {
               root: e.rootPath, mayRead, show: (what) => this.#o.panel!.show(e.id, what), treePath: (real) => this.#o.panel!.treePath(real),
@@ -3396,7 +3408,7 @@ export class AgentManager {
    *  folder. (A bot has no such window.) */
   #windowTools(e: Entry): readonly BridgeToolDef[] {
     if (e.bot !== undefined || e.peer !== undefined || e.chat === true || projectLead(this.#o.host.get(e.id))) return [];
-    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS]), ...(this.#o.workspace === undefined ? [] : [WORKSPACE])];
+    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS]), ...(this.#o.workspace === undefined ? [] : [WORKSPACE]), ...(this.#o.settings === undefined ? [] : [SETTINGS])];
   }
 
   /** What the bridge offers a session now: its own tools, the plugins' tools in its scope as they are this moment, and

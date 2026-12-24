@@ -178,6 +178,7 @@ export interface AgentsOptions {
   proposals?: AgentManagerOptions["proposals"];
   /** And what its `Workspace` reaches here. */
   workspace?: AgentManagerOptions["workspace"];
+  settings?: AgentManagerOptions["settings"];
   /** The host's exchange depths, shared with the bots' `SendMessage` (`DurableSessionHost.depths`). */
   depths?: AgentManagerOptions["depths"];
   log?: (line: string) => void;
@@ -280,6 +281,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.sessionStart ? { sessionStart: o.sessionStart } : {}),
     ...(o.proposals ? { proposals: o.proposals } : {}),
     ...(o.workspace ? { workspace: o.workspace } : {}),
+    ...(o.settings ? { settings: o.settings } : {}),
     ...(o.terminals ? { terminals: o.terminals } : {}),
     ...(o.panel ? { panel: o.panel } : {}),
     ...(o.depths ? { depths: o.depths } : {}),

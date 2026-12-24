@@ -215,12 +215,18 @@ test.skipIf(process.platform === "win32")("a coding session finds Terminal and r
   expect((await app!.request("session.get", { id: sessionId })).session.title).toBe("Two and forty");
   expect(said("tidy-up")[7]).toContain("show-it-to-me");
   expect(said("tidy-up")[8]).toContain('title "Two and forty"');
+  // `Workspace` and `Settings` beside those: each reaches the engine's own parts.
+  const [around, own] = ["Workspace", "Settings"].map((n) => name.replace("Terminal", n)) as [string, string];
+  w.api.answer("look-around", { call: "Glossary", input: { load: "Workspace" } }, { call: "Glossary", input: { load: "Settings" } }, { call: around, input: { do: "pulls" } }, { call: around, input: { do: "worktrees" } }, { call: own, input: { do: "search", query: "level" } }, { call: own, input: { do: "set", id: "computer.level", value: "automatic" } });
+  await w.ask(sessionId, "look-around");
+  await w.until("its answers", () => said("look-around").length === 15);
+  expect(said("look-around").slice(11)).toEqual([expect.stringContaining("No pull request of this session is known"), expect.stringContaining("no worktree that is still here"), expect.stringContaining("computer.level"), expect.stringContaining("Only the person raises a level")]);
   // Closed by the person: no longer there for the agent.
   await app!.request("terminal.close", { terminalId });
   w.api.answer("and-now", { call: name, input: { do: "list" } });
   await w.ask(sessionId, "and-now");
-  await w.until("the second list", () => said("and-now").length === 10);
-  expect(w.results("and-now")[9]).toContain("No terminal tab is open");
+  await w.until("the second list", () => said("and-now").length === 16);
+  expect(w.results("and-now")[15]).toContain("No terminal tab is open");
 });
 
 test("a coding session's agent starts another: it works under this one at no higher level, and its answer comes back", async () => {
