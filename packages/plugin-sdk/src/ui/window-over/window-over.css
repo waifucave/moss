@@ -14,6 +14,11 @@
   -webkit-app-region: no-drag;
 }
 
+.cl-over-ground[hidden],
+.cl-move[hidden] {
+  display: none;
+}
+
 .cl-over {
   box-sizing: border-box;
   display: flex;

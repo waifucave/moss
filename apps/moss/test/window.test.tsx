@@ -203,6 +203,35 @@ describe("MOSS's window", () => {
     r.unmount();
   });
 
+  test("a bot's question while Settings or a bot's panel is open is said by one line; a press leads to the bot, and the dialog is back as it was once it is answered", async () => {
+    viewTo = [];
+    const moods = (kite: "idle" | "asking") => view({ bots: view().bots.map((b) => (b.id === "kite" ? { ...b, mood: kite } : b)) });
+    const r = await draw(moods("idle"), { bot: "juniper", hasMore: false, messages: [] });
+    const settled = async (what: () => void) => act(async () => { what(); await new Promise((res) => setTimeout(res, 30)); });
+    const at = (kite: "idle" | "asking") => settled(() => { for (const f of viewTo) f(moods(kite)); });
+    const line = () => r.container.querySelector<HTMLElement>("[data-over-waits]");
+    const shows = (bot: string) => r.container.querySelector("[data-bot-settings]")?.getAttribute("aria-label")?.includes(bot);
+    const over = async (which: string) => {
+      const dialog = r.container.querySelector<HTMLElement>(which)!;
+      expect([dialog.hidden, line() === null]).toEqual([false, true]);
+      await at("asking");
+      expect(line()!.textContent).toBe("Kiteneeds youShow");
+      await settled(() => { fireEvent.click(line()!); });
+      expect([dialog.hidden, shows("Kite")]).toEqual([true, true]);
+      await at("idle");
+      expect([r.container.querySelector(which) === dialog, dialog.hidden]).toEqual([true, false]);
+    };
+    await settled(() => { for (const fn of showTo) fn({ page: "settings" }); });
+    await over("[data-settings-layer]");
+    r.unmount();
+    viewTo = [];
+    const again = await draw(moods("idle"), { bot: "juniper", hasMore: false, messages: [] });
+    await settled(() => { fireEvent.click(again.container.querySelector("[data-bot-settings]")!); });
+    r.container = again.container;
+    await over("[data-bot-panel-layer]");
+    again.unmount();
+  });
+
   test("a routine written while the bot panel is open is listed in the side panel after the panel closes", async () => {
     const r = await draw(view(), { bot: "juniper", hasMore: false, messages: [] });
     const bridgeNow = (window as unknown as { moss: MossBridge }).moss;
