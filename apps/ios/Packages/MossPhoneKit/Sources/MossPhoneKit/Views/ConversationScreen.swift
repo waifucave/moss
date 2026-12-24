@@ -375,6 +375,17 @@ public struct ConversationScreen: View {
                 // The keyboard can finish resizing after the scroll view applies its size-change anchor.
                 if followsEnd && !userScrolling { proxy.scrollTo("end", anchor: .bottom) }
             }
+            // The iPad turned, or its window made wider or narrower: whoever was at the end is still there. The system's own anchor misses the turn from
+            // a height that held the whole conversation to one that doesn't.
+            .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.width } action: { old, new in
+                guard old > 0, new > 0, followsEnd, !userScrolling else { return }
+                Task {
+                    for _ in 0..<2 {
+                        await FrameClock.presented()
+                        if followsEnd, !userScrolling { proxy.scrollTo("end", anchor: .bottom) }
+                    }
+                }
+            }
             .onChange(of: privateRequests) { old, new in
                 if followsEnd, new.count > old.count { proxy.scrollTo("end", anchor: .bottom) }
             }

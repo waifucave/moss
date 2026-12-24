@@ -46,7 +46,7 @@ struct BotRoutines: View {
                     EmptyLine(model.away ?? "Ask \(bot.name) to make one.")
                 }
             }
-            .fadesUnderTabs()
+            .fadesUnderTabs(!plain)
             .navigationTitle("Routines")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar(plain ? .hidden : .automatic, for: .navigationBar)
