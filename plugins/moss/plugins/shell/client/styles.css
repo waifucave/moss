@@ -2453,6 +2453,11 @@ button.cl-tab--start[data-selected] {
   scrollbar-color: color-mix(in srgb, var(--moss-color-text) 26%, transparent) transparent;
 }
 
+/* The sidebar's rows keep their width when there are more than fit: no bar there on a Mac, the list goes soft at its lower end instead. */
+:root:not([data-moss-bars]) .cl-window .cl-sidebar__scroll {
+  scrollbar-width: none;
+}
+
 :root[data-moss-bars] :is(.cl-conv-code__pre, .cl-panel-options):not([data-scrolling])::-webkit-scrollbar-thumb {
   background-color: transparent;
 }

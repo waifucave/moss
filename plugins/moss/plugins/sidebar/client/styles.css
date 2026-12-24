@@ -551,6 +551,8 @@
   display: grid;
   grid-template-rows: 0fr;
   min-width: 0;
+  /* Not seen, so it doesn't widen the name's place either: the arrow after the name would stand away from it. */
+  contain: inline-size;
 }
 
 .cl-sidebar__where > * {
