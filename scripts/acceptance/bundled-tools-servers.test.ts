@@ -127,14 +127,18 @@ describe("the bundled servers the step calls", () => {
       if (platform === "darwin-arm64" && fetched) expect(s?.notOffered).toBeUndefined();
       else expect(s?.notOffered).toBeDefined();
       expect(s?.startsHelper).toBe(true);
-      // No other server of the tree starts a helper app, and the ones not run are the plugins MOSS lists as not available yet.
-      expect(all.filter((x) => x.key !== SKY && x.startsHelper === true)).toEqual([]);
+      // The only other servers that start a helper app are the person's own apps on a Mac (MOSS Connect), and none of them runs before the person
+      // connects it; nor does what they set up by hand. The rest not run are the plugins MOSS lists as not available yet.
+      const waits = (k: string) => /^moss\/(mac-[a-z-]+|google|github)\//.test(k);
+      expect(all.filter((x) => x.key !== SKY && x.startsHelper === true && !/^moss\/mac-/.test(x.key))).toEqual([]);
+      expect(all.filter((x) => waits(x.key) && x.notOffered === undefined)).toEqual([]);
+      expect(all.filter((x) => /^moss\/mac-/.test(x.key)).length).toBe(7);
       expect(all.find((x) => x.key === "preview/preview")?.notOffered !== undefined).toBe(platform !== "darwin-arm64");
       // Linux's and Windows' OpenSky (no helper app) is offered exactly there.
       const skyBrowser = all.find((x) => x.key === "moss/opensky-browser/opensky");
       expect(skyBrowser?.startsHelper).toBeUndefined();
       expect(skyBrowser?.notOffered !== undefined).toBe(!(platform === "linux-x64" || platform === "linux-arm64" || platform === "windows-x64"));
-      const others = all.filter((x) => x.key !== SKY && x.key !== "preview/preview" && x.key !== "moss/opensky-browser/opensky" && x.notOffered !== undefined).map((x) => x.key);
+      const others = all.filter((x) => x.key !== SKY && x.key !== "preview/preview" && x.key !== "moss/opensky-browser/opensky" && !waits(x.key) && x.notOffered !== undefined).map((x) => x.key);
       expect(others.every((k) => /companion-ios|companion-web|provider-gcp|provider-hetzner|push|relay-cloudflare/.test(k))).toBe(true);
       expect(all.filter((x) => x.notOffered === undefined).length).toBeGreaterThan(5);
     });
