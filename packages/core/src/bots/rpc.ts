@@ -97,7 +97,7 @@ export interface SessionsMethodsDeps {
   /** `session.setStyle`. */
   setAgentStyle?(id: string, style: string): Promise<void>;
   /** `session.setCompactAt`. */
-  setAgentCompactAt?(id: string, at: number | null): Promise<void>;
+  setAgentCompactAt?(id: string, size: number | null): Promise<void>;
   /** The bot side's questions (questions.ts): `session.answer` resolves the one waiting. Without it, none waits. */
   questions?: Pick<BotQuestions, "answer" | "canSkip" | "skip" | "openCard" | "settleOpen" | "wasSettled">;
   /** A plugin's capabilities in force (its OK's), for what it may hear of `session.links`; without it a plugin hears none. */
@@ -735,6 +735,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       requireUser(ctx, "compact a session");
       const outcome = await host.compact(id, "user");
       if (outcome === "unsupported") throw new ContractError("refused", "this session's agent compacts its own conversation");
+      if (outcome === "nothing") throw new ContractError("refused", "The conversation is still too short to compact.");
       if (outcome === "failed") throw new ContractError("conflict", "the compaction failed; the conversation is as it was");
       if (outcome === "skipped") throw new ContractError("refused", "the session can't compact now: the bots are paused, or another environment runs it");
       return { ok: true as const };
@@ -762,11 +763,11 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       await deps.setAgentStyle(id, style);
       return { ok: true as const };
     }),
-    [M.sessionSetCompactAt.name]: acts(M.sessionSetCompactAt, "id", async ({ id, at }, ctx) => {
+    [M.sessionSetCompactAt.name]: acts(M.sessionSetCompactAt, "id", async ({ id, size }, ctx) => {
       requireUser(ctx, "change when a session's conversation is made short");
       if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session has this");
       if (deps.setAgentCompactAt === undefined) throw new ContractError("refused", "this session's agent decides that itself");
-      await deps.setAgentCompactAt(id, at);
+      await deps.setAgentCompactAt(id, size);
       return { ok: true as const };
     }),
     [M.sessionTakeBack.name]: acts(M.sessionTakeBack, "id", async ({ id, seq }, ctx) => {

@@ -87,7 +87,7 @@ export interface AgentHooks {
   /** `session.setStyle`. */
   setAgentStyle?(id: string, style: string): Promise<void>;
   /** `session.setCompactAt`. */
-  setAgentCompactAt?(id: string, at: number | null): Promise<void>;
+  setAgentCompactAt?(id: string, size: number | null): Promise<void>;
   /** `session.setLevel` on an agent or coding session: says when the new level applies. */
   setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
   /** A session's own plugins changed. */
