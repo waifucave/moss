@@ -7,7 +7,7 @@ import { OlderPlace } from "../../agents/older-place";
 import { OneDoor } from "../one-door";
 
 const APP: Caller = { kind: "user", client: "app" };
-const PHONE = { kind: "user", client: "remote", device: "phone" } as Caller;
+const PHONE: Caller = { kind: "user", client: "ios", device: "phone" };
 const FAR = "agent_far";
 
 /** An environment that keeps every session but `agent_far`, which is Laptop's. */
