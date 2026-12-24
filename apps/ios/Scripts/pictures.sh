@@ -440,6 +440,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS new-bot-task -screen home -newBot -newBotTask "Plan our meals for the week and write the shopping list. We don't eat fish."
   shoot $AP moss $MOSS bot-instructions -screen conversation -open alpha -settingsTab bot -botTab instructions
   shoot $AP moss $MOSS bot-looks -screen conversation -open alpha -settingsTab bot -botTab conversation
+  shoot $AP moss $MOSS bot-looks-open -screen conversation -open alpha -settingsTab bot -botTab conversation -botLooks open
   shoot $AP moss $MOSS new-bot-try -screen home -newBotTry
   # Replies with interface (openui-lang blocks): the phone's own choice (also at the largest text size), the desktop
   # gallery's table and chart, form, calculator, and a block that can't be drawn (shown as its code).

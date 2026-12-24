@@ -197,7 +197,7 @@ export class OwnWork {
   /** The bot's last looks, the newest first. */
   view(id: string): { looks: BotLook[]; next?: number } {
     const kept = this.#state.bots[id];
-    return { looks: (kept?.looks ?? []).map(({ session: _s, stays: _t, ...l }) => l).reverse(), ...(kept?.next === undefined || !ownWorkOn(this.#record(id)) ? {} : { next: kept.next }) };
+    return { looks: (kept?.looks ?? []).map(({ session: _s, stays: _t, ...l }) => l).reverse(), ...(kept?.next === undefined || !ownWorkOn(this.#record(id)) || !this.#d.mayRun() ? {} : { next: kept.next }) };
   }
 
   // ---- the beginning ----

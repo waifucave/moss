@@ -36,7 +36,7 @@ class MessageBoxCallsTest {
     @Test fun whatABotDidByItselfIsAskedByItsConversationAndReadAsItCame() = runBlocking {
         var asked = ""
         val calls = EngineCalls({ method, params -> asked = "$method $params"; Decode.parse("""{"looks":[{"at":5,"endedAt":9,"outcome":"did","found":"x","said":"y"},{"at":3,"outcome":"nothing"},{"outcome":"did"}],"next":12}""") }) { it }
-        assertEquals(OwnWorkListing(listOf(OwnWorkLook(5, "did", "x", "y"), OwnWorkLook(3, "nothing"))), calls.looks("b_nova"))
+        assertEquals(OwnWorkListing(listOf(OwnWorkLook(5, "did", "x", "y"), OwnWorkLook(3, "nothing")), 12), calls.looks("b_nova"))
         assertEquals("""bot.looks {"id":"b_nova"}""", asked)
     }
 }

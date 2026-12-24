@@ -819,7 +819,8 @@ public actor FakeEngineClient: EngineClient {
 
     public func looks(session: String) async throws -> OwnWorkListing {
         try await maybeFail()
-        return OwnWorkListing(looks: session == botList.first { $0.id == "alpha" }?.mainSession ? SampleData.looks : [])
+        let its = session == botList.first { $0.id == "alpha" }?.mainSession
+        return OwnWorkListing(looks: its ? SampleData.looks : [], next: its ? SampleData.now + 4 * 3_600_000 : nil)
     }
 
     public func bots() async throws -> [Bot] { try await maybeFail(); return botList }

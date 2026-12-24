@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.ui
 
+import android.text.format.DateFormat
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -12,36 +14,60 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.Bot
 import com.waifucave.moss.phone.model.OwnWorkListing
+import com.waifucave.moss.phone.model.OwnWorkLook
+import com.waifucave.moss.phone.model.SettingValue
 import com.waifucave.moss.phone.vm.SettingsModel
 import kotlinx.coroutines.delay
 
 /**
- * On a bot's page, under its switch "starts things by itself": its last looks for something to do and what came of them. Ten, and all of the last 30 days when
- * asked for. An environment that doesn't offer them shows nothing here.
+ * On a bot's page, under its switch "starts things by itself": what it did by itself over the last 30 days, and when it looks next. The looks that found nothing
+ * are one quiet line between, opened by a press. An environment that doesn't offer them shows nothing here.
  */
 @Composable
 internal fun OwnWorkLooks(bot: Bot, model: SettingsModel) {
     val c = MossTheme.colors
+    val now = nowMs()
+    val whole24 = DateFormat.is24HourFormat(LocalContext.current)
     var listing by remember(bot.id) { mutableStateOf<OwnWorkListing?>(null) }
+    var open by remember(bot.id) { mutableStateOf(emptySet<Long>()) }
     var all by remember(bot.id) { mutableStateOf(false) }
     val front = inFront()
     // A look runs for minutes: while the page is open its list follows.
     LaunchedEffect(bot.id, front) { while (front) { model.looks(bot)?.let { listing = it }; delay(10_000) } }
-    val looks = listing?.looks ?: return
-    SettingsSectionHeader("Last looks")
+    val shown = listing ?: return
+    val lines = shown.lines
+    val on = model.entry("bot:${bot.id}.ownWork")?.value != SettingValue.Bool(false)
+    val quiet = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)
+    SettingsSectionHeader("What it did")
     SettingsGroup {
-        if (looks.isEmpty()) Text("${bot.name} hasn’t looked for anything yet.", color = c.secondary, modifier = Modifier.padding(16.dp))
-        for (look in if (all) looks else looks.take(10)) Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp).semantics(mergeDescendants = true) {}.testTag("look-row-${look.outcome}")) {
-            Text(look.line, color = if (look.found == null) c.secondary else c.text, style = MossType.body)
-            look.under?.let { Text(it, color = c.secondary, style = MossType.footnote) }
-            Text(moment(look.at), color = c.secondary, style = MossType.footnote)
+        shown.next?.takeIf { on }?.let {
+            Text(OwnWorkListing.nextWords(it, now, whole24 = whole24), color = c.secondary, style = MossType.footnote, modifier = quiet.testTag("look-next"))
         }
-        if (!all && looks.size > 10) TextButton(onClick = { all = true }, Modifier.padding(horizontal = 4.dp).testTag("looks-all")) { Text("Show all ${looks.size}", color = c.text) }
+        if (lines.isEmpty()) Text("${bot.name} hasn’t done anything by itself yet.", color = c.secondary, modifier = Modifier.padding(16.dp))
+        for (line in if (all) lines else lines.take(10)) when (line) {
+            is OwnWorkListing.Line.One -> LookRow(line.look, now, whole24)
+            is OwnWorkListing.Line.Quiet -> {
+                Text(line.words, color = c.secondary, style = MossType.footnote,
+                    modifier = Modifier.clickable { open = if (line.id in open) open - line.id else open + line.id }.then(quiet).testTag("looks-quiet"))
+                if (line.id in open) line.looks.forEach { LookRow(it, now, whole24) }
+            }
+        }
+        if (!all && lines.size > 10) TextButton(onClick = { all = true }, Modifier.padding(horizontal = 4.dp).testTag("looks-all")) { Text("Show all", color = c.text) }
+    }
+}
+
+@Composable
+private fun LookRow(look: OwnWorkLook, now: Long, whole24: Boolean) {
+    val c = MossTheme.colors
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp).semantics(mergeDescendants = true) {}.testTag("look-row-${look.outcome}")) {
+        Text(look.day(now, whole24 = whole24), color = c.secondary, style = MossType.footnote)
+        Text(look.line, color = if (look.found == null) c.secondary else c.text, style = MossType.body)
+        look.under?.let { Text(it, color = c.secondary, style = MossType.footnote) }
     }
 }

@@ -107,7 +107,7 @@ private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, onEdit: () -> Unit
 
 private fun effortLabel(level: String) = if (level == "xhigh") "Extra high" else level.replaceFirstChar { it.uppercase() }
 
-internal fun moment(at: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at))
+private fun moment(at: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at))
 
 /** A routine's name, when it runs, what it does and the model it runs on. */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)

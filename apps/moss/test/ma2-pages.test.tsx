@@ -29,6 +29,7 @@ const { SidePanel, inertFrame } = await import("../src/window/panel/SidePanel");
 const { PluginsPage, WHAT_MOSS_SHOWS } = await import("../src/window/plugins/PluginsPage");
 const { SettingsPage } = await import("../src/window/settings/SettingsPage");
 const { BotPanel } = await import("../src/window/bots/BotPanel");
+const { lookDay, lookLines, nextLookLine } = await import("../src/window/bots/OwnWork");
 const { SetupGuide } = await import("../src/window/setup/SetupGuide");
 
 /** A 1x1 PNG, the fixture picture's frame. */
@@ -1157,15 +1158,21 @@ describe("Settings", () => {
     const { e, engine } = await setup();
     const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
     await botTab(r, "own-work");
-    await until(() => r.container.querySelectorAll("[data-look]").length === 10);
-    const looks = [...r.container.querySelectorAll("[data-look]")];
-    expect(looks.map((l) => l.getAttribute("data-look"))).toEqual(["running", "did", "nothing", "did", "stopped", "nothing", "failed", "nothing", "nothing", "nothing"]);
-    expect(looks[1]!.textContent).toContain("Three routes to Lisbon for March");
-    expect(looks[1]!.textContent).toContain("Wrote: I looked at March");
-    expect(looks[2]!.textContent).toContain("Nothing to do");
-    expect(looks[3]!.textContent).toContain("Done, without a message to you");
-    await act(async () => { fireEvent.click(r.container.querySelector("[data-all-looks]")!); });
-    expect(r.container.querySelectorAll("[data-look]").length).toBe(16);
+    await until(() => r.container.querySelectorAll("[data-looks] > li").length === 5);
+    const lines = () => [...r.container.querySelectorAll("[data-looks] > li")];
+    // The last one didn't finish: by itself at the top. What it did, with its day and what came of it; the others are one line between.
+    expect(lines().map((l) => l.getAttribute("data-look") ?? `quiet ${l.getAttribute("data-quiet-looks")}`)).toEqual(["failed", "did", "quiet 1", "did", "quiet 9"]);
+    expect(lines()[1]!.textContent).toContain("Three routes to Lisbon for March");
+    expect(lines()[1]!.textContent).toContain("Wrote: I looked at March");
+    expect(lines()[2]!.textContent).toBe("Looked once more, nothing to do");
+    expect(lines()[3]!.textContent).toContain("Done, without a message to you");
+    expect(lines()[4]!.textContent).toBe("Looked 9 more times, nothing to do");
+    expect(r.container.querySelector("[data-next-look]")!.textContent).toStartWith("Next look ");
+    await act(async () => { fireEvent.click(lines()[4]!.querySelector("button")!); });
+    expect(lines()[4]!.querySelectorAll("[data-look]").length).toBe(9);
+    expect(lines()[4]!.textContent).toContain("Stopped at its limit");
+    await act(async () => { fireEvent.click(lines()[4]!.querySelector("button")!); });
+    expect(lines()[4]!.querySelectorAll("[data-look]").length).toBe(0);
     expect(callsOf(e, "bot.looks")[0]).toEqual({ id: "bot:juniper" });
     const sw = r.container.querySelector("[data-own-work]") as HTMLInputElement;
     expect(sw.checked).toBe(true);
@@ -1173,6 +1180,22 @@ describe("Settings", () => {
     await until(() => callsOf(e, "bot.edit").length === 1);
     expect(callsOf(e, "bot.edit")[0]).toEqual({ id: "juniper", patch: { ownWork: false } });
     r.unmount();
+  });
+
+  test("the list of what a bot did: what is folded, what stands by itself, and its days", () => {
+    const at = (outcome: string, more: object = {}) => ({ at: 1, outcome, ...more }) as never;
+    const shown = (...looks: never[]) => lookLines(looks).map((l) => ("look" in l ? l.look.outcome : l.words));
+    expect(shown()).toEqual([]);
+    expect(shown(at("nothing"), at("stopped"), at("failed"))).toEqual(["Looked 3 times, nothing to do"]);
+    expect(shown(at("nothing"))).toEqual(["Looked once, nothing to do"]);
+    expect(shown(at("running"), at("failed"), at("did"))).toEqual(["running", "Looked once more, nothing to do", "did"]);
+    expect(shown(at("stopped"), at("nothing"), at("nothing"))).toEqual(["stopped", "Looked 2 times, nothing to do"]);
+    // One that didn't finish but had written to the person already is something it did.
+    expect(shown(at("did"), at("failed", { found: "x", said: "y" }), at("failed", { found: "x" }))).toEqual(["did", "failed", "Looked once more, nothing to do"]);
+    const now = new Date(2026, 11, 24, 17, 0).getTime(), h = 3_600_000;
+    expect(lookDay(now - h / 2, now)).toStartWith("Today 4:30");
+    expect([lookDay(now - 24 * h, now), lookDay(now - 6 * 24 * h, now)]).toEqual(["Wed", "Dec 18"]);
+    expect([nextLookLine(now + 1.1 * h, now), nextLookLine(now + 16 * h, now), nextLookLine(now + 40 * h, now)].map((l) => l.replace("\u202f", " "))).toEqual(["Next look around 6 PM", "Next look tomorrow around 9 AM", "Next look Sat around 9 AM"]);
   });
 
   test("a bot's visual answers: its own card with the short line, on unless the record says false; each press is a bot.edit with the field", async () => {

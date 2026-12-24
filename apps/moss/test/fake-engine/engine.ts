@@ -522,13 +522,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { text };
       }
       case "bot.looks": {
-        // One of every kind, then quiet days, so the page has more than it shows at first.
-        const look = (hours: number, outcome: string, more: object = {}) => ({ at: now - hours * 3_600_000, ...(outcome === "running" ? {} : { endedAt: now - hours * 3_600_000 + 120_000 }), outcome, ...more });
+        // The last one didn't finish; two that did something, with quiet ones between and after.
+        const look = (hours: number, outcome: string, more: object = {}) => ({ at: now - hours * 3_600_000, endedAt: now - hours * 3_600_000 + 120_000, outcome, ...more });
         return { next: now + 4 * 3_600_000, looks: params.id !== "bot:juniper" ? [] : [
-          look(0.01, "running"),
+          look(1, "failed"),
           look(5, "did", { found: "Three routes to Lisbon for March, because you said you want to go and the cheap trains go first", said: "I looked at March: three ways to Lisbon. The night train on the 14th is the cheapest." }),
           look(10, "nothing"), look(27, "did", { found: "Sort the notes from Tuesday's call into the project folder" }), look(33, "stopped"), look(51, "nothing"), look(58, "failed"),
-          ...Array.from({ length: 9 }, (_, i) => look(75 + i * 24, "nothing")),
+          ...Array.from({ length: 6 }, (_, i) => look(75 + i * 24, "nothing")),
         ] };
       }
       case "memory.list": {

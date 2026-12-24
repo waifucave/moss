@@ -37,6 +37,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -394,6 +395,7 @@ val PICTURES = listOf(
     moss("new-bot-task", FakeLaunch.of(Screen.newBot, scenario = Scenario.quiet, newBotName = "Cook")),
     moss("bot-instructions", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), press = "hold-face"),
     moss("bot-looks", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), press = "hold-face"),
+    moss("bot-looks-open", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), press = "hold-face"),
     moss("ink-rail", FakeLaunch.of(scenario = Scenario.multiHost), press = "Open the side panel"),
     moss("ink-chat", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper")),
 ) + listOf("coral", "custom", "ink").flatMap { pin ->
@@ -672,7 +674,8 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         }
         if (picture.name == "moss-new-bot-task") compose.onNodeWithTag("new-bot-task").performTextInput("Plan our meals for the week and write the shopping list. We don't eat fish.")
         if (picture.name == "moss-bot-instructions") { compose.onNodeWithText("Instructions").performClick(); compose.waitForIdle() }
-        if (picture.name == "moss-bot-looks") { compose.onNodeWithText("Conversation").performClick(); compose.waitForIdle() }
+        if (picture.name.startsWith("moss-bot-looks")) { compose.onNodeWithText("Conversation").performClick(); compose.waitForIdle() }
+        if (picture.name == "moss-bot-looks-open") { compose.onAllNodesWithTag("looks-quiet")[1].performScrollTo().performClick(); compose.waitForIdle() }
         picture.path.forEach { tag -> compose.onNodeWithTag(tag).performScrollTo().performClick(); compose.waitForIdle() }
         picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)

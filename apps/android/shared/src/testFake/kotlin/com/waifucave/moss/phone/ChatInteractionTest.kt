@@ -59,17 +59,36 @@ class QuoteModelTest {
         assertEquals(alpha().face, client.bots().first { it.id == "alpha" }.face)
     }
 
-    @Test fun aBotsLooksSayWhatCameOfThemAndAnotherBotHasNone() = runTest {
+    private fun shown(lines: List<OwnWorkListing.Line>) = lines.map { when (it) { is OwnWorkListing.Line.One -> it.look.outcome; is OwnWorkListing.Line.Quiet -> it.words } }
+
+    @Test fun whatABotDidByItselfIsAListWithTheQuietLooksFolded() = runTest {
         val model = SettingsModel(FakeEngineClient(FakeEngineClient.Scenario.quiet), "1", PhoneApp.moss)
-        val looks = requireNotNull(model.looks(SampleData.bots.first { it.id == "alpha" })).looks
-        assertEquals(setOf("running", "did", "nothing", "stopped", "failed"), looks.map { it.outcome }.toSet())
-        assertEquals("Looking now" to null, looks[0].line to looks[0].under)
-        assertEquals("Three routes to Lisbon for March" to "Wrote: I looked at March: three ways to Lisbon.", looks[1].line to looks[1].under)
-        assertEquals("Nothing to do" to null, looks[2].line to looks[2].under)
-        assertEquals("Done, without a message to you", OwnWorkLook(1, "did", "Tidy the notes").under)
-        assertEquals("Didn’t finish", OwnWorkLook(1, "failed", "Tidy the notes").under)
-        assertEquals("Nothing to do", OwnWorkLook(1, "later").line)
-        assertEquals(emptyList<OwnWorkLook>(), model.looks(SampleData.bots.first { it.id != "alpha" })?.looks)
+        val lines = requireNotNull(model.looks(SampleData.bots.first { it.id == "alpha" })).lines
+        assertEquals(listOf("failed", "did", "Looked once more, nothing to do", "did", "Looked 9 more times, nothing to do"), shown(lines))
+        val one = lines.map { (it as? OwnWorkListing.Line.One)?.look }
+        assertEquals("Didn’t finish" to null, one[0]?.line to one[0]?.under)
+        assertEquals("Three routes to Lisbon for March" to "Wrote: I looked at March: three ways to Lisbon.", one[1]?.line to one[1]?.under)
+        assertEquals("Done, without a message to you", one[3]?.under)
+        assertEquals(OwnWorkListing(emptyList()), model.looks(SampleData.bots.first { it.id != "alpha" }))
+    }
+
+    /** The Mac and the iPhone have the same rows. */
+    @Test fun whatIsFoldedWhatStandsByItselfAndItsDays() {
+        fun at(outcome: String, found: String? = null, said: String? = null) = OwnWorkLook(1, outcome, found, said)
+        fun shown(vararg looks: OwnWorkLook) = shown(OwnWorkListing(looks.toList()).lines)
+        assertEquals(emptyList<String>(), shown())
+        assertEquals(listOf("Looked 3 times, nothing to do"), shown(at("nothing"), at("stopped"), at("failed")))
+        assertEquals(listOf("Looked once, nothing to do"), shown(at("nothing")))
+        assertEquals(listOf("running", "Looked once more, nothing to do", "did"), shown(at("running"), at("failed"), at("did")))
+        assertEquals(listOf("stopped", "Looked 2 times, nothing to do"), shown(at("stopped"), at("nothing"), at("later")))
+        assertEquals(listOf("did", "failed", "Looked once more, nothing to do"), shown(at("did"), at("failed", "x", "y"), at("failed", "x")))
+        val now = 1_798_131_600_000L // 24 December 2026, 17:00 UTC
+        val h = 3_600_000L
+        val utc = java.time.ZoneId.of("UTC")
+        val us = java.util.Locale.US
+        assertEquals(listOf("Today 4:30 PM", "Wed", "Dec 18"), listOf(h / 2, 24 * h, 6 * 24 * h).map { OwnWorkLook(now - it, "did").day(now, utc, us) })
+        assertEquals(listOf("Next look around 6 PM", "Next look tomorrow around 9 AM", "Next look Sat around 9 AM"),
+            listOf(h * 11 / 10, 16 * h, 40 * h).map { OwnWorkListing.nextWords(now + it, now, utc, us) })
     }
 
     @Test fun appSearchExcludesBotRowsAndLookIsFirst() = runTest {

@@ -1,16 +1,65 @@
-// A bot's page, "On its own" (the owner, 2026-12-24): whether it starts things by itself, and its looks for something to do over the last 30 days with what came
-// of them (`bot.looks`).
+// A bot's page, "On its own" (the owner, 2026-12-24): whether it starts things by itself, and what it did over the last 30 days (`bot.looks`): the looks
+// that found nothing are one quiet line between, opened by a press. The phones have the same (`OwnWork.swift`, `OwnWork.kt`), and the same rows in their tests.
 import { useEffect, useState } from "react";
-import { bridge, shortTime } from "../bridge";
+import { bridge } from "../bridge";
 import { Pending, Waiting } from "../settings/card";
 import type { BotEdit, BotLookRow, BotRecordRow } from "../../shared/view";
 
 const LOOK_WORDS: Record<BotLookRow["outcome"], string> = { running: "Looking now", nothing: "Nothing to do", did: "", stopped: "Stopped at its limit", failed: "Didn't finish" };
 
-/** Whether it starts things by itself, and its last looks with what came of them. */
+/** A line of the list: one look, or the ones that found nothing between two of those. */
+export type LookLine = { look: BotLookRow } | { quiet: BotLookRow[]; words: string };
+
+/** What it did, the newest first. Looks that came to nothing (nothing found, stopped at the limit, not finished) are folded; one that goes on, or the very last
+ *  one when it was stopped or didn't finish, stands by itself at the top. */
+export function lookLines(looks: readonly BotLookRow[]): LookLine[] {
+  const says = (l: BotLookRow): boolean => l.outcome === "did" || l.said !== undefined;
+  const acted = looks.some(says), out: LookLine[] = [];
+  looks.forEach((l, i) => {
+    if (says(l) || l.outcome === "running" || (i === 0 && l.outcome !== "nothing")) { out.push({ look: l }); return; }
+    const last = out.at(-1);
+    if (last !== undefined && "quiet" in last) last.quiet.push(l); else out.push({ quiet: [l], words: "" });
+  });
+  for (const l of out) if ("quiet" in l) l.words = `Looked ${l.quiet.length === 1 ? "once" : ""}${l.quiet.length === 1 ? (acted ? " more" : "") : `${l.quiet.length} ${acted ? "more " : ""}times`}, nothing to do`;
+  return out;
+}
+
+const DAY = 86_400_000;
+const sameDay = (a: number, b: number): boolean => new Date(a).toDateString() === new Date(b).toDateString();
+const clock = (at: number): string => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+/** When it was, the same everywhere: "Today 4:26 PM", "Wed", "Dec 18". */
+export function lookDay(at: number, now = Date.now()): string {
+  if (sameDay(at, now)) return `Today ${clock(at)}`;
+  return now - at < 6 * DAY ? new Date(at).toLocaleDateString([], { weekday: "short" }) : new Date(at).toLocaleDateString([], { month: "short", day: "numeric" });
+}
+/** "Next look around 6 PM", by the nearest hour. */
+export function nextLookLine(at: number, now = Date.now()): string {
+  const hour = Math.round(at / 3_600_000) * 3_600_000, day = sameDay(hour, now) ? "" : sameDay(hour, now + DAY) ? "tomorrow " : `${new Date(hour).toLocaleDateString([], { weekday: "short" })} `;
+  return `Next look ${day}around ${new Date(hour).toLocaleTimeString([], { hour: "numeric" })}`;
+}
+
+function Look(props: { look: BotLookRow }) {
+  const l = props.look, end = LOOK_WORDS[l.outcome];
+  const under = l.said !== undefined ? `Wrote: ${l.said}` : l.outcome === "did" ? "Done, without a message to you" : l.found !== undefined ? end : undefined;
+  return (
+    <li className="ma2-look" data-look={l.outcome}>
+      <span className="muted small">{lookDay(l.at)}</span>
+      <span className={l.found === undefined ? "muted" : undefined}>{l.found ?? end}</span>
+      {under !== undefined ? <span className="muted small ma2-look__said">{under}</span> : null}
+    </li>
+  );
+}
+
+/** So many lines are shown at first. */
+const LINES = 10;
+
+/** Whether it starts things by itself, and what it did. */
 export function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said: string) => Promise<boolean> }) {
   const { rec, edit } = props;
   const [all, setAll] = useState(false);
+  /** The folds that are open, by their oldest look (a new one may join at the front). */
+  const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
+  const fold = (at: number): void => setOpen((was) => { const now = new Set(was); if (!now.delete(at)) now.add(at); return now; });
   const [seen, setSeen] = useState<{ looks: BotLookRow[]; next?: number } | "waiting" | undefined>(undefined);
   useEffect(() => {
     let live = true;
@@ -20,6 +69,7 @@ export function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said:
     const again = setInterval(read, 10_000);
     return () => { live = false; clearInterval(again); };
   }, [rec]);
+  const lines = seen === undefined || seen === "waiting" ? [] : lookLines(seen.looks);
   return (
     <>
       <section className="settings-section" data-settings="own-work">
@@ -34,21 +84,24 @@ export function OwnWork(props: { rec: BotRecordRow; edit: (patch: BotEdit, said:
           </label>
         </div>
       </section>
-      <section className="settings-section" data-settings="looks" aria-label="Last looks">
-        <p className="muted small ma2-looks__title">Last looks</p>
-        {seen === undefined ? <Pending /> : seen === "waiting" ? <Waiting what="last looks" />
-          : seen.looks.length === 0 ? <p className="muted small" data-looks-empty>{rec.name} hasn't looked for anything yet.</p> : (
-            <ul className="ma2-memory" data-looks>
-              {(all ? seen.looks : seen.looks.slice(0, 10)).map((l) => (
-                <li key={l.at} className="ma2-look" data-look={l.outcome}>
-                  <span className="muted small">{shortTime(l.at)}</span>
-                  <span className={l.found === undefined ? "muted" : undefined}>{l.found ?? LOOK_WORDS[l.outcome]}{l.found !== undefined && LOOK_WORDS[l.outcome] !== "" ? <span className="muted"> · {LOOK_WORDS[l.outcome]}</span> : null}</span>
-                  {l.outcome === "did" ? <span className="muted small ma2-look__said">{l.said === undefined ? "Done, without a message to you" : `Wrote: ${l.said}`}</span> : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        {seen !== undefined && seen !== "waiting" && !all && seen.looks.length > 10 ? <button type="button" className="text-button ma2-looks__all" data-all-looks onClick={() => setAll(true)}>Show all {seen.looks.length}</button> : null}
+      <section className="settings-section" data-settings="looks" aria-label="What it did">
+        <p className="ma2-looks__title">What it did</p>
+        {seen === undefined ? <Pending /> : seen === "waiting" ? <Waiting what="own work" /> : (
+          <>
+            {seen.next !== undefined && rec.ownWork !== false ? <p className="muted small ma2-looks__next" data-next-look>{nextLookLine(seen.next)}</p> : null}
+            {lines.length === 0 ? <p className="muted small" data-looks-empty>{rec.name} hasn't done anything by itself yet.</p> : (
+              <ul className="ma2-memory" data-looks>
+                {(all ? lines : lines.slice(0, LINES)).map((l) => "look" in l ? <Look key={l.look.at} look={l.look} /> : (
+                  <li key={l.quiet[0]!.at} data-quiet-looks={l.quiet.length}>
+                    <button type="button" className="ma2-looks__quiet muted small" aria-expanded={open.has(l.quiet.at(-1)!.at)} onClick={() => fold(l.quiet.at(-1)!.at)}>{l.words}</button>
+                    {open.has(l.quiet.at(-1)!.at) ? <ul className="ma2-memory">{l.quiet.map((q) => <Look key={q.at} look={q} />)}</ul> : null}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {!all && lines.length > LINES ? <button type="button" className="text-button ma2-looks__all" data-all-looks onClick={() => setAll(true)}>Show all</button> : null}
+          </>
+        )}
       </section>
     </>
   );

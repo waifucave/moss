@@ -7,15 +7,15 @@ import UIKit
 public enum SampleData {
     /// A fixed "now" (2026-11-24 10:00 UTC) so pictures and tests never depend on the clock.
     public static let now: Int64 = 1_795_600_800_000
-    /// Alpha's looks for something to do by itself: one of every kind, then quiet days.
+    /// What Alpha did by itself: the last look didn't finish; two that did something, with quiet ones between and after.
     public static let looks: [OwnWorkLook] = [
-        OwnWorkLook(at: now - 40_000, outcome: "running"),
+        OwnWorkLook(at: now - 3_600_000, outcome: "failed"),
         OwnWorkLook(at: now - 5 * 3_600_000, outcome: "did", found: "Three routes to Lisbon for March", said: "I looked at March: three ways to Lisbon."),
         OwnWorkLook(at: now - 10 * 3_600_000, outcome: "nothing"),
         OwnWorkLook(at: now - 27 * 3_600_000, outcome: "did", found: "Sort the notes from Tuesday's call into the project folder"),
         OwnWorkLook(at: now - 33 * 3_600_000, outcome: "stopped"),
         OwnWorkLook(at: now - 58 * 3_600_000, outcome: "failed"),
-    ] + (0..<9).map { OwnWorkLook(at: now - (75 + Int64($0) * 24) * 3_600_000, outcome: "nothing") }
+    ] + (0..<7).map { OwnWorkLook(at: now - (75 + Int64($0) * 24) * 3_600_000, outcome: "nothing") }
     static func ago(_ seconds: Int64) -> Int64 { now - seconds * 1000 }
 
     public static let computerName = "Studio"

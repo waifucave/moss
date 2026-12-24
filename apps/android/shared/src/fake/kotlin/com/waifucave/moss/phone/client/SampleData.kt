@@ -16,15 +16,15 @@ object SampleData {
     const val computerName = "Studio"
     const val phoneName = "Phone"
 
-    /** Alpha's looks for something to do by itself: one of every kind, then quiet days. */
+    /** What Alpha did by itself: the last look didn't finish; two that did something, with quiet ones between and after. */
     val looks: List<OwnWorkLook> = listOf(
-        OwnWorkLook(now - 40_000, "running"),
+        OwnWorkLook(now - 3_600_000L, "failed"),
         OwnWorkLook(now - 5 * 3_600_000L, "did", "Three routes to Lisbon for March", "I looked at March: three ways to Lisbon."),
         OwnWorkLook(now - 10 * 3_600_000L, "nothing"),
         OwnWorkLook(now - 27 * 3_600_000L, "did", "Sort the notes from Tuesday’s call into the project folder"),
         OwnWorkLook(now - 33 * 3_600_000L, "stopped"),
         OwnWorkLook(now - 58 * 3_600_000L, "failed"),
-    ) + (0 until 9).map { OwnWorkLook(now - (75 + it * 24) * 3_600_000L, "nothing") }
+    ) + (0 until 7).map { OwnWorkLook(now - (75 + it * 24) * 3_600_000L, "nothing") }
 
     val bots: List<Bot> = listOf(
         Bot("alpha", "Alpha", model = "fireworks/kimi-k3", effort = "medium", face = BotFaceSpec(color = "coral"), state = BotState.idle, computer = computerName, mainSession = "s_alpha"),

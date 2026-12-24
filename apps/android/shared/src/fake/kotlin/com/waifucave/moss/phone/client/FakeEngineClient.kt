@@ -616,7 +616,8 @@ class FakeEngineClient(
 
     override suspend fun looks(session: String): com.waifucave.moss.phone.model.OwnWorkListing {
         maybeFail()
-        return com.waifucave.moss.phone.model.OwnWorkListing(if (session == botList.firstOrNull { it.id == "alpha" }?.mainSession) SampleData.looks else emptyList())
+        val its = session == botList.firstOrNull { it.id == "alpha" }?.mainSession
+        return com.waifucave.moss.phone.model.OwnWorkListing(if (its) SampleData.looks else emptyList(), if (its) SampleData.now + 4 * 3_600_000L else null)
     }
 
     override suspend fun botActivity(): List<BotActivity> = if (scenario == Scenario.multiHost)

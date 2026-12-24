@@ -249,9 +249,12 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         return CodeDirectory(computers, details, edges, linksAvailable = pairs is JsonArray)
     }
 
-    suspend fun looks(session: String): OwnWorkListing = OwnWorkListing(call("bot.looks", p("id" to session))["looks"].arr().mapNotNull { l ->
-        OwnWorkLook(l["at"].long() ?: return@mapNotNull null, l["outcome"].str() ?: return@mapNotNull null, l["found"].str()?.let(clean), l["said"].str()?.let(clean))
-    })
+    suspend fun looks(session: String): OwnWorkListing {
+        val answer = call("bot.looks", p("id" to session))
+        return OwnWorkListing(answer["looks"].arr().mapNotNull { l ->
+            OwnWorkLook(l["at"].long() ?: return@mapNotNull null, l["outcome"].str() ?: return@mapNotNull null, l["found"].str()?.let(clean), l["said"].str()?.let(clean))
+        }, answer["next"].long())
+    }
 
     suspend fun routines(bot: String): RoutineListing {
         val answer = call("routine.list", p("bot" to bot))
