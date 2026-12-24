@@ -267,7 +267,7 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(ask.waitForExistence(timeout: 10))
         ask.buttons["Delete"].tap()
         XCTAssertTrue(plan.waitForNonExistence(timeout: 10))
-        let field = app.searchFields.firstMatch
+        let field = app.textFields["library-search"]
         field.tap()
         field.typeText("budget")
         XCTAssertTrue(app.buttons["library-Harbour.jpg"].waitForNonExistence(timeout: 10))

@@ -59,7 +59,9 @@ final class LibraryModel {
     /// The line under its name.
     func line(_ item: LibraryItem) -> String {
         if kept.coming[item.id] != nil || kept.refused[item.id] != nil, let said = kept.line(item.id, id: item.kept.first, size: item.size) { return said }
-        let place = item.kept.first.map(kept.here.contains) == true ? "On this phone" : item.off ? "On \(item.on), which is off" : "On \(item.on)"
+        // The main environment's name stands once, under the list.
+        let main = space.map { $0.on.lowercased() == item.on.lowercased() } == true
+        let place = item.kept.first.map(kept.here.contains) == true ? "On this phone" : item.off ? "On \(item.on), which is off" : main ? nil : "On \(item.on)"
         return [item.attached ? "Sent by you" : item.own ? "Yours" : item.of, place, item.size.map(KeptFiles.words)].compactMap { $0 }.joined(separator: " · ")
     }
     var foot: String? {
@@ -105,7 +107,7 @@ struct LibraryScreen: View {
                 else { ContentUnavailableView { Label("What your bots and agents make shows here", moss: .library, size: 48) }.allowsHitTesting(false) }
             }
         }
-        .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
+        .safeAreaBar(edge: .top) { LibrarySearch(text: $model.query) }
         .task(id: model.query) {
             if model.loaded { try? await Task.sleep(for: .milliseconds(250)) }
             guard !Task.isCancelled else { return }
@@ -140,6 +142,26 @@ struct LibraryScreen: View {
         .buttonStyle(.plain).allowsHitTesting(!away)
         .accessibilityLabel((coming == nil ? "" : "Stop getting ") + "\(item.name), \(model.line(item))").accessibilityRemoveTraits(away ? .isButton : [])
         .accessibilityIdentifier("library-" + item.name)
+    }
+}
+
+/// The field over the list: as tall as its text and a little around it, at every text size (the system's own grows to several rows).
+private struct LibrarySearch: View {
+    @Binding var text: String
+    @FocusState private var typing: Bool
+    var body: some View {
+        HStack(spacing: 10) {
+            MossGlyph(.search, size: 20)
+            TextField("Search", text: $text).focused($typing).submitLabel(.search).autocorrectionDisabled().accessibilityIdentifier("library-search")
+            if !text.isEmpty {
+                Button { text = "" } label: { MossGlyph(.close, size: 18).foregroundStyle(.secondary).contentShape(.rect) }
+                    .buttonStyle(.plain).accessibilityLabel("Clear")
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 11)
+        .contentShape(Capsule()).onTapGesture { typing = true }
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .padding(.horizontal, 16).padding(.bottom, 8)
     }
 }
 

@@ -67,7 +67,9 @@ class LibraryModel(private val client: EngineClient) {
     /** The line under its name. */
     fun line(item: LibraryItem): String {
         if (item.id in kept.coming || item.id in kept.refused) kept.line(item.id, item.kept.firstOrNull(), item.size)?.let { return it }
-        val place = if (here(item)) "On this phone" else if (item.off) "On ${item.on}, which is off" else "On ${item.on}"
+        // The main environment's name stands once, under the list.
+        val main = space?.on.equals(item.on, ignoreCase = true)
+        val place = if (here(item)) "On this phone" else if (item.off) "On ${item.on}, which is off" else if (main) null else "On ${item.on}"
         return listOfNotNull(if (item.attached) "Sent by you" else if (item.own) "Yours" else item.of, place, item.size?.let(::byteCount)).joinToString(" · ")
     }
     val foot: String? get() = space?.let { s ->
