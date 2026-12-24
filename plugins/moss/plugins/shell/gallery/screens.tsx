@@ -284,7 +284,7 @@ interface ScreenConfig {
   /** What the pointer (or the keyboard) does just before the picture is taken (shoot.mjs, a real mouse): rest on something, press it, or press and drag it.
    *  `target` is a selector inside the story; `y` is where on it, as a share of its height (a divider is the window's height); `dx` drags that far.
    *  Named on the holder as `data-act`. */
-  act?: { kind: "hover" | "press" | "drag" | "focus" | "tab" | "mark"; target: string; y?: number; dx?: number };
+  act?: { kind: "hover" | "press" | "drag" | "focus" | "tab" | "mark"; target: string; y?: number; dx?: number; closes?: string };
   /** A session window (`app.root`'s `session`): the window shows this one session. */
   windowSession?: string;
   /** The sessions in windows of their own, as the app tells the main window's shell. */
@@ -873,7 +873,7 @@ const CHAT_SCREENS: { id: string; title: string; notes: string; config: ScreenCo
   { id: "chat-empty", title: "An empty chat", notes: "Nothing said yet. The sidebar is on the chats' side: they stand under Recent, and no coding session among them.", config: inChat("chat-new", []) },
   { id: "chat-file", title: "A chat with a sent file and a command", notes: "The file lies in the chat's folder; the command ran there without a question.", config: inChat("chat-trip", CHAT_ITEMS) },
   { id: "chat-code", title: "Code in an answer, and many chats", notes: "The block names its language. Recent shows the newest eight, the others behind Show all. The pointer rests on the last message: try again, edit, copy, and the second of its two versions.", config: { ...chatCode, act: { kind: "hover", target: ".cl-conv-user__actions:has([data-asked=again])" } } },
-  { id: "chat-edit", title: "A message written anew", notes: "In its place, with Cancel and Send: the chat goes on from there, and what followed stays with the version before.", config: { ...chatCode, act: { kind: "press", target: "[data-asked=edit]" } } },
+  { id: "chat-edit", title: "A message written anew", notes: "In its place, with Cancel and Send: the chat goes on from there, and what followed stays with the version before.", config: { ...chatCode, act: { kind: "press", target: "[data-asked=edit]", closes: ".cl-conv-user__cancel" } } },
   { id: "chat-read-only", title: "A chat at read-only", notes: "Its own level, in the row under the box.", config: inChat("chat-reader", CHAT_READ_ONLY) },
   { id: "chat-library", title: "The library from the chats' side", notes: "The sidebar stays on the chats; what a chat made stands under the chat's name.", config: chatLibrary() },
   { id: "chat-library-file", title: "The library from the chats' side, a chat's file shown", notes: "Its first way leads to the chat.", config: chatLibrary("o.chat-reader.lease-notes.md") },
