@@ -504,6 +504,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .reply-files { align-self: flex-start; max-width: 100%; margin-top: 6px; }
 .reply-files__caption { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
 .reply-files__row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+/* File cards that stand together are all as wide as the widest of them, one under the other. */
+.reply-files__row:not(:has(> .reply-files__picture)) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: fit-content; max-width: 100%; align-items: stretch; }
 .reply-files__picture { display: block; padding: 0; border: 0; background: none; cursor: pointer; }
 .reply-files__img { display: block; max-width: 320px; max-height: 240px; border-radius: 12px; border: 1px solid var(--line); }
 .reply-files__chip { font: inherit; color: inherit; cursor: pointer; text-align: left; }
@@ -1125,6 +1127,11 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 /* The glass lies behind the card's frame, on a layer of its own: a frame under a filter reads as hidden, and its answers count for nothing (press.ts). */
 .conversation[data-floating] > .composer .composer__box[data-asking] { background: none; backdrop-filter: none; will-change: auto; }
 .composer__box[data-asking]::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--glass-fill); backdrop-filter: blur(14px) saturate(1.8); }
+/* Glass with nothing behind it looks the same without its blur, which a bot at work (its face moves in the name's bar) would have drawn again with every picture:
+   the name and the corner's buttons while the conversation is at its start, the message box while it is at its end. */
+.conversation[data-floating]:has(> .messages[data-at-start]):not(:has(> .thread)) :is(.conversation__capsule, .conversation__actions .round-button),
+.conversation[data-floating]:has(> .messages[data-at-end]):not(:has(> .thread)) > .composer .composer__box,
+.conversation[data-floating]:has(> .messages[data-at-end]):not(:has(> .thread)) > .composer .composer__box[data-asking]::before { backdrop-filter: none; will-change: auto; }
 .box-card { padding: 16px; }
 .box-card iframe { display: block; width: 100%; border: 0; background: transparent; color-scheme: normal; transition: height 0.35s cubic-bezier(0.2, 0, 0, 1); }
 .box-card .card__said { padding: 12px 0 0; }

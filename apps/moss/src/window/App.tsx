@@ -14,8 +14,6 @@ import { Conversation } from "./conversation/Conversation";
 import { Strip } from "./cards/CardFrame";
 import { MossIcon, OverWaitsLine, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { EnvironmentScreen, HostSlot } from "./panel/EnvironmentScreen";
-import type { PanelTabs } from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
-import { SidePanel } from "./panel/SidePanel";
 import { FilesOf, useFileDrops } from "./drags";
 import { FilePage, FileTabs, homeFile, sentFile, shownFile, useFileTabs } from "./FileTabs";
 import { FilePreview, SideButton, SideStrip, type SideEntry } from "./SideStrip";
@@ -50,7 +48,6 @@ export function App() {
   const [view, setView] = useState<MossView>(EMPTY);
   const [listeningBot, setListeningBot] = useState<string | undefined>(undefined);
   const [page, setPage] = useState<Page | undefined>(undefined);
-  const panelTabs = useRef(new Map<string, PanelTabs>());
   const [replyFiles, setReplyFiles] = useState<{ bot: string; files: Attachment[] }>();
   const [panel, setPanel] = useState(false);
   /** The strip on the right, and what it shows. */
@@ -189,7 +186,7 @@ export function App() {
   if (typeof __MOSS_TEST_BUILD__ === "string") {
     // The test build's hook for the UI test and the renders: open a bot, its panel or a page, and hold the faces still.
     (window as unknown as { __mossTest: unknown }).__mossTest = {
-      go: (g: { menu?: string; bot?: string; panel?: boolean; page?: "plugins" | "settings"; section?: string; item?: string; botPanel?: string | false; botTab?: string; calm?: boolean; strip?: boolean; guide?: SetupStep | false; start?: StartState | "live"; /** The page as another system draws it. */ os?: "mac" | "other"; crowd?: number }) => {
+      go: (g: { menu?: string; bot?: string; /** The strip on the right, at `side` (its screen). */ panel?: boolean; side?: SideEntry; page?: "plugins" | "settings"; section?: string; item?: string; botPanel?: string | false; botTab?: string; calm?: boolean; strip?: boolean; guide?: SetupStep | false; start?: StartState | "live"; /** The page as another system draws it. */ os?: "mac" | "other"; crowd?: number }) => {
         setCrowd(g.crowd);
         if (g.os !== undefined) document.documentElement.dataset.os = g.os;
         document.getElementById("moss-start-still")?.remove();
@@ -213,7 +210,7 @@ export function App() {
         else if (g.page !== undefined) { setSettings(undefined); setBotPanel(undefined); setPage({ page: g.page }); }
         else if (g.bot !== undefined && g.bot !== "") setPage({ bot: g.bot });
         if (g.botPanel !== undefined) { setSettings(undefined); setBotPanel(g.botPanel === false ? undefined : g.botPanel); if (g.botPanel !== false && g.bot === undefined) setPage({ bot: g.botPanel }); }
-        if (g.panel !== undefined) setPanel(g.panel);
+        if (g.panel !== undefined) { setPanel(false); setSide(g.panel ? { open: true, at: g.side ?? "screen" } : { open: false }); const there = g.panel && g.side === "environment"; setEnvironment((e) => there ? { ...e, open: true, front: true } : { open: false, front: false, asked: e.asked }); }
       },
     };
   }
@@ -260,7 +257,7 @@ export function App() {
   const banner = CONNECTION_WORDS[shownView.connection.kind];
   // Watch in Settings with no bot open (the Plugins page, or no bot yet): the screen has the panel for itself.
   const screenAlone = environment.open && environment.front && bot === undefined && panel;
-  const panelShown = screenAlone || (bot !== undefined && panel);
+  const panelShown = screenAlone;
   const botId = bot?.id;
   /** The strip's own cards, asked for by a key: which, and how often. */
   const [asked, setAsked] = useState<{ what: "new" | "find"; n: number }>();
@@ -316,7 +313,7 @@ export function App() {
             <FilePreview.Provider value={openFile}><FilesOf.Provider value={bot.id}><Conversation onCustomize={() => setLook(bot.id)} away={front !== undefined} {...(front?.bot === bot.id ? { about: shownFile(front) } : {})} {...(brought?.bot === bot.id ? { brought: brought.items } : {})} onBrought={() => setBrought(undefined)} corner={corner}
             pairing={pairing}
             {...(seek?.bot === bot.id ? { seek } : {})} onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
-            () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} cards={inConversation} strip={strip} onVoiceSettings={() => setSettings({ section: "voice" })} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} /></FilesOf.Provider></FilePreview.Provider>
+            () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} cards={inConversation} strip={strip} onVoiceSettings={() => setSettings({ section: "voice" })} panelOpen={side.open} onPanel={() => setSide((s) => ({ open: !s.open }))} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} /></FilesOf.Provider></FilePreview.Provider>
           </>
           : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? "Waiting for the engine's bots." : shownView.botsLoading === true ? "Loading your bots…" : "Make a bot with + to start."}</p></main>}
       </div>
@@ -352,7 +349,7 @@ export function App() {
           </UltraThinMaterial>
           <HostSlot host={environmentHost.current} />
         </aside>
-      ) : bot !== undefined && panel ? <SidePanel key={bot.id} environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }} bot={bot} kept={panelTabs.current} files={replyFiles?.bot === bot.id ? replyFiles.files : undefined} blocked={shownView.cards.length > 0} cardsKey={view.cards.map((c) => c.id).join(",")} readAgain={panelCloses + (view.routinesRev ?? 0)} onClose={() => setPanel(false)} onSettings={() => setBotPanel(bot.id)} /> : null}
+      ) : null}
       {bot !== undefined ? <SideStrip open={side.open} readAgain={panelCloses + (view.routinesRev ?? 0)} files={replyFiles?.bot === bot.id ? replyFiles.files : []} {...(side.file !== undefined ? { file: side.file } : {})} wide={side.wide === true} onFile={(file) => { if (file !== undefined && MAC) openFile(file); else setSide((s) => ({ ...s, file })); }} {...(MAC ? { onHomeFile: (path: string) => tabs.open(homeFile(bot.id, path)) } : {})} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
         environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }}
         onAt={(at) => { setSide((s) => ({ open: true, ...(at !== undefined ? { at, wide: s.wide } : {}) })); setEnvironment((e) => at === "environment" ? { ...e, open: true, front: true } : { open: false, front: false, asked: e.asked }); }} /> : null}
@@ -369,7 +366,7 @@ export function App() {
             setGuideStep(view.setup?.ready && (saved === "face" || saved === "model") ? saved : "providers");
             setGuide("open");
           }}
-          onWatchScreen={(c) => { setSettings(undefined); setPanel(true); setEnvironment((e) => ({ open: true, front: true, computer: c, asked: e.asked + 1 })); }}
+          onWatchScreen={(c) => { setSettings(undefined); if (bot !== undefined) setSide({ open: true, at: "environment" }); else setPanel(true); setEnvironment((e) => ({ open: true, front: true, computer: c, asked: e.asked + 1 })); }}
         />
       ) : null}
       {look !== undefined && view.bots.some((b) => b.id === look) ? (

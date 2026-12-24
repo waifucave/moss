@@ -1,5 +1,5 @@
 // The colours of a card's answers (the owner, 2026-12-24): every answer that says yes stands filled in the bot's own colour, with black or white
-// letters, whichever reads better on it. The values are the reply cards' (the conversation plugin's styles.css, "card palette"), one for each look.
+// letters, whichever reads better on it: the bright one ("all bright orange"), the same in light and dark; a black bot is white in dark. The values are the reply cards' (the conversation plugin's styles.css, "card palette"), one for each look.
 import { makeBot } from "@waifucave/moss-plugin-sdk/faces-kit";
 
 export interface AnswerFill { fill: string; ink: string }
@@ -23,6 +23,6 @@ const on = (fill: string): AnswerFill => { const l = luminance(fill) + 0.05; ret
 export function answerColours(bot?: { name: string; face?: unknown }): AnswerColours {
   const face = bot === undefined ? undefined : makeBot(bot.name, (bot.face ?? {}) as Parameters<typeof makeBot>[1]);
   const own = face?.colorName === "custom" && /^#[a-f0-9]{6}$/i.test(face.color) ? ([face.color, face.color] as const) : undefined;
-  const [light, dark] = own ?? ANSWER_FILLS[face?.colorName ?? "ink"] ?? ANSWER_FILLS["ink"]!;
-  return { light: on(light), dark: on(dark) };
+  const name = face?.colorName ?? "ink", [light, dark] = own ?? ANSWER_FILLS[name] ?? ANSWER_FILLS["ink"]!;
+  return { light: on(ANSWER_FILLS[name] === undefined || name === "ink" ? light : dark), dark: on(dark) };
 }
