@@ -114,7 +114,8 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
       const p = parse(M.terminalRunLine, raw);
       if (conn.caller.kind !== "user") throw new ContractError("refused", "a command in a reply is run by the person's own press alone");
       const agent = o.agent?.(), text = o.reply?.text(p.session, p.seq), folder = o.reply?.folder(p.session);
-      if (agent === undefined || folder === undefined) throw new ContractError("refused", "No terminal can be opened for this session here.");
+      // (A session another environment keeps: its folder isn't on this disk, and its agent reads no terminal here.)
+      if (agent === undefined || folder === undefined) throw new ContractError("refused", "This session isn't on this environment. Copy the command and run it there.");
       if (text === undefined || shellLineAt(text, p.at, hostOs() === "windows") !== p.line) throw new ContractError("refused", "That command doesn't stand in the reply as one line that can be run. Copy it instead.");
       const cwd = await o.terminals.folderHere(folder, conn.caller);
       return { terminalId: await agent.run({ session: p.session, command: p.line, cwd, folder, line: { seq: p.seq, at: p.at } }) };

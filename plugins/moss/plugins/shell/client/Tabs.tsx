@@ -70,6 +70,15 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
   const [fill, setFill] = useState<{ text: string; n: number } | undefined>();
   const take = useCallback((text: string) => setFill((was) => ({ text, n: Math.max(Date.now(), (was?.n ?? 0) + 1) })), []);
   const words = fill !== undefined && fill.n > (props.fill?.n ?? 0) ? fill : props.fill;
+  /** This environment's name: what a session's agent wrote can be run beside it only here. */
+  const [here, setHere] = useState<string | undefined>();
+  const terminals = props.onOpenTerminal !== undefined;
+  useEffect(() => {
+    if (!terminals) return;
+    let live = true;
+    void api.computers?.list?.().then((all) => { if (live) setHere(all.find((c) => c.link === "self")?.name); }, () => undefined);
+    return () => { live = false; };
+  }, [api, terminals]);
   const [lead, setLead] = useState<string | undefined>();
   const opened = useOpening(lead);
   const opening = useMemo(() => (opened === undefined ? undefined : () => <ProjectOpening opened={opened} onTake={take} />), [opened, take]);
@@ -94,7 +103,7 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
       {!inPanel && <div className="cl-agent-tab__corner"><Spot name="session.corner" props={{ session: id, kind: session.kind, sessionKind: session.kind, ...(props.navigate !== undefined ? { navigate: props.navigate } : {}) }} /></div>}
       <BotTab
         header={!inPanel && session.kind === "coding" && session.startedBy?.kind === "routine" && <RunWaits session={session} />}
-        conversation={<Spot name="conversation" props={{ ...at, ...(leads ? { leads: true, ...(opening !== undefined ? { opening } : {}) } : {}), ...(props.sendOnTo === undefined ? { waitingStatus: true } : { sendOnTo: props.sendOnTo }), ...(props.found !== undefined ? { at: props.found } : {}), ...(props.onSideChat !== undefined ? { onSideChat: (about: string) => props.onSideChat!({ about }) } : {}), ...(props.onBranch !== undefined ? { onBranch: props.onBranch, branchFrom: props.branchFrom } : {}), ...(props.onEditMessage !== undefined ? { onEditMessage: props.onEditMessage } : {}), ...(props.versions !== undefined ? { versions: props.versions, onVersion: props.onVersion } : {}), ...(props.onOpenPanel !== undefined && props.tasksPanel === true ? { onOpenTasks: () => props.onOpenPanel!("tasks") } : {}), ...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {}), ...(props.onOpenTerminal !== undefined ? { terminals: props.terminals, onOpenTerminal: props.onOpenTerminal } : {}), ...(props.navigate !== undefined ? { onOpenAgent: (agent: string) => props.navigate?.({ route: "agent", params: { session: agent } }) } : {}) }} />}
+        conversation={<Spot name="conversation" props={{ ...at, ...(leads ? { leads: true, ...(opening !== undefined ? { opening } : {}) } : {}), ...(props.sendOnTo === undefined ? { waitingStatus: true } : { sendOnTo: props.sendOnTo }), ...(props.found !== undefined ? { at: props.found } : {}), ...(props.onSideChat !== undefined ? { onSideChat: (about: string) => props.onSideChat!({ about }) } : {}), ...(props.onBranch !== undefined ? { onBranch: props.onBranch, branchFrom: props.branchFrom } : {}), ...(props.onEditMessage !== undefined ? { onEditMessage: props.onEditMessage } : {}), ...(props.versions !== undefined ? { versions: props.versions, onVersion: props.onVersion } : {}), ...(props.onOpenPanel !== undefined && props.tasksPanel === true ? { onOpenTasks: () => props.onOpenPanel!("tasks") } : {}), ...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {}), ...(props.onOpenTerminal !== undefined ? { terminals: props.terminals, onOpenTerminal: props.onOpenTerminal, runsLines: here !== undefined && here === session.computer } : {}), ...(props.navigate !== undefined ? { onOpenAgent: (agent: string) => props.navigate?.({ route: "agent", params: { session: agent } }) } : {}) }} />}
         composer={
           <>
             {status}

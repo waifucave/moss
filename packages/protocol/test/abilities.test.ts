@@ -12,7 +12,7 @@ test("a call a phone can't make has its reason, once, and one it can make has no
 
 test("of what goes through the one door, only what a phone lacks the means for is kept from it", () => {
   expect(PHONE_LACKS.later.calls.split(" ").filter((n) => carried(n) !== undefined)).toEqual([]);
-  expect([...LIVES.keys()].filter((n) => carried(n) !== undefined && !phones(n))).toEqual(["terminal.join", "terminal.runLine", "session.putFile", "session.delete", "routine.webhookKey", "plugin.logs"]);
+  expect([...LIVES.keys()].filter((n) => carried(n) !== undefined && !phones(n))).toEqual(["terminal.join", "session.putFile", "session.delete", "routine.webhookKey", "plugin.logs"]);
 });
 
 test("what a phone does where it changes or starts something is held to its being paired", () => {
