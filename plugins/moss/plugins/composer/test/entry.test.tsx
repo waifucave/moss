@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { useFill } from "@waifucave/moss-plugin-sdk/ui";
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { ComposerEntry, type ComposerEntryProps, MAX_FILE_BYTES, writtenPath, lastAnswer } from "../client/entry";
+import { ComposerEntry, type ComposerEntryProps, type HandedPart, MAX_FILE_BYTES, writtenPath, lastAnswer } from "../client/entry";
 import type { SlashCommand } from "../client/slash";
 
 afterEach(cleanup);
@@ -15,7 +15,7 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { lead?: true; task?: boolean; fill?: { text: string; n: number }; settings?: Record<string, unknown>; openLevel?: number; onNewSession?: (at: { computer: string; folder: string }) => void; onOpenSession?: (id: string) => void; options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenMemory?: () => void; onOpenPlugins?: (id?: string) => void; actions?: ComposerEntryProps["actions"]; onActions?: ComposerEntryProps["onActions"]; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
+async function mount(s: SessionView = session({}), opts: { onHanded?: ComposerEntryProps["onHanded"]; lead?: true; task?: boolean; fill?: { text: string; n: number }; settings?: Record<string, unknown>; openLevel?: number; onNewSession?: (at: { computer: string; folder: string }) => void; onOpenSession?: (id: string) => void; options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenMemory?: () => void; onOpenPlugins?: (id?: string) => void; actions?: ComposerEntryProps["actions"]; onActions?: ComposerEntryProps["onActions"]; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
   const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }), ...opts.calls });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
@@ -63,7 +63,7 @@ async function mount(s: SessionView = session({}), opts: { lead?: true; task?: b
   });
   render(
     <TestLayer runtime={runtime} spot="composer">
-      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id, ...(opts.task ? { task: true as const } : {}), ...(opts.fill ? { fill: opts.fill } : {}), ...(opts.lead ? { lead: true } : {}), ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}), ...(opts.onOpenMemory ? { onOpenMemory: opts.onOpenMemory } : {}), ...(opts.actions ? { actions: opts.actions } : {}), ...(opts.onActions ? { onActions: opts.onActions } : {}), ...(opts.onOpenSession ? { onOpenSession: opts.onOpenSession } : {}), ...(opts.onNewSession ? { onNewSession: opts.onNewSession } : {}), ...(opts.openLevel !== undefined ? { openLevel: opts.openLevel } : {}) }} />
+      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id, ...(opts.task ? { task: true as const } : {}), ...(opts.fill ? { fill: opts.fill } : {}), ...(opts.lead ? { lead: true } : {}), ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}), ...(opts.onOpenMemory ? { onOpenMemory: opts.onOpenMemory } : {}), ...(opts.actions ? { actions: opts.actions } : {}), ...(opts.onActions ? { onActions: opts.onActions } : {}), ...(opts.onOpenSession ? { onOpenSession: opts.onOpenSession } : {}), ...(opts.onNewSession ? { onNewSession: opts.onNewSession } : {}), ...(opts.openLevel !== undefined ? { openLevel: opts.openLevel } : {}), ...(opts.onHanded ? { onHanded: opts.onHanded } : {}) }} />
     </TestLayer>,
   );
   await act(() => settle());
@@ -1232,6 +1232,41 @@ describe("the composer entry", () => {
         files: [{ name: "notes.txt", data: new TextEncoder().encode("notes") }],
       }]);
       expect(document.querySelector(".cl-composer__attachment")).toBeNull();
+    });
+
+    test("a part of a page the person pointed at lands in the box with its page's name, sends nothing by itself, and goes with the words: its picture, and the page's words as a file", async () => {
+      let hand: ((part: HandedPart) => boolean) | undefined, stopped = 0;
+      const { sends } = await mount(session({ id: "code-1", kind: "coding", bot: undefined }), { onHanded: (take) => { hand = take; return () => { stopped++; }; } });
+      const part = (name: string): HandedPart => ({ name, place: "localhost:3000", picture: new Blob([new Uint8Array([137, 80])], { type: "image/png" }), words: { name: "What the page says.txt", text: "> Sign up" } });
+      let took: boolean[] = [];
+      await act(async () => { took = [hand!(part("Button \u201cSign up\u201d")), hand!(part("Marked area"))]; await settle(); });
+      expect([took, sends]).toEqual([[true, true], []]);
+      expect([...document.querySelectorAll('.cl-composer__attachment[data-kind="part"]')].map((c) => [...c.querySelectorAll(".cl-composer__part-words > span")].map((x) => x.textContent))).toEqual([["Button \u201cSign up\u201d", "localhost:3000"], ["Marked area", "localhost:3000"]]);
+      const box = screen.getByRole("textbox", { name: "Message to Codex" });
+      expect(document.activeElement).toBe(box);
+      fireEvent.change(box, { target: { value: "make this green" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      const picture = { mediaType: "image/png", data: new Uint8Array([137, 80]) }, data = new TextEncoder().encode("> Sign up");
+      // The person's words are theirs alone; two parts' files keep names of their own.
+      expect(sends).toEqual([{ to: { session: "code-1" }, message: { text: "make this green", images: [picture, picture], files: [{ name: "What the page says.txt", data }, { name: "What the page says 2.txt", data }] } }]);
+      expect(document.querySelector('[data-kind="part"]')).toBeNull();
+      cleanup();
+      expect(stopped).toBeGreaterThan(0);
+    });
+
+    test("a part taken out again doesn't go; a fifth picture is refused in a line", async () => {
+      let hand: ((part: HandedPart) => boolean) | undefined;
+      const { sends } = await mount(session({ id: "code-1", kind: "coding", bot: undefined }), { onHanded: (take) => { hand = take; return () => undefined; } });
+      const part = (n: number): HandedPart => ({ name: `Part ${n}`, place: "example.com", picture: new Blob([new Uint8Array([n])]), words: { name: "What the page says.txt", text: "> a" } });
+      await act(async () => { for (let n = 1; n <= 5; n++) hand!(part(n)); await settle(); });
+      expect(screen.getByRole("alert").textContent).toBe("A message can carry at most 4 pictures.");
+      for (const n of [1, 2, 3]) fireEvent.click(screen.getByRole("button", { name: `Remove Part ${n}` }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Message to Codex" }), { target: { value: "look" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      expect((sends[0]!.message as { images: { data: Uint8Array }[]; files: unknown[] }).images.map((i) => [...i.data])).toEqual([[4]]);
+      expect((sends[0]!.message as { files: unknown[] }).files).toHaveLength(1);
     });
 
     test("a ninth file, one over 20 MB, an empty one and a folder are each refused in a line", async () => {
