@@ -50,8 +50,8 @@ test("the arguments are checked against the tool's own schema, and the error nam
 
 test("run_tool's own schema is constant, an object whose every object has properties; its inner tool is read in one place", () => {
   expect(RUN_TOOL_SCHEMA.type).toBe("object");
-  expect(RUN_TOOL_SCHEMA.required).toEqual(["tool", "environment", "arguments"]);
-  expect(Object.keys(RUN_TOOL_SCHEMA.properties)).toEqual(["tool", "environment", "arguments"]);
+  expect(RUN_TOOL_SCHEMA.required).toEqual(["tool", "environment_id", "arguments"]);
+  expect(Object.keys(RUN_TOOL_SCHEMA.properties)).toEqual(["tool", "environment_id", "arguments"]);
   expect(isRunTool("run_tool")).toBe(true);
   expect(isRunTool("mcp__moss_core__run_tool")).toBe(true);
   expect(isRunTool("mcp__forge__run_tool")).toBe(false);

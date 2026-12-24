@@ -18,6 +18,8 @@ import { strictestLevel } from "../contracts/approval-broker";
 import type { CoreToolDef } from "../bots/tools";
 import { routineFilePath, WEBHOOKS_UNAVAILABLE, type RoutineEngine } from "./engine";
 import { mintRoutineId, parseRoutine, routineFileName, serializeRoutine } from "./file";
+import { environmentOf, PLAIN_ENVIRONMENTS, type EnvironmentNames } from "../tree/environment-names";
+import { timeWords } from "../clock/time-words";
 import { ROUTINES_OFFLINE } from "../local-model/offline";
 import { parseSpec } from "./spec";
 import { isTimeZone } from "./zone";
@@ -29,6 +31,7 @@ export interface RoutineToolDeps {
   routines: Pick<RoutineEngine, "rescan" | "webhook" | "get" | "webhooksAvailable">;
   /** The computers a routine may go to, and each one's level (lane J's registry). */
   computers(): { name: string; level: Level }[];
+  environments?: EnvironmentNames;
   /** Writes a file on another computer through the folder tree (lane J's); without it, routines go here only. */
   writeRemote?(computer: string, treePath: string, text: string): Promise<void>;
 }
@@ -58,7 +61,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string; /**
         instructions: { type: "string", description: "What to do when it runs, written to stand on its own." },
         schedule: { type: "string", description: "When it runs: `every <N><s|m|h|d>` or a 5-field cron." },
         webhook: { type: "boolean", description: "Also run it when its webhook URL is called (the URL comes back)." },
-        computer: { type: "string", description: "The environment that runs it; this one by default." },
+        environment_id: { type: "string", description: "The environment that runs it, by its environment_id or name; this one by default." },
         timezone: { type: "string", description: "An IANA time zone for the schedule; the user's by default." },
         level: { type: "string", enum: [...LEVELS], description: "Its approval level; the environment's by default. One above the environment's waits for the user's OK. Made while you work at a lower level than the environment, it gets at most yours." },
         missed: { type: "string", enum: ["run-once", "skip"], description: "Runs missed while the environment was off: run once on wake (default) or skip." },
@@ -100,9 +103,11 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string; /**
       const effort = typeof i["effort"] === "string" ? i["effort"].trim() : undefined;
       if (effort !== undefined && (effort === "" || effort.length > 128)) return fail("The effort is text of at most 128 characters.");
       const computers = deps.computers();
-      const computer = typeof i["computer"] === "string" ? i["computer"] : deps.computer;
+      const environments = deps.environments ?? PLAIN_ENVIRONMENTS, wanted = environmentOf(i), at = wanted === undefined ? { name: deps.computer } : environments.nameOf(wanted);
+      if ("refused" in at) return fail(at.refused);
+      const computer = at.name;
       const target = computers.find((c) => c.name === computer) ?? (computer === deps.computer ? { name: deps.computer, level: "ask-risky" as Level } : undefined);
-      if (target === undefined) return fail(`There is no environment ${computer}; the environments are ${computers.map((c) => c.name).join(", ")}.`);
+      if (target === undefined) return fail(`There is no environment ${computer}; the environments are ${computers.map((c) => environments.said(c.name)).join(", ")}.`);
       // The run that makes it works at a lower level than this environment: the new one's level stands in its file, so it doesn't follow the environment's.
       const mine = caller.level?.(), here = computers.find((c) => c.name === deps.computer)?.level ?? "ask-risky";
       const level = mine === undefined || !levelAbove(here, mine) ? asked : strictestLevel([asked ?? target.level, mine])!;
@@ -118,6 +123,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string; /**
       if (!parseRoutine(text, fileName).ok) return fail("The routine couldn't be written as a file.");
       const treePath = `home/${target.name}/.moss/routines/${botSegment(caller.bot)}/${fileName}.md`;
       const notes: string[] = [];
+      let next: number | undefined;
       try {
         if (target.name === deps.computer) {
           const path = routineFilePath(deps.home, caller.bot, fileName);
@@ -125,6 +131,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string; /**
           mkdirSync(dirname(path), { recursive: true });
           writeFileSync(path, text, { flag: "wx" });
           await deps.routines.rescan();
+          next = schedule === undefined ? undefined : deps.routines.get(id)?.nextRunAt;
           // The file is there now: a URL that can't be had yet is said as such, never as a routine that wasn't created.
           if (webhook) {
             const hook = await deps.routines.webhook(id).then((h) => h.url, (err: unknown) => err instanceof Error ? err : new Error(String(err)));
@@ -142,7 +149,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string; /**
       }
       if (level !== undefined && levelAbove(level, target.level)) notes.push(`It asks for ${level}, above ${target.name}'s level (${target.level}): it waits for the user's OK on a card before it runs at it.`);
       if (level !== asked && level === mine) notes.push(`It runs at ${level}, the level you work at now.`);
-      return { text: [`Created the routine ${id} in ${treePath}, run by ${target.name}.`, ...notes].join(" "), isError: false };
+      return { text: [`Created the routine ${id} in ${treePath}, run by ${environments.said(target.name)}.`, ...(next === undefined ? [] : [`It runs next at ${timeWords(next)}.`]), ...notes].join(" "), isError: false };
     },
   };
 }

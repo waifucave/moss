@@ -45,6 +45,7 @@ import type { BotSessionContext } from "../bots/service";
 import { listedModelName } from "../approvals/title-name";
 import { RESERVED_BACKEND_IDS } from "./plugin-backends";
 import { callRefusal, checkAgentStart, modelName, splitWorker, type CheckedStart, type StartCheckOptions } from "./start-check";
+import { environmentOf } from "../tree/environment-names";
 import { agentTaskText, type AgentDefinitionView } from "./tools";
 import { AGENTS_PER_BOT_DEFAULT, AGENTS_PER_BOT_TITLE } from "../settings";
 
@@ -264,17 +265,18 @@ export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionCo
     const atOnce = running.length + o.starts.unlisted(ctx.sessionId);
     if (atOnce >= limit) return tooMany(atOnce);
     let place: CheckedStart;
+    const { computer: _older, ...asked } = input, where = environmentOf(input);
     try {
       place = await checkAgentStart({
         worker: input.worker as string, ...(typeof input.root === "string" && input.root.trim() !== "" ? { root: input.root } : {}),
-        ...(typeof input.computer === "string" && input.computer !== "" ? { computer: input.computer } : {}), ...(typeof input.effort === "string" && input.effort !== "" ? { effort: input.effort } : {}),
+        ...(where === undefined ? {} : { computer: where }), ...(typeof input.effort === "string" && input.effort !== "" ? { effort: input.effort } : {}),
       }, { bot: ctx.botId, ...(o.look === undefined ? {} : { look: o.look }), ...(o.modelsOf === undefined ? {} : { modelsOf: o.modelsOf }), ...(o.botModel === undefined ? {} : { botModel: () => o.botModel!(ctx) }) });
     } catch (err) {
       return refused(`Not started: ${err instanceof Error ? err.message : String(err)}.`);
     }
     const computer = place.computer === "" ? ctx.computer : place.computer;
     // The call as it was checked is the call that runs.
-    const call = { ...input, worker: place.worker, root: place.root, ...(place.computer === "" ? {} : { computer: place.computer }) };
+    const call = { ...asked, worker: place.worker, root: place.root, ...(place.computer === "" ? (where === undefined ? {} : { environment_id: where }) : { environment_id: place.computer }) };
     const wish: AgentWish = { backend, computer, text, root: place.root, ...(place.key === undefined ? {} : { key: place.runs!.model }) };
     const take = (): string | undefined => {
       const took = o.starts.take(ctx.sessionId, side);

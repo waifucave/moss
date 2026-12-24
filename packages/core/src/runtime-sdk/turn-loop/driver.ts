@@ -78,7 +78,7 @@ import { RESOURCES_NAME } from "./mcp-resources";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
-import { formatTurnInput, TASK_NOTIFICATION_FRAME } from "./input";
+import { formatTurnInput, TASK_NOTIFICATION_FRAME, type AgentAbout } from "./input";
 import { besideMessage } from "../../bots/basic-replies";
 import { botPageCalls, type PageCallDoors } from "./page-calls";
 import { embeddedSessionOptions, fillProvider } from "./embedded-session";
@@ -361,6 +361,8 @@ export interface BotDriverDeps {
   canUseTool(ctx: BotSessionContext, origin: () => TurnOrigin | undefined): CanUseTool;
   /** The device line due before a user's message (`sessions/device-line.ts`); undefined when none is due. */
   deviceLine?(ctx: BotSessionContext, input: TurnInput): string | undefined;
+  /** What is known of an agent whose message or report comes in: its title and environment. */
+  aboutAgent?(session: string): AgentAbout | undefined;
   /** The session's conversation as MOSS keeps it (`agents/heard.ts`), for a runtime that begins without a record of its own. Undefined: nothing
    *  was said in it yet. */
   kept?(ctx: BotSessionContext): string | undefined;
@@ -3289,7 +3291,7 @@ export class BotSessionDriver implements SessionDriver {
   #inputText(input: TurnInput): string {
     const small = this.#d.small;
     const line = this.#deviceLine(input);
-    if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line);
+    if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line, (id) => { try { return this.#d.aboutAgent?.(id); } catch { return undefined; } });
     const { images, ...rest } = input;
     return [formatTurnInput(rest, this.#ctx.kind, line), ...images.map((img) => small.picture(img.n, img.path))].join("\n");
   }

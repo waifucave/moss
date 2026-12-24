@@ -122,7 +122,9 @@ describe("list_environments", () => {
       expect(idOf(beta)).toHaveLength(8);
       // The same fields as plain text for the model.
       const text = (await s.tool("list_environments")).text;
-      expect(text).toContain(`- environment_id: ${idOf(beta)}\n  name: Beta\n  description: Beta · ${label} · headless\n  kind: headless\n  os: ${os}\n  list_index: 1\n  status: online\n  selected_for_turn: false\n  session_start: false`);
+      expect(text.split("\n").slice(0, 3)).toEqual(["environments:",
+        `- environment_id: ${idOf(alpha)} · name: Alpha · kind: headless · os: ${os} · list_index: 0 · status: attached · selected_for_turn: true · session_start: true`,
+        `- environment_id: ${idOf(beta)} · name: Beta · kind: headless · os: ${os} · list_index: 1 · status: online`]);
     } finally {
       await driver.stop();
     }
