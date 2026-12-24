@@ -1637,24 +1637,6 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
   const thinking = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   console.log(`moss: THINKING-MEASURE ${process.platform} ${String(thinking.framesPerSec)} fps, CPU seconds ${JSON.stringify(thinkingCpu.byType)}`);
 
-  // The same over a conversation longer than its page, read at its end: what stands under the top goes soft there (the window's blurred edge), and the
-  // bot's face moves right over it. The window is made low for it, so the fixture's few messages are enough.
-  const [wide, high] = win.getSize() as [number, number], [leastWide, leastHigh] = win.getMinimumSize() as [number, number];
-  win.setMinimumSize(leastWide, 200);
-  win.setSize(wide, 400);
-  await sleep(1_500);
-  const soft = await win.webContents.executeJavaScript(`(() => { const m = document.querySelector(".messages"); m.scrollTop = m.scrollHeight; return m.scrollHeight > m.clientHeight + 40; })()`).catch(() => false) as boolean;
-  await sleep(1_000);
-  const edge = await win.webContents.executeJavaScript(`(() => { const e = document.querySelector(".soft-edge--top"); return e !== null && getComputedStyle(e).display !== "none"; })()`).catch(() => false) as boolean;
-  await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
-  const softBefore = snapshotCpu();
-  await sleep(10_000);
-  const softCpu = diffCpu(softBefore, snapshotCpu());
-  const longer = { ...await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>, soft: soft && edge, cpuByType: softCpu.byType };
-  win.setSize(wide, high);
-  win.setMinimumSize(leastWide, leastHigh);
-  await sleep(500);
-
   // Keep the active turn running through both hide paths.
   // Phase 2a: hidden via main-process `hide` event (`data-moss-paused` / `moss:visibilitychange`), 2 s.
   win.emit("hide");
@@ -1701,7 +1683,6 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
     idle: { ...idle, cpuSeconds20s: idleCpu.total, cpuByType20s: idleCpu.byType },
     hidden,
     thinking: { ...thinking, visible: thinkingVisible, cpuByType20s: thinkingCpu.byType },
-    longer,
     reference: { drawn: reference.reduce((n, r) => n + r.drawn, 0), gpuSeconds: Math.round(reference.reduce((n, r) => n + r.gpuSeconds, 0) * 1000) / 1000, parts: reference },
     working,
     log: o.logLines.slice(-80),
