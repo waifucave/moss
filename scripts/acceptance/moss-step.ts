@@ -1833,7 +1833,7 @@ async function questionRow(s: UnitState): Promise<string> {
   await s.w.eval(`(() => {
     const at = performance.now(), m = document.querySelector('.messages'), seen = window.__cardSeen = [];
     const say = (what) => { const r = document.querySelector(${JSON.stringify(`${pendingSel} [data-question-skip]`)})?.getBoundingClientRect(); seen.push(Math.round(performance.now() - at) + " " + what + " skip " + (r ? Math.round(r.top) : "-") + " view " + Math.round(m.scrollTop) + "/" + (m.scrollHeight - m.clientHeight)); if (seen.length > 60) seen.shift(); };
-    const name = (t) => t instanceof Element ? t.tagName.toLowerCase() + "." + [...t.classList].slice(0, 2).join(".") : String(t);
+    const name = (t) => t instanceof Element ? t.tagName.toLowerCase() + "." + [...t.classList].slice(0, 2).join(".") + (t.closest(${JSON.stringify(pendingSel)}) ? " (on the card)" : "") : String(t);
     for (const k of ["pointerover", "pointerleave", "pointercancel"]) m.addEventListener(k, (e) => say(k + " " + name(e.target)), true);
     for (const k of ["focus", "blur"]) window.addEventListener(k, (e) => { if (e.target === window) say("window " + k); });
     m.addEventListener("scroll", () => say("scroll"));
@@ -1841,16 +1841,33 @@ async function questionRow(s: UnitState): Promise<string> {
     say("start");
     return true;
   })()`);
-  let rest = await skipAt();
-  await s.x.until("the pointer on Skip (still sliding, perhaps: it stops there)", 20_000, async () => { const now = await skipAt(); if (now === null) return undefined; if (rest !== null && Math.abs(rest.y - now.y) < 1) { await pointer(now.x, now.y); return true; } rest = now; return undefined; }, 400);
+  // At rest is the same place for a second: MOSS's own line comes in under the card a moment after her words and pushes it up once more, and a pointer sent where
+  // it stood before that comes down beside it.
+  let rest = await skipAt(), since = Date.now();
+  await s.x.until("Skip at rest, and the pointer on it", 20_000, async () => {
+    const now = await skipAt();
+    if (now === null || rest === null || Math.abs(rest.y - now.y) >= 1) { rest = now; since = Date.now(); return undefined; }
+    if (Date.now() - since < 1_000) return undefined;
+    await pointer(now.x, now.y);
+    return true;
+  }, 100);
   await sleep(300);
   const held = await skipAt() ?? s.x.fail("the second question has no Skip");
-  const v = tag("UNDER");
-  await s.c.request("session.send", { id: a.mainSession, message: { text: v, clientMessageId: randomUUID() } }, 30_000);
-  await s.w.waitFor("her answer to a message from elsewhere, under the open card", `[...document.querySelectorAll('.messages .bubble--bot')].some((b) => b.textContent.includes(${JSON.stringify(v)})) ? 'said' : null`, 60_000);
-  await sleep(600);
-  const still = await skipAt() ?? s.x.fail("the second question went while the pointer was on it");
-  if (Math.abs(still.y - held.y) > 1) s.x.fail(`with the pointer on Skip the card moved from ${Math.round(held.y)} to ${Math.round(still.y)} when an answer came in under it; the page: ${(await s.w.eval<string[]>("window.__cardSeen ?? []")).join(" | ")}`);
+  // The page itself heard the pointer come onto the card: only then does what follows say anything of how it is held.
+  const cardSeen = () => s.w.eval<string[]>("window.__cardSeen ?? []");
+  const onCard = (await cardSeen()).findIndex((l) => l.includes("pointerover") && l.includes("(on the card)"));
+  if (onCard < 0) s.x.fail(`the page never heard the pointer on the card; the page: ${(await cardSeen()).join(" | ")}`);
+  if (rest === null || Math.abs(held.y - rest.y) > 1) s.x.fail(`the card moved from ${Math.round(rest?.y ?? -1)} to ${Math.round(held.y)} as the pointer came onto it; the page: ${(await cardSeen()).join(" | ")}`);
+  // Two answers: MOSS's line, which comes in after the first, stands under the card as the second one comes.
+  for (const v of [tag("UNDER"), tag("UNDER")]) {
+    await s.c.request("session.send", { id: a.mainSession, message: { text: v, clientMessageId: randomUUID() } }, 30_000);
+    await s.w.waitFor("her answer to a message from elsewhere, under the open card", `[...document.querySelectorAll('.messages .bubble--bot')].some((b) => b.textContent.includes(${JSON.stringify(v)})) ? 'said' : null`, 60_000);
+    await sleep(1_000);
+    const still = await skipAt() ?? s.x.fail("the second question went while the pointer was on it");
+    if (Math.abs(still.y - held.y) > 1) s.x.fail(`with the pointer on Skip the card moved from ${Math.round(held.y)} to ${Math.round(still.y)} when an answer came in under it; the page: ${(await cardSeen()).join(" | ")}`);
+  }
+  const under = (await cardSeen()).slice(onCard);
+  for (const what of ["came div.bubble-row.bubble-row--bot", "came div.status-line"]) if (!under.some((l) => l.includes(what))) s.x.fail(`nothing of "${what}" came in while the pointer was on the card; the page: ${under.join(" | ")}`);
   await pointer(2, 2);
   await s.x.until("the conversation at its end again once the pointer left the card", 10_000, async () => ((await skipAt())?.end === true ? true : undefined));
   const skipped0 = s.x.fake.requests.length;
@@ -1872,7 +1889,7 @@ async function questionRow(s: UnitState): Promise<string> {
     .catch(async (err) => s.x.fail(`${s.x.why(err)}: after the skipped question, a new message that Writes got no approval card or no reply [the engine's log for her session ends: ${(await events()).slice(-6).map((e) => `${String(e.type)}${typeof e.text === "string" ? ` ${JSON.stringify(e.text.slice(0, 160))}` : ""}`).join(", ")}; the model's last requests offered Write: ${s.x.fake.requests.slice(-3).map((r) => `${r.tools.some((n) => n === "Write" || n.endsWith("__Write"))}/${r.answered}`).join(" ")}]`));
   if (afterStop.cards.length === 0) s.x.fail("the Write after the skip raised no approval card");
   if (!existsSync(wrote) || readFileSync(wrote, "utf8") !== "after the stop\n") s.x.fail(`the file the Write after the skip was to make isn't written (${wrote})`);
-  return `the bot's question (header Model, three options with their descriptions, a box of the person's own, Skip) was an open card: the call returned at once with the fixed words, her turn ended, "Needs you" showed in the list and her face asked above her name, and the card was still there after the page was opened again; a press on "Use opus" and on Send answer was the person's own (the log's resolution by user), reached her as their message ("A: Use opus" under its "Q:" line, in one bubble) and started her next turn, and "Needs you" went; a second question skipped with Skip read skipped (resolved by user, skipped) and reached her as their message with nothing left open; the next message that Writes raised its card, was approved by a press and wrote its file`;
+  return `the bot's question (header Model, three options with their descriptions, a box of the person's own, Skip) was an open card: the call returned at once with the fixed words, her turn ended, "Needs you" showed in the list and her face asked above her name, and the card was still there after the page was opened again; a press on "Use opus" and on Send answer was the person's own (the log's resolution by user), reached her as their message ("A: Use opus" under its "Q:" line, in one bubble) and started her next turn, and "Needs you" went; a second question skipped with Skip read skipped (resolved by user, skipped) and reached her as their message with nothing left open; the next message that Writes raised its card, was approved by a press and wrote its file; the page while the pointer was on Skip: ${under.join(" | ")}`;
 }
 
 async function tryAgainRow(s: UnitState): Promise<string> {
