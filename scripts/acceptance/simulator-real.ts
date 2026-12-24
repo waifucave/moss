@@ -1,10 +1,14 @@
-// The simulator tool against a REAL simulator, on a GitHub macOS runner only (ci.yml's `preview-device` job): it builds the small app beside it, starts a
-// simulator and prints what the helper really answers.
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+// The simulator tool against a REAL simulator, on a GitHub macOS runner only (ci.yml's `preview-device` job). It builds the small app beside it and uses it
+// through the plugin's own `Simulator` tool: starts a simulator, opens the app, reads it as text, taps by name, types, swipes, goes home, rotates and takes a
+// picture. The tool's calls run the pinned helper and simctl for real; only the engine's way of starting a program is stood in for (`outside`).
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { downloadPinned } from "../release/plugin-staging";
-import { onRunner, previewPhone, readManifest } from "./preview-device-step";
+import { PreviewHost, type PreviewHostApi } from "../../plugins/preview/host/index";
+import { runSimulator } from "../../plugins/preview/host/tools";
+import { AGENT_EVENT, BAGUETTE, type AgentEvent } from "../../plugins/preview/shared/protocol";
+import { onRunner, readManifest } from "./preview-device-step";
 
 const REPO = resolve(import.meta.dir, "..", "..");
 if (!onRunner() || process.platform !== "darwin") { console.error("simulator-real: runs on GitHub's macOS runners only"); process.exit(2); }
@@ -50,100 +54,120 @@ async function sampleApp(): Promise<string> {
 }
 
 const [program, app] = await Promise.all([helper(), sampleApp()]);
-const phone = previewPhone(JSON.parse(await must(["/usr/bin/xcrun", "simctl", "list", "devices", "available", "-j"])).devices);
-if (!phone) throw new Error("this runner has no iPhone simulator");
-const simctl = (...a: string[]) => sh(["/usr/bin/xcrun", "simctl", ...a]);
-let at = Date.now();
-await simctl("boot", phone.udid);
-await simctl("bootstatus", phone.udid, "-b");
-row(`started ${phone.name} ms=${Date.now() - at}`);
-try {
-  row(`device_hub=${JSON.stringify((await simctl("spawn", phone.udid, "notifyutil", "-g", "com.apple.coredevice.dtuhidd.active")).out)}`);
-  const child = Bun.spawn([program, "input", "--udid", phone.udid], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
-  const reader = child.stdout.getReader();
-  let rest = "";
-  const decoder = new TextDecoder();
-  const ask = async (data: object, show = 700): Promise<Record<string, any>> => {
-    const from = Date.now();
-    child.stdin.write(JSON.stringify(data) + "\n");
-    child.stdin.flush();
-    while (!rest.includes("\n")) {
-      const { done, value } = await reader.read();
-      if (done) throw new Error("the helper ended");
-      rest += decoder.decode(value, { stream: true });
-    }
-    const line = rest.slice(0, rest.indexOf("\n"));
-    rest = rest.slice(line.length + 1);
-    row(`ask ${JSON.stringify(data)} ms=${Date.now() - from} chars=${line.length} ${show ? line.slice(0, show) : ""}`);
-    return JSON.parse(line);
-  };
-  const flat = (n: any, depth = 0): string[] => {
-    const f = n.frame;
-    const own = `${"-".repeat(depth)}${n.role}/${n.subrole} l=${JSON.stringify(n.label)} v=${JSON.stringify(n.value)} t=${JSON.stringify(n.title)} i=${JSON.stringify(n.identifier)} ${[f.x, f.y, f.width, f.height].map(Math.round).join(",")}${n.enabled ? "" : " OFF"}${n.focused ? " FOCUS" : ""}${n.hidden ? " HIDDEN" : ""}${n.activationPoint ? " A" + JSON.stringify(n.activationPoint) : ""}`;
-    return [own, ...n.children.flatMap((c: any) => flat(c, depth + 1))];
-  };
-  const read = async (what: string) => {
-    const r = await ask({ type: "describe_ui" }, 0);
-    if (!r.ok) { row(`tree ${what} NOT READ ${JSON.stringify(r)}`); return r; }
-    row(`tree ${what} keys=${Object.keys(r).join(",")} screen=${JSON.stringify(r.tree.screen)}`);
-    for (const l of flat(r.tree)) console.log(`   ${l}`);
-    return r;
-  };
-  const size = (r: any) => ({ width: r.tree.screen.width, height: r.tree.screen.height });
-  const find = (n: any, id: string): any => n.identifier === id || n.label === id ? n : n.children.map((c: any) => find(c, id)).find(Boolean);
-  const mid = (n: any) => ({ x: n.frame.x + n.frame.width / 2, y: n.frame.y + n.frame.height / 2 });
-  const png = async (what: string) => {
-    const file = join(dir, `${what}.png`);
-    await simctl("io", phone.udid, "screenshot", "--type=png", file);
-    const b = readFileSync(file);
-    row(`picture ${what} ${b.readUInt32BE(16)}x${b.readUInt32BE(20)} bytes=${b.length}`);
-  };
 
-  row(`install ${JSON.stringify(await simctl("install", phone.udid, app))}`);
-  row(`launch ${JSON.stringify(await simctl("launch", "--terminate-running-process", phone.udid, "com.waifucave.moss.sample"))}`);
-  await read("just after launch");
-  await Bun.sleep(4000);
-  const first = await read("app");
-  await png("portrait");
-  const field = find(first.tree, "name-field");
-  await ask({ type: "tap", ...mid(field), ...size(first) });
-  await Bun.sleep(2500);
-  await read("field tapped");
-  await ask({ type: "type", text: "Luna" });
-  await Bun.sleep(1000);
-  await ask({ type: "paste", text: " é日" });
-  await Bun.sleep(1000);
-  await read("typed and pasted");
-  await ask({ type: "key", code: "Enter" });
-  await Bun.sleep(1000);
-  const greet = find((await ask({ type: "describe_ui" }, 0)).tree, "Greet");
-  await ask({ type: "tap", ...mid(greet), ...size(first) });
-  await Bun.sleep(1500);
-  await read("greeted");
-  await ask({ type: "describe_ui", ...mid(greet) }, 1500);
-  await ask({ type: "tap", ...mid(find(first.tree, "More")), ...size(first), then_describe_ui: true }, 1500);
-  await read("second page");
-  row(`link ${JSON.stringify(await simctl("openurl", phone.udid, "mosssample://came-in"))}`);
-  await Bun.sleep(3000);
-  await read("after the link");
-  await ask({ type: "button", button: "home" });
-  await Bun.sleep(2500);
-  await read("home");
-  await simctl("launch", phone.udid, "com.waifucave.moss.sample");
-  for (const to of ["landscape-left", "landscape-right", "portrait"]) {
-    row(`rotate ${to} ${JSON.stringify(await sh([program, "orientation", "--udid", phone.udid, to]))}`);
-    await Bun.sleep(3000);
-    await read(to);
-    await png(to);
+// The engine's `outside` calls, with the same programs and named processes.
+const real = (p: string) => (p === BAGUETTE ? program : p);
+const running = new Map<string, ReturnType<typeof Bun.spawn>>();
+const events: AgentEvent[] = [];
+const api: PreviewHostApi = {
+  outside: {
+    run: async (p, args = [], o) => { const r = await sh([real(p), ...args], o?.timeoutMs); return { code: r.code, stdout: r.out, stderr: r.err }; },
+    stop: async (name: string) => { const c = running.get(name); running.delete(name); c?.kill(); await c?.exited; },
+    spawn: (async (p: string, args: readonly string[], o: { name: string }) => {
+      const child = Bun.spawn([real(p), ...args], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+      running.set(o.name, child);
+      const stdin = new WritableStream<Uint8Array>({ write(b) { child.stdin.write(b); child.stdin.flush(); }, close() { child.stdin.end(); } });
+      return { name: o.name, stdout: child.stdout, stdin, exited: child.exited.then((code) => ({ code, signal: null })) };
+    }) as never,
+  },
+  ui: { send: (event, data) => { if (event === AGENT_EVENT) events.push(data as AgentEvent); } },
+  streams: { open: async () => new WritableStream<Uint8Array>() },
+  downloads: { status: async () => ({ state: "ready", size: 1 }), fetch: async () => ({ base: "" }) },
+};
+const host = new PreviewHost(api);
+const caller = { currentCaller: async () => ({ sessionId: "simulator-real", sessionKind: "coding" as const }) };
+
+let bad = 0;
+const check = (what: string, good: boolean, seen = "") => {
+  row(`${good ? "PASS" : "FAIL"} ${what}${good ? "" : ` | ${seen.slice(0, 1500)}`}`);
+  if (!good) bad++;
+};
+const use = async (args: Record<string, unknown>) => {
+  const from = Date.now();
+  const r = await runSimulator(host.simulators, caller, args);
+  const text = r.content.map((c) => (c.type === "text" ? c.text : `(picture ${c.data.length} characters)`)).join("\n");
+  console.log(`> ${JSON.stringify(args)}  ${Date.now() - from} ms${r.isError ? "  FAILED" : ""}\n${text.split("\n").map((l) => `    ${l}`).join("\n")}`);
+  return { text, failed: r.isError === true, content: r.content, ms: Date.now() - from };
+};
+
+try {
+  const none = await use({ do: "read" });
+  check("with no simulator running it says how to start one", none.failed && none.text.includes('do: "start"'), none.text);
+  const started = await use({ do: "start" });
+  check("it starts an iPhone", !started.failed && /^Started iPhone/.test(started.text), started.text);
+  if (started.failed) throw new Error("no simulator to go on with");
+  check("the list shows it as this session's", / · running · this session/.test((await use({ do: "list" })).text));
+
+  // The panel's picture runs beside the agent, as when a person watches.
+  const udid = (await host.devices()).devices.find((d) => d.state === "Booted")!.udid;
+  check("the panel's picture opens beside it", (await host.open({ udid, owner: "watching" })).kind === "streaming");
+
+  const opened = await use({ do: "open", value: app, then: "read" });
+  check("it installs and opens the app and reads it as text", !opened.failed && opened.text.includes('button "Greet"') && opened.text.includes('text "Nobody yet"'), opened.text);
+  check("the status bar is left out", !/battery|Wi-Fi/.test(opened.text), opened.text);
+  check("what is below the screen is left out", opened.text.includes('"Row 1"') && !opened.text.includes('"Row 40"'), opened.text);
+  check("the button that is off says so", /button "Not now" .* disabled/.test(opened.text), opened.text);
+  const typed = await use({ do: "type", name: "name-field", value: "Luna", then: "read" });
+  check("it types into the field by its name", /field .*= "Luna"/.test(typed.text), typed.text);
+  events.length = 0;
+  const greeted = await use({ do: "tap", name: "Greet", then: "read" });
+  check("a tap by name changes the app", greeted.text.includes('text "Hello, Luna"'), greeted.text);
+  check("the panel was told where the tap was", events.some((e) => e.touch?.up === false && e.touch.points.length === 1) && events.some((e) => e.touch?.up === true), JSON.stringify(events));
+  const other = await use({ do: "type", name: "name-field", value: "Zoë 日", clear: true, then: "read" });
+  check("other alphabets, in place of what was there", /field .*= "Zoë 日"/.test(other.text), other.text);
+  await use({ do: "key", value: "Enter" });
+  const two = await use({ do: "tap", name: "Delete" });
+  check("two of one name tap nothing and are both said", two.failed && two.text.startsWith('2 elements are named "Delete"'), two.text);
+  const loud = await use({ do: "tap", name: "Loud", kind: "switch", then: "read" });
+  check("a switch turns on", /switch "Loud" = "on"/.test(loud.text), loud.text);
+  const held = await use({ do: "tap", name: "Hold me 0", hold: 1, then: "read" });
+  check("a long press is a long press", held.text.includes('"Hold me 1"'), held.text);
+  check("an open keyboard is one line", typed.text.includes("\nkeyboard ") && !typed.text.includes('button "q"'), typed.text);
+  let linked = await use({ do: "link", value: "mosssample://came-in", then: "read" });
+  if (linked.text.includes('button "Open"')) linked = await use({ do: "tap", name: "Open", then: "read" });
+  check("a link opens in the app", linked.text.includes('"Link came-in"'), linked.text);
+  const swiped = await use({ do: "swipe", value: "up", then: "read" });
+  check("a swipe scrolls the list", !swiped.text.includes('button "Greet"') && /"Row 1\d"/.test(swiped.text), swiped.text);
+  await use({ do: "swipe", value: "down" });
+  const back = await use({ do: "swipe", value: "down", then: "read" });
+  check("and back", back.text.includes('button "Greet"'), back.text);
+
+  const picture = await use({ do: "picture" });
+  const size = /picture (\d+)x(\d+)/.exec(picture.text);
+  const read = /, (\d+)x(\d+) portrait/.exec(back.text);
+  check("a picture has the screen's own size in points", size !== null && read !== null && size[1] === read[1] && size[2] === read[2], `${picture.text} / ${read?.[0]}`);
+
+  const wide = await use({ do: "rotate", value: "landscape-left", then: "read" });
+  check("it turns, and the app with it", /, (\d+)x(\d+) landscape-left/.test(wide.text) && Number(/, (\d+)x/.exec(wide.text)![1]) > 600, wide.text);
+  const more = await use({ do: "tap", name: "Greet", then: "read" });
+  check("a tap by name lands on the turned screen", !more.failed && more.text.includes('text "Hello, Zoë 日"'), more.text);
+  const wideShot = await use({ do: "picture" });
+  const w = /picture (\d+)x(\d+)/.exec(wideShot.text);
+  check("the turned picture is wide", w !== null && Number(w[1]) > Number(w[2]), wideShot.text);
+  // For the eye, as text in the log: the picture made small.
+  const shot = wideShot.content.find((c) => c.type === "image");
+  if (shot?.type === "image") {
+    const file = join(dir, "wide.png");
+    writeFileSync(file, Buffer.from(shot.data, "base64"));
+    await must(["/usr/bin/sips", "-Z", "480", "-s", "format", "jpeg", "-s", "formatOptions", "45", file, "--out", join(dir, "wide.jpg")]);
+    row(`picture-of-the-turned-screen jpeg base64 ${Buffer.from(await Bun.file(join(dir, "wide.jpg")).arrayBuffer()).toString("base64")}`);
   }
-  await ask({ type: "button", button: "lock" });
-  await Bun.sleep(2500);
-  await read("locked");
-  await ask({ type: "button", button: "lock" });
-  await Bun.sleep(2500);
-  await read("awake again");
-  child.stdin.end();
-  await child.exited;
+  await use({ do: "rotate", value: "portrait" });
+
+  const dark = await use({ do: "appearance", value: "dark" });
+  check("light and dark", !dark.failed && (await must(["/usr/bin/xcrun", "simctl", "ui", udid, "appearance"])).trim() === "dark", dark.text);
+  const home = await use({ do: "button", value: "home", then: "read" });
+  check("Home leaves the app", !home.failed && !home.text.includes('button "Greet"') && !home.text.includes('app "Sample"'), home.text);
+  const again = await use({ do: "open", value: "com.waifucave.moss.sample", then: "read" });
+  check("it opens an app again by its bundle id", again.text.includes('app "Sample"'), again.text);
+  const times: number[] = [];
+  for (let i = 0; i < 5; i++) times.push((await use({ do: "tap", name: "Greet" })).ms);
+  row(`a tap by name takes ms=${times.join(",")}`);
+  const stopped = await use({ do: "stop" });
+  check("it stops", !stopped.failed && (await use({ do: "list" })).text.includes("· running") === false, stopped.text);
+  check("no process of the helper is left", running.size === 0, [...running.keys()].join(","));
 } finally {
-  await simctl("shutdown", phone.udid);
+  await host.dispose();
 }
+row(`checks failed=${bad}`);
+process.exit(bad === 0 ? 0 : 1);

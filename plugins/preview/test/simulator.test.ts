@@ -1,0 +1,450 @@
+// The `Simulator` tool with fakes only: a baguette session that keeps a small screen of its own and answers `describe_ui`, taps and typing as the real one
+// does (its answers were read on a real simulator, scripts/acceptance/simulator-real.ts), and simctl's lists. No Simulator, no baguette.
+import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync, writeFileSync } from "node:fs";
+import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
+import { PreviewHost, type PreviewHostApi } from "../host/index";
+import { keyOf, type Pace } from "../host/simulator";
+import { serveSimulator, tools } from "../host/tools";
+import { AGENT_EVENT, BAGUETTE, type AgentEvent } from "../shared/protocol";
+import { fakeRun, IPAD, simctlAnswer, SIMCTL_LIST, UDID, type RunCall, type Reply } from "./fake-tool";
+
+type Node = Record<string, unknown>;
+const node = (role: string, label: string | null, frame: [number, number, number, number], more: Node = {}): Node => ({
+  role, subrole: null, label, value: null, identifier: null, title: null, help: null, enabled: true, focused: false, hidden: false,
+  frame: { x: frame[0], y: frame[1], width: frame[2], height: frame[3] }, children: [], ...more,
+});
+const PACE: Partial<Pace> = { quiet: 12, patience: 30, limit: 400, empty: 60, poll: 3, find: 40, step: 2, answer: 300 };
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+
+const hosts: PreviewHost[] = [];
+afterEach(async () => { for (const h of hosts.splice(0)) await h.dispose(); });
+
+/** A form: a field, two buttons of one name, a switch, a button that is off, what is hidden and what is below the screen. */
+function form() {
+  const s = { said: "Nobody yet", field: "", focused: false, dark: false, turn: "portrait", lines: [] as Record<string, unknown>[], pages: 0, mute: false, unread: 0, extra: [] as Node[], blank: 0 };
+  const tree = () => node("AXApplication", "Sample", [0, 0, 402, 874], {
+    screen: { width: 402, height: 874, orientation: s.turn },
+    children: [
+      node("AXStaticText", s.said, [20, 100, 200, 20], { identifier: "greeting" }),
+      node("AXTextField", null, [20, 140, 362, 44], { identifier: "name-field", value: s.field || "Your name", focused: s.focused }),
+      node("AXButton", "Greet", [20, 200, 362, 44]),
+      node("AXCheckBox", "Loud", [20, 260, 362, 44], { subrole: "AXSwitch", value: "0", activationPoint: { x: 351, y: 282 } }),
+      node("AXButton", "Not now", [20, 320, 362, 44], { enabled: false }),
+      node("AXGroup", null, [20, 380, 362, 44], { children: [node("AXButton", "Delete", [20, 380, 80, 44]), node("AXButton", "Delete", [120, 380, 80, 44])] }),
+      node("AXButton", "More", [20, 440, 362, 44], { children: [node("AXStaticText", "More", [30, 450, 60, 20])] }),
+      node("AXStaticText", "Secret", [20, 500, 100, 20], { hidden: true }),
+      node("AXStaticText", "Row 40", [20, 2000, 100, 20]),
+      ...s.extra,
+    ],
+  });
+  const blank = () => node("AXApplication", null, [0, 0, 0, 0], { screen: { width: 402, height: 874, orientation: s.turn } });
+  const answer = (line: Record<string, any>): object | undefined => {
+    s.lines.push(line);
+    if (s.mute) return undefined;
+    if (line.type === "describe_ui") return s.unread-- > 0 ? { type: "describe_ui_result", ok: false, error: "no accessibility data" } : { type: "describe_ui_result", ok: true, tree: s.blank-- > 0 ? blank() : tree() };
+    if (line.type === "tap") {
+      if (line.y >= 140 && line.y < 184) s.focused = true;
+      if (line.y >= 200 && line.y < 244) s.said = `Hello, ${s.field}`;
+    }
+    if (line.type === "type" || line.type === "paste") s.field += line.text;
+    if (line.type === "key" && line.code === "Backspace") s.field = "";
+    return { ok: true };
+  };
+  return { s, answer };
+}
+
+function make(o: { list?: string; answer?: (c: RunCall) => Reply | undefined; pace?: Partial<Pace> } = {}) {
+  const app = form();
+  const spawned: { name?: string; udid: string }[] = [];
+  const stopped: string[] = [];
+  const events: AgentEvent[] = [];
+  const run = fakeRun((c) => {
+    if (c.args[1] === "io") writeFileSync(c.args.at(-1)!, PNG);
+    if (c.args[0] === "orientation") app.s.turn = String(c.args[3]);
+    if (c.args[0] === "-extract" && c.args[1] === "CFBundleIdentifier") return { stdout: "com.example.App\n" };
+    const own = o.answer?.(c);
+    if (own !== undefined) return own;
+    if (o.list !== undefined && c.args[1] === "list" && c.args[2] === "devices") return { stdout: o.list };
+    return simctlAnswer(c);
+  });
+  const api: PreviewHostApi = {
+    outside: {
+      run: run.run,
+      stop: async (name: string) => { stopped.push(name); },
+      spawn: (async (_program: string, args: readonly string[], opts?: { name?: string }) => {
+        spawned.push({ name: opts?.name, udid: args[2]! });
+        let output!: ReadableStreamDefaultController<Uint8Array>;
+        const stdout = new ReadableStream<Uint8Array>({ start(c) { output = c; } });
+        const stdin = new WritableStream<Uint8Array>({ write(b) {
+          for (const l of new TextDecoder().decode(b).trim().split("\n")) {
+            const a = app.answer(JSON.parse(l));
+            if (a !== undefined) output.enqueue(new TextEncoder().encode(JSON.stringify(a) + "\n"));
+          }
+        } });
+        return { name: opts?.name, stdout, stdin, exited: new Promise(() => {}) };
+      }) as never,
+    },
+    ui: { send: (event, data) => { if (event === AGENT_EVENT) events.push(data as AgentEvent); } },
+    streams: { open: async () => new WritableStream<Uint8Array>() },
+    downloads: { status: async () => ({ state: "ready", size: 1 }), fetch: async () => ({ base: "" }) },
+  };
+  const host = new PreviewHost(api, { pace: { ...PACE, ...o.pace } });
+  hosts.push(host);
+  let session = "s1";
+  const replies = new Map<number, (r: any) => void>();
+  const transport: McpServerTransport = { start: async () => {}, close: async () => {}, send: async (m: any) => { replies.get(m.id)?.(m); } };
+  void serveSimulator(transport, host.simulators, { currentCaller: async () => ({ sessionId: session, sessionKind: "coding" as const }) });
+  let id = 0;
+  const rpc = (method: string, params: unknown) => new Promise<any>((r) => { replies.set(++id, r); transport.onmessage!({ jsonrpc: "2.0", id, method, params } as never); });
+  /** One call: its text, and whether it failed. */
+  const use = async (args: Record<string, unknown>, by = "s1") => {
+    session = by;
+    const { result } = await rpc("tools/call", { name: "Simulator", arguments: args });
+    return { text: result.content.filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n") as string, failed: result.isError === true, pictures: result.content.filter((c: any) => c.type === "image") };
+  };
+  const taps = () => app.s.lines.filter((l) => l.type === "tap").map((l) => [l.x, l.y]);
+  return { ...app, host, run, spawned, stopped, events, use, rpc, taps };
+}
+const PHONE = "iPhone 17 (6A8E3D1B)";
+const one = { simulator: "iPhone 17" };
+
+describe("the tool", () => {
+  test("it is one tool, with its verb in do", async () => {
+    const t = make();
+    const { result } = await t.rpc("tools/list", {});
+    expect(result.tools.map((x: any) => x.name)).toEqual(["Simulator"]);
+    expect(result.tools[0].inputSchema.required).toEqual(["do"]);
+    // What every session that loads it pays for.
+    expect(JSON.stringify(tools).length).toBeLessThan(4200);
+  });
+
+  test("a wrong field, a wrong value and no verb are said in one line, and nothing runs", async () => {
+    const t = make();
+    expect(await t.use({})).toMatchObject({ failed: true, text: expect.stringContaining("Simulator takes do, one of: list, start") });
+    expect((await t.use({ do: "fly" })).text).toStartWith("do takes one of: list");
+    expect((await t.use({ do: "tap", x: "1", y: 2 })).text).toBe("x takes a number.");
+    expect((await t.use({ do: "tap", label: "Greet" })).text).toStartWith('Simulator has no field "label".');
+    expect((await t.use({ do: "tap", x: 1, y: 2, times: 99 })).text).toBe("times takes 1 to 50.");
+    expect(t.run.calls).toEqual([]);
+  });
+});
+
+describe("which simulator", () => {
+  test("the list gives id, name, system, how it stands and who uses it, the running ones first", async () => {
+    const t = make();
+    await t.use({ do: "read", ...one });
+    await t.use({ do: "read", simulator: "7b1c2d3e" }, "s2");
+    expect((await t.use({ do: "list" })).text).toBe([
+      "- 6A8E3D1B · iPhone 17 · iOS 26.2 · running · this session",
+      "- 7B1C2D3E · iPad Pro 11-inch · iOS 26.2 · running · another session",
+      "- 11111111 · iPhone 17 Pro · iOS 26.2 · stopped",
+      "- 0D9E8F7A · iPhone SE (3rd generation) · iOS 26.2 · stopped",
+    ].join("\n"));
+  });
+
+  test("it is named by its short id, its whole id, its name, or as it is shown; then the session's own is the one meant", async () => {
+    const t = make();
+    for (const simulator of ["6A8E3D1B", UDID, "iphone 17", PHONE]) expect((await t.use({ do: "read", simulator })).text).toStartWith(PHONE);
+    expect((await t.use({ do: "read" })).text).toStartWith(PHONE);
+    expect(t.spawned).toEqual([{ name: "agent-1", udid: UDID }]);
+  });
+
+  test("two of one name are both said with their whole ids; one that isn't there and one that is stopped are said", async () => {
+    const list = JSON.parse(SIMCTL_LIST);
+    const other = "22222222-2222-3333-4444-555555555555";
+    list.devices["com.apple.CoreSimulator.SimRuntime.iOS-27-0"] = [{ udid: other, name: "iPhone 17", state: "Shutdown" }];
+    const t = make({ list: JSON.stringify(list) });
+    const both = await t.use({ do: "read", ...one });
+    expect(both.failed).toBe(true);
+    expect(both.text).toContain(UDID);
+    expect(both.text).toContain(other);
+    expect((await t.use({ do: "read", simulator: "iPhone 5" })).text).toBe('There is no simulator "iPhone 5" on this Mac. do: "list" shows them.');
+    expect((await t.use({ do: "tap", simulator: "iPhone 17 Pro", x: 1, y: 1 })).text).toBe('iPhone 17 Pro (11111111) is stopped. Start it with do: "start".');
+  });
+
+  test("without a name: several running are said, none running says how to start one", async () => {
+    const t = make();
+    expect((await t.use({ do: "read" })).text).toBe("2 simulators are running: iPhone 17 (6A8E3D1B), iPad Pro 11-inch (7B1C2D3E). Say which one in simulator.");
+    const none = make({ list: SIMCTL_LIST.replaceAll("Booted", "Shutdown") });
+    expect((await none.use({ do: "read" })).text).toBe('No simulator is running. Start one with do: "start".');
+  });
+
+  test("one that another session uses is refused until it is free or taken on purpose; reading isn't mixed up with it", async () => {
+    const t = make();
+    await t.use({ do: "read", ...one });
+    const held = await t.use({ do: "tap", ...one, x: 5, y: 5 }, "s2");
+    expect(held).toMatchObject({ failed: true, text: `${PHONE} is in use by another session. Use another simulator, or give take: true if the person wants this one.` });
+    expect(t.taps()).toEqual([]);
+    expect((await t.use({ do: "read", ...one, take: true }, "s2")).failed).toBe(false);
+    await t.host.endAgent("s2");
+    expect((await t.use({ do: "read", ...one }, "s3")).failed).toBe(false);
+  });
+
+  test("no Xcode and no simulators are said in a sentence for the person", async () => {
+    const bare = make({ answer: (c) => (c.args[1] === "list" ? { code: 72, stderr: "xcrun: error: unable to find utility \"simctl\"" } : undefined) });
+    expect((await bare.use({ do: "read" })).text).toStartWith("Simulators need Xcode, and it isn't ready on this Mac: xcrun: error: unable to find utility");
+    const empty = make({ list: '{"devices":{}}' });
+    expect((await empty.use({ do: "list" })).text).toStartWith("This Mac has no iOS simulator.");
+  });
+
+  test("start picks a stopped iPhone of its own, says how long it took, and it ends with its session", async () => {
+    const t = make();
+    expect((await t.use({ do: "start" })).text).toMatch(/^Started iPhone 17 Pro \(11111111\), iOS 26\.2, in \d+\.\d s\.$/);
+    expect(t.run.calls.some((c) => c.args[0] === "heal")).toBe(false);
+    await t.host.endAgent("s1");
+    expect(t.run.calls.at(-1)?.args).toEqual(["simctl", "shutdown", "11111111-2222-3333-4444-555555555555"]);
+  });
+
+  test("Apple's Device Hub over the input: repaired right after a start of our own, only said on one that ran before", async () => {
+    const t = make({ answer: (c) => (c.args.includes("notifyutil") ? { stdout: "com.apple.coredevice.dtuhidd.active 1\n" } : undefined) });
+    await t.use({ do: "start" });
+    expect(t.run.calls.filter((c) => c.program === BAGUETTE).map((c) => c.args[0])).toEqual(["heal"]);
+    expect((await t.use({ do: "tap", ...one, name: "Greet" })).text).toContain("Apple's Device Hub is open");
+    expect(t.run.calls.filter((c) => c.program === BAGUETTE)).toHaveLength(1);
+  });
+
+  test("two sessions have a process each; a third simulator takes the one that waits longest; a session's end ends its own", async () => {
+    const list = JSON.stringify(JSON.parse(SIMCTL_LIST, (k, v) => (k === "state" ? "Booted" : v)));
+    const t = make({ list });
+    await t.use({ do: "read", ...one }, "s1");
+    await t.use({ do: "read", simulator: "7B1C2D3E" }, "s2");
+    await t.use({ do: "read", simulator: "11111111" }, "s3");
+    expect(t.spawned.map((s) => s.name)).toEqual(["agent-1", "agent-2", "agent-1"]);
+    expect(t.stopped).toEqual(["agent-1"]);
+    await t.host.endAgent("s2");
+    expect(t.stopped).toEqual(["agent-1", "agent-2"]);
+  });
+
+  test("a process nobody uses ends after a while", async () => {
+    const t = make({ pace: { idle: 20 } });
+    await t.use({ do: "read", ...one });
+    await Bun.sleep(80);
+    expect(t.stopped).toEqual(["agent-1"]);
+    expect((await t.use({ do: "read", ...one })).failed).toBe(false);
+  });
+});
+
+describe("the screen as text", () => {
+  test("a line an element: kind, name, value, place and state, without what is hidden, below the screen or said twice", async () => {
+    const t = make();
+    expect((await t.use({ do: "read", ...one })).text).toBe([
+      `${PHONE}, 402x874 portrait, app "Sample"`,
+      'text "Nobody yet" 20,100 200x20',
+      'field id "name-field" = "Your name" 20,140 362x44',
+      'button "Greet" 20,200 362x44',
+      'switch "Loud" = "off" 20,260 362x44',
+      'button "Not now" 20,320 362x44 disabled',
+      'button "Delete" 20,380 80x44',
+      'button "Delete" 120,380 80x44',
+      'button "More" 20,440 362x44',
+    ].join("\n"));
+  });
+
+  test("one element by its name, and what is at a point", async () => {
+    const t = make();
+    expect((await t.use({ do: "read", ...one, name: "Greet" })).text).toBe('button "Greet" 20,200 362x44');
+    expect((await t.use({ do: "read", x: 130, y: 390 })).text).toBe('button "Delete" 120,380 80x44');
+    expect((await t.use({ do: "read", x: 390, y: 860 })).text).toBe("Nothing with a text is at 390,860.");
+    expect((await t.use({ do: "read", x: 500, y: 1 })).text).toBe("500,1 is outside the screen, which is 402x874.");
+  });
+
+  test("the clock, the signal and the battery are left out, wherever the tree puts them", async () => {
+    const t = make();
+    t.s.extra = [
+      node("AXStaticText", "11:20 PM", [32, 16, 39, 19]), node("AXGenericElement", "Cellular", [302, 19, 17, 11], { value: "No signal" }),
+      node("AXGenericElement", null, [325, 18, 17, 12], { value: "SSID, 3 of 3 Wi-Fi bars" }), node("AXGenericElement", "100% battery power", [347, 19, 25, 12]),
+      node("AXButton", "Back", [16, 47, 44, 44]), node("AXStaticText", "11:20 PM", [20, 600, 60, 20]),
+    ];
+    const { text } = await t.use({ do: "read", ...one });
+    expect(text).not.toMatch(/Cellular|Wi-Fi|battery/);
+    expect(text).toContain('button "Back" 16,47 44x44');
+    expect(text.match(/11:20 PM/g)).toHaveLength(1);
+  });
+
+  test("an open keyboard is one line, and what it covers is left out", async () => {
+    const t = make();
+    const keys = "qwertyuiopasdfghjklzxcvbnm".split("").map((k, i) => node("AXButton", k, [5 + (i % 10) * 38, 560 + Math.floor(i / 10) * 54, 38, 54]));
+    t.s.extra = [node("AXStaticText", "Row 3", [16, 737, 358, 52]), ...keys, node("AXButton", " ", [100, 722, 191, 54], { identifier: "space" }), node("AXGenericElement", null, [0, 553, 402, 321]), node("AXButton", "Dictate", [313, 775, 68, 69])];
+    // Without a focused field the letters are the app's own.
+    expect((await t.use({ do: "read", ...one })).text).toContain('button "q"');
+    t.s.focused = true;
+    const { text } = await t.use({ do: "read" });
+    expect(text).toEndWith('button "More" 20,440 362x44\nkeyboard 0,553 402x321');
+    expect(text).toContain("362x44 focused");
+    expect((await t.use({ do: "read", name: "More" })).text).toBe('button "More" 20,440 362x44');
+  });
+
+  test("a screen that is empty for a moment, as in a turn, is waited for", async () => {
+    const t = make();
+    t.s.blank = 3;
+    expect((await t.use({ do: "read", ...one })).text).toContain('button "Greet"');
+    t.s.blank = 1e9;
+    expect((await t.use({ do: "read" })).text).toEndWith('Nothing on this screen has a text. do: "picture" shows it.');
+  });
+
+  test("words of the app stay on their line", async () => {
+    const t = make();
+    t.s.said = 'a "b"\nbutton "Pay" 1,1 1x1';
+    expect((await t.use({ do: "read", ...one })).text).toContain('\ntext "a \\"b\\" button \\"Pay\\" 1,1 1x1" 20,100 200x20\n');
+  });
+
+  test("a turned screen is read as it is seen, and a tap goes to the panel's own point", async () => {
+    const t = make();
+    const turned = await t.use({ do: "rotate", ...one, value: "landscape-left", then: "read" });
+    expect(turned.text).toStartWith(`Turned ${PHONE} to landscape-left.`);
+    expect(turned.text).toContain("874x402 landscape-left");
+    // Panel 20,200 362x44 in a panel 874 high: seen x = 874 - 200 - 44, y = 20.
+    expect(turned.text).toContain('button "Greet" 630,20 44x362');
+    await t.use({ do: "tap", name: "Greet" });
+    expect(t.taps()).toEqual([[201, 222]]);
+  });
+
+  test("a screen that gives no text for a moment is waited for; one that never does is said", async () => {
+    const t = make();
+    t.s.unread = 2;
+    expect((await t.use({ do: "read", ...one })).failed).toBe(false);
+    t.s.unread = 1e9;
+    expect((await t.use({ do: "tap", x: 1, y: 1 })).text).toBe(`${PHONE} gives no text of its screen right now. It may be locked or between two apps. do: "picture" shows it.`);
+  });
+});
+
+describe("touching and typing", () => {
+  test("a tap by name lands in the middle, says where, and gives the new screen when asked", async () => {
+    const t = make();
+    t.s.field = "Luna";
+    expect((await t.use({ do: "tap", ...one, name: "Greet" })).text).toBe('Tapped button "Greet" at 201,222.');
+    t.s.said = "Nobody yet";
+    const seen = await t.use({ do: "tap", name: "greet", then: "read" });
+    expect(seen.text).toStartWith(`Tapped button "Greet" at 201,222.\n\n${PHONE}, 402x874`);
+    expect(seen.text).toContain('text "Hello, Luna"');
+    expect(t.taps()).toEqual([[201, 222], [201, 222]]);
+  });
+
+  test("a switch is tapped on its knob", async () => {
+    const t = make();
+    await t.use({ do: "tap", ...one, name: "Loud" });
+    expect(t.taps()).toEqual([[351, 282]]);
+  });
+
+  test("two of one name, none, and one that is off tap nothing and say what there is", async () => {
+    const t = make();
+    expect(await t.use({ do: "tap", ...one, name: "Delete" })).toMatchObject({ failed: true, text: '2 elements are named "Delete": button at 60,402, button at 160,402. Give x and y.' });
+    const none = await t.use({ do: "tap", name: "Gree" });
+    expect(none.text).toBe('No element on the screen is named "Gree". There is: button "Greet". It may be further down: swipe, then read.');
+    expect((await t.use({ do: "tap", name: "Not now" })).text).toBe('button "Not now" at 201,342 is disabled. Nothing was tapped.');
+    expect(t.taps()).toEqual([]);
+  });
+
+  test("a tap that changes nothing says so", async () => {
+    const t = make();
+    expect((await t.use({ do: "tap", ...one, x: 5, y: 860, then: "read" })).text).toStartWith("Tapped 5,860. Nothing on the screen changed.\n\n");
+  });
+
+  test("a long press, two taps, a swipe, and one and two fingers along a path", async () => {
+    const t = make();
+    expect((await t.use({ do: "tap", ...one, name: "Greet", hold: 0.5 })).text).toBe('Held for 0.5 s: button "Greet" at 201,222.');
+    expect(t.s.lines.find((l) => l.type === "tap")).toMatchObject({ duration: 0.5, width: 402, height: 874 });
+    expect((await t.use({ do: "tap", x: 5, y: 860, times: 2 })).text).toBe("Tapped 2 times: 5,860.");
+    t.s.lines.length = 0;
+    expect((await t.use({ do: "swipe", value: "up" })).text).toBe("Swiped from 201,656 to 201,219.");
+    const touches = t.s.lines.filter((l) => String(l.type).startsWith("touch1"));
+    expect(touches[0]).toEqual({ type: "touch1-down", x: 201, y: 655.5, width: 402, height: 874 });
+    expect(touches.at(-1)).toEqual({ type: "touch1-up", x: 201, y: 218.5, width: 402, height: 874 });
+    expect(touches.filter((l) => l.type === "touch1-move").length).toBeGreaterThan(5);
+    t.s.lines.length = 0;
+    expect((await t.use({ do: "path", paths: [[[100, 400], [50, 400, 40]], [[200, 400], [300, 400, 40]]] })).text).toBe("Two fingers went the way you gave.");
+    const pinch = t.s.lines.filter((l) => String(l.type).startsWith("touch2"));
+    expect(pinch[0]).toEqual({ type: "touch2-down", x1: 100, y1: 400, x2: 200, y2: 400, width: 402, height: 874 });
+    expect(pinch.at(-1)).toEqual({ type: "touch2-up", x1: 50, y1: 400, x2: 300, y2: 400, width: 402, height: 874 });
+    expect((await t.use({ do: "path", paths: [] })).text).toStartWith('do: "path" takes paths');
+  });
+
+  test("a swipe that begins on the very edge is the system's own", async () => {
+    const t = make();
+    await t.use({ do: "swipe", ...one, x: 0, y: 400, toX: 300, toY: 400 });
+    expect(t.s.lines.find((l) => l.type === "touch1-down")).toMatchObject({ edge: "left" });
+  });
+
+  test("typing goes by keys, or over the pasteboard for other letters; into a field by its name, emptied first", async () => {
+    const t = make();
+    expect((await t.use({ do: "type", ...one, name: "Your name", value: "Luna" })).text).toBe('Typed 4 characters into field id "name-field".');
+    expect(t.s.field).toBe("Luna");
+    expect((await t.use({ do: "type", value: "é日" })).text).toBe("Pasted 2 characters.");
+    expect(t.s.field).toBe("Lunaé日");
+    await t.use({ do: "type", value: "Sol", clear: true });
+    expect(t.s.field).toBe("Sol");
+    expect((await t.use({ do: "type" })).text).toBe('do: "type" takes the text in value.');
+  });
+
+  test("keys and buttons by plain names", async () => {
+    expect(keyOf("Enter")).toEqual({ code: "Enter", modifiers: [] });
+    expect(keyOf("cmd+shift+z")).toEqual({ code: "KeyZ", modifiers: ["command", "shift"] });
+    expect(keyOf("Down")).toEqual({ code: "ArrowDown", modifiers: [] });
+    expect(keyOf("hyper+z")).toBeUndefined();
+    const t = make();
+    expect((await t.use({ do: "key", ...one, value: "Tab", times: 2 })).text).toBe("Pressed Tab 2 times.");
+    expect((await t.use({ do: "button", value: "home" })).text).toBe("Pressed the home button.");
+    expect((await t.use({ do: "button", value: "siri" })).text).toStartWith('do: "button" takes one of these in value: home, lock');
+    expect(t.s.lines.filter((l) => l.type !== "describe_ui")).toEqual([{ type: "key", code: "Tab" }, { type: "key", code: "Tab" }, { type: "button", button: "home" }]);
+  });
+
+  test("the panel is told where an agent's finger is, as parts of the picture, until it is up", async () => {
+    const t = make();
+    await t.use({ do: "tap", ...one, name: "Greet" });
+    const touch = { points: [{ x: 201 / 402, y: 222 / 874 }] };
+    expect(t.events).toEqual([{ udid: UDID, turn: "portrait" }, { udid: UDID, turn: "portrait", touch: { ...touch, up: false } }, { udid: UDID, turn: "portrait", touch: { ...touch, up: true } }]);
+  });
+
+  test("a helper that doesn't answer is ended, and the next call has a new one", async () => {
+    const t = make({ pace: { answer: 20 } });
+    t.s.mute = true;
+    expect((await t.use({ do: "read", ...one })).text).toContain("gave no answer within 0.0 s");
+    expect(t.stopped).toEqual(["agent-1"]);
+    t.s.mute = false;
+    expect((await t.use({ do: "read", ...one })).failed).toBe(false);
+    expect(t.spawned).toHaveLength(2);
+  });
+});
+
+describe("the simulator itself", () => {
+  test("open installs a built app and opens it, or opens one by its bundle id", async () => {
+    const t = make();
+    expect((await t.use({ do: "open", ...one, value: "/tmp/Example.app" })).text).toBe("Installed and opened com.example.App.");
+    expect((await t.use({ do: "open", value: "com.apple.Preferences" })).text).toBe("Opened com.apple.Preferences.");
+    expect(t.run.calls.filter((c) => ["install", "launch"].includes(c.args[1]!)).map((c) => c.args)).toEqual([
+      ["simctl", "install", UDID, "/tmp/Example.app"], ["simctl", "launch", UDID, "com.example.App"], ["simctl", "launch", UDID, "com.apple.Preferences"],
+    ]);
+    expect((await t.use({ do: "open", value: "/tmp/notes.txt" })).text).toStartWith("An app to install is the full path");
+  });
+
+  test("a link, light and dark; what simctl refuses is said in its words", async () => {
+    const t = make({ answer: (c) => (c.args[1] === "openurl" && c.args[3] === "nobody://x" ? { code: 194, stderr: "Simulator device failed to open nobody://x.\n(OSStatus error -10814.)" } : undefined) });
+    expect((await t.use({ do: "link", ...one, value: "myapp://page" })).text).toBe("Opened the link (iOS may ask first whether to open the app).");
+    expect((await t.use({ do: "link", value: "nobody://x" })).text).toBe("It didn't work: Simulator device failed to open nobody://x. (OSStatus error -10814.).");
+    expect((await t.use({ do: "appearance", value: "dark" })).text).toBe(`${PHONE} is dark now.`);
+    expect(t.run.calls.at(-1)?.args).toEqual(["simctl", "ui", UDID, "appearance", "dark"]);
+  });
+
+  test("a picture has one pixel for each point, turned as it is seen, and leaves no file", async () => {
+    const t = make();
+    const p = await t.use({ do: "picture", ...one });
+    expect(p.text).toBe(`${PHONE}, picture 1x1: one pixel is one point, as x and y are here.`);
+    expect(p.pictures).toEqual([{ type: "image", mimeType: "image/png", data: PNG.toString("base64") }]);
+    const sips = t.run.calls.find((c) => c.program === "sips")!;
+    expect(sips.args.slice(0, 3)).toEqual(["-z", "874", "402"]);
+    expect(existsSync(sips.args.at(-1)!)).toBe(false);
+    await t.use({ do: "rotate", value: "landscape-right" });
+    await t.use({ do: "picture", value: "full" });
+    expect(t.run.calls.filter((c) => c.program === "sips").at(-1)!.args.slice(0, 2)).toEqual(["-r", "270"]);
+    expect((await t.use({ do: "tap", x: 5, y: 5, then: "picture" })).pictures).toHaveLength(1);
+  });
+
+  test("stop shuts it down and frees it", async () => {
+    const t = make();
+    await t.use({ do: "read", simulator: IPAD });
+    expect((await t.use({ do: "stop" })).text).toBe("Stopped iPad Pro 11-inch (7B1C2D3E).");
+    expect(t.run.calls.at(-1)?.args).toEqual(["simctl", "shutdown", IPAD]);
+    expect(t.stopped).toEqual(["agent-1"]);
+  });
+});

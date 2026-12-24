@@ -33,8 +33,8 @@ describe("the bundled servers the step calls", () => {
   test("the preview agent bridge uses the top-level plugin prefix, including for shortened names", () => {
     expect(serverOf("moss/opensky/opensky")).toBe("opensky");
     expect(serverOf("preview/preview")).toBe("preview-preview");
-    const short = bridgeShortName("preview-preview", "PreviewScreenshot");
-    expect(serverToolNamed("mcp__moss_a1b2__" + short, serverOf("preview/preview"), "PreviewScreenshot")).toBe(true);
+    const short = bridgeShortName("preview-preview", "Simulator");
+    expect(serverToolNamed("mcp__moss_a1b2__" + short, serverOf("preview/preview"), "Simulator")).toBe(true);
   });
 
   test("preview tools belong to macOS coding sessions even though the panel has an off-Mac message", () => {

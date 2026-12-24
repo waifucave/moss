@@ -18,6 +18,7 @@
       "programs": [
         "xcrun",
         "plutil",
+        "sips",
         "download:baguette/Baguette"
       ],
       "spawns": [
@@ -27,6 +28,14 @@
         },
         {
           "name": "input",
+          "program": "download:baguette/Baguette"
+        },
+        {
+          "name": "agent-1",
+          "program": "download:baguette/Baguette"
+        },
+        {
+          "name": "agent-2",
           "program": "download:baguette/Baguette"
         }
       ]
