@@ -408,6 +408,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     // busy log for one). The same session check as the other reads; the answer is `session.answer`'s.
     [M.sessionOpenQuestions.name]: handler(M.sessionOpenQuestions, async ({ id }) => {
       if (bots.awaitingConversation(id) && host.get(id) === undefined) return { open: [] };
+      await there.whole(id);
       view(id);
       return { open: openQuestionsOf(host.openQuestions(id), (callId) => (callId.startsWith(CONNECTOR_CALL_PREFIX) && deps.connectorQuestion !== undefined) || deps.questions?.canSkip(id, callId) === true) };
     }),
