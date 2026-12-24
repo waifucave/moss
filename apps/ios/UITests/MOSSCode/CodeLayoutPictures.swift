@@ -133,12 +133,14 @@ final class CodeLayoutPictures: XCTestCase {
 
     /// A session is put under another one from its menu, and stands there in the list.
     func testNest() throws {
-        try launch("session", session: "c4", scenario: "nested")
+        try launch("session", session: "c3", scenario: "nested")
         app.buttons["session-more"].tap()
         try capture("nest-menu", when: item("Move to top level"))
         item("Nest under").tap()
         try capture("nest-under", when: identified("nest-under-c1"))
-        XCTAssertTrue(identified("nest-under-c3").isSelected)
+        XCTAssertTrue(identified("nest-under-c2").isSelected)
+        // Not itself, and not the one that stands under it.
+        XCTAssertFalse(identified("nest-under-c3").exists)
         XCTAssertFalse(identified("nest-under-c4").exists)
         identified("nest-under-c1").tap()
         try ready(identified("sidebar-open"))
