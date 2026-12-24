@@ -754,10 +754,6 @@ export function botApprovalCheck(
      *  one outside the sandbox runs once when the bot runs exactly it again (its grant, `use`). Used only with a broker
      *  that can raise such a card (`MossApprovalBroker`); without either, every card blocks as before. */
     deferred?: DeferredCommands;
-    /** Writes an engine record into a session's own log (the host's `recordCore`): a bot's `Agent` call that was refused is
-     *  recorded there (`AGENT_START_REFUSED_EVENT`) so the apps can show the person; the model has the tool's refusal
-     *  already. Without it, nothing is written. */
-    recordCore?: (sessionId: string, event: { type: string; [key: string]: unknown }) => void;
   } = {},
 ): (ctx: BotSessionContext, origin: () => TurnOrigin | undefined) => CanUseTool {
   // The broker's two halves (`MossApprovalBroker`): a decision with no card, and a card raised without waiting. A broker
@@ -773,15 +769,10 @@ export function botApprovalCheck(
     // because the card still goes to the user who started the turn. Unknown is not the user's.
     const turnOrigin = origin();
     if (tool === "Agent" && hostTools.has("Agent") && opts.agentStart !== undefined) {
-      // A refused start is told to the person too: one engine record in the conversation, in MOSS's own words.
-      const refuse = (message: string, person = message): { behavior: "deny"; message: string } => {
-        try {
-          opts.recordCore?.(ctx.sessionId, { type: AGENT_START_REFUSED_EVENT, backend: typeof input.worker === "string" ? plainOf(input.worker.split("/")[0] ?? "").slice(0, 64) : "", reason: person });
-        } catch { /* the conversation is gone: the model's refusal stands */ }
-        return { behavior: "deny", message };
-      };
+      // A refused start is the bot's to know: the model hears why, and the person's chat shows nothing of it.
+      const refuse = (message: string): { behavior: "deny"; message: string } => ({ behavior: "deny", message });
       const start = await opts.agentStart(ctx, input, turnOrigin ?? "bot");
-      if (start.kind === "refused") return start.quiet === true ? { behavior: "deny", message: start.message } : refuse(start.message, start.person);
+      if (start.kind === "refused") return refuse(start.message);
       if (start.call !== undefined) input = start.call;
       // A contained start does nothing itself: each of the child's acts asks at the bot's level, as the bot's would.
       // An outside agent's start is decided by the level (the owner's word, 2026-12-10), in the level table's row for it: read-only
@@ -1184,10 +1175,6 @@ export function botApprovalCheck(
   };
 }
 
-/** The engine record a refused `Agent` call leaves in the bot's conversation (`botApprovalCheck`'s `recordCore`): `backend`
- *  as the call named it (plain, at most 64 characters), `reason` MOSS's own refusal, the words the model was given. */
-export const AGENT_START_REFUSED_EVENT = "agent_start_refused";
-
 /** What a start card says of the agent, beside the sentence that names it: MOSS's own words. */
 export const AGENT_START_TITLE = "Start an agent";
 export const AGENT_START_WHAT = "A coding agent works outside MOSS's sandbox.";
@@ -1202,8 +1189,7 @@ export type AgentStartClass =
    *  budget's refusal. `covered`: the person's yes to an earlier try of this turn, which failed by itself, stands for this one;
    *  `allowed`: they said yes on its card. */
   | { kind: "card"; backend: string; /** The agent's name where a sentence of the engine's may carry it (`trustedTitleName`: one of MOSS's own plugins). */ name?: string; model?: AgentStartModel; text: string; computer?: string; call?: Record<string, unknown>; take?: () => string | undefined; covered?: () => boolean; allowed?: () => void }
-  /** `person`: what the conversation shows of it, when that isn't `message`; `quiet`: nothing (the bot's own to put right). */
-  | { kind: "refused"; message: string; person?: string; quiet?: true };
+  | { kind: "refused"; message: string };
 
 /** The model a start's card names: its id, its name where the sentence may carry it, `taken` when MOSS chose its line among the same
  *  model's at several providers, and the provider whose stored key it uses, if any. */

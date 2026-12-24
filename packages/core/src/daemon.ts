@@ -6371,8 +6371,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             // A provider by the name MOSS's own catalog gives it; one a plugin brought is a field.
             providerName: (provider) => { const n = credentialDisplayNameFor(provider); return n === provider ? undefined : trustedTitleName({ kind: "engine" }, n); },
           }),
-          // A refused Agent start leaves one engine record in the conversation, for the person (`agent_start_refused`).
-          recordCore: (sessionId, event) => void side()?.host.recordCore(sessionId, event),
           // A bot's command that needs the person raises its card and doesn't hold the turn (bots/deferred-commands.ts).
           // Once the person allows one on its card, it runs by itself in the background (lane M16), through `approvedRuns`.
           ...(broker === undefined ? {} : { deferred: waitingCommands ??= deferredCommands({

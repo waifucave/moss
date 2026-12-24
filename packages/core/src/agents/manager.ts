@@ -1043,7 +1043,24 @@ export class AgentManager {
   }
 
   async start(req: AgentRequest): Promise<StartedAgent> {
-    return await this.#madeBefore(req) ?? this.#start(req, undefined, req.id);
+    const started = await this.#madeBefore(req) ?? await this.#start(req, undefined, req.id);
+    if (req.caller.kind === "bot") this.#showIn(req.caller.session, req.backend, started);
+    return started;
+  }
+
+  /** The card of an agent a bot started, in the conversation that started it, once it is up. One that didn't come up leaves nothing there:
+   *  its bot is told. */
+  #showIn(session: string, backend: string, started: StartedAgent): void {
+    const show = (): void => {
+      const v = this.#o.host.get(started.sessionId);
+      if (v === undefined) return;
+      const title = v.title?.trim();
+      try {
+        (this.#o.host as Partial<Pick<DurableSessionHost, "recordCore">>).recordCore?.(session, { type: "agent_opened", agent: v.id, backend, computer: v.computer, ...(title ? { title: title.slice(0, 200).toWellFormed() } : {}) });
+      } catch { /* the conversation is gone */ }
+    };
+    if (started.up === undefined) show();
+    else void started.up.then((u) => { if (u.up) show(); }, () => undefined);
   }
 
   /** The session this start made before, with what is left of the start: the engine may have ended before the person's first words were in it. */
