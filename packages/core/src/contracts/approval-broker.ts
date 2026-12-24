@@ -51,7 +51,7 @@
 import type { CardWords } from "../approvals/card-words";
 import {
   type Card, type CardAnswerProof, type CardFieldName, type CardKind, type CardMeta, type CardOption, type CardOutcome,
-  type ChangeSubject, type MossRole, type DeviceKind, type Level, LEVELS, type SealedValue, type SignedCardAnswer,
+  type ChangeSubject, type MossRole, type DeviceKind, type SessionView, type Level, LEVELS, type SealedValue, type SignedCardAnswer,
   type CallBinding, type CardContent, type TurnOrigin, TREE_TRANSFER, answerTimeOk, callBindingInput, cardAnswerSigningInput, cardContentInput,
   cardHashInput, isUserTurn, programCardAnswerSigningInput,
 } from "@waifucave/moss-protocol";
@@ -78,10 +78,16 @@ export function callBindingOf(b: CallRequestBinding, sha256: (text: string) => s
 export const ALWAYS_CARD_KINDS: readonly CardKind[] = ["change", "confirm", "plugin-ok", "elicitation", "person-browser"];
 
 /** The kinds whose card is denied after 10 minutes unanswered when the user's own message didn't start the turn
- *  (rule 6): every kind but a plugin's OK, which waits for the user. */
-export function cardExpires(kind: CardKind, origin: TurnOrigin): boolean {
+ *  (rule 6): every kind but a plugin's OK, which waits for the user. A run of the person's own coding routine
+ *  (`routineRun`, `codingRoutineRun`) waits as a turn they started does. */
+export function cardExpires(kind: CardKind, origin: TurnOrigin, routineRun = false): boolean {
   if (kind === "plugin-ok") return false;
-  return kind === "confirm" || !isUserTurn(origin);
+  return kind === "confirm" || !(isUserTurn(origin) || routineRun);
+}
+
+/** Whether a session is a run of one of the person's own coding routines (never a bot's routine, nor anything a bot started). */
+export function codingRoutineRun(view: Pick<SessionView, "kind" | "bot" | "startedBy"> | undefined): boolean {
+  return view?.kind === "coding" && view.bot === undefined && view.startedBy?.kind === "routine";
 }
 
 /** What an action does, for the level table: ACP's tool kinds, plus screen control and purchases (§9.1). */

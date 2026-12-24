@@ -42,6 +42,8 @@ export interface CanvasProps {
   onWaveDone(id: number): void;
   onSend(session: string, text: string): Promise<void>;
   onOpenTab(session: string): void;
+  /** The Projects page. */
+  onProjects?(): void;
   onOpenInMoss(bot: string): Promise<void>;
   lastLine(session: string): Promise<string | undefined>;
   /** Where the person dragged blocks, and the drag's end. */
@@ -60,7 +62,7 @@ export interface CanvasProps {
   /** Where the line on the bar and its + meet the page (bar.ts); the document's own by default. */
   bar?: BarLink;
   /** The gallery's pictures: a block or the + panel open at first, ended sessions shown. */
-  initial?: { open?: string; panel?: boolean; project?: boolean; step?: PanelStep; showEnded?: boolean };
+  initial?: { open?: string; panel?: boolean; step?: PanelStep; showEnded?: boolean };
 }
 
 /** Where a point of a block is, in the world. */
@@ -286,12 +288,10 @@ export function Canvas(p: CanvasProps) {
   const [panel, setPanel] = useState<{ recent: Promise<RecentStart | undefined>; folders: Promise<readonly FolderToken[] | undefined> } | undefined>(
     () => (p.initial?.panel ? p.beginNew() : undefined),
   );
-  const [projectPanel, setProjectPanel] = useState(p.initial?.project === true);
   const panelKey = useRef(0);
-  const plus = (project = false) => {
-    if (panel !== undefined && project === projectPanel) return setPanel(undefined);
+  const plus = () => {
+    if (panel !== undefined) return setPanel(undefined);
     panelKey.current++;
-    setProjectPanel(project);
     // Inside the press: the recent folders are the app's dialog's answer, which only a press may ask.
     setPanel(p.beginNew());
     setOpen(undefined);
@@ -362,11 +362,11 @@ export function Canvas(p: CanvasProps) {
 
   // ---- The line on the window's bar (bar.ts): what it reads, and its + and "N ended" acting here, in their press ----
   const link = p.bar ?? barLink;
-  const act = useRef({ plus, toggleEnded: () => setShowEnded((x) => !x) });
-  act.current = { plus, toggleEnded: () => setShowEnded((x) => !x) };
-  useEffect(() => link.attach({ plus: (project) => act.current.plus(project), toggleEnded: () => act.current.toggleEnded() }), [link]);
+  const act = useRef({ plus, projects: () => p.onProjects?.(), toggleEnded: () => setShowEnded((x) => !x) });
+  act.current = { plus, projects: () => p.onProjects?.(), toggleEnded: () => setShowEnded((x) => !x) };
+  useEffect(() => link.attach({ plus: () => act.current.plus(), projects: () => act.current.projects(), toggleEnded: () => act.current.toggleEnded() }), [link]);
   useEffect(() => {
-    link.publish({ ready: p.loaded !== false, sessions: mains.length, folded: folded.length, showEnded, panel: panel !== undefined, project: panel !== undefined && projectPanel });
+    link.publish({ ready: p.loaded !== false, sessions: mains.length, folded: folded.length, showEnded, panel: panel !== undefined });
   });
 
   return (
@@ -376,9 +376,6 @@ export function Canvas(p: CanvasProps) {
         <NewSessionPanel
           rows={p.rows}
           key={panelKey.current}
-          project={projectPanel}
-          setProject={setProjectPanel}
-          projects={Object.values(p.sessions).flatMap((s) => !s.archived && s.project?.id === s.id ? [s.project] : [])}
           here={p.here}
           recent={panel.recent}
           folders={panel.folders}

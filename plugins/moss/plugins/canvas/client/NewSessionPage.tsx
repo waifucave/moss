@@ -42,6 +42,8 @@ export interface NewSessionPageProps {
   onStarted: (session: string) => void;
   /** Sends the box to a session that started without its first message. Inside the press. */
   onSend: (session: string, text: string, images: readonly StartImage[], files: readonly StartFile[]) => Promise<unknown>;
+  /** Makes a project of it instead, with the words written so far. */
+  onProject?: ((words: string) => void) | undefined;
   /** Where another environment is added. */
   onAddEnvironment?: (() => void) | undefined;
   greeting?: string;
@@ -70,7 +72,7 @@ interface Attached { id: string; name: string; data: Uint8Array; mediaType?: str
 const plain = (n: unknown): string => (typeof n === "string" ? n : typeof (n as { en?: unknown } | undefined)?.en === "string" ? (n as { en: string }).en : "");
 const has = (text: string, word: string) => text.toLowerCase().includes(word.trim().toLowerCase());
 const PROVIDER_NAMES: Readonly<Record<string, string>> = { anthropic: "Anthropic", openai: "OpenAI", google: "Google", xai: "xAI", openrouter: "OpenRouter" };
-const maker = (id: string): string => { const p = id.split("/")[0]!; return PROVIDER_NAMES[p] ?? `${p.charAt(0).toUpperCase()}${p.slice(1)}`; };
+export const maker = (id: string): string => { const p = id.split("/")[0]!; return PROVIDER_NAMES[p] ?? `${p.charAt(0).toUpperCase()}${p.slice(1)}`; };
 
 /** An agent's mark; MOSS's own agent wears the person's shard, as its sessions do. */
 const agentMark = (a: AgentChoice) => (a.id === MOSS_CODE ? <SessionShard size={16} /> : <AgentMark backend={a} size={16} />);
@@ -97,7 +99,6 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const [worktree, setWorktree] = useState<{ base?: string } | undefined>();
   const [repositories, setRepositories] = useState<{ signedIn: boolean; repositories: readonly Repository[] } | undefined>();
   const [cloning, setCloning] = useState<{ id: string; repo: string; environment: string; step?: string; percent?: number } | undefined>();
-  const [project, setProject] = useState<string | undefined>();
   const [attached, setAttached] = useState<readonly Attached[]>([]);
   usePreviewUrls(attached.map((a) => a.preview));
   const [refusal, setRefusal] = useState<{ about?: Refusal["about"]; why: string } | undefined>();
@@ -215,7 +216,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
 
   // The agent and its model, as the person started last.
   const on = environment === "" ? undefined : environment;
-  const choices = rows === undefined ? undefined : agentChoices(rows.filter((b) => project === undefined || b.canOrchestrate), on);
+  const choices = rows === undefined ? undefined : agentChoices(rows, on);
   const agentOk = choices?.some((c) => c.id === agent && c.installed) === true;
   useEffect(() => {
     if (choices === undefined || recent === null || agentOk) return;
@@ -258,7 +259,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   }, [draft]);
 
   const something = draft.trim() !== "" || attached.length > 0;
-  const ready = something && (chat ? agent === MOSS_CODE && environment === here : folder !== undefined) && agentOk && pick !== undefined && !busy && cloning === undefined && (project === undefined || project.trim() !== "");
+  const ready = something && (chat ? agent === MOSS_CODE && environment === here : folder !== undefined) && agentOk && pick !== undefined && !busy && cloning === undefined;
   const send = (e: SyntheticEvent) => {
     if (!byPerson(e) || busy) return;
     const images = attached.flatMap(({ mediaType, data }) => (mediaType === undefined ? [] : [{ mediaType, data }]));
@@ -278,7 +279,6 @@ export function NewSessionPage(p: NewSessionPageProps) {
       agent: agent!, ...(chat ? { chat: true as const } : { folder: folder! }), prompt: draft, images, files,
       ...(on !== undefined ? { computer: on } : {}), ...(!chat && worktree !== undefined && git !== undefined ? { worktree } : {}),
       ...(pick!.model !== undefined ? { model: pick!.model } : {}), ...(pick!.effort !== undefined ? { effort: pick!.effort } : {}),
-      ...(project !== undefined ? { projectName: project.trim() } : {}),
     }).then((r) => {
       if (r.unsent === undefined) return done(r.session);
       setUnsent(r.session);
@@ -338,7 +338,6 @@ export function NewSessionPage(p: NewSessionPageProps) {
     if (!chat) agentBefore.current = agent;
     setChat(true);
     setRefusal(undefined);
-    setProject(undefined);
     setAgent(MOSS_CODE);
     if (here !== undefined) setEnvironment(here);
   };
@@ -427,7 +426,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const drawn: Record<StartMenu, { label: string; side: "start" | "end"; sections: MenuSection[]; keys?: boolean; find?: boolean }> = {
     add: { label: S.add, side: "start", sections: [{ items: [
       ...(wide ? [{ id: "files", label: S.addFiles, icon: <MossIcon name="paperclip" size={16} />, action: true, onPick: () => files.current?.click() }] : []),
-      ...(chat ? [] : [{ id: "project", label: project === undefined ? S.asProject : S.noProject, ...(project === undefined ? { detail: S.asProjectDetail } : {}), icon: <MossIcon name="project" size={16} />, action: true, onPick: () => setProject(project === undefined ? "" : undefined) }]),
+      ...(p.onProject !== undefined && !chat ? [{ id: "project", label: S.asProject, detail: S.asProjectDetail, icon: <MossIcon name="project" size={16} />, action: true, onPick: () => p.onProject!(draft) }] : []),
     ] }] },
     folder: { label: S.folderMenu, side: "start", sections: menu === "folder" ? folderSections() : [], find: true },
     where: { label: S.whereMenu, side: "start", sections: [
@@ -480,13 +479,6 @@ export function NewSessionPage(p: NewSessionPageProps) {
           <span className="cv-start__shard"><SessionShard size={34} mood={busy ? "working" : "idle"} /></span>
         </div>}
         <div className="cv-start__box">
-          {project !== undefined && (
-            <label className="cv-start__project">
-              <MossIcon name="project" size={16} />
-              <input className="cv-start__name" maxLength={120} value={project} placeholder={S.projectName} aria-label={S.projectName} autoFocus onChange={(e) => setProject(e.target.value)} />
-              <button type="button" className="cv-start__icon" aria-label={S.noProject} title={S.noProject} onClick={() => setProject(undefined)}><MossIcon name="close" size={12} /></button>
-            </label>
-          )}
           {attached.length > 0 && (
             <ul className="cv-start__pictures">
               {attached.map((x) => (

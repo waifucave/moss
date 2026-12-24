@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Panel",
-  "description": "The column beside the conversation: a coding session's (its agents, where it runs, context, connectors, outputs and changes) with its background tasks in a panel of their own, and a bot's slim one (its agents and tasks, context and outputs). And the library: a page with what all the coding sessions made.",
+  "description": "The column beside the conversation: a coding session's (its agents, where it runs, context, connectors, outputs and changes) with its background tasks in a panel of their own and, in a project, the project's sessions and context, and a bot's slim one (its agents and tasks, context and outputs). And the library: a page with what all the coding sessions made.",
   "engines": {
     "moss": "^1.0.0"
   },
@@ -38,6 +38,26 @@
         "key": "tasks",
         "title": "Background tasks",
         "component": "SessionTasks",
+        "when": {
+          "session": "coding"
+        }
+      },
+      {
+        "spot": "panel",
+        "id": "project-sessions",
+        "key": "members",
+        "title": "Sessions",
+        "component": "ProjectSessions",
+        "when": {
+          "session": "coding"
+        }
+      },
+      {
+        "spot": "panel",
+        "id": "project-context",
+        "key": "project",
+        "title": "Context",
+        "component": "ProjectContext",
         "when": {
           "session": "coding"
         }

@@ -18,6 +18,7 @@
 // so the model gets a typed deny and the turn goes on; one from the user's own turn waits for them. The origin is read
 // when the question is asked, as the dispatch child's `dispatchCardTimeoutMs` reads its own.
 import type { CanUseTool, PermissionResult } from "@waifucave/clover-agent-sdk";
+import { codingRoutineRun } from "../contracts/approval-broker";
 import { UNATTENDED_CARD_TIMEOUT_MS, type NewSessionEvent, type TurnOrigin } from "@waifucave/moss-protocol";
 import { QuestionBroker } from "../agent/questions";
 import { ASK_USER_QUESTION_TOOL, askUserQuestionBridge, askedQuestions } from "../runtime-sdk/question-bridge";
@@ -118,9 +119,10 @@ export interface BotQuestions {
   answer(sessionId: string, callId: string, answers: Record<string, string>, by: string, notes?: Record<string, string>): AnswerOutcome;
 }
 
-/** How long a question from a turn of `origin` waits: the user's own turn's, for them; any other's, 10 minutes. */
-export function questionTimeoutMs(origin: TurnOrigin | undefined, unattendedMs: number = UNATTENDED_CARD_TIMEOUT_MS): number | undefined {
-  return origin === "user" ? undefined : unattendedMs;
+/** How long a question from a turn of `origin` waits: the user's own turn's, and one of a run of their coding routine (`routineRun`), for them;
+ *  any other's, 10 minutes. */
+export function questionTimeoutMs(origin: TurnOrigin | undefined, unattendedMs: number = UNATTENDED_CARD_TIMEOUT_MS, routineRun = false): number | undefined {
+  return origin === "user" || routineRun ? undefined : unattendedMs;
 }
 
 /** How many of a conversation's newest records `replayUnsent` reads. */
@@ -156,7 +158,7 @@ export function botQuestions(o: {
     canUseTool(sessionId, inner) {
       const bridge = askUserQuestionBridge({
         sessionId, threadId: sessionId, questions: broker,
-        timeoutMs: () => questionTimeoutMs(o.host.turnOrigin(sessionId), o.unattendedMs),
+        timeoutMs: () => questionTimeoutMs(o.host.turnOrigin(sessionId), o.unattendedMs, codingRoutineRun(o.host.get(sessionId))),
         // The question and its answer go in the session's own log, as the driver's other events do.
         emit: (event: NewSessionEvent) => {
           if (event.type === "question_asked") asked.set(key(sessionId, event.callId), [...new Set(event.questions.map((q) => q.question))]);
