@@ -90,11 +90,12 @@ export async function cardWhileHeldStep(ctx: ExampleCtx): Promise<string> {
     mkdirSync(join(ctx.userHome, "card-while-held"), { recursive: true });
     session = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/card-while-held`, model, prompt: "Say hello." }, 30_000)).session;
     await idle();
-    await rpc.request("session.setLevel", { id: session, level: "ask" });
     await press("the session's row", `[data-session=${JSON.stringify(session)}]`);
     await say(`ACCEPTANCE-CALL Terminal ${JSON.stringify({ do: "open", title: TITLE, command: PROGRAM })}`);
     await until("the agent's terminal in the engine", 90_000, async () => (await view()).terminals?.[0]);
     await idle();
+    // From here its commands ask first. (A terminal would, too.)
+    await rpc.request("session.setLevel", { id: session, level: "ask" });
     await press("the line in the conversation", ".cl-conv-tools[data-kind=terminal] button", `Opened a terminal: ${TITLE}`);
     const lines = await until("the list on the tab", 30_000, async () => {
       for (const d of await treeDocs(cdp)) if (String(await cdp.evaluate(d.session, "document.querySelector('.cl-term__screen')?.innerText ?? ''").catch(() => "")).includes("line 12 of the list")) return d.session;
