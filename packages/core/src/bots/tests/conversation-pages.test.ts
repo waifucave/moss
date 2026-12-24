@@ -20,6 +20,7 @@ describe("bot.conversation's pages", () => {
     // setup is kept small; the 20,000-event walk is the acceptance row's, MOSS_LONG_STEP).
     const n = 2_000;
     for (let i = 1; i <= n; i++) b.host.recordCore("b_chronicle", { type: "assistant_message", threadId: "b_chronicle", text: `m${i}` });
+    await b.host.settled("b_chronicle");
     const seen: number[] = [];
     const texts: string[] = [];
     let before: number | undefined;

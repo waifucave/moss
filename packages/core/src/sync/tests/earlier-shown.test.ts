@@ -17,6 +17,7 @@ import { hostForSync } from "../../daemon-session-sync";
 import { makeLinkCluster } from "../../links/testing";
 import { conversationPage } from "../../sessions/conversation-page";
 import { DurableSessionHost } from "../../sessions/durable-host";
+import { logFlushForTests } from "../../sessions/event-log";
 import { projectRecord, type WireEvent } from "../../sessions/wire";
 import { SessionRecordSync } from "../session-records";
 
@@ -128,7 +129,7 @@ async function together(opts: { olderStudio?: boolean; laptopGreetingOnly?: bool
     host("Laptop").update("b_alpha", { computer: "Studio" });
   };
   return {
-    c, logs, runs, clock, host, turn, drivers, syncs,
+    c, logs, runs, clock, host, turn, drivers, syncs, homes,
     /** Apart: the lease moves to the studio; the laptop writes on, then hears the lease moved. */
     fork: async (laptopWrites: () => Promise<void>, o: { hearLater?: boolean } = {}) => {
       c.net.partition(laptopDev.key.publicKey, studioDev.key.publicKey);
@@ -317,6 +318,29 @@ describe("what an environment set aside stays in the person's view until it is c
     expect(w.host("Laptop").shownEarlier?.("b_alpha") ?? []).toEqual([]);
     expect(search(w.host("Laptop"), "two")).toEqual(["two"]);
     // The live client saw each once: what it was shown while they waited is what the late copies came as.
+    expect(live.texts()).toEqual(during);
+  }, 30_000);
+
+  test("the late copies have come and the laptop's drive is still taking them: what waited is shown as before, and the copies take its place at once", async () => {
+    const w = await together();
+    await w.fork(laptopTwo(w));
+    await w.host("Studio").sendUser("b_alpha", user("four", "studio", 4));
+    await flush();
+    await w.meet();
+    const during = ["one", "three", "four", "note:Earlier on Laptop", "two"];
+    await waitFor("the laptop's copy of the studio's turn", () => conversation(w.host("Laptop")).join() === during.join());
+    const live = client(w.host("Laptop"));
+    const drive = Promise.withResolvers<void>();
+    stops.push(() => logFlushForTests(), () => drive.resolve());
+    logFlushForTests(async (_fd, path) => { if (path.startsWith(w.homes.Laptop)) await drive.promise; });
+    w.drivers.get("Studio")!.end({ text: "reply four" });
+    await waitFor("the late copies written on the laptop", () => conversation(w.host("Studio")).includes("two") && w.host("Laptop").head("b_alpha") === w.host("Studio").head("b_alpha"));
+    expect(w.host("Laptop").length("b_alpha")).toBeLessThan(w.host("Laptop").head("b_alpha"));
+    expect(conversation(w.host("Laptop"))).toEqual(during);
+    drive.resolve();
+    await w.host("Laptop").settled("b_alpha");
+    expect(w.host("Laptop").shownEarlier("b_alpha")).toEqual([]);
+    expect(conversation(w.host("Laptop"))).toEqual(during);
     expect(live.texts()).toEqual(during);
   }, 30_000);
 

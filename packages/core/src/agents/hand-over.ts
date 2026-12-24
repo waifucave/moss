@@ -55,7 +55,7 @@ export type StartAgentThere = (computer: string, p: Omit<z.input<typeof BeginAge
 type Begun = { view: SessionView; meta: HandedMeta; records: SessionRecord[] };
 
 export interface HandOverOptions {
-  host: Pick<DurableSessionHost, "keepHere" | "follow" | "handedMeta" | "history" | "arrive" | "handed" | "keptHere" | "get" | "heard" | "deliver" | "list">;
+  host: Pick<DurableSessionHost, "keepHere" | "follow" | "handedMeta" | "history" | "arrive" | "handed" | "keptHere" | "get" | "heard" | "deliver" | "list"> & Partial<Pick<DurableSessionHost, "settled">>;
   manager: Pick<AgentManager, "takeRecord" | "dropRecord" | "reopen" | "start" | "startChat" | "firstWords">;
   self(): string;
   /** Whether a person starts sessions with this agent here. */
@@ -129,6 +129,7 @@ export class HandOver {
       this.#begun.set(start, going);
     }
     const id = await going;
+    await host.settled?.(id);
     return { view: host.get(id)!, meta: host.handedMeta(id), records: [...host.history(id, { limit: 1_000 })] };
   }
   readonly #begun = new Map<string, Promise<string>>();

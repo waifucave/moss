@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { validateTree, type PluginFolderReader, type TreeReport } from "../../../../plugin-sdk/src/manifest/tree";
 import type { Manifest } from "../../contracts/sdk-types";
-import { FakeClock } from "../../contracts/fakes/clock";
+import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakePluginRegistry, type FakePluginInput } from "../../contracts/fakes/plugin-registry";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { CacheTimedCompaction } from "../../sessions/compaction";
@@ -173,6 +173,7 @@ export async function boot(opts: {
     warn: (m) => warnings.push(m),
   });
   await side.start();
+  await flush();
   return {
     home: opts.home, clock, registry, host: side.host, bots: side.bots, gate: side.gate, compaction: side.compaction, drivers, warnings, side,
     shutdown: () => side.close(),

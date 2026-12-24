@@ -369,7 +369,7 @@ export interface BotDriverDeps {
   /** `get_file` for a session (`sessions/get-file-tool.ts`). */
   getFile?(ctx: BotSessionContext, elsewhere: () => boolean): CoreToolDef | undefined;
   /** Records the files one `send_file` call showed, in that session's conversation. */
-  recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string): boolean;
+  recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string): boolean | Promise<boolean>;
   /** What the conversation saw, for the approvals (lane C's `SeenUrls`: a page whose address came from the user or a
    *  search hit runs without asking, a few a user's turn): each new turn's start (never a fold) with the origin the
    *  host gave it, each input as it arrived (folds too), and each tool's result as the tool returned it, before any
