@@ -382,7 +382,8 @@ public struct SettingsScreen: View {
                     } footer: {
                         if id == "opensky" {
                             Text("Always allow and Refuse count for all bots and agents\(model.environments.count > 1 ? model.selectedList.map { " on " + $0.computer } ?? "" : ""). Ask shows you a card.").foregroundStyle(Theme.subtle)
-                        } else if model.environments.count > 1, let env = model.selectedList?.computer {
+                        } else if model.environments.count > 1, let env = model.selectedList?.computer, !section.entries.contains(where: { $0.change == .here && $0.hereLine?.contains(env) == true }) {
+                            // Said once: a setting that is changed there says it itself.
                             Text("On \(env)").foregroundStyle(Theme.subtle)
                         }
                     }
