@@ -181,16 +181,14 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(face.waitForExistence(timeout: 10))
     }
 
-    func testHoldFaceChangesTheHeaderAndDrawerWithoutRelaunch() throws {
+    /// A press on the face or the name opens the bot's look, a page of its own (the design of 2026-12-24; it was a hold, and a tab of its settings).
+    func testTheFaceOpensTheLookWhichChangesTheHeaderAndDrawerWithoutRelaunch() throws {
         let app = launch()
         let face = element(app, "bot-top-name")
         XCTAssertTrue(face.waitForExistence(timeout: 30))
         XCTAssertTrue(app.scrollViews["conversation-transcript"].firstMatch.waitForExistence(timeout: 15))
-        face.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)).press(forDuration: 0.8)
-        let look = app.segmentedControls.buttons["Look"].firstMatch
-        XCTAssertTrue(look.waitForExistence(timeout: 10))
-        XCTAssertTrue(look.isSelected)
-        XCTAssertTrue(app.segmentedControls.buttons["Conversation"].firstMatch.exists)
+        face.tap()
+        XCTAssertTrue(app.navigationBars["Customize"].waitForExistence(timeout: 10))
         let mint = app.buttons["look-color-mint"]
         XCTAssertTrue(mint.waitForExistence(timeout: 10))
         mint.tap()

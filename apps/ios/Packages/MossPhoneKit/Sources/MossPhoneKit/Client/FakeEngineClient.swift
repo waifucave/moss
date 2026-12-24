@@ -389,7 +389,10 @@ public actor FakeEngineClient: EngineClient {
         case .botLimit:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             botsMadeToday = Self.botsPerDay
-        case .sendFails: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+        case .sendFails:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            // A waiting card has the message box's place: here there is something to send.
+            cardList = []
         case .providerConsent:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.providerConsentCard]

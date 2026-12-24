@@ -31,8 +31,9 @@ public final class AttachedKeyboard {
         // For pictures: `-keyboard attached` or `-keyboard none` says it, whatever the simulator has.
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-keyboard"), i + 1 < args.count { here = args[i + 1] == "attached"; return }
-        // The pictures and UI tests hold still and are taken without one.
-        if Motion.stillForTests { return }
+        // The pictures and UI tests hold still and are taken without one. So is any on a simulator told so once (ios.yml does it for the UI tests): a simulator says
+        // its Mac's keys are attached, whether anyone is at them or not.
+        if Motion.stillForTests || UserDefaults.standard.string(forKey: "MossAttachedKeyboard") == "none" { return }
         #endif
         here = GCKeyboard.coalesced != nil
         for name in [Notification.Name.GCKeyboardDidConnect, .GCKeyboardDidDisconnect] {

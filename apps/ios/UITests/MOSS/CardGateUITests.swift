@@ -185,6 +185,13 @@ final class CardGateUITests: XCTestCase {
 
     func testTheProviderConsentCardDrawsItsProvider() throws {
         let app = launch(["-screen", "cards", "-scenario", "providerConsent"])
+        // A line behind the bell opens in place, and what the card knows beside its question stands behind Details (the design of 2026-12-24).
+        let line = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Use your stored key for Alpha?'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        line.tap()
+        let details = app.buttons["Details"].firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 10))
+        details.tap()
         XCTAssertTrue(app.staticTexts["Site"].waitForExistence(timeout: 10), "the host field is drawn with the desktop's label")
         XCTAssertTrue(app.staticTexts["fireworks"].exists, "the provider whose stored key is used is on screen")
         XCTAssertTrue(app.staticTexts["From"].exists)
