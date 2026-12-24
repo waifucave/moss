@@ -83,16 +83,18 @@ describe("plugin.grant.add: what a pick can be", () => {
     expect(grants.list("cutter").map((g) => g.token)).toEqual([T1]);
   });
 
-  test("kept in the MOSS home until the user removes it or the plugin goes", () => {
+  test("kept in the MOSS home until the user removes it or the plugin goes", async () => {
     const { home, moss, grants, fenced } = world();
     grants.add({ pluginId: "cutter", token: T1, path: join(home, "Movies/project/clip.mp4"), kind: "file", access: "read" });
     grants.add({ pluginId: "other", token: T2, path: join(home, "Movies/other.mp4"), kind: "file", access: "read" });
+    await grants.kept();
     expect(existsSync(join(moss, "plugins-state/grants.json"))).toBe(true);
     const again = new PluginGrants({ mossHome: moss, userHome: home, fenced });
     expect(again.list("cutter").map((g) => g.token)).toEqual([T1]);
     expect(again.remove("cutter", T2)).toBe(false); // not cutter's
     expect(again.remove("cutter", T1)).toBe(true);
     expect(again.dropPlugin("other")).toBe(1);
+    await again.kept();
     expect(new PluginGrants({ mossHome: moss, userHome: home, fenced }).list("other")).toEqual([]);
   });
 
