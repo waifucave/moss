@@ -86,6 +86,16 @@ Side by side, 12 apart, each in its own shape at one height (252 on the Mac, 214
 
 The row at the foot (Chat, Routines, Files) is the iPad's and the iPhone's alone. The desktop window has none: the message box stands 16 over the page's foot, and routines and files are in the right sidebar. Its Files shows what the bot sent ("Sent to you") and under it the bot's own folder ("Luna's folder"), which the row's page used to show.
 
+## Message bubbles (the owner's word, 2026-12-24)
+
+| | Mac | iPad and iPhone |
+|---|---|---|
+| Words | 15, lines 21 apart, a bot's and the person's alike | the system's body size (17) |
+| Room round them | 16 at the sides, 11 over and under | 16 and 13 |
+| A message of one line | 43 high | 46 high |
+| Between two | 4 from the same one, 16 from the other | the same |
+| Widest | 571 | 70 % of the page, 568 on an 11-inch iPad |
+
 ## Corners and the rim in a conversation (the owner's word, 2026-12-23)
 
 | What | Corner |
