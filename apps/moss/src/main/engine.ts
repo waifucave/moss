@@ -10,7 +10,7 @@
 // Pure apart from the client it is given: the tests drive it under Bun.
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
 import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
-import { AccessIcons, pairJoinNotice, type LibraryItem } from "@waifucave/moss-protocol";
+import { AccessIcons, MessageId, MessageReactions, MessageReply, pairJoinNotice, type LibraryItem } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
   type ActivityState, type ActivityView, type AgentBackendView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView, type SessionView,
@@ -91,7 +91,33 @@ export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<stri
   // The message as the log first showed it: its seq (a later delivery change names it) and whether it waits for the next turn
   // (the engine's `disposition`, the protocol's `MessageDisposition`).
   const queued: MessageDisposition = "queued";
-  return { ...m, ...(seq !== undefined ? { seq } : {}), ...(e.disposition === queued ? { delivery: { state: "queued" as const } } : {}) };
+  return { ...m, ...(seq !== undefined ? { seq } : {}), ...talkOf(e), ...(e.disposition === queued ? { delivery: { state: "queued" as const } } : {}) };
+}
+
+/** What became of a message of a bot's conversation, as its event has it (the protocol's `MessageStamp`): its id, what it answers, its reactions, whether it was corrected. */
+function talkOf(e: Record<string, unknown>): Partial<Message> {
+  if (typeof e.message !== "string") return {};
+  return {
+    message: e.message, ...replyOf(e), ...reactionsOf(e.reactions), ...(typeof e.edited === "number" ? { edited: true as const } : {}),
+  };
+}
+
+/** Which message one answers, by the id it has in the window, and how that one begins. */
+function replyOf(e: Record<string, unknown>): Pick<Message, "replyTo" | "replied" | "thread"> {
+  const to = MessageReply.safeParse(e.replyTo);
+  if (!to.success) return {};
+  const { message, thread, said } = to.data, here = (id: string): string => `${String(e.sessionId ?? "s")}:${/^m(\d+)-/.exec(id)![1]!}`;
+  return {
+    replyTo: here(message), thread: here(thread),
+    ...(said === undefined ? {} : { replied: { from: said.by === "bot" ? "bot" as const : "user" as const, text: said.text, ...(said.files !== undefined ? { files: said.files } : {}), ...(said.takenBack === true ? { takenBack: true as const } : {}) } }),
+  };
+}
+
+function reactionsOf(v: unknown): Pick<Message, "reaction" | "ownReactions"> {
+  const r = MessageReactions.safeParse(v ?? {});
+  if (!r.success) return {};
+  const { bot, person, pieces = person === undefined ? {} : { "0": person } } = r.data;
+  return { ...(bot !== undefined ? { reaction: bot } : {}), ...(Object.keys(pieces).length > 0 ? { ownReactions: pieces } : {}) };
 }
 
 /** A reply's file entries (`files` on its `assistant_message`, or a `reply_files` event) as attachments: a
@@ -139,6 +165,8 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     const caption = typeof e.caption === "string" && e.caption.trim() !== "" ? e.caption.trim().slice(0, 500) : undefined;
     return { id, from: "bot", text: "", at, files, ...(caption !== undefined ? { replyCaption: caption } : {}) };
   }
+  // Where a message stood that the bot took back.
+  if (e.type === "message_gone") return { id, from: e.by === "person" ? "user" : "bot", text: "", at, takenBack: true };
   if (e.type === "agent_error" && typeof e.message === "string") return { id, from: "note", text: e.message.slice(0, 500), at };
   // No internet: the model MOSS runs itself answered, or the message waits.
   if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };
@@ -227,36 +255,60 @@ function seqsOf(v: unknown): number[] {
 
 /** What the engine's later events said about messages already shown, for one session: a turn that starts with a message and
  *  a `message_delivery` of `taken` clear its Queued mark, `waiting` puts it back, `not_delivered` says why. The latest event
- *  (by its own seq) wins, whichever page of the log it was read with. */
+ *  (by its own seq) wins, whichever page of the log it was read with. In a bot's conversation a message also changes by being
+ *  corrected, reacted to or taken back; a page has it as it stands then, so only what comes after changes it. */
 export class DeliveryLog {
-  private said = new Map<number, { at: number; delivery: MessageDelivery | null }>();
+  private said = new Map<number, { at: number; delivery: MessageDelivery | "taken_back" | "gone" | null }>();
   private shown = new Map<number, Message>();
 
-  /** An event that may change how messages stand; the messages already shown whose mark changed, as they now read. */
+  /** An event that may change how messages stand; the messages already shown that changed, as they now read. */
   change(e: Record<string, unknown>): Message[] {
     const at = typeof e.seq === "number" ? e.seq : 0;
     const state = e.state as Extract<MossSessionEvent, { type: "message_delivery" }>["state"] | undefined;
-    let delivery: MessageDelivery | null;
+    if (e.type === "message_changed" || e.type === "message_reaction") return this.became(e);
+    let delivery: MessageDelivery | "taken_back" | null;
     if (e.type === "turn_started") delivery = null;
     else if (e.type === "message_delivery" && state === "taken") delivery = null;
     else if (e.type === "message_delivery" && state === "waiting") delivery = { state: "queued" };
+    else if (e.type === "message_delivery" && state === "not_delivered" && e.takenBack === true) delivery = "taken_back";
     else if (e.type === "message_delivery" && state === "not_delivered") {
       const why = typeof e.why === "string" ? e.why.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 500) : "";
       delivery = { state: "not_delivered", ...(why !== "" ? { why } : {}) };
     } else return [];
     const out: Message[] = [];
-    for (const n of seqsOf(e.messages)) {
+    for (const [i, n] of seqsOf(e.messages).entries()) {
       const before = this.said.get(n);
       if (before !== undefined && before.at > at) continue;
-      // A turn's start only lifts a mark; it never says a message was dropped or put back.
-      this.said.set(n, { at, delivery });
+      // A turn's start only lifts a mark; it never says a message was dropped or put back. A bot's message goes with its files, which leave no trace.
+      this.said.set(n, { at, delivery: delivery === "taken_back" && i > 0 && typeof e.message === "string" ? "gone" : delivery });
       if (this.said.size > 4_000) this.said.delete(this.said.keys().next().value!);
       const m = this.shown.get(n);
       if (m === undefined) continue;
       const next = this.apply(m);
-      if (JSON.stringify(next.delivery) !== JSON.stringify(m.delivery)) out.push(next);
+      if (JSON.stringify(next) !== JSON.stringify(m)) out.push(next);
     }
     return out;
+  }
+
+  /** A message corrected or reacted to. */
+  private became(e: Record<string, unknown>): Message[] {
+    const at = typeof e.of === "number" ? this.shown.get(e.of) : undefined;
+    // By its id where it stands at another place here; the files sent with it have the same one, and it is never they that change.
+    const same = at?.message === e.message ? [] : [...this.shown.values()].filter((x) => x.message !== undefined && x.message === e.message);
+    const m = at?.message === e.message ? at : same.find((x) => x.text !== "") ?? same[0];
+    if (m?.seq === undefined || m.takenBack === true) return [];
+    let next: Message;
+    if (e.type === "message_changed") {
+      if (typeof e.text !== "string") return [];
+      const filesOnly = m.text === "" && m.files !== undefined;
+      next = { ...m, ...(filesOnly ? { replyCaption: e.text } : { text: e.text }), edited: true };
+    } else {
+      const { reaction, ownReactions = {}, ...rest } = m, piece = typeof e.piece === "string" ? e.piece : "0", { [piece]: _before, ...others } = ownReactions;
+      const own = e.by === "bot" ? ownReactions : { ...others, ...(typeof e.emoji === "string" ? { [piece]: e.emoji } : {}) }, bots = e.by !== "bot" ? reaction : typeof e.emoji === "string" ? e.emoji : undefined;
+      next = { ...rest, ...(bots !== undefined ? { reaction: bots } : {}), ...(Object.keys(own).length > 0 ? { ownReactions: own } : {}) };
+    }
+    this.keep(next);
+    return [next];
   }
 
   /** A message as it stands now, and remembered so a later change can name it. */
@@ -264,11 +316,23 @@ export class DeliveryLog {
     if (m.seq === undefined) return m;
     const said = this.said.get(m.seq);
     const { delivery: _first, ...rest } = m;
-    const next: Message = said === undefined ? m : said.delivery === null ? rest : { ...rest, delivery: said.delivery };
-    this.shown.delete(m.seq);
-    this.shown.set(m.seq, next);
-    if (this.shown.size > 1_000) this.shown.delete(this.shown.keys().next().value!);
+    let next: Message;
+    if (said === undefined) next = m;
+    else if (said.delivery === null) next = rest;
+    else if (said.delivery === "gone") next = { ...rest, gone: true };
+    else if (said.delivery === "taken_back") next = { id: m.id, from: m.from, text: "", at: m.at, seq: m.seq, ...(m.message !== undefined ? { message: m.message } : {}), ...(m.replyTo !== undefined ? { replyTo: m.replyTo } : {}), takenBack: true };
+    else next = { ...rest, delivery: said.delivery };
+    this.keep(next);
     return next;
+  }
+
+  /** The engine's id of the message shown at `seq`. */
+  idAt(seq: number): string | undefined { return this.shown.get(seq)?.message; }
+
+  private keep(m: Message): void {
+    this.shown.delete(m.seq!);
+    this.shown.set(m.seq!, m);
+    if (this.shown.size > 1_000) this.shown.delete(this.shown.keys().next().value!);
   }
 }
 
@@ -1235,6 +1299,7 @@ export class MossEngine {
       const m: Message = was === undefined
         ? { id: `${String(e.sessionId)}:coming:${typeof e.seq === "number" ? e.seq : 0}`, from: "bot", at: typeof e.ts === "number" ? e.ts : 0, text: e.text, coming: true, ...(stood ? { stood } : {}) }
         : { ...was, text: e.first === true ? e.text : was.text + e.text };
+      if (e.first === true) { delete m.replyTo; delete m.replied; delete m.thread; Object.assign(m, replyOf(e)); }
       this.coming.set(bot, m);
       for (const l of this.messageListeners) l(bot, m);
       return;
@@ -1301,7 +1366,7 @@ export class MossEngine {
     const log = this.deliveryOf(r.session);
     // What later events said about messages (a turn took them, they were dropped) is read first, whichever page it is on.
     for (const e of r.events) log.change(e);
-    const messages = r.events.flatMap((e) => { const m = e.type === "question_asked" ? this.questions.messageOf(e) : messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }, this.ownerName(bot)); return m === undefined ? [] : [e.type === "question_asked" ? m : log.apply(m)]; });
+    const messages = this.messagesOf(bot, r.events, log);
     const rebase = this.rebaseOf(r.session);
     if (before === undefined) rebase.clear();
     for (const m of messages) rebase.read(m);
@@ -1321,12 +1386,49 @@ export class MossEngine {
     return { bot, messages, hasMore: r.hasMore, ...(first !== undefined ? { before: first.seq as number } : {}) };
   }
 
-  async send(bot: string, text: string, clientMessageId: string, images: readonly { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string }[] = [], files: readonly { path: string }[] = []): Promise<{ ok: true } | { ok: false; why: string }> {
+  /** The messages of some of a conversation's events, as they stand now. */
+  private messagesOf(bot: string, events: readonly Record<string, unknown>[], log: DeliveryLog): Message[] {
+    const nameOf = (id: string): string | undefined => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); };
+    return events.flatMap((e) => {
+      if (e.type === "question_asked") return this.questions.messageOf(e) ?? [];
+      const m = messageOf(e, (x) => this.questions.bubbleOf(x), nameOf, this.ownerName(bot));
+      return m === undefined ? [] : [log.apply(m)];
+    }).filter((m) => m.gone !== true);
+  }
+
+  /** The engine's id of a message the window names by its own (`<session>:<seq>`). */
+  private messageIdOf(id: string): string | undefined {
+    if (MessageId.safeParse(id).success) return id;
+    const at = id.lastIndexOf(":"), log = this.deliveries.get(id.slice(0, at));
+    return log?.idAt(Number(id.slice(at + 1)));
+  }
+
+  async react(bot: string, message: string, emoji: string | null, piece = "0", words?: string): Promise<{ ok: true } | { ok: false; why: string }> {
+    const session = this.records.get(bot)?.mainSession, id = this.messageIdOf(message);
+    if (this.client === undefined) return { ok: false, why: "MOSS isn't connected to its engine." };
+    if (session === undefined || id === undefined) return { ok: false, why: "That message isn't here any more." };
+    try {
+      await this.client.request("session.react", { id: session, message: id, piece, emoji, ...(words !== undefined && words !== "" ? { words: words.slice(0, 300).toWellFormed() } : {}) }, 10_000);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, why: notServed(err) ? "Reactions aren't served by this engine yet." : "The engine didn't take the reaction." };
+    }
+  }
+
+  async replyThread(bot: string, message: string): Promise<{ messages: Message[]; more: boolean } | undefined> {
+    const session = this.records.get(bot)?.mainSession, id = this.messageIdOf(message);
+    if (this.client === undefined || session === undefined || id === undefined) return undefined;
+    const r = await this.client.request<{ events: Record<string, unknown>[]; more: boolean }>("session.thread", { id: session, message: id }, 10_000).catch(() => undefined);
+    return r === undefined ? undefined : { messages: this.messagesOf(bot, r.events, this.deliveryOf(session)), more: r.more };
+  }
+
+  async send(bot: string, text: string, clientMessageId: string, images: readonly { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: string }[] = [], files: readonly { path: string }[] = [], replyTo?: string): Promise<{ ok: true } | { ok: false; why: string }> {
     const client = this.client;
     if (client === undefined) { this.log("send: refused by the engine connection (MOSS isn't connected to its engine)"); return { ok: false, why: "MOSS isn't connected to its engine." }; }
     const started = Date.now();
     try {
-      await client.request("user.send", { to: { bot }, text, clientMessageId, ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}) }, 30_000);
+      const answers = replyTo === undefined ? undefined : this.messageIdOf(replyTo);
+      await client.request("user.send", { to: { bot }, text, clientMessageId, ...(answers !== undefined ? { replyTo: answers } : {}), ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}) }, 30_000);
       return { ok: true };
     } catch (err) {
       // One line: how it failed and after how long, never the error's own words (an engine's error can quote the call).

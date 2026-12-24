@@ -26,6 +26,9 @@ export const FAKE_DEVICE = "devstudio0000000001";
 
 const SCREEN = { id: 1, x: 0, y: 0, width: 1710, height: 1028, pixelWidth: 3420, pixelHeight: 2056, scale: 2, main: true };
 /** What a session's downlink begins with: its config, a picture, and the pointer in points of the display (the frames of `screen.ts`). */
+/** The library's picture, small: a drawn one of the mockup's. */
+export const HARBOUR = readFileSync(join(import.meta.dir, "../../mock/pictures/harbour.jpg")).toString("base64");
+
 function screenFrames(picture: Buffer): Buffer {
   const frame = (kind: number, flags: number, payload: Buffer): Buffer => {
     const head = Buffer.alloc(16);
@@ -630,11 +633,24 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         const files = params.files as { path: string }[] | undefined;
         if (files !== undefined && files.length > 10) throw new RpcError(-32602, `A message can carry at most 10 files; you picked ${files.length}.`, { code: "file_reference_invalid" });
         const events = talk.get(v.id) ?? [];
-        const e = { type: "user_message", seq: events.length + 1, sessionId: v.mainSession, ts: Date.now(), threadId: "main", text: String(params.text), clientName: "MOSS" };
+        const e = { type: "user_message", seq: events.length + 1, sessionId: v.mainSession, ts: Date.now(), threadId: "main", text: String(params.text), clientName: "MOSS", message: `m${events.length + 1}-aaaaa`, ...(typeof params.replyTo === "string" ? { replyTo: { message: params.replyTo, thread: params.replyTo } } : {}) };
         events.push(e);
         talk.set(v.id, events);
         for (const k of conns.values()) if (k.attached.has(v.mainSession)) write(k, { jsonrpc: "2.0", method: "event", params: e });
         return { seq: e.seq };
+      }
+      case "session.react": {
+        const bot = [...talk.keys()].find((b) => bots.get(b)?.mainSession === params.id), on = bot === undefined ? undefined : (talk.get(bot) ?? []).find((x) => x.message === params.message);
+        if (bot === undefined || on === undefined) throw new RpcError(-32004, "no such message");
+        say(bot, { type: "message_reaction", message: params.message, of: on.seq, by: "person", ...(params.piece !== undefined && params.piece !== "0" ? { piece: params.piece } : {}), emoji: params.emoji });
+        return { seq: (talk.get(bot) ?? []).length };
+      }
+      case "session.thread": {
+        const events = [...talk.entries()].find(([b]) => bots.get(b)?.mainSession === params.id)?.[1] ?? [];
+        const rootOf = (x: Record<string, unknown> | undefined): unknown => (x?.replyTo as { thread?: string } | undefined)?.thread ?? x?.message;
+        const thread = rootOf(events.find((x) => x.message === params.message));
+        if (thread === undefined) throw new RpcError(-32004, "no such message");
+        return { thread, events: events.filter((x) => rootOf(x) === thread), more: false };
       }
       case "session.answer": {
         // A question waits when its `question_asked` has no `question_resolved` yet; the first answer wins.
@@ -659,7 +675,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return params.cursor === "2" ? { items: all.slice(2), more: false, asking: false } : { items: all.slice(0, 2), more: all.length > 2, ...(all.length > 2 ? { cursor: "2" } : {}), asking: false };
       }
       case "library.preview":
-        return params.id === "k.file_2" ? { picture: "AAAA" } : {};
+        return params.id === "k.file_2" ? { picture: HARBOUR } : {};
       case "bot.file": {
         const file = (params.file ?? {}) as { n?: number; path?: string; library?: string };
         if (file.library === "o.c1.Budget.xlsx") return { why: "Laptop can't be reached." };

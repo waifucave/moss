@@ -23,15 +23,15 @@ struct BotQuestionView: View {
                 QuestionBubble(asker: asker, text: q.text, options: q.options, picked: Set(q.options.indices.filter { run.draft.isPicked($0, in: p) }),
                                over: run.sending, ended: ended, keys: attached && turn) { run.press($0, in: p) } foot: {
                     if q.multiSelect, !ended, !run.sending {
-                        let ready = run.draft.isAnswered(p), ink = Color(uiColor: .systemBackground).opacity(ready ? 1 : 0.6)
+                        let ready = run.draft.isAnswered(p), ink = Color.primary.opacity(ready ? 1 : 0.4)
                         Button { run.end(p) } label: {
                             HStack(spacing: 6) {
                                 Text("Done").font(.body).foregroundStyle(ink)
                                 // With keys attached Return presses it from the empty message box.
                                 if attached, turn { KeyCap(ink: ink) }
                             }
-                            .padding(.leading, 16).padding(.trailing, attached && turn ? 9 : 16).frame(height: 38)
-                            .background(Color.primary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            // Plain words, their end under the rows' own inset; a finger has more room than they take.
+                            .padding(.horizontal, 15).frame(height: 28).contentShape(.rect.inset(by: -8))
                         }
                         .buttonStyle(UndimmedButtonStyle()).disabled(!ready)
                         .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, 4)

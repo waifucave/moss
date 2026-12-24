@@ -128,7 +128,7 @@ class LocalAwareDriver implements SessionDriver {
       ctl.record(e);
     };
     const held: { type: string; [k: string]: unknown }[] = [];
-    const watched: TurnControl = Object.create(ctl, { record: { value: seen } }) as TurnControl;
+    const watched: TurnControl = Object.create(ctl, { record: { value: seen }, alive: { value: () => { if (!left) answered = true; } } }) as TurnControl;
     const own = this.#run(this.#own, this.#caughtUp(input), watched);
     const first = await Promise.race([own, leaving]).finally(() => clearTimeout(silent));
     if (first === "left") {

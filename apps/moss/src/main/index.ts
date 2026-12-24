@@ -1021,12 +1021,23 @@ function wireBridge(): void {
       const picture = attachments.images.get(along.id), paper = attachments.files.get(along.id);
       if (picture !== undefined) images.push(picture); else if (paper !== undefined) files.push(paper);
     }
-    const r = await engine.send(bot, text === "" ? (files.length > 0 ? "(a file)" : "(a picture)") : text, randomUUID(), images.map((p) => ({ mediaType: p.mediaType, data: p.data })), files.map((f) => ({ path: f.path })));
+    const r = await engine.send(bot, text === "" ? (files.length > 0 ? "(a file)" : "(a picture)") : text, randomUUID(), images.map((p) => ({ mediaType: p.mediaType, data: p.data })), files.map((f) => ({ path: f.path })), str(a.replyTo, 200));
     if (r.ok) {
       attachments.release([...ids, ...fileIds]);
       if (drafts.get(bot)?.trim() === text) drafts.delete(bot);
     }
     return r;
+  });
+  handle("moss:react", async (w, a) => {
+    const bot = str(a.bot, 64), message = str(a.message, 200), piece = a.piece === undefined ? "0" : str(a.piece, 4), emoji = a.emoji === null ? null : str(a.emoji, 32);
+    if (bot === undefined || message === undefined || piece === undefined || emoji === undefined) return { ok: false, why: "Nothing to react to." };
+    const pressed = pressOf(w, "react");
+    if (!pressed.ok) return { ok: false, why: writeRefusalWords(pressed) };
+    return engine.react(bot, message, emoji, piece, typeof a.words === "string" ? a.words : undefined);
+  });
+  handle("moss:reply-thread", (_w, a) => {
+    const bot = str(a.bot, 64), message = str(a.message, 200);
+    return bot === undefined || message === undefined ? undefined : engine.replyThread(bot, message);
   });
   // A file the window shows, for the message to a bot: got here if it lies elsewhere, then kept as a picked one is.
   handle("moss:hand-file", async (_w, a) => {

@@ -10,11 +10,14 @@ export function knownSite(address: string): KnownSite | undefined {
   const host = url.hostname.toLowerCase().replace(/^(www|m|music)\./, "");
   if (host === "youtube.com" || host === "youtu.be") return { site: "youtube", name: "YouTube" };
   if (host !== "github.com") return undefined;
-  const [owner, repo, what, number] = url.pathname.split("/").filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
+  const [owner, repo, what, number, more, sha] = url.pathname.split("/").filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
   if (owner === undefined) return { site: "github", name: "GitHub" };
   if (repo === undefined) return { site: "github", name: owner };
   const name = repo.replace(/\.git$/, "");
-  return { site: "github", name: (what === "pull" || what === "issues") && /^\d+$/.test(number ?? "") ? `${name}\u00A0#${number}` : name };
+  // A commit by the seven letters GitHub itself shortens it to, an issue or a pull request by its number.
+  const commit = what === "commit" ? number : what === "pull" && more === "commits" ? sha : undefined;
+  const which = commit !== undefined && /^[0-9a-f]{7,40}$/i.test(commit) ? commit.slice(0, 7) : (what === "pull" || what === "issues") && /^\d+$/.test(number ?? "") ? `#${number}` : undefined;
+  return { site: "github", name: which === undefined ? name : `${name}\u00A0${which}` };
 }
 
 /** Whether a link's words are its own address, with or without what stands before the host. */

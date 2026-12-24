@@ -28,17 +28,16 @@ final class RowBlocks {
     private var made = 0
     private var starts: Set<String> = []
     private var seen: [ChatMessage] = []
-    private var replies: [String: String] = [:]
     private var blocks: [Block] = []
 
     /// `whole`: one block (a coding session, whose rows are drawn as they always were).
-    func of(_ all: [ChatMessage], whole: Bool, replies: [String: String] = [:]) -> [Block] {
-        if same(all, seen), replies == self.replies { return blocks }
-        seen = all; self.replies = replies
-        let read = whole ? (messages: all, given: [:], links: [:]) : Self.read(all, replies: replies)
+    func of(_ all: [ChatMessage], whole: Bool) -> [Block] {
+        if same(all, seen) { return blocks }
+        seen = all
+        let read = whole ? (messages: all, given: [:], links: [:], ups: [:]) : Self.read(all)
         let messages = read.messages, given = read.given
         let lines = read.links.isEmpty ? [:] : Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
-        let quotes = read.links.compactMapValues { lines[$0]?.inALine }
+        let quotes = Dictionary(uniqueKeysWithValues: read.links.compactMap { id, to in (lines[to]?.inALine ?? lines[id]?.replied?.inALine).map { (id, $0) } })
         var cuts: [Int] = []
         for i in messages.indices where starts.contains(messages[i].rowID) { cuts.append(i) }
         if whole || messages.isEmpty { cuts = messages.isEmpty ? [] : [0] } else {
@@ -71,12 +70,14 @@ final class RowBlocks {
     }
 
     /// A bot's question keeps its card, which shows what was picked: that needs no bubble of the person's, and the bot's next message names
-    /// it: it is a reply to that question. Own words are a bubble like any other. `links`: which message each reply answers.
-    static func read(_ all: [ChatMessage], replies: [String: String]) -> (messages: [ChatMessage], given: [String: [QuestionAnswer]], links: [String: String]) {
-        var links = replies
-        for m in all { if let to = m.replyTo { links[m.id] = to } }
+    /// it: it is a reply to that question. Own words are a bubble like any other. `links`: which message each reply answers; `ups`: the way to the first
+    /// one of its thread, which the environment names (what is between may not be loaded).
+    static func read(_ all: [ChatMessage]) -> (messages: [ChatMessage], given: [String: [QuestionAnswer]], links: [String: String], ups: [String: String]) {
+        var links: [String: String] = [:], threads: [String: String] = [:]
+        for m in all { if let to = m.replyTo { links[m.id] = to; threads[m.id] = m.thread } }
+        var ups: [String: String] { links.merging(threads) { _, thread in thread } }
         let asked = Dictionary(all.compactMap { m in m.question.map { ($0.callId, $0) } }, uniquingKeysWith: { _, b in b })
-        if asked.isEmpty { return (all, [:], links) }
+        if asked.isEmpty { return (all, [:], links, ups) }
         let cards = Dictionary(all.compactMap { m in m.question.map { ($0.callId, m.id) } }, uniquingKeysWith: { _, b in b })
         var out: [ChatMessage] = [], given: [String: [QuestionAnswer]] = [:], pick: String?
         for m in all {
@@ -98,7 +99,7 @@ final class RowBlocks {
             if m.role == .bot, let card = pick { if links[m.id] == nil { links[m.id] = card }; pick = nil }
             out.append(m)
         }
-        return (out, given, links)
+        return (out, given, links, ups)
     }
     /// The first message of the thread a message is in.
     static func root(of id: String, in links: [String: String]) -> String {
@@ -289,7 +290,7 @@ struct ConversationRows: View, Equatable {
                     if let open, m.question?.callId == open.callId { answering(open) } else if chat, let q = m.question {
                         AnsweredQuestionView(question: q, asker: speaker, answers: block.given[q.callId] ?? []).modifier(SeatOf(id: m.id, flight: model.flight))
                     } else {
-                        if let words = block.quotes[m.id] { ReplyLine(words: words) { model.open(threadOf: m.id) }.modifier(LeavesForThread(id: m.id, flight: model.flight, line: true)) }
+                        if let words = block.quotes[m.id] { ReplyLine(words: words) { model.open(threadOf: m.id) }.disabled(m.message == nil).modifier(LeavesForThread(id: m.id, flight: model.flight, line: true)) }
                         if m.takenBack { TakenBack(who: m.role == .user ? "You" : speaker).modifier(SeatOf(id: m.id, flight: model.flight)) } else {
                         MessageRow(message: m, botName: speaker, place: places[m.rowID]?.end ?? BubblePlace(), room: room,
                                    mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),

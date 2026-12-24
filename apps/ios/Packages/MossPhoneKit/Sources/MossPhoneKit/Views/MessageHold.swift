@@ -1,13 +1,19 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A bubble that can be held: which one it is, and what of it is quoted and copied.
+/// A bubble that can be held: which one it is (`ChatMessage.reactions`), what of it is quoted and copied, and the reactions to it.
 struct HeldPiece: Equatable {
-    let key: String
+    let name: String
     let words: String
-    var outgoing = false
-    /// The other side's reaction to it.
-    var theirs: String?
+    let outgoing: Bool
+    /// The other side's reaction, and the person's own.
+    let theirs, own: String?
+    /// The environment keeps reactions to it and what answers it.
+    let kept: Bool
+    init(_ message: ChatMessage, _ name: String, words: String, outgoing: Bool = false, theirs: String? = nil) {
+        self.name = name; self.words = words; self.outgoing = outgoing; self.theirs = theirs
+        own = message.reactions[name]; kept = message.message != nil
+    }
 }
 private struct HeldPieceKey: EnvironmentKey { static let defaultValue: HeldPiece? = nil }
 private struct HeldMessageKey: EnvironmentKey { static let defaultValue = "" }
@@ -33,18 +39,26 @@ struct Holds<Content: View>: View {
     @Environment(\.self) private var values
     @State private var place = ViewPlace()
     @State private var held: CGRect?
+    @State private var links = LinkPlaces()
+    /// The link that was held, where it was one.
+    @State private var link: URL?
 
     var body: some View {
         if let piece, let model, !piece.words.isEmpty {
-            let reaction = model.reactions[piece.key], threads = model.keepsReplies
+            let reaction = piece.own, threads = piece.kept && model.keepsReplies(to: message)
             content
                 // Lifted, it is drawn over the page; its place stays.
                 .opacity(held == nil ? 1 : 0)
                 // The finger that held it presses nothing in it as it lets go.
                 .disabled(held != nil)
+                .environment(\.openURL, OpenURLAction { url in
+                    if !links.holding { values.openURL(url) }
+                    return .handled
+                })
                 .alignmentGuide(.bubbleMiddle) { $0[VerticalAlignment.center] }
                 .background { PlaceReader(place: place) }
-                .gesture(HoldPress { press() })
+                .backgroundPreferenceValue(Text.LayoutKey.self) { texts in GeometryReader { room in let _ = links.read(texts, in: room); Color.clear } }
+                .gesture(HoldPress { press(at: $0) })
                 .overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) {
                     HStack(spacing: -4) {
                         if let theirs = piece.theirs { ReactionMark(emoji: theirs, yours: false) }
@@ -53,14 +67,15 @@ struct Holds<Content: View>: View {
                     .offset(x: piece.outgoing ? -8 : 8, y: 14)
                 }
                 .padding(.bottom, reaction == nil && piece.theirs == nil ? 0 : 16)
+                .animation(values.accessibilityReduceMotion ? nil : .snappy(duration: 0.3, extraBounce: 0.2), value: reaction)
                 .accessibilityAction(named: "Copy") { copy(piece) }
                 .background {
                     AboveKeyboard(isPresented: held != nil) {
                         if let held {
-                            HeldMessage(frame: held, outgoing: piece.outgoing, threads: threads, chosen: reaction,
+                            HeldMessage(frame: held, outgoing: piece.outgoing, threads: threads, link: link, open: { values.openURL($0) }, chosen: reaction,
                                         react: { react(reaction == $0 ? nil : $0, piece, model) },
                                         reply: { if threads { model.open(threadOf: message, answer: true, lifted: $0) } else { model.reply = MessageQuote(piece.words) } },
-                                        copy: { copy(piece) }, gone: { self.held = nil }) {
+                                        copy: { copy(piece) }, gone: { self.held = nil; links.holding = false }) {
                                 content.environment(\.self, values).environment(\.holdsIn, nil)
                             }
                         }
@@ -69,13 +84,15 @@ struct Holds<Content: View>: View {
         } else { content }
     }
 
-    private func press() {
+    private func press(at point: CGPoint) {
         guard held == nil, let frame = place.frame else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        links.holding = true
+        link = links.at(point)
         held = frame
     }
     private func react(_ emoji: String?, _ piece: HeldPiece, _ model: ConversationModel) {
-        withAnimation(values.accessibilityReduceMotion ? nil : .snappy(duration: 0.3, extraBounce: 0.2)) { model.reactions[piece.key] = emoji }
+        Task { await model.react(emoji, to: message, piece: piece.name, words: piece.words) }
     }
     private func copy(_ piece: HeldPiece) { UIPasteboard.general.setItems([piece.outgoing ? [UTType.utf8PlainText.identifier: piece.words] : Markdown.copied(piece.words)]) }
 }
@@ -93,7 +110,7 @@ struct PlaceReader: UIViewRepresentable {
 
 /// A hold; a finger that scrolls or pulls is none.
 private struct HoldPress: UIGestureRecognizerRepresentable {
-    let began: () -> Void
+    let began: (CGPoint) -> Void
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { !(other is UIPanGestureRecognizer) }
     }
@@ -103,11 +120,11 @@ private struct HoldPress: UIGestureRecognizerRepresentable {
         r.minimumPressDuration = 0.35; r.allowableMovement = 8; r.delegate = context.coordinator
         return r
     }
-    func handleUIGestureRecognizerAction(_ r: UILongPressGestureRecognizer, context: Context) { if r.state == .began { began() } }
+    func handleUIGestureRecognizerAction(_ r: UILongPressGestureRecognizer, context: Context) { if r.state == .began { began(context.converter.localLocation) } }
 }
 
 /// The reaction a message has, on its lower outer corner.
-private struct ReactionMark: View {
+struct ReactionMark: View {
     let emoji: String
     var yours = true
     var body: some View {
@@ -124,6 +141,9 @@ private struct HeldMessage<Bubble: View>: View {
     let outgoing: Bool
     /// Threads and reactions are kept; without them there are no reactions over it.
     let threads: Bool
+    /// A link was held, not the message: what can be done with that, and no reactions.
+    let link: URL?
+    let open: (URL) -> Void
     let chosen: String?
     let react: (String) -> Void
     /// How far down it was moved: the thread takes it from there.
@@ -141,7 +161,9 @@ private struct HeldMessage<Bubble: View>: View {
     @Environment(\.accessibilityReduceMotion) private var still
 
     static var emojis: [String] { ["❤️", "👍", "👎", "😂", "‼️", "✅"] }
-    private let bar = CGSize(width: 308, height: 50), menu = CGSize(width: 230, height: 104), gap: CGFloat = 10
+    private let gap: CGFloat = 10
+    private var bar: CGSize { CGSize(width: 308, height: link == nil ? 50 : 0) }
+    private var menu: CGSize { link == nil ? CGSize(width: 230, height: 104) : CGSize(width: 264, height: 140) }
 
     var body: some View {
         GeometryReader { g in
@@ -160,7 +182,7 @@ private struct HeldMessage<Bubble: View>: View {
                 bubble().frame(width: frame.width, height: frame.height).allowsHitTesting(false).opacity(over ? 0 : 1)
                     .scaleEffect(up ? scale : 1, anchor: .topLeading)
                     .offset(x: up ? x : frame.minX, y: up ? y : frame.minY)
-                if threads {
+                if threads, link == nil {
                     reactions.frame(width: bar.width, height: bar.height)
                         .scaleEffect(up ? 1 : 0.5, anchor: outgoing ? .bottomTrailing : .bottomLeading).opacity(up && !picking ? 1 : 0)
                         .offset(x: side(bar.width), y: y - gap - bar.height)
@@ -199,8 +221,15 @@ private struct HeldMessage<Bubble: View>: View {
 
     private func actions(moved: CGFloat) -> some View {
         VStack(spacing: 0) {
-            action("Reply", .reply) { reply(moved); if threads { Task { await ThreadFlight.ready(); over = true; close() } } else { close() } }
-            action("Copy", .copy) { copy(); close() }
+            if let link {
+                Text(verbatim: link.absoluteString.replacing(#/^https?:\/\//#, with: "")).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
+                    .padding(.horizontal, 22).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                action("Open in browser", .browser) { open(link); close() }
+                action("Copy link", .copy) { UIPasteboard.general.url = link; close() }
+            } else {
+                action("Reply", .reply) { reply(moved); if threads { Task { await ThreadFlight.ready(); over = true; close() } } else { close() } }
+                action("Copy", .copy) { copy(); close() }
+            }
         }
         .padding(.vertical, 8)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26, style: .continuous))

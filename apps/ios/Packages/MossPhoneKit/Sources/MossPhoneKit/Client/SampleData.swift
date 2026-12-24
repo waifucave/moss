@@ -86,7 +86,7 @@ public enum SampleData {
                 ChatMessage(id: "ember-8", role: .bot, text: "It's in your calendar.", at: ago(4700)),
                 ChatMessage(id: "ember-9", role: .bot, text: "The 9:40 leaves from platform 3, not 5.", at: ago(4600)),
             ]
-            for (i, to) in [(3, 1), (4, 3), (5, 2), (8, 4)] { all[i].replyTo = all[to].id }
+            for (i, to, first) in [(3, 1, 1), (4, 3, 1), (5, 2, 2), (8, 4, 1)] { all[i].answers(ReplyLink(id: all[to].id, thread: all[first].id, said: .init(mine: all[to].role == .user, text: all[to].text))) }
             all[5].reaction = "👍"; all[4].edited = true; all[6].takenBack = true
             return all
         case "luna":

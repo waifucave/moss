@@ -178,7 +178,7 @@ async function contextOf(session: AgentSession, model: string | undefined): Prom
 }
 
 /** A note as the agent reads it, before the turn's own words. */
-const noteText = (n: TurnInput): string => (n.from === "note" || n.from === "notice" ? `[${n.label}] ${n.text}` : n.text);
+const noteText = (n: TurnInput): string => (n.from === "note" || n.from === "notice" ? `[${n.label}] ${n.text}` : "text" in n ? n.text : "");
 
 export class AgentDriver implements SessionDriver {
   readonly canFold = false;

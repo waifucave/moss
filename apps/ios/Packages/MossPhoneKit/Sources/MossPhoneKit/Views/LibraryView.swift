@@ -172,8 +172,8 @@ struct LibraryView: View {
                     .overlay { Preview(item: item, client: client, sign: strip ? 28 : 34) }
                     .overlay { if let coming { FetchRing(coming: coming).foregroundStyle(.white).frame(maxWidth: .infinity, maxHeight: .infinity).background(.black.opacity(0.35)).environment(\.colorScheme, .dark) } }
                     .clipShape(shape).cardRim(strip ? 16 : 20).padding(.bottom, 5)
-                Text(verbatim: FileSign.short(item.name)).font(.footnote).foregroundStyle(Color.primary).lineLimit(1)
-                Text(verbatim: away || coming != nil ? model.line(item) : whose(item)).font(.caption).foregroundStyle(Theme.subtle).lineLimit(1)
+                Text(verbatim: FileSign.short(item.name)).font(.footnote).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 1)
+                Text(verbatim: away ? "\(item.on) is off" : coming != nil || model.kept.refused[LibraryModel.key(item)] != nil ? model.line(item) : whose(item)).font(.caption).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
             }
             .opacity(away ? 0.5 : 1)
             .contentShape(.rect)
@@ -233,11 +233,8 @@ struct LibraryView: View {
     }
 }
 
-/// A picture's small preview, drawn from the picture itself (the engine gives a phone no ready-made one): of one that is here already, or that isn't
-/// large, each once while the app runs.
+/// A picture's small preview: of the picture itself when it is on this device, else the one its environment makes. Each once while the app runs.
 @MainActor enum LibraryPreviews {
-    /// A larger one shows its sign until it was opened.
-    static let most: Int64 = 3_000_000
     private static let had = NSCache<NSString, UIImage>()
     static func of(_ item: LibraryItem, client: any EngineClient) async -> UIImage? {
         guard item.kind == "picture" else { return nil }
@@ -250,14 +247,6 @@ struct LibraryView: View {
     }
     private static func bytes(_ item: LibraryItem, _ client: any EngineClient) async -> Data? {
         if let here = FetchedFiles.at(LibraryModel.key(item)) { return try? Data(contentsOf: here) }
-        guard !item.off, let size = item.size, size <= most else { return nil }
-        var data = Data(), at: Int64 = 0
-        while true {
-            guard !Task.isCancelled, let piece = try? await client.filePiece(.library(id: item.id), offset: at), piece.size <= most else { return nil }
-            data += piece.bytes
-            guard let next = piece.next else { return data }
-            guard next > at else { return nil }
-            at = next
-        }
+        return item.off ? nil : try? await client.libraryPreview(item.id)
     }
 }

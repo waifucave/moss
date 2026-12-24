@@ -63,7 +63,7 @@ struct MessageActions: ViewModifier {
         return message.role == .user ? MessageQuote.split(message.text).body : message.text
     }
     /// In its thread, where the environment keeps threads; else with its words over the answer.
-    private func reply() { if model.keepsReplies { model.open(threadOf: message.id, answer: true) } else { model.reply = MessageQuote(words) } }
+    private func reply() { if model.keepsReplies(to: message.id) { model.open(threadOf: message.id, answer: true) } else { model.reply = MessageQuote(words) } }
 
     func body(content: Content) -> some View {
         if model.kind == .bot, [.user, .bot, .agent].contains(message.role), !words.isEmpty {

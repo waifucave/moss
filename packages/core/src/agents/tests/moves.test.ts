@@ -1468,6 +1468,8 @@ describe("what a moved session made", () => {
     expect(w.box.asked).toEqual([]);
     const [png, md] = ["after.png", "before.md"].map((n) => `o.${id}.${n}`);
     expect(await w.press("library.preview", { id: md })).toEqual({ text: "# Before" });
+    // A phone gets the same small look at a file it may open.
+    expect(await w.press("library.preview", { id: md }, "phone")).toEqual({ text: "# Before" });
     expect(await w.press("library.read", { id: png })).toEqual({ name: "after.png", size: PNG.length, mediaType: "image/png", dataBase64: PNG.toString("base64") });
     expect(await w.press("library.open", { id: png, action: "open" })).toMatchObject({ name: "after.png", exists: true });
     expect(await w.press("session.outputOpen", { id, output: "after.png", action: "open" })).toEqual({ ok: true });

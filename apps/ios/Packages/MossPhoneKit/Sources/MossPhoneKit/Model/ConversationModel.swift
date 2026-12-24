@@ -18,7 +18,7 @@ public final class ConversationModel {
     private var held: [ChatMessage] = []
     /// The same identity is used for drawing, VoiceOver and the real-engine receipt check.
     public var seenMessageID: String? {
-        guard kind == .bot, let newest = held.last(where: { $0.role == .user }),
+        guard kind == .bot, let newest = held.last(where: { $0.role == .user && !$0.takenBack }),
               newest.delivery == .taken else { return nil }
         return newest.id
     }
@@ -59,6 +59,8 @@ public final class ConversationModel {
     /// A message that did not go: its words stay in the composer, and Retry sends it again under the same id (never twice).
     public private(set) var failedSend: (text: String, id: String, waits: Bool)?
     var reply: MessageQuote?
+    /// The message the next one answers (its `id`), in a bot's conversation.
+    public var answering: String?
     public var draft = "" {
         didSet {
             if draft != oldValue {
@@ -72,38 +74,37 @@ public final class ConversationModel {
     public private(set) var question: AskQuestion?
     public private(set) var staged: [StagedImage] = []
     public private(set) var stagedFiles: [StagedFile] = []
-    /// The environment keeps reactions and what answers what. Without it neither is offered: a reply is a message with the words it answers.
-    var keepsReplies: Bool { client.keepsReplies }
-    /// The person's reactions, by bubble. The design only: no engine keeps them yet.
-    var reactions: [String: String] = [:]
-    /// The replies sent from here: which message each answers. The thread that is open, by its first message, and the message that is
-    /// being answered (none: the thread's last). The design only.
-    private(set) var replies: [String: String] = [:]
+    /// The environment keeps reactions to this message and what answers it. Without that neither is offered: a reply is a message with the words it answers.
+    func keepsReplies(to id: String) -> Bool { client.keepsReplies && held.last { $0.id == id }?.message != nil }
+    /// The thread that is open, by its first message, and what of it isn't loaded here (the message that is being answered: `answering`; none: the thread's last).
     private(set) var openThread: String?
-    private(set) var answering: String?
+    private var elsewhere: [ChatMessage] = []
     /// Opens the thread a message is in; `answer`: to write a reply to that message.
     func open(threadOf id: String, answer: Bool = false, lifted: CGFloat = 0) {
         threadCloses = false
         flight.lifted = (id, lifted)
-        openThread = RowBlocks.root(of: id, in: RowBlocks.read(messages, replies: replies).links)
+        let root = RowBlocks.root(of: id, in: RowBlocks.read(messages).ups)
+        openThread = root; elsewhere = []
         answering = answer ? id : nil
+        Task { if let all = await wholeThread(of: id), openThread == root { elsewhere = all } }
     }
     /// Asks it to close: its messages go back to their places first (`ThreadOver`), then it is gone.
     func closeThread() { if openThread != nil { threadCloses = true }; answering = nil }
-    func threadGone() { openThread = nil; threadCloses = false; answering = nil; flight.inThread = []; flight.linesAway = [] }
+    func threadGone() { openThread = nil; elsewhere = []; threadCloses = false; answering = nil; flight.inThread = []; flight.linesAway = [] }
     private(set) var threadCloses = false
     /// Where the chat's messages stand, and which of them are in the thread now.
     let flight = ThreadFlight()
     /// Whether the newest message is the bot's and stands beside the open thread: the chat goes on.
     var saidBeside: Bool {
         guard let openThread, let last = messages.last, last.role != .user else { return false }
-        return RowBlocks.root(of: last.id, in: RowBlocks.read(messages, replies: replies).links) != openThread
+        return RowBlocks.root(of: last.id, in: RowBlocks.read(messages).ups) != openThread
     }
     /// The open thread's messages, in order, and what was picked in its questions.
     var thread: (messages: [ChatMessage], given: [String: [QuestionAnswer]]) {
         guard let openThread else { return ([], [:]) }
-        let read = RowBlocks.read(messages, replies: replies)
-        return (read.messages.filter { RowBlocks.root(of: $0.id, in: read.links) == openThread }, read.given)
+        let read = RowBlocks.read(messages), here = read.messages.filter { RowBlocks.root(of: $0.id, in: read.ups) == openThread }, known = Set(here.map(\.id))
+        let more = elsewhere.filter { !known.contains($0.id) }
+        return (more.isEmpty ? here : (more + here).sorted { $0.at < $1.at }, read.given)
     }
     /// What is attached, as it was picked here, by its staged path: a press on it shows it. Gone once it is sent or taken out.
     @ObservationIgnored private var copies: [String: URL] = [:]
@@ -286,13 +287,13 @@ public final class ConversationModel {
     func hears(_ event: EngineEvent) {
         let now = Self.uptime() * 1000
         switch event {
-        case .replyBubble(let subject, let text, let first) where subject == sessionID:
+        case .replyBubble(let subject, let text, let first, let answers) where subject == sessionID:
             // The first thing heard of a turn that ran already stands at once.
             let begins = !first || heard || !pace.isEmpty
             ahead = first ? text : ahead + text
             if !watched || !begins { showAll(); apply(event); return }
             for (i, part) in Pace.parts(text, count: Self.bubbles).enumerated() {
-                pace.come(.replyBubble(subject: subject, text: part, first: first && i == 0), letters: part.count, at: now)
+                pace.come(.replyBubble(subject: subject, text: part, first: first && i == 0, answers: answers), letters: part.count, at: now)
             }
         case .message(let subject, let m) where subject == sessionID && kind == .bot:
             let begun = ahead.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -302,11 +303,12 @@ public final class ConversationModel {
             let rest = String(m.text.dropFirst(begun.count).drop { $0.isWhitespace })
             let parts = Pace.parts(rest, count: Self.bubbles)
             for (i, part) in parts.dropLast().enumerated() {
-                pace.come(.replyBubble(subject: subject, text: part, first: begun.isEmpty && i == 0), letters: part.count, at: now)
+                pace.come(.replyBubble(subject: subject, text: part, first: begun.isEmpty && i == 0, answers: m.replyTo.map { ReplyLink(id: $0, thread: m.thread ?? $0, said: m.replied) }), letters: part.count, at: now)
             }
             pace.come(event, letters: rest.isEmpty ? 0 : parts.last?.count ?? 0, at: now)
         case .statusLine(let subject, _) where subject == sessionID, .turnStep(let subject, _) where subject == sessionID,
              .toolActivity(let subject, _, _) where subject == sessionID, .delivered(let subject, _, _) where subject == sessionID,
+             .corrected(let subject, _, _) where subject == sessionID, .reacted(let subject, _, _, _, _) where subject == sessionID,
              .questionChanged(let subject) where subject == sessionID, .questionResolved(let subject, _, _) where subject == sessionID:
             if pace.isEmpty { apply(event); return }
             pace.come(event, letters: 0, at: now)
@@ -368,14 +370,18 @@ public final class ConversationModel {
         case .delivered(let subject, let id, let mark) where subject == sessionID:
             boxHeard(id, now: mark)
             if mark == .takenBack {
-                held.removeAll { $0.id == id }
-                heardWhileRereading.removeAll { $0.id == id }
+                takenBack(id, &held)
+                takenBack(id, &heardWhileRereading)
                 return
             }
             if let i = held.firstIndex(where: { $0.id == id }) { held[i].delivery = mark }
             if rereading, let i = heardWhileRereading.firstIndex(where: { $0.id == id }) {
                 heardWhileRereading[i].delivery = mark
             }
+        case .corrected(let subject, let id, let text) where subject == sessionID:
+            if let i = held.firstIndex(where: { $0.id == id }) { held[i].correct(text) }
+            if let i = heardWhileRereading.firstIndex(where: { $0.id == id }) { heardWhileRereading[i].correct(text) }
+        case .reacted(let subject, let id, let mine, let piece, let emoji) where subject == sessionID: reacted(id, mine: mine, piece, emoji)
         case .toolActivity(let subject, let callId, let icon) where subject == sessionID && turnLine != nil:
             toolMarks.removeAll { $0.id == callId }
             if let icon { toolMarks.append((callId, icon)) }
@@ -394,19 +400,21 @@ public final class ConversationModel {
         case .turnStep(let subject, let text) where subject == sessionID:
             heard = true
             think { $0.step(text, at: $1) }
-        case .replyBubble(let subject, let text, let first) where subject == sessionID:
+        case .replyBubble(let subject, let text, let first, let answers) where subject == sessionID:
             // Bubbles of a turn that ended without its answer (it runs again): the new turn's begin anew.
             if first, comingEnded { held.removeAll(where: \.coming) }
             comingEnded = false
             if let i = held.lastIndex(where: \.coming) {
                 var m = held[i]
                 m.text = first ? text : m.text + text
+                if first { m.answers(answers) }
                 if !first { came(&m, after: held[i]) }
                 held[i] = m
             } else if first {
                 var m = ChatMessage(id: "\(subject)#coming\(comings)", role: .bot, text: text, at: Int64(Date().timeIntervalSince1970 * 1000))
                 comings += 1
                 m.coming = true
+                m.answers(answers)
                 // The first thing heard of a turn that ran already: it was there before this phone came, so it stands.
                 if heard { came(&m, after: nil) }
                 held.append(m)
@@ -426,6 +434,33 @@ public final class ConversationModel {
             if case .bot(let b) = source, b.id == id { markGone() }
         default: break
         }
+    }
+
+    /// A message its sender took back: its place stays in a bot's conversation, and the files sent with it go.
+    private func takenBack(_ id: String, _ all: inout [ChatMessage]) {
+        guard let i = all.firstIndex(where: { $0.id == id }) else { return }
+        if all[i].message == nil || all[i].withMessage { all.remove(at: i) } else { all[i].takeBack() }
+    }
+    private func reacted(_ id: String, mine: Bool, _ piece: String, _ emoji: String?) {
+        if let i = held.firstIndex(where: { $0.id == id }) { held[i].react(emoji, by: mine, on: piece) }
+        if let i = heardWhileRereading.firstIndex(where: { $0.id == id }) { heardWhileRereading[i].react(emoji, by: mine, on: piece) }
+    }
+
+    /// The person reacts to one piece of a message (`ChatMessage.reactions`), or takes that back (`nil`). `words`: what the piece says, for the bot. It stands
+    /// at once, and goes again when the environment didn't take it.
+    public func react(_ emoji: String?, to id: String, piece: String, words: String) async {
+        guard let m = held.first(where: { $0.id == id }), let message = m.message, m.reactions[piece] != emoji else { return }
+        let was = m.reactions[piece]
+        reacted(id, mine: true, piece, emoji)
+        do { try await client.react(session: sessionID, message: message, piece: piece, emoji: emoji, words: words) } catch {
+            if held.first(where: { $0.id == id })?.reactions[piece] == emoji { reacted(id, mine: true, piece, was) }
+            errorText = error is RepliesNotOffered ? "Update MOSS on your environment to react to a message." : "Your reaction wasn't sent."
+        }
+    }
+    /// The whole thread of replies a message is in, oldest first, also what isn't loaded here; `nil`: it can't be read now.
+    public func wholeThread(of id: String) async -> [ChatMessage]? {
+        guard let message = held.first(where: { $0.id == id })?.message else { return nil }
+        return try? await client.thread(session: sessionID, message: message).messages
     }
 
     @ObservationIgnored private var comings = 0
@@ -570,21 +605,22 @@ public final class ConversationModel {
             return true
         }
         let sent = draft
-        let quoted = reply
+        let inThread = openThread != nil ? thread.messages : []
+        let quoted = reply, to = answering ?? inThread.last { $0.message != nil && !$0.takenBack }?.id
         let text = quoted?.attaching(to: body) ?? body
         let id = failedSend?.text == text ? failedSend!.id : makeID()
-        let inThread = openThread != nil
-        if inThread, let to = answering ?? thread.messages.last?.id { replies[id] = to }
         sending += 1
         do {
             let images = staged.map(\.path), files = stagedFiles.map(\.path)
             if waits { try await client.sendWaiting(session: sessionID, text: text, clientMessageId: id, images: images, files: files) }
-            else { try await client.send(session: sessionID, text: text, clientMessageId: id, images: images, files: files) }
+            else if let to, let answered = (held + inThread).first(where: { $0.id == to })?.message {
+                try await client.send(session: sessionID, text: text, clientMessageId: id, images: images, files: files, replyTo: answered)
+            } else { try await client.send(session: sessionID, text: text, clientMessageId: id, images: images, files: files) }
             if reply == quoted { reply = nil }
-            answering = nil
+            if answering == to { answering = nil }
             #if DEBUG
             // The sample's bots answer in a thread.
-            if inThread, let sample = client as? FakeEngineClient { Task { [sessionID] in await sample.answerInThread(session: sessionID, to: id) } }
+            if !inThread.isEmpty, let sample = client as? FakeEngineClient { Task { [sessionID] in await sample.answerInThread(session: sessionID, to: id) } }
             #endif
             if draft.trimmingCharacters(in: .whitespacesAndNewlines) == body { draft = "" }
             // The keyboard stays up, so the next message may already have been begun behind this one: only its words are left.

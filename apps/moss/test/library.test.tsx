@@ -45,6 +45,15 @@ test("the engine's list: the six newest in the grid, the others under it, and a 
   expect([names().at(-1), asked]).toEqual(["Older", [["", undefined], ["", "more"]]]);
 });
 
+test("one on an environment that is off says so under its name, and a picture that can't be drawn has the sign of its kind", async () => {
+  const { r } = await draw();
+  expect(r.getByTitle("Photos.zip, on Laptop, which is off").querySelector("small")?.textContent).toBe("Laptop is off");
+  const harbour = r.getByTitle("Harbour.jpg");
+  expect(harbour.querySelector("img")).not.toBeNull();
+  fireEvent.error(harbour.querySelector("img")!);
+  expect([harbour.querySelector("img"), harbour.querySelector("svg") === null]).toEqual([null, false]);
+});
+
 test("a press opens the file by its id in the library, for the bot that sent it; one on an environment that is off can't be pressed", async () => {
   const { r, opened } = await draw();
   fireEvent.click(r.getByTitle("Trip plan.pdf")); fireEvent.click(r.getByTitle("Budget.xlsx")); fireEvent.click(r.getByTitle("Photos.zip, on Laptop, which is off"));

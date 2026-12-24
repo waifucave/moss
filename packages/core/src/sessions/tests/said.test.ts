@@ -49,6 +49,15 @@ describe("words said in sessions", () => {
     expect(await s.search("   ", 5)).toEqual({ hits: [], reading: false, cut: false });
   });
 
+  test("a bot's message is found by its corrected words, and one it took back not at all", async () => {
+    const sent = (text: string) => line({ type: "driver", event: { type: "assistant_message", threadId: "main", text } });
+    const at = seq, log = sent("The lantern is blue") + sent("The harbour is closed") + line({ type: "driver", event: { type: "message_changed", threadId: "main", message: "m1-aaaaa", of: at, text: "The lantern is green" } }) + line({ type: "driver", event: { type: "message_taken_back", threadId: "main", message: "m2-aaaaa", of: at + 1, orders: [at + 1] } });
+    const s = words([session(folder(), "a", log, { kind: "bot" })]);
+    expect((await s.search("lantern", 5)).hits.map((h) => h.text)).toEqual(["The lantern is green"]);
+    expect((await s.search("blue", 5)).hits).toEqual([]);
+    expect((await s.search("harbour", 5)).hits).toEqual([]);
+  });
+
   test("what a step printed and what an agent thought are not searched", async () => {
     const s = words([session(folder(), "a", asked("Run it") + printed('lantern "type":"input" "agent_text"') + line({ type: "driver", event: { type: "agent_thought", text: "the lantern" } }))]);
     expect((await s.search("lantern", 5)).hits).toEqual([]);

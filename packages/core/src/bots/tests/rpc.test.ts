@@ -82,6 +82,53 @@ describe("the sessions area's methods", () => {
     await b.shutdown();
   });
 
+  test("a message of a bot's can be answered and reacted to from any client of the person's, and its thread read; by nobody else", async () => {
+    const { b, call, fails } = await setup();
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "plan my week", clientMessageId: "c-1" } });
+    await flush();
+    const driver = b.drivers.for("b_alpha");
+    driver.emit({ type: "assistant_message", threadId: "main", text: "Monday is the dentist." });
+    driver.end({ text: "Monday is the dentist." });
+    await flush();
+    const page = async () => (await call(M.sessionHistory, { id: "b_alpha", limit: 100 })).events as WireEvent[];
+    const message = String((await page()).find((e) => e["text"] === "Monday is the dentist.")!["message"]);
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "at what time?", clientMessageId: "c-2", replyTo: message } }, thePhone);
+    await flush();
+    expect(driver.turns.at(-1)!.input).toMatchObject({ text: "at what time?", replyTo: { message, thread: message, by: "bot", text: "Monday is the dentist." } });
+    const reply = (await page()).find((e) => e.type === "user_message" && e["text"] === "at what time?")!;
+    expect(reply["replyTo"]).toEqual({ message, thread: message, said: { by: "bot", text: "Monday is the dentist." } });
+    for (const caller of [theUser, thePhone, theCli]) await call(M.sessionReact, { id: "b_alpha", message, emoji: "\u{1F44D}" }, caller);
+    expect((await page()).find((e) => e["message"] === message && e.type === "assistant_message")!["reactions"]).toEqual({ person: "\u{1F44D}", pieces: { "0": "\u{1F44D}" } });
+    await call(M.sessionReact, { id: "b_alpha", message, emoji: null }, thePhone);
+    expect((await page()).find((e) => e["message"] === message && e.type === "assistant_message")!["reactions"]).toBeUndefined();
+    expect((await page()).filter((e) => e.type === "message_reaction").map((e) => e["emoji"])).toEqual(["\u{1F44D}", null]);
+    // A phone reads and follows the same: reactions, a corrected message with its new words, and one taken back gone.
+    const live: WireEvent[] = [];
+    await call(M.sessionAttach, { id: "b_alpha" }, thePhone, { stream: { send: (e: WireEvent) => live.push(e), follows: new Map() } });
+    await b.host.changeSaid("b_alpha", message, "Tuesday is the dentist.");
+    await call(M.sessionReact, { id: "b_alpha", message, emoji: "\u{1F44D}" }, thePhone);
+    expect(live.filter((e) => e["message"] === message).map((e) => [e.type, e["text"] ?? e["emoji"]])).toEqual([["message_changed", "Tuesday is the dentist."], ["message_reaction", "\u{1F44D}"]]);
+    // The line over files sent without words is corrected as a page has it; one taken back leaves its place.
+    await b.host.recordReplyFiles("b_alpha", [{ n: 1, name: "plan.pdf", kind: "file", state: "ok", written: "/x/plan.pdf" }], "The plan", {});
+    const files = (await page()).find((e) => e.type === "reply_files")!;
+    await b.host.changeSaid("b_alpha", String(files["message"]), "p".repeat(600));
+    expect([live.at(-1)!["of"], String(live.at(-1)!["text"]).length]).toEqual([files.seq, 500]);
+    expect((await page()).find((e) => e.type === "reply_files")!["caption"]).toBe(live.at(-1)!["text"] as string);
+    await b.host.changeSaid("b_alpha", String(files["message"]), null);
+    expect(live.at(-1)).toMatchObject({ type: "message_delivery", state: "not_delivered", takenBack: true, message: files["message"] as string, messages: [files.seq] });
+    expect((await page()).filter((e) => e.seq === files.seq)).toEqual([expect.objectContaining({ type: "message_gone", message: files["message"] as string, by: "bot" })]);
+    const phones = (await call(M.sessionHistory, { id: "b_alpha", limit: 100 }, thePhone)).events as WireEvent[];
+    expect(phones.find((e) => e["message"] === message && e.type === "assistant_message")).toMatchObject({ text: "Tuesday is the dentist.", reactions: { person: "\u{1F44D}" }, edited: expect.any(Number) });
+    const thread = await call(M.sessionThread, { id: "b_alpha", message: String(reply["message"]) }, thePhone);
+    expect([thread.thread, thread.events.map((e) => e["text"]), thread.more]).toEqual([message, ["Tuesday is the dentist.", "at what time?"], false]);
+    for (const caller of [aBot, aPlugin]) expect((await fails(M.sessionReact, { id: "b_alpha", message, emoji: null }, caller)).code).toBe(MOSS_ERR.NOT_THE_USER);
+    expect((await fails(M.sessionReact, { id: "b_alpha", message: "m999-aaaaa", emoji: null })).code).toBe(ERR.NOT_FOUND);
+    expect((await fails(M.sessionThread, { id: "b_alpha", message: "m999-aaaaa" })).code).toBe(ERR.NOT_FOUND);
+    b.host.setAsleep("b_alpha", true);
+    expect((await fails(M.sessionReact, { id: "b_alpha", message, emoji: null })).code).toBe(MOSS_ERR.BOT_ASLEEP);
+    await b.shutdown();
+  });
+
   test("session.resend: the user's app only; the user's own failed turn is sent again once as the caller's new message; the caller names the session and nothing else", async () => {
     const { b, call, fails } = await setup();
     const driver = () => b.drivers.for("b_alpha");

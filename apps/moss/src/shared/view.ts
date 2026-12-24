@@ -307,11 +307,20 @@ export interface Message {
   came?: true;
   /** It was there before this window followed the conversation: it stands, without coming in. */
   stood?: true;
-  /** The message it answers, when it is a reply to one (its id); the bot's reaction to it; whether its sender corrected it, or took it back. */
+  /** In a bot's conversation: the engine's id of it (`MessageId`), which a reply to it and a reaction name. */
+  message?: string;
+  /** The message it answers, when it is a reply to one (its `id`), and how that one begins (`replied`, for when it isn't loaded here); the first message of that thread
+   *  (its `id`); the bot's reaction to it and the person's own, each on its piece (`MessagePiece`: the nth of `replyPieces` from "0", a file by its `n` as "f1"); whether its sender corrected it (its words are
+   *  the corrected ones), or took it back: then nothing of it is here but its place. The same id again is the same message, changed. */
   replyTo?: string;
+  replied?: { from: "user" | "bot"; text: string; files?: string[]; takenBack?: true };
+  thread?: string;
   reaction?: string;
+  ownReactions?: Record<string, string>;
   edited?: true;
   takenBack?: true;
+  /** It leaves the conversation without a trace: the files sent with a message that was taken back. Only ever heard live. */
+  gone?: true;
 }
 
 export type MessageDelivery = { state: "queued" } | { state: "not_delivered"; why?: string };
@@ -537,6 +546,11 @@ export interface MossBridge {
    *  too big, a folder) comes back as its own plain sentence in `why`. */
   /** `about`: the file the person looks at while writing; it goes along as an attached one does. */
   send(bot: string, text: string, images?: readonly string[], files?: readonly string[], about?: ShownFile, /** The message this answers. */ replyTo?: string): Promise<{ ok: true } | { ok: false; why: string; /** It was `about` that couldn't go along. */ about?: false }>;
+  /** The person reacts to a message, or takes the reaction back (`null`), by their own press. `message`: its `id`; `piece`: which piece of it (`MessagePiece`; left
+   *  out: the first bubble); `words`: what the piece says, for the bot. The message comes again with it (`onMessage`). Absent on an older main process. */
+  react?(bot: string, message: string, emoji: string | null, piece?: string, words?: string): Promise<{ ok: true } | { ok: false; why: string }>;
+  /** The whole thread of replies a message is in, oldest first, also what isn't loaded; `more`: some between its first message and these were left out. */
+  replyThread?(bot: string, message: string): Promise<{ messages: Message[]; more: boolean } | undefined>;
   /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 10 MB is a picture (at most
    *  4), anything else a file (at most 10); their names and the ids `send` takes. Never their bytes or paths in the window. */
   pickAttachments(): Promise<Attached[]>;
@@ -545,8 +559,6 @@ export interface MossBridge {
   dropAttachments(files: readonly File[]): Promise<Attached[]>;
   /** The person removed a chip, or its composer went away (they switched bots): main lets go of what it kept for these ids. */
   releaseAttachments(ids: readonly string[]): void;
-  /** The person reacts to a message, or takes the reaction back. Without it neither reactions nor replies in a thread are offered. */
-  react?(bot: string, message: string, emoji: string | null): Promise<{ ok: boolean }>;
   /** Attaches a file the window shows to the message being written to a bot; it comes back through `onHanded`. */
   handFile?(bot: string, file: ShownFile): Promise<void>;
   /** Main brings something for the message to a bot, whichever one is open: the window opens that bot, and its message box takes it, unsent. `why`:
@@ -743,6 +755,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   onMessage: "none",
   onConversationReset: "none",
   send: "none",
+  replyThread: "none",
   pickAttachments: "none",
   dropAttachments: "none",
   releaseAttachments: "none",

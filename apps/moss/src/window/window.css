@@ -1169,7 +1169,8 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .staged__item > .staged__remove:hover { background: var(--badge-on); }
 /* What the person attaches is a square, a picture or a file's sign, in the box and when it is sent. */
 .file-tile { display: grid; place-items: center; box-sizing: border-box; background: linear-gradient(var(--file-bg), var(--file-bg)), var(--surface); color: var(--file-text); }
-.sent-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.sent-files { position: relative; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.sent-files[data-reaction] { margin-bottom: 14px; }
 .sent-files .reply-files__img { box-sizing: border-box; width: 120px; height: 120px; object-fit: cover; }
 
 /* A permission card in the message box: the box grows into it and keeps its own glass. */

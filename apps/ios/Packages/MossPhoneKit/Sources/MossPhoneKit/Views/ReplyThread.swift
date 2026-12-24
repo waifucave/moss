@@ -9,6 +9,14 @@ extension ChatMessage {
         return said.isEmpty ? file?.name ?? files.first?.name ?? "A message" : said
     }
 }
+extension ReplyLink.Said {
+    /// The same for one that isn't loaded here, as the environment says how it begins.
+    var inALine: String {
+        var m = ChatMessage(id: "", role: mine ? .user : .bot, text: text, at: 0)
+        m.takenBack = takenBack
+        return text.isEmpty && !takenBack ? files.first ?? m.inALine : m.inALine
+    }
+}
 
 /// The line over a reply: the message it answers. A press opens their thread.
 struct ReplyLine: View {

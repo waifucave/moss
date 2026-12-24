@@ -6,6 +6,7 @@
 // stop reason and transcript), a routine's result posted into the bot's conversation or the instructions that start a
 // side thread, a plugin's message and a note.
 import { filesNamedLine } from "../../sessions/get-file-tool";
+import { reactionWords } from "../../bots/messages/lines";
 import { spokenLine } from "../../talks/spoken-line";
 import type { TurnInput } from "../../contracts/session-host";
 import { defuseTagNames } from "./defuse";
@@ -62,6 +63,8 @@ export function formatTurnInput(input: TurnInput, kind: "bot" | "side-thread", d
       for (const f of input.files ?? []) parts.push(`[File #${f.n}: ${f.path}]`);
       return parts.filter((p) => p.length > 0).join("\n");
     }
+    case "reaction":
+      return `[${reactionWords(input)}]`;
     case "bot":
       return wrap("message", { "from-bot": input.bot, session: input.session }, `${input.text}${filesNamedLine(input.text)}`);
     case "agent":

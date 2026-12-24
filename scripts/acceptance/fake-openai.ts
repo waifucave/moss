@@ -28,14 +28,20 @@ export function startFakeOpenAi(o: { key: string; reply: string }): FakeOpenAi {
     async fetch(req) {
       const path = new URL(req.url).pathname;
       const auth = req.headers.get("authorization");
-      let model: string | undefined;
-      try { model = ((await req.clone().json()) as { model?: string }).model; } catch { /* not JSON */ }
+      let model: string | undefined, sends = false;
+      try {
+        const body = (await req.clone().json()) as { model?: string; tools?: { name?: string; function?: { name?: string } }[] };
+        model = body.model;
+        // A bot messages its person with a tool, and its turn ends with that.
+        sends = body.tools?.some((t) => (t.function?.name ?? t.name) === "MessagePerson") === true;
+      } catch { /* not JSON */ }
+      const id = `call_${requests.length}`, args = JSON.stringify({ text: o.reply, ends_turn: true }), argumentChunks = [args.slice(0, 20), args.slice(20)];
       const keyMatched = auth === `Bearer ${o.key}`;
       requests.push({ path, ...(model !== undefined ? { model } : {}), keyPresent: auth !== null, keyMatched });
       if (!keyMatched) return Response.json({ error: { message: "Incorrect API key provided", type: "invalid_request_error", code: "invalid_api_key" } }, { status: 401 });
       if (req.method === "GET" && path.endsWith("/models")) return Response.json({ object: "list", data: [] });
-      if (req.method === "POST" && path.endsWith("/responses")) return openaiResponsesFake.responsesStream({ text: [o.reply], ...(model !== undefined ? { model } : {}), usage: { input: 8, output: 4 } });
-      if (req.method === "POST" && path.endsWith("/chat/completions")) return openaiChatFake.chatStream({ text: [o.reply], ...(model !== undefined ? { model } : {}), usage: { prompt: 8, completion: 4 } });
+      if (req.method === "POST" && path.endsWith("/responses")) return openaiResponsesFake.responsesStream({ ...(sends ? { calls: [{ index: 0, itemId: `fc_${id}`, callId: id, name: "MessagePerson", argumentChunks }] } : { text: [o.reply] }), ...(model !== undefined ? { model } : {}), usage: { input: 8, output: 4 } });
+      if (req.method === "POST" && path.endsWith("/chat/completions")) return openaiChatFake.chatStream({ ...(sends ? { toolCalls: [{ index: 0, id, name: "MessagePerson", argumentChunks }], finishReason: "tool_calls" as const } : { text: [o.reply] }), ...(model !== undefined ? { model } : {}), usage: { prompt: 8, completion: 4 } });
       return Response.json({ error: { message: `no route for ${path}`, type: "invalid_request_error" } }, { status: 404 });
     },
   });

@@ -129,7 +129,8 @@ process.stdin.on("data", (d) => { rest += d; for (let i; (i = rest.indexOf("\\n"
     const before = daemon.mossParts.bots()!.host.history(session).filter((r) => r.type === "turn_ended").length;
     await app.request("session.send", { id: session, message: { text: `CALL ${tool} ${JSON.stringify(input)}`, clientMessageId: `m${++turn}` } });
     const end = await until(`turn ${turn}`, () => daemon.mossParts.bots()!.host.history(session).filter((r) => r.type === "turn_ended")[before]);
-    return JSON.stringify(end);
+    const log = daemon.mossParts.bots()!.host.history(session);
+    return JSON.stringify(log.filter((r) => r.type === "driver" && r.event.type === "tool_result" && r.seq < end.seq && r.seq > (log.findLast((x) => x.type === "turn_started" && x.seq < end.seq)?.seq ?? 0)));
   }
   const value = async (id: string): Promise<unknown> => ((await app.request("settings.list")) as { computers: { self: boolean; entries: { id: string; value?: unknown }[] }[] }).computers.find((c) => c.self)!.entries.find((e) => e.id === id)?.value;
   /** The change is asked for in the chat; the open page hears of it, reads it, and it goes back the same way. */

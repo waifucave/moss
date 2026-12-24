@@ -162,6 +162,19 @@ enum Records {
     }
     /// A log item as the conversation draws it: its id is the session and its place (the same in a page and live).
     static func item(_ i: MossPhoneCore.SessionItem) -> LinkItem {
+        guard case .message(var m) = kind(i), let n = i.note else { return kind(i) }
+        m.message = n.message; m.withMessage = n.withMessage
+        m.answers(n.replyTo.map { link($0, i.session) })
+        m.reaction = n.bot; m.reactions = Dictionary(n.person.map { ($0.piece, $0.emoji) }, uniquingKeysWith: { _, b in b })
+        m.edited = n.edited != nil
+        return .message(m)
+    }
+    /// The answered message by the id it has here: the place in its own id is where it was written.
+    static func link(_ r: MossPhoneCore.ReplyNote, _ session: String) -> ReplyLink {
+        func here(_ id: String) -> String { "\(session)#\(id.dropFirst().prefix { $0 != "-" })" }
+        return ReplyLink(id: here(r.message), thread: here(r.thread), said: r.said.map { .init(mine: $0.byPerson, text: $0.text, files: $0.files, takenBack: $0.takenBack) })
+    }
+    private static func kind(_ i: MossPhoneCore.SessionItem) -> LinkItem {
         if let action = i.action {
             return .toolActivity(callId: action.callId, icon: action.name.map { MossIcon.tool(named: $0) })
         }
@@ -200,7 +213,7 @@ enum Records {
             return reason == "aborted" ? .turnAborted(ChatMessage(id: i.id, role: .note, text: DeliveryWords.interrupted, at: i.at)) : .turnEnded
         case .turnStarted(let messages): return .turnStarted(messages: messages)
         case .turnStep(let text): return .turnStep(text)
-        case .replyBubble(let text, let first): return .replyBubble(text, first: first)
+        case .replyBubble(let text, let first, let to): return .replyBubble(text, first: first, answers: to.map { link($0, i.session) })
         case .messageDelivery(let messages, let state, let why):
             let change: DeliveryChange
             switch state { case .taken: change = .taken; case .waiting: change = .waiting; case .notDelivered: change = .notDelivered; case .takenBack: change = .takenBack }
@@ -233,6 +246,12 @@ enum Records {
         case .thinking(let blockId, let live, let title, let text, let hidden, let truncated, let durationMs):
             return .message(ChatMessage(id: ThinkingBlock.messageID(session: i.session, block: blockId), role: .thinking, text: "", at: i.at,
                                         thinking: ThinkingBlock(blockId: blockId, live: live, title: title, text: text, hidden: hidden, truncated: truncated, durationMs: durationMs)))
+        case .messageChanged(_, let of, let text): return .corrected(of: of, text: text)
+        case .messageReaction(_, let of, let byPerson, let piece, let emoji): return .reacted(of: of, mine: byPerson, piece: piece, emoji: emoji)
+        case .messageGone(let byPerson):
+            var m = ChatMessage(id: i.id, role: byPerson ? .user : .agent, text: "", at: i.at)
+            m.takeBack()
+            return .message(m)
         case .other: return .other
         }
     }
@@ -424,6 +443,13 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
                 : try await c.sendMessage(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files)
         }
     }
+    func sendReply(session: String, text: String, clientMessageId: String, images: [String], files: [String], to message: String) async throws -> UInt64 {
+        try await mapped { try await c.sendReply(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, replyTo: message) }
+    }
+    func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws {
+        try await mapped { try await c.react(session: session, message: message, piece: piece, emoji: emoji, words: words) }
+    }
+    func thread(session: String, message: String) async throws -> LinkPage { try await mapped { Records.page(try await c.thread(session: session, message: message)) } }
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String) {
         try await mapped { let f = try await c.stageFile(session: session, name: name, data: data); return (f.computersName, f.path) }
     }
@@ -448,6 +474,12 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
                 MossPhoneKit.LibraryItem(id: i.id, name: i.name, kind: i.kind, at: i.at, size: i.size.map { Int64(clamping: $0) }, on: i.on, off: i.off, of: i.of, attached: i.attached, own: i.own, kept: i.kept)
             }, next: page.next, asking: page.asking)
         }
+    }
+    private struct SmallPicture: Decodable { let picture: String? }
+    func libraryPreview(_ id: String) async throws -> Data? {
+        let params = String(decoding: try JSONEncoder().encode(["id": id]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "library.preview", paramsJson: params) }
+        return try JSONDecoder().decode(SmallPicture.self, from: Data(json.utf8)).picture.flatMap { Data(base64Encoded: $0) }
     }
     func librarySpace() async throws -> MossPhoneKit.LibrarySpace {
         try await mapped { let s = try await c.librarySpace(); return MossPhoneKit.LibrarySpace(on: s.on, bytes: Int64(clamping: s.bytes), waiting: Int(clamping: s.waiting)) }
