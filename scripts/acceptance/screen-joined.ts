@@ -262,8 +262,9 @@ const HEAR = `(() => { const w = window.__heard = { pieces: 0, peak: 0, seconds:
   // Each packet as the panel gets it: when, the watched Mac's own stamp, and the player's clock then. Where a piece was lost shows in which of them has the hole.
   const decode = AudioDecoder.prototype.decode, make = BaseAudioContext.prototype.createBuffer;
   BaseAudioContext.prototype.createBuffer = function (...a) { context = this; return make.apply(this, a); };
-  const now = () => performance.timeOrigin + performance.now(), Real = AudioDecoder;
-  window.AudioDecoder = class extends Real { constructor(o) { super({ ...o, output: (d) => { w.out.push([now(), d.timestamp / 1000]); o.output(d); } }); } };
+  // (The panel lets go of each piece the moment the decoder gave it, played or not. Its decoder is open by now.)
+  const now = () => performance.timeOrigin + performance.now(), close = AudioData.prototype.close;
+  AudioData.prototype.close = function () { w.out.push([now(), this.timestamp / 1000]); return close.call(this); };
   let tick = now(); setInterval(() => { const t = now(); if (t - tick > 80) w.stood.push([t, t - tick]); tick = t; }, 20);
   AudioDecoder.prototype.decode = function (chunk) { w.came.push([performance.timeOrigin + performance.now(), chunk.timestamp / 1000, context?.currentTime ?? null]); return decode.call(this, chunk); };
   AudioBufferSourceNode.prototype.start = function () { const d = this.buffer.getChannelData(0); let peak = 0, signs = 0, swings = 0;
@@ -271,6 +272,13 @@ const HEAR = `(() => { const w = window.__heard = { pieces: 0, peak: 0, seconds:
     for (let i = 0; i < d.length; i++) { peak = Math.max(peak, Math.abs(d[i])); if (i > 0 && d[i - 1] < 0 && d[i] >= 0) signs++; if (d[i] < -0.05) low = true; else if (low && d[i] > 0.05) { low = false; swings++; } }
     w.pieces++; w.played.push(performance.timeOrigin + performance.now()); w.peak = Math.max(w.peak, peak);
     if (peak > 0.05) { w.first ??= performance.timeOrigin + performance.now(); w.seconds += this.buffer.duration; w.signs += signs; w.swings += swings; w.holes += quiet; quiet = 0; } else if (w.first !== undefined) quiet++; }; })()`;
+
+/** The plugins each engine started since `from`: a new home asks every plugin once what it has, and that work stands beside what is watched. */
+const startedSince = (engines: Engine[], from: number): string => engines.map((e) => {
+  const lines = ["daemon.log.1", "daemon.log"].flatMap((f) => { try { return readFileSync(join(e.home, "logs", f), "utf8").split("\n"); } catch { return []; } });
+  const at = lines.flatMap((l) => { const m = /^(\S+) .*\[plugin-host\] (\S+) is running$/.exec(l), t = m === null ? NaN : Date.parse(m[1]!) - from; return t >= 0 ? [`${m![2]!} ${(t / 1000).toFixed(1)}`] : []; });
+  return `${e.name}: ${at.join(", ") || "none"}`;
+}).join(" | ");
 
 /** Where sound was lost: on the watched Mac (a hole in the packets' own stamps), on the way (a stretch with none, and how many came at once after it), or
  *  here (came and not played, or a player's clock that stood). Times from when the tone was started. */
@@ -294,7 +302,7 @@ function soundWay({ came, played, out, stood }: { came: [number, number, number 
 }
 
 /** A tone on the watched Mac, and what of it the panel gets. A runner without an output has none to capture, which is said and not judged. */
-async function sound(page: string): Promise<void> {
+async function sound(page: string, engines: Engine[]): Promise<void> {
   const file = join(root, "tone.wav"), rate = 48_000, seconds = 4, samples = new Int16Array(rate * seconds);
   for (let i = 0; i < samples.length; i++) samples[i] = Math.round(Math.sin((2 * Math.PI * 440 * i) / rate) * 12_000);
   const head = Buffer.alloc(44);
@@ -307,6 +315,7 @@ async function sound(page: string): Promise<void> {
   await sleep(1_000);
   const heard = (await cdp.evaluate(page, "window.__heard")) as { pieces: number; peak: number; seconds: number; signs: number; swings: number; holes: number; first?: number; came: [number, number, number | null][]; played: number[]; out: [number, number][]; stood: [number, number][] };
   soundWay(heard, at);
+  row("sound_plugins_started", startedSince(engines, at));
   row("sound_processor_seconds", `${busiest(before, roots)} (${cpus().length} cores)`);
   row("sound", J({ ...heard, came: heard.came.length, played: heard.played.length, out: heard.out.length, stood: heard.stood.length, first: heard.first === undefined ? "never" : `${Math.round(heard.first - at)} ms after the player was started` }));
   if (played.status !== 0) { row("sound_not_judged", `this runner plays nothing: ${played.stderr.trim().slice(0, 200)}`); return; }
@@ -774,10 +783,12 @@ async function main(): Promise<void> {
     await sleep(500);
     await take(page);
     const roots = { [String(process.pid)]: "this script", ...Object.fromEntries(children.map((c) => [String(c.proc.pid), c.name])) }, before = used(roots);
+    const watchedFrom = Date.now();
     await sleep(6_000);
     const seen = await take(page), watchedSizes = seen.sizes;
     const watched = pictureRows("watch", seen, 6);
     row("watch_processor_seconds_of_6", `${busiest(before, roots)} (${cpus().length} cores)`);
+    row("watch_plugins_started", startedSince([alpha, beta], watchedFrom));
     row("watch_panel_says", await numbersOf(page));
     if (RELAY) check("watch_is_the_smaller_video", Object.keys(watchedSizes).every((s) => Number(s.split("x")[0]) <= 1280) && /Through a relay/.test(await numbersOf(page)), await noticeOf(page));
     check("watch_shows_video", watched.fps >= (RELAY ? 2 : 5), `${watched.fps} a second; the window's decoder had each picture for ${watched.decoder} ms`);
@@ -787,7 +798,7 @@ async function main(): Promise<void> {
     await cdp.evaluate(page, HEAR);
     await press("Take over", "[data-screen-take]");
     await sleep(1_500);
-    await sound(page);
+    await sound(page, [alpha, beta]);
     await take(page);
     await sleep(15_000);
     const video = pictureRows("control", await take(page), 15);
