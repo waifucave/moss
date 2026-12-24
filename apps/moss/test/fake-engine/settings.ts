@@ -2,7 +2,11 @@
 // one other environment, with the lists beside it (the read rules, the saved secrets, the muted plugins). A change is kept.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { noRoomText } from "../../../../packages/core/src/local-model/files";
 import { LOCAL_MODEL_LIMIT, MOSS_LOCAL_MODEL } from "../../../../packages/core/src/local-model/model";
+import { BATTERY_TEXT } from "../../../../packages/core/src/local-model/moment";
+import { localFilesChoices } from "../../../../packages/core/src/settings-list/entries";
+import type { LocalFiles } from "../../src/main/render-marker";
 type Value = string | number | boolean | null;
 export interface FakeEntry {
   id: string; section: string; title: string; help?: string; apps: string[]; kind: string; choices?: { value: Value; title: string; confirm?: true }[]; choicesFrom?: string;
@@ -36,6 +40,14 @@ function own(name: string, level: string): FakeEntry[] {
   ];
 }
 
+/** The one line of the local model's download, in the engine's own words. */
+function localFilesRow(at: LocalFiles): FakeEntry {
+  const total = MOSS_LOCAL_MODEL.weights.bytes + MOSS_LOCAL_MODEL.vision.bytes, bytes = Math.ceil(total * 0.42);
+  const { value, choices } = localFilesChoices(at === "waiting" ? { at, bytes: 0, total } : at === "battery" ? { at: "waiting", bytes, total, why: BATTERY_TEXT }
+    : at === "no-room" ? { at: "stopped", bytes: 0, total, why: noRoomText(1.2 * 1024 ** 3) } : at === "coming" || at === "paused" ? { at, bytes, total } : { at, total });
+  return { id: "model.localFiles", section: "models", title: "Local model download", help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.", apps: BOTH, kind: "choice", choices, value, belongs: "computer", change: "yes" };
+}
+
 export class FakeSettings {
   readonly here: FakeEntry[];
   readonly laptop: FakeEntry[] = own("Laptop", "ask");
@@ -48,7 +60,7 @@ export class FakeSettings {
     this.here = [
       { id: "model.default", section: "models", title: "Default model", help: "What a bot or a session with no model of its own runs on.", apps: BOTH, kind: "choice", choicesFrom: "models", value: o.model, belongs: "person", change: "yes" },
       toggle("model.local", "models", "Local model", true, { help: `${MOSS_LOCAL_MODEL.displayName} runs on this environment. It answers when no provider is set up, and with no internet as you choose below. It is small: good for questions, notes and files, not for big jobs. What you write to it stays here. ${LOCAL_MODEL_LIMIT}` }),
-      { id: "model.localFiles", section: "models", title: "Local model download", help: "MOSS downloads the local model once, by itself, from its own releases on GitHub, and both apps use the one copy. Its first download needs 3 GB of free space.", apps: BOTH, kind: "choice", choices: [{ value: "coming", title: "Downloading, 42% of 1.2 GB" }, { value: "paused", title: "Pause" }, { value: "removed", title: "Remove" }], value: "coming", belongs: "computer", change: "yes" },
+      localFilesRow("coming"),
       { id: "model.offline", section: "models", title: "When there is no internet", help: "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back.", apps: BOTH, kind: "choice", choices: [{ value: "ask", title: "Ask" }, { value: "always", title: "Always use the local model" }, { value: "never", title: "Never" }], value: "ask", belongs: "computer", change: "yes" },
       { id: "model.routinesOffline", section: "models", title: "Routines with no internet", help: "A run that waits runs once when the connection is back. A routine can have its own choice.", apps: MOSS, kind: "choice", choices: [{ value: "wait", title: "Wait until the internet is back" }, { value: "local", title: "Run on the local model" }, { value: "skip", title: "Skip" }], value: "wait", belongs: "computer", change: "yes" },
       ...own("Studio", "ask-risky"),
@@ -73,6 +85,11 @@ export class FakeSettings {
       { computer: "Studio", device, self: true, online: true, asOf: now, entries: [...this.here.filter((e) => !e.id.startsWith("push.bot.")), mode, ...perBot, ...tools] },
       { computer: "Laptop", device: "devlaptop0000000001", self: false, online: true, asOf: now, entries: this.laptop },
     ] };
+  }
+
+  /** Where the local model's files stand from now on. */
+  localFiles(at: LocalFiles): void {
+    this.here[this.here.findIndex((e) => e.id === "model.localFiles")] = localFilesRow(at);
   }
 
   /** Keeps a change, or undefined when no entry has that id. */

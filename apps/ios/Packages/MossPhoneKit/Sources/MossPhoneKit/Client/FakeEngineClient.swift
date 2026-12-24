@@ -172,7 +172,7 @@ public actor FakeEngineClient: EngineClient {
     private var optionsBySession: [String: SessionOptions] = [:]
     private var cardList: [Card]
     private var noticeList: [EngineNotice] = []
-    private var settingsEnvironments: [SettingsComputerList] = SampleData.settingsEnvironments
+    private var settingsEnvironments: [SettingsComputerList] = SampleData.withLocalModel(SampleData.settingsEnvironments)
     private var settingsChoicesByList: [String: [SettingChoice]] = ["models": SampleData.settingsModelChoices]
     private var olderSettings = false
     private var nextSettingsRefusal: String?
@@ -802,7 +802,7 @@ public actor FakeEngineClient: EngineClient {
             rec = HostRecord(
                 id: id, paired: p, bots: SampleData.bots, summaries: SampleData.summaries,
                 conversations: convs, sessions: SampleData.sessions, cards: SampleData.cards,
-                notices: [], settingsEnvironments: SampleData.settingsEnvironments,
+                notices: [], settingsEnvironments: SampleData.withLocalModel(SampleData.settingsEnvironments),
                 settingsChoicesByList: ["models": SampleData.settingsModelChoices],
                 olderSettings: false, connection: .connected, statusLines: [:], delivered: [:],
                 answeredElsewhereIDs: [], efforts: [:], models: [:], recent: SampleData.recentStart
