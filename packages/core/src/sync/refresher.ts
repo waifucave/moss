@@ -872,6 +872,7 @@ export async function startSignInSync(deps: SignInSyncDeps): Promise<SignInSync>
       return p === undefined ? undefined : stream.digest(JSON.stringify([p.a, p.b ?? null, p.c ?? null]));
     },
     remove: (id) => source.removeAll(id),
+    held: (id) => stream.meta(id)?.deleted === false,
     nameOf: (id) => `a ${signInRefOf(id)?.kind ?? "sign-in"} sign-in`,
     ...(deps.log ? { log: (line: string) => deps.log!(`[signins] ${line}`) } : {}),
   });

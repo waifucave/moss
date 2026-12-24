@@ -18,6 +18,8 @@ export interface LeftCopiesOptions {
   remove(id: string): Promise<void>;
   /** For items whose record goes with them: the digest of the bare value that is there, undefined when there is nothing. */
   found?(id: string): Promise<string | undefined>;
+  /** Whether the stream holds `id` again: brought by one of the person's environments since, or set here. It is wanted and leaves the list. */
+  held(id: string): boolean;
   /** What the log calls an item (its id when not given). */
   nameOf?(id: string): string;
   log?(line: string): void;
@@ -66,6 +68,7 @@ export class LeftCopies {
     const removed: string[] = [];
     if (this.#pairedAgain()) return removed;
     for (const c of [...this.#items.values()]) {
+      if (this.#o.held(c.id)) { this.#items.delete(c.id); continue; }
       try {
         const now = c.found === undefined ? await this.#o.digest(c.id) : await this.#o.found?.(c.id);
         const copy = c.found ?? c.mac;
