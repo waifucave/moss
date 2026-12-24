@@ -26,27 +26,11 @@ Where it is: the end of `src/window/window.css`, and `trafficLightPosition` in `
 
 ## Question cards (MOSS Code's approved 2026-12-23; the bots' as asked for that evening)
 
-Both show one question at a time and say nothing about who asks (a screen reader still hears it). A card wears the rim a coding session's block has: 1 pt, 16 % of the text's colour over the ground.
+MOSS Code's shows one question at a time; neither says anything about who asks (a screen reader still hears it). A card wears the rim a coding session's block has: 1 pt, 16 % of the text's colour over the ground.
 
-### A bot's question, in MOSS (Mac, iPad, iPhone alike)
+### A bot's question, in MOSS
 
-It stands in the conversation, after the bot's words, up to 440 wide, and looks as a choice does: a bubble with a tile for each option.
-
-| What | Value |
-|---|---|
-| Ground, corner | the bot's bubble; 24; 6 round the tiles; the rim |
-| The question | over the tiles, in the messages' own size and weight, never bold; it begins where a message's words do (16 from the bubble's edge, 13 from its top), and so does Skip. The question's short name isn't shown |
-| Arrows | only with several questions, at the top right, on the question's first line: back, `1/2`, on. One with nowhere to go is faint |
-| Options | tiles 6 apart, corner 10 (iPad and iPhone 12), the same as Next, 8 % of the text's colour; under the pointer 12 %, pressed or chosen 18 % with a check at the end |
-| Own answer | the last tile, "Something else"; Return in it does what the button does |
-| Foot | Skip at the left; at the right a black rounded rectangle (Mac: 32 high, corner 10; iPad: 38, corner 12) with the Return key after its word, in the messages' size and weight, not bold: "Next" while another question has no answer (it goes to that one), else "Done", which sends them all; its word and key are 60 % until this question has an answer. Return presses it from the empty message box and from a marked option |
-| Keys of the options | Option (Alt on Windows and Linux) with 1, 2, 3 marks that option, the number after the last one puts the cursor in "Something else"; each tile names its key at its end, in a grey key rim, after the check mark. Not Command: that goes to a bot. Only on the card that has the keys; on the iPad and the iPhone only with a keyboard attached |
-| Several cards open (a bot may ask up to four) | one card has the keys, and only its button shows the Return key: the one that came last, until the person presses or writes in another; answered or skipped, they go back to the one before it. The iPad and the iPhone show one open card at a time |
-| Pressing an option | marks it; nothing goes on by itself |
-| Height | the tallest question's, with Skip at its foot, so the arrows stay where they are |
-| Motion | the questions fade over 0.16 s; none with reduced motion |
-
-Where it is: `BotQuestionCard.tsx` and `.ask` in `src/window/parts.css` on the Mac; `BotQuestionView` on the iPad and the iPhone (its answering is `QuestionRun`, which MOSS Code's card shares).
+See "A question" below (2026-12-24): it took the place of the card that stood here.
 
 ### A coding agent's question, in MOSS Code (iPad, iPhone)
 
@@ -66,10 +50,6 @@ Skipping a coding agent's question: the engine takes it as an empty answer and d
 
 Not looked at: a very long question, the card over the keys on the screen, a small iPad window.
 
-## A choice in a reply (the owner's word, 2026-12-24)
-
-The same bubble and rows as a question card: the rim, rows 6 apart and 6 inside it, 42 high on the Mac (words 14 from the row's side) and 46 on the iPad and the iPhone, the same greys at rest, under the pointer, pressed and taken. It is always 260 wide, whatever its rows say; longer words take another line. While the bot still works the rows can't be pressed and look the same.
-
 ## Links in a reply (the owner's word, 2026-12-24)
 
 Each link of a links form is a block of its own and looks as a coding session does: the bubble's grey, corner and rim, 4 apart (as sessions), 340 wide on the Mac and as wide as a session on the iPad and the iPhone. A grey globe, the title, one line under it, the arrow at the end. The line is what the bot says of the page; the site's name stands there only when it says nothing (on the Mac a hover names the address too).
@@ -78,9 +58,9 @@ Each link of a links form is a block of its own and looks as a coding session do
 
 The map (224 high on the Mac, 236 on the iPad and the iPhone) with a message's corner and the rim, and under it a block for each place, 4 apart and as wide as the map: the same block as a link, 340 on the Mac. In the globe's place the place's number in a circle, in the bot's colour for the one the map stands on. A press on the block brings the map to the place; the arrow opens it in Apple Maps (OpenStreetMap where there is none). There is no "Show all places". On the Mac "Explore in Apple Maps" and "Show streets" are small buttons in the map's lower left corner.
 
-## Photos in a reply (the owner's word, 2026-12-24)
+## Photos in a reply (all devices, the owner's word, 2026-12-24)
 
-Side by side, 12 apart, each in its own shape at one height (252 on the Mac, 214 on the iPad and the iPhone) with a message's corner and the rim, and no ground beside it. One wider than 88 % of the strip, or narrower than 140, is cut to that. The strip is at most 540 wide.
+A row to swipe, 8 apart; no arrows, no count (a mouse pulls it). Each photo is a card on a message's ground with a message's corner and the cards' rim around it, over the photo too: the photo at the top, edge to edge, in its own shape at one height (252 on the Mac, 214 on the iPad and the iPhone), and glued under it its title in the messages' size and its caption, small and grey, 16 in, 10 over, 13 under. The cards are of one height. One wider than 88 % of the conversation's column, or narrower than 140, is cut to that. The row begins where the bubbles do and runs on to both edges of the page, so a card is only cut where the page ends; it comes to rest with a card at the bubbles' edge. A press opens the photo.
 
 ## Files in the Mac's top bar (the owner's word, 2026-12-24)
 
@@ -92,7 +72,7 @@ A file that is pressed (in a reply, a photo, the right sidebar's Files, the bot'
 | In it | the kind's icon and the cross at the bar's icon size (20; the cross in a square of 28, 4 from the tab's upper and right edge), the name without its ending, in the messages' size (15), between them (the whole name shows under the pointer); the cross is always there |
 | The one in front | the page's own ground and one with it, no line between them: upper corners 12, and at its foot it runs out to both sides into the page's edge with a corner of 14, all continuous; the page's rim goes round it |
 | The others | grey words on the bar; under the pointer a rounded fill (corner 12, continuous) that ends 4 above the page |
-| The page | a picture or the document's first page up to 760 wide, "Open" and "Show in folder" under it; a text file as text |
+| The page | a picture or the document's first page up to 760 wide; a text file as text (more in "A file's page") |
 | Highlights | the grey square under any sign of the bar and the two strips has a corner of 8, continuous. A tab's cross has a stronger one, seen on the page's ground too: 9 % of the text's colour on light, 17 % on dark, 24 % pressed |
 | Closing | the cross, the middle button, Command W; the tab before it comes to the front |
 | Keys | Control Tab and Control Shift Tab go through the tabs |

@@ -262,7 +262,6 @@
 /* The bot's five basic parts stand between its bubbles, on the conversation's own ground, from the bubbles' left edge. */
 .basic-reply { max-width: 100%; margin: 0; overflow-wrap: anywhere; font-size: var(--moss-font-size-body, 15px); line-height: 1.4; }
 .basic-reply small { display: block; font-size: var(--moss-font-size-caption); color: var(--muted); line-height: 1.4; }
-.basic-photos__footer > span { flex: 1; min-width: 0; }
 .basic-reply [data-moss-icon] { flex: none; }
 .basic-reply .cl-conv-ui__button:enabled { color: var(--cl-conv-ui-tone); border-color: var(--cl-conv-ui-edge); }
 /* A session or a link is a block of its own, one under the other as bubbles are and all of one width and one
@@ -282,17 +281,14 @@
 .basic-session__mark { flex: none; display: grid; place-items: center; width: 24px; height: 24px; }
 .basic-session > [data-moss-icon], .basic-session__mark { color: var(--muted); }
 .basic-session[data-missing] .basic-session__words { color: var(--muted); }
-.basic-photos { width: 540px; max-width: 100%; }
+/* Its room is the message's, never the row's own length. */
+.bubble-row--bot:has(.basic-photos), .basic-reply[data-part="photos"] { width: 100%; }
+.basic-photos { width: 100%; contain: inline-size; }
 .basic-photos__track {
-  display: flex;
-  position: relative;
-  gap: 12px;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  overscroll-behavior-x: contain;
+  display: flex; position: relative; gap: 8px; box-sizing: border-box; margin-inline: calc(-1 * var(--before, 0px)) calc(-1 * var(--after, 0px)); padding-inline: var(--before, 0px) var(--rest, 0px);
+  overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: var(--before, 0px) var(--rest, 0px); scrollbar-width: none; overscroll-behavior-x: contain; user-select: none;
 }
-@media (prefers-reduced-motion: no-preference) { .basic-photos__track { scroll-behavior: smooth; } }
+.basic-photos__track[data-pulled] { scroll-snap-type: none; }
 /* The map and a block for each place, as links are: its number, its name, one line under it, and the way to a maps app. */
 .basic-map { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: 340px; max-width: 100%; }
 .basic-map__more { position: absolute; left: 8px; bottom: 8px; z-index: 2; display: flex; flex-wrap: wrap; gap: 4px; }
@@ -309,12 +305,14 @@
 .basic-place[data-picked] .basic-place__number { background: var(--cl-conv-ui-accent); color: var(--cl-conv-ui-ink); }
 .basic-photos__open:focus-visible { outline-offset: -4px; }
 /* Each photo has its own shape at one height; only a very wide or a very narrow one is cut. */
-.basic-photos__open { flex: none; box-sizing: border-box; min-width: 140px; max-width: 88%; height: 252px; scroll-snap-align: center; padding: 0; border: 1px solid var(--card-rim); border-radius: 20px; color: var(--text); background: var(--field); overflow: hidden; }
-.basic-photos__open:only-child { max-width: 100%; }
-.basic-photos__open img { display: block; min-width: 100%; max-width: 100%; height: 100%; object-fit: cover; }
-.basic-photos__footer { display: flex; align-items: center; gap: 8px; padding-block-start: 12px; }
-.basic-photos__footer button, .basic-map__zoom button, .basic-map__pin { width: 32px; height: 32px; border-radius: 50%; font-size: 18px; border: 1px solid var(--line-strong); color: var(--text); background: var(--surface); }
-.basic-photos__footer button, .basic-map__zoom button { display: grid; place-items: center; padding: 0; }
+/* A card: the photo in its own shape, glued under it its words, on a message's ground and with its corner. */
+.basic-photos__open::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--card-rim); border-radius: inherit; corner-shape: inherit; pointer-events: none; }
+.basic-photos__open { position: relative; flex: none; display: flex; flex-direction: column; box-sizing: border-box; width: min-content; scroll-snap-align: start; padding: 0; border: 0; border-radius: 24px; color: var(--bot-text); background: var(--bot-bg); font: inherit; text-align: start; overflow: hidden; }
+.basic-photos__open > img { display: block; width: auto; min-width: 140px; max-width: calc(var(--room, 768px) * 0.88); height: 252px; object-fit: cover; }
+.basic-photos__none { display: grid; place-items: center; width: 252px; height: 252px; color: var(--muted); }
+.basic-photos__words { display: block; padding: 10px 16px 13px; }
+.basic-map__zoom button, .basic-map__pin { width: 32px; height: 32px; border-radius: 50%; font-size: 18px; border: 1px solid var(--line-strong); color: var(--text); background: var(--surface); }
+.basic-map__zoom button { display: grid; place-items: center; padding: 0; }
 .basic-map__view {
   box-sizing: border-box;
   border: 1px solid var(--card-rim);

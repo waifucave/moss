@@ -1,4 +1,4 @@
-import { useContext, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { safeLink, targetOf } from "../../../../../plugins/moss/plugins/conversation/client/links";
@@ -71,57 +71,62 @@ function Places({ places }: { places: Place[] }) {
   </div>;
 }
 
+/** Photos side by side to swipe through, each a card on a bubble's ground: the photo, and its words right under it. The row runs on to both
+ *  edges of the page, so a card is only cut where the page ends. */
 function Photos({ photos, message, bot }: { photos: Photo[]; message: Message; bot: string }) {
-  const [index, setIndex] = useState(0);
   const [missing, setMissing] = useState(false);
-  const i = Math.min(index, photos.length - 1);
-  const photo = photos[i]!;
-  const file = message.files?.find(f => f.n === photo.file && f.kind === "image");
-  const title = photo.title ?? file?.name ?? "Photo";
   const strip = useRef<HTMLDivElement>(null);
   const preview = useContext(FilePreview);
-  /** The strip moves to a photo the buttons chose: what passes on the way isn't chosen. */
-  const going = useRef(false);
-  const go = (n: number) => {
-    const next = (n + photos.length) % photos.length;
-    setMissing(false); setIndex(next);
-    const el = strip.current;
-    const slide = el?.children[next] as HTMLElement | undefined;
-    if (!el || !slide || !el.scrollTo) return;
-    const left = Math.min(el.scrollWidth - el.clientWidth, Math.max(0, slide.offsetLeft - (el.clientWidth - slide.clientWidth) / 2));
-    going.current = Math.abs(left - el.scrollLeft) > 1;
-    el.scrollTo({ left });
+  useLayoutEffect(() => {
+    const el = strip.current, page = el?.closest<HTMLElement>(".messages, .file-talk"), at = el?.parentElement;
+    if (!el || !page || !at || typeof ResizeObserver !== "function") return;
+    const lay = (): void => {
+      const p = page.getBoundingClientRect(), a = at.getBoundingClientRect();
+      if (a.width === 0) return;
+      el.style.setProperty("--before", `${Math.max(0, a.left - p.left)}px`);
+      el.style.setProperty("--after", `${Math.max(0, p.right - a.right)}px`);
+      el.style.setProperty("--room", `${a.width}px`);
+      // The last card comes to rest at the end of the conversation's column.
+      const column = at.closest(".messages__block")?.getBoundingClientRect() ?? a;
+      el.style.setProperty("--rest", `${Math.max(0, p.right - column.right)}px`);
+    };
+    lay();
+    const seen = new ResizeObserver(lay);
+    // The page's own size: its column can stay as wide as it is while the page around it changes.
+    seen.observe(page, { box: "border-box" });
+    seen.observe(at);
+    return () => seen.disconnect();
+  }, []);
+  /** A mouse has no swipe of its own: it pulls the row. */
+  const pull = useRef<{ x: number; left: number; moved: boolean } | undefined>(undefined);
+  const open = async (item: Photo): Promise<void> => {
+    const image = message.files?.find(f => f.n === item.file && f.kind === "image");
+    if (image !== undefined && preview !== undefined) { preview({ ...image, ...(message.seq !== undefined ? { seq: message.seq } : {}) }); return; }
+    if (image?.seq === undefined) return;
+    const result = await bridge().openReplyFile?.(bot, image.seq, item.file, "open").catch(() => undefined);
+    setMissing(result?.ok !== true);
   };
-  return <div className="basic-photos" role="group" aria-label="Photos" onKeyDown={e => {
-    if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); go(i + (e.key === "ArrowRight" ? 1 : -1)); }
-  }}>
-    <div className="basic-photos__track" ref={strip} onScrollEnd={() => { going.current = false; }} onScroll={e => {
-      const el = e.currentTarget, room = el.scrollWidth - el.clientWidth;
-      if (going.current || room <= 0) return;
-      // The photos have widths of their own: the point that is looked at runs from the strip's start to its end as it is scrolled.
-      const at = el.scrollLeft + el.clientWidth * Math.min(1, Math.max(0, el.scrollLeft / room));
-      const next = [...el.children].findLastIndex((c) => (c as HTMLElement).offsetLeft <= at);
-      if (next >= 0 && next !== i) { setMissing(false); setIndex(next); }
-    }}>
+  return <div className="basic-photos" role="group" aria-label="Photos">
+    <div className="basic-photos__track" ref={strip}
+      onPointerDown={e => { if (e.pointerType === "mouse" && e.button === 0) pull.current = { x: e.clientX, left: e.currentTarget.scrollLeft, moved: false }; }}
+      onPointerMove={e => {
+        const p = pull.current;
+        if (p === undefined || (!p.moved && Math.abs(e.clientX - p.x) < 5)) return;
+        if (!p.moved) { p.moved = true; e.currentTarget.setPointerCapture(e.pointerId); e.currentTarget.dataset.pulled = ""; }
+        e.currentTarget.scrollLeft = p.left - (e.clientX - p.x);
+      }}
+      onPointerUp={e => { const el = e.currentTarget, p = pull.current; delete el.dataset.pulled; if (p?.moved !== true) pull.current = undefined; }}
+      onPointerCancel={e => { delete e.currentTarget.dataset.pulled; pull.current = undefined; }}
+      onClickCapture={e => { if (pull.current?.moved === true) { e.preventDefault(); e.stopPropagation(); } pull.current = undefined; }}>
       {photos.map((item, n) => {
-        const image = message.files?.find(f => f.n === item.file && f.kind === "image");
-        const label = item.title ?? image?.name ?? "Photo";
-        return <button className="basic-photos__open" type="button" key={n} aria-label={n === i ? `Open ${label}` : `Show ${label}`} onClick={async e => {
-          if (!e.nativeEvent.isTrusted) return;
-          if (n !== i) { go(n); return; }
-          if (image !== undefined && preview !== undefined) { preview({ ...image, ...(message.seq !== undefined ? { seq: message.seq } : {}) }); return; }
-          if (image?.seq === undefined) return;
-          const result = await bridge().openReplyFile?.(bot, image.seq, item.file, "open").catch(() => undefined);
-          if (!result?.ok) setMissing(true);
-        }}>{image?.preview ? <img alt={label} src={image.preview} /> : "Photo unavailable"}</button>;
+        const image = message.files?.find(f => f.n === item.file && f.kind === "image"), label = item.title ?? image?.name ?? "Photo";
+        return <button className="basic-photos__open" type="button" key={n} aria-label={[`Open ${label}`, item.caption].filter(Boolean).join(", ")} onClick={e => { if (e.nativeEvent.isTrusted) void open(item); }}>
+          {image?.preview ? <img alt="" src={image.preview} draggable={false} /> : <span className="basic-photos__none">Photo unavailable</span>}
+          {item.title !== undefined || item.caption !== undefined ? <span className="basic-photos__words">{item.title}{item.caption && <small>{item.caption}</small>}</span> : null}
+        </button>;
       })}
     </div>
     {missing && <small role="alert">Couldn’t open this photo.</small>}
-    <div className="basic-photos__footer">
-      <span aria-live="polite"><strong>{title}</strong>{photo.caption && <small>{photo.caption}</small>}</span>
-      {photos.length > 1 && <><button type="button" aria-label="Previous photo" onClick={() => go(i-1)}><MossIcon name="chevron-left" size={18} /></button>
-        <small>{i+1} / {photos.length}</small><button type="button" aria-label="Next photo" onClick={() => go(i+1)}><MossIcon name="chevron-right" size={18} /></button></>}
-    </div>
   </div>;
 }
 

@@ -101,75 +101,57 @@ struct BasicReplyView: View {
     }
 }
 
-/// Photos side by side, each of its own shape at one height with a message's corner and the rim; only a very wide or a very narrow one is
-/// cut. Under them the name of the one that is looked at, and the way to the others.
+/// Photos side by side to swipe through, each a card on a bubble's ground: the photo in its own shape, and its words right under it. The
+/// row runs on past the conversation's column, so a card is only cut where the page ends.
 private struct BasicPhotos: View {
     typealias Row = BasicPart.Item
     let rows: [Row], files: [ChatReplyFile], openFile: ((ChatReplyFile) -> Void)?
-    @State private var position = ScrollPosition(idType: Int.self)
-    @State private var at = 0
-    /// The strip moves to a photo the buttons chose: what passes on the way isn't chosen.
-    @State private var going = false
-    private static let high: CGFloat = 214, gap: CGFloat = 12, widest: CGFloat = 540
+    private static let high: CGFloat = 214, gap: CGFloat = 8
 
     private func picture(_ row: Row) -> (file: ChatReplyFile, image: UIImage)? {
         guard let file = files.first(where: { $0.n == row.file && $0.picture }), let bytes = file.preview.flatMap({ Data(base64Encoded: $0) }), let image = UIImage(data: bytes) else { return nil }
         return (file, image)
     }
-    private nonisolated static func width(_ shape: CGFloat, of all: Int, in room: CGFloat) -> CGFloat { max(min(140, room), min(high * shape, all == 1 ? room : room * 0.88)) }
+    private nonisolated static func width(_ shape: CGFloat, in room: CGFloat) -> CGFloat { max(min(140, room), min(high * shape, room * 0.88)) }
 
     var body: some View {
-        let shown = rows.map(picture), shapes = shown.map { p in p.map { $0.image.size.width / max(1, $0.image.size.height) } ?? 1 }, count = rows.count
-        VStack(alignment: .leading, spacing: 10) {
-            ScrollView(.horizontal) {
-                HStack(spacing: Self.gap) {
-                    ForEach(rows.indices, id: \.self) { i in
-                        Group {
-                            if let (file, image) = shown[i] {
-                                Button { openFile?(file) } label: {
-                                    Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }.clipped().contentShape(.rect)
-                                }
-                                .buttonStyle(.plain).accessibilityLabel(rows[i].title ?? file.name)
-                            } else { Text("Photo unavailable").foregroundStyle(BasicReplyView.detailColor).frame(maxHeight: .infinity) }
-                        }
-                        .frame(height: Self.high)
-                        .containerRelativeFrame(.horizontal) { room, _ in Self.width(shapes[i], of: count, in: room) }
-                        .background(Theme.softButton, in: BubbleRim.shape).clipShape(BubbleRim.shape).bubbleRim()
-                        .id(i)
-                    }
-                }.scrollTargetLayout()
-            }
-            .scrollTargetBehavior(.viewAligned(limitBehavior: .always, anchor: .center))
-            .scrollIndicators(.hidden)
-            .scrollPosition($position, anchor: .center)
-            .onScrollGeometryChange(for: Int.self) { g in
-                // The photos have widths of their own: the point that is looked at runs from the strip's start to its end as it is scrolled.
-                let room = g.contentSize.width - g.containerSize.width, x = g.contentOffset.x
-                guard room > 0 else { return 0 }
-                let point = x + g.containerSize.width * min(1, max(0, x / room))
-                var left: CGFloat = 0, found = 0
-                for i in 0..<count { if left <= point { found = i }; left += Self.width(shapes[i], of: count, in: g.containerSize.width) + Self.gap }
-                return found
-            } action: { _, now in if !going { at = now } }
-            .onScrollPhaseChange { _, phase in if phase == .idle || phase == .interacting { going = false } }
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    if let title = rows[at].title { Text(verbatim: title).font(.headline) }
-                    if let caption = rows[at].caption { Text(verbatim: caption).font(.subheadline).foregroundStyle(BasicReplyView.detailColor) }
-                }
-                Spacer()
-                if count > 1 {
-                    Button { go((at + count - 1) % count) } label: { MossGlyph(.chevronLeft, size: 20) }.accessibilityLabel("Previous photo")
-                    Text("\(at + 1) / \(count)").font(.caption.monospacedDigit())
-                    Button { go((at + 1) % count) } label: { MossGlyph(.chevronRight, size: 20) }.accessibilityLabel("Next photo")
-                }
-            }.buttonStyle(.bordered)
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: Self.gap) { ForEach(rows.indices, id: \.self) { i in card(rows[i], picture(rows[i])) } }
+                .fixedSize(horizontal: false, vertical: true)
+                .scrollTargetLayout()
         }
-        .frame(maxWidth: Self.widest, alignment: .leading)
+        .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
-    private func go(_ to: Int) {
-        going = true
-        at = to
-        withAnimation { position.scrollTo(id: to, anchor: .center) }
+
+    private func card(_ row: Row, _ shown: (file: ChatReplyFile, image: UIImage)?) -> some View {
+        let shape = shown.map { $0.image.size.width / max(1, $0.image.size.height) } ?? 1
+        return Button { if let file = shown?.file { openFile?(file) } } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                Group {
+                    if let image = shown?.image { Color.clear.overlay { Image(uiImage: image).resizable().scaledToFill() }.clipped() }
+                    else { Text("Photo unavailable").foregroundStyle(BasicReplyView.detailColor).frame(maxWidth: .infinity, maxHeight: .infinity) }
+                }
+                .frame(height: Self.high)
+                if row.title != nil || row.caption != nil {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let title = row.title { Text(verbatim: title).font(.body) }
+                        if let caption = row.caption { Text(verbatim: caption).font(.footnote).foregroundStyle(Theme.subtle) }
+                    }
+                    .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, ChatRhythm.horizontal).padding(.top, 10).padding(.bottom, ChatRhythm.vertical)
+                }
+            }
+            .containerRelativeFrame(.horizontal, alignment: .leading) { room, _ in Self.width(shape, in: room) }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background(Theme.botBubble)
+            .clipShape(.rect(cornerRadius: ChatRhythm.radius, style: .continuous))
+            .cardRim(ChatRhythm.radius)
+            .contentShape(.rect(cornerRadius: ChatRhythm.radius))
+        }
+        .buttonStyle(.plain).disabled(shown == nil)
+        .accessibilityLabel([row.title ?? shown?.file.name ?? "Photo", row.caption].compactMap { $0 }.joined(separator: ", "))
     }
 }
