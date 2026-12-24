@@ -83,9 +83,7 @@ jobs:
       matrix:
         os: [macos-latest, ubuntu-latest]
         scale: [1, 2]
-        flags: ["", "--disable-gpu-vsync --disable-frame-rate-limit"]
-        exclude:
-          - { os: ubuntu-latest, flags: "--disable-gpu-vsync --disable-frame-rate-limit" }
+        flags: ["", "film"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -104,4 +102,5 @@ jobs:
           exe="$pkg/dist/$(cat "$pkg/path.txt")"
           run="" ; more=""
           if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends xvfb xauth libgtk-3-0t64 libnss3 libasound2t64 libgbm1 >/dev/null; run="xvfb-run -a"; more="--no-sandbox"; else caffeinate -d -i -m -u -t 2400 & defaults write com.apple.universalaccess reduceMotion -bool false || true; defaults write com.apple.universalaccess reduceTransparency -bool false || true; system_profiler SPDisplaysDataType | grep -i "resolution\|chip\|refresh" || true; fi
-          $run "$exe" $more --force-device-scale-factor=${{ matrix.scale }} ${{ matrix.flags }} "$GITHUB_WORKSPACE/scripts/shard-bench/main.cjs" "$RUNNER_TEMP/bench/page.html"
+          if [ "${{ matrix.flags }}" = film ]; then export FILM=1; fi
+          $run "$exe" $more --force-device-scale-factor=${{ matrix.scale }} "$GITHUB_WORKSPACE/scripts/shard-bench/main.cjs" "$RUNNER_TEMP/bench/page.html"

@@ -1,5 +1,6 @@
 // The bench's page: MOSS Code's bar over a conversation, with marks in it drawn in one way (?way=…&marks=4&blur=1&fps=30).
 import { botLiveSVG, botSVG, makeBot } from "../../packages/plugin-sdk/src/ui/shards/shard-bots";
+import { onOneClock, paceOf } from "../../packages/plugin-sdk/src/ui/shards/one-clock";
 const q = new URLSearchParams(location.search);
 const way = q.get("way") ?? "was", marks = Number(q.get("marks") ?? 4), glass = q.get("blur") ?? "1", blur = glass === "1", fps = Number(q.get("fps") ?? 30), seed = q.get("seed") ?? "session-5", size = Number(q.get("size") ?? 16);
 const bot = makeBot(seed) as any;
@@ -24,6 +25,15 @@ const all = [...document.querySelectorAll<HTMLElement>(".m")];
 all.forEach((m, i) => {
   if (i >= marks || way === "still") { m.innerHTML = botSVG(bot, { size, piece: "currentColor" }); return; }
   if (way === "was") { m.innerHTML = botLiveSVG(bot, { id: `s${i}`, size, mood: "idle", piece: "currentColor" }); return; }
+  // (The product's own: its pace, or the one asked for.)
+  if (way === "one-clock") { m.innerHTML = botLiveSVG(bot, { id: `s${i}`, size, mood: "idle", piece: "currentColor" }); const pace = q.has("fps") && fps > 0 ? fps : paceOf(bot, "idle", size, devicePixelRatio); if (pace !== undefined) onOneClock(m, pace); return; }
+  if (way === "film") {
+    // Two of the same, held: the first where it stands at the screen's pace, the second where the clock last put it.
+    m.innerHTML = botLiveSVG(bot, { id: `s${i}`, size, mood: "idle", piece: "currentColor" });
+    const an = m.getAnimations({ subtree: true }); an.forEach((a) => a.pause());
+    ((window as any).film ??= { seconds: bot.whole === "sway" ? 6.4 : bot.breathSeconds, pace: paceOf(bot, "idle", size, devicePixelRatio) ?? 60, whole: bot.whole, put: [] }).put.push((t: number) => { const f = (window as any).film; const at = i === 0 ? t : Math.floor(t * f.pace) / f.pace; an.forEach((a) => { a.currentTime = at * 1000; }); });
+    return;
+  }
   if (way === "layers") { layered(m).forEach((e, j) => e.animate([{ transform: at(j, 0) }, { transform: at(j, 1) }, { transform: at(j, 0) }], { duration: S, iterations: Infinity, easing: "linear", delay: -j * bot.staggerSeconds * 1000 }).effect!.updateTiming({}) ); m.querySelectorAll("svg").forEach((e) => e.getAnimations().forEach((a) => (a.effect as KeyframeEffect).setKeyframes([{ transform: at([...m.querySelectorAll("svg")].indexOf(e) - 1, 0), easing: "ease-in-out" }, { transform: at([...m.querySelectorAll("svg")].indexOf(e) - 1, 1), easing: "ease-in-out" }, { transform: at([...m.querySelectorAll("svg")].indexOf(e) - 1, 0) }]))); return; }
   if (way === "clock") { layered(m); return; }
   if (way === "strip") {
