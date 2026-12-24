@@ -76,8 +76,8 @@
     },
     {
       "name": "user.send",
-      "lets": "Send text the part chooses to any bot, any session (coding sessions too) or any `pill.target` entry, as the user, on any real click or key press inside its own frames (`useUserSend`); one send for one press, or one send after a press the app saw held and released, within 30 s of the release (hold-to-talk), the release of its own held key binding (`commands[].hold`) included, wherever the window's focus was",
-      "ok": "sends messages to your bots and sessions as you, with text it chooses, when you click or press a key in its window, or press its own key anywhere in MOSS Code's window, or up to 30 seconds after you let go",
+      "lets": "Send text the part chooses to any bot, any session (coding sessions too) or any `pill.target` entry, as the user, on any real click or key press inside its own frames (`useUserSend`); one send for one press, or one send after a press the app saw held and released, within 30 s of the release (hold-to-talk), the release of its own held key binding (`commands[].hold`) included, wherever the window's focus was; or, on one press, open a talk to one session (`useTalk`): until it ends its host half sends that session what it hears the user say (`talks`), as the user",
+      "ok": "sends messages to your bots and sessions as you, with text it chooses, when you click or press a key in its window, or press its own key anywhere in MOSS Code's window, or up to 30 seconds after you let go; and, while a talk you opened with a press is on, sends that one session what it hears you say",
       "warns": true
     },
     {
@@ -3390,6 +3390,18 @@
       "where": "both"
     },
     "routines.fire": {
+      "where": "host"
+    },
+    "talks.say": {
+      "capability": "user.send",
+      "where": "host"
+    },
+    "talks.close": {
+      "capability": "user.send",
+      "where": "host"
+    },
+    "talks.watch": {
+      "capability": "user.send",
       "where": "host"
     },
     "computers.list": {

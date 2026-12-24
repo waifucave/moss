@@ -7,7 +7,7 @@
 // single-use token the core issued) or a part inside its parent's document (inline, same layer). The main process
 // binds each document to its frame, so a layer can only resolve spots its own entries declare and only mount what the
 // core chose.
-import type { ShellAccount, ShellApp, ShellState, ShellTarget } from "../api/plugin-api";
+import type { OpenTalk, ShellAccount, ShellApp, ShellState, ShellTarget } from "../api/plugin-api";
 import type { SealedLook } from "../api/ui-api";
 import type { TokenValue } from "../catalogs/tokens";
 import type { StringTable } from "./strings";
@@ -441,6 +441,8 @@ export interface LayerBridge {
   /** The user's own words from a `moss` surface's part, inside the key press or click that sends (`useUserSend`):
    *  the core carries them to the daemon as `user.send` only after it saw that input come to this window. */
   userSend(mount: string, to: UserSendTarget, message: { text: string; wait?: true; images?: readonly { mediaType: string; data: Uint8Array }[]; files?: readonly { name: string; data: Uint8Array }[] }): Promise<{ seq?: number }>;
+  /** Opens a talk to one session (`useTalk`), inside the key press or click that asks for it, as `userSend` is. */
+  talk?(mount: string, session: string, environment?: string): Promise<{ talk: OpenTalk }>;
   /** Offers data for a drag from the part `mount`: a token to put in the drag's `DRAG_GRANT_TYPE`. */
   dragOffer(mount: string, offer: DragOffer): Promise<{ token: string } | { error: string }>;
   /** Claims a dropped grant for the part `mount`. */

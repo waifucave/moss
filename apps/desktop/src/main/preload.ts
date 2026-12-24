@@ -113,6 +113,7 @@ if (isRoot && location.pathname === "/menu.html") {
     // key press or click that came to another frame does not activate this one, so it can't unlock a gated call here.
     composer: (mount, op, args) => ipcRenderer.invoke("moss:composer", { mount, op, args, active: activated() }),
     userSend: (mount, to, message) => ipcRenderer.invoke("moss:user-send", { mount, to, message, active: activated() }),
+    talk: (mount, session, environment) => ipcRenderer.invoke("moss:talk", { mount, session, ...(environment !== undefined ? { environment } : {}), active: activated() }),
     shell: (mount, method, args) => ipcRenderer.invoke("moss:shell", { mount, method, args, active: activated() }),
     shellReport: (mount, report) => ipcRenderer.send("moss:shell-report", { mount, report }),
     sessionWindow: (mount, ask) => ipcRenderer.send("moss:session-window", { mount, ask }),

@@ -702,6 +702,21 @@ export interface SessionsApi {
   follow(session: string, listener: (event: Record<string, unknown>) => void, opts?: { since?: number }): Unsubscribe;
 }
 
+/** A talk that is open: the person speaks with `session`, which runs on `environment`, and this plugin listens. */
+export interface OpenTalk { id: string; session: string; environment: string; plugin: string; since: number; until: number }
+
+/** `user.send`, host halves only: the talks the person opened in a part of this plugin's, with a press (`useTalk`). While one is open the plugin sends that one
+ *  session what it hears the person say, as their messages; the engine and the person end it whatever the plugin does. */
+export interface TalksApi {
+  /** Hears this plugin's open talks, now and each time one begins or ends. */
+  watch(listener: (talks: OpenTalk[]) => void): Unsubscribe;
+  /** What the person said. `cut`: with it they talked over the agent's answer before: how much of that had sounded and what hadn't, where the voice can tell. The
+   *  engine tells the agent so, in its own words. `voice`, where a voice model talks with the person and hands work over: what it asks for, and what it said to them just
+   *  before; `text` is then still the person's own words. */
+  say(talk: string, words: { text: string; cut?: { heard?: string; unheard?: string }; voice?: { asks: string; said?: string } }): Promise<{ seq: number }>;
+  close(talk: string): Promise<void>;
+}
+
 /** The activity feed (spec revision 19, §3.6, G4), by kind: `activity.read.sessions` for code sessions,
  *  `activity.read.bots` for bots. States and names only, never words: a code session's `name` is its title. */
 export interface ActivityApi {
@@ -1338,6 +1353,7 @@ export interface PluginApi {
    *  `activity.read.bots`) and live pictures (`picture.read.sessions`, `picture.read.bots`) by kind. `pictures.publish`
    *  is a host half's alone, for a server whose manifest says `picture: true`. */
   readonly sessions?: SessionsApi;
+  readonly talks?: TalksApi;
   readonly activity?: ActivityApi;
   readonly pictures?: PicturesApi;
   /** In host halves, no capability: `currentCaller`, whose tool call the host half is serving. */

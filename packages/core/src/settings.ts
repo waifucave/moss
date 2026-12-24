@@ -669,6 +669,8 @@ export const Settings = z.object({
   }).optional(),
   /** MOSS's coding agent: what the branches MOSS names start with (none written: `moss/`). */
   coding: z.object({ branchPrefix: z.string().max(60).optional() }).optional(),
+  /** Talking with a session aloud (`talks/service.ts`). Off unless written here: the window doesn't show yet that it listens. Live. */
+  talks: z.object({ enabled: z.boolean().optional() }).optional(),
   toolTypes: z.object({
     coding: z.enum(["normal", "script"]).optional(),
     bots: z.record(z.string(), z.enum(["normal", "script"])).optional(),
