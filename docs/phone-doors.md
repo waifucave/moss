@@ -222,6 +222,8 @@ that computer, in the app's own window.
 - A revoke a phone itself asked for (`device.revoke` from the phone's own link) can still be answered by that same phone (the owner's
   decision, untouched) and at a computer. No OTHER phone may answer it, and the device it names never may.
 - The device the card names never gets it and never answers it, in every case.
+- Leaving is not a removal: when a phone itself asks to leave (`device.leave` over its own link), that phone may answer the card, and so may a
+  computer; no other phone sees it.
 - "A computer" is decided from the engine's own device registry, the kind recorded when the device paired (`desktop`, or `server`), and never
   from anything the answering device says about itself. A device the registry doesn't know, a phone, a browser and a cloud folder are not
   computers. The refusal is by the id of the answering device and by the id in a signed proof, so it holds whether the answer comes over

@@ -101,7 +101,7 @@ const allList = (ds: Daemon[], names: string[]) => waitFor(() => ds.every((d) =>
 
 for (const service of [false, true]) {
   describe(service ? "with the handshake" : "without a handshake", () => {
-    const start = async (...names: string[]): Promise<{ net: MemoryNetwork; ds: Daemon[]; hs?: FakeHandshake }> => {
+    const start = async (...names: string[]): Promise<{ net: MemoryNetwork; ds: [Daemon, Daemon, Daemon, Daemon]; hs?: FakeHandshake }> => {
       const net = new MemoryNetwork();
       let hs: FakeHandshake | undefined;
       if (service) {
@@ -111,11 +111,12 @@ for (const service of [false, true]) {
       }
       const ds: Daemon[] = [];
       for (const n of names) ds.push(await daemon(net, n, hs ? { hs } : {}));
-      return { net, ds, ...(hs ? { hs } : {}) };
+      // A row takes as many as it named.
+      return { net, ds: ds as unknown as [Daemon, Daemon, Daemon, Daemon], ...(hs ? { hs } : {}) };
     };
 
     test("a computer and a phone paired with one member are on every member's list, linked, and no other member asks", async () => {
-      const { net, ds: [a, b, c] } = await start("Studio", "Laptop", "Server") as { net: MemoryNetwork; ds: [Daemon, Daemon, Daemon] };
+      const { net, ds: [a, b, c] } = await start("Studio", "Laptop", "Server");
       await pair(a, b);
       await pair(a, c);
       const p = await daemon(net, "Phone", { kind: "phone", app: "moss" });
@@ -138,7 +139,7 @@ for (const service of [false, true]) {
     }, 40_000);
 
     test("a member that was off learns of a new device, and of a removal, when it is back", async () => {
-      const { ds: [a, b, c, d] } = await start("Studio", "Laptop", "Server", "Office") as { ds: [Daemon, Daemon, Daemon, Daemon] };
+      const { ds: [a, b, c, d] } = await start("Studio", "Laptop", "Server", "Office");
       await pair(a, b);
       await pair(a, c);
       await allList([a, b, c], ["Studio", "Laptop", "Server"]);
@@ -159,7 +160,7 @@ for (const service of [false, true]) {
     }, 40_000);
 
     test("two groups that pair are one, with no card for each hop", async () => {
-      const { ds: [a, b, c, d], hs } = await start("Studio", "Laptop", "Server", "Office") as { ds: [Daemon, Daemon, Daemon, Daemon]; hs?: FakeHandshake };
+      const { ds: [a, b, c, d], hs } = await start("Studio", "Laptop", "Server", "Office");
       await pair(a, b);
       await pair(c, d);
       await pair(b, c);
@@ -169,7 +170,7 @@ for (const service of [false, true]) {
     }, 40_000);
 
     test("a device nobody confirmed is refused", async () => {
-      const { ds: [a, b, x] } = await start("Studio", "Laptop", "Stranger") as { ds: [Daemon, Daemon, Daemon] };
+      const { ds: [a, b, x] } = await start("Studio", "Laptop", "Stranger");
       await pair(a, b);
       await x.links.registry.add({ id: idOf(a), name: "Studio", kind: "desktop", runsCore: true, publicKey: a.links.key.publicKeyBase64 }, { via: "terminal" });
       const got = await x.links.transport.connect(idOf(a)).catch((e: unknown) => e);
@@ -179,7 +180,7 @@ for (const service of [false, true]) {
     }, 20_000);
 
     test("a removed device that was off is told at the door, and what it brought in stays", async () => {
-      const { ds: [a, b, c] } = await start("Studio", "Laptop", "Server") as { ds: [Daemon, Daemon, Daemon] };
+      const { ds: [a, b, c] } = await start("Studio", "Laptop", "Server");
       await pair(b, a);
       await pair(b, c);
       await allList([a, b, c], ["Studio", "Laptop", "Server"]);
@@ -194,7 +195,7 @@ for (const service of [false, true]) {
     }, 40_000);
 
     test("a device that leaves is alone at once, the others drop it, and a new pairing with any one brings it back to all", async () => {
-      const { ds: [a, b, c] } = await start("Studio", "Laptop", "Server") as { ds: [Daemon, Daemon, Daemon] };
+      const { ds: [a, b, c] } = await start("Studio", "Laptop", "Server");
       await pair(a, b);
       await pair(a, c);
       await allList([a, b, c], ["Studio", "Laptop", "Server"]);
@@ -207,7 +208,7 @@ for (const service of [false, true]) {
     }, 40_000);
 
     test("a device that leaves while no other is on is alone at once; the others list it until they reach it, or remove it by hand", async () => {
-      const { ds: [a, b, c] } = await start("Studio", "Laptop", "Server") as { ds: [Daemon, Daemon, Daemon] };
+      const { ds: [a, b, c] } = await start("Studio", "Laptop", "Server");
       await pair(a, b);
       await pair(a, c);
       await allList([a, b, c], ["Studio", "Laptop", "Server"]);
@@ -223,7 +224,7 @@ for (const service of [false, true]) {
     }, 40_000);
 
     test("a computer on an older MOSS keeps the pairing it has, is told nothing of the group, and joins it once updated", async () => {
-      const { net, ds: [a, b], hs } = await start("Studio", "Laptop") as { net: MemoryNetwork; ds: [Daemon, Daemon]; hs?: FakeHandshake };
+      const { net, ds: [a, b], hs } = await start("Studio", "Laptop");
       await pair(a, b);
       const o = await daemon(net, "Older", { old: true, ...(hs ? { hs } : {}) });
       await pair(a, o);
@@ -238,7 +239,7 @@ for (const service of [false, true]) {
     }, 40_000);
 
     test("a device removed on one computer alone, before there was a group, stays out there and is shown as such, until the person adds it back", async () => {
-      const { net, ds: [], hs } = await start() as { net: MemoryNetwork; ds: []; hs?: FakeHandshake };
+      const { net, hs } = await start();
       const older = (name: string) => daemon(net, name, { old: true, ...(hs ? { hs } : {}) });
       const [a, b, c] = [await older("Studio"), await older("Laptop"), await older("Server")];
       await pair(a, b);

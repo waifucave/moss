@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
 import { catalogPointDecl } from "../../plugin-sdk/src/catalogs/index";
 import { FileSecretStore } from "../src/auth/secret-store";
+import { notifyingSecretStore, type NotifyingSecretStore } from "../src/sync/keys";
 import { Drivers } from "../src/bots/tests/fixtures";
 import { FakePluginRegistry } from "../src/contracts/fakes/plugin-registry";
 import { startDaemon, type RunningDaemon } from "../src/daemon";
@@ -50,12 +51,13 @@ async function rpc(path: string) {
 }
 
 
-type Engine = { daemon: RunningDaemon; home: string; app: Awaited<ReturnType<typeof rpc>> };
+type Engine = { daemon: RunningDaemon; home: string; app: Awaited<ReturnType<typeof rpc>>; keys: NotifyingSecretStore };
 
 async function engine(root: string, name: string, net: MemoryNetwork): Promise<Engine> {
   const home = join(root, name);
+  const keys = notifyingSecretStore(new FileSecretStore(join(home, "secrets.json")));
   const daemon = await startDaemon({
-    home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, appPeer: "none",
+    home, secrets: keys, agentProvider: null, appPeer: "none",
     links: {
       wire: (k) => net.endpoint(k.publicKey), handshake: null, publicTime: null,
       mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name, os: "macos" },
@@ -73,7 +75,7 @@ async function engine(root: string, name: string, net: MemoryNetwork): Promise<E
   const hello = await app.request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token: readFileSync(join(home, "run", "app.token"), "utf8"), clientName: "test-app", features: [] });
   expect(hello["error"]).toBeUndefined();
   expect((await app.request("events.subscribe", { areas: ["devices"] }))["error"]).toBeUndefined();
-  return { daemon, home, app };
+  return { daemon, home, app, keys };
 }
 
 const ok = async <T>(e: Engine, method: string, params?: unknown): Promise<T> => {
@@ -186,10 +188,26 @@ test("a third engine paired with one is one of all three: every list has them wi
   expect(c.daemon.mossParts.broker()!.cards()).toEqual([]);
   await until("Laptop linked with Server", async () => (await ok<{ devices: { name: string; online: boolean }[] }>(b, "device.list", {})).devices.find((d) => d.name === "Server")!.online);
 
+  // A key saved on each reaches the other, as on any of the person's environments.
+  await a.keys.set("exa-api-key", "dummy-from-studio");
+  await b.keys.set("web-search-api-key", "dummy-from-laptop");
+  await until("each key on both", async () => (await b.keys.get("exa-api-key")) === "dummy-from-studio" && (await a.keys.get("web-search-api-key")) === "dummy-from-laptop");
+
   const leaving = await ok<{ applied: boolean; card?: string }>(b, "device.leave", {});
   expect(leaving.applied).toBe(false);
   expect(await names(b)).toBe("Laptop,Server,Studio");
   await approve(b, leaving.card!);
   await until("Laptop alone", async () => (await names(b)) === "Laptop");
   for (const e of [a, c]) await until("Laptop off the others' lists", async () => (await names(e)) === "Server,Studio");
+  // It deletes the key it had from the others and keeps its own; theirs stay.
+  await until("the others' key gone from Laptop", async () => (await b.keys.get("exa-api-key")) === null);
+  expect(await b.keys.get("web-search-api-key")).toBe("dummy-from-laptop");
+  expect(await a.keys.get("exa-api-key")).toBe("dummy-from-studio");
+
+  // Paired again in the same run, with one of them: on every list, and the keys sync anew.
+  await pair(c, b);
+  for (const e of [a, b, c]) await until("all three on each list again", async () => (await names(e)) === "Laptop,Server,Studio");
+  await until("the others' key on Laptop again", async () => (await b.keys.get("exa-api-key")) === "dummy-from-studio");
+  await a.keys.set("exa-api-key", "dummy-newer");
+  await until("a change after it, on Laptop too", async () => (await b.keys.get("exa-api-key")) === "dummy-newer");
 });

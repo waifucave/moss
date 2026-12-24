@@ -193,6 +193,7 @@ export const REVOKE_WORDS = {
 /** What the card to leave says: on whichever device it is pressed, in one line. */
 export const LEAVE_WORDS = {
   computer: "It is alone at once and deletes the keys it has from the others. The others list it until they hear of it.",
+  phone: "It is out at once here, and on an environment that is off once that one hears of it.",
 } as const;
 
 export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodHandler> {
@@ -395,7 +396,12 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       requireUser(ctx, "leave their devices");
       // From a paired phone it is the phone that leaves: its removal, asked by itself.
       const phone = ctx.caller.kind === "user" && ctx.caller.device !== undefined ? registry.get(ctx.caller.device) : undefined;
-      if (phone !== undefined && phone.id !== registry.self().id) return (await methods[M.deviceRevoke.name]!({ id: phone.id }, ctx)) as ChangeResult;
+      if (phone !== undefined && phone.id !== registry.self().id) {
+        // Its own leaving, so it answers the card itself (or a computer does); no other phone sees it.
+        return confirmed(ctx, () => revokeDevice({ registry, ...deps.revoke }, phone.id, "left"), changeCard("device-revoke", verbs("Leave", "Stay"), "Leave your devices?", LEAVE_WORDS.phone, [
+          { label: "The device", value: phone.name, name: true }, { label: "What it is", value: deviceKindWords(phone.kind) },
+        ], undefined, { askedBy: phone.id }));
+      }
       if (deps.oneGroup === undefined) throw new MethodError(ERR.INVALID_REQUEST, "this environment has no other devices to leave");
       const others = registry.list().filter((d) => d.id !== registry.self().id);
       if (others.length === 0) throw new MethodError(ERR.INVALID_REQUEST, "this environment is with no other device");
@@ -553,7 +559,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
           // older MOSS shows its own.
           if ((linkOf(deps.transport, p.device)?.features ?? []).includes(LINK_FEATURE_ONE_GROUP)) {
             await link.request(MAIN_CHOOSE, { check: true });
-            return await confirmed(ctx, async () => { await link.request(MAIN_CHOOSE, { confirmed: true }, { timeoutMs: MAIN_CONFIRMED_MS }); }, mainCard(d.name, "Environment"));
+            return await confirmed(ctx, async () => { await link.request(MAIN_CHOOSE, { confirmed: true }, { timeoutMs: MAIN_CONFIRMED_MS }); }, mainCard(d.name, true));
           }
           return await link.request<ChangeResult>(MAIN_CHOOSE, {});
         } catch (err) {
@@ -692,10 +698,10 @@ function mustMain(deps: Pick<DevicesMethodsDeps, "main">): NonNullable<DevicesMe
 /** How long the chosen environment may take to become the main one: the bots' running turn ends first. */
 const MAIN_CONFIRMED_MS = 60_000;
 
-const mainCard = (name: string, label = "This environment"): ApprovalRequest => ({
-  kind: "change", origin: "user", computers: [], effect: "other", change: "main-computer", options: verbs("Make main"),
+const mainCard = (name: string, other = false): ApprovalRequest => ({
+  kind: "change", origin: "user", computers: [], effect: "other", change: "main-computer", options: verbs(other ? "Transfer" : "Make main"),
   // This computer's name is a row of its own, never a word inside the engine's title (the add card does the same).
-  fields: { title: { type: "text", text: "Make this the main environment?" }, detail: { type: "rows", rows: [{ label, value: name, name: true }] } },
+  fields: { title: { type: "text", text: other ? "Transfer main?" : "Make this the main environment?" }, detail: { type: "rows", rows: [{ label: other ? "To" : "This environment", value: name, name: true }] } },
 });
 
 /** Makes this computer the main one: at once from the user's terminal, otherwise once its card is approved. */

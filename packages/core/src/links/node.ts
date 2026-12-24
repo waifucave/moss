@@ -112,7 +112,7 @@ export interface DeviceLinks {
   /** The person's devices as one group: who belongs, for every member alike. */
   oneGroup?: OneGroup;
   /** Tells `fn` when this device is no longer with the person's others: it left, or was removed. `peer`: one it was with. */
-  onAlone(fn: (peer: string | undefined) => void): Unsubscribe;
+  onAlone(fn: (peer: string | undefined, how: "left" | "removed") => void): Unsubscribe;
   /** Tells `fn` when this device, after it left or was removed, has a computer of the person's again: what stopped syncing starts anew. */
   onBack(fn: () => void): Unsubscribe;
   /** Whether `peer`'s word that it removed this device means the person removed it: not while others of theirs still have it. */
@@ -505,7 +505,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     })
     : undefined;
 
-  const alone = new Listeners<string | undefined>();
+  const alone = new Listeners<{ peer: string | undefined; how: "left" | "removed" }>();
   // Out for now, until a computer is paired with it again: what syncs only among the person's devices stops, and starts anew then.
   let out = false;
   const back = new Listeners<void>();
@@ -555,8 +555,8 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
       signedIn: async () => (o.account ? (await o.account.accountId()) !== null : false),
       whereNow: () => ({ ...(local.relay ? { relay: local.relay } : {}), direct: local.direct }),
       onOut: (ids) => void endAfterCut(revokeOptions(), ids, o.clock.now()).catch(() => undefined),
-      onAlone: async (_how, had) => {
-        alone.emit(had[0]);
+      onAlone: async (how, had) => {
+        alone.emit({ peer: had[0], how });
         await endAfterCut({ ...revokeOptions(), removeGroupMember: async () => undefined }, registry.pairs().map((p) => p.peer).filter((id) => registry.get(id)?.revokedAt !== undefined), o.clock.now()).catch(() => undefined);
         await groups?.leave().catch(() => undefined);
       },
@@ -613,7 +613,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     key, boxKey, registry, wire, transport, pairing, ...(directory ? { directory } : {}),
     ...(accountDirectory ? { accountDirectory } : {}), ...(driver ? { driver } : {}), ...(main ? { main } : {}), clock: sharedClock,
     ...(groups ? { groups } : {}), ...(one ? { oneGroup: one } : {}), ...(memory ? { memory } : {}), revokeOptions,
-    onAlone: (fn) => alone.add(fn),
+    onAlone: (fn) => alone.add((a) => fn(a.peer, a.how)),
     onBack: (fn) => back.add(fn),
     removedBy: (peer) => one === undefined || !one.hasOthers(peer),
     onRevokedHere: (fn) => revokedHere.add((r) => fn(r.id, r.online)),
@@ -668,14 +668,17 @@ export type KeySyncDeps = Pick<KeySyncOptions, "named" | "isPluginSignIn" | "plu
  *  to `KeySync.origins` through `combineKeyOrigins`.) */
 export async function startKeySync(links: Pick<DeviceLinks, "key" | "transport" | "registry" | "clock"> & Partial<Pick<DeviceLinks, "onRevokedHere" | "onAlone" | "removedBy">>, o: KeySyncDeps): Promise<KeySync> {
   const parted = new Set<string>();
+  let left = false;
   const ks = await KeySync.start({
     ...o, self: links.key.id, key: links.key, transport: links.transport, registry: links.registry, now: () => links.clock.now(),
     rotations: () => links.registry.rotations(), ...(links.onRevokedHere ? { onRevokedHere: (fn) => links.onRevokedHere!(fn) } : {}),
+    leftItself: () => left,
     // Out for all of the person's devices, by a peer's word while no other member still has this one, or because it left itself.
     revokedByPeer: (peer) => parted.has(peer) || (links.transport.link(peer).revokedByPeer && links.removedBy?.(peer) !== false),
     onRevokedByPeer: (fn) => {
-      const offs = [links.transport.onRevokedByPeer(fn), links.onAlone?.((peer) => {
+      const offs = [links.transport.onRevokedByPeer(fn), links.onAlone?.((peer, how) => {
         if (peer === undefined) return;
+        left = how === "left";
         parted.add(peer);
         fn(peer);
       })];
