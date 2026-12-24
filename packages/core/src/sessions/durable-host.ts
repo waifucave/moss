@@ -1859,8 +1859,19 @@ export class DurableSessionHost implements SessionHost {
     delete lead.projectReports;
     this.#emitView(lead);
     for (const s of this.#sessions.values()) if (s.meta.project?.id === id) this.#detachMember(s);
-    this.projects.edit(id, { finishedAt: this.#clock.now() }, this.#clock.now());
+    this.#aboutProject(() => this.projects.edit(id, { finishedAt: this.#clock.now() }, this.#clock.now()));
   }
+
+  /** A change of what is said about a project that follows from what the person did to a session. That stands whatever state the
+   *  projects' file is in: one that can't be read is left as it is, and said once. */
+  #aboutProject(change: () => unknown): void {
+    try { change(); } catch (err) {
+      if (this.#projectsTold) return;
+      this.#projectsTold = true;
+      this.#warn(`sessions: the projects' file (settings/projects.json) can't be read or written (${(err as { code?: string }).code ?? (err instanceof Error ? err.name : "error")}); what was done to a session holds, the file is left as it is`);
+    }
+  }
+  #projectsTold = false;
 
   #detachMember(s: Hosted): void {
     const lead = s.meta.project?.id;
@@ -2013,7 +2024,7 @@ export class DurableSessionHost implements SessionHost {
       this.#approvals?.cancelSession(sid);
       this.forget(sid);
       // A project goes with its main session; a copy deleted here is only this environment's.
-      if (!s.copy) this.projects.put(sid, undefined);
+      if (!s.copy) this.#aboutProject(() => this.projects.put(sid, undefined));
       rmSync(sessionLogPath(this.#home, s.meta.bot, sid), { force: true });
       rmSync(sessionMetaPath(this.#home, s.meta.bot, sid), { force: true });
       out.push({ id: sid, ...(s.meta.bot === undefined ? {} : { bot: s.meta.bot }), kind: s.meta.kind });
@@ -2144,7 +2155,8 @@ export class DurableSessionHost implements SessionHost {
     s.meta = next;
     s.view = viewOfMeta(next, s.view.status, s.view.updatedAt, s.view.failure);
     // A project is called and pinned as its main session is.
-    if (next.project?.id === id && ("title" in edit || "pinned" in edit)) this.projects.edit(id, "title" in edit ? { name: next.title! } : { pinned: edit.pinned }, this.#clock.now());
+    const said = "title" in edit ? { name: next.title! } : "pinned" in edit ? { pinned: edit.pinned } : undefined;
+    if (next.project?.id === id && said !== undefined) this.#aboutProject(() => this.projects.edit(id, said, this.#clock.now()));
     this.#emitView(s);
     // Its side chats go into the archive and come back with it.
     if ("archived" in edit) for (const side of this.sideChats(id)) if ((side.archived ?? false) !== edit.archived) this.organize(side.id, edit);
