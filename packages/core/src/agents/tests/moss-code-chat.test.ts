@@ -346,12 +346,13 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
   }, 60_000);
 
   const sendOff = (prompt: string[], o: object = { run_in_background: false }) => call("Agent", { description: "Write the plan", prompt: prompt.join("\n"), subagent_type: "general-purpose", ...o });
-  const calls = (w: World, id: string) => w.host.history(id).flatMap((r) => (r.type === "driver" && r.event.type === "agent_tool_call" ? [r.event as { id: string; title: string; subagent?: string }] : []));
+  const calls = (w: World, id: string) => w.host.history(id).flatMap((r) => (r.type === "driver" && r.event.type === "agent_tool_call" ? [r.event as unknown as { id: string; title: string; subagent?: string }] : []));
 
   const rows = (w: World, id: string) => (w.host.get(id)?.subagents ?? []).map((a) => `${a.name} ${a.state}`).sort();
   /** With the session's list of tasks, as the engine has it. */
   const tasked = (url: string): World => {
-    const w: World = make(spawn, url, { durableHost: true }, { tasks: { started: (s, t, info) => w.host.taskStarted(s, t, info), ended: (s, t, failed) => w.host.taskEnded(s, t, failed), gone: (s) => w.host.tasksGone(s) } });
+    const host = () => w.host as unknown as DurableSessionHost;
+    const w: World = make(spawn, url, { durableHost: true }, { tasks: { started: (s, t, info) => host().taskStarted(s, t, info), ended: (s, t, failed) => host().taskEnded(s, t, failed), gone: (s) => host().tasksGone(s) } });
     return w;
   };
 

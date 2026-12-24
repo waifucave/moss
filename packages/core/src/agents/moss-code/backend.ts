@@ -95,7 +95,7 @@ export interface CodeAgentServed {
  *  person's answer), is added to these for a session MOSS runs when the core hands the question bridge (`questions`): never for
  *  the one-off served query, which has no session to show a card in. */
 export const MOSS_CODE_TOOLS: readonly string[] = [
-  "Bash", "Read", "Write", "Edit", "Glob", "Grep", "NotebookEdit", "Agent", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TaskOutput", "TaskStop",
+  "Bash", "Read", "Write", "Edit", "Glob", "Grep", "NotebookEdit", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TaskOutput", "TaskStop",
   "Monitor", "EnterPlanMode", "ExitPlanMode",
   ...(process.platform === "win32" ? ["PowerShell"] : []),
 ];
@@ -126,8 +126,8 @@ export const MOSS_CODE_QUIRKS: AgentQuirks = {
   progress: { countsChildProcesses: false },
   placement: "local",
   marks: [],
-  // The runtime's `Agent` tool, titled by its name (`toolTitleOf`) on the ACP wire
-  // (§9.5 "Subagents").
+  // The runtime's `Agent` tool, titled by its name (`toolTitleOf`) on the ACP wire: only the person's own sessions have it, so it is
+  // not in `MOSS_CODE_TOOLS` (§9.5 "Subagents").
   subagents: { toolNameAt: "title", tools: ["Agent", "Task"], name: ["description", "subagent_type"], model: "model" },
 };
 
@@ -804,7 +804,7 @@ export class MossCodeBackend implements AgentBackend {
     const deleteFile = chat === undefined || small ? undefined : chatDeleteTool(chat);
     const servedTools = [...(shellTools ?? []), ...(small ? [] : routing?.tools ?? []), ...(sendFile === undefined ? [] : [sendFile]), ...(deleteFile === undefined ? [] : [deleteFile])].filter((t) =>
       !spec.coordinating || ["Bash", "PowerShell", "exec_command", "write_stdin"].includes(t.name));
-    const nativeTools = spec.coordinating ? MOSS_CODE_TOOLS.filter((t) => ["Bash", "PowerShell", "TaskOutput", "TaskStop"].includes(t)) : (chat !== undefined ? chatTools(denyOs) : MOSS_CODE_TOOLS).filter((t) => t !== "Agent" || sendsAgents);
+    const nativeTools = spec.coordinating ? MOSS_CODE_TOOLS.filter((t) => ["Bash", "PowerShell", "TaskOutput", "TaskStop"].includes(t)) : [...(chat !== undefined ? chatTools(denyOs) : MOSS_CODE_TOOLS), ...(sendsAgents ? ["Agent"] : [])];
     const shellServer = servedTools.length === 0 ? undefined : coreToolsServer(() => servedTools);
     // The runtime's capability switch and its explicit built-in list must both offer exec.
     const script = !small && chat === undefined && spec.served !== true && deps.execTool?.(spec.bot) === true;
