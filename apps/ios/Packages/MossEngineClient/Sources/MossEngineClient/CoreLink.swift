@@ -170,6 +170,8 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func readEnvironments() async throws -> LinkGroup
     /// Whether this environment took it that the other key is this phone too; false: it doesn't know that key yet.
     func saySamePhone(_ other: LinkSamePhone) async throws -> Bool
+    /// Tells it which of its entries this phone had before it was paired anew (`keepReplaced`), once.
+    func sayReplaced() async throws
     func fetchCard(_ id: String) async throws -> ShownCard
     /// Follows a conversation live (`session.attach`): the newest place in its log.
     func attach(session: String, since: UInt64?) async throws -> UInt64
@@ -312,6 +314,10 @@ public protocol CoreLink: AnyObject, Sendable {
     var deviceID: String { get }
     /// Said with this core's key to an environment, over the link `first` proved: both are this phone's.
     func samePhone(computerId: String, first: String) throws -> LinkSamePhone
+    /// Said with this core's key, the one the phone had with an environment, as it is paired anew: the key with the id `new` takes its place there.
+    func replacedBy(computerId: String, new: String) throws -> LinkSamePhone
+    /// Kept in this core's store until that environment has taken it (`sayReplaced`).
+    func keepReplaced(computerId: String, _ said: LinkSamePhone) throws
     func sharePhonePairing(_ id: String) throws
     func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer
     func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink
@@ -325,6 +331,7 @@ public protocol CoreLink: AnyObject, Sendable {
 public extension ConnectionLink {
     func readEnvironments() async throws -> LinkGroup { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func saySamePhone(_ other: LinkSamePhone) async throws -> Bool { false }
+    func sayReplaced() async throws {}
     func reach() -> LinkReach { state() == .up ? .up : .trying }
     func tryAgain() { networkChanged() }
     func inFront(_ front: Bool) {}
@@ -334,6 +341,8 @@ public extension ConnectionLink {
 public extension CoreLink {
     var deviceID: String { "" }
     func samePhone(computerId: String, first: String) throws -> LinkSamePhone { throw LinkError.invalid("not offered") }
+    func replacedBy(computerId: String, new: String) throws -> LinkSamePhone { throw LinkError.invalid("not offered") }
+    func keepReplaced(computerId: String, _ said: LinkSamePhone) throws {}
     func pairedByCode(_ qr: String) throws -> LinkComputer? { nil }
     func sharePhonePairing(_ id: String) throws {}
     func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer { throw PairingError.unreachable }

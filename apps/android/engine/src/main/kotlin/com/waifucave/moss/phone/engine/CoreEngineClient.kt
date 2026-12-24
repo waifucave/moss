@@ -874,6 +874,7 @@ class CoreEngineClient(
         try {
             while (true) {
                 val (link, prefix) = lock.withLock { (conn ?: return) to activePrefix }
+                runCatching { link.sayReplaced() }
                 val now = try { link.readEnvironments() } catch (_: CoreException) { return }
                 take(now, prefix)
                 saySamePhone(now, link, prefix)
@@ -1037,9 +1038,10 @@ class CoreEngineClient(
     private suspend fun takePlace(qr: String, slot: HostSlot): Boolean =
         withCoreOf(slot.prefix) { c -> runCatching { c.pairedByCode(qr) }.getOrNull() != null }
 
-    /** Whether a link comes up within a few seconds; it stops waiting when the environment answers that it doesn't know it. */
+    /** Whether a link comes up; it stops waiting when the environment answers that it doesn't know it. As long as a pairing would try to reach it:
+     *  one that is only slow to answer is never paired anew. */
     private suspend fun comesUp(link: Connection): Boolean {
-        repeat(40) {
+        repeat(100) {
             when (link.state()) {
                 LinkState.UP -> return true
                 LinkState.UNPAIRED, LinkState.REVOKED, LinkState.CLOSED -> return false
@@ -1091,7 +1093,14 @@ class CoreEngineClient(
             hostIndex = updated
             withContext(Dispatchers.IO) {
                 HostIndex.save(store, updated)
-                for (old in earlier) runCatching { store.deletePrefix(old.prefix) }
+                for (old in earlier) {
+                    // Before it goes, the earlier key says that the new one takes its place there, so that the person sees one phone.
+                    runCatching {
+                        val had = openCore(old.prefix)
+                        try { pending.core.keepReplaced(mine.id, had.replacedBy(mine.id, pending.core.identity().deviceId)) } finally { had.shutdown(); had.destroy() }
+                    }
+                    runCatching { store.deletePrefix(old.prefix) }
+                }
             }
             val areas = listOf("approvals", "sessions", "bots", "devices", "computers", "screen", "activity")
             runCatching { sharePairing(pending.core, mine.id) }

@@ -886,6 +886,7 @@ public actor CoreEngineClient: EngineClient {
         repeat {
             learnsAgain = false
             let prefix = activePrefix
+            try? await conn.sayReplaced()
             guard let now = try? await conn.readEnvironments() else { return }
             await take(now, in: prefix)
             await saySamePhone(now, over: conn, in: prefix)
@@ -1058,9 +1059,10 @@ public actor CoreEngineClient: EngineClient {
         return held
     }
 
-    /// Whether a link comes up within a few seconds; it stops waiting when the environment answers that it doesn't know it.
+    /// Whether a link comes up; it stops waiting when the environment answers that it doesn't know it. As long as a pairing would try to reach it:
+    /// one that is only slow to answer is never paired anew.
     private func comesUp(_ link: ConnectionLink) async -> Bool {
-        for _ in 0..<40 {
+        for _ in 0..<100 {
             switch link.state() {
             case .up: return true
             case .unpaired, .revoked, .closed: return false
@@ -1106,7 +1108,14 @@ public actor CoreEngineClient: EngineClient {
         do {
             try saveHostIndex(idx)
             // Only once the list names the new pairing: a save that failed leaves the earlier one whole.
-            for old in earlier where !idx.slots.contains(where: { $0.prefix == old.prefix }) { try? factory.wipePrefix(old.prefix) }
+            for old in earlier where !idx.slots.contains(where: { $0.prefix == old.prefix }) {
+                // Before it goes, the earlier key says that the new one takes its place there, so that the person sees one phone.
+                if let (had, close) = try? borrowed(old.prefix) {
+                    if let said = try? had.replacedBy(computerId: c.id, new: pending.core.deviceID) { try? pending.core.keepReplaced(computerId: c.id, said) }
+                    await close()
+                }
+                try? factory.wipePrefix(old.prefix)
+            }
         } catch {}
         core = pending.core
         activePrefix = pending.prefix

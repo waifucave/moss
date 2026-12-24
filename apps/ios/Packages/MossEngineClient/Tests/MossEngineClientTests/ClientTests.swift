@@ -175,6 +175,9 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var said: [LinkSamePhone] = []
     var knowsKeys = true
     func saySamePhone(_ other: LinkSamePhone) async throws -> Bool { lock.withLock { said.append(other) }; return knowsKeys }
+    /// How often it was to say what the earlier keys said.
+    var replacedSaid = 0
+    func sayReplaced() async throws { lock.withLock { replacedSaid += 1 } }
     var attachSince: [UInt64?] = []
     func attach(session: String, since: UInt64?) async throws -> UInt64 {
         lock.withLock { attachSince.append(since) }
@@ -349,6 +352,9 @@ final class FakeCore: CoreLink, @unchecked Sendable {
     var deviceName: String { "iPhone" }
     var deviceID = "phone"
     func samePhone(computerId: String, first: String) throws -> LinkSamePhone { LinkSamePhone(publicKey: deviceID, sig: "\(computerId) \(first)") }
+    func replacedBy(computerId: String, new: String) throws -> LinkSamePhone { LinkSamePhone(publicKey: deviceID, sig: "\(computerId) \(new) for \(deviceID)") }
+    var kept: [String: [LinkSamePhone]] = [:]
+    func keepReplaced(computerId: String, _ said: LinkSamePhone) throws { kept[computerId, default: []].append(said) }
     func pairedComputers() throws -> [LinkComputer] { computers }
     func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink {
         if let refuses { throw refuses }
@@ -1378,6 +1384,7 @@ final class ClientTests: XCTestCase {
         let old = FakeCore(FakeConnection(), computers: [LinkComputer(id: "c_studio", name: "Studio", app: .moss, pairedAt: 1)])
         // The environment no longer knows the earlier pairing.
         old.conn.linkState = .unpaired
+        old.deviceID = "phone-before"
         shelf.cores[""] = old
         shelf.next = LinkComputer(id: "c_studio", name: "Studio", app: .moss, pairedAt: 2)
         let c = CoreEngineClient(factory: shelf.factory(codeOf: "c_studio"), app: .moss)
@@ -1390,6 +1397,10 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(hosts.map(\.name), ["Studio"])
         XCTAssertEqual(hosts.map(\.isActive), [true])
         XCTAssertEqual(shelf.wiped, [""], "the earlier pairing's keys go")
+        let made = try XCTUnwrap(shelf.cores.first { $0.key != "" }?.value)
+        XCTAssertEqual(made.kept, ["c_studio": [LinkSamePhone(publicKey: "phone-before", sig: "c_studio phone for phone-before")]], "the earlier key said which one takes its place")
+        made.conn.push(.up)
+        try await eventually { made.conn.replacedSaid == 1 }
         // The next start finds the new pairing.
         let next = CoreEngineClient(factory: shelf.factory(codeOf: "c_studio"), app: .moss)
         let found = await next.pairedComputer
