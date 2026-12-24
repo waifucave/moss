@@ -1026,7 +1026,7 @@ class CoreEngineClient(
         }
         val up = if (active) connection()?.let { comesUp(it) } == true else {
             withCoreOf(slot.prefix) { other ->
-                val mine = recordOf(slot, other) ?: return null
+                val mine = recordOf(slot, other) ?: return@withCoreOf false
                 val link = other.connect(mine.id, ConnectOptions(config.clientName, emptyList(), 15_000uL))
                 try { comesUp(link) } finally { link.disconnect() }
             }
