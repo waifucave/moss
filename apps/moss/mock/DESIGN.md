@@ -188,3 +188,7 @@ A pick makes no bubble of the person's: the bot's next message carries it over i
 Over the bubble that goes on from it, outside: an arrow (down, then right) and the words in quotation marks, 13 medium, grey, beginning 2 after where a bubble's words do; 10 over it, 4 under. The same for a quote (`>`) in a bot's reply. It has no bubble and no line at its side.
 
 To build: bots are no longer told of `choices` in a moss-bot block (one in an old message shows as a list); Android.
+
+## A file's card (all devices, the owner's word, 2026-12-24)
+
+Its kind's sign in red on a pale red square (Mac: 20 in 36, corner 12; iPad and iPhone: 22 in 40, corner 13), beside it the name, semibold in the messages' size, and under it the type, small and grey ("PDF", "Image"). As wide as the name needs, 220 at least; the ground and rim above ("Links in a reply"). No arrow at its end. One too big to be sent to a phone (over 64 MB) is the same card in grey, "Too large for this device" under its name, and a press does nothing. Android still says "Too large to fetch".

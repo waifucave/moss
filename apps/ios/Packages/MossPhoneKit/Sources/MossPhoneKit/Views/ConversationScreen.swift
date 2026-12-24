@@ -964,34 +964,45 @@ enum Linked {
     }
 }
 
-/// A file a message carries, as its own card: a tile for its kind, its name and what the engine says about it.
-struct FileCard: View {
-    let file: ChatFile
+/// A file in the conversation, as the desktop draws it: its kind's sign on a tinted square, its name, and under it its type, or why it can't
+/// be had here.
+struct FileBlock: View {
+    let name: String
+    /// It is bigger than what is sent to a phone: it stands grey, and a press does nothing.
+    var tooLarge = false
+    private var line: String {
+        if tooLarge { return "Too large for this device" }
+        let end = (name as NSString).pathExtension
+        return AttachmentSymbol.forName(name) == .image ? "Image" : end.isEmpty ? "File" : end.uppercased()
+    }
     var body: some View {
         HStack(spacing: 12) {
-            MossGlyph(AttachmentSymbol.forName(file.name))
-                .font(.title2).foregroundStyle(.primary)
-                .frame(width: 44, height: 44)
-                .background(Theme.softButton, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(file.name).font(.subheadline.weight(.semibold)).fadesWhenLong(wrapLines: 2)
-                Text(file.detail).font(.footnote).foregroundStyle(.secondary)
+            MossGlyph(AttachmentSymbol.forName(name), size: 22).foregroundStyle(tooLarge ? Theme.subtle : Theme.fileInk)
+                .frame(width: 40, height: 40)
+                .background(tooLarge ? Theme.softButton : Theme.fileGround, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).font(.body.weight(.semibold)).foregroundStyle(tooLarge ? Theme.subtle : .primary).fadesWhenLong(wrapLines: 1)
+                Text(line).font(.footnote).foregroundStyle(Theme.subtle)
             }
-            Spacer(minLength: 8)
-            MossGlyph(.downCircle, size: 23).foregroundStyle(.secondary).accessibilityHidden(true)
         }
-        .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
+        .padding(.leading, 13).padding(.trailing, ChatRhythm.horizontal + 2).padding(.vertical, 12)
+        .frame(minWidth: 220, alignment: .leading)
         .background(Theme.cardGround, in: BubbleRim.shape)
         .bubbleRim()
+        .contentShape(BubbleRim.shape)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("File: \(file.name), \(file.detail)")
+        .accessibilityLabel("File: \(name), \(line)")
     }
 }
 
-/// The files a reply showed, under its words: a picture from its preview inline, any other file as a chip with
-/// its name. A tap fetches the full file (`onOpen`); a `too_large` entry can't be fetched to a phone, so its
-/// chip says so and does nothing.
+/// A file a message carries.
+struct FileCard: View {
+    let file: ChatFile
+    var body: some View { FileBlock(name: file.name) }
+}
+
+/// The files a reply showed, under its words: a picture from its preview inline, any other file as a card. A tap fetches the full file
+/// (`onOpen`); a `too_large` entry can't be fetched to a phone, so its card says so and does nothing.
 struct ReplyFilesRow: View {
     let message: ChatMessage
     var onOpen: ((ChatReplyFile) -> Void)? = nil
@@ -999,38 +1010,23 @@ struct ReplyFilesRow: View {
         guard f.picture, let p = f.preview, let d = Data(base64Encoded: p) else { return nil }
         return UIImage(data: d)
     }
-    private func detail(_ f: ChatReplyFile) -> String {
-        if f.state == "too_large" { return f.name + " · Too large to fetch" }
-        guard let size = f.size else { return f.name }
-        let fmt = ByteCountFormatter(); fmt.countStyle = .file
-        return "\(f.name) · \(fmt.string(fromByteCount: size))"
-    }
     var body: some View {
         VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
             if let caption = message.replyCaption {
                 Text(caption).font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(message.files, id: \.n) { f in
+                let tooLarge = f.state == "too_large"
                 if let img = image(f) {
                     Button { onOpen?(f) } label: {
                         Image(uiImage: img).resizable().scaledToFit().frame(maxWidth: 280).clipShape(BubbleRim.shape).bubbleRim()
                     }
-                    .disabled(f.state == "too_large")
-                    .accessibilityLabel("Picture: \(detail(f))")
+                    .disabled(tooLarge)
+                    .accessibilityLabel(tooLarge ? "Picture: \(f.name), too large for this device" : "Picture: \(f.name)")
                 } else {
-                    Button { onOpen?(f) } label: {
-                        HStack(spacing: 8) {
-                            MossGlyph(f.picture ? .image : .file).foregroundStyle(.secondary)
-                            Text(detail(f)).font(.subheadline).fadesWhenLong(wrapLines: 1)
-                            Spacer(minLength: 8)
-                            MossGlyph(.downCircle, size: 23).foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
-                        .background(Theme.cardGround, in: BubbleRim.shape)
-                        .bubbleRim()
-                    }
-                    .disabled(f.state == "too_large")
-                    .accessibilityLabel("File: \(detail(f))")
+                    // Its greys are its own: the system would pale it once more.
+                    Button { onOpen?(f) } label: { FileBlock(name: f.name, tooLarge: tooLarge) }
+                        .buttonStyle(UndimmedButtonStyle()).disabled(tooLarge)
                 }
             }
         }
