@@ -237,9 +237,10 @@ internal fun KeysTabMore(model: SettingsModel, open: (HostPage) -> Unit) {
 
 @Composable
 private fun DevicesTab(model: SettingsModel, now: Long, open: (HostPage) -> Unit) {
-    HelpHeader("Paired devices", "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first.")
+    if (model.host.devices.any { it.isCaller }) HelpHeader("Your devices", "Your devices are one group: pair a new one with any of them and all have it. A device you remove, or that leaves, is out on all of them. The main environment runs your bots. Each change asks you on a card first.")
+    else HelpHeader("Paired devices", "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first.")
     SettingsGroup {
-        model.host.devices.forEach { d -> PageRow(d.name, deviceLine(d, now), if (d.isMain) "Main" else "", "settings-device-${d.id}") { open(HostPage.Device(d.id)) } }
+        model.host.devices.forEach { d -> PageRow(d.name, deviceLine(d, now), if (d.isMain) "Main" else if (d.isCaller) "This device" else "", "settings-device-${d.id}") { open(HostPage.Device(d.id)) } }
     }
 }
 
@@ -441,13 +442,28 @@ private fun DevicePage(id: String, model: SettingsModel, now: Long) {
         }
         HostNote(deviceLine(device, now) + if (device.isMain) " · Main" else "")
     }
-    val canBeMain = device.kind == HostDevice.Kind.Environment && !device.isMain
-    if (!canBeMain && device.isSelf) return HostNote(host.notes["device:$id"], Modifier.padding(horizontal = 16.dp))
+    val offers = device.offers(host.devices)
+    if (offers.isEmpty()) return HostNote(host.notes["device:$id"], Modifier.padding(horizontal = 16.dp))
+    val free = "device:$id" !in host.busy
+    var passing by remember(id) { mutableStateOf(false) }
     Spacer(Modifier.height(22.dp))
     SettingsGroup {
-        val free = "device:$id" !in host.busy
-        if (canBeMain) PressRow("Make main", "settings-device-main", enabled = free) { scope.launch { host.makeMain(device) } }
-        if (!device.isSelf) PressRow("Remove", "settings-device-remove", destructive = true, enabled = free) { scope.launch { host.remove(device) } }
+        if (HostDevice.Offer.MakeMain in offers) PressRow("Make main", "settings-device-main", enabled = free) { scope.launch { host.makeMain(device) } }
+        if (HostDevice.Offer.TransferMain in offers) PressRow("Transfer main", "settings-device-transfer", enabled = free) { passing = !passing }
+        if (HostDevice.Offer.Remove in offers) PressRow("Remove", "settings-device-remove", destructive = true, enabled = free) { scope.launch { host.remove(device) } }
+        if (HostDevice.Offer.Leave in offers) PressRow("Leave", "settings-device-leave", destructive = true, enabled = free) { scope.launch { host.leave(device) } }
         HostNote(host.notes["device:$id"])
+    }
+    if (!passing || HostDevice.Offer.TransferMain !in offers) return
+    Spacer(Modifier.height(22.dp))
+    SettingsSectionHeader("Which environment becomes the main one?")
+    SettingsGroup {
+        // One that is off can't be asked.
+        host.devices.filter { it.kind == HostDevice.Kind.Environment && !it.isMain }.forEach { next ->
+            PressRow(if (next.online) next.name else "${next.name} · Off", "settings-device-to-${next.id}", enabled = free && next.online) {
+                passing = false
+                scope.launch { host.makeMain(next, device) }
+            }
+        }
     }
 }

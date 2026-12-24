@@ -92,6 +92,7 @@ val PICTURES = listOf(
     host("secret-new", "tab-keys", "add-secret"),
     host("secret", "tab-keys", "secret-calendar"),
     host("devices", "tab-devices"),
+    host("devices|studio0000000001", "device-main"), host("devices|phone00000000003", "device-phone"),
     host("device", "tab-devices", "device-laptop0000000002"),
     host("voice", "tab-plugin:moss/voice"),
     host("plugins", "tab-plugins", code = true),
