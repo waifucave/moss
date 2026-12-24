@@ -403,6 +403,47 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     expect(drawn.filter((e) => e.type === "tool_call").map((e) => e.parentCallId)).toEqual([undefined, sent.id]);
   }, 60_000);
 
+  /** What the model has been told of ended work, in the conversation as it last got it, and what the person sees of it. */
+  const told = (api: ReturnType<typeof anthropic>, w: World, id: string) => [
+    JSON.stringify(api.asked.at(-1)!.messages).split("<task-notification>").length - 1,
+    projectRecords(w.host.history(id), { kind: "coding" } as never).filter((e) => e.type === "note" && (e as { text?: string }).text === "Background work finished").length,
+  ];
+  const quiet = () => new Promise((r) => setTimeout(r, 1_500));
+
+  test("one that ends after the turn is told once: one turn of its own, one line over it, and the next message brings it no second time", async () => {
+    const api = anthropic();
+    const w = tasked(api.url);
+    const { id } = await start(w, "hello");
+    await say(w, id, sendOff(["HOLD", "Look around."], {}));
+    const before = ends(w, id);
+    api.release();
+    await waitFor(() => ends(w, id) === before + 1 && w.host.get(id)?.status === "idle", "the turn that hears of it");
+    await quiet();
+    expect([ends(w, id), told(api, w, id)]).toEqual([before + 1, [1, 1]]);
+    await say(w, id, "And now?");
+    await quiet();
+    expect([ends(w, id), told(api, w, id)]).toEqual([before + 2, [1, 1]]);
+  }, 60_000);
+
+  commandTest("one that ends while a turn runs is told once: within that turn, with no turn after it", async () => {
+    const api = anthropic();
+    const w = tasked(api.url);
+    const { id } = await start(w, "hello");
+    await say(w, id, sendOff(["HOLD", "Look around."], {}));
+    const before = ends(w, id);
+    await w.host.sendUser(id, { text: call("Bash", { command: "sleep 5", description: "Wait a little" }), device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => calls(w, id).some((c) => c.title.startsWith("Bash") || c.title.includes("sleep")), "the command at work");
+    api.release();
+    await waitFor(() => rows(w, id)[0] === "Write the plan done", "the agent's end");
+    expect(ends(w, id)).toBe(before);
+    await waitFor(() => ends(w, id) > before && w.host.get(id)?.status === "idle", "the turn's end", 20_000);
+    await quiet();
+    expect([ends(w, id), told(api, w, id)]).toEqual([before + 1, [1, 0]]);
+    await say(w, id, "And now?");
+    await quiet();
+    expect([ends(w, id), told(api, w, id)]).toEqual([before + 2, [1, 0]]);
+  }, 60_000);
+
   test("one in the background is stopped by itself, from the list of tasks: it does nothing more, and the session goes on", async () => {
     const api = anthropic();
     const w = tasked(api.url);
