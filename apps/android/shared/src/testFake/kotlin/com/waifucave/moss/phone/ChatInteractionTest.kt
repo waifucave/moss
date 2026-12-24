@@ -295,8 +295,9 @@ class ChatInteractionTest {
     @Test fun tappingTheHeaderOpensTheBotsLookAndName() {
         chat()
         compose.onNodeWithTag("bot-top-title").performClick()
-        compose.onNodeWithText("Look").assertIsSelected()
+        compose.onNodeWithText("Customize").assertIsDisplayed()
         compose.onNodeWithTag("look-preview").assertIsDisplayed()
+        compose.onNodeWithText("Instructions").assertDoesNotExist()
     }
 
     @Test fun theRoutinesTabShowsOnlyThisBotsRoutines() {
@@ -338,11 +339,13 @@ class ChatInteractionTest {
         }
     }
 
-    @Test fun holdingTheHeaderOpensLook() {
+    @Test fun holdingTheHeaderOpensTheBotsSettingsWithoutItsLook() {
         chat()
         compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-        compose.onNodeWithText("Look").assertIsSelected()
-        compose.onNodeWithTag("look-preview").assertIsDisplayed()
+        compose.onNodeWithText("Conversation").assertIsSelected()
+        for (tab in listOf("Instructions", "Memory")) compose.onNodeWithText(tab).assertExists()
+        compose.onNodeWithText("Look").assertDoesNotExist()
+        compose.onNodeWithTag("look-preview").assertDoesNotExist()
         compose.onNodeWithText("This phone").assertDoesNotExist()
     }
 

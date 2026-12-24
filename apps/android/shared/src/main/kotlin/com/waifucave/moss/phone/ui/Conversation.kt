@@ -171,6 +171,8 @@ fun ConversationScreen(
     keyboardInsets: WindowInsets = WindowInsets.ime,
     hosted: Boolean = false,
     onBotSettings: (Bot) -> Unit = {},
+    /** A press on the bot's name: its look and its name; holding it opens the settings. */
+    onBotLook: (Bot) -> Unit = onBotSettings,
     onBell: (() -> Unit)? = null,
     onNewSession: (() -> Unit)? = null,
     onOpenSession: (SessionRow) -> Unit = {},
@@ -693,7 +695,7 @@ fun ConversationScreen(
             },
         )
     }
-    if (bot != null) BotTop(bot, mood, { onBotSettings(bot) }, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
+    if (bot != null) BotTop(bot, mood, { onBotLook(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
     else if (row != null) Column(if (showProject || sideWaits != null) Modifier.background(c.background) else Modifier) {
         ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, onBrowser = { model.watchModel()?.let(onBrowser) },
             onSideChats = if (beside?.of(row.id).isNullOrEmpty()) null else ({ sideChats = SideChatsAt(null) }))
@@ -730,7 +732,7 @@ private val BOT_CAPSULE_OVERLAP = 10.dp
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BotTop(bot: Bot, mood: FaceMood, settings: () -> Unit, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
+private fun BotTop(bot: Bot, mood: FaceMood, look: () -> Unit, settings: () -> Unit, bell: (() -> Unit)?, count: Int, browser: Boolean, onBack: () -> Unit, onBrowser: () -> Unit) {
     val c = MossTheme.colors
     Box(Modifier.fillMaxWidth().testTag("bot-top")) {
         Box(Modifier.fillMaxWidth().height(BOT_TOP_HEIGHT).padding(horizontal = 8.dp)) {
@@ -753,7 +755,7 @@ private fun BotTop(bot: Bot, mood: FaceMood, settings: () -> Unit, bell: (() -> 
             Column(
                 Modifier.align(Alignment.TopCenter).padding(top = 4.dp).testTag("bot-top-title")
                     .semantics(mergeDescendants = true) { heading(); contentDescription = bot.name }
-                    .combinedClickable(remember { MutableInteractionSource() }, null, onClickLabel = "Customize", onLongClickLabel = "Bot settings", onLongClick = settings, onClick = settings),
+                    .combinedClickable(remember { MutableInteractionSource() }, null, onClickLabel = "Customize", onLongClickLabel = "Bot settings", onLongClick = settings, onClick = look),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 // The whole shape is there; the name lies over its foot, which shines through it softly.

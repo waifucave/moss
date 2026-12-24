@@ -169,7 +169,8 @@ sealed class MossDest {
     data object Home : MossDest()
     data class Conversation(val bot: Bot, val target: String? = null) : MossDest()
     data object Search : MossDest()
-    data class Preferences(val bot: Bot) : MossDest()
+    /** A bot's settings; [look]: its look and name alone ("Customize"). */
+    data class Preferences(val bot: Bot, val look: Boolean = false) : MossDest()
     data object NeedsYou : MossDest()
     data object Settings : MossDest()
     data class Browser(val model: TabWatchModel) : MossDest()
@@ -405,6 +406,7 @@ fun MossApp(
                                                     privateClient = client,
                                                     botRow = bots.rows.firstOrNull { it.id == dest.bot.id },
                                                     onBotSettings = { stack.add(MossDest.Preferences(it)) },
+                                                    onBotLook = { stack.add(MossDest.Preferences(it, look = true)) },
                                                     onBell = { stack.add(MossDest.NeedsYou) },
                                                     onBrowser = { stack.add(MossDest.Browser(it)) })
                                             }
@@ -417,7 +419,7 @@ fun MossApp(
                                 opens = launch.screen == AppLaunch.Screen.cards) { stack.removeAt(stack.lastIndex) }
                             is MossDest.Preferences -> SettingsScreen(
                                 model = remember(dest.bot.id) { SettingsModel(client, appVersion(context), PhoneApp.moss, dest.bot, bots::savedLook) },
-                                appName = "MOSS", bot = bots.rows.firstOrNull { it.id == dest.bot.id }?.bot ?: dest.bot,
+                                appName = "MOSS", only = if (dest.look) "look" else null, bot = bots.rows.firstOrNull { it.id == dest.bot.id }?.bot ?: dest.bot,
                                 onUnpaired = {}, onBack = { stack.removeAt(stack.lastIndex) })
                             MossDest.Settings -> SettingsScreen(
                                 model = settings,

@@ -84,7 +84,7 @@ fun SettingsScreen(
     }
 
     // Above the screens that stand in for this one, so coming back finds the page that was open.
-    var page by remember(model) { mutableStateOf<String?>(when { only != null -> only; bot != null -> "look"; model.confirmingUnpair -> ""; else -> null }) }
+    var page by remember(model) { mutableStateOf<String?>(when { only != null -> only; bot != null -> "conversation"; model.confirmingUnpair -> ""; else -> null }) }
     var focus by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     /** The environment's own pages opened from a tab, the newest last. */
@@ -140,10 +140,12 @@ fun SettingsScreen(
     }
 
     // What the bot should do has a tab of its own, beside the settings list's.
-    val sections = if (bot == null) model.tabs else model.botTabs(bot.id).toMutableList().apply {
+    val sections = if (bot == null) model.tabs else if (only != null) model.botTabs(bot.id).filter { it.id == only } else model.botTabs(bot.id).filter { it.id != "look" }.toMutableList().apply {
         add(indexOfFirst { it.id.startsWith("plugin:") }.let { if (it < 0) size else it }, SettingsSectionGroup("instructions", "Instructions", emptyList()))
         add(indexOfFirst { it.id == "instructions" } + 1, SettingsSectionGroup("memory", "Memory", emptyList()))
     }
+    // A bot whose environment lists no settings of its conversation starts with what it should do.
+    if (bot != null && page == "conversation" && model.loadedSettings && sections.none { it.id == "conversation" }) LaunchedEffect(Unit) { page = "instructions" }
     var asking by remember(model) { mutableStateOf(false) }
     val current = sections.firstOrNull { it.id == page }
     val preview = if (bot != null && page == "look") current?.entries.orEmpty().fold(bot) { value, entry ->
@@ -165,11 +167,11 @@ fun SettingsScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
-                title = { NameText(top?.title(model) ?: bot?.name ?: if (page == "") "This phone" else if (page == "about") "About" else current?.title ?: "Settings", MossType.title, c.text) },
+                title = { NameText(top?.title(model) ?: (if (bot != null && only == "look") "Customize" else bot?.name) ?: if (page == "") "This phone" else if (page == "about") "About" else current?.title ?: "Settings", MossType.title, c.text) },
                 navigationIcon = {
                     Box(Modifier.padding(start = 8.dp)) {
                         if (nav != null && page == only && top == null) nav()
-                        else if (page == null && bot == null) RoundButton(MossIcon.Close.vector, "Close", onClick = onBack)
+                        else if (page == null && bot == null || bot != null && only != null) RoundButton(MossIcon.Close.vector, "Close", onClick = onBack)
                         else RoundButton(MossIcon.ArrowLeft.vector, "Back", onClick = back)
                     }
                 },
@@ -196,7 +198,7 @@ fun SettingsScreen(
             }
             if (bot != null) {
                 val index = sections.indexOfFirst { it.id == page }.coerceAtLeast(0)
-                ScrollableTabRow(selectedTabIndex = index, edgePadding = 12.dp, containerColor = c.grouped) {
+                if (only == null) ScrollableTabRow(selectedTabIndex = index, edgePadding = 12.dp, containerColor = c.background) {
                     sections.forEachIndexed { i, section ->
                         Tab(selected = index == i, onClick = { page = section.id }, text = { Text(section.title) })
                     }
