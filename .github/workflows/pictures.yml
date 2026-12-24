@@ -417,14 +417,6 @@ jobs:
         run: bun install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Draw it, and the README as GitHub shows it on this branch
-        working-directory: plugins/moss/plugins/shell
-        env:
-          MOSS_README_PAGE: https://github.com/${{ github.repository }}/tree/${{ github.sha }}
-        run: |
-          bun gallery/build.ts "$RUNNER_TEMP/site"
-          node node_modules/playwright/cli.js install chromium
-          node gallery/readme.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/readme"
       - name: Electron for MOSS, background-only
         working-directory: apps/moss
         run: |
@@ -437,6 +429,14 @@ jobs:
         env:
           MOSS_RENDER_SCENES: readme-chat
         run: MOSS_UI_LOCAL_ELECTRON="$RUNNER_TEMP/bg-electron/Electron.app/Contents/MacOS/Electron" bun run scripts/render.ts "$RUNNER_TEMP/readme" --2x
+      - name: Draw MOSS Code's window, and the README as GitHub shows it on this branch
+        working-directory: plugins/moss/plugins/shell
+        env:
+          MOSS_README_PAGE: https://github.com/${{ github.repository }}/tree/${{ github.sha }}
+        run: |
+          bun gallery/build.ts "$RUNNER_TEMP/site"
+          node node_modules/playwright/cli.js install chromium
+          node gallery/readme.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/readme"
       - name: Print it
         if: ${{ !cancelled() }}
         run: PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/readme" readme-code
