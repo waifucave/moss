@@ -321,6 +321,8 @@ public protocol CoreLink: AnyObject, Sendable {
     func sharePhonePairing(_ id: String) throws
     func joinPhonePairing(_ id: String, app: LinkApp) async throws -> LinkComputer
     func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink
+    /// Pairs again by the key this store has with that environment; refused when that key is out, or by an older MOSS.
+    func pairAgain(qr: String, app: LinkApp) async throws -> PairingLink
     func connect(computerId: String, clientName: String, areas: [String]) async throws -> ConnectionLink
     /// The environment a code names, when this core is paired with it: where it is now is taken from the code.
     func pairedByCode(_ qr: String) throws -> LinkComputer?

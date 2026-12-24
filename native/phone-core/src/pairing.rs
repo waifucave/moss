@@ -339,12 +339,8 @@ fn reason_of(m: &Cbor) -> String {
 }
 
 /// Dials the computer the QR names and runs the exchange up to the words.
-pub async fn begin(ep: &iroh::Endpoint, identity: Arc<Identity>, storage: Arc<dyn SecretStorage>, qr: &str, app: PhoneApp, relays: Vec<String>, open: OpenPairing) -> Result<Pairing, CoreError> {
-    let offer = parse_qr(qr)?;
-    // Paired with it already, by this very key: it is asked to go on with that one. It takes the key as it knows it, or refuses one that is out.
-    let host_id = device_id_for(&offer.host_key);
-    let again = computers::list(&storage)?.iter().any(|c| c.id == host_id);
-    begin_offer(ep, identity, storage, offer, app, relays, open, again).await
+pub async fn begin(ep: &iroh::Endpoint, identity: Arc<Identity>, storage: Arc<dyn SecretStorage>, qr: &str, app: PhoneApp, relays: Vec<String>, open: OpenPairing, again: bool) -> Result<Pairing, CoreError> {
+    begin_offer(ep, identity, storage, parse_qr(qr)?, app, relays, open, again).await
 }
 
 pub(crate) async fn begin_offer(ep: &iroh::Endpoint, identity: Arc<Identity>, storage: Arc<dyn SecretStorage>, offer: Offer, app: PhoneApp, relays: Vec<String>, open: OpenPairing, again: bool) -> Result<Pairing, CoreError> {
@@ -371,6 +367,7 @@ pub(crate) async fn begin_offer(ep: &iroh::Endpoint, identity: Arc<Identity>, st
     let device_pub = identity.device.public();
     let own_side = PairSide { key: &device_pub, record: &own_canonical, pair_key: &pair_key.public(), group_key: &group_key.public(), group: None };
     let joiner_part = sas::joiner_transcript(&offer.id, &offer.host_key, &own_side, &commit);
+    // `again`: it is asked to go on with the key it knows; it refuses one that is out.
     let mut says = if again { vec![("again", Cbor::Bool(true))] } else { vec![] };
     says.extend(vec![
         ("v", Cbor::Uint(1)),

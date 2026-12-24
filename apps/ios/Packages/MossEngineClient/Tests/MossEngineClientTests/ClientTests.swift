@@ -364,6 +364,11 @@ final class FakeCore: CoreLink, @unchecked Sendable {
             return next
         }
     }
+    func pairAgain(qr: String, app: LinkApp) async throws -> PairingLink {
+        again += 1
+        return try await beginPairing(qr: qr, app: app)
+    }
+    var again = 0
     /// Connections opened, each after `opensIn`.
     var connects = 0
     var connectedTo: [String] = []
@@ -1403,6 +1408,7 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(shelf.wiped, [], "nothing was made anew, and nothing goes")
         XCTAssertEqual(Array(shelf.cores.keys), [""])
         XCTAssertEqual(studio.kept, [:], "it is the same key: nothing to say")
+        XCTAssertEqual(studio.again, 2, "both times as the key it knows")
     }
 
     /// The environment doesn't take the key the phone has: a new one is made, and takes the earlier one's place.

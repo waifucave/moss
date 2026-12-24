@@ -89,6 +89,9 @@ final class CoreLinkImpl: CoreLink, @unchecked Sendable {
     func beginPairing(qr: String, app: LinkApp) async throws -> PairingLink {
         try await mapped { PairingImpl(try await core.beginPairing(qr: qr, app: app == .moss ? .moss : .code)) }
     }
+    func pairAgain(qr: String, app: LinkApp) async throws -> PairingLink {
+        try await mapped { PairingImpl(try await core.pairAgain(qr: qr, app: app == .moss ? .moss : .code)) }
+    }
     func connect(computerId: String, clientName: String, areas: [String]) async throws -> ConnectionLink {
         try await mapped { ConnectionImpl(try await core.connect(computerId: computerId, options: ConnectOptions(clientName: clientName, areas: areas, callTimeoutMs: 30_000))) }
     }
