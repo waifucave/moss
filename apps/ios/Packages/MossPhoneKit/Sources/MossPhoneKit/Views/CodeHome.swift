@@ -84,12 +84,15 @@ struct CodeHome: View {
             }
             else {
                 if let error = model.errorText { Text(error).font(.footnote).foregroundStyle(Theme.subtle) }
-                if let id = model.pendingID {
+                if let note = model.note { Text(note).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).accessibilityIdentifier("start-note") }
+                if let id = model.pendingID, model.note != nil, !sessions.sessions.contains(where: { $0.id == id }) {
+                    Button("OK") { model.noted() }.frame(minHeight: 44)
+                } else if let id = model.pendingID {
                     Button("Open created session") { Task { await finish(id) } }
                     if model.errorText != nil {
                         Button("Open without sending") {
                             guard let row = sessions.sessions.first(where: { $0.id == id }) else { return }
-                            model.pendingID = nil
+                            model.noted()
                             model.permission = nil
                             onOpen(row, "")
                         }
@@ -277,7 +280,7 @@ struct CodeHome: View {
         guard !Task.isCancelled, await client.pairedComputer?.id == host.id else { return }
         onOpen(row, model.firstMessage)
         model.firstMessage = ""
-        model.pendingID = nil
+        model.noted()
         model.permission = nil
     }
 }
