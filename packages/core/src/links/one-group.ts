@@ -87,7 +87,12 @@ export class OneGroup {
     this.#offs.push(t.handle(ONE_GROUP_LINK.tell, async (raw, from) => {
       this.#mustBeComputer(from);
       // Answered as soon as it is written down: what follows may cut this very link (the sender leaves).
-      if (this.#keep(raw, true, from)) void this.#serial(() => this.#act(from)).catch((e: unknown) => this.#log(`after ${from}'s word: ${errText(e)}`));
+      const news = this.#keep(raw, true, from);
+      const act = (): void => { if (news) void this.#serial(() => this.#act(from)).catch((e: unknown) => this.#log(`after ${from}'s word: ${errText(e)}`)); };
+      // A device it takes out is out here at once; its answer goes once the drive holds its word. One that says it leaves itself is answered first.
+      const leaves = news && this.isOut(from);
+      if (!leaves) act();
+      try { await this.#o.registry.kept(); } finally { if (leaves) act(); }
       return { ok: true };
     }));
     this.#offs.push(t.handle(ONE_GROUP_LINK.pairMake, (raw, from) => this.#pairAsked(raw, from)));
@@ -352,6 +357,8 @@ export class OneGroup {
     feature: LINK_FEATURE_ONE_GROUP,
     told: (peer: string): boolean => this.#o.registry.toldAtDoor(peer),
     atDoor: async (peer: string, shows: unknown): Promise<unknown> => {
+      // (It is turned away already; why, it hears as the others do.)
+      await this.#o.registry.kept().catch(() => undefined);
       const parted = this.#state().parted;
       if (parted) return { ins: [], outs: parted.outs };
       // What it shows is read like any member's, but for what it signed itself: a removed device's own word counts for
@@ -633,7 +640,8 @@ export class OneGroup {
     const digest = JSON.stringify([digestOf(s), Object.entries(s.where).map(([id, w]) => [id, w.n]), Object.entries(seen).map(([id, x]) => [id, x.since, Math.floor((x.at ?? 0) / 3_600_000)]).sort()]);
     if (this.#told.get(peer) === digest) return;
     this.#told.set(peer, digest);
-    void this.#o.transport.connect(peer)
+    // Once the drive holds it; what it refuses is said all the same (signed as it is, it is true, and the others then have it for this one).
+    void this.#o.registry.kept().catch(() => undefined).then(() => this.#o.transport.connect(peer))
       .then((l) => l.request(ONE_GROUP_LINK.tell, { ins: s.ins, outs: s.outs, same: s.same ?? [], where: s.where, seen }))
       .catch((e: unknown) => {
         if (this.#told.get(peer) === digest) this.#told.delete(peer);
@@ -667,6 +675,7 @@ export class OneGroup {
       await this.#o.store.set(pairSecretRef(pairId), toBase64(secret), { synced: false });
       if (!this.#isComputer(peer) || reg.pairWith(peer)) return;
       reg.addPair({ pairId, peer, ownKey: mine, peerKey: keys[1], registration: { t, keys, sigs } });
+      await reg.kept();
       await link.request(ONE_GROUP_LINK.pairMade, { pair: pairId, sig: sigs[0], t });
       await this.#register(pairId);
     } finally {
@@ -694,6 +703,7 @@ export class OneGroup {
     await this.#o.store.set(pairSecretRef(pairId), toBase64(new Uint8Array(secret)), { synced: false });
     if (reg.pairWith(from)) throw new ContractError("conflict", "these two have a pair already");
     reg.addPair({ pairId, peer: from, ownKey: mine, peerKey: keys[0] });
+    await reg.kept();
     return { key: mine, sig: toBase64Url(own.sign(pairStatement(pairId, keys, p.t))) };
   }
 
@@ -711,6 +721,7 @@ export class OneGroup {
     if (!stored) throw new ContractError("not_found", "the pair's key is gone");
     const own = toBase64Url(ed25519FromSecret(stored.value).sign(pairStatement(pr.pairId, keys, p.t)));
     reg.setPairRegistration(pr.pairId, { t: p.t, keys, sigs: [p.sig as string, own] });
+    await reg.kept();
     void this.#register(pr.pairId).catch(() => undefined);
     return { ok: true };
   }

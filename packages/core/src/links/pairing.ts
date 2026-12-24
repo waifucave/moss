@@ -409,7 +409,13 @@ export class PairingService {
     const pairSig = needsPair ? p.pairKey.sign(pairStatement(keys.pairId, keys.ordered, p.t!)) : new Uint8Array(0);
     let admit: Bytes | undefined;
     if (this.#groupExchange(p) && !this.#isNewcomer(p)) {
-      if (p.fresh && mineIsHost) await this.#foundGroup(p);
+      if (p.fresh && mineIsHost) {
+        try { await this.#foundGroup(p); } catch (err) {
+          // Not written down here: it ends, for both.
+          if (isContractError(err, "failed")) { this.#fail(p, err.message); p.conn?.close(CLOSE_NORMAL, "pairing failed"); }
+          throw err;
+        }
+      }
       admit = p.groupKey.sign(admitStatement(p.group!, toBase64Url(p.peer!.groupKey), p.t!));
     }
     p.ownConfirm = { pairSig: own(pairSig), ...(admit ? { admit } : {}) };
@@ -763,6 +769,8 @@ export class PairingService {
           if (this.#revokedNow(p)) await this.#endAsRevoked(p, written);
           throw e;
         }
+        await this.#o.registry.kept();
+        if (this.#revokedNow(p)) await this.#endAsRevoked(p, written);
         if (this.#o.handshake) {
           let taken = false;
           try {
@@ -841,13 +849,24 @@ export class PairingService {
       if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
       // From here it belongs to the person's devices: this one signs for it, and every other member hears it.
       if (p.peerStay !== undefined) await this.#o.oneGroup?.()?.paired(peer.record.id);
+      // Said to be paired, here and to the other device, once the drive holds all of it.
+      await this.#o.registry.kept();
+      if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
       p.status = "paired";
       this.#say(`paired with a ${p.peer?.record.kind === "phone" ? "phone" : "device"}`);
       this.#emit(p);
       p.stream?.finish();
       setTimeout(() => p.conn?.close(CLOSE_NORMAL, "paired"), 100);
       setTimeout(() => this.#remove(p), 1000);
-    })();
+    })().catch(async (err: unknown) => {
+      // The drive refused what was written after the device came in: the person hears that it isn't paired, so it is out again.
+      if (isContractError(err, "failed")) {
+        this.#fail(p, err.message);
+        p.conn?.close(CLOSE_NORMAL, "pairing failed");
+        if (p.again !== true && !this.#revokedNow(p)) await this.#o.registry.revokeAlone(p.peer!.record.id, "the pairing couldn't be saved").catch(() => undefined);
+      }
+      throw err;
+    });
     return p.done;
   }
 
@@ -888,6 +907,7 @@ export class PairingService {
     const create = { group: p.group!, key: mine, t: p.t!, sig: toBase64Url(p.groupKey.sign(groupStatement(p.group!, mine, p.t!))) };
     this.#o.registry.setGroup({ id: p.group!, joinedAt: this.#o.clock.now(), ownKey: mine, members: {}, ...(this.#o.handshake ? {} : { pendingCreate: create }) });
     p.groupKeyIsNew = false;
+    await this.#o.registry.kept();
     if (this.#o.handshake) {
       try {
         await this.#o.handshake.createGroup(create);

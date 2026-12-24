@@ -13,7 +13,7 @@
 import { join } from "node:path";
 import { Listeners, type Unsubscribe } from "../contracts/common";
 import type { DeviceRecord } from "../contracts/device-registry";
-import { readJsonFile, writeJsonFile } from "../devices/json-file";
+import { jsonFileKept, readJsonFile, writeJsonFile } from "../devices/json-file";
 
 export interface MainChoiceRecord {
   device: string;
@@ -152,7 +152,7 @@ export class MainChoice {
   noteRunner(device: string): void {
     if (device === "" || device === this.#lastRunner) return;
     this.#lastRunner = device;
-    this.#write();
+    void this.#write();
   }
 
   /** Who should run the bots when nobody holds the lease: the computer the person chose, else the one that last ran them, else the automatic one. */
@@ -187,12 +187,28 @@ export class MainChoice {
     return r !== undefined && this.current() === r.device;
   }
 
-  /** The user made this computer the main one (here, or by an answer this computer checked). */
-  chooseSelf(at: number): MainChoiceRecord {
+  /** The user made this computer the main one (here, or by an answer this computer checked): told once the drive holds it. A drive that refuses it leaves
+   *  the choice as it was. */
+  async chooseSelf(at: number): Promise<MainChoiceRecord> {
+    const before = this.#record;
     // Later than any choice this computer knows, so its claim wins at every peer even within the same millisecond.
-    this.#set({ device: this.#o.self, at: Math.max(Math.floor(at), (this.#record?.at ?? 0) + 1), via: "user" });
-    return this.#record!;
+    const mine: MainChoiceRecord = { device: this.#o.self, at: Math.max(Math.floor(at), (before?.at ?? 0) + 1), via: "user" };
+    this.#record = mine;
+    try {
+      await this.#write();
+    } catch (err) {
+      if (this.#record === mine) {
+        this.#record = before;
+        void this.#write();
+      }
+      throw err;
+    }
+    this.#listeners.emit(this.current());
+    return mine;
   }
+
+  /** Resolves once the drive holds the choice as it is now. */
+  kept(): Promise<void> { return jsonFileKept(this.#path); }
 
   /** A peer says it is the main one. Taken only about the sender itself, from a paired computer, and only when later
  *   than the choice this computer has. Two choices made in the same millisecond are decided by the device id, the same
@@ -209,7 +225,7 @@ export class MainChoice {
   forget(device: string): void {
     if (this.#record?.device !== device) return;
     this.#record = undefined;
-    this.#write();
+    void this.#write();
     this.#listeners.emit(this.current());
   }
 
@@ -217,13 +233,13 @@ export class MainChoice {
     return this.#listeners.add(fn);
   }
 
-  #write(): void {
-    writeJsonFile(this.#path, { ...(this.#record ?? {}), ...(this.#lastRunner === undefined ? {} : { lastRunner: this.#lastRunner }) });
+  #write(): Promise<void> {
+    return writeJsonFile(this.#path, { ...(this.#record ?? {}), ...(this.#lastRunner === undefined ? {} : { lastRunner: this.#lastRunner }) });
   }
 
   #set(r: MainChoiceRecord): void {
     this.#record = r;
-    this.#write();
+    void this.#write();
     this.#listeners.emit(this.current());
   }
 }

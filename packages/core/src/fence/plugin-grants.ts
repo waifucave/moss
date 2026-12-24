@@ -24,7 +24,7 @@ import { isAnyPluginId, PLUGINS_METHODS, type FileStat, type Os } from "@waifuca
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { ContractError } from "../contracts/common";
 import { secretReadPlaces, type FencedPath } from "../contracts/fence";
-import { readJsonFile, writeJsonFile } from "../devices/json-file";
+import { jsonFileKept, readJsonFile, writeJsonFile } from "../devices/json-file";
 import { foldPath, pathWithin } from "./fold";
 import { opaqueWindowsPath } from "../agents/memory";
 import { piecedTempName, type PiecedBackend } from "../files-pieced/pieced";
@@ -131,13 +131,16 @@ export class PluginGrants {
   }
 
   #save(pluginId: string): void {
-    writeJsonFile(this.#file, { version: 1, grants: this.#grants } satisfies GrantsFile);
+    void writeJsonFile(this.#file, { version: 1, grants: this.#grants } satisfies GrantsFile);
     for (const fn of this.#watchers) {
       try { fn(pluginId); } catch { /* a watcher's failure is its own */ }
     }
   }
 
-  /** Hears which plugin's grants changed (added, removed, dropped with it), after they are saved. */
+  /** Resolves once the drive holds the grants as they are now; rejects with the sentence for the person when it refused. What is taken back holds at once. */
+  kept(): Promise<void> { return jsonFileKept(this.#file); }
+
+  /** Hears which plugin's grants changed (added, removed, dropped with it), at once: a plugin that lost one is fenced again before the drive has it. */
   watch(fn: (pluginId: string) => void): () => void {
     this.#watchers.add(fn);
     return () => this.#watchers.delete(fn);
@@ -375,11 +378,22 @@ export function pluginGrantMethods(grants: PluginGrants): Record<string, MethodH
   return {
     [M.pluginGrantAdd.name]: handler(M.pluginGrantAdd, async (p, ctx) => {
       requireUser(ctx, "give a plugin a picked file");
-      return { grant: view(grants.add(p)) };
+      const before = grants.list(p.pluginId).find((g) => g.token === p.token);
+      const grant = view(grants.add(p));
+      try {
+        await grants.kept();
+      } catch (err) {
+        // The person hears that it wasn't given, so it isn't.
+        if (before === undefined) grants.remove(p.pluginId, p.token);
+        throw err;
+      }
+      return { grant };
     }),
     [M.pluginGrantRemove.name]: handler(M.pluginGrantRemove, async (p, ctx) => {
       requireUser(ctx, "take a picked file back from a plugin");
-      return { removed: grants.remove(p.pluginId, p.token) };
+      const removed = grants.remove(p.pluginId, p.token);
+      await grants.kept();
+      return { removed };
     }),
     [M.pluginGrantList.name]: handler(M.pluginGrantList, async (p) => ({ grants: grants.list(p.pluginId).map(view) })),
   };

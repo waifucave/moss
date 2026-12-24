@@ -262,11 +262,12 @@ export class LeaseCoordinator {
       if (!this.lease.hasScope() && scope !== "local") this.#peerScopes.set(from, scope);
       this.peerEpoch(epoch, scope, from);
     }));
-    this.#offs.push(t.handle(LEASE_LINK.handBack, (p, from) => {
+    this.#offs.push(t.handle(LEASE_LINK.handBack, async (p, from) => {
       const at = (p as { at?: unknown } | undefined)?.at;
       // A claim sets the choice only: the claimant is the runner once it really holds or announces the bots, never on its word.
       if (typeof at === "number" && this.#isComputer(from)) this.choice.acceptClaim(from, at);
       if (!this.#isComputer(from) || from !== this.choice.current()) throw new ContractError("refused", "only the main environment asks for the bots back");
+      await this.choice.kept();
       if (!this.lease.holds()) return { ok: false };
       void this.#handBackTo(from);
       return { ok: true };
@@ -445,7 +446,7 @@ export class LeaseCoordinator {
     this.#autoSince = undefined;
     // The computer that was the person's choice until now: if it is linked, it is taken to be running the bots.
     const before = this.choice.chosen() ? this.choice.current() : null;
-    const rec = this.choice.chooseSelf(this.#o.clock.now());
+    const rec = await this.choice.chooseSelf(this.#o.clock.now());
     for (const l of this.#o.transport.links()) if (l.up) this.#announceTo(l.peer, rec.at);
     // A hand-back to the main this computer had before (one chosen automatically, or by another computer) may be on its
     // way: it stops at once if it hasn't released yet (#handBackTo), and if it has, the lease is taken back below.
