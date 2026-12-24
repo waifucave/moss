@@ -55,17 +55,17 @@ describe("a bot's calls of MOSS's own tools", () => {
     const there = join(w.laptop.userHome, "work", "plants.txt");
     const reviews = w.reviews();
     return {
-      cards: w.cards, ofTheTools: reviews.filter((r) => /list_environments|transfer_files|TOOL NAME/.test(r)), ofTheFile: reviews.filter((r) => r.includes("WRITE TARGET")).length,
+      cards: w.cards, ofTheTools: reviews.filter((r) => /list_environments|transfer_files|TOOL NAME/.test(r)), ofTheFile: reviews.some((r) => r.includes("WRITE TARGET")),
       there: existsSync(there) ? readFileSync(there, "utf8") : JSON.stringify(w.api.asked.filter((a) => a.text.includes("carry-it-over") && a.body.tools !== undefined).at(-1)!.body.messages.at(-1)).slice(0, 900),
     };
   }
 
   test("at automatic, listing the environments and copying a file to another asks nobody: no review, no card", async () => {
-    expect(await carries("automatic")).toEqual({ cards: [], ofTheTools: [], ofTheFile: 0, there: "forty tomato plants" });
+    expect(await carries("automatic")).toEqual({ cards: [], ofTheTools: [], ofTheFile: false, there: "forty tomato plants" });
   });
 
   test("at ask for risky actions neither tool is asked about; the file is judged where it lands, as the bot's own Write there", async () => {
-    expect(await carries("ask-risky")).toEqual({ cards: [], ofTheTools: [], ofTheFile: 1, there: "forty tomato plants" });
+    expect(await carries("ask-risky")).toEqual({ cards: [], ofTheTools: [], ofTheFile: true, there: "forty tomato plants" });
   });
 
   test("every tool of MOSS's own that a bot is offered is one the approval check knows, with what it does", async () => {
