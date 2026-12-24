@@ -17,13 +17,14 @@
 // With --sessions they carry sessions: one begun on Beta stands in the list of MOSS Code's window on Alpha, its conversation comes when it is opened, a message
 // typed there is answered on Beta, and the cards of its steps are shown in that window: pressed there the step runs on Beta, answered on Beta they go, and with
 // Beta away the card says so.
+// Then a chat of Beta's is brought to Alpha from the window (Move here) with its folder and works on there, and with Beta away another one goes on in a copy.
 // With --relay the two links have only the product's default relay between them (a few megabytes go through it): the smaller video.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { TEST_KEYCHAIN_PASSWORD } from "../../packages/core/src/auth/login-keychain";
 import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-files";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
@@ -315,6 +316,43 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     return (await until(`Beta's card for ${file}`, 90_000, async () => (await cardsOf(beta))[0])).id;
   };
 
+  // Two chats begun on Beta, each with a file its command wrote: one is brought here, the other stays there.
+  type Listed = { id: string; computer: string; status?: string; chat?: object };
+  const chatsOn = async (e: Engine): Promise<Listed[]> => (await e.app.request<{ sessions: Listed[] }>("session.list", { kinds: ["coding"] })).sessions.filter((c) => c.chat !== undefined);
+  const chatFolder = (e: Engine, id: string): string => join(dirname(e.home), `${basename(e.home)}-chats`, id);
+  const beginChat = async (text: string): Promise<string> => {
+    const id = (await beta.app.request<{ session: string }>("agent.start", { backend: "moss-code", computer: "Beta", chat: true, model: "anthropic/claude-opus-5-5", prompt: `ACCEPTANCE-CALL Bash ${J({ command: `printf '${text}' > list.txt && cat list.txt`, description: "Write the list" })}` }, 60_000)).session;
+    await until("the chat's file on Beta", 90_000, () => existsSync(join(chatFolder(beta, id), "list.txt")));
+    await until("the chat to rest", 60_000, async () => (await chatsOn(beta)).find((c) => c.id === id)?.status === "idle");
+    return id;
+  };
+  const moved = await beginChat("eggs"), kept = await beginChat("flour");
+  const openChat = async (id: string): Promise<void> => {
+    await press("the chats' side", ".cl-sidebar__switch-option[aria-label^=Chats]");
+    for (const d of await cdp.documents()) await cdp.sessionRowCenter(d.session, id).catch(() => undefined);
+    await press("the chat's row", sessionRowSelector(id), 60_000);
+  };
+  const chatMoves = async (): Promise<void> => {
+    await openChat(kept);
+    check("a_chat_of_beta_says_where_it_runs", await until("the line over the box", 30_000, () => says("This chat runs on Beta.")).then(() => true, () => false));
+    await until("its conversation here", 30_000, async () => (await alpha.app.request<{ session: { listed?: boolean } }>("session.get", { id: kept })).session.listed !== true);
+    await openChat(moved);
+    await until("the other chat's line", 30_000, () => says("This chat runs on Beta."));
+    await press("Move here", ".cl-move__here .cl-move__button");
+    check("the_page_says_how_large_it_is", await until("the page", 60_000, () => says("The whole chat goes to Alpha, with every file in its folder.")).then(() => true, () => false) && await says("free there"));
+    await press("Move to Alpha", ".cl-move__foot .cl-answer[data-main]");
+    check("it_is_moved", await until("the end of the move", 120_000, () => says("It is on Alpha now.")).then(() => true, () => false), (await windowText()).match(/wasn't moved[^\n]{0,80}/)?.[0] ?? "");
+    check("its_file_is_here", existsSync(join(chatFolder(alpha, moved), "list.txt")) && readFileSync(join(chatFolder(alpha, moved), "list.txt"), "utf8") === "eggs");
+    await press("Open the chat", ".cl-move__foot .cl-answer[data-main]");
+    await until("no line any more", 30_000, async () => !(await says("This chat runs on Beta.")));
+    await say(`ACCEPTANCE-CALL Bash ${J({ command: "printf ' and milk' >> list.txt", description: "Add to the list" })}`);
+    check("it_works_on_here_in_its_folder", await until("the file changed here", 90_000, () => readFileSync(join(chatFolder(alpha, moved), "list.txt"), "utf8") === "eggs and milk").then(() => true, () => false));
+    check("betas_folder_is_as_it_was", readFileSync(join(chatFolder(beta, moved), "list.txt"), "utf8") === "eggs");
+    await press("the coding side", ".cl-sidebar__switch-option[aria-label^=Code]");
+    for (const d of await cdp.documents()) await cdp.sessionRowCenter(d.session, session).catch(() => undefined);
+    await press("the session's row again", sessionRowSelector(session), 60_000);
+  };
+
   const port = startApp("app", alpha);
   cdp = await until("the app's devtools", 90_000, () => Cdp.connect(port).catch(() => undefined), 500);
   try {
@@ -351,6 +389,8 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     check("answered_on_beta_it_goes_here_too", said.accepted && await until("the card gone here", 20_000, async () => (await cardsOf(alpha)).length === 0 && (await allow(second)) === undefined).then(() => true, () => false), said.reason ?? "");
     check("denied_there_nothing_ran", !existsSync(join(work, "second.txt")));
 
+    await chatMoves();
+
     // Beta away: the card stays, and says so before anyone presses.
     const third = await ask("third.txt");
     await until("the third card's buttons in the window", 45_000, () => allow(third));
@@ -358,6 +398,16 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     process.kill(-children.find((c) => c.name === "Beta")!.proc.pid!, "SIGTERM");
     check("beta_away_the_card_says_so", await until("the line on the card", 90_000, () => says("Beta can't be reached now. You can answer once it is back.")).then(() => true, () => false));
     check("and_it_stays", (await cardsOf(alpha)).some((c) => c.id === third));
+
+    // A chat of Beta's, opened here before: what was said goes on here in a copy, and what that lacks stands over the box.
+    await openChat(kept);
+    check("beta_off_the_chat_says_what_a_copy_lacks", await until("the line over the box", 60_000, () => says("Beta is off. A copy here has what was said, without the files: they are on Beta and stay there.")).then(() => true, () => false));
+    await press("Go on here with a copy", ".cl-move__here .cl-move__button");
+    const copy = await until("the copy on Alpha", 60_000, async () => (await chatsOn(alpha)).find((c) => c.computer === "Alpha" && c.id !== moved)?.id);
+    check("a_copy_begins_with_an_empty_folder", existsSync(chatFolder(alpha, copy)) && readdirSync(chatFolder(alpha, copy)).length === 0);
+    await until("the copy open", 30_000, async () => !(await says("Beta is off.")));
+    await say("ACCEPTANCE-TAG-ONTHECOPY");
+    check("the_copy_is_answered_here", await until("the answer", 90_000, () => says("ACCEPTANCE-REPLY-OK ACCEPTANCE-TAG-ONTHECOPY")).then(() => true, () => false));
   } catch (e) {
     row("window_text", (await windowText().catch(() => "(unread)")).slice(0, 4000));
     for (const e of [alpha, beta]) row(`listed_on_${e.name}`, await listed(e));
