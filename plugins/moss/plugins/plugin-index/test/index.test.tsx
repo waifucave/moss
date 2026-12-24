@@ -622,6 +622,7 @@ describe("the Plugins page: adding one", () => {
       "plugin.auth.list": () => ({ auth: state === "none" ? [] : [{ index: 0, method: "oauth-pkce", state }] }) as never,
       "plugin.auth.signIn": () => { state = "refreshing"; return { state: "refreshing" } as never; },
     });
+    await go("Add", "An MCP server");
     fireEvent.change(screen.getByRole("textbox", { name: "MCP server address" }), { target: { value: "https://notes.example/mcp" } });
     fireEvent.click(screen.getByRole("button", { name: "Add the server" }));
     await act(() => settle());
@@ -643,6 +644,7 @@ describe("the Plugins page: adding one", () => {
       "plugin.auth.list": () => ({ auth: [{ index: 0, method: "oauth-pkce", state: "signed-out" }] }) as never,
       "plugin.auth.signIn": () => { throw new Error("The sign-in page wasn't opened, because its address isn't a secure web address."); },
     });
+    await go("Add", "An MCP server");
     fireEvent.change(screen.getByRole("textbox", { name: "MCP server address" }), { target: { value: "https://notes.example/mcp" } });
     fireEvent.click(screen.getByRole("button", { name: "Add the server" }));
     await act(() => settle());
