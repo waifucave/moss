@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Webhook trigger",
-  "description": "Runs a routine when another service calls its webhook address with its key. The bot is told that what the service sent is outside text.",
+  "description": "Runs a routine when another service calls its webhook address with its key. The key stays in your secret store, and the bot is told that what the service sent is outside text. Calls come in through the waifucave forwarder, unless you add another way.",
   "engines": { "moss": "^1.0.0" },
   "host": { "entry": "host/index.ts", "runtime": "bun" },
   "contributes": {

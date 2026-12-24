@@ -101,7 +101,7 @@ export function helloRefusal(err: unknown): ConnectionState {
   if (err instanceof RpcCallError && err.code === MOSS_ERR.SURFACE_REFUSED) {
     const r = SurfaceRefusal.safeParse(err.data);
     const why = r.success ? r.data.reason : "refused";
-    return { kind: "refused", reason: why === "older-copy" ? "A newer copy of MOSS is open." : why === "program-mismatch" ? "This copy of MOSS isn't an official one. Install MOSS again." : `MOSS couldn't connect (${why}). Quit it and open it again.` };
+    return { kind: "refused", reason: why === "older-copy" ? "A newer copy of MOSS is open." : why === "program-mismatch" ? "MOSS couldn't confirm this copy of itself. Install MOSS again." : `MOSS couldn't connect (${why}). Quit it and open it again.` };
   }
   return { kind: "unavailable", reason: `MOSS couldn't connect (${err instanceof RpcCallError ? `${err.code}: ${err.message}` : String(err)}).` };
 }

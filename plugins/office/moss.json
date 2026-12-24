@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "office",
   "name": "Office",
-  "description": "Documents, Sheets and Slides panels beside a session, for .docx, .xlsx and .pptx files. Sheets comes with MOSS; Documents and Slides are open-source editors, downloaded when you first ask for them. Open files from the Files panel or with Open…; bots can read and edit the open document.",
+  "description": "Documents, Sheets and Slides panels beside a session: a word processor, a spreadsheet editor and a presentation editor for .docx, .xlsx and .pptx files. Documents and Slides are MOSS's own builds of open-source editors, downloaded when you first ask for them; Sheets is MOSS's own build of the open-source GridCraft, in MOSS's look, and comes with MOSS. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open document with its tools.",
   "version": "1.0.0",
   "engines": {
     "moss": "^1.0.0"

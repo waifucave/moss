@@ -225,7 +225,7 @@ export class ProgramAnswerKey {
           continue;
         }
         this.log("answer key: the engine holds another key for MOSS on this device");
-        this.setState({ kind: "refused", why: "MOSS can't answer cards on this environment: its key was changed. Answer them in MOSS Code or on another of your devices." });
+        this.setState({ kind: "refused", why: "MOSS can't answer cards on this environment: its key was changed. Answer them on another of your devices, or run `moss device key reset moss` in a terminal." });
         return this.stateValue;
       } catch (err) {
         const why = err instanceof RpcCallError ? `${err.code}: ${err.message}` : String(err);
@@ -235,7 +235,7 @@ export class ProgramAnswerKey {
         // served yet", a timeout, a closed connection) is tried again.
         if (heldElsewhere(err)) {
           this.log("answer key: the engine holds another key for MOSS on this device, and this one can't replace it");
-          this.setState({ kind: "refused", why: "MOSS can't answer cards on this environment: its key was changed. Answer them in MOSS Code or on another of your devices." });
+          this.setState({ kind: "refused", why: "MOSS can't answer cards on this environment: its key was changed. Answer them on another of your devices, or run `moss device key reset moss` in a terminal." });
           return this.stateValue;
         }
         if (err instanceof RpcCallError && err.code === -32602) {

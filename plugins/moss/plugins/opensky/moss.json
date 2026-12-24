@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "OpenSky computer use",
-  "description": "Lets your bots and agents use the apps on this Mac: they read an app's window, and click, type and scroll in it. You allow each app on a card, your own browser too; MOSS's built-in browser works at once. MOSS Screen does the work and holds macOS's Accessibility and Screen Recording permissions.",
+  "description": "Lets your bots and agents use the apps on this Mac: they read an app's window, and click, type and scroll in it. It controls the screen, and your own browser is one of those apps; MOSS's built-in browser works at once. MOSS Screen does the work and holds macOS's Accessibility and Screen Recording permissions.",
   "engines": {
     "moss": "^1.0.0"
   },

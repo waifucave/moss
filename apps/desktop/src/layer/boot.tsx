@@ -5,9 +5,9 @@ import { createRoot } from "react-dom/client";
 import { configureLayer, LayerRoot, type ClientModule } from "@waifucave/moss-plugin-sdk/ui";
 import type { MountInfo } from "@waifucave/moss-plugin-sdk/ui/bridge";
 
-/** The part's own line; what went wrong is for the log. */
+/** The part's own line; what went wrong is for the log ("the part … stopped" is what the app's log keeps of a page's console). */
 function fail(text: string, why?: unknown): void {
-  if (why !== undefined) console.error(`part: ${why instanceof Error ? why.message : String(why)}`);
+  if (why !== undefined) console.error(`the part ${location.host} stopped before it was drawn: ${why instanceof Error ? why.message : String(why)}`);
   const p = document.createElement("p");
   p.className = "moss-part-missing";
   p.setAttribute("role", "status");

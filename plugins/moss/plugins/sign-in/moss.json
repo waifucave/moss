@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Sign-in for video sites",
-  "description": "When a video site wants you signed in, this reads that one site's cookies from your browser, or opens its sign-in page there. Your bots can't use it themselves.",
+  "description": "When a video site wants you signed in, this reads that one site's cookies from your browser, outside MOSS's sandbox, and tries once more; or it opens the site's sign-in page there. It gives your bots no tools.",
   "engines": {
     "moss": "^1.0.0"
   },
