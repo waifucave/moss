@@ -41,5 +41,5 @@ Open before the live gate :
 
 - `IMAGE_DAEMON_PIN` in `packages/core/src/computers/image.ts` is not set: no Linux build of the engine is published for
   a VM to download, so no cloud computer is created (and the two providers stay `availability: not-yet`);
-- the browser pin is the one the daemon's own headless install uses (`plugins/moss/plugins/browser/headless-shell.pins.json`);
+- the browser pin is the one the daemon's own headless install uses (`packages/core/src/browser/headless/headless-shell.pins.json`);
 - a desktop session for computer use comes with opensky, not here.

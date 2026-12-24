@@ -1591,7 +1591,7 @@ Files two lanes touch, and who goes first: `agents/manager.ts` (CM, then CA for 
 | `apple/WinterKit`, the old iPhone app | **[D]** not re-pointed and gone from this plan (item 139); the phone apps stand on `native/phone-core` (§10) |
 | `apple/WinterProtocol` | Gone from this branch. Not part of the phone apps, which use `native/phone-core`'s engine client (§10). `WinterChatKit` retires with the phone's chat engine (§14.2 item 18) |
 | `apple/ComputerUse`, `WinterCUCore`… (the Winter Computer Use helper) | **[D]** not bundled; OpenSky does this work (§4). **[P]** Proven pieces (holds, user-working marks, wake triggers) move into opensky. |
-| `extensions/winter-for-chrome` | Not used by MOSS. OpenSky has a Chrome extension of its own |
+| `extensions/winter-for-chrome` | Became OpenSky for Chrome (and for Edge), which lets MOSS's agents work in the person's own browser; the folder and the store listings kept their place, and the older app's side still works |
 | Winter's code mode | **[D]** became an ACP agent (§9.3): MOSS's own coding agent, one of the agents MOSS Code starts (§9.4) |
 | CEF and the Chromium headless helper | **[D]** the code stays in the repo but is not bundled. **[D]** the MOSS Browser replaces them (§12.1) |
 | Office live editing (LibreOffice host) | **Overtaken.** The bundled plugin `office` has editors of its own; `creative` and `media` stand beside it. |

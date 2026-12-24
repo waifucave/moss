@@ -2,7 +2,7 @@
 
 Begun on 25 November 2026. A bot works on all of the person's paired computers as one folder tree (`home/<Computer>/…`,
 `home/memory/`, `bots/<bot>/…`). What is proven, and how, is in
-`packages/core/test/runtime-sdk/turn-loop/tree-handoff.e2e.test.ts`, `packages/core/test/daemon-two-engines-sidecar.test.ts`
+`packages/core/test/runtime-sdk/turn-loop/tree-handoff.e2e.test.ts`, `packages/core/src/links/tests/daemon-two-engines.test.ts`
 and the `computers` acceptance unit (`scripts/acceptance/computers-step.ts`). This file lists what those proofs cannot
 reach, because it needs something that isn't in a test run.
 
