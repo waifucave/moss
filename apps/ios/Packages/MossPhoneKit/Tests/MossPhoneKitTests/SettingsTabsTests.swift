@@ -56,7 +56,7 @@ final class SettingsTabsTests: XCTestCase {
         let byTab = code.search("Appearance").map(\.tabID)
         XCTAssertTrue(byTab.allSatisfy { $0 == "appearance" } && !byTab.isEmpty, "a tab's name finds everything in it")
         let host = code.search("host")
-        XCTAssertTrue(host.contains { $0.page == .phone && $0.title == "Add a host" }, "this phone's own rows are found too")
+        XCTAssertTrue(host.contains { $0.page == .phone && $0.title == "Add an environment" }, "this phone's own rows are found too")
         XCTAssertTrue(code.search("zzzz").isEmpty)
         XCTAssertTrue(code.search("  ").isEmpty)
     }

@@ -202,7 +202,7 @@ fun SettingsScreen(
                 if (q.isEmpty()) SettingsGroup {
                     TabLink("", "This phone", model.computer?.name ?: "Not paired") { page = "" }
                 } else SettingsGroup {
-                    listOf("Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version", "Built")
+                    listOf("Environments", "Add an environment", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version", "Built")
                         .filter { it.contains(q, true) || "This phone".contains(q, true) }
                         .forEach { label -> TabLink("", label, "This phone") { page = ""; focus = label } }
                 }
@@ -215,8 +215,8 @@ fun SettingsScreen(
                 }
             }
             if (page == "") {
-                PhoneTarget(focus, "Hosts")
-                SettingsSectionHeader("Hosts")
+                PhoneTarget(focus, "Environments")
+                SettingsSectionHeader("Environments")
                 SettingsGroup {
                     model.hosts.forEachIndexed { index, host ->
                         if (index > 0) Spacer(Modifier.height(2.dp))
@@ -237,7 +237,7 @@ fun SettingsScreen(
                     if (model.hosts.isNotEmpty()) {
                         Spacer(Modifier.height(2.dp))
                     }
-                    PhoneTarget(focus, "Add a host")
+                    PhoneTarget(focus, "Add an environment")
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -249,7 +249,7 @@ fun SettingsScreen(
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Add a host", style = MossType.body, color = c.text)
+                        Text("Add an environment", style = MossType.body, color = c.text)
                     }
                 }
                 model.hostError?.let { err ->
@@ -497,11 +497,11 @@ fun SettingsScreen(
     model.confirmingRemoveHost?.let { target ->
         val message = when {
             target.isActive && model.hosts.size > 1 ->
-                "This phone will forget ${target.name} and switch to another host. You will have to scan its code again to reconnect."
+                "This phone will forget ${target.name} and switch to another environment. You will have to scan its code again to reconnect."
             model.hosts.size <= 1 ->
                 "This phone will forget ${target.name}. You will have to scan the code on your environment again."
             else ->
-                "This phone will forget ${target.name}. Your active host will stay connected."
+                "This phone will forget ${target.name}. The environment in use will stay connected."
         }
         AlertDialog(
             onDismissRequest = { model.cancelRemoveHost() },

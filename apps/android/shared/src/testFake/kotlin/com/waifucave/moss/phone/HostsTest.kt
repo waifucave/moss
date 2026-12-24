@@ -231,7 +231,7 @@ class HostsUiAndStoresTest {
         compose.waitForIdle()
 
         compose.onNodeWithText("This phone").performClick()
-        compose.onNodeWithText("Hosts").assertIsDisplayed()
+        compose.onNodeWithText("Environments").assertIsDisplayed()
         compose.onNodeWithText("Workstation").assertIsDisplayed()
         compose.onNodeWithTag("settings-add-host-button").assertIsDisplayed()
 

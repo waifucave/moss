@@ -601,7 +601,7 @@ class SettingsModel(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            hostError = "Couldn't switch host."
+            hostError = "Couldn't switch environment."
             null
         } finally {
             switchingHost = false

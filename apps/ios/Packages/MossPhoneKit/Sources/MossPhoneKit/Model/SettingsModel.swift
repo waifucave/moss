@@ -208,7 +208,7 @@ public final class SettingsModel {
             await load()
             return next
         } catch {
-            hostError = "Couldn't switch host."
+            hostError = "Couldn't switch environment."
             return nil
         }
     }

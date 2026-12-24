@@ -22,7 +22,7 @@ struct PairingLinkOpening: ViewModifier {
             .alert("Already paired", isPresented: $alreadyPaired) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("\(appName) is already paired. To add another host, open Settings and choose Add a host.")
+                Text("\(appName) is already paired. To add another environment, open Settings and choose Add an environment.")
             }
     }
 

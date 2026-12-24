@@ -112,7 +112,7 @@ public struct SettingsScreen: View {
             Button("Cancel", role: .cancel) {}
         } message: { Text(model.leavesAll ? "This phone forgets all of your environments. Remove it there too, in Settings, Devices." : "You will have to scan the code on your environment again.") }
         .confirmationDialog(
-            "Remove \(model.confirmingRemoveHost?.name ?? "this host")?",
+            "Remove \(model.confirmingRemoveHost?.name ?? "this environment")?",
             isPresented: Binding(get: { model.confirmingRemoveHost != nil }, set: { if !$0 { model.cancelRemoveHost() } }),
             titleVisibility: .visible,
             presenting: model.confirmingRemoveHost
@@ -134,11 +134,11 @@ public struct SettingsScreen: View {
             Button("Cancel", role: .cancel) { model.cancelRemoveHost() }
         } message: { target in
             if target.isActive && model.hosts.count > 1 {
-                Text("This phone will forget \(target.name) and switch to another host. You will have to scan its code again to reconnect.")
+                Text("This phone will forget \(target.name) and switch to another environment. You will have to scan its code again to reconnect.")
             } else if model.hosts.count <= 1 {
                 Text("This phone will forget \(target.name). You will have to scan the code on your environment again.")
             } else {
-                Text("This phone will forget \(target.name). Your active host will stay connected.")
+                Text("This phone will forget \(target.name). The environment in use will stay connected.")
             }
         }
         .sheet(isPresented: $showingAddHost) {
@@ -447,7 +447,7 @@ public struct SettingsScreen: View {
                 addHostModel = model.pairingModelForAddHost()
                 showingAddHost = true
             } label: {
-                Text("Add a host")
+                Text("Add an environment")
                     .foregroundStyle(Color.primary)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .contentShape(Rectangle())
@@ -459,7 +459,7 @@ public struct SettingsScreen: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.subtle)
             }
-        } header: { FormHeader("Hosts") }
+        } header: { FormHeader("Environments") }
     }
 
     @ViewBuilder
