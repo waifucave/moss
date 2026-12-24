@@ -390,58 +390,49 @@ jobs:
   # The first also renders the canvas and base theme. Each leg prints its own selection under
   # galleries-<i>of6. The stories filter only controls which finished pictures are printed.
   galleries:
-    name: pictures · galleries (pretend world) ${{ matrix.shard }} of 6
+    name: bar probe ${{ matrix.at }} ${{ matrix.variant }} ${{ matrix.share }} of 6
     if: ${{ !inputs.readme_only && inputs.scenes == '' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        share: [2, 4]
+        at: [1735ca1b35c4d951ea99438086abb7c4de9a44a4, 139f52c39dbe016dde0af813d917572b6a009bbc, 492a589c37d592ff8eda162ca06c6a9ce445eaf1, 685430087566d738aad9ecb32b74e97504a56c13, 531d414fe9da4bac52bbec977cdc53d29d120651]
+        variant: [plain]
+        include:
+          - { share: 2, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: tall }
+          - { share: 4, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: tall }
+          - { share: 2, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: no-saturate }
+          - { share: 4, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: no-saturate }
+          - { share: 2, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: still }
+          - { share: 4, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: still }
     steps:
-      - name: Start the leg's clock
-        run: echo "LEG_START=$(date +%s)" >> "$GITHUB_ENV"
-
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
+        with:
+          ref: ${{ matrix.at }}
+      - name: The probe's own file
+        env:
+          PROBE_REF: ${{ github.sha }}
+        run: |
+          git fetch -q --depth=1 origin "$PROBE_REF"
+          git show "$PROBE_REF:plugins/moss/plugins/shell/gallery/bar-probe.mjs" > plugins/moss/plugins/shell/gallery/bar-probe.mjs
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-
       - name: Install dependencies
         run: bun install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # Playwright's browser install runs apt-get update as root: the image's third-party sources (Microsoft's answers 403 at times) are set aside first, as in ci.yml's gallery job.
-      - name: apt reads only the Ubuntu archive (Playwright updates apt for its browser's packages)
-        run: bash scripts/ci/apt-retry.sh update -qq
-
-      - name: Build and render every gallery
-        id: gallery
-        continue-on-error: true
+      - run: bash scripts/ci/apt-retry.sh update -qq
+      - name: Build, then show the windows over and over
+        working-directory: plugins/moss/plugins/shell
         env:
-          MOSS_GALLERY_OUT: ${{ runner.temp }}/gallery
-          MOSS_GALLERY_SHARD: ${{ matrix.shard }}/6
-        run: bun scripts/workspaces.ts run gallery
-
-      - name: This leg's minutes
-        if: ${{ always() }}
-        run: bash scripts/ci/leg-minutes.sh "galleries ${{ matrix.shard }} of 6" "$LEG_START" 18
-
-      - name: Print the pictures (the canvas, the shell's whole-window screens, or the `stories` pattern)
-        if: ${{ !cancelled() }}
-        env:
-          STORIES: ${{ inputs.stories }}
+          PROBE_SHARE: ${{ matrix.share }}/6
+          PROBE_VARIANT: ${{ matrix.variant }}
+          PROBE_AT: ${{ matrix.at }}
+          PROBE_MINUTES: "12"
         run: |
-          ( cd "$RUNNER_TEMP/gallery" 2>/dev/null && find . -type f -name '*.png' | sed 's|^\./||' | awk -F/ '{print $1}' | sort | uniq -c ) || true
-          filter="${STORIES:-}"; [ -n "$filter" ] || filter='^(canvas/.*|shell/png/[a-z]+/screen--.*)\.png$'
-          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/gallery" "galleries-${{ matrix.shard }}of6" "$filter"
-
-      # The build-and-render step carries continue-on-error so the pictures are still printed; this last step then fails the job and names it.
-      - name: Fail the job when the gallery step failed
-        if: ${{ always() }}
-        env:
-          GALLERY: ${{ steps.gallery.outcome }}
-        run: |
-          [ "$GALLERY" != failure ] || { echo "::error::the step 'Build and render every gallery' failed (its log above names the story rows)"; exit 1; }
+          bun gallery/build.ts "$RUNNER_TEMP/site"
+          node node_modules/playwright/cli.js install --with-deps chromium
+          node gallery/bar-probe.mjs "$RUNNER_TEMP/site"
