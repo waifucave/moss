@@ -1569,6 +1569,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         startable: (backend) => backends().find((b) => b.id === backend)?.userStartable !== false,
         ...(there === undefined ? {} : { open: (computer: string, session: string) => there!.open(computer, session) }), watchSleep: (onWake) => watchSleep(() => onWake()),
         ...(bots?.routines?.userTimeZone === undefined ? {} : { userTimeZone: bots.routines.userTimeZone }),
+        ...(bots?.pluginHost?.triggers === undefined ? {} : { pluginTriggers: bots.pluginHost.triggers }),
       });
       if (input.coreEvent) { const send = input.coreEvent; closers.push(made.watch(() => { send({ type: "code_routines_changed", ts: Date.now() }); tellOthers({ type: "code_routines_changed" }); })); }
       closers.push(() => made.close());

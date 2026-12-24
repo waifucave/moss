@@ -6030,6 +6030,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       pluginTriggers: {
         arm: async (type, routine, fields) => (pluginHost?.triggers ?? notStartedHost()).arm(type, routine, fields),
         disarm: async (type, routine) => (pluginHost?.triggers ?? notStartedHost()).disarm(type, routine),
+        uses: (type, routine, on) => pluginHost?.triggers.uses(type, routine, on),
       },
       // The session panels' reads (sessions/panel-reads.ts): a model's context window from the catalog; and the plugin
       // MCP servers a session gets (the driver's own list), with how many belong to a plugin that has sign-ins and none
