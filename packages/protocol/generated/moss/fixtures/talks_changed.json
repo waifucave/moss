@@ -1,0 +1,15 @@
+{
+  "type": "talks_changed",
+  "ts": 1781270000000,
+  "on": true,
+  "talks": [
+    {
+      "id": "talk_1",
+      "session": "s_code_1",
+      "environment": "Studio",
+      "plugin": "moss/speaker",
+      "since": 1781270000000,
+      "until": 1781273900000
+    }
+  ]
+}

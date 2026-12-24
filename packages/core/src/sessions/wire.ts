@@ -299,6 +299,7 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
         type: "user_message", ...envelope, threadId, text: input.text,
         // The inherited event names the client; MOSS's user input carries the device it came from instead.
         clientName: input.device, device: input.device, sentAt: input.sentAt,
+        ...(input.spoken !== undefined ? { spoken: input.spoken } : {}),
         ...(input.images !== undefined && input.images.length > 0 ? { images: input.images } : {}),
         ...(input.files !== undefined && input.files.length > 0 ? { files: input.files } : {}),
         ...(typeof input.clientMessageId === "string" && input.clientMessageId.startsWith("question-") && input.clientMessageId.length > 9 && input.clientMessageId.length <= 209 ? { answersQuestion: input.clientMessageId.slice(9) } : {}),

@@ -15,6 +15,8 @@ const SESSIONS_MAX = 500;
 export interface TaskInfo {
   title: string;
   kind: "command" | "agent";
+  /** Of an agent: the call that sent it off, by which the session's view has its row. */
+  call?: string;
   /** Stops it; absent, it can't be stopped by itself. */
   stop?: () => Promise<unknown> | unknown;
   /** A command whose network is its session's own (the sandbox on Linux): what it serves is reached from that session's

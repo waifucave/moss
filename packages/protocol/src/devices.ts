@@ -26,7 +26,7 @@ export type AccountDeletionStep = z.infer<typeof AccountDeletionStep>;
 import { SignedCardAnswer } from "./approvals";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
-import { CommandApprovalNote, SESSION_WORK_CALLS, SESSION_WORK_BRANCHES_MAX, SessionWork, UserMessageInput } from "./sessions";
+import { CommandApprovalNote, SESSION_WORK_CALLS, SESSION_WORK_BRANCHES_MAX, SessionWork, SpokenWords, UserMessageInput } from "./sessions";
 
 /** The add card's sentence and rows (`device-add`, raised by the engine's `devices/rpc.ts`): the engine writes them and the app's sealed
  *  pages read them back, so the four words are drawn large and numbered on the card the engine opens and nowhere else. The words are
@@ -558,6 +558,9 @@ export const DEVICES_METHODS = {
       device: DeviceId,
       /** The relaying computer's stamp, in shared time; the receiver clamps it to its own clock (`clampSentAt`). */
       sentAt: Timestamp,
+      /** The person said it aloud in a talk at the relaying computer (`talk.open`): facts for the agent beside the message, as `UserMessageStamp` has them.
+       *  An older MOSS leaves them out. */
+      spoken: SpokenWords.optional(),
     }),
     result: z.object({ seq: z.number().int().nonnegative() }),
     doc: "A user's message from another device, for a session that runs here: a bot's conversation that thinks here, or an agent or a coding session (§6.4). The receiver verifies the sending device's signature over the session, message id, message hash and send time; without a good one the turn it starts isn't the user's (review N3).",

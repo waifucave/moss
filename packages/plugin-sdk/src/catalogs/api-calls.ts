@@ -6,7 +6,7 @@ import type {
   ApprovalsApi, BotsApi, DesktopNotifications, BrowserApi, CommandsApi, ComputersApi, ConversationApi, DevicesApi, FilesApi, HostApi, KeysApi,
   LogsApi, MemoryApi, ModelApi, NetApi, NotifyApi, OutsideApi, PluginApi, PluginsApi, PointsApi, RoutinesApi, SecretsApi, SettingsApi, SyncedStore,
   ShellApi, TerminalApi, UiSendApi, UsageApi,
-  TurnsApi, StreamsApi, SessionsApi, ActivityApi, PicturesApi, DownloadsApi, ToolsApi,
+  TurnsApi, StreamsApi, SessionsApi, TalksApi, ActivityApi, PicturesApi, DownloadsApi, ToolsApi,
 } from "../api/plugin-api";
 import { isKindFamily, kindCapability, type HostProcess } from "@waifucave/moss-protocol";
 
@@ -25,7 +25,7 @@ export type ApiCallPath =
   | `usage.${FnKeys<UsageApi>}` | `logs.${FnKeys<LogsApi>}` | `notify.${FnKeys<NotifyApi>}`
   | `desktop.${FnKeys<DesktopNotifications>}`
   | `turns.${FnKeys<TurnsApi>}` | `streams.${FnKeys<StreamsApi>}`
-  | `sessions.${FnKeys<SessionsApi>}` | `activity.${FnKeys<ActivityApi>}` | `pictures.${FnKeys<PicturesApi>}`
+  | `sessions.${FnKeys<SessionsApi>}` | `talks.${FnKeys<TalksApi>}` | `activity.${FnKeys<ActivityApi>}` | `pictures.${FnKeys<PicturesApi>}`
   | `downloads.${FnKeys<DownloadsApi>}` | `tools.${FnKeys<ToolsApi>}` | `model.${FnKeys<ModelApi>}`;
 
 /** How many notifications a plugin may send in a minute, and in an hour (`notify.send`, its host half and its layer
@@ -120,6 +120,8 @@ export const API_CALLS = {
   /** A host half's own trigger firing a routine it was armed for: no capability, the core checks the plugin contributes
    *  that trigger type (its card says it starts routines). */
   "routines.fire": { where: "host" },
+  /** A talk the person opened with a press in a part of this plugin's (`useTalk`): its host half sends that one session what it hears them say. */
+  "talks.say": { capability: "user.send", where: "host" }, "talks.close": { capability: "user.send", where: "host" }, "talks.watch": { capability: "user.send", where: "host" },
   "computers.list": both("computers.read"), "computers.get": both("computers.read"), "computers.watch": both("computers.read"),
   "computers.holds": both("computers.control"), "computers.takeHold": { capability: "computers.control", where: "host" },
   "computers.releaseHold": { capability: "computers.control", where: "host" }, "computers.setUserWorking": { capability: "computers.control", where: "host" },

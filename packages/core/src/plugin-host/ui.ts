@@ -186,6 +186,8 @@ export interface PluginUiOptions {
   settings?: { layerView(pluginId: string, key?: string, bot?: string): Promise<unknown>; layerSet(pluginId: string, key: string, value: unknown, bot?: string): void };
   /** The capability gate with no process check (`createApiRouter`'s): a component's call comes from the `ui` side. */
   router: ApiRouter;
+  /** What the window shows of plugins (`plugin.shown`). Absent: nothing waits for it. */
+  shown?(shown: { open?: string[]; listed?: string[]; opened?: string }): void;
   /** Sends a core event to the app (the MOSS server's `coreEvent`). */
   emit(event: { type: string; [key: string]: unknown }): void;
   /** Sends a core event to the one connection whose follows these are (a component's watch value): the MOSS server's
@@ -485,6 +487,7 @@ export function pluginUi(o: PluginUiOptions): { methods: Record<string, MethodHa
   return {
     methods: {
       [M.pluginUi.name]: handler(M.pluginUi, () => ({ plugins: uiPluginViews(o.registry, o.builds, o.userLayout, o.downloads, undefined, o.placed) })),
+      [M.pluginShown.name]: handler(M.pluginShown, (p) => { o.shown?.(p); return { ok: true as const }; }),
       // A plugin's own UI layer, on its own connection, reaching its own plugin: its host half's handler (`host.call`),
       // a read of its synced store, or a read of its own settings (`settings.get`, `ownSettings` above). The plugin is
       // the connection's (its token's), never a parameter; the call goes through the capability gate from the `ui` side

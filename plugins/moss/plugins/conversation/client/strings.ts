@@ -50,6 +50,8 @@ export const S = {
   needsInput: "Needs your input",
   tokens: (count: string) => `${count} tokens`,
   tasksRunning: (count: number) => n(count, "1 task running", "# tasks running"),
+  /** An agent its call only sent off: what it does then stands under the call. */
+  agentAway: "In the background",
   agentsWorking: (count: number) => n(count, "1 agent working", "# agents working"),
   /** The person is using an app the agent needs: it goes on by itself when they stop. */
   waitsForApp: (app: string) => `Waiting until you stop using ${app}`,

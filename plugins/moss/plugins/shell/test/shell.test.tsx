@@ -823,6 +823,21 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(stubText("panel:sheets")).toContain('"session":"code-1"');
   });
 
+  test("the engine is told which plugins' panels the window shows: the list once the person has opened it, then the panel they open; nothing before", async () => {
+    const told: unknown[] = [];
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [added("sheets", "sheets", "Sheets"), added("docs", "docs", "Documents")], SESSIONS, undefined, {}, { "plugin.shown": (p) => { told.push(p); return { ok: true }; } });
+    expect(told).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle(20));
+    expect(told).toEqual([{ open: [], listed: ["docs", "sheets"] }]);
+    fireEvent.click(document.querySelector('[data-panel-option="docs#docs"]')!);
+    await act(() => settle(20));
+    expect(told.slice(1)).toEqual([{ opened: "docs" }, { open: ["docs"], listed: ["docs", "sheets"] }]);
+    // A stock panel is no plugin's of the list.
+    await openOption("terminal");
+    expect(told).toHaveLength(3);
+  });
+
   test("the shell's report carries what the log says about the panels: a press taken, and the shell's own rule closing a panel whose filler is missing", async () => {
     const reports: { state: { panels: { open: string[] } }; trail?: { n: number; kind?: string; why?: string; press?: { id: string; to: string } } }[] = [];
     const report = (r: (typeof reports)[number]) => { reports.push(r); };

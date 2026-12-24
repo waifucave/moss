@@ -27,6 +27,7 @@ export * from "./computers";
 export * from "./settings-list";
 export * from "./coding-texts";
 export * from "./take-over";
+export * from "./talks";
 export * from "./code-look";
 export * from "./mount";
 export * from "./agents";

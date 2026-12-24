@@ -933,6 +933,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [wishes?.n, besideAgent]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Opens or fronts a panel's tab. */
   const openPanelTab = (id: string, o: T.OpenOptions = {}) => {
+    const plugin = o.person === true ? ownById.get(id)?.pluginId : undefined;
+    if (plugin !== undefined) core?.call("plugin.shown", { opened: plugin }).catch(() => undefined);
     // What the person presses stands in front; what the agent asked for meanwhile, behind it.
     if (o.person === true) showAskNow.current(true);
     setModel((m) => T.openTab(m, id, o));
@@ -1002,6 +1004,18 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (inFront.kind === "diff") setChangesAsk((a) => ({ session: session.id, files: [toShow], file: toShow, n: (a?.n ?? 0) + 1 }));
     setModel((m) => T.taken(m, inFront.id));
   }, [toShow, inFront?.id, session?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The engine is told which plugins' panels the window shows: while MOSS starts, those still waiting come up first, the open panels' before the
+  // ones in the list of panels once the person has opened it.
+  const [listSeen, setListSeen] = useState(false);
+  const listShows = Boolean(kind) && model.shown && model.front === null;
+  const openPlugins = kind && model.shown ? [...new Set(T.kindsOpen(model).flatMap((k) => ownById.get(k)?.pluginId ?? []))].join(" ") : "";
+  const listedPlugins = listSeen || listShows ? [...new Set(own.map((o) => o.pluginId))].join(" ") : "";
+  useEffect(() => { if (listShows) setListSeen(true); }, [listShows]);
+  useEffect(() => {
+    if (core === undefined || (openPlugins === "" && listedPlugins === "")) return;
+    const ids = (s: string) => (s === "" ? [] : s.split(" "));
+    core.call("plugin.shown", { open: ids(openPlugins), listed: ids(listedPlugins) }).catch(() => undefined);
+  }, [core, openPlugins, listedPlugins]);
   const openChanges = (files: readonly string[], file?: string, made?: readonly { call: string; path: string }[]) => {
     if (session === undefined) return;
     setChangesAsk((a) => ({ session: session.id, files: [...files], ...(file !== undefined ? { file } : {}), ...(made !== undefined ? { made } : {}), n: (a?.n ?? 0) + 1 }));
@@ -1095,7 +1109,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (refocus.current) document.querySelector<HTMLElement>(".cl-window [data-panel-button]")?.focus();
     refocus.current = false;
   }, [model.shown]);
-  const row = <PanelTabRow model={model} float={float} look={lookOf} types={options} onPick={openFromPicker} onFront={(id) => setModel((m) => T.front(m, id))} onClose={closeTabAsking} onNew={() => setModel(T.showOptions)} onClosePicker={() => setModel(T.closeOptions)} onReorder={(id, to) => setModel((m) => T.reorder(m, id, to))}
+  const row = <PanelTabRow model={model} float={float} look={lookOf} types={options} onList={() => setListSeen(true)} onPick={openFromPicker} onFront={(id) => setModel((m) => T.front(m, id))} onClose={closeTabAsking} onNew={() => setModel(T.showOptions)} onClosePicker={() => setModel(T.closeOptions)} onReorder={(id, to) => setModel((m) => T.reorder(m, id, to))}
     {...(model.shown && T.frontTab(model)?.kind === "tasks" ? { onTools: setTools } : {})} full={panelFull} fullBlocked={conversationCard} onFull={() => setModel((m) => T.setFull(m))} onHide={pressPanel} />;
   const optionsPage = <PanelOptions options={options} onOpen={openFromPicker} {...(kind && VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})} />;
 

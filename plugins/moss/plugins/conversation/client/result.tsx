@@ -310,6 +310,7 @@ function AgentView({ call, data, agents }: { call: ToolCall; data: unknown; agen
   const live = [...(agents ?? [])].reverse().find((a) => a.name === who);
   const state = live
     ? (S.agentStatus[live.status] ?? live.status)
+    : call.status === "succeeded" && str(data, "status") === "async_launched" ? S.agentAway
     : call.status === "failed" ? S.toolFailed : call.status === "succeeded" ? S.toolSucceeded : call.status === "running" ? S.toolRunning : S.toolWaiting;
   return (
     <div className="cl-conv-result cl-conv-result--agent" data-result="agent" data-state={live?.status ?? call.status}>

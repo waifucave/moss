@@ -157,6 +157,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // Made for the person by the light model, nothing sent and nothing changed; it costs a little, so only a part that works on sessions asks.
   "session.pins": SESSION_READ,
   "session.nextMessages": { disposition: READ, needs: SESSIONS_WORK },
+  // Which plugins' panels the window shows: nothing comes back and nothing starts; those still waiting come up in that order.
+  "plugin.shown": { disposition: READ, needs: SESSIONS_WORK },
   "session.connectors": SESSION_READ,
   // What the session's message box can do: its agent's commands, whether a message joins the running turn, what still waits.
   "session.offers": SESSION_READ,
@@ -184,6 +186,11 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.compact": press(SESSIONS_WORK),
   "session.takeBack": press(SESSIONS_WORK),
   "session.sendWaiting": press(SESSIONS_WORK),
+  // The talk that is open (the person speaks with a session aloud): the box and the session's row show it, and a press there ends it.
+  "talk.list": read(SESSIONS_READ),
+  "talk.end": press(SESSIONS_WORK),
+  // The switch, from the page of the plugin that listens: a plugin that may send as the person is one that can open a talk.
+  "talk.allow": press(USER_SEND),
   // Another folder for the session to work in, picked in main's own dialog (`addFolder`); and one of those taken back.
   "session.addFolder": press(SESSIONS_WORK),
   // How its agent answers, by the name of a style there is.

@@ -823,6 +823,20 @@ export const PLUGINS_METHODS = {
     params: Empty, result: z.object({ plugins: z.array(UiPluginView) }),
     doc: "Every running plugin's UI, for the app's plugin runtime to mount in layers (§5.5).",
   }),
+  pluginShown: defineMethod({
+    name: "plugin.shown", owner: "B", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.window,
+    params: z.object({
+      /** The plugins whose panels stand open in the window. */
+      open: z.array(AnyPluginId).max(64).optional(),
+      /** The plugins in the list of panels the person has opened. */
+      listed: z.array(AnyPluginId).max(256).optional(),
+      /** The plugin whose panel the person has just opened. */
+      opened: AnyPluginId.optional(),
+    }),
+    result: Ok,
+    doc: "What the window shows of plugins: while MOSS starts, those still waiting come up in that order, the open panels' first and then the list's, and next time the ones opened last before others like them. Starts nothing by itself.",
+  }),
   pluginLayerApi: defineMethod({
     name: "plugin.layer.api", owner: "B", roles: ["app"],
     params: z.object({
