@@ -43,6 +43,8 @@ export interface SessionMenuProps {
   onCopyBranch?: () => void;
   onArchive?: () => void;
   onDelete?: () => void;
+  /** Whether its environment isn't one of the person's any more: then it isn't deleted, it goes off the lists. */
+  isOut?: () => Promise<boolean>;
   onClose: () => void;
 }
 
@@ -81,6 +83,9 @@ export function SessionMenu(p: SessionMenuProps) {
   const [programs, setPrograms] = useState<readonly { id: string; name: string }[]>([]);
   const ask = useRef(p.programs);
   useEffect(() => { let live = true; void ask.current?.().then((found) => { if (live) setPrograms(found); }, () => undefined); return () => { live = false; }; }, []);
+  const [out, setOut] = useState(false);
+  const askOut = useRef(p.isOut);
+  useEffect(() => { let live = true; void askOut.current?.().then((is) => { if (live) setOut(is); }, () => undefined); return () => { live = false; }; }, []);
   const item = (id: string, label: string, on: (() => void) | undefined, hotkey?: string, more: Partial<MenuItem> = {}): MenuItem[] =>
     on === undefined ? [] : [{ id, label, action: true, onPick: on, ...(hotkey === undefined ? {} : { hotkey }), ...more }];
   const sub = (id: string, label: string, items: MenuItem[]): MenuItem[] => (items.length === 0 ? [] : [{ id, label, submenu: { label, sections: [{ items }] } }]);
@@ -109,7 +114,7 @@ export function SessionMenu(p: SessionMenuProps) {
       ...item("level", S.permissions, p.onLevel, undefined, { opens: true, ...(p.row.level === undefined ? {} : { value: p.row.level }) }),
       ...more,
     ] },
-    { items: [...item("archive", p.row.archived ? S.putBack : S.archive, p.onArchive, "A"), ...item("delete", S.deleteSession, p.onDelete, "Backspace", { danger: true })] },
+    { items: [...item("archive", p.row.archived ? S.putBack : S.archive, p.onArchive, "A"), ...item("delete", out ? S.takeOffLists : S.deleteSession, p.onDelete, "Backspace", { danger: true })] },
   ].filter((s) => s.items.length > 0);
   return (
     <MenuPlace opener={p.opener} beside="li" width={296} over={p.beside}>
