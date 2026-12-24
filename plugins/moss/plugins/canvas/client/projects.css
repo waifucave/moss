@@ -1,0 +1,506 @@
+/* What stands in the Projects page (the shared frame's column of 960, `cl-page`) and the window a project is made and changed in (the shared
+   `cl-over`), measured from the look reference of 2026-12-22 (145, 147, 150): two cards of 64 a row, filled, 12 apart. */
+.cv-projects__part {
+  margin: 32px 0 14px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-page__head + .cv-projects__part,
+.cl-page__head + .cv-projects__cards,
+.cl-page__head + .cv-start__line {
+  margin-top: 55px;
+}
+
+.cv-projects__cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cv-projects__card {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 64px;
+  padding-right: 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--moss-color-text) 4%, transparent);
+}
+
+.cv-projects__card:hover {
+  background: var(--moss-color-hover);
+}
+
+/* A card's menu shows while the card is pointed at or has the focus, and where nothing can point. */
+@media (hover: hover) {
+  .cv-projects__card:not(:hover, :focus-within, :has([aria-expanded="true"][aria-haspopup])) .cv-start__icon[aria-haspopup] {
+    color: transparent;
+  }
+}
+
+.cv-projects__open {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 13px 16px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.cv-projects__words {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  min-width: 0;
+  line-height: 18px;
+}
+
+.cv-projects__name {
+  overflow: hidden;
+  white-space: nowrap;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+}
+
+.cv-projects__name > small {
+  margin-left: 8px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cv-projects__state {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+
+.cv-projects__state {
+  display: flex;
+  gap: 8px;
+}
+
+.cv-projects__card[data-needs-you] .cv-projects__standing {
+  color: var(--moss-color-text);
+}
+
+.cv-projects__card[data-needs-you] .cv-projects__standing::before {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-attention-text);
+  content: "";
+  vertical-align: 1px;
+}
+
+.cv-projects__none {
+  display: grid;
+  justify-items: center;
+  max-width: 380px;
+  margin: 12vh auto 0;
+  text-align: center;
+}
+
+.cv-projects__none > h2 {
+  margin: 16px 0 6px;
+  font-size: var(--moss-font-size-heading);
+  font-weight: var(--moss-font-weight-regular);
+  text-wrap: balance;
+}
+
+.cv-projects__none > p {
+  margin: 0 0 18px;
+  color: var(--moss-color-text-muted);
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+.cv-projects__none-mark {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: var(--moss-color-control);
+}
+
+/* With no project yet: what one is at the left, an example at the right. */
+.cv-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 40px;
+  margin-top: 125px;
+  padding: 0 14px;
+}
+
+.cv-intro__words {
+  flex: 1 1 520px;
+  min-width: 0;
+  max-width: 520px;
+}
+
+.cv-intro__mark {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 18px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--moss-color-text) 4%, transparent);
+}
+
+.cv-intro__words > h2 {
+  margin: 0 0 8px;
+  font-size: calc(var(--moss-font-size-heading) * 1.4);
+  font-weight: var(--moss-font-weight-medium);
+  line-height: 1.3;
+}
+
+.cv-intro__words > p {
+  max-width: 430px;
+  margin: 0;
+  color: var(--moss-color-text-muted);
+  line-height: 20px;
+}
+
+.cv-intro__words > ul {
+  display: grid;
+  gap: 20px;
+  margin: 24px 0 36px;
+  padding: 0 0 0 4px;
+  list-style: none;
+}
+
+.cv-intro__words > ul > li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  line-height: 20px;
+}
+
+.cv-intro__words > ul svg {
+  flex: none;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-page .cv-intro button.cl-page__button {
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: var(--moss-font-size-body);
+}
+
+.cv-intro__example {
+  display: flex;
+  flex: 0 1 360px;
+  flex-direction: column;
+  gap: 32px;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 280px;
+  min-height: 490px;
+  margin: 0;
+  padding: 40px 32px;
+  border-radius: 24px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--moss-color-text) 2%, transparent), color-mix(in srgb, var(--cl-person) 16%, transparent));
+}
+
+.cv-intro__example > p {
+  margin: 0;
+  line-height: 21px;
+}
+
+.cv-intro__example > p[data-person] {
+  align-self: flex-end;
+  max-width: 250px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--moss-color-text) 7%, transparent);
+}
+
+.cv-intro__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  margin-top: -20px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--moss-color-text) 7%, transparent);
+  white-space: nowrap;
+}
+
+.cv-intro__row > small {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--moss-color-text-muted);
+  font-size: inherit;
+}
+
+@media (max-width: 1020px) {
+  .cv-intro__example {
+    display: none;
+  }
+}
+
+/* A page with the dialog over it. */
+.cv-project-room {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--moss-color-surface);
+}
+
+.cl-page.cv-projects {
+  font-size: var(--moss-font-size-body);
+}
+
+.cv-project .cl-over__body {
+  gap: 8px;
+}
+
+.cv-project .cl-over__foot {
+  align-items: center;
+}
+
+.cv-project__name,
+.cv-project__text {
+  box-sizing: border-box;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
+  color: var(--moss-color-text);
+  font: inherit;
+}
+
+.cv-project__name {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 10px 0 5px;
+}
+
+.cv-project__name > .cv-start__icon {
+  width: 30px;
+  height: 30px;
+}
+
+.cv-project__name > input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.cv-project__name:focus-within,
+.cv-project__text:focus-visible {
+  border-color: var(--cl-field-edge, var(--moss-color-text-secondary));
+  outline: none;
+}
+
+.cv-project__text {
+  display: block;
+  flex: none;
+  width: 100%;
+  margin-top: 0;
+  padding: 9px 12px;
+  line-height: 20px;
+  resize: vertical;
+}
+
+.cv-project__name > input::placeholder,
+.cv-project__text::placeholder {
+  color: var(--moss-color-text-placeholder);
+}
+
+.cv-project__label {
+  color: var(--moss-color-text);
+}
+
+.cv-project .cl-over__body > .cv-project__label:not(:first-child),
+.cv-project .cl-over__body > .cv-project__context {
+  margin-top: 16px;
+}
+
+.cv-project__label small,
+.cv-project__suggested {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+/* What the project may use: a box of rows, thin lines between them, and what could join them under it. */
+.cv-project__context {
+  padding: 10px 14px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: 12px;
+}
+
+.cv-project__context > .cv-project__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+}
+
+.cv-project__suggested {
+  margin: 4px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--moss-color-hairline);
+}
+
+.cv-project__looks {
+  display: grid;
+  gap: 8px;
+}
+
+.cv-project__looks > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cv-project__looks > div:first-child {
+  gap: 10px;
+  padding: 2px 4px;
+}
+
+.cv-project__colour {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-round);
+  background: currentColor;
+  cursor: pointer;
+}
+
+.cv-project__colour[aria-checked="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.cv-project__looks .cv-start__icon[aria-checked="true"] {
+  background: var(--moss-color-hover);
+}
+
+.cv-project__folders {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cv-project__folders > li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+}
+
+.cv-project__context .cv-project__folders > li {
+  min-height: 41px;
+}
+
+.cv-project__context .cv-project__folders > li + li {
+  border-top: 1px solid var(--moss-color-hairline);
+}
+
+.cv-project__folders .cv-start__pill {
+  margin-left: -8px;
+}
+
+.cv-project__folder {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--moss-color-text);
+}
+
+.cv-project__where {
+  flex: none;
+  color: var(--moss-color-text-muted);
+}
+
+.cv-project__folders > li > .cv-start__icon {
+  margin-left: auto;
+}
+
+.cv-project__offer {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.cv-project__offer:hover {
+  color: var(--moss-color-text);
+}
+
+.cv-project .cv-start__line {
+  margin: 4px 0 0;
+}
+
+.cv-project__button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--cl-button-radius, var(--moss-radius-medium));
+  background: color-mix(in srgb, var(--moss-color-text) 12%, transparent);
+  color: var(--moss-color-text);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+  cursor: pointer;
+}
+
+.cv-project__button[data-main] {
+  background: var(--moss-color-text);
+  color: var(--moss-color-surface);
+}
+
+.cv-project__button:disabled {
+  background: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
+  color: var(--moss-color-text-placeholder);
+  cursor: default;
+}
+
+:is(.cv-projects, .cv-project) :is(.cv-projects__open, .cv-start__pill, .cv-start__icon, .cv-project__button, .cv-project__colour, .cv-project__offer):focus-visible {
+  outline: var(--cl-ring-width, 2px) solid var(--cl-ring-color, var(--moss-color-text-secondary));
+  outline-offset: 1px;
+}

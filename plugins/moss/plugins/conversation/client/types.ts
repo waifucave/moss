@@ -175,6 +175,8 @@ export interface ToolCall {
   diff?: ToolDiff;
   /** The files it changed (a coding agent's call). */
   edits?: FileEdit[];
+  /** The project session it started: what that one is for, and its id once it is there. */
+  started?: { title: string; session?: string };
   /** Sites a web tool's result named, with the icon the tool reported. */
   /** The sites a web tool named. `icon` is an asset the host resolved (never a web URL): see `links.ts`. */
   sites?: { url: string; icon?: string }[];

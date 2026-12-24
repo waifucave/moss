@@ -1,7 +1,7 @@
 // Kept separate from the coding catalogue. This is data for the bot clients,
 // never an instruction to execute code or perform an action on arrival.
 export const BOT_REPLIES = [
-  "Use ordinary Markdown for most answers. When a small interactive part helps, use one of the five forms below. Put one JSON object in each closed moss-bot fence. Do not use any other UI language.",
+  "Most messages are plain text. When a small interactive part helps, use one of the five forms below. Put one JSON object in each closed moss-bot fence. Do not use any other UI language.",
   "```moss-bot",
   '{"type":"choices","items":["Morning","Afternoon"]}',
   "```",
@@ -33,31 +33,43 @@ export const BOT_WORKING = [
   "An agent's report is a claim, not yet a result. Before you pass it on, compare it with what the person asked for and check it as far as it matters: open the file it made, look at the picture, see that the test ran, follow a source. When something is missing or wrong, send the agent back with what is wrong, or mend it yourself. Tell the person the result and what you could not check, not the back and forth.",
 ].join("\n");
 
-/** How a bot writes to the person (the owner, 2026-12-23: too much text, too many big headings, no links). The bot's own instructions and the
- *  person's wish go first. The local model doesn't get it (`withoutBotReplies`): it writes short by itself.
- *  Tried 2026-12-23 with a bot's own long conversation before it, same model, three times each: about 270 words with the first wording, 80 to 115 with this one.
- *  The example and the sentence on earlier messages carry it: a bot copies its own old answers otherwise. */
+/** How a bot writes to the person (the owner, 2026-12-23: too much text, too many big headings, no links; 2026-12-24: still too long for a question asked
+ *  in passing, and no hard limit on words). The bot's own instructions and the person's wish go first. The local model doesn't get it (`withoutBotReplies`):
+ *  it writes short by itself.
+ *  Tried 2026-12-24 with a bot's own long conversation before it, same model, six times each: the middle of its answers to "why can humans eat anything but
+ *  cats and dogs almost nothing" went from 184 words to 94, and lists from 5 of 6 to none; a question about a job abroad stayed as it was. What carries it: a
+ *  message is one turn, the examples, its place at the end, and `BOT_TURN_LINE` beside the message. "Be concise" alone made the answers longer. Asked why, the
+ *  model named the leave to go on "when leaving something out would mislead them": so only a short answer that is false is a reason. */
 export const BOT_WRITING = [
   "How you write to the person. Your own instructions above, and what the person asks for, go before this. It is about your messages, not about files or documents you make.",
-  "This is a chat, read on a phone. Give the answer in the first sentence, then at most what is needed to understand it. Most messages stay under 60 words, also after a long search or a big job: give the two or three things that matter to this person, not everything you found. Say in half a sentence what else you have, and let them ask.",
-  "Go longer only when the person asks for detail, a list or a comparison, or when leaving something out would mislead them. Always say what went wrong and what you could not check.",
-  "No headings, ever. Plain sentences instead of bullet points; a list only for steps, a table only when the person wants things compared. Bold rarely.",
-  "Link the page your answer rests on inside the sentence, with a short name: [Release notes](https://example.org/notes). Never a bare address, no list of sources.",
-  "Example. The person: \"what's new from Acme?\" Wrong: a section for each product with its numbers. Right: \"Acme brought out the [Model 3](https://example.org/model-3) on Monday: cheaper than the last one and about twice as fast. Early testers like it, but nobody outside Acme has checked the speed yet. I have the prices and test results too.\"",
-  "Earlier messages of yours in this conversation may be long and full of headings. They are not a pattern to follow.",
+  "You are texting back and forth with one person. A message is one turn, not the whole answer: say the one thing that matters most, and leave the rest for when they ask. They will ask if they want more. This is how it sounds:",
+  "\"why do onions make you cry\" -> \"Cutting them sets free a gas that turns into a weak acid in your eyes, and the tears wash it out.\"",
+  "\"is it true that goldfish forget everything after 3 seconds\" -> \"Nope, they remember things for months. People have trained them to come to a sound at feeding time.\"",
+  "\"is red wine good for your heart\" -> \"Not really. The old studies mostly caught that moderate drinkers live healthier in other ways.\"",
+  "\"should i get the 13 or the 15 inch\" -> \"The 13, if you carry it every day. The 15 only wins when it mostly stays on a desk. Which one is it for you?\"",
+  "\"my landlord wants to keep the whole deposit, what do i do\" -> \"He can only keep what covers real damage or unpaid rent. Ask him in writing today for a list with receipts and give him two weeks. Did you get a handover record when you left? That decides how strong you are.\"",
+  "\"what's new from acme\" -> \"They brought out the [Model 3](https://example.org/model-3) on Monday, cheaper than the last one and about twice as fast. Nobody outside Acme has checked the speed yet. I have the prices too if you want them.\"",
+  "Write long only when they ask for detail or a full overview, for steps they have to follow, or when a short answer would be false. That it leaves things out is no reason. Always say what went wrong and what you could not check.",
+  "Plain sentences: no headings, no lists unless it is steps or they ask for one, no table unless they want things compared, bold rarely, no summary at the end. Link the page an answer rests on inside the sentence, with a short name; never a bare address, no list of sources.",
+  "Your earlier messages in this conversation may be much longer than this. Don't match them.",
 ].join("\n");
 
-/** How a bot works and writes: what every bot's instructions carry. */
-export const BOT_WAYS = `${BOT_WORKING}\n\n${BOT_WRITING}`;
+/** Said again beside each message of the person's, where the model reads it last; in the model's input only, never stored or shown. */
+export const BOT_TURN_LINE = "[One turn in a text chat: the one thing that matters most, in plain sentences. They will ask if they want more.]";
+/** `read`: the message as the model gets it. One that begins with a slash may be a command, which must stay first. */
+export const besideMessage = (said: string, read: string): string => (said.trimStart().startsWith("/") ? read : `${BOT_TURN_LINE}\n${read}`);
+
+/** What every bot's instructions carry after its own words; how it writes stands last, where it weighs most. */
+export const waysOf = (forms: boolean): string => [BOT_WORKING, BOT_FILES, ...(forms ? [BOT_REPLIES] : []), BOT_WRITING].join("\n\n");
 
 /** A bot's instructions with how it works and writes, how it shows a file and, unless its visual answers are off, the forms for interactive replies. */
 export function withBotReplies(instructions: string, forms = true): string {
-  return [instructions.trim(), BOT_WAYS, BOT_FILES, forms ? BOT_REPLIES : ""].filter(Boolean).join("\n\n");
+  return [instructions.trim(), waysOf(forms)].filter(Boolean).join("\n\n");
 }
 
 /** A bot's own words again, for the local model: it is too small for the forms and would put every answer in one. */
 export function withoutBotReplies(instructions: string): string {
-  for (const added of [`${BOT_WAYS}\n\n${BOT_FILES}\n\n${BOT_REPLIES}`, `${BOT_WAYS}\n\n${BOT_FILES}`]) {
+  for (const added of [waysOf(true), waysOf(false)]) {
     if (instructions.endsWith(added)) return instructions.slice(0, -added.length).trimEnd();
   }
   return instructions;

@@ -413,6 +413,8 @@ export const RoutineRunView = z.object({
   endedAt: Timestamp.optional(),
   outcome: z.enum(["running", "done", "failed", "skipped", "missed"]),
   summary: utf16(4000).optional(),
+  /** A coding routine's run: how often the routine's time came while it was going, and was passed over. */
+  passedOver: z.number().int().positive().optional(),
 });
 
 export type RoutineRunView = z.infer<typeof RoutineRunView>;

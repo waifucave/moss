@@ -1565,6 +1565,11 @@ button.cl-tab--start[data-selected] {
   --cl-panel-top: 0px;
 }
 
+/* A project's main conversation is the wide side: three parts to the panel's two. */
+.cl-window[data-split="conversation"][data-panel="open"][data-panel-mode="column"] {
+  grid-template-columns: auto minmax(360px, 3fr) minmax(0, 2fr);
+}
+
 /* A width the person kept for the panel (`--cl-panel-w`, already held to the room the window leaves; the kept value itself is never
    changed by that): the column's panel takes it and the conversation the rest, and a drawer or float takes it as its width. */
 .cl-window[data-panel="open"][data-panel-sized][data-panel-mode="column"] {
@@ -1714,6 +1719,10 @@ button.cl-tab--start[data-selected] {
 
 .cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"] {
   grid-template-columns: minmax(360px, 2fr) minmax(0, 3fr);
+}
+
+.cl-window[data-split="conversation"][data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"]:not([data-panel-sized]) {
+  grid-template-columns: minmax(360px, 3fr) minmax(0, 2fr);
 }
 
 .cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-sized][data-panel-mode="column"] {
@@ -2134,53 +2143,173 @@ button.cl-tab--start[data-selected] {
 .cl-first-project .day-model .day-options button { width:100%; }
 .cl-first-project .day-model button > svg { flex: none; align-self: center; }
 
-/* The roster stays above the conversation. Leave room for the canvas switch at the right. */
+/* The line over a routine's run that waits stays above the conversation. Room for the corner's own control at the right. */
 .cl-window__content .cl-agent-tab[data-place="main"] > .cl-bot-tab:has(.cl-project) > .cl-bot-tab__conversation {
   --cl-inset-top: 0px;
 }
+
 .cl-project {
   display: flex;
   align-items: center;
-  gap: var(--moss-space-s);
+  gap: 8px;
+  box-sizing: border-box;
+  height: 40px;
   margin: 0 56px 0 16px;
-  min-height: 44px;
-  padding: 6px 0;
-  overflow-x: auto;
-  white-space: nowrap;
-  font-size: var(--moss-font-size-caption);
-  color: var(--moss-color-text-muted);
-}
-.cl-project-members {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  gap: var(--moss-space-s);
-  overflow-x: auto;
-  min-width: 0;
-}
-.cl-project-confirm { flex: 1; min-width: 140px; white-space: normal; }
-.cl-project button {
-  border: 1px solid var(--moss-color-hairline-raised);
-  background: var(--moss-color-surface);
-  border-radius: var(--moss-radius-medium);
-  padding: 6px 10px;
-  font: inherit;
   color: var(--moss-color-text);
+  font-size: var(--moss-font-size-control);
+  white-space: nowrap;
+}
+
+.cl-project__note {
+  min-width: 0;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+/* A project in the bar: its menu after the tab, its two tools before the panel's own. */
+.cl-project-lead,
+.cl-project-tools {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  -webkit-app-region: no-drag;
+}
+
+/* Over the conversation, under its button (its place is the button's, `ProjectHeader`): the bar itself cuts what leaves it. */
+.cl-project-lead__menu {
+  position: absolute;
+  z-index: 5;
+  width: 200px;
+}
+
+.cl-project__icon,
+.cl-project-back,
+.cl-opening__card button {
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
   cursor: pointer;
 }
-.cl-project button:hover { background: var(--moss-color-hover); }
-.cl-project-member {
-  display: grid;
-  align-items: center;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 2px 6px;
-  text-align: left;
-  flex: 0 0 220px;
+
+.cl-project__icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
 }
-.cl-project-member small {
-  grid-column: 2 / -1;
-  font-size: inherit;
+
+.cl-project-back {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  overflow: hidden;
+  font-size: var(--moss-font-size-control);
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+}
+
+.cl-project__icon:hover,
+.cl-project__icon[aria-expanded="true"],
+.cl-project-back:hover,
+.cl-opening__card button:hover {
+  background: var(--moss-color-hover);
+}
+
+/* The top of a project's main conversation: its day on a thin line, the welcome in the size of an answer, and the card of suggestions. */
+.cl-opening {
+  display: grid;
+  gap: 14px;
+  padding-inline: 4px;
+  color: var(--moss-color-text);
+}
+
+.cl-opening p {
+  margin: 0;
+}
+
+.cl-opening .cl-opening__day {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
   color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-opening__day::before,
+.cl-opening__day::after {
+  content: "";
+  flex: 1;
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+}
+
+.cl-opening__card {
+  box-sizing: border-box;
+  width: min(100%, 480px);
+  padding: 6px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: 12px;
+}
+
+.cl-opening__card h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 10px 8px;
+  font-size: var(--moss-font-size-body);
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-opening__card ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-opening__card button {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: start;
+}
+
+.cl-opening__card button > span {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cl-opening__card strong {
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-opening__card button span span,
+.cl-opening__card button > svg {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-opening__card button span span {
+  font-size: var(--moss-font-size-control);
+  line-height: 1.4;
+}
+
+:is(.cl-project-lead, .cl-project-tools, .cl-opening__card) button:focus-visible,
+.cl-project-back:focus-visible {
+  outline: var(--cl-ring-width, 2px) solid var(--cl-ring-color, var(--moss-color-text-secondary));
+  outline-offset: -1px;
 }
 
 /* Only the live main transcript borrows the composer's space. A sealed stack,

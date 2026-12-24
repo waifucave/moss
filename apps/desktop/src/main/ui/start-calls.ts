@@ -27,11 +27,11 @@ const COMPUTER = /^[^\u0000-\u001f/\\]{1,64}$/;
 const REPO = /^(?:(?:https?:\/\/)?(?:www\.)?github\.com\/|git@github\.com:)?([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?\/?$/i;
 const USER_SEND = "user.send";
 
-interface Folder { token: string; name: string; repository?: true; branch?: string }
-interface Refused { refused: { about: StartAbout; why: string; folder?: Folder } }
+export interface Folder { token: string; name: string; repository?: true; branch?: string }
+export interface Refused { refused: { about: StartAbout; why: string; folder?: Folder } }
 
 /** The engine's refusal as the page is told it: its sentence and what it is about. */
-function refusedOf(err: unknown, about: StartAbout, fallback: string): Refused {
+export function refusedOf(err: unknown, about: StartAbout, fallback: string): Refused {
   const said = err instanceof RpcCallError ? obj(err.data).about : undefined;
   return { refused: { about: (START_ABOUT as readonly unknown[]).includes(said) ? (said as StartAbout) : about, why: sentenceOf(err) ?? fallback } };
 }
@@ -40,6 +40,23 @@ function sentenceOf(err: unknown): string | undefined {
   const own = engineSentence(err);
   if (own !== undefined) return own;
   return err instanceof RpcCallError && typeof obj(err.data).about === "string" ? neutralised(err.message, 240) || undefined : undefined;
+}
+
+/** A token's folder as a tree path (of `computer`, when one is named), or why it can't be one. The token is spent. */
+export async function redeemFolder(r: TreeRoute, part: string, token: unknown, computer?: string, use: PickUse = "agent.start"): Promise<{ root: string; name: string } | Refused> {
+  const path = r.tokens?.redeem(token, part, use);
+  if (path === undefined) return { refused: { about: "folder", why: "Choose the folder again." } };
+  let root = path;
+  if (isAbsolute(path)) {
+    const listed = obj(await r.request("computer.list", {}));
+    const self = (Array.isArray(listed.computers) ? listed.computers : []).map(obj).find((x) => x.link === "self");
+    if (typeof self?.name !== "string" || (computer !== undefined && self.name.toLowerCase() !== computer.toLowerCase())) return { refused: { about: "folder", why: `That folder isn't on ${computer ?? "this environment"}.` } };
+    const tree = homeTreePathOf(path, self.name, homedir());
+    if (tree === undefined) return { refused: { about: "folder", why: "A session works in a folder of this environment's home: pick one inside it." } };
+    root = tree;
+  }
+  if (computer !== undefined && root.split("/")[1]?.toLowerCase() !== computer.toLowerCase()) return { refused: { about: "folder", why: `That folder isn't on ${computer}.` } };
+  return { root, name: root.split("/").at(-1) ?? "" };
 }
 
 export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: (cap: string) => boolean): Promise<unknown> {
@@ -61,22 +78,7 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
   };
   const foldersOf = (v: unknown): Folder[] => (Array.isArray(v) ? v : []).flatMap((x) => { const f = folderOf(x); return f === undefined ? [] : [f]; });
 
-  /** A token's folder as a tree path of `computer`, or why it can't be one. The token is spent. */
-  const redeem = async (token: unknown): Promise<{ root: string; name: string } | Refused> => {
-    const path = tokens.redeem(token, part, use);
-    if (path === undefined) return { refused: { about: "folder", why: "Choose the folder again." } };
-    let root = path;
-    if (isAbsolute(path)) {
-      const listed = obj(await r.request("computer.list", {}));
-      const self = (Array.isArray(listed.computers) ? listed.computers : []).map(obj).find((x) => x.link === "self");
-      if (typeof self?.name !== "string" || self.name.toLowerCase() !== computer.toLowerCase()) return { refused: { about: "folder", why: `That folder isn't on ${computer}.` } };
-      const tree = homeTreePathOf(path, self.name, homedir());
-      if (tree === undefined) return { refused: { about: "folder", why: "A session works in a folder of this environment's home: pick one inside it." } };
-      root = tree;
-    }
-    if (root.split("/")[1]?.toLowerCase() !== computer.toLowerCase()) return { refused: { about: "folder", why: `That folder isn't on ${computer}.` } };
-    return { root, name: root.split("/").at(-1) ?? "" };
-  };
+  const redeem = (token: unknown) => redeemFolder(r, part, token, computer, use);
 
   switch (r.method) {
     case "agent.backends":

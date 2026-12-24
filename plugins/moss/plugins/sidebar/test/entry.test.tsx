@@ -519,6 +519,17 @@ describe("the sidebar entry", () => {
       expect(screen.getByRole("button", { name: "Chats: something waits for you" })).toBeTruthy();
     });
 
+    test("the projects are reached from both sides; the routines are coding's", async () => {
+      const { routes } = await on("chat", "c1");
+      expect(screen.queryByRole("button", { name: "Routines" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Projects" }));
+      expect(routes).toEqual([{ route: "projects", params: {} }]);
+      cleanup();
+      await on("code");
+      expect(screen.getByRole("button", { name: "Projects" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Routines" })).toBeTruthy();
+    });
+
     test("the library stands on both sides", async () => {
       for (const side of ["chat", "code"] as const) {
         const { routes } = await on(side, side === "chat" ? "c1" : "code-1");
@@ -741,19 +752,73 @@ test("a session with no folder uses the same page, and a button opens it: Move h
   expect(asked.find(([m]) => m === "session.moveGo")).toEqual(["session.moveGo", { id: "chat-1", take: [] }]);
 });
 
-test("named projects group their lead and members across folders beside independent sessions", async () => {
+test("a project is one row for all its sessions: it says what any of them needs, and is the chosen one while one of them shows", async () => {
   const project = { id: "store", name: "Store" };
-  const { routes } = await mount(undefined, { list: async () => [
+  const list = async () => [
     ...SESSIONS,
-    s("ui", { kind: "coding", root: "home/Studio/web", title: "Design", project }),
+    s("ui", { kind: "coding", root: "home/Studio/web", title: "Design", project, needsYou: { cards: 1, questions: 0 } }),
     s("store", { kind: "coding", root: "home/Studio/projects/moss", title: "Store", project }),
-  ] });
-  const group = screen.getByText("Project · Store").closest("li")!;
-  expect(group.previousElementSibling).toBeNull();
-  expect(group.textContent).toContain("Design");
-  expect(group.textContent).not.toContain("The panels");
-  fireEvent.click(screen.getByText("Main agent"));
+  ];
+  const { routes } = await mount(undefined, { list });
+  const group = screen.getByText("Projects", { selector: ".cl-sidebar__project-name *, .cl-sidebar__project-name" }).closest("li")!;
+  expect(group.querySelectorAll("[data-session]").length).toBeGreaterThan(0);
+  expect([...new Set([...group.querySelectorAll("button[data-session]")].map((e) => e.getAttribute("data-session")))]).toEqual(["store"]);
+  expect(screen.queryByText("Design")).toBeNull();
+  expect(group.querySelector('.cl-sidebar__state[data-status="needs-you"]')).not.toBeNull();
+  fireEvent.click(screen.getByText("Store"));
   expect(routes).toEqual([{ route: "agent", params: { session: "store" } }]);
+  cleanup();
+  await mount({ route: "agent", params: { session: "ui" } }, { list });
+  expect(screen.getByText("Store").closest("button")!.getAttribute("aria-current")).toBe("page");
+});
+
+test("a side chat of a project's main conversation that waits is told on the project's row, and a press opens it", async () => {
+  const { routes } = await mount(undefined, { list: async () => [
+    s("store", { kind: "coding", title: "Store", project: { id: "store", name: "Store" } }),
+    s("aside", { kind: "coding", title: "Aside", sideOf: "store", needsYou: { cards: 1, questions: 0 } }),
+  ] });
+  const row = screen.getByText("Store").closest("button")!;
+  expect(row.querySelector('.cl-sidebar__state[data-status="needs-you"]')).not.toBeNull();
+  fireEvent.click(row);
+  expect(routes).toEqual([{ route: "agent", params: { session: "aside" } }]);
+});
+
+test("pinned projects stand first under Pinned with their own marks, one kept elsewhere is brought here as it is opened, and the Projects page has a row", async () => {
+  const of = (id: string, name: string) => ({ id, name }), asked: unknown[] = [];
+  const { routes } = await mount(undefined, { list: async () => [
+    s("shop", { kind: "coding", title: "Shop", project: of("shop", "Shop") }), s("store", { kind: "coding", title: "Store", project: of("store", "Store"), pinned: true }), s("ui", { kind: "coding", title: "Design", project: of("store", "Store") }), s("notes", { kind: "coding", title: "Notes", pinned: true }),
+  ], calls: { "projects.list": () => ({ projects: [
+    { id: "store", name: "Storefront", icon: "leaf", colour: "teal", pinned: true, computer: "Studio", here: true }, { id: "garden", name: "Garden", pinned: true, computer: "Laptop", here: false }, { id: "shop", name: "Shop", computer: "Studio", here: true },
+  ] }), "projects.openSession": (p: { id: string }) => { asked.push(p); return { ok: true }; } } });
+  await act(() => settle());
+  const rows = (name: string) => [...new Set([...screen.getByText(name).closest(".cl-sidebar__project")!.querySelectorAll("button[data-session]")].map((e) => e.getAttribute("data-session")))];
+  expect(rows("Storefront")).toEqual(["garden", "store", "notes"]);
+  expect(rows("Shop")).toEqual(["shop"]);
+  expect(screen.getByText("Storefront").closest("button")!.querySelector("[data-project-mark]")!.getAttribute("data-project-mark")).toBe("teal");
+  fireEvent.click(screen.getByText("Garden"));
+  await act(() => settle());
+  expect(asked).toEqual([{ project: "garden", session: "garden" }]);
+  expect(routes.at(-1)).toEqual({ route: "agent", params: { session: "garden" } });
+  fireEvent.click(screen.getByRole("button", { name: "Projects" }));
+  expect(routes.at(-1)!.route).toBe("projects");
+});
+
+test("the runs of a routine stand under it, folded, the newest first; one that needs the person comes forward", async () => {
+  const run = (id: string, startedAt: number, more: Partial<SessionView> = {}) => s(id, { kind: "coding", title: "Check the shop", startedAt, startedBy: { kind: "routine", routine: "r_shop0001" }, ...more });
+  const at = (h: number) => new Date(2026, 5, 1, h).getTime();
+  const { routes } = await mount(undefined, { list: async () => [...SESSIONS, run("one", at(8)), run("two", at(10)), run("three", at(9), { needsYou: { cards: 1, questions: 0 } })],
+    calls: { "coderoutines.list": () => ({ routines: [{ id: "r_shop0001", name: "Shop, every morning", computer: "Studio", running: "three", needsYou: true, needsYouSince: at(9) + 5 * 60_000 }] }) } });
+  await act(() => settle());
+  const group = () => screen.getByText("Shop, every morning").closest("li")!;
+  const rows = () => [...group().querySelectorAll("[data-session]")].map((e) => e.getAttribute("data-session"));
+  expect(group().previousElementSibling).toBeNull();
+  expect(group().textContent).toContain("Needs you since Jun 1 9:05 AM");
+  expect(rows().filter((id, i, all) => all.indexOf(id) === i)).toEqual(["three"]);
+  fireEvent.click(screen.getByRole("button", { name: /Shop, every morning/ }));
+  expect(rows().filter((id, i, all) => all.indexOf(id) === i)).toEqual(["two", "three", "one"]);
+  expect(group().textContent).toContain("Check the shop · Jun 1 at 10:00 AM");
+  fireEvent.click(screen.getByRole("button", { name: "Routines" }));
+  expect(routes.at(-1)!.route).toBe("routines");
 });
 
 test("a press discovers sessions grouped by local folder and another opens the selected session", async () => {
