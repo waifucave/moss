@@ -355,13 +355,40 @@ struct PhoneBar<Accessory: View>: View {
     }
 }
 
-/// A list that ends at the tab row: what scrolls fades out under the row instead of running through its icons, and its end rests above it. The list goes
-/// on to the window's edge, under the row, so its bar is as tall as what the row covers, as a composer's is.
+/// A list that ends at the tab row: what scrolls fades out above the row's icons instead of running through them, and its end rests free of them. The
+/// list goes on to the window's edge, under the row, so its bar is as tall as what the row covers, as a composer's is.
 private struct FadesUnderTabs: ViewModifier {
+    #if DEBUG
+    /// For pictures only (`-tabEdge clear|same`): whether the system draws its own edge for a bar that holds something.
+    private let trial = UserDefaults.standard.string(forKey: "tabEdge")
+    #else
+    private let trial: String? = nil
+    #endif
     func body(content: Content) -> some View {
         content
-            .safeAreaBar(edge: .bottom, spacing: 0) { PhoneBar { Color.clear.frame(height: 8) }.accessibilityHidden(true).allowsHitTesting(false) }
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                PhoneBar { Color.clear.frame(height: 8) }
+                    .background(alignment: .bottom) {
+                        if let trial {
+                            HStack(spacing: 30) { ForEach([MossIcon.chat, .calendar, .folder], id: \.self) { MossGlyph($0, size: 22).frame(width: 34, height: 44) } }
+                                .foregroundStyle(trial == "clear" ? Color.clear : Color.secondary).padding(.bottom, 24)
+                        } else { FadeToPage().padding(.top, -20).ignoresSafeArea(.container, edges: .bottom) }
+                    }
+                    .accessibilityHidden(true).allowsHitTesting(false)
+            }
             .scrollEdgeEffectStyle(.soft, for: .bottom)
+    }
+}
+
+/// The system draws no edge for a bar with nothing in it (the tab row stands outside the page), so this is drawn: from clear to the page's own colour.
+private struct FadeToPage: View {
+    var body: some View {
+        let page = Color(uiColor: .systemBackground)
+        VStack(spacing: 0) {
+            LinearGradient(stops: [.init(color: page.opacity(0), location: 0), .init(color: page.opacity(0.7), location: 0.5), .init(color: page, location: 1)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 30)
+            page
+        }
     }
 }
 

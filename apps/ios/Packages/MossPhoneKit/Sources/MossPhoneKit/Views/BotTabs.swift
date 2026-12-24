@@ -96,7 +96,11 @@ private struct BotFiles: View {
         let replies = self.replies
         PhoneList {
             EnvironmentScreenRow()
-            Button { showAll = true } label: { Label("All files", moss: .library).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect) }
+            Button { showAll = true } label: { HStack(spacing: 12) {
+                MossGlyph(.library, size: 22)
+                Text("All files").font(.headline)
+                Spacer()
+            }.frame(minHeight: 48).contentShape(.rect) }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("all-files")
             ForEach(replies) { message in
