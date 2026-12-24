@@ -45,6 +45,8 @@ export const S = {
   sessionMore: "More",
   copyId: "Copy session ID",
   copyBranch: "Copy branch name",
+  exportSession: "Save as a file",
+  keepAwake: "Keep awake",
   archive: "Archive",
   putBack: "Put back",
   archived: "Archived",

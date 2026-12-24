@@ -364,7 +364,7 @@ export const AGENTS_METHODS = {
   codeRoutineList: defineMethod({
     name: "coderoutines.list", owner: "K", roles: ["app"], userOnly: true,
     chat: "reads",
-    params: Empty, result: z.object({ routines: z.array(CodeRoutineView).max(4_096) }),
+    params: Empty, result: z.object({ routines: z.array(CodeRoutineView).max(4_096), away: z.array(ComputerName).max(64).optional() }),
     doc: "The person's coding routines on every environment. One that is away is said so, with its routines as it last told them.",
   }),
   codeRoutineGet: defineMethod({

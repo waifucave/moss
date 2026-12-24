@@ -319,6 +319,8 @@ export interface RoutineRow {
   /** A run of it waits for the internet now. */
   waitsForInternet?: true;
   nextRunAt?: number;
+  /** The environment it runs on, when that is another one. */
+  on?: string;
 }
 
 /** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. `model`/`effort`:
@@ -516,7 +518,8 @@ export interface MossBridge {
   /** Puts a bot at `index` of the pinned or of the others, counted without it (`bot.setOrder`). */
   placeBot(bot: string, to: { pinned: boolean; index: number }): void;
   pinBot(bot: string, pinned: boolean): void;
-  routines(bot: string): Promise<RoutineRow[] | { waiting: true }>;
+  /** The bot's routines on every environment; `away`: those that can't be reached now, so theirs aren't among them. */
+  routines(bot: string): Promise<{ rows: RoutineRow[]; away: string[] } | { waiting: true }>;
   /** A routine's instructions as its file has them now (`routine.get`), for the edit form. */
   routineInstructions(bot: string, id: string): Promise<{ text: string } | { ok: false; why: string }>;
   /** Runs a routine now (`routine.runNow`), after the person's own press. */

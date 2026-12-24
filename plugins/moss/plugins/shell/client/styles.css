@@ -486,7 +486,7 @@ button.cl-tab--start[data-selected] {
 }
 
 /* All of them fit where each gives up a little more (SessionTabs.tsx measures it): narrower together, down to a width that still shows how a name
-   begins, and none is cut at the row's end. Each gives its cross's room to the name until the pointer or the keyboard is on it. */
+   begins, and none is cut at the row's end. Each gives its cross's room to the name until the pointer or the keyboard is on it (only the open one ever shows a cross). */
 .cl-tabs__scroll[data-tight] > .cl-tab {
   min-width: 88px;
 }

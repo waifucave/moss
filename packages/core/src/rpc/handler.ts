@@ -41,6 +41,8 @@ export interface MethodContext {
   /** What the connection's client said it can do (`MossHelloParams.features`). */
   features?: readonly string[];
   stream?: { send(event: unknown): void; follows: Map<string, Unsubscribe> };
+  /** The person made the call on another of their environments (its device), which carried it here (links/one-door.ts); `phone`: from a phone there. */
+  from?: { device: string; phone?: true };
 }
 
 export type MethodHandler = (params: unknown, ctx: MethodContext) => Promise<unknown>;

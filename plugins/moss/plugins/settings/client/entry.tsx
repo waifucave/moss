@@ -8,7 +8,7 @@
 // device) comes back as a sealed card, which this page places over its body (`SettingsCards`): Settings stays open while it waits.
 // Light, dark or system and the text size have no place in B's `UiSettings` yet, so they are this plugin's own
 // settings until B says where they live.
-import { readShard, SHARD_ID, type CoreClient, Spot, useCore, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
+import { readShard, SHARD_ID, type CoreClient, Spot, useCore, useHoldAwake, useKept, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
 import { deviceKind, fieldText, plain } from "./local";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -157,11 +157,18 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
   const openLink = useOpenLink();
   // `languages` opens the language chooser over Appearance (the welcome guide's and the gallery's door).
   const start = props.params?.section;
-  const [section, setSection] = useState<SettingsSection | string>(start === "key" ? "keys" : start && start !== "languages" ? start : "appearance");
+  const asked = start === "key" ? "keys" : start && start !== "languages" ? start : "appearance";
+  // The open page outlives a reload of this window's document.
+  const [section, setSection] = useKept<SettingsSection | string>("settings.section", asked);
+  /** The first look at the place it was opened at: the page is already that one, or the one they had gone to before the reload. */
+  const opening = useRef(true);
   const [picking, setPicking] = useState(start === "languages");
   const [item, setItem] = useState<string | undefined>(start === "key" ? undefined : props.params?.item);
   // A place can open Settings again while it is open (the island's Devices tab at another device).
   useEffect(() => {
+    const elsewhere = opening.current && section !== asked;
+    opening.current = false;
+    if (elsewhere) return;
     if (start === "key") {
       const plugin = (props.params?.item ?? "").split(" ")[0]!;
       setSection("keys");
@@ -447,7 +454,11 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
     };
   }, [api, core, revision]);
 
-  const extra: ExtraSection[] = useSpotEntries("settings.section").entries.map((e) => {
+  const added = useSpotEntries("settings.section");
+  // While Settings is open the window isn't loaded anew for a plugin that is installed or turned on: the page, what is typed in it and the
+  // place in it stay. A page that a plugin brings itself is the exception: it may be the very one the window has to be loaded anew for.
+  useHoldAwake(!added.entries.some((e) => !e.bundled && `${e.pluginId}#${e.id}` === section), { survivesQuit: true });
+  const extra: ExtraSection[] = added.entries.map((e) => {
     const ref = `${e.pluginId}#${e.id}`;
     return { id: ref, title: fieldText(e.fields?.title) ?? e.pluginId, render: () => <Spot name="settings.section" only={ref} /> };
   });
@@ -567,6 +578,7 @@ function SettingsPage({ props }: { props: SettingsEntryProps }) {
       saves={{ busy, failed }}
       {...(door ? { door } : {})}
       section={section}
+      listed={added.loaded}
       onSection={(s) => {
         setLogs(undefined);
         setSection(s);

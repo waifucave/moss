@@ -39,7 +39,7 @@ function install(port: TabTakeOver | undefined, pictures: PictureRow[] = [PICTUR
   const frames: ((f: { id: string; seq: number; url: string }) => void)[] = [];
   (window as unknown as { moss: unknown }).moss = {
     pictures: async () => pictures, openPicture: async () => true, closePicture: () => {}, onPictureFrame: (fn: (f: { id: string; seq: number; url: string }) => void) => { frames.push(fn); return () => {}; },
-    routines: async () => [], routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }), editRoutine: async () => ({ ok: false, why: "no" }),
+    routines: async () => ({ rows: [], away: [] }), routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }), editRoutine: async () => ({ ok: false, why: "no" }),
     pictureInput: (k: string) => { said.push(k); },
     ...(port !== undefined ? { takeOver: port } : {}),
   };

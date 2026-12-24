@@ -12,7 +12,7 @@ import type { AgentOffers } from "../agents/manager";
 import { homedir } from "node:os";
 import { composerOffersMethods, type ComposerOffersDeps } from "../sessions/composer-offers";
 import { stageTargetOf } from "./staged-files";
-import { SESSIONS_METHODS, BUNDLED_ROOT_PLUGIN, topPluginIdOf, type Level, type SessionView } from "@waifucave/moss-protocol";
+import { BUNDLED_ROOT_PLUGIN, topPluginIdOf, type Level, type SessionView } from "@waifucave/moss-protocol";
 import type { ApprovalBroker } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { ContractError } from "../contracts/common";
@@ -57,8 +57,8 @@ import { TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-loop/input";
 import { brokerCardOpener, type CardOpener } from "../devices/rpc";
 import { deleteKeptHere, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
 import { botDeletionMethods } from "../deletion/bot-rpc";
-import { finishSessionDeletions } from "../deletion/session-files";
-import { mossSessions } from "../runtime-sdk/sessions";
+import { clearLeftBehind, finishSessionDeletions } from "../deletion/session-files";
+import { removeSavedSession } from "../deletion/agent-sessions";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { localModelOffer, notRunningReason } from "../runtime-sdk/model-plugins/local-servers";
 
@@ -69,9 +69,9 @@ function deletionCards(approvals: { request?: ApprovalBroker["request"]; watch?:
   return async () => ({ allowed: Promise.resolve(false) });
 }
 
-/** What a deleted session's files need beyond the home: its runtime transcript, by the backend id. */
+/** What a deleted session's files need beyond the home: the runtime's own files of it, by the saved session's id. */
 function deletionFiles(home: string) {
-  return { deleteRuntimeTranscript: (backendId: string) => mossSessions(home).deleteSession(backendId) };
+  return { deleteRuntimeTranscript: (id: string) => removeSavedSession(home, id) };
 }
 
 /** Lane K's side of the bot side's hooks (`AgentManager.sessionHooks()`). */
@@ -214,7 +214,7 @@ export interface BotSide {
   /** `SendMessage` and `ListAgents` for one bot's session (or an agent's, through the bridge), with K's agent rows. */
   tools(sessionId: string): CoreToolDef[];
   /** Lane D's sessions methods, with K's `setAgentModel`. */
-  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "there">> & { composer?: ComposerSources; deletion?: Pick<SessionDeletionMethodsDeps, "there" | "gone"> }): Record<string, MethodHandler>;
+  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "there">> & { composer?: ComposerSources; deletion?: Pick<SessionDeletionMethodsDeps, "there" | "gone" | "placed"> }): Record<string, MethodHandler>;
   /** The person deleted a session this computer keeps, on another of theirs (`deleteKeptHere`). */
   deleteKept(id: string): Promise<{ ok: true }>;
   /** Starts the bots (`BotService.start`). */
@@ -640,10 +640,6 @@ export function createBotSide(o: BotSideOptions): BotSide {
         botModel: (bot) => bots.get(bot)?.model,
         models: deps.composer.models, commands: deps.composer.commands,
         filesOpen: true, ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }),
-        there: (v, phone) => {
-          const keeper = deps.there?.acts(v.id);
-          return keeper === undefined ? undefined : deps.there!.act(keeper, { method: SESSIONS_METHODS.sessionComposerOffers.name, params: { id: v.id }, ...(phone ? { phone: true as const } : {}) });
-        },
       })),
       // Lane G's `user.send`: the Dispatch pill's words go through the same session.send as the composer's, and to a
       // `pill.target` entry's handler through the plugin host, when there is one.
@@ -656,13 +652,15 @@ export function createBotSide(o: BotSideOptions): BotSide {
       // And a bot, listed or archived (`bot.delete`), beside the archive.
       ...botDeletionMethods({
         home: o.home, now: () => o.clock.now(), openCard: deletionCards(o.approvals), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}),
-        bots: { nameOf: (id) => bots.deletableName(id), deleteBot: (id, before) => bots.deleteBot(id, before), sessionRemoved: (id) => bots.sessionRemoved(id) },
+        bots: { nameOf: (id) => bots.deletableName(id), deleteBot: (id, before) => bots.deleteBot(id, before), sessionRemoved: (id) => bots.sessionRemoved(id), sessionsOf: (id) => bots.sessionIdsOf(id) },
+        ...(deps.deletion?.placed === undefined ? {} : { placed: deps.deletion.placed }),
       }),
       };
     },
     start: async () => {
       // A session deletion a stop cut short is finished before anything opens (the deletion lane).
       await finishSessionDeletions({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
+      await clearLeftBehind({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
       await bots.start();
       // An answer the person gave that was recorded but not yet sent when the engine stopped is sent now, once.
       for (const id of bots.botsRunHere()) await questions.replayUnsent(bots.mainSession(id)).catch((err: unknown) => o.warn?.(`${id}: replaying an unsent answer failed: ${err instanceof Error ? err.message : String(err)}`));

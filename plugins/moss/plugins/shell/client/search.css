@@ -517,3 +517,10 @@ button.cl-search__key:hover {
 .cl-search[data-compose] .cl-search__keys {
   border-top: none;
 }
+
+/* Which environments couldn't be searched, under what was found. */
+.cl-search__away {
+  margin: 0;
+  padding: var(--moss-space-s) var(--moss-space-m);
+  color: var(--moss-color-text-muted);
+}

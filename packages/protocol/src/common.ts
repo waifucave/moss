@@ -278,6 +278,13 @@ export const ChangeResult = z.union([
 ]);
 export type ChangeResult = z.infer<typeof ChangeResult>;
 
+/** What a deletion returns. `later`: the environments that ran agents of what was deleted and couldn't be reached: what those kept there is
+ *  deleted once they can. */
+export const DeletionResult = z.union([
+  z.object({ applied: z.literal(true), later: z.array(z.string().max(256)).max(64).optional() }),
+  z.object({ applied: z.literal(false), card: CardId }),
+]);
+
 export const Ok = z.object({ ok: z.literal(true) });
 export const Empty = z.object({});
 
