@@ -9,7 +9,7 @@ extension View {
     }
 }
 
-/// The search over every bot: its tabs stand in the top row beside Done, the field under them, all on one ground. "All" finds bots by
+/// The search over every bot: its tabs stand in the top row beside Done, the field under them (on an iPhone at the foot, over the keyboard), all on one ground. "All" finds bots by
 /// name and what was said; the others list what the conversations hold, newest first, and the words typed narrow it.
 struct BotSearch: View {
     let rows: [BotRow]
@@ -101,6 +101,8 @@ struct BotSearch: View {
         let bots = self.bots, messages = self.messages, pieces = self.pieces
         // With keys attached the first thing found is what Return opens.
         let top: String? = !AttachedKeyboard.shared.here || words.isEmpty || kind == .images ? nil : bots.first?.id ?? messages.first?.id ?? pieces.first?.id
+        // No line over the first thing found on an iPhone, right under the tabs.
+        let first = Self.phone ? bots.first?.id ?? messages.first?.id ?? pieces.first?.id : nil
         NavigationStack {
             List {
                 ForEach(bots) { row in
@@ -112,11 +114,13 @@ struct BotSearch: View {
                         }.frame(minHeight: 44)
                     }
                     .listRowBackground(ChosenGround(on: top == row.id))
+                    .listRowSeparator(first == row.id ? .hidden : .automatic, edges: .top)
                 }
                 ForEach(messages) { hit in
                     Button { pick(hit.bot, hit.message.id) } label: { HStack { SaidRow(hit: hit, words: words); if top == hit.id { ReturnSign() } } }
                         .accessibilityIdentifier("match-" + hit.message.id)
                         .listRowBackground(ChosenGround(on: top == hit.id))
+                        .listRowSeparator(first == hit.id ? .hidden : .automatic, edges: .top)
                 }
                 if kind == .images, !pieces.isEmpty {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 10, alignment: .top)], alignment: .leading, spacing: 14) {
@@ -129,12 +133,13 @@ struct BotSearch: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 } else {
-                    ForEach(pieces) { piece in row(piece, chosen: top == piece.id).listRowBackground(ChosenGround(on: top == piece.id)) }
+                    ForEach(pieces) { piece in row(piece, chosen: top == piece.id).listRowBackground(ChosenGround(on: top == piece.id)).listRowSeparator(first == piece.id ? .hidden : .automatic, edges: .top) }
                 }
                 if running { ProgressView("Searching messages").listRowSeparator(.hidden).listRowBackground(Color.clear) }
                 if failed { Text("Some messages couldn’t be searched.").listRowBackground(Color.clear) }
             }
             .listStyle(.plain)
+            .scrollEdgeEffectStyle(Self.phone ? .soft : .automatic, for: .all)
             .scrollContentBackground(.hidden)
             .contentMargins(.bottom, 8, for: .scrollContent)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom } action: { _, all in tall = all }
@@ -171,7 +176,8 @@ struct BotSearch: View {
                     }
                 }
             }
-            .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(kind.prompt))
+            // On an iPhone the field stands where the message box does, just over the keyboard: the system's own place for it.
+            .searchable(text: $query, isPresented: $searching, placement: Self.phone ? .automatic : .navigationBarDrawer(displayMode: .always), prompt: Text(kind.prompt))
             // The system's search field takes no Return while it is empty, unless it is told to.
             .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
                 guard AttachedKeyboard.shared.here, let field = note.object as? UISearchTextField else { return }

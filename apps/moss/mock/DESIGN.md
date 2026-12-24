@@ -291,6 +291,10 @@ On the Mac it is a little smaller: the bar 278 by 46 with emojis at 23 in 38, 8 
 
 On the iPad and the iPhone a pull to the left still replies; its arrow stands at the middle of the bubble, whatever line, word or reaction the message has. Photos and questions can't be held. To build: nothing keeps a reaction yet (the engine has no such record), the engine is being built for it. What the bot learns of it (the controlling session's choice, told to the owner, 2026-12-24): one on its latest message reaches it after a few seconds, and it may act on it or not; one on an older message comes with the person's next message; none answers a permission card. Android doesn't have this.
 
+## Search on the iPhone (the owner's word, 2026-12-24)
+
+The field stands at the foot, just over the keyboard, where the message box stands in a chat, with the cross that closes the search beside it: the system's own place for it (`searchable`, automatic). The tabs (All, Chats, Images, Files, Links) stay at the top, and what is found lies between them, soft under both. Without the keyboard the field rests at the screen's foot. No line over the first row. The iPad and the Mac keep their panel with the field under the tabs.
+
 ## The blocks behind the grid (iPhone, the owner's word and pictures, 2026-12-24)
 
 The iPhone's bar ends in our grid sign (filled while it is chosen). Its page holds what belongs to the bot beside its chat, as blocks: Plugins, Routines, Computer (was "Another computer"), Memory, Agents, Library (was "Files"), Screen.
