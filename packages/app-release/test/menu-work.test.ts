@@ -10,8 +10,8 @@ test("the pointer stands at the lower right with a clear line around it, and the
     expect([at(2, 2), at(14, 2), at(2, 15)]).toEqual([255, 255, 255]);
     expect(at(12, 12)).toBeGreaterThan(200);
     expect(at(17, 17)).toBe(0);
-    // The eyes' row of MOSS's bot isn't touched.
-    for (let x = 0; x < 18; x++) expect(at(x, 8)).toBe(255);
+    // The eyes of MOSS's bot end above it.
+    for (let x = 0; x < 18; x++) expect(at(x, 7)).toBe(255);
   }
 });
 

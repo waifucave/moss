@@ -87,7 +87,7 @@ export function MenuPanel({ preview, work }: { preview?: string; work?: AtWork[]
   // On the neutral bot's black or white the send arrow flips too; on every other colour it is the panel's text.
   const tint = { "--tint": faceCss(look), ...(look.colorName === NEUTRAL[0] ? { "--tint-ink": "var(--on-primary)" } : {}) };
   const at = work ?? view.atWork ?? [];
-  const working = at.length > 0 ? <div className="menu-work" role="group" aria-label="Using this computer">{at.map(w => {
+  const working = at.length > 0 ? <div className="menu-work" role="group" aria-label="At work here">{at.map(w => {
     const { who, does } = workParts(w);
     return <div key={w.session + (w.on ?? "")} role="status" aria-label={workLine(w)} title={workLine(w)}><MossIcon name="computer-use" size={15} />{who && <b>{who}</b>}<span>{does}</span>
       {!w.unreached && <button aria-label={"Stop " + w.name} onClick={() => api.menuAction?.({ stopWork: w.session })}>{WORK_WORDS.stop}</button>}</div>;

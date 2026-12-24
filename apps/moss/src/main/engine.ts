@@ -1968,7 +1968,7 @@ export class MossEngine {
   private async loadAtWork(client: EngineClient): Promise<void> {
     this.heardAtWork = false;
     const r = await client.request<{ list: AtWork[] }>("computers.atWork", {}, 10_000).catch(() => undefined);
-    if (client !== this.client || this.heardAtWork || r === undefined) return;
+    if (client !== this.client || this.heardAtWork || !Array.isArray(r?.list)) return;
     this.atWork = r.list;
     this.changed();
   }
@@ -1976,7 +1976,7 @@ export class MossEngine {
   /** Stops the turn of one that uses this computer, wherever it runs. When it can't be reached, the engine's list says so. */
   async stopWork(session: string): Promise<void> {
     if (!this.atWork.some((w) => w.session === session)) return;
-    await this.client?.request("session.interrupt", { id: session }, 15_000).catch((err: unknown) => this.log(`engine: a stop from the menu bar wasn't done (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
+    await this.client?.request("session.interrupt", { id: session }, 15_000).catch((err: unknown) => this.log(`engine: session.interrupt failed (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
   }
 
   /** Stops the bot's turn now (`session.interrupt`): the one step ends, background tasks keep running. */
