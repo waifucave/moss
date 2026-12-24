@@ -1,7 +1,9 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { expectedArtifacts, installersOf } from "./artifacts";
+import { main as checkArtifacts } from "./check-artifacts";
 import { appFiles, filesIn, HARD_LIMIT, pieceOf, piecesOf, piecesReport, RED_FROM, repeated, sizeLines, sizeProblems } from "./installer-sizes";
 
 const root = mkdtempSync(join(tmpdir(), "installer-sizes-"));
@@ -25,6 +27,35 @@ describe("a release file's size", () => {
     put("dist/win-unpacked/c.exe", "xxxxx");
     expect(filesIn(join(root, "dist"))).toEqual([{ name: "b.exe", size: 3 }, { name: "a.yml", size: 1 }]);
     expect(sizeLines([{ name: "b.exe", size: 1_000_000_000 }, { name: "a.yml", size: 1 }])).toEqual(["b.exe: 1000.0 MB, 1040.1 MB under the 1.90 GiB line"]);
+  });
+});
+
+// The command CI and the release workflow run on a build's folder, with files of a real length that take no room on the disk (Windows'
+// file system would set the room aside, so the row runs on the others).
+describe.skipIf(process.platform === "win32")("a build's folder with an installer that is too large", () => {
+  const repo = join(import.meta.dir, "..", "..");
+  const version = (JSON.parse(readFileSync(join(repo, "apps", "desktop", "package.json"), "utf8")) as { version: string }).version;
+  const run = (dir: string): { code: number; said: string } => {
+    const said: string[] = [];
+    const [log, error] = [console.log, console.error];
+    console.log = console.error = (...a: unknown[]) => { said.push(a.join(" ")); };
+    try { return { code: checkArtifacts(["--os", "linux-x64", "--dir", dir], repo), said: said.join("\n") }; } finally { console.log = log; console.error = error; }
+  };
+
+  test("fails the check for each kind of installer of both apps, naming the file; one byte less passes", () => {
+    const dir = join(root, "built");
+    for (const name of expectedArtifacts(version, "linux-x64", "latest")) put(`built/${name}`, "x");
+    expect(run(dir).code).toBe(0);
+    const installers = installersOf(version, "linux-x64");
+    expect(installers.length).toBeGreaterThanOrEqual(6);
+    for (const name of installers) {
+      truncateSync(join(dir, name), RED_FROM);
+      const red = run(dir);
+      expect([red.code, red.said.includes(`check-artifacts: ${name} is 1.90 GiB`)], name).toEqual([1, true]);
+      truncateSync(join(dir, name), RED_FROM - 1);
+      expect(run(dir).code, name).toBe(0);
+      truncateSync(join(dir, name), 1);
+    }
   });
 });
 
