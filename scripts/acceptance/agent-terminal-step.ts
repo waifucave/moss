@@ -3,7 +3,7 @@
 // keys, and the agent reads what came out. Then a page the agent puts beside the conversation, in the built-in browser. Then one outside the sandbox where the session asks: the card has the exact line, and a no
 // runs nothing. Last, a session the agent proposes: its card stays in the conversation, and Start begins it, once, in the person's list.
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { picture } from "./code-voice-step";
@@ -17,8 +17,8 @@ const TITLE = "Colour";
 const PROPOSED = "Tests for the checkout";
 /** Asks one thing, says it back, then goes on, as a dev server does. */
 const PROGRAM = process.platform === "win32"
-  ? "Write-Output 'Which colour?'; $c = [Console]::In.ReadLine(); Write-Output \"painted it $c\"; Start-Sleep -Seconds 120"
-  : "printf 'Which colour? '; read c; echo \"painted it $c\"; sleep 120";
+  ? "Write-Output 'Which colour?'; $c = [Console]::In.ReadLine(); Write-Output \"painted it $c\"; Set-Content -Path colour.txt -Value $c; Start-Sleep -Seconds 120"
+  : "printf 'Which colour? '; read c; echo \"painted it $c\"; echo \"$c\" > colour.txt; sleep 120";
 const OUTSIDE = "echo outside-the-sandbox";
 
 /** The band the page paints: no colour of MOSS's own, in either look. */
@@ -98,6 +98,9 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
     }
     await key("Return", { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
     await until("the program's answer on the tab", 30_000, async () => ((await screen()).includes("painted it green") ? true : undefined), screen);
+    // What it writes stands in the session's own folder, as what the session's Bash writes does.
+    const file = join(ctx.userHome, "agent-terminal", "colour.txt");
+    await until("the file the program wrote, in the session's folder", 15_000, async () => (existsSync(file) && readFileSync(file, "utf8").trim() === "green" ? true : undefined), screen);
     await picture(ctx, "agent-terminal-answered");
     done.push("its line led to the tab, and the person's answer typed there reached the program");
 

@@ -87,7 +87,7 @@ import { exposureOf, listChangeModeOf } from "./exposure";
 import { withCodeAnswers } from "./code-answers";
 import { canOrchestrate, checkTools, projectCall, projectInstructions, projectLead, projectTools } from "./projects";
 import type { Told } from "../notify/core-updates";
-import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, bridgeInstructions, isBridgeOwnTool, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
+import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, SUGGEST, bridgeInstructions, isBridgeOwnTool, waitsToLoad, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, lateResultsOf, LATE_RESULT_NOTE, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
 import { AgentToolDisplays } from "./tool-shows";
 import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
@@ -636,7 +636,7 @@ export class AgentManager {
     return {
       ...(off.length === 0 ? {} : { off }),
       id: e.id, kind: e.bot === undefined ? "coding" : "agent", backend: e.backend.id, ...(e.bot === undefined ? {} : { bot: e.bot }), computer: e.computer, root: e.rootPath,
-      exposure: exposureOf(e.backend.quirks), loaded: e.loaded ?? new Set<string>(), told: (e.told ??= new Set<string>()),
+      exposure: exposureOf(e.backend.quirks), loaded: e.loaded ?? new Set<string>(), told: (e.told ??= new Set<string>()), onDemand: this.#onDemand(e),
     };
   }
 
@@ -2376,7 +2376,7 @@ export class AgentManager {
     const coordinating = projectLead(this.#o.host.get(e.id));
     const spec: AcpStartSpec = {
       // Only a bridge carrying plugin tools can start a background child.
-      ...(e.background && view.tools.some((t) => !isBridgeOwnTool(t.name) && !projectTools.includes(t)) ? { background: e.background } : {}),
+      ...(e.background && view.tools.some((t) => !this.#ownTool(e, t.name) && !projectTools.includes(t)) ? { background: e.background } : {}),
       ...(coordinating ? { coordinating: true } : {}),
       ...(e.memory === undefined ? {} : { memory: e.memory }),
       ...(e.chat === true ? { chat: await this.#chatPlaces(e) } : {}),
@@ -2593,7 +2593,7 @@ export class AgentManager {
     // The plugins' tool.before hooks, before the broker (best effort: see the header). A plugin's tool on the bridge
     // meets them where it runs (plugin-reach.ts), under its own name, so not here a second time.
     const pluginOnBridge = raw.mcp !== undefined && raw.mcp.server === e.serverName && e.bridgeTools.includes(raw.mcp.tool)
-      && !isBridgeOwnTool(raw.mcp.tool);
+      && !this.#ownTool(e, raw.mcp.tool);
     if (this.#o.hooks !== undefined && e.backend.id !== HOOKED_IN_RUNTIME_BACKEND && !pluginOnBridge) {
       const reject = (): AgentPermissionAnswer => {
         const r = raw.options.find((o) => o.kind === "reject_once");
@@ -3422,7 +3422,7 @@ export class AgentManager {
       glossary: async (id, q) => {
         const e = this.#entries.get(id);
         if (!this.#o.glossary || e === undefined || (!e.background && projectLead(this.#o.host.get(id)))) return { results: [], loaded: [] };
-        const r = await this.#o.glossary(id, q, this.#facts(e), this.#windowTools(e));
+        const r = await this.#o.glossary(id, q, this.#facts(e));
         // An agent whose list can change holds an on-demand tool back until it is loaded: the load puts it on the list, which
         // the agent then takes (live, or at its next turn). Every other agent's loads are the runtime's (`load`) or nothing.
         if (exposureOf(e.backend.quirks) === "list" && r.load !== undefined && r.load.length > 0) {
@@ -3451,6 +3451,15 @@ export class AgentManager {
     return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS]), ...(this.#o.workspace === undefined ? [] : [WORKSPACE]), ...(this.#o.settings === undefined ? [] : [SETTINGS]), ...(this.#o.sessionCalls === undefined ? [] : [ROUTINES])];
   }
 
+  /** Whether the bridge serves this tool itself for the session, always there or on demand: never a plugin's. */
+  #ownTool(e: Entry, name: string): boolean { return isBridgeOwnTool(name) || this.#onDemand(e).some((t) => t.name === name); }
+
+  /** The bridge's own tools this session has on demand: `Suggest` and the window's. The one list of them: the session's facts carry it, so the
+   *  bridge's list, its `Glossary` and the runtime's loading all go by it. */
+  #onDemand(e: Entry): readonly BridgeToolDef[] {
+    return [...(this.#o.suggest !== undefined && this.#mayTell(e) && !projectLead(this.#o.host.get(e.id)) ? [SUGGEST] : []), ...this.#windowTools(e)];
+  }
+
   /** What the bridge offers a session now: its own tools, the plugins' tools in its scope as they are this moment, and
    *  the instructions. The one place that list is made: `bridge.tools` and a session's start both read it. */
   async #bridgeView(e: Entry | undefined, id = e?.id ?? ""): Promise<{ tools: BridgeToolDef[]; instructions: string }> {
@@ -3472,7 +3481,7 @@ export class AgentManager {
     const essentials = bridgeInstructions({ ...(e?.bot === undefined ? {} : { bot: e.bot }), serverName: e?.serverName ?? BRIDGE_SERVER_PREFIX, window: e !== undefined && this.#windowTools(e).length > 0 });
     // A harness session recorded as attached is fed the one group beside the bridge's own tools (`bridge/group.ts`).
     const group = e === undefined ? undefined : this.#groupFor(e);
-    let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON, ...(this.#o.suggest === undefined ? [] : [SUGGEST])] : []), ...(e === undefined ? [] : this.#windowTools(e).filter((t) => exposureOf(e.backend.quirks) !== "list" || e.loaded?.has(t.name) === true)), ...(group?.defs() ?? []), ...plugin];
+    let tools = [...(e?.chat === true ? [GLOSSARY] : BRIDGE_OWN_TOOLS), ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(facts?.onDemand ?? []).filter((t) => !waitsToLoad(t, facts)), ...(group?.defs() ?? []), ...plugin];
     let instructions = own ? `${essentials}\n\n${own}` : essentials;
     // A harness with no instruction door of its own is told what an attached session does in the group's own description: its
     // tools' descriptions and the server's instructions (`bridge/attached.ts`).

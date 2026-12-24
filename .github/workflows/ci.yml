@@ -4106,13 +4106,12 @@ jobs:
 
   # The one check branch protection needs: it passes when every job above passed or was skipped because this change
   # does not touch its inputs, and fails when any failed or was cancelled.
-  # computers-windows and computers-windows-packaged still RUN in the merge queue and a full run (their rows print in the run), but are out of
-  # `gate` for now (2026-12-15): their one random red is the Windows engine stall that lane LS is fixing, a known fault with an owner, and holding a
-  # landing on it tells no one anything new. PUT BOTH BACK into `needs` below when lane LS is merged.
+  # computers-windows and computers-windows-packaged are among them: two engines on one Windows runner, whose rows also hold how long an engine's main
+  # thread may stand still, so a change that stops it for seconds on Windows doesn't land.
   gate:
     name: gate
     if: always()
-    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard, parity, cli-linux, cli-windows, mount-tests, acceptance, acceptance-packaged, acceptance-linux, acceptance-linux-packaged]
+    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard, parity, cli-linux, cli-windows, mount-tests, acceptance, acceptance-packaged, acceptance-linux, acceptance-linux-packaged, computers-windows, computers-windows-packaged]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

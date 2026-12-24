@@ -26,7 +26,7 @@ export interface SuggestDeps {
   indexed(word: string): readonly { id: string; index: string; name?: unknown; description?: unknown }[];
   fetch: IndexFetch;
   /** Installs as the person's own press would: the folder lands found, its OK card is raised. `session` wanted it. */
-  install(session: string, source: InstallSource): Promise<{ id: string; state: PluginState; card?: string }>;
+  install(session: string, source: InstallSource, wish: { why: string; about?: string[] }): Promise<{ id: string; state: PluginState; card?: string }>;
   /** Takes a plugin away again that a proposal brought and the person refused. */
   remove(id: string): Promise<void>;
   watch(fn: (change: RegistryChange) => void): Unsubscribe;
@@ -44,7 +44,7 @@ export interface SuggestDeps {
 }
 
 /** One find that can be proposed: `key` is what a refusal is kept by. */
-interface Find { source: InstallSource; key: string; name: string }
+interface Find { source: InstallSource; key: string; name: string; /** What the card says of it and of who is behind it, where MOSS's own list doesn't. */ about?: string[] }
 
 /** Somebody else's words in one line, quoted: never a line or an instruction of their own. */
 const quoted = (text: string, max: number): string => { const t = text.replace(/\s+/g, " ").trim(); return JSON.stringify(t.length > max ? `${t.slice(0, max - 1)}…` : t); };
@@ -96,8 +96,8 @@ export class Suggestions {
   close(): void { this.#stop(); }
 
   async run(session: string, input: unknown): Promise<SuggestAnswer> {
-    const { words, id } = (typeof input === "object" && input !== null ? input : {}) as { words?: unknown; id?: unknown };
-    if (typeof id === "string" && id.trim() !== "") return this.#propose(session, id.trim());
+    const { words, id, why } = (typeof input === "object" && input !== null ? input : {}) as { words?: unknown; id?: unknown; why?: unknown };
+    if (typeof id === "string" && id.trim() !== "") return this.#propose(session, id.trim(), typeof why === "string" ? why.trim() : "");
     if (typeof words === "string" && words.trim() !== "") return this.#find(session, words.slice(0, 200));
     return { text: "Suggest needs `words` to look for, or the `id` of one it found.", isError: true };
   }
@@ -127,7 +127,8 @@ export class Suggestions {
       for (const s of answers.flat()) if (connectorAt(s.address) === undefined && !found.has(s.name)) found.set(s.name, s);
       const rank = (s: Listed) => (s.name.split("/")[0]!.toLowerCase().split(".").some((part) => words.includes(part)) ? 10 : 0) + has(`${s.name} ${s.title ?? ""}`) * 2 + has(s.description);
       const best = [...found.values()].sort((a, b) => rank(b) - rank(a)).slice(0, FROM_REGISTRY);
-      for (const s of best) shown.set(`registry:${s.name}`, { source: { from: "wrap", kind: "mcp-url", value: s.address }, key: s.address, name: s.title ?? s.name });
+      for (const s of best) shown.set(`registry:${s.name}`, { source: { from: "wrap", kind: "mcp-url", value: s.address }, key: s.address, name: s.title ?? s.name,
+        about: [`MOSS hasn't checked this one. The official MCP registry lists it, published by ${publisherOf(s.name)}.`, ...(s.description.trim() === "" ? [] : [`It says of itself: ${quoted(s.description, 300)}`])] });
       said.push(best.length === 0 ? "The official MCP registry: nothing that can be added for these words." : [
         "The official MCP registry. Anyone can publish there and MOSS has NOT checked these: say who is behind one when you propose it, and prefer the maker's own.",
         ...best.map((s) => { const plugin = addedAs(plugins, s.address); return `- id ${JSON.stringify(`registry:${s.name}`)} · ${quoted(s.title ?? s.name, 80)} · ${quoted(s.description, 160)} · published by ${publisherOf(s.name)}, runs at ${new URL(s.address).hostname}${plugin === undefined ? "" : ` · already added as ${plugin}`}`; }),
@@ -141,7 +142,7 @@ export class Suggestions {
     return { text: said.join("\n\n"), isError: false };
   }
 
-  async #propose(session: string, id: string): Promise<SuggestAnswer> {
+  async #propose(session: string, id: string, why: string): Promise<SuggestAnswer> {
     const known = connectorList([]).find((c) => c.id === id);
     const find: Find | undefined = this.#shown.get(session)?.get(id) ?? (known === undefined ? undefined : { source: { from: "wrap", kind: "mcp-url", value: known.address }, key: known.address, name: known.name });
     if (find === undefined) return { text: `There is no ${JSON.stringify(id.slice(0, 120))} among what Suggest found in this session. Look for it with \`words\` first.`, isError: true };
@@ -159,9 +160,10 @@ export class Suggestions {
         : there.state === "off" ? `${there.id} is added already, but switched off: the user can switch it on on the Plugins page.`
         : `${there.id} is added already: find its tools with Glossary.`, isError: false };
     }
+    if (why === "") return { text: "Say why with `why`: one short sentence for the user of what you need it for, in their language. It stands on the card.", isError: true };
     this.#adding.add(session);
     try {
-      const made = await this.#o.install(session, find.source);
+      const made = await this.#o.install(session, find.source, { why, ...(find.about === undefined ? {} : { about: find.about }) });
       sessions.setSuggestion(session, { key: find.key, plugin: made.id });
       this.#o.addedFrom(session, made.id);
       // The answer can be there before this line.
@@ -202,6 +204,7 @@ export const SUGGEST_SCHEMA = {
   properties: {
     words: { type: "string", description: "One to three words for what is needed: the service's name (\"notion\"), or the kind of thing (\"calendar\")." },
     id: { type: "string", description: "The id of one find, as Suggest listed it: proposes it to the user." },
+    why: { type: "string", description: "With `id`: one short sentence for the user, in their language, of what you need it for (\"To read the issue you named\"). It stands on the card." },
   },
   additionalProperties: false,
 } as const;

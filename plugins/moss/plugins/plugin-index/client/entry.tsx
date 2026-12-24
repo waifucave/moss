@@ -231,7 +231,7 @@ export function toDetail(
   return {
     ...base!,
     ...(description ? { description } : {}),
-    provenance: PROVENANCE[d.provenance.by] ?? "",
+    provenance: d.provenance.wanted === undefined ? PROVENANCE[d.provenance.by] ?? "" : d.provenance.wanted.asked === true ? `${d.provenance.wanted.by} added it because you asked.` : `${d.provenance.wanted.by} asked for it.`,
     ...(d.okFrom !== undefined ? { okFrom: d.okFrom } : {}),
     oks,
     // Its own tools and its child plugins' (a child's server is a tool the bots get like any other).
