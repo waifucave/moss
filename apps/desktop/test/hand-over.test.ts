@@ -82,6 +82,23 @@ test("with the focus anywhere else the whole old document is inert and nothing i
   }
 });
 
+test("a card pressed while a sentence stands in the box: the box they were last in goes on; from any other element it doesn't", () => {
+  const field = $<HTMLTextAreaElement>("textarea");
+  field.focus();
+  field.setSelectionRange(2, 4);
+  $("aside").innerHTML = `<button data-moss-sealed="button:ok">OK</button><button>Other</button>`;
+  $<HTMLElement>("[data-moss-sealed]").focus();
+  leave(from, field);
+  const note = JSON.parse(sessionStorage.getItem("moss.typing")!) as { name: string; start: number; end: number };
+  expect([note.name, note.start, note.end]).toEqual(["message:s1", 2, 4]);
+  delete (globalThis as { __mossLeaving?: true }).__mossLeaving;
+  sessionStorage.clear();
+  document.body.innerHTML = PAGE("Half a sen");
+  $<HTMLElement>("button").focus();
+  leave(from, $("textarea"));
+  expect([document.body.inert, sessionStorage.length]).toEqual([true, 0]);
+});
+
 test("pressed beside the field, the person has left it: the new document takes no focus", () => {
   $<HTMLTextAreaElement>("textarea").focus();
   leave(from);

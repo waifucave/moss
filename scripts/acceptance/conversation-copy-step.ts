@@ -109,15 +109,15 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     // From here on the person has half a sentence in the box and looks on. The window loads anew for the copy, and once more where the bundled one goes
     // only after that: what they see stays as it is until the new window stands there with all of it. (The session's tab is up since the row began: asking for
     // it again would answer the waiting card no.)
-    const HALF = "Half a sentence that isn't sent";
+    const HALF = "Half a sentence with 42 in it that isn't sent";
     const box = await until("the session's message box", 30_000, async () => {
       for (const d of await treeDocs(cdp)) { const c = await cdp.centerOf(d.session, ".cl-composer textarea").catch(() => undefined); if (c !== undefined) return { session: d.session, c }; }
       return undefined;
     });
     await cdp.click(box.session, box.c.x, box.c.y);
     await cdp.send("Input.insertText", { text: HALF }, box.session);
-    // Some of it selected, in the middle: it is selected again in each window that loads anew.
-    const FROM = HALF.indexOf("sentence"), TO = FROM + "sentence".length;
+    // Some of it selected, in the middle: it is selected again in each window that loads anew. (A number: the watch leaves digits out.)
+    const FROM = HALF.indexOf("42"), TO = FROM + "42".length;
     await cdp.evaluate(box.session, `document.activeElement.setSelectionRange(${FROM}, ${TO})`);
     const inBox = async (): Promise<{ value: string; at: [number, number]; focused: boolean } | undefined> => {
       for (const d of await treeDocs(cdp)) {
@@ -128,7 +128,7 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     };
     await sleep(1_500);
     watch = await watchWindow(cdp);
-    if (watch.first.box !== HALF) fail(`the box holds ${JSON.stringify(watch.first.box)}, not what was typed`);
+    if (watch.first.box !== HALF.replace(/[0-9]+/g, "")) fail(`the box holds ${JSON.stringify(watch.first.box)}, not what was typed`);
     await ctx.pressCard("the conversation copy's OK card", (c) => c.id === card.id);
     await until("the conversation copy running", 60_000, async () => ((await rpc.request<{ plugin: { state: string } }>("plugin.get", { id: COPY_ID }).catch(() => undefined))?.plugin.state === "running" ? true : undefined),
       async () => JSON.stringify(await rpc.request("plugin.get", { id: COPY_ID }).catch(() => null)).slice(0, 300));
@@ -171,7 +171,7 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     const typed = await inBox();
     if (typed?.value !== wanted) fail(`of ${digits.length} digits typed while the window loaded anew the box has ${JSON.stringify(typed?.value)}, not ${JSON.stringify(wanted)}`);
     if (!typed.focused || typed.at.some((n) => n !== FROM + digits.length)) fail(`the cursor isn't behind the last digit: ${JSON.stringify(typed)}`);
-    said.push(`the word selected in the box was selected again in the new window, and ${digits.length} digits typed over it while the next one loaded are all there, in their order, with the cursor behind the last`);
+    said.push(`the number selected in the box was selected again in the new window, and ${digits.length} digits typed over it while the next one loaded are all there, in their order, with the cursor behind the last`);
     said.push(`the window loaded anew under half a typed sentence, and in ${watched.looks} looks the person saw the same sidebar, bar, conversation and message box`);
     // The box is left empty for the rows after.
     for (const d of await treeDocs(cdp)) {

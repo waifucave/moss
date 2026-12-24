@@ -38,10 +38,12 @@ test("the old document stays until the new one has drawn, a second load takes th
   expect(frames()).toEqual(["first inert", "third unseen inert"]);
   tell({ type: "child-drawn", child: "m-1" });
   expect(frames()).toEqual(["third"]);
+  // Nobody had the keyboard, so it has it now: from here on it makes itself inert (its own document does, all but a field being typed in).
+  expect((document.activeElement as HTMLIFrameElement).src).toBe("about:blank?third");
   // Overdue: not before it has loaded (it would be a blank page).
   again("fourth");
   tell({ type: "child-drawn", child: "m-1", late: true });
-  expect(frames()).toEqual(["third inert", "fourth unseen inert"]);
+  expect(frames()).toEqual(["third", "fourth unseen inert"]);
   document.querySelector("#moss-stage iframe[data-moss-pending]")!.dispatchEvent(new Event("load"));
   expect(frames()).toEqual(["fourth"]);
   // The person types in it: it goes on taking keys, and the keyboard goes to the one that comes.
@@ -59,10 +61,13 @@ test("the old document stays until the new one has drawn, a second load takes th
   delete (document as { activeElement?: unknown }).activeElement;
   expect([frames(), focused, said]).toEqual([["fifth"], true, ["moss:keyboard"]]);
   // The person is somewhere else (one of the core's cards): the keyboard stays there.
+  const card = document.body.appendChild(document.createElement("button"));
+  card.focus();
   again("sixth");
+  expect(frames()).toEqual(["fifth inert", "sixth unseen inert"]);
   const other = document.querySelector<HTMLIFrameElement>("#moss-stage iframe[data-moss-pending]")!;
   let taken = false;
   other.focus = () => { taken = true; };
   tell({ type: "child-drawn", child: "m-1" });
-  expect([frames(), taken]).toEqual([["sixth"], false]);
+  expect([frames(), taken, document.activeElement === card]).toEqual([["sixth"], false, true]);
 });

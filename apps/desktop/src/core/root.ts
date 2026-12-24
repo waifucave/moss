@@ -206,8 +206,8 @@ function reloadIn(item: { mount: string; url: string; ref: string; name?: string
     frame.inert = false;
     delete frame.dataset.mossPending;
     // The keyboard goes over before the old one is gone, or it would be nobody's.
-    // Only if the old one had it: somebody in one of the core's cards stays there. Its field takes the focus at this word (the SDK's hand-over.ts).
-    if (old.some((f) => f === document.activeElement)) {
+    // Only if the old one had it, or nobody: somebody in one of the core's cards stays there. Its field takes the focus at this word (the SDK's hand-over.ts).
+    if (old.some((f) => f === document.activeElement) || document.activeElement === document.body) {
       frame.focus();
       frame.contentWindow?.postMessage("moss:keyboard", "*");
     }

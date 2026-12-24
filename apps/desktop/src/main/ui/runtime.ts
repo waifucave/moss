@@ -705,6 +705,7 @@ export class UiRuntime {
     if (parentDoc === undefined) return;
     this.log(`layers: ${m.id} loads again (${why})`);
     this.opts.windowChanged?.(m.windowId, false, m.frame);
+    if (parentDoc.kind === "root") this.post(m.id, { type: "leaving" });
     this.post(parentDoc.id, { type: "child-reload", child: m.id, url: this.frameUrl(m), ...this.frameFlags(m) });
     this.awaitDrawn(m, parentDoc);
   }

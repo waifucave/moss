@@ -136,7 +136,7 @@ export function configureLayer(input: { bridge: LayerBridge; modules?: Record<st
       }
     }
     if (m.type === "focus-returned") restoreFocus();
-    if (m.type === "leaving") leave(KEPT_DOC);
+    if (m.type === "leaving") leave(KEPT_DOC, lastFocused);
     if (m.type === "questions") r.questions = m.questions;
     if (m.type === "api-event") {
       const e = m.params as { type?: unknown; card?: CardMeta; id?: unknown; outcome?: unknown } | undefined;

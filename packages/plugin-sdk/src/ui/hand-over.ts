@@ -43,11 +43,13 @@ const dropNote = (): void => { try { globalThis.sessionStorage?.removeItem(NOTE)
 interface Shared { __mossLeaving?: true; __mossCarried?: Map<string, () => unknown> }
 const shared = globalThis as Shared;
 
-/** This document is being replaced: the core has let it go already, so nothing in it can be pressed. The field the person types in goes on. */
-export function leave(self: string): void {
+/** This document is being replaced: the core has let it go already, so nothing in it can be pressed. The field the person types in goes on. `last` is the one
+ *  that had the focus last: it counts where nothing has it, or the frame of a card they have just pressed. */
+export function leave(self: string, last?: Element | null): void {
   if (shared.__mossLeaving === true) return;
   shared.__mossLeaving = true;
-  const field = document.activeElement;
+  const active = document.activeElement;
+  const field = (active === null || active === document.body || active.hasAttribute("data-moss-sealed")) && last?.isConnected === true ? last : active;
   if (!goesOn(field)) {
     document.body.inert = true;
     return;
@@ -86,6 +88,7 @@ export function leave(self: string): void {
     away = true;
     dropNote();
   }, true);
+  if (active !== field && document.hasFocus()) field.focus({ preventScroll: true });
   write();
 }
 
