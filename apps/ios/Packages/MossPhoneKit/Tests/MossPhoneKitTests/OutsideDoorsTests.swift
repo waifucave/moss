@@ -346,6 +346,12 @@ final class OutsideDoorsTests: XCTestCase {
         XCTAssertTrue(model.stagedFiles.isEmpty); XCTAssertNil(model.errorText)
     }
 
+    func testTheLineSaysWhoseItIsAndThatAQuestionComesFirst() {
+        XCTAssertEqual(HandedLine.words(["Notes.txt"], title: "Luna", behindQuestion: false), "For Luna")
+        XCTAssertEqual(HandedLine.words(["Notes.txt"], title: "Luna", behindQuestion: true), "Notes.txt is kept until you answer")
+        XCTAssertEqual(HandedLine.words(["a", "b"], title: "Luna", behindQuestion: true), "2 files are kept until you answer")
+    }
+
     func testAFileThatDoesNotComeSaysSoInOneLine() async throws {
         let model = await box(FakeEngineClient(scenario: .quiet), "juniper"), place = try folder("Cloud")
         await model.land([try handed(place.appending(path: "Gone.pdf"))], from: doors)

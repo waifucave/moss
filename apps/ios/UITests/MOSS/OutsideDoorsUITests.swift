@@ -30,26 +30,26 @@ final class OutsideDoorsUITests: XCTestCase {
         top(app, says: "Alpha")
     }
 
+    private func keep(_ app: XCUIApplication, _ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name; shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    /// Luna waits for an answer, so the file is kept behind her question; Pip's message box is free.
     func testAFileFromAnotherAppGoesToTheOpenBotAndOnToAnother() {
         let app = launch(["-screen", "home", "-scenario", "quiet", "-handedFile"])
         let change = app.buttons["handed-change"]
-        guard change.waitForExistence(timeout: 30) else {
-            // One line for the log, in pieces it does not cut: what stands there instead.
-            for kind in [app.alerts, app.buttons, app.staticTexts] {
-                for one in kind.allElementsBoundByIndex.prefix(25) { print("IW DOORS \(one.elementType.rawValue) '\(one.identifier)' '\(one.label.prefix(80))' \(one.frame)") }
-            }
-            return XCTFail("the file is not in the message box")
-        }
-        XCTAssertTrue(app.buttons["Remove Notes.txt"].waitForExistence(timeout: 10))
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "a file from another app"; shot.lifetime = .keepAlways
-        add(shot)
+        XCTAssertTrue(change.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Notes.txt is kept until you answer"].exists)
+        keep(app, "a file behind a question")
         change.tap()
         let pip = app.buttons["place-pip"]
         XCTAssertTrue(pip.waitForExistence(timeout: 10))
         pip.tap()
         top(app, says: "Pip")
         XCTAssertTrue(app.buttons["Remove Notes.txt"].waitForExistence(timeout: 20))
-        XCTAssertTrue(change.exists)
+        XCTAssertTrue(app.staticTexts["For Pip"].exists)
+        keep(app, "a file in the message box")
     }
 }
