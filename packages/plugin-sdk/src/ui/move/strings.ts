@@ -14,6 +14,7 @@ export const S = {
   moveWhole: (to: string) => `The whole conversation goes to ${to}.`,
   moveWholeChat: (to: string) => `The whole chat goes to ${to}, with every file in its folder.`,
   moveProject: (to: string, n: number, place: string) => `The project goes to ${to}${n === 0 ? "" : n === 1 ? " with its session" : ` with its ${n} sessions`}. Its folder will lie there in ${place}.`,
+  moveApart: (to: string, names: string[]) => `Its sessions that are on ${to} already work in a copy of ${names.join(", ")} from before. What goes now comes with a copy of its own, so they work in two folders there.`,
   moveMembersStay: "Stay where they are, and in the project",
   moveRunsAt: (computer: string) => `Runs on ${computer}`,
   moveProgram: (agent?: string) => (agent === undefined ? "Another program's session" : `A session of ${agent}`),

@@ -103,6 +103,11 @@ async function* plainFiles(dir: string): AsyncGenerator<{ path: string; size: nu
   }
 }
 
+/** The name a folder comes to have where one of that name is there (`placeFolder`). */
+async function free(path: string): Promise<string> {
+  for (let n = 1; ; n++) { const at = n === 1 ? path : `${path}-${n}`; if (await lstat(at).then(() => false, () => true)) return at; }
+}
+
 export class MoveHalves {
   readonly #leaving = new Map<string, Leaving>();
   readonly #coming = new Map<string, Coming>();
@@ -270,7 +275,7 @@ export class MoveHalves {
     // `chat` in the answer: this MOSS knows how to take one.
     if (p.chat === true) return { place: this.#tree(chatFolderOf(await realpath(this.o.mossHome), p.name), home), worktree: false, free: await this.#free(), chat: true };
     const clone = await this.#clone(p.repository);
-    return { place: this.#tree(clone === undefined ? join(home, "MOSS", p.name) : join(home, "MOSS", "worktrees", basename(clone)), home), worktree: clone !== undefined, free: await this.#free(), ...(p.project === true ? { project: true as const } : {}) };
+    return { place: this.#tree(clone === undefined ? await free(join(home, "MOSS", p.name)) : join(home, "MOSS", "worktrees", basename(clone)), home), worktree: clone !== undefined, free: await this.#free(), ...(p.project === true ? { project: true as const } : {}) };
   }
 
   async begin(raw: unknown): Promise<{ move: string }> {

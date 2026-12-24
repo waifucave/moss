@@ -7337,6 +7337,15 @@
                           "maxLength": 4096,
                           "pattern": "^(home|bots|disk)(\\/|$)"
                         }
+                      },
+                      "apart": {
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 255
+                        }
                       }
                     },
                     "required": [

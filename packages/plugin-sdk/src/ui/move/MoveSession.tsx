@@ -26,6 +26,8 @@ export interface MoveProject {
   sessions: number;
   stays: { session: string; title?: string; environment: string; why: "elsewhere" | "program" | "folder"; agent?: string }[];
   folders: string[];
+  /** Folders a copy of which is there already, with sessions of the project in it, where what goes now comes with a copy of its own. */
+  apart?: string[];
 }
 
 /** How a move stands (the protocol's `MoveState`). */
@@ -123,10 +125,11 @@ function Things({ things, taken, onToggle }: { things: readonly MoveItem[]; take
 }
 
 /** What of a project doesn't go along, said before the press. */
-function Stays({ of }: { of: MoveProject }) {
+function Stays({ of, to }: { of: MoveProject; to: string }) {
   const words = (s: MoveProject["stays"][number]): string => (s.why === "elsewhere" ? S.moveRunsAt(s.environment) : s.why === "folder" ? S.moveNoFolder : S.moveProgram(s.agent));
   return (
     <>
+      {of.apart !== undefined && of.apart.length > 0 && <p>{S.moveApart(to, of.apart)}</p>}
       {of.stays.length > 0 && (
         <>
           <h3 className="cl-move__label">{S.moveMembersStay}</h3>
@@ -174,7 +177,7 @@ export function MovePage({ title, to, stand, refused, busy = false, chat, projec
           <p>{stand.project !== undefined ? S.moveProject(where, stand.project.sessions, placeWords(stand.place ?? "")) : chat !== undefined ? S.moveWholeChat(where) : stand.place === undefined ? S.moveWhole(where) : S.movePlace(where, placeWords(stand.place))}{stand.worktree && ` ${S.moveWorktree}`}</p>
           <p className="cl-move__quiet">{S.moveSize(sizeWords(stand.size), sizeWords(stand.free))}</p>
           {chat !== undefined && chat.stays.length > 0 && <p>{S.moveFoldersStay(chat.stays.map((p) => p.split("/").filter(Boolean).at(-1) ?? p))}</p>}
-          {stand.project !== undefined && <Stays of={stand.project} />}
+          {stand.project !== undefined && <Stays of={stand.project} to={where} />}
           {stand.agent === "silent" && <p className="cl-move__quiet">{S.moveSilent}</p>}
           {stand.note !== undefined && stand.note !== "" && (
             <>

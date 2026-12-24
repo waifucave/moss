@@ -21,14 +21,15 @@
 // the main one last. Everything is copied and in its place before the first of them is let go of. Sessions that share a folder come into one
 // copy of it, which the first of them brings; that one is handed over first, so what the others work in is never taken back. Nobody's agent
 // is asked or starts a turn: each hears with its next message. One that breaks off halfway leaves each session whole on one side, still in the
-// project, and the same press takes the rest, into the same folder while the one here is as it was.
+// project, and the same press takes the rest: into the same folder while the one here is as it was and this engine still knows it, else into a
+// copy of its own, which the page says before the press.
 //
 // A session kept here whose agent runs on another computer already is handed over to that one quietly (`settleIn`): its folder and
 // its agent's memory are there, so nothing is copied but what MOSS keeps beside it, and its agent hears nothing. Only at rest,
 // the latest used first, one after another, never while the person or an agent uses the link; an archived one when it is opened; and
 // what the person sends in that moment waits for it (`settled`).
 import { chatWordsAlone } from "./chat";
-import { relative, sep } from "node:path";
+import { basename, relative, sep } from "node:path";
 import { wordsOf } from "./beside";
 import type { z } from "zod";
 import { SESSIONS_METHODS, type AgentPlaceCall, type MoveState, type MoveThing, type SessionView } from "@waifucave/moss-protocol";
@@ -68,6 +69,7 @@ export interface MovesHost {
   handOver(id: string, root: string): void;
   duplicate(id: string, as: string, title: string, o?: { root?: string; upTo?: number }): void;
   addMoved(id: string, moved: Moved): void;
+  movedOf(id: string): readonly Moved[] | undefined;
   organize(id: string, edit: { archived: boolean; why?: string }): void;
   projects?: { get(id: string): { folders?: readonly string[] | undefined } | undefined };
   /** The other versions of a chat that this computer has. */
@@ -118,8 +120,9 @@ interface Move {
 
 /** One session of a project on its way, and where its folder lies here (of a chat, whose folder is its own and goes whole, none). */
 interface Part { chat?: true; id: string; title: string; root: string; looked: Looked; at: { path: string; top: string } }
-/** A project on its way: its sessions, the main one last, and what stays. `goes`: with those whose folder is gone. */
-interface Group { parts: Part[]; goes: string[]; stays: Stays[] }
+/** A project on its way: its sessions, the main one last, and what stays. `goes`: with those whose folder is gone. `joins`: the folders whose copy there
+ *  still holds, into which the rest go; `apart`: those that come there once more. */
+interface Group { parts: Part[]; goes: string[]; stays: Stays[]; joins: ReadonlySet<string>; apart: string[] }
 type Stays = NonNullable<Extract<MoveState, { state: "ready" }>["project"]>["stays"][number];
 /** Some of a project's sessions are there, and the rest here. */
 class Halfway extends ContractError {}
@@ -472,11 +475,33 @@ export class SessionMoves {
     looked.size = [...tops.values()].reduce((n, p) => n + p.looked.size, 0);
     m.looked = looked;
     const stay = stays.map(({ v: _v, ...x }) => x);
-    m.project = { parts, goes: all, stays: stay };
+    const joins = new Set<string>(), apart: string[] = [], left = this.#brought.get(id);
+    let { place } = at;
+    for (const [top, p] of tops) {
+      if (p.chat === true) continue;
+      const b = left?.to.toLowerCase() === m.to.toLowerCase() ? left.tops.get(top) : undefined;
+      if (b !== undefined && await this.#same(m.from, b)) {
+        joins.add(top);
+        if (top === lead.at.top) place = inTree(b.now.tree, lead);
+      } else if (this.#copyThere(id, m.to, top)) apart.push(basename(top).slice(0, 255) || top.slice(0, 255));
+    }
+    m.stop.signal.throwIfAborted();
+    m.project = { parts, goes: all, stays: stay, joins, apart };
     m.state = {
-      state: "ready", computer: m.to, agent: "unasked", place: at.place, worktree: at.worktree, size: looked.size, free: at.free, things: thingsOf(looked),
-      project: { sessions: goAlong, stays: stay.slice(0, 1_000), folders: [...(host.projects?.get(id)?.folders ?? [])].slice(0, 20) },
+      state: "ready", computer: m.to, agent: "unasked", place, worktree: at.worktree, size: looked.size, free: at.free, things: thingsOf(looked),
+      project: { sessions: goAlong, stays: stay.slice(0, 1_000), folders: [...(host.projects?.get(id)?.folders ?? [])].slice(0, 20), ...(apart.length === 0 ? {} : { apart: apart.slice(0, 20) }) },
     };
+  }
+
+  async #same(from: string, b: Pick<Brought, "pack">): Promise<boolean> { return (await this.o.ask<{ same: boolean }>(from, "move.same", { pack: b.pack })).same; }
+
+  /** Whether a session of the project that is on `to` came there with a copy of the folder at `top` (its own record says so, over any restart). */
+  #copyThere(id: string, to: string, top: string): boolean {
+    return this.o.host.list().some((v) => {
+      if (v.project?.id !== id || v.computer.toLowerCase() !== to.toLowerCase()) return false;
+      const last = this.o.host.movedOf(v.id)?.at(-1);
+      return last?.to.toLowerCase() === to.toLowerCase() && last.from.toLowerCase() === this.o.self().toLowerCase() && last.places.some((x) => x.was === top);
+    });
   }
 
   /** What a broken-off move of a project left there, by its main session: the folders, into which the rest go. */
@@ -493,10 +518,15 @@ export class SessionMoves {
       if (group.parts.some((p) => host.length(p.id) !== lengths.get(p.id))) throw refuse("It went on working while it was copied.");
     };
     check();
-    const signal = m.stop.signal, same = async (b: Pick<Brought, "pack">) => (await this.o.ask<{ same: boolean }>(m.from, "move.same", { pack: b.pack })).same;
+    const signal = m.stop.signal, same = (b: Pick<Brought, "pack">) => this.#same(m.from, b);
     const tops = new Map<string, Brought>(), had = this.#brought.get(id);
     this.#brought.delete(id);
-    for (const [top, b] of had?.tops ?? []) if (had!.to.toLowerCase() === m.to.toLowerCase() && await same(b)) tops.set(top, b); else await this.o.ask(m.from, "move.drop", { move: b.pack }).catch(() => {});
+    for (const [top, b] of had?.tops ?? []) if (group.joins.has(top) && await same(b)) tops.set(top, b); else await this.o.ask(m.from, "move.drop", { move: b.pack }).catch(() => {});
+    // (The page said into which folder they go. Asked again, it says what holds now.)
+    if ([...group.joins].some((top) => !tops.has(top))) {
+      if (tops.size > 0) this.#brought.set(id, { to: m.to, tops });
+      throw refuse("Files in its folders changed meanwhile.");
+    }
     // The one a folder comes with goes before those that come into it, and the main session last.
     const first = new Map<string, Part>();
     for (const p of group.parts) if (!first.has(p.at.top)) first.set(p.at.top, p);
@@ -505,7 +535,7 @@ export class SessionMoves {
     const large = (p: Part) => (p.looked.large ?? []).map((i) => i.path), ignored = (p: Part) => (first.get(p.at.top) === p ? p.looked.ignored.map((i) => i.path) : []);
     const inOne = new Set(order.flatMap((p) => [...large(p), ...ignored(p)]));
     const going: { part: Part; pack: PackedHalf; move?: string; there?: Awaited<ReturnType<MoveHalves["place"]>> }[] = [];
-    let went = 0, halfway = false;
+    let went = 0, whole = false;
     m.whole = { before: 0, all: m.looked!.size };
     try {
       for (const part of order) {
@@ -520,10 +550,10 @@ export class SessionMoves {
         going.push(go);
         if (!pack.spoke && this.#hasMemory(part.id)) throw refuse(`The memory of ${named(part)} wasn't found.`);
         signal.throwIfAborted();
-        const inside = relative(part.at.top, part.at.path).split(sep).join("/");
+        const inside = insideOf(part);
         ({ move: go.move } = await this.o.ask<{ move: string }>(m.to, "move.begin", {
           session: part.id, files: pack.files, ...(pack.spoke ? with_ : {}), ...(part.looked.repository === undefined ? {} : { repository: part.looked.repository }),
-          ...(part.chat === true ? { chat: true } : brought === undefined ? { carried: pack.carried } : { joins: brought.now.tree, stays: inside === "" ? brought.now.tree : `${brought.now.tree}/${inside}` }),
+          ...(part.chat === true ? { chat: true } : brought === undefined ? { carried: pack.carried } : { joins: brought.now.tree, stays: inTree(brought.now.tree, part) }),
         }));
         await this.#carry(m, pack, go.move);
         m.state = { state: "moving", computer: m.to, step: "placing" };
@@ -544,31 +574,29 @@ export class SessionMoves {
         // Something came for it while those before it went: it goes on here.
         if (host.length(part.id) !== lengths.get(part.id) || this.#cannot(host.get(part.id)!, true, true) !== undefined) {
           if (went === 0) throw refuse("It went on working while it was copied.");
-          halfway = true;
           throw new Halfway("refused", halfWords(m, `${named(part)} went on working meanwhile.`, went));
         }
         const its = go.move!;
         delete go.move;
         try { await this.#handOver(part.id, over, its, heard, pack.spoke, -1, came); } catch (err) {
           if (went === 0) throw err;
-          halfway = true;
           throw new Halfway("refused", halfWords(m, err instanceof ContractError ? err.message : "Something went wrong.", went));
         }
         if (host.handing(part.id) !== undefined) {
           // (The main session's own page says that it waits.)
           if (part.id === id) return;
-          halfway = went > 0;
           throw new Halfway("computer_offline", halfWords(m, `${m.to} can't be reached now.`, went));
         }
         went++;
         const b = tops.get(part.at.top);
         if (b?.pack === pack.pack) b.stands = true;
       }
+      whole = true;
     } finally {
       for (const go of [...going].reverse()) {
         if (go.move !== undefined) await this.o.ask(m.to, "move.drop", { move: go.move }).catch(() => {});
       }
-      const stand = halfway ? new Map([...tops].filter(([, b]) => b.stands === true)) : new Map<string, Brought>(), kept = new Set([...stand.values()].map((b) => b.pack));
+      const stand = whole ? new Map<string, Brought>() : new Map([...tops].filter(([, b]) => b.stands === true)), kept = new Set([...stand.values()].map((b) => b.pack));
       if (stand.size > 0) this.#brought.set(id, { to: m.to, tops: stand });
       for (const pack of new Set([...going.map((g) => g.pack.pack), ...[...tops.values()].map((b) => b.pack)])) if (!kept.has(pack)) await this.o.ask(m.from, "move.drop", { move: pack }).catch(() => {});
     }
@@ -811,6 +839,8 @@ function movedOf(m: { from: string; to: string }, pack: Pick<PackedHalf, "outsid
   };
 }
 
+const insideOf = (p: Pick<Part, "at">): string => relative(p.at.top, p.at.path).split(sep).join("/");
+const inTree = (tree: string, p: Pick<Part, "at">): string => (insideOf(p) === "" ? tree : `${tree}/${insideOf(p)}`);
 const named = (p: { title?: string | undefined }): string => JSON.stringify((p.title || "A session").slice(0, 120));
 const staysOf = (v: SessionView, why: Stays["why"], agent?: string): Stays => ({ session: v.id, ...(v.title === undefined ? {} : { title: v.title.slice(0, 400) }), environment: v.computer, why, ...(agent === undefined ? {} : { agent: agent.slice(0, 200) }) });
 const halfWords = (m: { from: string; to: string }, why: string, went: number): string =>
@@ -826,7 +856,7 @@ const withNotes = (text: string, notes: readonly DeliveredInput[]): string =>
 
 /** What the agent of one of a project's sessions is told with the next message there. */
 export function projectArrivedWords(
-  m: { from: string; to: string; looked?: Looked }, group: Pick<Group, "stays">, part: Pick<Part, "looked">, there: { path: string; branch?: string; scratch?: string; sent?: string },
+  m: { from: string; to: string; looked?: Looked }, group: Pick<Group, "stays" | "apart">, part: Pick<Part, "looked">, there: { path: string; branch?: string; scratch?: string; sent?: string },
   outside: { files?: string | undefined; list: readonly { path: string; rel: string }[] }, take: readonly string[], lead: boolean,
 ): string {
   const by = there.path.includes("\\") ? "\\" : "/";
@@ -838,7 +868,7 @@ export function projectArrivedWords(
     ...(there.sent === undefined ? [] : [`The files and pictures the user sent you are in ${there.sent} now, under the same names.`]),
     ...(outside.list.length === 0 ? [] : ["Files from elsewhere lie here now:", ...outside.list.slice(0, 200).map((f) => `- ${f.path} -> ${[outside.files, ...f.rel.split("/")].join(by)}`)]),
     ...(stayed.length === 0 ? [] : [`These stayed on ${m.from}:`, ...stayed.slice(0, 50).map((i) => `- ${i.path}`), ...(stayed.length > 50 ? [`- and ${stayed.length - 50} more`] : [])]),
-    ...(!lead ? [] : ["Its sessions moved with you, and the ids are the same.", ...(group.stays.length === 0 ? [] : ["These did not. They are still members, and you reach them as before:", ...group.stays.slice(0, 50).map((s) => `- ${named(s)} (${s.session}) on ${s.environment}`)])]),
+    ...(!lead ? [] : ["Its sessions moved with you, and the ids are the same.", ...(group.apart.length === 0 ? [] : [`Those that came to ${m.to} before you work in another copy of ${group.apart.join(", ")}: ProjectList names each one's folder.`]), ...(group.stays.length === 0 ? [] : ["These did not. They are still members, and you reach them as before:", ...group.stays.slice(0, 50).map((s) => `- ${named(s)} (${s.session}) on ${s.environment}`)])]),
   ].join("\n")}]`;
 }
 

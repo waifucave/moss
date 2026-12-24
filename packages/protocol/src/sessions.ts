@@ -204,6 +204,9 @@ export const MoveState = z.discriminatedUnion("state", [
       sessions: z.number().int().nonnegative(),
       stays: z.array(z.object({ session: SessionId, title: utf16(400).optional(), environment: ComputerName, why: z.enum(["elsewhere", "program", "folder"]), agent: utf16(200).optional() })).max(1_000),
       folders: z.array(TreePath).max(20),
+      /** Some of its sessions are there already, in a copy of these folders (by name) that this one may have changed since: what goes now comes
+       *  into a copy of its own. */
+      apart: z.array(utf16(255, 1)).max(20).optional(),
     }).optional(),
   }),
   z.object({ state: z.literal("moving"), computer: ComputerName, step: z.enum(["reading", "copying", "placing"]), percent: z.number().int().min(0).max(100).optional() }),
