@@ -58,6 +58,8 @@ interface EngineClient {
         return page.messages to if (page.hasMore) page.messages.firstOrNull()?.at else null
     }
     suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing
+    /** What a bot did by itself (`bot.looks`), by its conversation's session. */
+    suspend fun looks(session: String): com.waifucave.moss.phone.model.OwnWorkListing = throw MessageBoxNotOffered()
     suspend fun botActivity(): List<BotActivity> = emptyList()
     suspend fun bots(): List<Bot>
     suspend fun botSummaries(): List<BotSummary>

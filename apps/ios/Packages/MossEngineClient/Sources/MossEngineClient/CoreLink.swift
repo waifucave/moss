@@ -203,6 +203,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
 
     func activities(kind: String) async throws -> [PhoneActivity]
     func routines(bot: String) async throws -> RoutineListing
+    func looks(session: String) async throws -> OwnWorkListing
     func bots() async throws -> [Bot]
     func botSummaries() async throws -> [BotSummary]
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
@@ -294,6 +295,7 @@ public extension ConnectionLink {
     func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> RoutineListing { throw RoutineListUnavailable() }
+    func looks(session: String) async throws -> OwnWorkListing { throw RepliesNotOffered() }
     /// A link without screens reads as an engine that doesn't offer them.
     func screenDisplays(on: String?) async throws -> ComputerDisplays { throw ScreenNotOffered() }
     /// A link that doesn't know the call keeps nothing.

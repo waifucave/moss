@@ -817,6 +817,11 @@ public actor FakeEngineClient: EngineClient {
         return RoutineListing(routines: withHost { $0.routines.map(\.view) }, away: routinesAway)
     }
 
+    public func looks(session: String) async throws -> OwnWorkListing {
+        try await maybeFail()
+        return OwnWorkListing(looks: session == botList.first { $0.id == "alpha" }?.mainSession ? SampleData.looks : [])
+    }
+
     public func bots() async throws -> [Bot] { try await maybeFail(); return botList }
     public func botSummaries() async throws -> [BotSummary] { try await maybeFail(); return summaryList }
     public func conversation(bot: String, before: Int64?, limit: Int) async throws -> MessagePage {

@@ -100,6 +100,7 @@ struct BotLookEditor: View {
                     ForEach(group.entries) { entry in
                         SettingEntryRow(model: model, entry: entry, onHelp: { onHelp(entry) })
                     }
+                    if group.id == "conversation" { OwnWorkLooks(bot: bot, model: model) }
                 }
             }
         }

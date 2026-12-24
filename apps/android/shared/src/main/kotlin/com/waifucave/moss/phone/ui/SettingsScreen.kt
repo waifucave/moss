@@ -394,6 +394,7 @@ fun SettingsScreen(
                     }
                 }
             }
+            if (bot != null && page == "conversation") OwnWorkLooks(bot, model)
             if (page == "keys" && model.hostHere && bot == null) KeysTabMore(model, openPage)
             if (page == "") {
                 // Pairing

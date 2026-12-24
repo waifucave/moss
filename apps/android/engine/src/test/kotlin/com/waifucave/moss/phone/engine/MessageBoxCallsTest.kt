@@ -2,6 +2,8 @@ package com.waifucave.moss.phone.engine
 
 import com.waifucave.moss.phone.model.BoxAct
 import com.waifucave.moss.phone.model.MessageBox
+import com.waifucave.moss.phone.model.OwnWorkListing
+import com.waifucave.moss.phone.model.OwnWorkLook
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -29,5 +31,12 @@ class MessageBoxCallsTest {
             """session.sendWaiting {"id":"c1","seq":8}""", """session.compact {"id":"c1"}""", """session.sideChat {"id":"c1"}"""), asked)
         answers["session.offers"] = """{"joins":false,"compacts":false,"commands":[],"waiting":[]}"""
         assertEquals(MessageBox(), calls.messageBox("c1"))
+    }
+
+    @Test fun whatABotDidByItselfIsAskedByItsConversationAndReadAsItCame() = runBlocking {
+        var asked = ""
+        val calls = EngineCalls({ method, params -> asked = "$method $params"; Decode.parse("""{"looks":[{"at":5,"endedAt":9,"outcome":"did","found":"x","said":"y"},{"at":3,"outcome":"nothing"},{"outcome":"did"}],"next":12}""") }) { it }
+        assertEquals(OwnWorkListing(listOf(OwnWorkLook(5, "did", "x", "y"), OwnWorkLook(3, "nothing"))), calls.looks("b_nova"))
+        assertEquals("""bot.looks {"id":"b_nova"}""", asked)
     }
 }

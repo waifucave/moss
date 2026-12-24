@@ -1167,6 +1167,7 @@ class CoreEngineClient(
     }
 
     override suspend fun routines(bot: String): RoutineListing = io { calls.routines(bot) }
+    override suspend fun looks(session: String): OwnWorkListing = io { calls.looks(session) }
     override suspend fun botActivity(): List<BotActivity> = io { calls.botActivity() }
     override suspend fun bots(): List<Bot> = io { c().bots().map { Typed.bot(it).also(::remember) } }
     override suspend fun botSummaries(): List<BotSummary> = io { c().botSummaries().map(Typed::summary) }

@@ -181,6 +181,8 @@ class FakeEngineClient(
             trait("material", "flat", "glow", "clay", "glass", "fold"),
             SettingsEntry("bot:alpha.model", "bot:alpha", "Alpha: model", apps = listOf("moss"), kind = "state",
                 value = SettingValue.Text("Default"), belongs = SettingBelongs.Bot("alpha")),
+            SettingsEntry("bot:alpha.ownWork", "bot:alpha", "Alpha: starts things by itself", "Its own first words, and a look a few times a day for something useful to do.",
+                apps = listOf("moss"), kind = "toggle", value = SettingValue.Bool(true), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
             field("weather.units", "Units", "choice", SettingValue.Text("metric"), choices = listOf(SettingChoice(SettingValue.Text("metric"), "Metric"), SettingChoice(SettingValue.Text("imperial"), "Imperial"))),
             field("weather.homeTown", "homeTown", "text", SettingValue.Text("Lisbon")),
             // It decides what the plugin reaches: the engine asks on its card.
@@ -610,6 +612,11 @@ class FakeEngineClient(
     override suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing {
         maybeFail()
         return com.waifucave.moss.phone.model.RoutineListing(hostState.routines.map { it.view(bot) }, routinesAway)
+    }
+
+    override suspend fun looks(session: String): com.waifucave.moss.phone.model.OwnWorkListing {
+        maybeFail()
+        return com.waifucave.moss.phone.model.OwnWorkListing(if (session == botList.firstOrNull { it.id == "alpha" }?.mainSession) SampleData.looks else emptyList())
     }
 
     override suspend fun botActivity(): List<BotActivity> = if (scenario == Scenario.multiHost)

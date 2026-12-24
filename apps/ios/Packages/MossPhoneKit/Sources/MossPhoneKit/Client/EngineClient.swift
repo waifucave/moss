@@ -29,6 +29,8 @@ public protocol EngineClient: AnyObject, Sendable {
 
     /// Remote viewers can read a bot's routines and current activity.
     func routines(bot: String) async throws -> RoutineListing
+    /// What a bot did by itself (`bot.looks`), by its conversation's session.
+    func looks(session: String) async throws -> OwnWorkListing
     func botMoods() async -> [String: String]
     /// `bot.list` joined with `bot.summaries`.
     func bots() async throws -> [Bot]
@@ -282,6 +284,7 @@ public extension EngineClient {
     func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> RoutineListing { throw RoutineListUnavailable() }
+    func looks(session: String) async throws -> OwnWorkListing { throw RepliesNotOffered() }
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
         let page = try await conversation(bot: bot, before: cursor, limit: 60)
         return (page.messages, page.hasMore ? page.messages.first?.at : nil)

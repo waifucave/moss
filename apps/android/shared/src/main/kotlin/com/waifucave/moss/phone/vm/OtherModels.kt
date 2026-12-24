@@ -403,6 +403,9 @@ class SettingsModel(
         private set
 
     /** What the bot should do, for the Instructions tab of its settings. */
+    /** The bot's last looks for something to do by itself; null where its environment doesn't offer them, or can't be asked now. */
+    suspend fun looks(bot: Bot): com.waifucave.moss.phone.model.OwnWorkListing? =
+        try { client.looks(bot.mainSession) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
     val instructions = editingBot?.let { BotInstructionsModel(it.id, client) }
     private val listener = Listener()
     /** The paired environment's own pages beside the list; [hostRevision] moves when they are to be read again. */

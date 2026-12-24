@@ -181,8 +181,8 @@ isn't revoked. No plugin, bot, web page or other environment reads or edits one 
 
 ## What a phone still cannot do
 
-Remove, restore or move a bot, or edit more of it than its instructions and its entries of the settings list (above: name, model, visual answers); set a bot's user layer;
-install a plugin; sign a provider in through a browser; pair a device; read or write the folder tree. (It can read any bot's instructions, `bot.instructions.get`; that is one of the older 47.)
+Remove, restore or move a bot, or edit more of it than its instructions and its entries of the settings list (above: name, model, visual answers, whether it starts things by itself); set a bot's user layer;
+install a plugin; sign a provider in through a browser; pair a device; read or write the folder tree. (It can read any bot's instructions, `bot.instructions.get`; that is one of the older 47. And what a bot did by itself lately, `bot.looks`, as a read alone.)
 The remote role's list is the whole of it, and a test fails if a call is added to or taken from it.
 
 ## A lost phone

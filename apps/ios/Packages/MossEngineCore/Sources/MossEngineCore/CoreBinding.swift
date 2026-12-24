@@ -502,6 +502,12 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         return try JSONDecoder().decode(RoutineListing.self, from: Data(json.utf8))
     }
 
+    func looks(session: String) async throws -> OwnWorkListing {
+        let params = String(decoding: try JSONEncoder().encode(["id": session]), as: UTF8.self)
+        let json = try await mapped { try await c.call(method: "bot.looks", paramsJson: params) }
+        return try JSONDecoder().decode(OwnWorkListing.self, from: Data(json.utf8))
+    }
+
     func bots() async throws -> [MossPhoneKit.Bot] { try await mapped { try await c.bots().map(Records.bot) } }
     func botSummaries() async throws -> [MossPhoneKit.BotSummary] { try await mapped { try await c.botSummaries().map(Records.summary) } }
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {

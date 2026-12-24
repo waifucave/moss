@@ -66,8 +66,26 @@ final class SettingsTabsTests: XCTestCase {
         XCTAssertFalse(model.appSections.contains { $0.id.hasPrefix("bot:") })
         XCTAssertFalse(model.search("visual").contains { $0.tabID.hasPrefix("bot:") })
         XCTAssertEqual(model.botTabs("alpha").map(\.id), ["look", "conversation"])
-        XCTAssertEqual(model.botTabs("alpha").flatMap(\.entries).map(\.id), ["bot:alpha.name", "bot:alpha.shape", "bot:alpha.color", "bot:alpha.eyes", "bot:alpha.temper", "bot:alpha.material", "bot:alpha.visualAnswers"])
+        XCTAssertEqual(model.botTabs("alpha").flatMap(\.entries).map(\.id), ["bot:alpha.name", "bot:alpha.shape", "bot:alpha.color", "bot:alpha.eyes", "bot:alpha.temper", "bot:alpha.material", "bot:alpha.visualAnswers", "bot:alpha.ownWork"])
         XCTAssertTrue(model.botTabs("luna").flatMap(\.entries).isEmpty)
+    }
+
+    func testABotsLooksSayWhatCameOfThemAndAnotherBotHasNone() async throws {
+        let (_, model) = await make(app: .moss)
+        let alpha = SampleData.bots.first { $0.id == "alpha" }!
+        let listing = await model.looks(of: alpha)
+        let looks = try XCTUnwrap(listing?.looks)
+        XCTAssertEqual(Set(looks.map(\.outcome)), ["running", "did", "nothing", "stopped", "failed"])
+        XCTAssertEqual(looks[0].line, "Looking now"); XCTAssertNil(looks[0].under)
+        XCTAssertEqual(looks[1].line, "Three routes to Lisbon for March"); XCTAssertEqual(looks[1].under, "Wrote: I looked at March: three ways to Lisbon.")
+        XCTAssertEqual(looks[2].line, "Nothing to do"); XCTAssertNil(looks[2].under)
+        XCTAssertEqual(OwnWorkLook(at: 1, outcome: "did", found: "Tidy the notes").under, "Wrote you nothing")
+        XCTAssertEqual(OwnWorkLook(at: 1, outcome: "failed", found: "Tidy the notes").under, "Didn't finish")
+        XCTAssertEqual(OwnWorkLook(at: 1, outcome: "later").line, "Nothing to do")
+        let other = await model.looks(of: SampleData.bots.first { $0.id != "alpha" }!)
+        XCTAssertEqual(other?.looks, [])
+        let wire = #"{"looks":[{"at":5,"endedAt":9,"outcome":"did","found":"x","said":"y"}],"next":12}"#
+        XCTAssertEqual(try JSONDecoder().decode(OwnWorkListing.self, from: Data(wire.utf8)).looks, [OwnWorkLook(at: 5, outcome: "did", found: "x", said: "y")])
     }
 
     func testLookWritesThroughSettingsKeepsSeedAndRestoresRejectedChanges() async throws {

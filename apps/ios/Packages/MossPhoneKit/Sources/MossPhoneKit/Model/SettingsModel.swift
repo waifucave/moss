@@ -70,6 +70,9 @@ public final class SettingsModel {
         icons = AppIcons(client: client)
     }
 
+    /// The bot's last looks for something to do by itself; nil where its environment doesn't offer them, or can't be asked now.
+    func looks(of bot: Bot) async -> OwnWorkListing? { try? await client.looks(session: bot.mainSession) }
+
     /// What one bot should do, for the Instructions tab of its settings.
     func instructions(of bot: String) -> BotInstructionsModel { BotInstructionsModel(bot: bot, client: client) }
 
