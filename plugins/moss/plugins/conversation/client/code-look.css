@@ -970,6 +970,8 @@ button.cl-conv-working__beside:hover {
 }
 
 .cl-conv-shell__type {
+  display: block;
+  width: fit-content;
   margin: calc(5px - var(--moss-space-m)) calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
   padding: 0 9px;
   min-height: 28px;

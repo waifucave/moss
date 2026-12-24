@@ -55,7 +55,7 @@ export async function runLineStep(ctx: ExampleCtx): Promise<string> {
   };
   /** The conversation alone, as the owner is shown it: the row's other sessions are no part of it. */
   const shot = async (what: string) => {
-    const at = await page<{ x: number; y: number; width: number; height: number }>("(() => { const r = document.querySelector('.cl-agent-tab[data-place=main]').getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()");
+    const at = await page<{ x: number; y: number; width: number; height: number }>("(() => { const r = document.querySelector('.cl-agent-tab[data-place=main]').getBoundingClientRect(); const under = document.querySelector('.cl-window__bar')?.getBoundingClientRect().bottom ?? r.y; return { x: r.x, y: Math.max(r.y, under), width: r.width, height: r.bottom - Math.max(r.y, under) }; })()");
     await picture(ctx, what, at);
   };
   const RUN = ".cl-agent-tab[data-place=main] .cl-conv-code [data-run]";
@@ -85,6 +85,8 @@ export async function runLineStep(ctx: ExampleCtx): Promise<string> {
     await until("what it asks, under the block, with the way to answer", 30_000, async () => ((await under(0)).includes("Go on? [y/N]") && (await page<number>("b[0].parentElement.querySelectorAll('.cl-conv-shell__type').length")) === 1 ? true : undefined), () => under(0));
     if ((await page<string>("b[0].querySelector('[data-run]').dataset.run")) !== "running") fail("Run didn't turn into the sign of a command that runs");
     if ((await page<boolean>("document.querySelector('.cl-window__panel') !== null")) === true) fail("the closed panel opened by itself");
+    const gaps = await page<number[]>("(() => { const r = (s) => b[0].parentElement.querySelector(s).getBoundingClientRect(), said = r('.cl-conv-shell__said'), code = b[0].getBoundingClientRect(); return [said.top - code.bottom, r('.cl-conv-shell__type').top - said.bottom, said.width - code.width]; })()") ?? [];
+    if (gaps.length !== 3 || Math.abs(gaps[0]! - 5) > 1 || Math.abs(gaps[1]! - 5) > 1 || Math.abs(gaps[2]!) > 1) fail(`the output and the button stand ${JSON.stringify(gaps)} from what is over them`);
     await shot("run-line-waits");
     done.push("the press ran it in a terminal named after it, and its question stands under the block, in a panel still closed");
 
