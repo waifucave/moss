@@ -11,6 +11,7 @@ export async function runSandboxFirstRun(rest: readonly string[]): Promise<numbe
     selfPath: process.execPath,
     programFiles: process.env.ProgramFiles ?? "C:\\Program Files",
     problemOf: (p) => core.launcherProblem(p, arch),
+    waitForGo: (owner, token) => core.waitAtGate(core.windowsMarks(owner), token),
     runSetup: async (engine, force, say) => {
       const proc = Bun.spawn([engine, "sandbox", "setup", ...(force ? ["--force"] : [])], { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true, env: process.env });
       const pump = async (s: ReadableStream<Uint8Array>): Promise<void> => {
