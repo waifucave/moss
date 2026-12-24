@@ -16,7 +16,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { z } from "zod";
-import { SIDE_CHATS_FEATURE, REPLY_FILE_SEND_MAX, STAGE_FILE_CHUNK_BYTES,
+import { SIDE_CHATS_FEATURE, KEPT_FILE_MAX, REPLY_FILE_SEND_MAX, STAGE_FILE_CHUNK_BYTES,
   BotId, MOSS_ERR, ComputerName, DEVICES_METHODS, ERR, FILE_REFERENCE_INVALID, IMAGE_REFERENCE_INVALID, SESSIONS_METHODS, SessionId, utf16,
   type BotView, type Caller, type ChangeResult, type Level, type MemoryEntry, type SessionView, type UserMessageImageRef,
 } from "@waifucave/moss-protocol";
@@ -347,7 +347,9 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         const d = namedDeps(true), key = `${p.id} ${p.seq} ${p.file ?? n}`, offset = p.offset ?? 0;
         const entry = n === undefined ? undefined : listedFile(d, p.id, p.seq, n);
         for (const [k, f] of found) if (deps.clock.now() - f.at > 60_000) found.delete(k);
-        if (entry?.state === "too_large") throw new ContractError("refused", `${entry.name} is too large to send to a phone.`);
+        // (One the library keeps is fetched whatever its size.)
+        const most = n === undefined || entry?.file !== undefined ? KEPT_FILE_MAX : REPLY_FILE_SEND_MAX;
+        if (entry?.state === "too_large" && most === REPLY_FILE_SEND_MAX) throw new ContractError("refused", `${entry.name} is too large to send to a phone.`);
         // Only where it lies is remembered between pieces, and only of another environment's file, which that one judges at every piece.
         const look = async (): Promise<{ name: Named; file: Found } | undefined> => {
           if (n === undefined) return findAttached(d, p.id, p.seq, p.file!);
@@ -357,7 +359,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         const at = (offset > 0 ? found.get(key) : undefined) ?? await look();
         if (at === undefined) throw new ContractError("not_found", `${entry?.name ?? "The file"} isn't there any more.`);
         const { name, file } = at;
-        if (file.size > REPLY_FILE_SEND_MAX) throw new ContractError("refused", `${file.name} is too large to send to a phone.`);
+        if (file.size > most) throw new ContractError("refused", `${file.name} is too large to send to a phone.`);
         if (offset > file.size) throw new ContractError("invalid", "that offset is past the end of the file");
         if (!("path" in file)) found.set(key, { at: deps.clock.now(), name, file });
         const piece = await pieceOf(d, p.id, name, file, offset, STAGE_FILE_CHUNK_BYTES);

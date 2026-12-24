@@ -78,8 +78,10 @@ const LINES: Lines = [
   [{ of: "session", key: "id", older: "work", writes: true, paired: "go back in a session" }, "session.goBack"],
   [{ of: "session", key: "id", older: "work", writes: true, paired: "open a page in a session" }, "session.openPage"],
   [{ of: "session", key: "id", by: "files" }, "session.stageImage session.stageFile session.stagePicture session.putFile session.replyFile session.replyFileOpen"],
-  [{ of: "session", key: "id", by: "library" }, "session.outputs session.outputOpen library.preview library.read library.open"],
-  [{ of: "session", by: "library" }, "library.list library.place library.own"],
+  [{ of: "session", key: "id", by: "library" }, "session.outputs session.outputOpen library.preview library.open"],
+  [{ of: "session", key: "id", by: "library", paired: "look at the library" }, "library.read"],
+  [{ of: "session", by: "library" }, "library.place library.own"],
+  [{ of: "session", by: "library", paired: "look at the library" }, "library.list"],
   // (While the main environment is away, what is known here answers, and says that it is.)
   [{ of: "library", elseHere: true }, "library.files library.space"],
   [{ of: "library", writes: true, paired: "delete a file" }, "library.remove"],

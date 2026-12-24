@@ -14,7 +14,7 @@ export const PHONE_LACKS = {
   key: { why: "It shows a key, once, to paste at that computer. No key is ever sent to a phone.", calls: "routine.webhookKey" },
   program: { why: "It is a program's own word, not a press of the person's.", calls: "user.send plugin.logs" },
   /** Nothing about a phone stands against these. This list only gets shorter. */
-  later: { why: "It comes with the step that takes it through the one door.", calls: "session.delete library.list library.preview library.read usage.rows usage.plans bot.edit bot.remove bot.delete bot.restore bot.pluginSettings bot.setUserLayer bot.archived bot.home bot.move.status memory.list memory.read plugin.get plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.install plugin.update plugin.pin plugin.auth.signOut plugin.connector.list signins.renewHere models.setDefault main.handOver" },
+  later: { why: "It comes with the step that takes it through the one door.", calls: "session.delete library.preview usage.rows usage.plans bot.edit bot.remove bot.delete bot.restore bot.pluginSettings bot.setUserLayer bot.archived bot.home bot.move.status memory.list memory.read plugin.get plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.install plugin.update plugin.pin plugin.auth.signOut plugin.connector.list signins.renewHere models.setDefault main.handOver" },
 } as const;
 export type PhoneLack = keyof typeof PHONE_LACKS;
 

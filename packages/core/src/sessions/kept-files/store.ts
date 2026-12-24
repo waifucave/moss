@@ -11,10 +11,9 @@ import { constants } from "node:fs";
 import { chmod, copyFile, mkdir, open, readFile, readdir, realpath, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { KeptFileId } from "@waifucave/moss-protocol";
+import { KEPT_FILE_MAX, KeptFileId } from "@waifucave/moss-protocol";
 
 /** The largest file the library takes, and what it leaves free on the disk. */
-export const KEPT_FILE_MAX = 1024 ** 3;
 export const KEPT_LEAVES_FREE = 5 * 1024 ** 3;
 const HASH_CHUNK = 1024 * 1024;
 
