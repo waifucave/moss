@@ -71,10 +71,6 @@ public struct ConversationScreen: View {
     private var staysAtEnd: Bool { atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil)) }
     /// What comes in is gone along with too: not while a card waits, whose buttons would move under a finger.
     private var followsEnd: Bool { staysAtEnd && waitingCards.isEmpty }
-    /// The keyboard came while a card had yet to be seen from its heading: the end is gone to once it was. Gone to at once, the heading was carried
-    /// under the top bar, and the card asked for it.
-    @State private var endOwed = false
-    private var cardUnseen: Bool { waitingCards.contains { cards.waitsToBeSeen($0) } }
     /// How much of the conversation is in sight, and how much there is.
     private struct Space: Equatable { var sight: CGFloat, content: CGFloat }
 
@@ -318,7 +314,7 @@ public struct ConversationScreen: View {
             }
             .onScrollPhaseChange { _, phase, context in
                 userScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
-                if phase == .interacting { leftInitialPosition = true; endOwed = false }
+                if phase == .interacting { leftInitialPosition = true }
                 // Settled, or under the finger: read where the conversation really is. Not while a scroll of our own runs.
                 if userScrolling {
                     let end = context.geometry.chatAtEnd
@@ -330,7 +326,6 @@ public struct ConversationScreen: View {
             // take of the space over them, and the card's answers would be behind them. The end goes along, in the keyboard's own movement.
             .onScrollGeometryChange(for: Space.self) { .init(sight: $0.containerSize.height - $0.contentInsets.bottom, content: $0.contentSize.height) } action: { was, now in
                 guard now.sight < was.sight - 0.5, abs(now.content - was.content) < 0.5, staysAtEnd, !followsEnd, !userScrolling, hold.look == nil else { return }
-                if cardUnseen { endOwed = true; return }
                 withAnimation(.interpolatingSpring(mass: 3, stiffness: 1_000, damping: 500)) { proxy.scrollTo("end", anchor: .bottom) }
             }
             // Let the scroll view resize in the keyboard transaction. Expanding cards keep their top.
@@ -394,18 +389,7 @@ public struct ConversationScreen: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
                 // The keyboard can finish resizing after the scroll view applies its size-change anchor.
-                guard staysAtEnd, !userScrolling, hold.look == nil else { return }
-                if cardUnseen { endOwed = true } else { proxy.scrollTo("end", anchor: .bottom) }
-            }
-            // A card whose heading isn't in view at all isn't waited for longer than this.
-            .task(id: endOwed && cardUnseen) {
-                guard endOwed else { return }
-                if cardUnseen { try? await Task.sleep(for: .seconds(1.5)) }
-                // The line that asked for its top is gone by then.
-                await FrameClock.presented()
-                guard !Task.isCancelled, endOwed else { return }
-                endOwed = false
-                if staysAtEnd, !userScrolling, hold.look == nil { withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) } }
+                if staysAtEnd, !userScrolling, hold.look == nil { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: privateRequests) { old, new in
                 if followsEnd, new.count > old.count { proxy.scrollTo("end", anchor: .bottom) }
