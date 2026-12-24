@@ -39,7 +39,7 @@ export type StartThere = (computer: string, p: Omit<z.input<typeof Begin>, "star
 type Begun = { view: SessionView; meta: HandedMeta; records: SessionRecord[] };
 
 export interface HandOverOptions {
-  host: Pick<DurableSessionHost, "keepHere" | "follow" | "listAs" | "handedMeta" | "history" | "arrive" | "handed" | "keptHere" | "get" | "heard" | "deliver" | "list">;
+  host: Pick<DurableSessionHost, "keepHere" | "follow" | "handedMeta" | "history" | "arrive" | "handed" | "keptHere" | "get" | "heard" | "deliver" | "list">;
   manager: Pick<AgentManager, "takeRecord" | "dropRecord" | "reopen" | "start">;
   self(): string;
   /** Whether a person starts sessions with this agent here. */
@@ -98,10 +98,10 @@ export class HandOver {
   startThere(ask: (computer: string, params: Record<string, unknown>) => Promise<unknown>): StartThere {
     return (computer, p) => this.#beginThere(computer, { ...p, start: randomBytes(12).toString("hex") }, (params) => ask(computer, params)).catch((err: unknown) => { if (err instanceof OlderPlace) return undefined; throw err; });
   }
-  /** A session another computer made beside one it keeps (beside.ts): listed here at once, and its conversation comes as it is opened. */
+  /** A session another computer made beside one it keeps (beside.ts), as this one's copy. */
   followed(raw: unknown, computer: string): string {
     const { view, meta } = Began.pick({ view: true, meta: true }).parse(raw);
-    this.o.host.listAs(view, meta as HandedMeta, computer);
+    this.o.host.follow(view, meta as HandedMeta, [], { from: computer, by: view.computer, start: view.id });
     return view.id;
   }
   async #beginThere(computer: string, p: z.input<typeof Begin>, ask: (params: Record<string, unknown>) => Promise<unknown>): Promise<string> {
