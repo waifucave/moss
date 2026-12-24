@@ -102,7 +102,7 @@ jobs:
         run: |
           cd apps/desktop
           mkdir -p "$RUNNER_TEMP/faces"
-          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")).replaceAll("\\\\", "/"))')"
+          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")).split(require("node:path").sep).join("/"))')"
           [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
           exe="$pkg/dist/$(cat "$pkg/path.txt")"
           run="" ; more=""
