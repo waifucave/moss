@@ -79,6 +79,7 @@ describe("project", () => {
     const waiting = project(pending);
     expect((waiting.items[0] as ToolItem).call).toMatchObject({ status: "waiting", detail: "git push" });
     expect(waiting.items[1]).toMatchObject({ kind: "approval", cardId: "card-1", state: "pending", computer: "Studio", cardKind: "tool" });
+    expect(waiting.items[1]).not.toHaveProperty("away");
     expect(waiting.turn).toEqual({ running: true, phase: "waiting", startedAt: pending[0]!.ts as number });
     const approved = project([...pending, ev("card_resolved", { id: "card-1", outcome: "approved", device: "dev_iphone" })], { name: () => "iPhone" });
     expect((approved.items[0] as ToolItem).call.status).toBe("running");
@@ -193,7 +194,7 @@ describe("project", () => {
 describe("the conversation entry", () => {
   const HISTORY = [ev("user_message", { text: "Hello there" }), ev("assistant_message", { text: "Hi! What can I do?" })];
 
-  function mount(extra: { calls?: Record<string, (p: never) => unknown>; file?: (p: { action: string }) => unknown; follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; seen?: number; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
+  function mount(extra: { calls?: Record<string, (p: never) => unknown>; file?: (p: { action: string }) => unknown; follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; seen?: number; sessions?: { id: string; kind: string; bot?: string; backend?: string; title?: string }[]; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
     let listener: ((e: CoreEvent) => void) | undefined;
     const core = fakeCore({
       "archive.history": extra.history ?? (() => ({ events: [ev("user_message", { text: "From the old app" }), ev("approval_requested", { toolName: "Bash" })] })),
@@ -205,7 +206,7 @@ describe("the conversation entry", () => {
     const api = fakeApi({
       // Code sessions (`sessions.*`), as MOSS Code's window reads them.
       sessions: {
-        list: async () => [],
+        list: async () => (extra.sessions ?? []) as never,
         watch: () => () => undefined,
         get: async (session: string) => ({ id: session, kind: await (extra.kind ?? "bot"), ...(extra.seen === undefined ? {} : { seen: extra.seen }) }) as never,
         history: extra.liveHistory ?? (async () => ({ events: HISTORY, hasMore: false })),
@@ -235,6 +236,17 @@ describe("the conversation entry", () => {
     );
     return { core, push: (e: CoreEvent) => listener?.(e) };
   }
+
+  test("a coding session's agent is named after what it works on, a bot's after what it is", async () => {
+    const liveHistory = async () => ({ events: [ev("agent_message", { agent: "agent-1", text: "Halfway." })], hasMore: false });
+    const agent = { id: "agent-1", kind: "agent", backend: "Codex", title: "The orders page" };
+    for (const [own, name] of [[{ id: "s_alpha", kind: "coding" }, "The orders page"], [{ id: "s_alpha", kind: "bot", bot: "alpha" }, "Codex"]] as const) {
+      mount({ kind: own.kind, liveHistory, sessions: [own, agent] });
+      await act(() => settle());
+      expect(screen.getByRole("button", { name: `Message from agent ${name}` })).toBeTruthy();
+      cleanup();
+    }
+  });
 
   /** The pictures asked for from now on: this world serves none, so each has failed already when it is looked for. */
   const picturesTried = () => {

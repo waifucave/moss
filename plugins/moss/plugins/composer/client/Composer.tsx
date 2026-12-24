@@ -107,6 +107,7 @@ export function Composer(props: ComposerProps) {
     waiting = [],
     planNote,
     onStop,
+    task,
     asleep,
     model,
     options = [],
@@ -456,7 +457,7 @@ export function Composer(props: ComposerProps) {
   // Mid-turn with nothing typed, Stop takes Send's place; with a draft, Send takes Stop's in a coding session (Esc still stops), and beside a
   // bot, where a message interrupts, both stand. Stop is a square, Send an arrow on the accent: never alike.
   const stopButton =
-    running && onStop && (empty || whileRunning === "interrupts")
+    running && onStop && task !== true && (empty || whileRunning === "interrupts")
       ? action(
           "stop",
           <button key="stop" type="button" className="cl-composer__stop" aria-label={S.stop} title={S.stop} onClick={onStop}>
@@ -469,8 +470,8 @@ export function Composer(props: ComposerProps) {
   const micPlace = mic === undefined ? null : <span key="mic" className="cl-composer__mic">{mic}</span>;
   const sendButton = action(
     "send",
-    empty ? null : (
-      <button key="send" type="button" className="cl-composer__send" aria-label={S.send} title={S.send} disabled={!sendable} aria-busy={sending || undefined} onClick={() => send()}>
+    empty && task !== true ? null : (
+      <button key="send" type="button" className="cl-composer__send" data-rest={empty || undefined} aria-label={S.send} title={S.send} disabled={!sendable} aria-busy={sending || undefined} onClick={() => send()}>
         <IconArrowUp />
       </button>
     ),

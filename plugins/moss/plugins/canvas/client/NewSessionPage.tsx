@@ -4,7 +4,7 @@
 //
 // The start runs inside the key press or click that sends (`agent.start` is the person's press). What a choice was refused for shows in one
 // line under the row, and the words stay in the box.
-import { ChoiceMenu, effortName, modelSections, type MenuItem, type MenuModel, type MenuSection } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { CHAT_LEVEL_WORDS, ChoiceMenu, effortName, modelSections, type MenuItem, type MenuModel, type MenuSection } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
 import { AgentMark, MossIcon, SessionShard, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react";
@@ -115,6 +115,8 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const wide = source.wide();
   const wanted = useRef(p.at);
   const here = environments.find((e) => e.here)?.name;
+  // A chat begins with this environment's level (it is changed in the chat, where the engine asks for it).
+  const chatLevel = (CHAT_LEVEL_WORDS as Partial<Record<string, { short: string }>>)[environments.find((e) => e.here)?.level ?? ""]?.short;
   const refuse = useCallback((e: unknown) => {
     if (e instanceof Refused) {
       setRefusal(e.refusal);
@@ -534,6 +536,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
           <span className="cv-start__push" />
           {!chat && chosen !== undefined && (choices?.length ?? 0) > 1 && pill("agent", S.agentPill(chosen.name), agentMark(chosen), "agent")}
           {models.length > 0 && pick !== undefined && pill("model", S.modelPill(label ?? S.ownDefault(chosen?.name ?? "")), <><span className="cv-start__word">{label?.replace(/^Claude (?=\S)/, "") ?? S.defaultEffort}</span>{pick.effort !== undefined && <span className="cv-start__quiet">{effortName(pick.effort)}</span>}</>)}
+          {chat && chatLevel !== undefined && <span className="cv-start__pill" data-still="" aria-label={S.levelPill(chatLevel)}><span className="cv-start__word">{chatLevel}</span></span>}
         </div>}
         {choices !== undefined && !choices.some((c) => c.installed) && <p className="cv-start__line" role="status">{S.noAgents}</p>}
         {chat && (p.windows ?? onWindows()) && <p className="cv-start__line" role="status">{S.chatNoCommands}</p>}

@@ -104,7 +104,7 @@ class ReplyDriver {
 const clock = new SystemClock();
 /** The app's side of the browser: the engine opens tabs and starts encoders through it; the harness plays the encoder. */
 const fakeApp = new FakeApp();
-const fakeAgent = () => new FakeAgentBackend({ id: "fake-agent", clock, script: Array.from({ length: 50 }, () => [{ say: "Coding reply" }, { end: "end_turn" }]) });
+const fakeAgent = (id = "fake-agent") => new FakeAgentBackend({ id, clock, script: Array.from({ length: 50 }, () => [{ say: "Coding reply" }, { end: "end_turn" }]) });
 
 type Daemon = Awaited<ReturnType<typeof startDaemon>>;
 let daemon: Daemon;
@@ -129,7 +129,7 @@ async function boot(): Promise<void> {
         // The composer's model list (a test daemon's bots carry none by default, and without it the engine serves no
         // `session.composerOffers`): none listed, so the composer offers what the doors give (pictures, files).
         composerModels: async () => ({ models: [] }) },
-      agents: { defaultModel: () => "winter-test/calls", backends: () => [fakeAgent()] },
+      agents: { defaultModel: () => "winter-test/calls", backends: () => [fakeAgent(), /* chats are with MOSS's own agent */ fakeAgent("moss-code")] },
       // A tab a bot has open is watchable from a paired phone: the engine's own browser over the fake app port, and this
       // harness's app connection as the program that runs the pages (it sends the encoder's chunks).
       browser: { app: () => fakeApp, pagesOwnerIs: () => true },

@@ -1301,16 +1301,18 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var started: [StartRequest] = []
     public func startSession(_ request: StartRequest) async throws -> String {
         try await maybeFail()
-        let root = request.root.trimmingCharacters(in: .whitespaces)
-        if root.isEmpty || root.contains("..") || root.hasPrefix("home/.moss") || root == ".moss" { throw StartError.folderRefused }
+        let root = request.chat ? "home/chats/c\(101 + started.count)-7f3a" : request.root.trimmingCharacters(in: .whitespaces)
+        if request.chat ? !request.root.isEmpty || request.backend != AgentLook.mossCode : root.isEmpty || root.contains("..") || root.hasPrefix("home/.moss") || root == ".moss" { throw StartError.folderRefused }
         started.append(request)
         let id = "c\(100 + started.count)"
-        let row = SessionRow(id: id, computer: request.computer, title: request.projectName ?? "New session",
+        let row = SessionRow(id: id, computer: request.computer, title: request.chat ? nil : request.projectName ?? "New session",
                              status: request.projectName == nil ? .starting : .ready, startedAt: clock(), updatedAt: clock(),
                              backend: request.backend, model: request.model, root: root,
-                             codingProject: request.projectName.map { CodingProject(id: id, name: $0) })
+                             codingProject: request.projectName.map { CodingProject(id: id, name: $0) }, chat: request.chat)
         sessionList.append(row)
         conversations[id] = []
+        // A chat's start is not kept, as on an environment.
+        if request.chat { emit(.sessionChanged(row)); return id }
         recent.last = .init(backend: request.backend, model: request.model, effort: request.effort)
         recent.byBackend.removeAll { $0.backend == request.backend }
         recent.byBackend.insert(recent.last!, at: 0)

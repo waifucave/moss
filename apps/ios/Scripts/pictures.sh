@@ -74,6 +74,8 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-projects|layout-list-menu) test=testProjects ;;
       layout-effort|layout-advanced) test=testEffort ;;
       layout-plus) test=testPlus ;;
+      chats-menu) test=testChat ;;
+      chats-choose) test=testChatChoice ;;
       layout-changes) test=testChanges ;;
       layout-files) test=testFiles ;;
       layout-options) test=testOptions ;;
@@ -287,6 +289,11 @@ for AP in light dark; do
   shoot $AP code $CODE project-canvas -screen canvas -scenario projects
   shoot $AP code $CODE chats-list -screen sessions -scenario chats
   shoot $AP code $CODE chats-open -screen session -open chat1 -scenario chats
+  shoot $AP code $CODE chats-start -screen home -scenario chats
+  shoot $AP code $CODE chats-start-session -screen home
+  shoot $AP code $CODE chats-level -screen session -open chat1 -scenario chats -controls permission
+  shoot $AP code $CODE chats-menu
+  shoot $AP code $CODE chats-choose
   shoot $AP code $CODE chats-environments -screen environments -scenario chats
   shoot $AP code $CODE new-replies-line -screen session -open c1 -scenario newRepliesDone
   shoot $AP code $CODE new-replies-count -screen session -open c1 -scenario newReplies -scrollTo 'c1#2'
