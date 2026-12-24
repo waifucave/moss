@@ -88,7 +88,7 @@ export async function joinEngines(o: JoinedOptions): Promise<{ desk: JoinedEngin
         userHome: user,
         node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
         bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: () => new Drivers().factory, defaultModel: () => ({ model: "winter-test/calls" }) },
-        agents: false,
+        agents: { defaultModel: () => "winter-test/calls", backends: () => [] },
         // The watching engine runs from source and has no helper of its own, as a computer without one.
         ...(helper === undefined ? {} : { screen: { helper } }),
       },

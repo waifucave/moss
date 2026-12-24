@@ -14,6 +14,7 @@ import { AWAY_TAB_PREFIX, BROWSER_INPUT_LABEL, BROWSER_INPUT_LINE_MAX, type TabI
 import { z } from "zod";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkStream, LinkTransport } from "../contracts/link-transport";
+import type { AsPerson } from "../links/as-person";
 import type { TabFrame } from "../host/tab-frames";
 import { BrowserError, sameOwner } from "./policy";
 import type { BrowserEvent } from "./service";
@@ -22,7 +23,6 @@ import { encodeStreamAck, STREAM_LINK_LABEL, StreamFrameReader } from "./stream"
 /** The pictures that may be on the way at once: enough for a link with a long round trip. */
 const WINDOW = 4;
 const STREAM_WAIT_MS = 10_000;
-const CALL_MS = 60_000;
 
 export interface ElsewhereOptions {
   transport: Pick<LinkTransport, "connect" | "onStream" | "onNotify" | "watch">;
@@ -30,6 +30,8 @@ export interface ElsewhereOptions {
   computer(name: string): { device: string; online: boolean } | undefined;
   /** Opens an address in the session's browser on the computer that runs it, as the person's press (`session.openPage`). */
   open(session: string, page: { url: string; tab?: string }): Promise<TabView>;
+  /** The person's own call there (links/as-person.ts). */
+  call: AsPerson;
   log?(line: string): void;
   streamWaitMs?: number;
 }
@@ -254,11 +256,9 @@ export class TabsElsewhere {
     if (this.#tabs.delete(a.id)) this.emit({ type: "tab_closed", id: a.id, computer: a.computer });
   }
 
-  async #call(computer: string, method: string, params: unknown): Promise<unknown> {
-    const { device } = this.#where(computer);
-    const link = await this.o.transport.connect(device);
-    const r = await link.request<{ result?: unknown } | undefined>("peer.call", { method, params, as: { kind: "user", client: "app" }, role: "remote" }, { timeoutMs: CALL_MS });
-    return r?.result;
+  async #call(computer: string, method: string, params: Record<string, unknown>): Promise<unknown> {
+    this.#where(computer);
+    return this.o.call(computer, method, params);
   }
 
   async #start(a: Away, w: Watch): Promise<void> {

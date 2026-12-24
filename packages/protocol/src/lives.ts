@@ -148,7 +148,12 @@ const LINES: Lines = [
   [{ of: "here" }, "hold.list computer.rename tool.permissions"],
   [{ of: "environment", by: "nothing" }, "usage.rows usage.summary usage.plans plugin.logs computer.acting"],
   [{ of: "environment", by: "tree" }, "tree.stat tree.read tree.write tree.list tree.remove tree.move tree.writeAt tree.create tree.walk tree.setattr tree.glob tree.grep tree.mkdir tree.readlink tree.symlink tree.watch tree.unwatch terminal.open terminal.write terminal.resize terminal.close"],
-  [{ of: "environment", by: "live" }, "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.take browser.giveBack browser.screenshot browser.cdp browser.point browser.watchable browser.stream screen.displays screen.watch screen.stop screen.remote.displays screen.remote.watch screen.remote.stop"],
+  // (Each environment answers for its own pages and screens. The engine at the person's place asks the other one, links/as-person.ts; the picture
+  // and the input are link streams.)
+  [{ of: "environment", first: "press", older: "live" }, "browser.take browser.giveBack browser.watchable browser.stream screen.displays screen.watch screen.stop"],
+  // (This app's own view of them, drawn here.)
+  [{ of: "here" }, "screen.remote.displays screen.remote.watch screen.remote.stop"],
+  [{ of: "environment", by: "live" }, "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp browser.point"],
   // ---- the same on every environment, by a copy of it ----
   [{ of: "environment", by: "told" }, "plugin.list plugin.get plugin.setEnabled plugin.setScope plugin.setComputers plugin.setOptedOut plugin.settings.get plugin.settings.set plugin.install plugin.remove plugin.update plugin.pin plugin.auth.list plugin.auth.signIn plugin.auth.signOut plugin.connector.list signins.renewHere tool.setPermission tool.setAvailability tool.takeBackRule models.setDefault coding.list coding.get coding.set secret.saved secret.save secret.remove reads.list reads.deny reads.remove device.list device.environments device.revoke main.get main.handOver notify.mutes notify.setMuted"],
   // ---- this device's own: its windows, its programs, its links ----
@@ -164,8 +169,9 @@ export const LIVES: ReadonlyMap<string, Lives> = new Map(LINES.flatMap(([lives, 
 /** The names as they stand above, doubles too. */
 export const LIVES_NAMES: readonly string[] = LINES.flatMap(([, names]) => names.split(" "));
 
-/** The calls the one door carries: done where their thing is kept, or asked of every environment, by nothing but their line. */
-export const carried = (method: string): (Lives & ({ key: string; all?: never } | { all: true; key?: never } | { of: "library"; key?: never; all?: never })) | undefined => {
+/** The calls the one door carries: done where their thing is kept, or asked of every environment, by nothing but their line; and those the handler here
+ *  brings to it (`first`), which may name the environment beside the call. */
+export const carried = (method: string): (Lives & ({ key: string; all?: never } | { all: true; key?: never } | { of: "library"; key?: never; all?: never } | { first: "copy" | "press"; key?: never; all?: never })) | undefined => {
   const l = LIVES.get(method);
-  return l === undefined || l.by !== undefined || l.of === "here" || (l.key === undefined && l.all !== true && l.of !== "library") ? undefined : (l as ReturnType<typeof carried>);
+  return l === undefined || l.by !== undefined || l.of === "here" || (l.key === undefined && l.all !== true && l.of !== "library" && l.first === undefined) ? undefined : (l as ReturnType<typeof carried>);
 };

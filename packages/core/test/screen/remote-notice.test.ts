@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { SCREEN_FRAME_INPUT } from "@waifucave/moss-protocol";
 import { FakeLinkNetwork } from "../../src/contracts/fakes/link-transport";
-import { peerCall } from "../../src/links/peer-call";
+import { callsAsPerson, servesPerson } from "../person-there";
 import { mountScreen } from "../../src/screen";
 import { ACCESSIBILITY_OFF } from "../../src/screen/permissions";
 import { encodeJsonFrame, ScreenRemote } from "../../src/screen/remote";
@@ -26,15 +26,8 @@ function setup(accessibility: boolean) {
     helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300, permissionsMs: 300 },
     newId: (() => { let n = 0; return () => `sc_${++n}`; })(),
   });
-  bT.handle("peer.call", (params, from) => peerCall({
-    computer: () => "Studio", devices: {} as never, ledger: {} as never, render: {} as never, clock: { now: () => 1_000 },
-    dispatch: async (method, p, caller) => {
-      const h = b.handlers[method];
-      if (h === undefined) throw new Error(`no ${method}`);
-      return h(p, { caller });
-    },
-  }, params, from));
-  const a = new ScreenRemote({ transport: aT, deviceOf: (name) => (name === "Studio" ? "B" : undefined), streamWaitMs: 300, newId: () => "sr_1" });
+  servesPerson(bT, b.handlers);
+  const a = new ScreenRemote({ transport: aT, deviceOf: (name) => (name === "Studio" ? "B" : undefined), call: callsAsPerson(aT, (name) => (name === "Studio" ? "B" : undefined)), streamWaitMs: 300, newId: () => "sr_1" });
   stops.push(() => { a.close(); b.close(); });
   return { a, g };
 }

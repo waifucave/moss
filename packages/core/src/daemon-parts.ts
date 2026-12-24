@@ -157,6 +157,7 @@ import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node"
 import { deviceOfComputer, linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay, outOfDevices, peerAgentsOf } from "./links/bot-relay";
 import { LinkOutbox } from "./links/outbox";
 import { leaseFence } from "./tree/fencing";
+import { asPersonThere } from "./links/as-person";
 import { mountPeerUserMessageDoor, peerSessionMethods, sentThere, stagePictureHere } from "./bots/rpc";
 import { KeptFiles } from "./sessions/kept-files";
 import { answerLibrary, askLibrary } from "./sessions/kept-files/link";
@@ -571,6 +572,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     let replyRefusalOf: ((sessionId: string, realPath: string) => Promise<string | undefined>) | undefined;
     let moves: SessionMoves | undefined;
     let there: KeptThere | undefined;
+    let place: AnyPlace | undefined;
+    /** The person's own call on another environment, for what is carried live from there. */
+    const personThere = (transport: DeviceLinks["transport"], device: (computer: string) => string | undefined) => asPersonThere({ transport, device, there: () => (place === undefined ? undefined : there), timeoutMs: 60_000 });
     /** The person's message as another of their environments brings it (bots/rpc.ts). */
     let taken: ReturnType<typeof sentThere> | undefined;
     /** Tells the person's other environments that a list of this one's changed; nothing before the links are up. */
@@ -1335,6 +1339,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (browserPeers !== undefined) {
         br.service.serveElsewhere({
           transport: browserPeers.transport, computer: browserPeers.computer, log: (line) => log(`[browser] ${line}`),
+          call: personThere(browserPeers.transport, (name) => browserPeers.computer(name)?.device),
           open: async (session, page) => {
             if (openPage === undefined) throw new ContractError("refused", "Coding sessions aren't up yet.");
             return openPage(session, page);
@@ -1413,6 +1418,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     if (links && screenIn !== false) blocking("parts: the screen's doors made", () => {
       const sc = screenIn;
       const coreEvent = input.coreEvent;
+      const screenOf = (name: string) => links.registry.list().find((d) => d.revokedAt === undefined && d.runsCore && d.computer === name)?.id;
       mountedScreen = mountScreen({
         transport: links.transport,
         devices: links.registry,
@@ -1420,7 +1426,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(sc?.idleMs !== undefined ? { tuning: { idleMs: sc.idleMs } } : {}),
         ...(coreEvent ? { emit: (device, event) => void coreEvent(event, { to: (c) => c.caller.kind === "user" && c.caller.device === device }) } : {}),
         // The person's own app watching another of their computers through this engine: a computer by the name on the device list.
-        remote: { deviceOf: (name) => links.registry.list().find((d) => d.revokedAt === undefined && d.runsCore && d.computer === name)?.id },
+        remote: { deviceOf: screenOf, call: personThere(links.transport, screenOf) },
         log: (line) => log(`[screen] ${line}`),
       });
       const screen = mountedScreen;
@@ -1435,7 +1441,6 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       closers.push(() => b.close());
     }
     const registry = input.bots ? input.bots.registry : undefined;
-    let place: AnyPlace | undefined;
     let startThere: StartThere | undefined;
     let projects: Projects | undefined;
     let codeRoutines: CodeRoutines | undefined;
@@ -1510,12 +1515,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // (`session.cards`: one whose MOSS knows no such change of a list yet.)
         tell: (computer, what) => p.ask(computer, "list.changed", { type: "cards_changed", ...what }).catch((err: unknown) => { if (err instanceof ContractError && err.code === "computer_offline") throw err; return p.ask(computer, "session.cards", what); }),
         phones: () => links.registry.list().filter((d) => d.kind === "phone" && mayAnswerCards(d)).map((d) => d.id), ...(input.phonesAnswer === undefined ? {} : { phonesAnswer: input.phonesAnswer }),
-        call: (computer, method, params) => there!.carry(computer, method, params, async () => {
-          const device = deviceOfComputer(links.registry, computer);
-          if (device === undefined) throw new ContractError("computer_offline", `${computer} isn't one of your environments now.`);
-          const peer = await links.transport.connect(device);
-          return (await peer.request<{ result?: unknown } | undefined>("peer.call", { method, params, as: { kind: "user", client: "app" }, role: "remote" }, { timeoutMs: 10_000 }))?.result;
-        }, "card"),
+        call: asPersonThere({ transport: links.transport, device: (computer) => deviceOfComputer(links.registry, computer), there: () => there, timeoutMs: 30_000, thing: "card" }),
       });
       const offPaired = links.registry.watch((c) => {
         everywhere?.refresh();
