@@ -102,8 +102,16 @@ describe("the sessions area's methods", () => {
     await call(M.sessionReact, { id: "b_alpha", message, emoji: null }, thePhone);
     expect((await page()).find((e) => e["message"] === message && e.type === "assistant_message")!["reactions"]).toBeUndefined();
     expect((await page()).filter((e) => e.type === "message_reaction").map((e) => e["emoji"])).toEqual(["\u{1F44D}", null]);
+    // A phone reads and follows the same: reactions, a corrected message with its new words, and one taken back gone.
+    const live: WireEvent[] = [];
+    await call(M.sessionAttach, { id: "b_alpha" }, thePhone, { stream: { send: (e: WireEvent) => live.push(e), follows: new Map() } });
+    b.host.changeSaid("b_alpha", message, "Tuesday is the dentist.");
+    await call(M.sessionReact, { id: "b_alpha", message, emoji: "\u{1F44D}" }, thePhone);
+    expect(live.filter((e) => e["message"] === message).map((e) => [e.type, e["text"] ?? e["emoji"]])).toEqual([["message_changed", "Tuesday is the dentist."], ["message_reaction", "\u{1F44D}"]]);
+    const phones = (await call(M.sessionHistory, { id: "b_alpha", limit: 100 }, thePhone)).events as WireEvent[];
+    expect(phones.find((e) => e["message"] === message && e.type === "assistant_message")).toMatchObject({ text: "Tuesday is the dentist.", reactions: { person: "\u{1F44D}" }, edited: expect.any(Number) });
     const thread = await call(M.sessionThread, { id: "b_alpha", message: String(reply["message"]) }, thePhone);
-    expect([thread.thread, thread.events.map((e) => e["text"]), thread.more]).toEqual([message, ["Monday is the dentist.", "at what time?"], false]);
+    expect([thread.thread, thread.events.map((e) => e["text"]), thread.more]).toEqual([message, ["Tuesday is the dentist.", "at what time?"], false]);
     for (const caller of [aBot, aPlugin]) expect((await fails(M.sessionReact, { id: "b_alpha", message, emoji: null }, caller)).code).toBe(MOSS_ERR.NOT_THE_USER);
     expect((await fails(M.sessionReact, { id: "b_alpha", message: "m999-aaaaa", emoji: null })).code).toBe(ERR.NOT_FOUND);
     expect((await fails(M.sessionThread, { id: "b_alpha", message: "m999-aaaaa" })).code).toBe(ERR.NOT_FOUND);
