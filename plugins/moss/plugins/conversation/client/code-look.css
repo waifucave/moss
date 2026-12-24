@@ -1260,7 +1260,7 @@ button.cl-conv-working__beside:hover {
   gap: 4px 12px;
   min-height: 28px;
   margin-top: 6px;
-  padding: 0 3px 0 8px;
+  padding: 0 2px 0 8px;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-control);
 }
@@ -1364,14 +1364,6 @@ button.cl-conv-working__beside:hover {
 
 .cl-conv-approval[data-state="pending"]:is([data-card="tool"], [data-card="agent-permission"]) .cl-conv-approval__buttons:not(.cl-conv-approval__note + .cl-conv-approval__buttons) {
   margin-top: 15px;
-}
-
-.cl-conv-approval[data-state="pending"]:is([data-card="tool"], [data-card="agent-permission"]) .cl-conv-approval__answers {
-  gap: 14px;
-}
-
-.cl-conv-approval[data-state="pending"]:is([data-card="tool"], [data-card="agent-permission"]) .cl-conv-approval__answers > :is([data-kind="approve"], .cl-answer-split):not(:first-child) {
-  margin-left: 3px;
 }
 
 .cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__head {

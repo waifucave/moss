@@ -360,9 +360,8 @@ test("a question's rows are 51 high and 2 apart, their letters in boxes of 28 wi
   expect(said(".cl-conv__column .cl-conv-ask")["--moss-color-text-muted"]).toStartWith("var(--cl-quiet-lifted,");
 });
 
-test("a permission card's rim lies around its 480, with 16 under its answers and 14 between them", () => {
+test("a permission card's rim lies around its 480, with 16 under its answers", () => {
   const whole = '.cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access])';
   expect(said(`${whole} .cl-conv-approval__card`)).toEqual({ "margin-inline": "-1px", "padding-bottom": "16px" });
   expect(said(`${whole} .cl-conv-approval__body`)).toEqual({ gap: "11px", "margin-top": "1px" });
-  expect(said('.cl-conv-approval[data-state="pending"]:is([data-card="tool"], [data-card="agent-permission"]) .cl-conv-approval__answers')).toEqual({ gap: "14px" });
 });

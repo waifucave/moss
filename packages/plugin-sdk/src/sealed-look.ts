@@ -230,7 +230,7 @@ body {
   white-space: nowrap;
 }
 /* A button 28 high, as the window's own are, and the first half of a split one: its other half, the arrow, is the view's and stands against it. */
-.seal-button.compact { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-width: 0; border-radius: 8px; font-weight: 400; white-space: nowrap }
+.seal-button.compact { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 9px; border-width: 0; border-radius: 8px; font-weight: 400; white-space: nowrap }
 .seal-button.split { border-radius: 8px 0 0 8px }
 .seal-button .caps { display: flex; gap: 2px }
 .seal-button kbd { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 3px; border: 1px solid color-mix(in srgb, currentColor 24%, transparent); border-radius: 4px; font: inherit; font-size: 11px; line-height: 1 }
@@ -258,7 +258,7 @@ body:has(.seal-button.glyph) { overflow: hidden }
    sticky buttons with no bar taking room, so its buttons never move or get cut by one. */
 .seal-own { scrollbar-width: none; overflow-x: hidden }
 /* The same measures as every other question's row of answers (ui/answers/answers.css). */
-.own .seal-button { box-sizing: border-box; max-width: 100%; min-height: 28px; padding: 3px 8px; border-radius: 8px; font-weight: 400; white-space: normal }
+.own .seal-button { box-sizing: border-box; max-width: 100%; min-height: 28px; padding: 3px 9px; border-radius: 8px; font-weight: 400; white-space: normal }
 body:has(.seal-button.glyph) .state { display: none }
 .seal-button:disabled { opacity: 0.5; cursor: wait }
 .seal-button.quiet { background: color-mix(in srgb, var(--moss-card-text, var(--seal-text)) 14%, transparent); color: var(--moss-card-text, var(--seal-text)) }
