@@ -147,6 +147,10 @@ class ScreenWatchViewTest {
         assertArrayEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47), png.copyOf(4))
         val size = BitmapFactory.decodeByteArray(png, 0, png.size)
         assertEquals(2048 to 1024, size.width to size.height)
+        // What was copied there is on the phone's clipboard as a picture: pasted again, it is the same one.
+        assertTrue("this Android shows by itself that something was copied", ScreenClipboard.put(rule.activity, ScreenClip.Picture(png)))
+        val again = ScreenClipboard.clip(rule.activity, ScreenClipboard.now(rule.activity))
+        assertArrayEquals(png, (again as ScreenClip.Picture).png)
         assertNull(ScreenClipboard.clip(rule.activity, null))
         assertEquals(ScreenClip.Text("https://example.com/a"), ScreenClipboard.clip(rule.activity, ClipData.newRawUri("", Uri.parse("https://example.com/a"))))
     }
