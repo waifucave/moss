@@ -203,16 +203,11 @@ public struct ConversationScreen: View {
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
                         }).equatable()
                     }
-                    let pending = drawn.cards, newest = newest
+                    let pending = drawn.cards
                     ForEach(pending) { card in
                         CardView(card: card, in: cards, accent: CardPalette.customPin(topBot?.face?.color) ?? replyInterface.accent)
                             .environment(\.cardOpened) { showWhole(card.id == pending.last?.id ? "end" : card.id, proxy, movement) }
                             .padding(.top, card.id == pending.first?.id ? ChatRhythm.extra(after: messages.last?.role, before: .bot) : 0)
-                            .onGeometryChange(for: CardHold.Stand.self) {
-                                .init(content: $0.frame(in: .named(cardContentSpace)).minY, screen: $0.frame(in: .global))
-                            } action: { was, now in
-                                hold.stands(card.id, was, now, newest: newest, goes: messages.last?.role == .user, in: edges.top.scrollView)
-                            }
                             .id(card.id)
                     }
                     if cards.loaded, let place = AnswerThere.place(of: sessionControls?.row, linked: linkedEnvironment, cards: cards.cards) { AnswerThere(environment: place) }
