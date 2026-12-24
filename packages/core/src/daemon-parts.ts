@@ -102,7 +102,7 @@ import type { Clock } from "./contracts/clock";
 import { grantsInForce, type PluginRegistry } from "./contracts/plugin-registry";
 import { mayAnswerCards, mayStartSessions } from "./contracts/device-registry";
 import { startComputerNode, type ComputerNode, type ComputerNodeOptions } from "./computers/node";
-import { computerMethods } from "./computers/rpc";
+import { computerMethods, computersEvents } from "./computers/rpc";
 import { nodeParts, type SafetyReviewer } from "./computers/node-parts";
 import type { HolderNoticeAbout } from "./computers/fenced-executor";
 import type { EngineNoticeStore } from "./engine-notices/store";
@@ -694,6 +694,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (main) closers.push(followMain(n, main, links));
       // Lane J's computers methods for the app (`computer.*`, `hold.list`), over the node's registry.
       Object.assign(input.handlers, laneMethodHandlers(computerMethods({ registry: n.registry, ...(winPeer === undefined ? {} : { peerFolders: winPeer.roots }) })));
+      if (input.coreEvent) { const send = input.coreEvent; closers.push(computersEvents(n.registry, (e) => void send(e as CoreEventInput))); }
       broker = new MossApprovalBroker({
         clock: input.clock,
         // A computer the registry doesn't know is judged at read-only, failing closed as the agents' manager does.
