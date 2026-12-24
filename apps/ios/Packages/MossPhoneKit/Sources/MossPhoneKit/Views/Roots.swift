@@ -754,7 +754,7 @@ public struct MossCodeRoot: View {
         guard !row.chat else { return }
         newSession.typedFolder = ""
         newSession.pickedFolder = row.root
-        newSession.environment = row.computer
+        newSession.environment = row.computer == paired?.name ? nil : row.computer
     }
 
     private func openRow(_ row: SessionRow) {

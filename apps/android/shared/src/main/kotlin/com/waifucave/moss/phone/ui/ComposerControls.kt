@@ -253,8 +253,11 @@ internal fun SheetSection(title: String, content: @Composable ColumnScope.() -> 
 }
 
 @Composable
-internal fun SheetRow(title: String, detail: String?, selected: Boolean, tag: String, icon: ImageVector? = null, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+internal fun SheetRow(title: String, detail: String?, selected: Boolean, tag: String, icon: ImageVector? = null, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null,
+                      /** The widest level is drawn as a risk. */
+                      risk: Boolean = false, onClick: () -> Unit) {
     val c = MossTheme.colors
+    val ink = if (risk) c.waitingText else c.text
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -262,11 +265,11 @@ internal fun SheetRow(title: String, detail: String?, selected: Boolean, tag: St
             .padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) { Icon(icon, null, tint = c.text, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(14.dp)) }
+        if (icon != null) { Icon(icon, null, tint = ink, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(14.dp)) }
         if (leading != null) { leading(); Spacer(Modifier.width(14.dp)) }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MossType.body, color = c.text)
-            if (detail != null) Text(detail, style = MossType.line, color = c.secondary)
+            Text(title, style = MossType.body, color = ink)
+            if (detail != null) Text(detail, style = MossType.line, color = if (risk) ink else c.secondary)
         }
         if (selected) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.padding(start = 8.dp).size(22.dp))
     }
@@ -286,7 +289,7 @@ private fun LevelSheet(model: ConversationModel, onConfirm: () -> Unit, onDismis
     BottomSheet(PermissionLevel.SHEET_TITLE, "level-sheet", onDismiss) {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton)) {
             PermissionLevel.choices(model.isChat, current).forEach { level ->
-                SheetRow(level.title(model.isChat), level.detail(model.isChat), selected = level == current, tag = "level-" + level.id, icon = level.icon(), enabled = current != null) {
+                SheetRow(level.title(model.isChat), level.detail(model.isChat), selected = level == current, tag = "level-" + level.id, icon = level.icon(), risk = level.needsConfirmation, enabled = current != null) {
                     when {
                         level == current -> {}
                         level.needsConfirmation -> onConfirm()
@@ -310,7 +313,7 @@ internal fun ConfirmSheet(chat: Boolean, confirm: () -> Unit, back: () -> Unit) 
     val c = MossTheme.colors
     BottomSheet(null, "confirm-sheet", back) {
         Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Icon(MossIcon.Bolt.vector, null, tint = c.text, modifier = Modifier.size(40.dp))
+            Icon(MossIcon.Bolt.vector, null, tint = c.waitingText, modifier = Modifier.size(40.dp))
             Text(PermissionLevel.CONFIRM_TITLE, style = MossType.title, color = c.text, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
             Text(if (chat) PermissionLevel.CONFIRM_CHAT else PermissionLevel.CONFIRM_BODY, style = MossType.line, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 8.dp).testTag("confirm-body"))
             Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

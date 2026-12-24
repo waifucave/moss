@@ -176,7 +176,9 @@ public final class NewSessionModel {
         } catch StartError.notInstalled {
             errorText = "That agent isn't installed on \(computer)."
         } catch {
-            errorText = creatingProject ? "Couldn’t start the project. Check the folder and the connected environment." : "Can't reach your environment. Nothing was started."
+            errorText = creatingProject ? "Couldn’t start the project. Check the folder and the connected environment."
+                : (chat ? nil : environment).map { "Couldn’t start it on \($0). This phone starts sessions on the environment it is linked to; switch to \($0) first." }
+                ?? "Can't reach your environment. Nothing was started."
         }
         return nil
     }
