@@ -51,6 +51,8 @@ public struct AppLaunch {
             case "wantedBy": l.scenario = .wantedBy
             case "proposal": l.scenario = .proposal
             case "connect": l.scenario = .connect
+            case "connectHistory": l.scenario = .connectHistory
+            case "connectService": l.scenario = .connectService
             case "connectAll": l.scenario = .connectAll
             case "appAccess": l.scenario = .appAccess
             case "appAccessAll": l.scenario = .appAccessAll
