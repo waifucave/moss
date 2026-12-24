@@ -39,6 +39,7 @@ import type { DurableSessionHost } from "../sessions/durable-host";
 import { keptContext, windowOf } from "../sessions/context-kept";
 import { HarnessGroup } from "./bridge/group";
 import { PANEL, panelCall, type PanelShow } from "./bridge/panel";
+import { WORKSPACE, workspaceCall, type WorkspaceHere } from "./bridge/workspace";
 import { REPORTS, SESSIONS, STARTED_AT_ONCE, sessionsCall, type SessionBegin, type SessionStart, type SessionsCall } from "./bridge/sessions";
 import { TERMINAL, terminalCall } from "./bridge/terminal";
 import type { AgentTerminals } from "../computers/agent-terminals";
@@ -190,6 +191,8 @@ export interface AgentManagerOptions {
   sessionStart?(params: SessionStart, by: StartedFor): Promise<{ session: string }>;
   /** The sessions agents propose to the person (`sessions/proposals.ts`). */
   proposals?(): Pick<SessionProposals, "of" | "propose"> | undefined;
+  /** `Workspace`: what this environment gives it of what stands around the code. Without it none is offered it. */
+  workspace?(): WorkspaceHere;
   terminals?: {
     tabs: Pick<TerminalTabs, "list" | "read">; folder(treePath: string): Promise<string | undefined>;
     /** The tabs an agent opens itself (`computers/agent-terminals.ts`), and a folder of this disk as the tree names it. */
@@ -3256,7 +3259,7 @@ export class AgentManager {
         }
         const signal = e.driver.currentSignal();
         if (this.#windowTools(e).some((t) => t.name === c.tool)) {
-          const judged = async (call: { served: string; input: Record<string, unknown>; outsideTab?: { cwd: string }; startsSession?: StartsSession }) => {
+          const judged = async (call: { served: string; input: Record<string, unknown>; outsideTab?: { cwd: string }; startsSession?: StartsSession; removesWorktrees?: readonly string[] }) => {
             const level = this.#routineLevelOf(e);
             return source.judge?.(this.#facts(e), {
               computer: e.computer, origin: e.driver.currentOrigin() ?? "agent", ...(level === undefined ? {} : { level }), ...(signal ? { signal } : {}), session: this.#facts(e),
@@ -3294,6 +3297,13 @@ export class AgentManager {
                   return { session, ...(silent ? { silent: true as const } : {}), ...(said === undefined ? {} : { unsaid: said }) };
                 },
               }),
+            })
+            : c.tool === WORKSPACE.name
+            ? await workspaceCall(c.input, {
+              self: e.id, root: e.rootPath, readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", here: this.#o.workspace!(), mayRead,
+              // By the level, as its own acts; with nothing to judge it, none goes.
+              mayRemove: async (paths) => (await judged({ served: `mcp__moss__${WORKSPACE.name}`, input: { remove: [...paths] }, removesWorktrees: paths }))
+                ?? { allowed: false, message: "Nothing was removed: this environment has no approvals to judge it." },
             })
             : c.tool === PANEL.name
             ? await panelCall(c.input, {
@@ -3385,7 +3395,7 @@ export class AgentManager {
    *  folder. (A bot has no such window.) */
   #windowTools(e: Entry): readonly BridgeToolDef[] {
     if (e.bot !== undefined || e.peer !== undefined || e.chat === true || projectLead(this.#o.host.get(e.id))) return [];
-    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS])];
+    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS]), ...(this.#o.workspace === undefined ? [] : [WORKSPACE])];
   }
 
   /** What the bridge offers a session now: its own tools, the plugins' tools in its scope as they are this moment, and

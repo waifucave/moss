@@ -62,6 +62,7 @@
 //   again.
 // * **Every session's caller names its bot** (`callerOf`): a side thread and a background agent carry their bot,
 //   from their own meta or their parent's.
+import { isWatched, WATCHED_MAX, type WatchedPr } from "./work/watches";
 import { MOVES_KEPT, type Moved } from "./named-files";
 import { SUBAGENT_ENDED_EVENT } from "./subagent-ended";
 import { EARLIER_SHOWN_BASE, EARLIER_SHOWN_SPAN, onlyOpening } from "./earlier-shown";
@@ -249,6 +250,8 @@ export interface SessionMeta {
   workBranches?: string[];
   /** The pull requests its agent made with its own commands, by their address, the latest last (work/feed.ts). */
   linkedPrs?: string[];
+  /** The pull requests its agent asked to hear of (`work/watches.ts`). */
+  watchedPrs?: WatchedPr[];
   /** When the person last cleared its finished tasks (`session.clearTasks`): what ended before isn't listed. */
   tasksClearedAt?: number;
   /** `SessionView.sideOf`: the coding session this side chat stands beside. */
@@ -316,7 +319,7 @@ const PIN_TEXT = 160;
 
 export interface SessionHanding { to: string; move: string; /** Notes that waited for its next turn (`letGo`). */ notes?: DeliveredInput[]; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
 /** What of a session's settings goes with it when it is handed over; the rest is its computer's own. */
-export const HANDED_META = ["project", "title", "titleBy", "pinned", "label", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "chat", "pluginsOff", "workBranches", "linkedPrs", "tasksClearedAt", "startedBy", "reports", "branchOf", "wroteBy", "moved"] as const;
+export const HANDED_META = ["project", "title", "titleBy", "pinned", "label", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "chat", "pluginsOff", "workBranches", "linkedPrs", "watchedPrs", "tasksClearedAt", "startedBy", "reports", "branchOf", "wroteBy", "moved"] as const;
 export type HandedMeta = Partial<Pick<SessionMeta, (typeof HANDED_META)[number]>>;
 /** What the computers that have a handed-over session tell each other of it (`kept-there.ts`); `settings` only from its keeper. */
 export interface ToldSession {
@@ -1069,6 +1072,7 @@ function readMeta(path: string): SessionMeta | undefined {
   if (meta.chat !== undefined && !SessionChat.safeParse(meta.chat).success) meta.chat = {};
   if (meta.workBranches !== undefined && !(Array.isArray(meta.workBranches) && meta.workBranches.length <= 50 && meta.workBranches.every((b) => typeof b === "string" && b.length > 0 && b.length <= 256))) delete meta.workBranches;
   if (meta.linkedPrs !== undefined && !(Array.isArray(meta.linkedPrs) && meta.linkedPrs.length <= 50 && meta.linkedPrs.every((u) => typeof u === "string" && u.length > 0 && u.length <= 500))) delete meta.linkedPrs;
+  if (meta.watchedPrs !== undefined && !(Array.isArray(meta.watchedPrs) && meta.watchedPrs.length <= WATCHED_MAX && meta.watchedPrs.every(isWatched))) delete meta.watchedPrs;
   if (meta.tasksClearedAt !== undefined && !Number.isFinite(meta.tasksClearedAt)) delete meta.tasksClearedAt;
   if (meta.attachedVisited !== undefined) {
     const visited = attachedVisitedList(meta.attachedVisited);
@@ -1690,6 +1694,17 @@ export class DurableSessionHost implements SessionHost {
     const { linkedPrs: _were, ...meta } = s.meta;
     this.#keepMeta(s, { ...meta, ...(urls.length === 0 ? {} : { linkedPrs: [...urls] }) });
     this.#emitView(s);
+  }
+
+  watchedPrs(id: string): readonly WatchedPr[] {
+    return this.#sessions.get(id)?.meta.watchedPrs ?? [];
+  }
+
+  setWatchedPrs(id: string, prs: readonly WatchedPr[]): void {
+    const s = this.#sessions.get(id);
+    if (s === undefined) return;
+    const { watchedPrs: _were, ...meta } = s.meta;
+    this.#keepMeta(s, { ...meta, ...(prs.length === 0 ? {} : { watchedPrs: [...prs] }) });
   }
 
   tasksClearedAt(id: string): number {
@@ -3009,7 +3024,7 @@ export class DurableSessionHost implements SessionHost {
     const apart = o.upTo !== undefined || o.side === true;
     if (apart) {
       // A new session of the person's own: not its project's member, and nothing of what was done with the first one since.
-      for (const k of ["project", "reports", "archived", "archivedWhy", "organizedAt", "tasksClearedAt", "wroteBy", "linkedPrs"] as const) delete rest[k];
+      for (const k of ["project", "reports", "archived", "archivedWhy", "organizedAt", "tasksClearedAt", "wroteBy", "linkedPrs", "watchedPrs"] as const) delete rest[k];
       Object.assign(rest, { startedAt: at, startedBy: { kind: "user" } });
     }
     if (o.root !== undefined) { rest.root = o.root; delete rest.workBranches; }

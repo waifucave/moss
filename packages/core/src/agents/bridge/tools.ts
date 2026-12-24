@@ -106,7 +106,7 @@ export interface BridgeToolSource {
   settled?(timeoutMs: number): Promise<void>;
   /** The bots' approval check applied to a call of a core tool this agent's bridge serves itself (a bot's agent's `SendMessage`, which
    *  is judged as the same call in its bot's own session: the computer's level, the card). Absent: none is asked. */
-  judge?(session: AgentSessionFacts, ctx: BridgeCallContext, call: { served: string; input: Record<string, unknown>; callId: string; outsideTab?: { cwd: string }; startsSession?: StartsSession }): Promise<{ allowed: true } | { allowed: false; message: string }>;
+  judge?(session: AgentSessionFacts, ctx: BridgeCallContext, call: { served: string; input: Record<string, unknown>; callId: string; outsideTab?: { cwd: string }; startsSession?: StartsSession; removesWorktrees?: readonly string[] }): Promise<{ allowed: true } | { allowed: false; message: string }>;
 }
 
 export const NO_PLUGIN_TOOLS: BridgeToolSource = {
@@ -232,7 +232,7 @@ export function bridgeInstructions(a: { bot?: string; serverName: string; window
       "A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
       "To show the person a file or a picture, call send_file.",
       `The MCP server "${a.serverName}" gives you ${reach}, and Glossary, to look up and load the skills and tools MOSS's plugins offer you.`,
-      ...(a.window === true ? ["Three more you load through Glossary: Terminal, to run something in a tab beside this conversation that goes on for long or asks them something, and to read a tab when they mean what is on it (a command they just ran, an error they see); Panel, to put a file, the changes, the background tasks or a web page in front of them; and Sessions, to look into their other sessions or keep their list in order."] : []),
+      ...(a.window === true ? ["Four more you load through Glossary: Terminal, to run something in a tab beside this conversation that goes on for long or asks them something, and to read a tab when they mean what is on it (a command they just ran, an error they see); Panel, to put a file, the changes, the background tasks or a web page in front of them; Sessions, to look into their other sessions or keep their list in order; and Workspace, to keep this environment awake, hear when a pull request's checks are over, show a file in their file manager or clean up finished worktrees."] : []),
     ].join(" ");
   }
   const who = `the bot "${a.bot}"`;

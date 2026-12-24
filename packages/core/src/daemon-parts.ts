@@ -139,7 +139,12 @@ import { SessionMoves } from "./agents/moves";
 import { Besides } from "./agents/beside";
 import { forkSaved } from "./agents/saved-fork";
 import { mossSessions } from "./runtime-sdk/sessions";
-import { keepAwakeForSessions } from "./lease/awake";
+import { awakeWhileWorking, keepAwakeForSessions } from "./lease/awake";
+import type { WorkspaceHere } from "./agents/bridge/workspace";
+import { openWith, programsHere } from "./sessions/open-with";
+import { osOpen } from "./sessions/reply-file-door";
+import { PullWatches } from "./sessions/work/watches";
+import { madeByMoss, SessionWorktrees } from "./sessions/work/worktrees";
 import { osPowerKeeper } from "./lease/power";
 import { markUnread } from "./sessions/unread";
 import { agentMemoryDirs } from "./agents/agent-memory";
@@ -516,6 +521,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
   const attachments = new AttachmentBook();
   // The person's phones that serve their browser, as environments a session can attach to (browser-only), once the browser is up.
   let phoneEnvironments: () => readonly PhoneEnvironment[] = () => [];
+  /** What an agent's `Workspace` reaches: each part is here once what it stands on is up. */
+  const workspace: WorkspaceHere = {};
   let openPage: ((session: string, page: { url: string; tab?: string }) => Promise<TabView>) | undefined;
   const phones = (): readonly PhoneEnvironment[] => phoneEnvironments();
   // What goes to a session another environment runs, once the bot side is made.
@@ -913,6 +920,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.sessionCalls ? { sessionCalls: a.sessionCalls } : {}),
             ...(a.sessionStart ? { sessionStart: a.sessionStart } : {}),
             ...(a.proposals ? { proposals: a.proposals } : {}),
+            workspace: () => workspace,
             panel: { show: (id, what) => d.host.setShows(id, what), treePath: (real) => n.tree.toTreePath(here, real) ?? undefined, ...(a.closedSite ? { closedSite: a.closedSite } : {}) },
             terminals: {
               agent: agentTabs, treePath: (real) => n.tree.toTreePath(here, real) ?? undefined,
@@ -990,7 +998,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       side = s;
       closers.push(() => s.close());
       closers.push(markUnread(s.host));
-      closers.push(keepAwakeForSessions(s.host, links?.main?.power ?? osPowerKeeper({ log })));
+      const power = links?.main?.power ?? osPowerKeeper({ log });
+      closers.push(keepAwakeForSessions(s.host, power));
+      const awake = workspace.awake = awakeWhileWorking(s.host, power);
+      closers.push(() => awake.close());
       // A card's headline that names a bot names it as the user sees it (the user layer's name over its plugin's).
       if (broker) closers.push(broker.setBotNames((id) => (s.bots.has(id) ? s.bots.effective(id).name : undefined)));
       if (b.sideUp !== undefined) closers.push(b.sideUp(s));
@@ -1194,6 +1205,17 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // The person's press in the browser panel, of a session wherever it runs (`session.openPage`): here, or asked of that computer.
         openPage = async (session, page) => (await wired.service.handlers[SESSIONS_METHODS.sessionOpenPage.name]!({ id: session, ...page }, { caller: { kind: "user", client: "app" } } as MethodContext) as { tab: TabView }).tab;
         closers.push(() => wired.close());
+        const watches = new PullWatches({ host: s.host, feed: wired.feed, log: (line) => log(`[sessions] ${line}`) });
+        closers.push(() => watches.close());
+        workspace.files = { programs: () => programsHere(), show: (path, itself) => osOpen(path, !itself), openIn: (program, folder) => openWith(program, folder) };
+        workspace.pulls = {
+          of: async (id) => { await wired.feed.look(id); return s.host.get(id)?.prs ?? []; },
+          watched: (id) => watches.of(id), watch: (id, pr) => watches.watch(id, pr), unwatch: (id, url) => watches.unwatch(id, url),
+        };
+        workspace.worktrees = new SessionWorktrees({
+          list: () => s.host.list(), self: () => runner.self, localFolder, madeByMoss,
+          drop: async (w) => { if (place === undefined) throw new ContractError("refused", "worktrees can't be removed here."); await place.ask(runner.self, "worktree.drop", { ...w }); },
+        });
         wired.start();
         const search = sessionSearch({ home: input.mossHome, list: () => s.host.list(), log: (line) => log(`[sessions] ${line}`), ...(input.oldSessions === undefined ? {} : { old: (q) => input.oldSessions!(q) }) });
         Object.assign(input.handlers, laneMethodHandlers(search.handlers));

@@ -553,6 +553,8 @@ export interface OutsideTabContext { outsideTab?: { cwd: string } }
  *  the tree, the agent, and the model where one was named. */
 export interface StartsSession { folder: string; agent: string; model?: string }
 export interface StartsSessionContext { startsSession?: StartsSession }
+/** And removes the worktrees of finished work (`Workspace`), by their paths. */
+export interface RemovesWorktreesContext { removesWorktrees?: readonly string[] }
 export const SESSION_START_TITLE = "Start a session";
 export const SESSION_START_SENTENCE = "It works by itself at this session's level or below, and shows in your list.";
 
@@ -863,6 +865,16 @@ export function botApprovalCheck(
       const on = /^home\/([^/]+)/.exec(starts.folder)?.[1];
       req.words = { ...req.words, ask: `This coding session wants to start another session${on === undefined ? "" : ` on ${said(on)}`}`, labels: { ...req.words?.labels, what: "Good to know", detail: "What it is asked to do", host: "Folder", source: "Works with" }, said: ["title"] };
       startsOn(req, on, ctx, opts.levelOf);
+      req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+      delete req.ruleKey;
+    }
+    const removes = (ctx as RemovesWorktreesContext).removesWorktrees;
+    if (removes !== undefined) {
+      const many = removes.length > 1;
+      req.fields.title = { type: "text", text: many ? "Remove worktrees" : "Remove a worktree" };
+      req.fields.what = { type: "text", text: `${many ? "They are" : "It is"} merged or pushed, and nothing in ${many ? "them" : "it"} is uncommitted. The folder${many ? "s go" : " goes"} for good.` };
+      req.fields.detail = { type: "code", code: shownCode(removes.join("\n")), language: "text" };
+      req.words = { ...req.words, ask: `This coding session wants to remove ${many ? `${removes.length} worktrees` : "a worktree"}`, labels: { ...req.words?.labels, what: "Good to know", detail: many ? "Folders" : "Folder" }, said: ["title"] };
       req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
       delete req.ruleKey;
     }
