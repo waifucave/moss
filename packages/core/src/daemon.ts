@@ -5515,6 +5515,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     });
     // A bot's own plugin that the crash rules stop tells that bot, once per stop (crash-notice.ts).
     const notices = crashNotices({ host: pluginHost.host, registry: opened.registry, bots: () => daemonParts?.bots?.bots, log: (line) => console.error(line) });
+    // Which plugins' code runs, for whoever reads the log: a process is named by the plugin it began with alone.
+    const stopRunLines = pluginHost.host.watch((s) => { if (s.state === "running") console.error(`[plugin-host] ${s.pluginId} is running`); });
     const grantsHost = pluginHost;
     // A pick added or taken back: a host that runs programs, and the plugin's stdio servers, start again with it in
     // their fence (an added one once their calls end).
@@ -5535,7 +5537,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         }
       },
     });
-    stopRegistryEvents = () => { stopEvents(); stopConnects(); stopGrantDrops(); notices.stop(); stopGrantRefence(); activeNotices.close(); suggestions?.close(); };
+    stopRegistryEvents = () => { stopEvents(); stopConnects(); stopGrantDrops(); notices.stop(); stopRunLines(); stopGrantRefence(); activeNotices.close(); suggestions?.close(); };
     glossary = new GlossaryIndex({ registry: opened.registry });
     const notifyRouter = pluginHost.gate;
     // What a plugin runs outside its module, ended before a removal moves its data folder (`plugin.remove`, and the start's
