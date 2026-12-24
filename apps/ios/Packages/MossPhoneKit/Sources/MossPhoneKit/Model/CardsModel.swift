@@ -30,6 +30,10 @@ public final class CardsModel {
     public private(set) var notes: [String: CardNote] = [:]
     public private(set) var loadFailed = false
     public private(set) var loaded = false
+    /// The environment asking, named when this phone has more than one.
+    private var asking: String?
+    /// What a card that is no bot's and no session's stands under: its environment, where there is more than one.
+    public func place(of card: Card) -> String? { asking.map { card.computer ?? $0 } }
     @ObservationIgnored private let client: EngineClient
     @ObservationIgnored private let app: PhoneApp
     @ObservationIgnored private let now: @Sendable () -> Int64
@@ -276,6 +280,8 @@ public final class CardsModel {
             var mine: [Card] = []
             for c in all where await client.shows(c, in: app) { mine.append(c) }
             replace(with: mine)
+            let hosts = await client.hosts()
+            asking = hosts.count > 1 ? hosts.first(where: \.isActive)?.name : nil
             // A card we hold but the engine no longer lists was settled elsewhere.
             loadFailed = false
         } catch { loadFailed = true }
