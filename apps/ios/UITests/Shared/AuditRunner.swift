@@ -438,14 +438,8 @@ enum AuditRunner {
                     return false
                 } } catch {
                     took()
-                    // Which check doesn't finish: each alone, timed. The audit still fails with its own error.
-                    let each: [(String, XCUIAccessibilityAuditType)] = [("description", .sufficientElementDescription), ("hit area", .hitRegion), ("contrast", .contrast), ("clipped text", .textClipped), ("traits", .trait), ("text size", .dynamicType)]
-                    for (word, type) in each where checks.contains(type) {
-                        let start = Date()
-                        var found = 0
-                        let ended: Void? = try? app.performAccessibilityAudit(for: type) { _ in found += 1; return true }
-                        print("IW audit alone \(name) \(size ?? "default"): \(word) \(String(format: "%.1f", Date().timeIntervalSince(start))) s, \(found) found, \(ended == nil ? "not finished" : "finished")")
-                    }
+                    // Not asked again here: the contrast check that was given up on goes on in the system's own process, a core for each
+                    // (Scripts/ui-run.py starts the simulator again).
                     throw error
                 }
                 took()

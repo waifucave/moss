@@ -164,7 +164,7 @@ jobs:
             echo "second-attempts row: WRONG, expected exactly testFlaky"; exit 1
           fi
       - name: The parts' own rows (every test in exactly one part)
-        run: python3 -I -m unittest discover -v -s Scripts -p 'test_ui_parts.py'
+        run: python3 -I -m unittest discover -v -s Scripts -p 'test_ui_*.py'
       - *xcode
       - *resolve
       - name: Runner load
@@ -276,9 +276,8 @@ jobs:
           # No system diagnostics at a failure: they took two and a half minutes of every failed part; the picture and the view
           # hierarchy at each failure are the tests' own and stay. No per-test time limit either: with one set, the system's audit waits the whole limit
           # (600 s, run 51184840753) where it otherwise gives up after about 30 s.
-          ONLY=()
-          while IFS= read -r t; do ONLY+=("-only-testing:$t"); done < "$RUNNER_TEMP/part.txt"
-          xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "id=$SIM" -retry-tests-on-failure -test-iterations 2 -collect-test-diagnostics never "${ONLY[@]}" -resultBundlePath "$RUNNER_TEMP/ui.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui.log" | awk '/AUDIT|VISUAL|IW |Test Case .*(started|passed|failed)|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }' ; exit ${PIPESTATUS[0]}
+          # An audit the system never ends goes on in the simulator and slows every test after it: ui-run.py starts the simulator again then.
+          python3 -I Scripts/ui-run.py "$XCTESTRUN" "$SIM" "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log" "$RUNNER_TEMP"
       # What hung goes on after its step was stopped, and takes the Mac with it: ended first, so the steps below get to say its name.
       - name: End what the stopped tests left running
         if: ${{ !cancelled() && steps.ui.outcome == 'failure' }}
@@ -306,7 +305,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ui-xcresult-${{ matrix.app }}-${{ matrix.part }}
-          path: ${{ runner.temp }}/ui.xcresult
+          path: ${{ runner.temp }}/ui*.xcresult
           if-no-files-found: ignore
           retention-days: 7
 

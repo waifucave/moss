@@ -11,7 +11,7 @@ parts: a test they don't know counts as 30 s, and one that is gone counts for no
 
 The accessibility audits (`…Audits` classes) have the first part to themselves. Mixed in with the other tests, the system's contrast check of the
 first screen at the largest text sometimes never came to an end (2 of 8 runs on 24 December, on lanes that shared no code), and every audit after it
-in that simulator failed too, until the part's time was up. In a simulator that ran nothing else it has not been seen.
+in that simulator failed too, until the part's time was up. It has been seen in a part of audits alone as well: ui-run.py starts the simulator again then.
 """
 import json
 import re
