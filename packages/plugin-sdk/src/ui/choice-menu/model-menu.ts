@@ -96,15 +96,20 @@ export function modelSections({ model, effort, models, efforts = [], defaultEffo
   const modes = models.filter((m) => m.variantOf?.model === currentBase);
   const known = baseModels.some((m) => m.signedIn === true);
   const ready = known ? baseModels.filter((m) => m.signedIn === true || m.id === currentBase) : baseModels;
-  // Of each model's versions the menu itself lists the newest; the older ones are under "More models". One name twice (a dated id beside
-  // its plain one) says its id there.
+  // Of each model's versions the menu itself lists the newest; the older ones are under "More models". Of one name twice the
+  // longer id (a dated copy beside its plain one) says it there, without the maker's word before it where the rest tells them apart.
   const newest = newestOfEach(ready);
   const makers = new Set(baseModels.filter((m) => !known || m.signedIn === true).map((m) => m.detail));
-  const twice = new Set(baseModels.filter((m, i) => baseModels.some((o, j) => j !== i && o.label === m.label && o.detail === m.detail)).map((m) => m.id));
+  const bare = (id: string) => id.slice(id.indexOf("/") + 1);
+  const apart = (m: MenuModel): string | undefined => {
+    const twins = baseModels.filter((o) => o !== m && o.label === m.label && o.detail === m.detail);
+    if (twins.every((o) => m.id.length < o.id.length)) return undefined;
+    return twins.some((o) => bare(o.id) === bare(m.id)) ? m.id : bare(m.id);
+  };
   // The menu lists the first few: the one in use, then by strength.
   const inUse = ready.find((m) => m.id === currentBase);
   const first = [...(inUse !== undefined ? [inUse] : []), ...ready.filter((m) => newest.has(m.id) && m !== inUse).sort((a, b) => sizeOf(a.label) - sizeOf(b.label))].slice(0, MAIN_MODELS);
-  const detailOf = (m: MenuModel) => [...(twice.has(m.id) && !newest.has(m.id) ? [m.id] : []), ...(m.endsOn !== undefined ? [modelEnds(m.endsOn)] : [])].join(" · ");
+  const detailOf = (m: MenuModel) => [newest.has(m.id) ? undefined : apart(m), m.endsOn === undefined ? undefined : modelEnds(m.endsOn)].filter((x) => x !== undefined).join(" · ");
   const item = (m: MenuModel) => ({
     id: m.id,
     label: m.label,

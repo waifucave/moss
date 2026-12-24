@@ -1,11 +1,9 @@
-// A list of the person's things on every environment, live: read at first, again whenever the engine says it changed, and, while a page shows how
-// those of other environments stand, every so often.
+// A list of the person's things on every environment, live: read at first, again whenever the engine says it changed,
+// here or on another environment.
 import { useEffect, useRef, useState } from "react";
 import { useCore } from "./index";
 
-const LOOK_MS = 15_000;
-
-export function useLiveList<T>(method: string, key: string, event: string, looking = false): readonly T[] | undefined {
+export function useLiveList<T>(method: string, key: string, event: string): readonly T[] | undefined {
   const core = useCore();
   const [list, setList] = useState<readonly T[] | undefined>();
   const asking = useRef(false);
@@ -22,8 +20,7 @@ export function useLiveList<T>(method: string, key: string, event: string, looki
     };
     read();
     const off = (core.on as ((e: string, fn: () => void) => () => void) | undefined)?.(event, read);
-    const t = looking ? setInterval(() => { if (document.visibilityState !== "hidden") read(); }, LOOK_MS) : undefined;
-    return () => { live = false; off?.(); clearInterval(t); };
-  }, [core, looking, method, key, event]);
+    return () => { live = false; off?.(); };
+  }, [core, method, key, event]);
   return list;
 }

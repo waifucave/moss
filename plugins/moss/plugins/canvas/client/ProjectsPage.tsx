@@ -45,7 +45,7 @@ export function ProjectsPage(p: ProjectsPageProps) {
   const open = (x: ProjectView) => {
     if (opening !== undefined) return;
     setSaid(undefined);
-    if (x.here) return p.onOpen(x.id);
+    if (x.computer === p.here) return p.onOpen(x.id);
     setOpening(x.id);
     void p.calls.open(x.id, x.id).then(() => p.onOpen(x.id), failed(x.id)).finally(() => setOpening(undefined));
   };

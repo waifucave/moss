@@ -137,6 +137,24 @@ function PrMenu({ pr, onOpen, onCopy }: { pr: SessionPr; onOpen?: () => void; on
   );
 }
 
+/** Who linked a pull request that isn't from the session's own branch, and the way to take it off the list. */
+function LinkedBy({ pr, onUnlink }: { pr: SessionPr; onUnlink?: () => void }) {
+  const [open, setOpen] = useState(false);
+  const chip = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  const words = S.linkedBy(pr.linkedBy!);
+  return (
+    <span className="cl-session__linked">
+      <button ref={chip} type="button" className="cl-session__button" aria-label={`${words}: ${pr.title}`} aria-haspopup="menu" aria-expanded={open} disabled={onUnlink === undefined} onClick={() => setOpen(!open)}><span className="cl-session__linked-words">{words}</span><IconChevronDown /></button>
+      {open && onUnlink && (
+        <span className="cl-session__own-menu">
+          <ChoiceMenu label={words} side="start" place="below" opener={chip} onClose={close} sections={[{ items: [{ id: "unlink", label: S.unlinkPr, action: true, onPick: onUnlink }] }]} />
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** A small switch at a row's end. */
 function Switch({ on, label, onSwitch }: { on: boolean; label: string; onSwitch: (on: boolean) => void }) {
   return <button type="button" role="switch" aria-checked={on} aria-label={label} className="cl-session__switch" onClick={() => onSwitch(!on)}><span className="cl-session__knob" /></button>;
@@ -149,7 +167,11 @@ function ConnectorTile({ name, picture }: { name: string; picture: string | unde
   return <span className="cl-session__tile" aria-hidden="true">{[...name][0]?.toUpperCase()}</span>;
 }
 
+/** How many pull requests show before "Show more". */
+const PRS_FIRST = 4;
+
 export function SessionView(props: SessionViewProps) {
+  const [allPrs, setAllPrs] = useState(false);
   const { kind = "coding", agents, outputs } = props;
   // A bot's tab and a side thread are slim: whatever the host passes, they never show a folder's things.
   const code = kind === "coding" || kind === "agent";
@@ -303,7 +325,7 @@ export function SessionView(props: SessionViewProps) {
           {changes.problem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{changes.problem}</p>}
           {changes.prs.length > 0 && (
             <ul className="cl-session__list">
-              {changes.prs.map((pr) => (
+              {(allPrs ? changes.prs : changes.prs.slice(0, PRS_FIRST)).map((pr) => (
                 <li key={pr.id} className="cl-session__with">
                   <button type="button" className="cl-session__row cl-session__pr" onClick={() => changes.onOpenPr?.(pr.id)} title={`${pr.title} · ${S.prState[pr.state]}`} aria-label={`${pr.title}, ${S.pr(pr.repo, pr.number)}, ${S.prState[pr.state]}${pr.checks ? `, ${S.prChecks[pr.checks]}` : ""}`}>
                     <span className="cl-session__pr-icon" data-state={pr.state}>
@@ -321,10 +343,12 @@ export function SessionView(props: SessionViewProps) {
                     </span>
                   </button>
                   {(changes.onOpenPr || changes.onCopyPr) && <PrMenu pr={pr} {...(changes.onOpenPr ? { onOpen: () => changes.onOpenPr!(pr.id) } : {})} {...(changes.onCopyPr ? { onCopy: () => changes.onCopyPr!(pr.id) } : {})} />}
+                  {pr.linkedBy !== undefined && <LinkedBy pr={pr} {...(changes.onUnlinkPr ? { onUnlink: () => changes.onUnlinkPr!(pr.id) } : {})} />}
                 </li>
               ))}
             </ul>
           )}
+          {!allPrs && changes.prs.length > PRS_FIRST && <button type="button" className="cl-session__more" onClick={() => setAllPrs(true)}>{S.showMore}</button>}
         </Section>
       )}
 

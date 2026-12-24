@@ -126,14 +126,14 @@ describe("the door for parts: by capability, never by id (F2)", () => {
     }
   });
 
-  test("another folder for a session: main asks for it in its own dialog; the page names the session and hears the folder's name", async () => {
+  test.each(["session.addFolder", "session.changeFolder"])("another folder for a session (%s): main asks for it in its own dialog; the page names the session and hears the folder's name", async (method) => {
     const sent: [string, unknown][] = [];
     const go = (params: unknown, picked: string | undefined) => {
-      const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: ["sessions.work"], method: "session.addFolder", params, gesture: true, pick: async () => picked, request: async (m, p) => { sent.push([m, p]); return m === "computer.list" ? { computers: [{ name: "Studio", link: "self" }] } : { ok: true }; } });
+      const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: ["sessions.work"], method, params, gesture: true, pick: async () => picked, request: async (m, p) => { sent.push([m, p]); return m === "computer.list" ? { computers: [{ name: "Studio", link: "self" }] } : { ok: true }; } });
       return routeCall(r).catch((e: Error) => e.message);
     };
     expect(await go({ id: "s_1" }, join(homedir(), "site"))).toEqual({ name: "site" });
-    expect(sent.at(-1)).toEqual(["session.addFolder", { id: "s_1", folder: "home/Studio/site" }]);
+    expect(sent.at(-1)).toEqual([method, { id: "s_1", folder: "home/Studio/site" }]);
     const before = sent.length;
     expect(await go({ id: "s_1" }, undefined)).toEqual({ cancelled: true });
     expect(await go({ id: "s_1", folder: "home/Studio/site" }, join(homedir(), "site"))).toContain("the person picks the folder");
@@ -497,7 +497,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
   ...Object.fromEntries(["session.changes", "session.diffLines", "session.turnChanges", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput", "session.servers", "session.points", "session.pointLook"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
-  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.connectorSignIn", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.removeFolder", "session.goBack", "session.setStyle", "session.setCompactAt", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.pin", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.changeFolder", "session.removeFolder", "session.goBack", "session.setStyle", "session.setCompactAt", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.pin", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "library.list": { needs: ["sessions.read"], gesture: false },
   "library.own": { needs: ["sessions.read"], gesture: false },
@@ -522,6 +522,8 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "point.active.list": { needs: ["app.settings"], gesture: false },
   "point.active.set": { needs: ["app.settings"], gesture: true },
   "computer.list": { needs: ["computers.read"], gesture: false },
+  "app.news": { needs: ["shell.control"], gesture: false },
+  "app.openNews": { needs: ["shell.control"], gesture: true },
   "screen.remote.displays": { needs: ["screen.remote"], gesture: false },
   "screen.remote.watch": { needs: ["screen.remote"], gesture: true },
   "screen.remote.stop": { needs: ["screen.remote"], gesture: false },
@@ -555,6 +557,8 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "projects.openSession": { needs: ["sessions.read"], gesture: false },
   "projects.create": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "projects.edit": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "projects.tell": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "projects.moveSession": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "coderoutines.list": { needs: ["sessions.read"], gesture: false },
   "coderoutines.get": { needs: ["sessions.read"], gesture: false },
   "coderoutines.openRun": { needs: ["sessions.read"], gesture: false },
@@ -631,6 +635,7 @@ const WORST: Record<string, Worst> = {
   "session.compact": "starts a model turn", // the conversation becomes a summary, as it does by itself when it is full
   "session.startOver": "harmless change", // a new coding session where this one works, with no prompt: as agent.start, in a folder the person already chose
   "session.addFolder": "harmless change", // another folder for a session of the person's, picked in main's own dialog; what may change in it goes by the session's level, as before
+  "session.changeFolder": "harmless change", // the folder a session of the person's goes on in, picked in main's own dialog; what may change in it goes by the session's level, as before
   "session.removeFolder": "harmless change", // that folder taken back from the session; the folder itself stays as it is
   "session.points": "read", // the first lines of the person's own messages in that session, and when they were
   "session.pointLook": "read", // the names of files in the session's folder, and how many of their lines differ
@@ -651,6 +656,7 @@ const WORST: Record<string, Worst> = {
   "session.connectorSignIn": "user's permission press", // starts a connector's sign-in in the person's own browser: their own press on Sign in; the part never sees the address
   "session.createPr": "user's permission press", // pushes the session's branch and makes its pull request with the person's GitHub sign-in: their own press on Create PR
   "session.stopTask": "harmless change", // stops a background command or an agent the session started; the session goes on
+  "session.unlinkPr": "harmless change", // takes a pull request out of the session's list; the pull request stays as it is
   "session.clearTasks": "harmless change", // takes finished tasks out of a list; nothing is deleted
   "session.outputOpen": "user's permission press", // opens a file the session delivered in its usual app, as a double-click would: their own press on its name
   "session.replyFileOpen": "user's permission press", // opens a file a reply listed in its usual app, as a double-click would; the engine checks the entry and the read rules again
@@ -704,6 +710,8 @@ const WORST: Record<string, Worst> = {
   "plugin.dev.list": "read",
   "plugin.grant.list": "read", // the files and folders picked for one plugin: paths only the user chose
   "command.list": "read", // each command's default key and whether it is bound, for the Plugins page's Keys lines
+  "app.news": "read", // whether the last update has something to show: yes or no
+  "app.openNews": "harmless change", // that release's page, the app's own address, in the person's browser
   "computer.list": "read", // the computers' names, to tick which a plugin's server runs on
   "screen.remote.displays": "read", // the displays of one of the person's own computers: sizes and which is the main one
   "screen.remote.watch": "user's permission press", // starts a view of another of the person's own computers' screens (the watched computer's own consent is unchanged); the person's own press on Watch
@@ -750,6 +758,8 @@ const WORST: Record<string, Worst> = {
   "projects.get": "read",
   "projects.openSession": "read", // a copy here of a session another of the person's environments keeps
   "projects.create": "starts a model turn", // as agent.start, with what the person says about the project
+  "projects.tell": "starts a model turn", // the person's own words to their sessions, right after their press
+  "projects.moveSession": "harmless change", // which project a session of theirs is in
   "projects.edit": "harmless change", // what the person says about a project
   "coderoutines.list": "read", // the person's coding routines; MOSS's own parts only, as each of these
   "coderoutines.get": "read",
@@ -846,6 +856,7 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
     case "session.offers":
     case "session.startOver":
     case "session.addFolder":
+    case "session.changeFolder":
     case "session.points":
     case "session.pointLook":
     case "session.changes":
@@ -975,7 +986,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
         for (const gesture of [true, false]) {
           const tokens = new PickTokens();
           const calls: string[] = [];
-          const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => join(homedir(), "picked", "folder"), openKey: async () => true, openGuide: async () => undefined, openLink: () => undefined, saveAs: async () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
+          const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => join(homedir(), "picked", "folder"), openKey: async () => true, openGuide: async () => undefined, news: { page: () => "https://example.com/new", looked: () => undefined }, openLink: () => undefined, saveAs: async () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
           const ok = gesture || !want.gesture;
           const got = await routeCall(r).then(() => "ok", (e: Error) => e.message);
           // Another environment's folders and the person's repositories are MOSS's own page's, whatever an installed part holds.
@@ -1041,7 +1052,8 @@ describe("the door, table by table: what each entry needs, with what press", () 
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen", "session.skipQuestion"],
       [SHELL_PART]: ["session.search", "account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
       "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize", "session.read", "session.programs"],
-      "moss/panel": ["session.outputs", "session.context", "session.connectors", "session.keepAwake", "session.setPlugin", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.connectorSignIn", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen", "library.list", "library.preview", "library.read", "library.own", "library.place", "library.open"],
+      "moss/panel": ["session.outputs", "session.context", "session.connectors", "session.keepAwake", "session.setPlugin", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.unlinkPr", "session.connectorSignIn", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen", "library.list", "library.preview", "library.read", "library.own", "library.place", "library.open"],
+      "moss/canvas": ["app.news", "app.openNews"],
       "moss/browser-view": ["session.servers"],
       "moss/panel-diff": ["session.diff", "session.diffLines", "session.turnChanges", "session.markSeen"],
       "moss/archive": ["archive.list", "archive.history"],
@@ -1358,6 +1370,17 @@ describe("the Plugins page's calls as main sends them", () => {
     await expect(routeCall(call(true, ["files"]))).rejects.toThrow("capability");
     await expect(routeCall(call(true, ["app.settings"], false))).rejects.toThrow("no setup guide");
     expect(opened).toBe(1);
+  });
+
+  test("app.news and app.openNews: whether an update has something to show; its page opens on the person's press, and never one the page named", async () => {
+    const did: string[] = [];
+    let page: string | undefined = "https://example.com/v2";
+    const call = (method: string, gesture = true) => routeCall(route({ tree: { windowId: 1, pluginId: THIRD }, caps: ["shell.control"], method, params: { url: "https://example.com/other" }, gesture, news: { page: () => page, looked: () => { did.push("looked"); page = undefined; } }, openLink: (u) => { did.push(u); } }).r);
+    expect(await call("app.news", false)).toEqual({ any: true });
+    await expect(call("app.openNews", false)).rejects.toThrow("only right after the user's own");
+    expect(await call("app.openNews")).toEqual({ opened: true });
+    expect([did, await call("app.news")]).toEqual([["https://example.com/v2", "looked"], { any: false }]);
+    await expect(call("app.openNews")).rejects.toThrow("nothing new");
   });
 
   test("app.openIn (Open in MOSS): the other program's window or a bot, from a holder of shell.control (a bot also bots.read), on the user's press; the page never names the program", async () => {

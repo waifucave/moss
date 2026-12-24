@@ -159,6 +159,8 @@ export interface ComposerContext {
 /** The folders of the environment a session runs on, to add one from (`/add-dir` where it isn't this one). */
 export interface ComposerFolders {
   environment: string;
+  /** The one the session goes on in is chosen, not one more. */
+  change?: true;
   /** The folder stood in; none: its home. */
   name?: string;
   /** Undefined while they are being read. */
@@ -257,6 +259,8 @@ export interface ComposerProps {
   plugins?: { list: { id: string; name: string; needSignIn: boolean; off?: boolean }[]; onOpen: (id?: string) => void; onSwitch?: (id: string, on: boolean) => void };
   /** Another folder for the session, in the + menu. */
   onAddFolder?: () => void;
+  /** The session goes on in another folder, instead of its own; absent where it can't. */
+  onChangeFolder?: () => void;
   /** What the folder's name can do; each part left out has no row. */
   folder?: { onShow?: () => void; onTerminal?: () => void; repository?: { name: string; onOpen: () => void }; onCopyPath?: () => void };
   /** The person's other environments (`off` says why one can't be had now): the session goes on in one (`onContinue`, where it can be moved), and a new

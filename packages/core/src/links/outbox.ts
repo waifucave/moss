@@ -127,6 +127,20 @@ export function failureOf(err: unknown): "computer" | "lane" | "final" {
   }
 }
 
+/** The session that sent a delivered input, when one did. */
+export function senderOfInput(input: DeliveredInput): string | undefined {
+  switch (input.from) {
+    case "bot":
+    case "session":
+      return input.session;
+    case "agent":
+    case "task-notification":
+      return input.agent;
+    default:
+      return undefined;
+  }
+}
+
 /** Whether the outbox holds `input` for a computer that is off, however long that takes: what a session owes a bot, an
  *  agent's report (as itself, or as the engine's notice, `AGENT_REPORT_LABEL`) and a routine's result. Anything else is
  *  refused once the offline window runs out. */

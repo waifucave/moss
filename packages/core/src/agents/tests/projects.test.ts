@@ -10,7 +10,7 @@ test("a project keeps ordinary coding sessions, their graph and reports across t
   // each report (including the stop). An empty scripted turn would release its bridge.
   const w = new World({ durableHost: true, script: [
     [{ say: "Review complete." }], [{ say: detailed }], [{ say: "Checked." }],
-    [{ say: "Acknowledged." }], [{ say: "Stopped." }], [{ say: "Resumed." }],
+    [{ say: "Acknowledged." }], [{ say: "All told." }], [{ say: "Stopped." }], [{ say: "Resumed." }],
   ] });
   try {
     const methods = agentMethods({ manager: w.manager, backends: () => [w.backend], computer: "Studio", localDevice: () => "a".repeat(32) });
@@ -21,7 +21,7 @@ test("a project keeps ordinary coding sessions, their graph and reports across t
     expect(SessionView.parse(w.host.get(session))).toMatchObject({ kind: "coding", project, title: "Store" });
     const bridge = w.manager.bridgeHandlers();
     const tools = await bridge.tools(session);
-    expect(tools.tools.map((t) => t.name)).toEqual(["ProjectCreate", "ProjectList", "ProjectMessage", "ProjectStop"]);
+    expect(tools.tools.map((t) => t.name)).toEqual(["ProjectCreate", "ProjectList", "ProjectMessage", "ProjectStop", "ProjectRelease"]);
     expect(tools.instructions).toContain("Never implement changes or merge yourself");
     await waitFor(() => w.host.get(session)?.status === "idle", "the lead's first turn");
     const call = async (tool: string, input: unknown) => {
@@ -52,11 +52,14 @@ test("a project keeps ordinary coding sessions, their graph and reports across t
     await w.host.sendUser(member, { text: "One more thing.", device: "a".repeat(32), clientMessageId: "direct", sentAt: w.clock.now() });
     await received(3);
     expect(w.host.history(member).some((r) => r.type === "input" && r.input.from === "user" && r.input.text === "One more thing.")).toBe(true);
+    // Without a member it is for all of them.
+    expect(JSON.parse(await call("ProjectMessage", { message: "Everyone." }))).toMatchObject([{ member }]);
+    await received(4);
     await call("ProjectStop", { member });
     expect(w.host.get(member)?.status).toBe("stopped");
-    await received(4);
-    await call("ProjectMessage", { member, message: "Continue." });
     await received(5);
+    await call("ProjectMessage", { member, message: "Continue." });
+    await received(6);
     expect(w.host.get(member)?.status).toBe("idle");
     const host = w.host as unknown as DurableSessionHost;
     await host.close();

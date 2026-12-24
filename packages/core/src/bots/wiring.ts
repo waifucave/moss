@@ -30,7 +30,7 @@ import { BotGate } from "./gate";
 import { soleComputer, type MainComputer } from "./main-computer";
 import { sessionsMethods, type MethodHandler, type SessionsMethodsDeps } from "./rpc";
 import { BotService, type BotRelay, type BotServiceOptions, type DriverFactory } from "./service";
-import { AGENT_REPORT_LABEL, type OutboxHooks } from "../links/outbox";
+import { AGENT_REPORT_LABEL, senderOfInput, type OutboxHooks } from "../links/outbox";
 import { botToolDefs, SendLimiter, type AgentRows, type CoreToolDef } from "./tools";
 import { turnMayStart, type UpdateGateLike } from "./update-gate";
 import { RoutineEngine, type RoutineEngineOptions } from "../routines/engine";
@@ -85,6 +85,8 @@ export interface AgentHooks {
   agentOffers?(id: string): Promise<AgentOffers>;
   /** `session.addFolder` and `session.removeFolder`. */
   setAgentFolder?(id: string, folder: string, on: boolean): Promise<void>;
+  /** `session.changeFolder`. */
+  changeAgentFolder?(id: string, folder: string): Promise<void>;
   /** `session.setStyle`. */
   setAgentStyle?(id: string, style: string): Promise<void>;
   /** `session.setCompactAt`. */
@@ -266,20 +268,6 @@ export function triggerOwnersFrom(registry: Pick<PluginRegistry, "entries">): (t
   return (type) => registry.entries("triggers")
     .filter((c) => c.state === "active" && (c.entryId === type || (c.value as { type?: unknown }).type === type))
     .map((c) => c.pluginId);
-}
-
-/** The session that sent a delivered input, when one did. */
-function senderOfInput(input: DeliveredInput): string | undefined {
-  switch (input.from) {
-    case "bot":
-    case "session":
-      return input.session;
-    case "agent":
-    case "task-notification":
-      return input.agent;
-    default:
-      return undefined;
-  }
 }
 
 /** The core record in a sending session's own log of a message it sent that waits for another computer (the outbox's
@@ -617,7 +605,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         home: o.home, computer: o.computer, bots, host, clock: deps.clock ?? o.clock, localDevice: deps.localDevice,
         ...(updates === undefined ? {} : { updateGate: updates }),
         ...(hooks?.pluginsSwitched === undefined ? {} : { pluginsSwitched: (id: string) => hooks.pluginsSwitched!(id) }),
-        ...(hooks === undefined ? {} : { setAgentModel: (id: string, model: string, effort?: string) => hooks.setAgentModel(id, model, effort), ...(hooks.agentOffers === undefined ? {} : { agentOffers: (id: string) => hooks.agentOffers!(id) }), ...(hooks.setAgentFolder === undefined ? {} : { setAgentFolder: (id: string, folder: string, on: boolean) => hooks.setAgentFolder!(id, folder, on) }), ...(hooks.setAgentStyle === undefined ? {} : { setAgentStyle: (id: string, style: string) => hooks.setAgentStyle!(id, style) }), ...(hooks.setAgentCompactAt === undefined ? {} : { setAgentCompactAt: (id: string, at: number | null) => hooks.setAgentCompactAt!(id, at) }), ...(hooks.setAgentOption === undefined ? {} : { setAgentOption: (id: string, option: string, value: string) => hooks.setAgentOption!(id, option, value) }), ...(hooks.setAgentLevel === undefined ? {} : { setAgentLevel: (id: string, level: Level | null) => hooks.setAgentLevel!(id, level) }), ...(hooks.followedLevel === undefined ? {} : { followedLevel: (id: string) => hooks.followedLevel!(id) }) }),
+        ...(hooks === undefined ? {} : { setAgentModel: (id: string, model: string, effort?: string) => hooks.setAgentModel(id, model, effort), ...(hooks.agentOffers === undefined ? {} : { agentOffers: (id: string) => hooks.agentOffers!(id) }), ...(hooks.setAgentFolder === undefined ? {} : { setAgentFolder: (id: string, folder: string, on: boolean) => hooks.setAgentFolder!(id, folder, on) }), ...(hooks.changeAgentFolder === undefined ? {} : { changeAgentFolder: (id: string, folder: string) => hooks.changeAgentFolder!(id, folder) }), ...(hooks.setAgentStyle === undefined ? {} : { setAgentStyle: (id: string, style: string) => hooks.setAgentStyle!(id, style) }), ...(hooks.setAgentCompactAt === undefined ? {} : { setAgentCompactAt: (id: string, at: number | null) => hooks.setAgentCompactAt!(id, at) }), ...(hooks.setAgentOption === undefined ? {} : { setAgentOption: (id: string, option: string, value: string) => hooks.setAgentOption!(id, option, value) }), ...(hooks.setAgentLevel === undefined ? {} : { setAgentLevel: (id: string, level: Level | null) => hooks.setAgentLevel!(id, level) }), ...(hooks.followedLevel === undefined ? {} : { followedLevel: (id: string) => hooks.followedLevel!(id) }) }),
         questions,
         ...(o.connectorTasks === undefined ? {} : { connectorQuestion: (session: string, callId: string, given: { answers: Record<string, string>; skipped: boolean }) => o.connectorTasks!.answer(session, callId, given) }),
         capabilitiesOf: (pluginId: string) => grantsInForce(o.registry.get(pluginId)),

@@ -67,13 +67,16 @@ describe("folders of an environment", () => {
 });
 
 test("a folder of another environment for a session that is there: its token is good for that alone, once, and no path reaches the page", async () => {
-  const p = page({ "agent.folders": folders, "session.addFolder": () => ({ ok: true }) }, { caps: ["sessions.work"], part: "moss/composer" });
+  const p = page({ "agent.folders": folders, "session.addFolder": () => ({ ok: true }), "session.changeFolder": () => ({ ok: true }) }, { caps: ["sessions.work"], part: "moss/composer" });
   const home = await p.call("agent.folders", { computer: "Laptop", for: "session.addFolder" });
   const app = await p.call("agent.folders", { computer: "Laptop", for: "session.addFolder", at: home.recent[0].token });
   expect(JSON.stringify([home, app])).not.toContain("home/");
   expect(await p.call("session.addFolder", { id: "s_1", folder: app.folder.token })).toEqual({ name: "app" });
   expect(p.of("session.addFolder")).toEqual([{ id: "s_1", folder: "home/Laptop/code/app" }]);
   await expect(p.call("session.addFolder", { id: "s_1", folder: app.folder.token })).rejects.toThrow("choose it again");
+  // The one it goes on in is chosen the same way.
+  const next = await p.call("agent.folders", { computer: "Laptop", for: "session.addFolder", at: (await p.call("agent.folders", { computer: "Laptop", for: "session.addFolder" })).recent[0].token });
+  expect([await p.call("session.changeFolder", { id: "s_1", folder: next.folder.token }), p.of("session.changeFolder")]).toEqual([{ name: "app" }, [{ id: "s_1", folder: "home/Laptop/code/app" }]]);
   // To start a session there takes what the new session page has.
   await expect(p.call("agent.folders", { computer: "Laptop" })).rejects.toThrow();
   const start = page({ "agent.folders": folders });

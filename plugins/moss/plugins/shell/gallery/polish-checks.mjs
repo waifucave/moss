@@ -103,6 +103,11 @@ export async function readStill(page, id) {
           }
         }
       }
+      // The line between two parts of a menu is drawn before the part, in from the menu's sides.
+      for (const el of win.querySelectorAll(".cl-menu .cl-menu__section")) {
+        const line = getComputedStyle(el, "::before");
+        if (line.content !== "none" && (line.height !== "1px" || line.backgroundColor !== lineOf(el.closest(".cl-menu")))) off.set(`the line over a menu's part (${line.height} ${line.backgroundColor})`, 1);
+      }
       for (const [name, n] of off) out.problems.push(`a dividing line is not the line's colour: ${name}${n > 1 ? ` x${n}` : ""}`);
       // 4. Mac-shaped (the window's three buttons drawn at the top left): the first tab in the bar and the sidebar clear them.
       const controls = story.querySelector(".g-frame__controls");
@@ -279,10 +284,11 @@ export async function perform(page, id, act) {
   }
   if (act.kind === "press") {
     // The control's own click, not the mouse's: every story is on this one page, and a press of the mouse outside them closes the others' open menus.
-    const press = () => page.locator(`[data-story="${id}"] ${act.target}`).first().evaluate((e) => e.click());
-    await press();
+    const press = (target) => page.locator(`[data-story="${id}"] ${target}`).first().evaluate((e) => e.click());
+    await press(act.target);
     await page.waitForTimeout(300);
-    return { x, y, release: press };
+    // As it was before, for the other theme's picture on this page: the same press again closes a menu, `closes` names another way.
+    return { x, y, release: () => press(act.closes ?? act.target) };
   }
   await page.mouse.down();
   const dx = act.dx ?? 0;

@@ -242,6 +242,47 @@ describe("the sidebar entry", () => {
       expect(screen.getByText("It is on Laptop now.")).toBeTruthy();
     });
 
+    test("a chat: its agent isn't asked, the size stands before the yes, and the folders added to it are said to stay", async () => {
+      let stand: unknown = null;
+      const { core } = await mount(undefined, { computers: TWO, props: { side: "chat", onSide: () => undefined }, list: async () => [s("chat-1", { kind: "coding", chat: {}, root: "home/Studio/.moss-chats/chat-1", title: "Trip ideas" })], calls: {
+        "session.moveStatus": () => stand, "session.move": () => { stand = { state: "ready", computer: "Laptop", agent: "unasked", place: "home/Laptop/.moss-chats/chat-1", worktree: false, size: 2_000_000, free: 80_000_000_000, things: [] }; return { ok: true }; },
+        "session.offers": () => ({ joins: true, compacts: true, commands: [], folders: ["home/Studio/Recipes"] }), "session.moveGo": () => ({ ok: true }) } as never });
+      await open("chat-1", "Laptop");
+      const page = screen.getByRole("dialog", { name: "Move Trip ideas to Laptop" });
+      expect(moves(core)).toEqual([["session.move", { id: "chat-1", computer: "Laptop", ask: false }]]);
+      for (const words of ["The whole chat goes to Laptop, with every file in its folder.", "2 MB, of 80 GB free there", "The folder you added, Recipes, stays where it is"]) expect(page.textContent).toContain(words);
+      expect(page.textContent).not.toContain(".moss-chats");
+      fireEvent.click(within(page).getByRole("button", { name: "Move to Laptop" }));
+      await act(() => settle());
+      expect(moves(core)[1]).toEqual(["session.moveGo", { id: "chat-1", take: [] }]);
+    });
+
+    test("a chat's press asks by itself; refused, the page says why and offers it again", async () => {
+      let works = true;
+      const { core } = await mount(undefined, { computers: TWO, props: { side: "chat", onSide: () => undefined }, list: async () => [s("chat-1", { kind: "coding", chat: {}, root: "home/Studio/.moss-chats/chat-1", title: "Trip ideas" })], calls: {
+        "session.moveStatus": () => (works ? null : { state: "packing", computer: "Laptop", asking: false }), "session.move": () => { if (works) throw new Error("This session is working. Move it when it is done, or stop it first."); return { ok: true }; } } as never });
+      await openMenu("chat-1");
+      fireEvent.click(screen.getByRole("menuitem", { name: "Move" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Laptop" }));
+      expect(moves(core)).toHaveLength(1);
+      await act(() => settle());
+      expect(screen.getByRole("alert").textContent).toContain("This session is working.");
+      works = false;
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      await act(() => settle());
+      expect(moves(core)[1]).toEqual(["session.move", { id: "chat-1", computer: "Laptop", ask: false }]);
+      expect(screen.getByText("Getting ready to move to Laptop")).toBeTruthy();
+    });
+
+    test("a chat another environment runs can be brought here, while that one can be reached", async () => {
+      const chat = (id: string, computer: string) => s(id, { kind: "coding", chat: {}, computer, root: `home/${computer}/.moss-chats/${id}`, title: id });
+      await mount(undefined, { computers: TWO, props: { side: "chat", onSide: () => undefined }, list: async () => [chat("chat-1", "Laptop"), chat("chat-2", "Attic")] });
+      expect(await openMenu("chat-2")).not.toContain("Move");
+      expect(await openMenu("chat-1")).toContain("Move");
+      fireEvent.click(screen.getByRole("menuitem", { name: "Move" }));
+      expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Studio"]);
+    });
+
     test("a refusal is shown in the engine's words and the page stays; Escape closes it and stops nothing", async () => {
       const { core } = await mount(undefined, { computers: TWO, calls: { "session.moveStatus": () => null, "session.move": () => { throw new Error("This session is working. Move it when it is done, or stop it first."); } } as never });
       await open("code-1", "Laptop");
@@ -808,6 +849,23 @@ test("a project is one row for all its sessions: it says what any of them needs,
   expect(screen.getByText("Store").closest("button")!.getAttribute("aria-current")).toBe("page");
 });
 
+test("a session goes into a project from its row's menu, and a refusal is said; one in a project and a finished project aren't offered", async () => {
+  const answers: object[] = [{ refused: { about: "environment", why: "Studio can't be reached now, and this project is there." } }, { ok: true }];
+  const { core } = await mount(undefined, { list: async () => [s("alone", { kind: "coding", title: "Alone" }), s("store", { kind: "coding", title: "Store", project: { id: "store", name: "Store" } })], calls: {
+    "projects.list": () => ({ projects: [{ id: "store", name: "Storefront", computer: "Studio" }, { id: "old", name: "Old shop", finishedAt: 5, computer: "Studio" }] }), "projects.moveSession": () => answers.shift(),
+  } });
+  await act(() => settle());
+  const menu = (id: string) => { fireEvent.click(document.querySelector(`button[data-session-menu="${id}"]`)!); return screen.getAllByRole("menuitem").map((e) => e.textContent); };
+  expect(menu("store")).not.toContain("Move");
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  const move = async () => { menu("alone"); fireEvent.click(screen.getByRole("menuitem", { name: "Move" })); expect(screen.queryByRole("menuitem", { name: "Old shop" })).toBeNull(); fireEvent.click(screen.getByRole("menuitem", { name: "Storefront" })); await act(() => settle()); };
+  await move();
+  expect(screen.getByText(/Studio can't be reached now/)).toBeTruthy();
+  await move();
+  expect(screen.queryByText(/Studio can't be reached now/)).toBeNull();
+  expect(core.calls.filter((c) => c.method === "projects.moveSession").map((c) => c.params)).toEqual([{ session: "alone", project: "store" }, { session: "alone", project: "store" }]);
+});
+
 test("a side chat of a project's main conversation that waits is told on the project's row, and a press opens it", async () => {
   const { routes } = await mount(undefined, { list: async () => [
     s("store", { kind: "coding", title: "Store", project: { id: "store", name: "Store" } }),
@@ -824,7 +882,7 @@ test("pinned projects stand first under Pinned with their own marks, one kept el
   const { routes } = await mount(undefined, { list: async () => [
     s("shop", { kind: "coding", title: "Shop", project: of("shop", "Shop") }), s("store", { kind: "coding", title: "Store", project: of("store", "Store"), pinned: true }), s("ui", { kind: "coding", title: "Design", project: of("store", "Store") }), s("notes", { kind: "coding", title: "Notes", pinned: true }),
   ], calls: { "projects.list": () => ({ projects: [
-    { id: "store", name: "Storefront", icon: "leaf", colour: "teal", pinned: true, computer: "Studio", here: true }, { id: "garden", name: "Garden", pinned: true, computer: "Laptop", here: false }, { id: "shop", name: "Shop", computer: "Studio", here: true },
+    { id: "store", name: "Storefront", icon: "leaf", colour: "teal", pinned: true, computer: "Studio" }, { id: "garden", name: "Garden", pinned: true, computer: "Laptop" }, { id: "shop", name: "Shop", computer: "Studio" },
   ] }), "projects.openSession": (p: { id: string }) => { asked.push(p); return { ok: true }; } } });
   await act(() => settle());
   const rows = (name: string) => [...new Set([...screen.getByText(name).closest(".cl-sidebar__project")!.querySelectorAll("button[data-session]")].map((e) => e.getAttribute("data-session")))];

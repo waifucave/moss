@@ -107,7 +107,7 @@ describe("downloads (a file the page makes itself)", () => {
       ["timed out", () => clock.advance(60_001)],
       ["the tab was closed", (t) => chrome.closeTab(t)],
       ["the link to Winter dropped", () => c.releaseAll()],
-      ["the user switched downloads off in Winter for Chrome", async () => { chrome.revoke("downloads"); }],
+      ["the user switched downloads off in OpenSky for Chrome", async () => { chrome.revoke("downloads"); }],
     ];
     let n = 0;
     for (const [why, stop] of cases) {

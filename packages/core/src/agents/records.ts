@@ -30,6 +30,8 @@ export interface DaemonAgentRecord {
   folders?: string[];
   /** They changed since the agent was last told of them: its next prompt says which they are now. */
   foldersUntold?: true;
+  /** The folder it worked in until the person changed it (`session.changeFolder`), until its agent was told. */
+  rootWas?: string;
   /** The person took the folder's files back since the agent last heard from them (`session.goBack`): its next prompt says so. */
   wentBack?: true;
   /** The answer style the person chose for the session (`session.setStyle`), by name; none: the agent's own way. */

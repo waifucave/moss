@@ -11,6 +11,7 @@ import type { AgentBackend } from "../contracts/agent-backend";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { ContractError } from "../contracts/common";
 import { MethodError, toMethodError } from "../rpc/handler";
+import { asked as handedOn } from "../links/one-door";
 import { isPhoneCaller, requirePairedPhone } from "../rpc/phone-door";
 import { canOrchestrate } from "./projects";
 import type { AgentManager, AgentRequest } from "./manager";
@@ -166,7 +167,9 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     return place().ask(computer, call, { ...rest, ...more() });
   };
   const moves = (ctx: { caller: Caller }): SessionMoves => {
-    if (ctx.caller.kind !== "user" || isPhoneCaller(ctx.caller)) throw new ContractError("refused", "only the person moves a session, at one of their computers");
+    if (ctx.caller.kind !== "user") throw new ContractError("refused", "only the person moves a session");
+    // A phone's move lets a session go on elsewhere, so it is held to what its start is held to.
+    requirePairedPhone(ctx.caller, o.phoneMayStart, "move a session");
     const at = o.moves?.();
     if (at === undefined) throw new ContractError("refused", "Sessions can't be moved here yet. Try again in a moment.");
     return at;
@@ -279,7 +282,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     [A.agentClone.name]: asked(A.agentClone, "agent.clone"),
     [A.agentCloneStatus.name]: asked(A.agentCloneStatus, "agent.cloneStatus"),
     [A.agentCloneStop.name]: asked(A.agentCloneStop, "agent.cloneStop"),
-    ...Object.fromEntries([SESSIONS_METHODS.sessionMove, SESSIONS_METHODS.sessionMoveStatus, SESSIONS_METHODS.sessionMoveGo, SESSIONS_METHODS.sessionMoveCopy, SESSIONS_METHODS.sessionMoveStop].map((spec): [string, AgentMethod] => [spec.name, async (raw, ctx) => {
+    ...Object.fromEntries(MOVE_METHODS.map((spec): [string, AgentMethod] => [spec.name, async (raw, ctx) => {
       const { id } = parse(spec, raw);
       const mine = moves(ctx);
       await mine.settled(id);
@@ -288,20 +291,29 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       if (spec === SESSIONS_METHODS.sessionMove) { if (keeper === undefined) movedBy.delete(id); else movedBy.set(id, keeper); }
       const by = spec === SESSIONS_METHODS.sessionMoveStatus ? movedBy.get(id) ?? (mine.status(id) === null ? keeper : undefined) : keeper;
       if (by === undefined || there === undefined) return moveCall(mine, spec.name, raw);
-      return there.act(by, { method: spec.name, params: raw as Record<string, unknown> }).catch((err: unknown) => { if (keeper === undefined) return null; throw err; });
+      return there.act(by, handedOn(spec.name, raw, ctx.caller as Extract<Caller, { kind: "user" }>)).catch((err: unknown) => {
+        if (keeper === undefined) return null;
+        // That environment is away: what is here of a chat goes on in a copy.
+        if (spec === SESSIONS_METHODS.sessionMoveCopy && err instanceof ContractError && err.code === "computer_offline" && o.session?.(id)?.chat !== undefined) return moveCall(mine, spec.name, raw);
+        throw err;
+      });
     }])),
     ...Object.fromEntries([SESSIONS_METHODS.sessionSideChat, SESSIONS_METHODS.sessionBranch].map((spec): [string, AgentMethod] => [spec.name, async (raw, ctx) => {
       const { id } = parse(spec, raw);
       const phone = ctx.caller.kind === "user" && isPhoneCaller(ctx.caller);
-      if (ctx.caller.kind !== "user" || (phone && spec !== SESSIONS_METHODS.sessionSideChat)) throw new ContractError("refused", "only the person does this, at one of their computers");
-      // A side chat starts an agent, so a phone's is held to what `agent.start` holds it to.
-      if (phone) requirePairedPhone(ctx.caller, o.phoneMayStart, "begin a side chat");
+      if (ctx.caller.kind !== "user") throw new ContractError("refused", "only the person does this");
+      // Both start an agent, so a phone's is held to what `agent.start` holds it to. Of the two ways to branch it has one: a chat's message
+      // written anew.
+      if (phone) {
+        requirePairedPhone(ctx.caller, o.phoneMayStart, spec === SESSIONS_METHODS.sessionSideChat ? "begin a side chat" : "write a message anew");
+        if (spec === SESSIONS_METHODS.sessionBranch && parse(SESSIONS_METHODS.sessionBranch, raw).instead === undefined) throw new ContractError("refused", "A new session from an answer is made at one of your computers.");
+      }
       const at = o.besides?.();
       if (at === undefined) throw new ContractError("refused", "MOSS isn't ready for this yet. Try again in a moment.");
       await o.moves?.()?.settled(id);
       const there = o.there?.(), keeper = there?.acts(id);
       if (there === undefined || keeper === undefined) return { id: (await besideCall(at, spec.name, raw)).id };
-      const made = await there.act(keeper, { method: spec.name, params: raw as Record<string, unknown> }).catch((err: unknown) => {
+      const made = await there.act(keeper, handedOn(spec.name, raw, ctx.caller)).catch((err: unknown) => {
         // An older MOSS there knows neither call.
         if (err instanceof ContractError && err.code === "invalid") throw new ContractError("refused", `MOSS on ${keeper} is too old for this. Update it, then try again.`);
         throw err;
@@ -391,6 +403,9 @@ export function pluginAgentDefinitions(registry: Pick<PluginRegistry, "entries">
   return out;
 }
 
+/** The calls that move a session: what answers them and what the engine serves are this one list. */
+const MOVE_METHODS = [SESSIONS_METHODS.sessionMove, SESSIONS_METHODS.sessionMoveStatus, SESSIONS_METHODS.sessionMoveGo, SESSIONS_METHODS.sessionMoveCopy, SESSIONS_METHODS.sessionMoveStop] as const;
+
 /** `agentMethods` over agents that start after the server and stop before it: each call reads them through the
  *  getter, and is refused while none run. A thrown `ContractError` becomes its JSON-RPC code (`toMethodError`). */
 export function lateAgentMethods(
@@ -403,7 +418,7 @@ export function lateAgentMethods(
     if (!m) made.set(a, (m = agentMethods({ manager: a.manager, backends: a.backends, computer: a.computer, localDevice: o.localDevice, ...(o.definitions ? { definitions: o.definitions } : {}), ...(o.definition ? { definition: o.definition } : {}), ...(o.looks ? { looks: o.looks } : {}), ...(o.startOptions ? { startOptions: o.startOptions } : {}), ...(o.now ? { now: o.now } : {}), ...(o.phoneMayStart ? { phoneMayStart: o.phoneMayStart } : {}), ...(o.place ? { place: o.place } : {}), ...(o.moves ? { moves: o.moves } : {}), ...(o.finishProject ? { finishProject: o.finishProject } : {}), ...(o.besides ? { besides: o.besides } : {}), ...(o.followed ? { followed: o.followed } : {}), ...(o.there ? { there: o.there } : {}), ...(o.startThere ? { startThere: o.startThere } : {}), ...(o.session ? { session: o.session } : {}) })));
     return m;
   };
-  const names = [AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.projectCreate.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.moves ? [SESSIONS_METHODS.sessionMove.name, SESSIONS_METHODS.sessionMoveStatus.name, SESSIONS_METHODS.sessionMoveGo.name, SESSIONS_METHODS.sessionMoveStop.name] : []), ...(o.besides ? [SESSIONS_METHODS.sessionSideChat.name, SESSIONS_METHODS.sessionBranch.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
+  const names = [AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.projectCreate.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.moves ? MOVE_METHODS.map((m) => m.name) : []), ...(o.besides ? [SESSIONS_METHODS.sessionSideChat.name, SESSIONS_METHODS.sessionBranch.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
   return Object.fromEntries(names.map((name) => [name, async (params: unknown, ctx: { caller: Caller }) => {
     const a = agents();
     if (!a) throw new MethodError(ERR.RETRY, "MOSS's agents aren't running on this environment yet: try again in a moment", { code: "not_yet" });

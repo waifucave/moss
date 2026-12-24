@@ -10,7 +10,7 @@ import { SAMPLE_DOOR } from "./new-session";
 export const NOW = Date.UTC(2026, 11, 23, 15, 0);
 const MIN = 60_000, HOUR = 60 * MIN;
 const sample = (id: string, name: string, icon: string, colour: ProjectView["colour"], ago: number, more: Partial<ProjectView> = {}): ProjectView => ({
-  id, name, icon, ...(colour !== undefined ? { colour } : {}), computer: "Studio", root: `home/Studio/code/${name.toLowerCase().replaceAll(" ", "-")}`, backend: "moss-code", createdAt: NOW - 200 * HOUR, updatedAt: NOW - ago, here: true,
+  id, name, icon, ...(colour !== undefined ? { colour } : {}), computer: "Studio", root: `home/Studio/code/${name.toLowerCase().replaceAll(" ", "-")}`, backend: "moss-code", createdAt: NOW - 200 * HOUR, updatedAt: NOW - ago,
   state: { sessions: 3, working: 0, needsYou: 0, lastAt: NOW - ago }, ...more,
 });
 export const SAMPLE_PROJECTS: readonly ProjectView[] = [
