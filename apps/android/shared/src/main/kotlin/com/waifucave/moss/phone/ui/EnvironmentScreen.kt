@@ -71,7 +71,7 @@ private fun EnvironmentScreenPage(model: EnvironmentScreenModel, client: EngineC
         val name = model.name.orEmpty()
         when {
             pair != null -> PairingScreen(pair, appName, sampleCode = sampleCode, onCancel = { pairing = null }) { added -> pairing = null; model.paired(added) }
-            model.step == EnvironmentScreenModel.Step.Displays -> ScreenFlow(client, name, opensOnly = true, onBack = onDone)
+            model.step is EnvironmentScreenModel.Step.Displays -> ScreenFlow(client, name, opensOnly = true, on = (model.step as EnvironmentScreenModel.Step.Displays).on, onBack = onDone)
             else -> Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 ScreenHeader("Screen", onDone)
                 when (val step = model.step) {
@@ -85,6 +85,7 @@ private fun EnvironmentScreenPage(model: EnvironmentScreenModel, client: EngineC
                         }
                     }
                     EnvironmentScreenModel.Step.Unpaired -> Words("This phone isn't paired with $name yet.", "Pair with $name", "environment-screen-pair") { pairing = PairingModel(client, app) }
+                    is EnvironmentScreenModel.Step.Refused -> Words(step.words, "Try again", "environment-screen-retry") { scope.launch { model.retry() } }
                     EnvironmentScreenModel.Step.Failed -> Words(if (name.isEmpty()) "No environment can be reached right now." else "$name can't be reached right now.", "Try again", "environment-screen-retry") {
                         scope.launch { model.retry() }
                     }

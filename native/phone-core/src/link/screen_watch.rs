@@ -37,6 +37,7 @@ use super::{Inner, Session, DIAL_TIMEOUT, HELLO_TIMEOUT};
 use crate::{
     bytes::from_b64,
     cbor::{encode, Cbor},
+    engine::{screen_displays, whose},
     error::CoreError,
     names::computers_words,
     net::{self, RESET_NOT_FOUND},
@@ -505,6 +506,8 @@ struct AckState {
 pub(super) struct ScreenShared {
     stream: String,
     display: u32,
+    /// The environment the display is of; None: the one this phone is linked to.
+    on: Option<String>,
     taken: AtomicBool,
     stop_tx: watch::Sender<bool>,
     stop_rx: watch::Receiver<bool>,
@@ -524,7 +527,7 @@ pub(super) struct ScreenShared {
 }
 
 impl ScreenShared {
-    fn new(stream: String, display: u32) -> (Arc<Self>, oneshot::Receiver<()>) {
+    fn new(stream: String, display: u32, on: Option<String>) -> (Arc<Self>, oneshot::Receiver<()>) {
         let (tx, rx) = mpsc::channel(QUEUE_FRAMES);
         let (stop_tx, stop_rx) = watch::channel(false);
         let (out, out_rx) = mpsc::unbounded_channel();
@@ -532,6 +535,7 @@ impl ScreenShared {
         let w = Arc::new(ScreenShared {
             stream,
             display,
+            on,
             taken: AtomicBool::new(false),
             stop_tx,
             stop_rx,
@@ -643,7 +647,7 @@ impl ScreenBook {
 
     fn register(&self, w: &Arc<ScreenShared>) -> Result<(), CoreError> {
         let mut g = self.state();
-        if g.by_stream.values().any(|x| x.display == w.display) || g.by_stream.contains_key(&w.stream) {
+        if g.by_stream.values().any(|x| x.display == w.display && x.on == w.on) || g.by_stream.contains_key(&w.stream) {
             return Err(CoreError::refused("this display is already being watched from this phone"));
         }
         g.by_stream.insert(w.stream.clone(), w.clone());
@@ -745,18 +749,19 @@ impl Drop for StopOnDrop {
         if self.armed {
             self.s.screens.remove(&self.shared.stream);
             self.shared.stop();
-            stop_call(self.s.clone(), self.shared.stream.clone(), None);
+            stop_call(self.s.clone(), &self.shared, None);
         }
     }
 }
 
 /// `screen.stop`, best effort, on the core's runtime, after the control stream's queued input was written.
-fn stop_call(s: Arc<Session>, stream: String, control: Option<Arc<LineQueue>>) {
+fn stop_call(s: Arc<Session>, w: &ScreenShared, control: Option<Arc<LineQueue>>) {
+    let params = whose(json!({ "stream": w.stream }), w.on.as_deref());
     crate::runtime::handle().spawn(async move {
         if let Some(q) = control {
             q.finish().await;
         }
-        let _ = s.request("screen.stop", json!({ "stream": stream }), Some(STOP_CALL)).await;
+        let _ = s.request("screen.stop", params, Some(STOP_CALL)).await;
     });
 }
 
@@ -767,7 +772,11 @@ fn stop_call(s: Arc<Session>, stream: String, control: Option<Arc<LineQueue>>) {
 impl Inner {
     /// Starts watching a display (`screen.watch`) and waits for the computer's stream; then opens the control stream.
     /// `stills`: whole pictures only (`preview`), for a phone that can't decode the video.
-    pub(super) async fn watch_screen(self: &Arc<Self>, display: u32, max_kbps: Option<u32>, stills: bool) -> Result<Arc<ScreenWatch>, CoreError> {
+    pub(super) async fn watch_screen(self: &Arc<Self>, display: u32, max_kbps: Option<u32>, stills: bool, on: Option<String>) -> Result<Arc<ScreenWatch>, CoreError> {
+        // An older MOSS would show a display of its own: whose they are is asked first.
+        if on.is_some() {
+            screen_displays(&**self, on.as_deref()).await?;
+        }
         let s = self.session(DIAL_TIMEOUT + HELLO_TIMEOUT).await?;
         let call = CallGuard::new(&s);
         // No `window`: the computer picks its own, and 1 on a relayed link, so stills never queue up.
@@ -778,13 +787,14 @@ impl Inner {
         if let Some(k) = max_kbps {
             params["maxKbps"] = json!(k.clamp(50, 50_000));
         }
+        let params = whose(params, on.as_deref());
         let t = self.options.call_timeout_ms;
         let answer = s.request("screen.watch", params, (t > 0).then(|| Duration::from_millis(t))).await?;
         let stream = answer.get("stream").and_then(Value::as_str).filter(|x| clean_id(x)).ok_or_else(|| CoreError::protocol("screen.watch answered no stream"))?.to_string();
         if answer.get("display").and_then(Value::as_f64).and_then(display_id) != Some(display) {
             return Err(CoreError::protocol("screen.watch answered for another display"));
         }
-        let (shared, arrived) = ScreenShared::new(stream, display);
+        let (shared, arrived) = ScreenShared::new(stream, display, on);
         merge_path(&mut shared.path.lock().unwrap_or_else(PoisonError::into_inner), PathNote::from_json(&answer));
         s.screens.register(&shared)?;
         drop(call);
@@ -833,7 +843,7 @@ impl Inner {
         w.over.store(true, Ordering::Release);
         if broken {
             let _ = recv.stop(VarInt::from_u32(RESET_ABORTED));
-            stop_call(s.clone(), w.stream.clone(), None);
+            stop_call(s.clone(), &w, None);
         }
         // The watch is over: the control stream ends (the computer lets go of what it still held).
         w.take_control();
@@ -1054,7 +1064,7 @@ impl ScreenWatch {
         self.session.screens.remove(&self.shared.stream);
         // A watch that ended by itself needs no `screen.stop`; its closed queue is still written out by its writer.
         if !over {
-            stop_call(self.session.clone(), self.shared.stream.clone(), control);
+            stop_call(self.session.clone(), &self.shared, control);
         }
     }
 }
@@ -1271,7 +1281,7 @@ mod tests {
     }
 
     fn watch_for_test() -> (Arc<ScreenShared>, ScreenBook, mpsc::UnboundedReceiver<Vec<u8>>) {
-        let (w, _arrived) = ScreenShared::new("sc_1".into(), 7);
+        let (w, _arrived) = ScreenShared::new("sc_1".into(), 7, None);
         let book = ScreenBook::default();
         book.register(&w).unwrap();
         let out = w.acks.lock().unwrap().out_rx.take().unwrap();
@@ -1286,7 +1296,7 @@ mod tests {
         assert!(book.claim("sc_1", 8).await.is_none());
         assert!(book.claim("sc_1", 7).await.is_some());
         assert!(book.claim("sc_1", 7).await.is_none(), "the same stream a second time is refused");
-        let (w2, _a) = ScreenShared::new("sc_2".into(), 7);
+        let (w2, _a) = ScreenShared::new("sc_2".into(), 7, None);
         assert!(book.register(&w2).is_err(), "a second watch of the same display is refused");
         drop(w);
     }
@@ -1298,7 +1308,7 @@ mod tests {
         let b = book.clone();
         let early = tokio::spawn(async move { b.claim("sc_9", 2).await.is_some() });
         tokio::time::sleep(Duration::from_millis(50)).await;
-        let (w, _a) = ScreenShared::new("sc_9".into(), 2);
+        let (w, _a) = ScreenShared::new("sc_9".into(), 2, None);
         book.register(&w).unwrap();
         assert!(early.await.unwrap());
         book.state().calls = 0;

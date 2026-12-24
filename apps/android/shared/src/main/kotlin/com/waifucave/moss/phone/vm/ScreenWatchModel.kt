@@ -18,7 +18,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /** The displays of the person's computer this phone may watch and drive (`screen.displays`). */
-class ScreenDisplaysModel(private val client: EngineClient) {
+class ScreenDisplaysModel(private val client: EngineClient, /** Another environment than the one this phone is connected to, by its name. */ private val on: String? = null) {
     sealed class State {
         data object Loading : State()
         data class Loaded(val displays: List<ComputerDisplay>) : State()
@@ -33,7 +33,7 @@ class ScreenDisplaysModel(private val client: EngineClient) {
     suspend fun load() {
         state = State.Loading
         try {
-            val list = client.computerDisplays()
+            val list = client.computerDisplays(on)
             state = if (list.displays.isEmpty()) {
                 State.Empty(list.reason?.let { "Your environment can't share its screen: $it" } ?: noDisplayWords)
             } else {
@@ -58,7 +58,7 @@ class ScreenDisplaysModel(private val client: EngineClient) {
     val displays: List<ComputerDisplay> get() = (state as? State.Loaded)?.displays.orEmpty()
 
     /** The live view of one display. */
-    fun watchModel(display: ComputerDisplay): ScreenWatchModel = ScreenWatchModel(display, client)
+    fun watchModel(display: ComputerDisplay): ScreenWatchModel = ScreenWatchModel(display, client, on = on)
 
     companion object {
         const val noDisplayWords = "Your environment has no screen to share right now."
@@ -82,6 +82,8 @@ class ScreenWatchModel(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
     /** The clock double clicks are measured on, in seconds (tests set it). */
     private val clock: () -> Double = { System.nanoTime() / 1_000_000_000.0 },
+    /** Another environment than the one this phone is connected to, by its name. */
+    private val on: String? = null,
 ) {
     sealed class State {
         data object Starting : State()
@@ -322,7 +324,7 @@ class ScreenWatchModel(
     // The stream
 
     private suspend fun run(g: Int) {
-        val w = try { if (pictures) client.watchScreenPictures(display.id) else client.watchScreen(display.id) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+        val w = try { if (pictures) client.watchScreenPictures(display.id, on) else client.watchScreen(display.id, on) } catch (e: CancellationException) { throw e } catch (e: Exception) {
             if (g == generation) {
                 state = State.Failed(failureWords(e))
                 job = null

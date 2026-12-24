@@ -1853,10 +1853,30 @@ pub fn watchable_tab(v: &Value) -> Option<WatchableTab> {
     })
 }
 
-/// `browser.watchable`: this computer's tabs a viewer may watch; a tab whose id the phone couldn't hand back is dropped.
-pub async fn watchable(c: &impl Caller) -> Result<Vec<WatchableTab>, CoreError> {
-    let r = c.call_json("browser.watchable", json!({})).await?;
+/// A call's parameters about a page or a screen, with the environment they are of; None: the one this phone is linked to.
+pub(crate) fn whose(mut params: Value, on: Option<&str>) -> Value {
+    if let Some(name) = on {
+        params["computer"] = json!(name);
+    }
+    params
+}
+
+/// The answer is of the environment that was asked for. A MOSS from before it could be named leaves the name out and answers with its own pages and
+/// displays: nothing of such an answer is shown.
+fn is_of(r: &Value, on: Option<&str>) -> Result<(), CoreError> {
+    let Some(name) = on else { return Ok(()) };
+    if raw_str(r, "computer").is_some_and(|c| c.to_lowercase() == name.to_lowercase()) {
+        return Ok(());
+    }
+    Err(CoreError::refused(format!("{} can't be shown from here. Update MOSS on the environment this phone is connected to.", other(name))))
+}
+
+/// `browser.watchable`: an environment's tabs a viewer may watch (`on`, by its name; None: the one this phone is linked to); a tab whose id the phone
+/// couldn't hand back is dropped.
+pub async fn watchable(c: &impl Caller, on: Option<&str>) -> Result<Vec<WatchableTab>, CoreError> {
+    let r = c.call_json("browser.watchable", whose(json!({}), on)).await?;
     answer_of(&r, "browser.watchable")?;
+    is_of(&r, on)?;
     Ok(arr(&r, "tabs").iter().filter_map(watchable_tab).take(200).collect())
 }
 
@@ -1915,10 +1935,11 @@ pub fn screen_display(v: &Value) -> Option<ScreenDisplay> {
     })
 }
 
-/// `screen.displays`: the computer's displays this phone may watch; one that isn't a display is dropped.
-pub async fn screen_displays(c: &impl Caller) -> Result<ScreenDisplays, CoreError> {
-    let r = c.call_json("screen.displays", json!({})).await?;
+/// `screen.displays`: an environment's displays this phone may watch (`on` as `watchable`'s); one that isn't a display is dropped.
+pub async fn screen_displays(c: &impl Caller, on: Option<&str>) -> Result<ScreenDisplays, CoreError> {
+    let r = c.call_json("screen.displays", whose(json!({}), on)).await?;
     answer_of(&r, "screen.displays")?;
+    is_of(&r, on)?;
     Ok(ScreenDisplays {
         displays: arr(&r, "displays").iter().filter_map(screen_display).take(64).collect(),
         computers_reason: text(&r, "reason", 256),

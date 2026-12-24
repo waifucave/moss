@@ -1548,21 +1548,21 @@ class CoreEngineClient(
 
     // Watching a tab (`browser.watchable`, `browser.stream`): the core's `TabWatch` is wrapped in `TabWatches.kt`.
 
-    override suspend fun watchableTabs(): List<ViewableTab> = io { c().watchable().map(TabTyped::tab) }
-    override suspend fun watchTab(id: String): TabWatching = io { TabWatchImpl(c().watchTab(id, null)) }
-    override suspend fun watchTabPictures(id: String): TabWatching = io { TabWatchImpl(c().watchTabPictures(id)) }
+    override suspend fun watchableTabs(on: String?): List<ViewableTab> = io { c().watchable(on).map(TabTyped::tab) }
+    override suspend fun watchTab(id: String, on: String?): TabWatching = io { TabWatchImpl(c().watchTab(id, null, on)) }
+    override suspend fun watchTabPictures(id: String, on: String?): TabWatching = io { TabWatchImpl(c().watchTabPictures(id, on)) }
 
     // Watching and driving a display (`screen.displays`, `screen.watch`): the core's `ScreenWatch` is wrapped in `ScreenWatches.kt`.
     // An engine that doesn't offer them reads as `ScreenNotOffered` (the screens say to update the computer).
 
-    override suspend fun computerDisplays(): ComputerDisplays = io {
-        try { ScreenTyped.displays(c().screenDisplays()) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) }
+    override suspend fun computerDisplays(on: String?): ComputerDisplays = io {
+        try { ScreenTyped.displays(c().screenDisplays(on)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
     }
-    override suspend fun watchScreen(display: Long): ScreenWatching = io {
-        try { ScreenWatchImpl(c().watchScreen(display.toUInt(), null)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) }
+    override suspend fun watchScreen(display: Long, on: String?): ScreenWatching = io {
+        try { ScreenWatchImpl(c().watchScreen(display.toUInt(), null, on)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
     }
-    override suspend fun watchScreenPictures(display: Long): ScreenWatching = io {
-        try { ScreenWatchImpl(c().watchScreenPictures(display.toUInt())) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) }
+    override suspend fun watchScreenPictures(display: Long, on: String?): ScreenWatching = io {
+        try { ScreenWatchImpl(c().watchScreenPictures(display.toUInt(), on)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
     }
 
     // The link

@@ -121,8 +121,8 @@ suspend fun decodeCursorPng(data: ByteArray): CursorPicture? = withContext(Dispa
  * at once (a picture of the live view); with `opensOnly` the only display's live view opens by itself.
  */
 @Composable
-fun ScreenFlow(client: EngineClient, computerName: String, openDisplay: Long? = null, opensOnly: Boolean = false, onBack: () -> Unit) {
-    val displays = remember(client) { ScreenDisplaysModel(client) }
+fun ScreenFlow(client: EngineClient, computerName: String, openDisplay: Long? = null, opensOnly: Boolean = false, on: String? = null, onBack: () -> Unit) {
+    val displays = remember(client, on) { ScreenDisplaysModel(client, on) }
     var watching by remember { mutableStateOf<ScreenWatchModel?>(null) }
     LaunchedEffect(displays) {
         displays.load()

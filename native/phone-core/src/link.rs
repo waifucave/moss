@@ -1982,39 +1982,40 @@ impl Connection {
         self.inner.phone.send(&json)
     }
 
-    /// `browser.watchable`: the tabs on this computer the person may watch from here, read-only.
-    pub async fn watchable(&self) -> Result<Vec<crate::engine::WatchableTab>, CoreError> {
-        typed!(self, |i| crate::engine::watchable(&*i))
+    /// `browser.watchable`: the tabs of an environment the person may watch from here, read-only. `on`: its name; None: the one this phone is linked to.
+    /// The same of every call below with `on`: another one's pages and screen come through the one this phone is linked to.
+    pub async fn watchable(&self, on: Option<String>) -> Result<Vec<crate::engine::WatchableTab>, CoreError> {
+        typed!(self, |i| crate::engine::watchable(&*i, on.as_deref()))
     }
     /// Starts watching a tab (`browser.stream`; H.264 or JPEG, never VP8) and waits for the computer's stream. Take its
     /// frames with `TabWatch::next_frame` and acknowledge each; `stop` it when done. One watch per tab at a time.
     /// `max_kbps` caps the bitrate (50 to 50000); None lets the computer choose.
-    pub async fn watch_tab(&self, tab: String, max_kbps: Option<u32>) -> Result<Arc<TabWatch>, CoreError> {
+    pub async fn watch_tab(&self, tab: String, max_kbps: Option<u32>, on: Option<String>) -> Result<Arc<TabWatch>, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.watch_tab(&tab, max_kbps, false).await }).await
+        crate::runtime::spawn(async move { inner.watch_tab(&tab, max_kbps, false, on).await }).await
     }
     /// The same as whole pictures, never video: for a phone that has no decoder for the video.
-    pub async fn watch_tab_pictures(&self, tab: String) -> Result<Arc<TabWatch>, CoreError> {
+    pub async fn watch_tab_pictures(&self, tab: String, on: Option<String>) -> Result<Arc<TabWatch>, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.watch_tab(&tab, None, true).await }).await
+        crate::runtime::spawn(async move { inner.watch_tab(&tab, None, true, on).await }).await
     }
 
-    /// `screen.displays`: this computer's displays the person may watch and drive from here, and why the list is empty
+    /// `screen.displays`: an environment's displays the person may watch and drive from here, and why the list is empty
     /// when it is empty for a reason.
-    pub async fn screen_displays(&self) -> Result<crate::engine::ScreenDisplays, CoreError> {
-        typed!(self, |i| crate::engine::screen_displays(&*i))
+    pub async fn screen_displays(&self, on: Option<String>) -> Result<crate::engine::ScreenDisplays, CoreError> {
+        typed!(self, |i| crate::engine::screen_displays(&*i, on.as_deref()))
     }
     /// Starts watching a display (`screen.watch`) and waits for the computer's stream, then opens the control stream.
     /// Take its frames with `ScreenWatch::next_frame` and acknowledge each; drive it with `send_input`; `stop` it when done.
     /// One watch per display at a time. `max_kbps` caps the bitrate (50 to 50000); None lets the computer choose.
-    pub async fn watch_screen(&self, display: u32, max_kbps: Option<u32>) -> Result<Arc<ScreenWatch>, CoreError> {
+    pub async fn watch_screen(&self, display: u32, max_kbps: Option<u32>, on: Option<String>) -> Result<Arc<ScreenWatch>, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.watch_screen(display, max_kbps, false).await }).await
+        crate::runtime::spawn(async move { inner.watch_screen(display, max_kbps, false, on).await }).await
     }
     /// The same as whole pictures (about one a second), never video: for a phone that has no decoder for the video.
-    pub async fn watch_screen_pictures(&self, display: u32) -> Result<Arc<ScreenWatch>, CoreError> {
+    pub async fn watch_screen_pictures(&self, display: u32, on: Option<String>) -> Result<Arc<ScreenWatch>, CoreError> {
         let inner = self.inner.clone();
-        crate::runtime::spawn(async move { inner.watch_screen(display, None, true).await }).await
+        crate::runtime::spawn(async move { inner.watch_screen(display, None, true, on).await }).await
     }
 
     /// The link's state now (`next_event` tells each change).
