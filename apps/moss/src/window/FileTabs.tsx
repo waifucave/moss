@@ -1,11 +1,28 @@
 // Files in the Mac's top bar: a file that is pressed (in a reply, in the right strip, in the bot's folder) opens as a tab, and
 // fills the page while it is in front; without one in front the page is the chat. Only files stand there, no bots. The files are the window's, whichever bot is.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { documentIcon } from "../../../../plugins/moss/plugins/shell/client/icons";
 import { bridge } from "./bridge";
 import { FileView } from "./SideStrip";
 import type { Attachment, BotHomeView } from "../shared/view";
+
+const ROUND = 12, FLARE = 10, HIGH = 40;
+/** The outline of the tab in front, its foot running out into the page's edge; every curve is Apple's continuous one (corners.ts). `rim`: one
+ *  pixel round it. Measured in a box that is `FOOT` wider than the tab on each side and one pixel lower than the page's edge. */
+const FOOT = Math.ceil(1.528665 * FLARE);
+function outline(rim: 0 | 1): string {
+  // How far along the one side and how far from the other, from where the curve leaves the first side to where it meets the second.
+  const curve = (r: number): [number, number][] => [[1.528665, 0], [1.08849, 0], [0.868407, 0], [0.631494, 0.07491], [0.372824, 0.16906], [0.16906, 0.372824], [0.07491, 0.631494], [0, 0.868407], [0, 1.08849], [0, 1.528665]].map(([a, b]) => [a! * r, b! * r]);
+  const top = 1 - rim, foot = HIGH + 1 - rim, side = FOOT - rim;
+  const out = curve(FLARE - rim).map(([a, b]): [number, number] => [side - a, foot - b]);
+  const over = curve(ROUND + rim).map(([a, b]): [number, number] => [side + b, top + a]);
+  const at = ([x, y]: [number, number], right: boolean): string => `${right ? `calc(100% - ${x.toFixed(2)}px)` : `${x.toFixed(2)}px`} ${y.toFixed(2)}px`;
+  const along = (p: [number, number][], right: boolean): string => [0, 3, 6].map((i) => `curve to ${at(p[i + 3]!, right)} with ${at(p[i + 1]!, right)} / ${at(p[i + 2]!, right)}`).join(", ");
+  const back = (p: [number, number][]): [number, number][] => [...p].reverse();
+  return `shape(from 0px 100%, line to 0px ${foot}px, line to ${at(out[0]!, false)}, ${along(out, false)}, line to ${at(over[0]!, false)}, ${along(over, false)}, line to ${at(back(over)[0]!, true)}, ${along(back(over), true)}, line to ${at(back(out)[0]!, true)}, ${along(back(out), true)}, line to 100% ${foot}px, line to 100% 100%, close)`;
+}
+const SHAPE = { "--foot": `${FOOT}px`, "--tab-outline": outline(0), "--tab-rim-outline": outline(1) } as CSSProperties;
 
 /** A file a bot sent (`file`), or one in its own folder (`path`). */
 export type OpenFile = { key: string; bot: string; name: string } & ({ file: Attachment } | { path: string });
@@ -30,7 +47,7 @@ export function FileTabs({ tabs }: { tabs: Tabs }) {
   useEffect(() => { row.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [front, tabs.files.length]);
   if (tabs.files.length === 0) return null;
   return (
-    <div className="top-tabs" role="tablist" aria-label="Open files" ref={row}>
+    <div className="top-tabs" role="tablist" aria-label="Open files" ref={row} style={SHAPE}>
       {tabs.files.map(({ key, name }) => (
         <div key={key} className="top-tab" data-front={key === front || undefined} title={name} onAuxClick={(e) => { if (e.button === 1) tabs.close(key); }}>
           {/* A press on the one in front goes back to the chat. */}

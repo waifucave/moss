@@ -88,11 +88,12 @@ A file that is pressed (in a reply, a photo, the right sidebar's Files, the bot'
 
 | | |
 |---|---|
-| A tab | 38 high, from 6 under the window's edge down to the page, its words on the bell's line; 4 apart; 220 wide, less when there are many (112 at least, then the row scrolls); from the page's round corner to the bell |
-| In it | the kind's icon and the cross at the bar's icon size (20; the cross in a square of 28 with a corner of 8), the name (13) between them; the cross is always there |
-| The one in front | the page's own ground and one with it, no line between them: upper corners 10, and at its foot it runs out to both sides into the page's edge with a corner of 10; the page's rim goes round it |
-| The others | grey words on the bar; under the pointer a rounded fill (corner 10) that ends 6 above the page |
+| A tab | 40 high, from 4 under the window's edge down to the page, its words on the bell's line; 4 apart; 240 wide, less when there are many (112 at least, then the row scrolls); from the page's round corner to the bell |
+| In it | the kind's icon and the cross at the bar's icon size (20; the cross in a square of 28, 4 from the tab's upper and right edge), the name in the messages' size (15) between them; the cross is always there |
+| The one in front | the page's own ground and one with it, no line between them: upper corners 12, and at its foot it runs out to both sides into the page's edge with a corner of 10, all continuous; the page's rim goes round it |
+| The others | grey words on the bar; under the pointer a rounded fill (corner 12, continuous) that ends 4 above the page |
 | The page | a picture or the document's first page up to 760 wide, "Open" and "Show in folder" under it; a text file as text |
+| Highlights | the grey square under any sign of the bar and the two strips has a corner of 8, continuous |
 | Closing | the cross, the middle button, Command W; the tab before it comes to the front |
 | Keys | Control Tab and Control Shift Tab go through the tabs |
 
