@@ -12,6 +12,7 @@ struct CodeSessionHeader: View {
     private struct Side: Identifiable { let id = UUID(); let chat: String? }
     @State private var side: Side?
     @State private var moving = false
+    @State private var foldering = false
     let session: SessionControls
 
     private func change(_ edit: SessionEdit) {
@@ -77,6 +78,7 @@ struct CodeSessionHeader: View {
                     // A chat has files of its own, and no changes to a project.
                     if !row.chat { Button("Changes", moss: .branch) { panel = .changes } }
                     Button("Files", moss: .folder) { panel = .files }
+                    if session.client != nil, FoldersModel.can(row) { Button("Folders", moss: .folder) { foldering = true } }
                     Button("Options", moss: .gear) { panel = .options }
                     if session.cards != nil, !sessions.beside.of(row.id).isEmpty {
                         Button("Side chats", moss: .chat) { side = Side(chat: nil) }
@@ -90,6 +92,7 @@ struct CodeSessionHeader: View {
         }
         if session.cards != nil { SideChatWaits(session: row.id) { side = Side(chat: $0) } }
         }
+        .sheet(isPresented: $foldering) { if let client = session.client { FoldersSheet(row: row, client: client) } }
         .sheet(isPresented: $moving) {
             if let client = session.client { MoveSheet(row: row, client: client) { session.opens(.version($0, at: nil, unsent: nil)) } }
         }

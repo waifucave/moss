@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Options, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
-import type { Caller, SessionView } from "@waifucave/moss-protocol";
+import { SESSIONS_METHODS, type Caller, type SessionView } from "@waifucave/moss-protocol";
 import { darwinTest, onDarwin } from "../../../test/helpers/darwin-only";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
 import { chatFolderOf } from "../../bots/staged-files";
@@ -21,6 +21,7 @@ import { besideCall, Besides } from "../beside";
 import { forkSaved } from "../saved-fork";
 import { deleteSession } from "../../deletion/session-rpc";
 import { SentFiles } from "../sent-files";
+import { sessionsMethods } from "../../bots/rpc";
 import { bridgeCommand } from "../bridge/main";
 import { BridgeTokens } from "../bridge/tokens";
 import { StallWatchdog } from "../watchdog";
@@ -385,6 +386,24 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     // Taken back: out of reach again.
     await w.manager.setFolder(id, "home/Studio/project1", false);
     await say(w, id, call("Read", { file_path: file("a.txt") }));
+    expect(back(api)).toContain("outside this chat's folder");
+  }, 60_000);
+
+  test("a folder added from a paired phone is read by the chat; removed from the phone, it isn't any more", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    put(join(w.project, "a.txt"), "first a.txt");
+    const { id } = await start(w, "hello");
+    const doors = sessionsMethods({
+      home: w.mossHome, computer: "Studio", host: w.host, clock: w.clock, localDevice: "studio0000000000000", bots: undefined as never, phoneMay: (device: string) => device === "phone00000000000000",
+      setAgentFolder: (session: string, folder: string, on: boolean) => w.manager.setFolder(session, folder, on),
+    } as unknown as Parameters<typeof sessionsMethods>[0]);
+    const press = async (spec: { name: string }) => { await doors[spec.name]!({ id, folder: "home/Studio/project1" }, { caller: { kind: "user", client: "ios", device: "phone00000000000000" } }); };
+    await press(SESSIONS_METHODS.sessionAddFolder);
+    await say(w, id, call("Read", { file_path: join(w.project, "a.txt") }));
+    expect(back(api)).toContain("first a.txt");
+    await press(SESSIONS_METHODS.sessionRemoveFolder);
+    await say(w, id, call("Read", { file_path: join(w.project, "a.txt") }));
     expect(back(api)).toContain("outside this chat's folder");
   }, 60_000);
 

@@ -44,6 +44,8 @@ sealed class BoxAct {
     data object SideChat : BoxAct()
     /** Another version of a chat, up to the person's message at this place, which they write anew; its id comes back. */
     data class Anew(val seq: Long) : BoxAct()
+    /** A folder of its environment's home it works in beside its own, given ([on]) or taken back; the folder itself is left as it is. */
+    data class Folder(val path: String, val on: Boolean) : BoxAct()
 }
 
 /** One line the box takes after a `/`. */

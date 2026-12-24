@@ -326,6 +326,8 @@ class SessionsListModel(private val client: EngineClient) {
 
     /** Moves a session to another environment. */
     fun moving(row: SessionRow) = MoveModel(row, client)
+    /** The folders a session works in beside its own. */
+    fun folders(row: SessionRow) = FoldersModel(row, client)
     suspend fun changes(id: String) = client.sessionChanges(id)
     suspend fun options(id: String) = client.sessionOptions(id)
     suspend fun setOption(id: String, change: SessionOption) = client.setSessionOption(id, change)

@@ -143,6 +143,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         BoxAct.Compact -> { call("session.compact", p("id" to id)); null }
         BoxAct.SideChat -> call("session.sideChat", p("id" to id))["id"].str()
         is BoxAct.Anew -> call("session.branch", p("id" to id, "place" to "folder", "instead" to act.seq))["id"].str()
+        is BoxAct.Folder -> { call(if (act.on) "session.addFolder" else "session.removeFolder", p("id" to id, "folder" to act.path)); null }
     }
 
     suspend fun moveStand(id: String): MoveStand? {

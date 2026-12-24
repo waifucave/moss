@@ -1328,9 +1328,15 @@ public actor CoreEngineClient: EngineClient {
         case .compact: (method, more) = ("session.compact", [:])
         case .sideChat: (method, more) = ("session.sideChat", [:])
         case .anew(let seq): (method, more) = ("session.branch", ["place": "folder", "instead": seq])
+        case .folder(let path, let on): (method, more) = (on ? "session.addFolder" : "session.removeFolder", ["folder": path])
         }
         let data: Data
         do { data = try await boxCall(method, more.merging(["id": session]) { $1 }, c) }
+        catch let e as MessageBoxNotOffered { if case .folder = act { throw EnvironmentRefused(words: "Update MOSS on your environment to change folders from here.") }; throw e }
+        catch LinkError.rpc(let code, let words, let data) {
+            if case .folder = act, !words.isEmpty { throw EnvironmentRefused(words: words) }
+            throw LinkError.rpc(code: code, words: words, dataJSON: data)
+        }
         catch LinkError.timeout(let why) {
             // A conversation is made short in its own time, longer than a call waits: it goes on there.
             if act == .compact { return nil }

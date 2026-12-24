@@ -743,6 +743,8 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
     var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
     var moving by remember(session.id) { mutableStateOf(false) }
     if (moving && sessions != null) MoveSheet({ sessions.moving(session) }, { model.opens = BoxPanel.Version(it, null, null) }) { moving = false }
+    var foldering by remember(session.id) { mutableStateOf(false) }
+    if (foldering && sessions != null) FoldersSheet({ sessions.folders(session) }) { foldering = false }
     LaunchedEffect(model.opens) { if (model.opens == BoxPanel.Changes) { model.opens = null; action = CodeAction.Changes } }
     if (sessions != null) key(session.id) {
         SessionActionPanel(session, sessions, action, onArchived) { action = null }
@@ -787,6 +789,8 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                     // A chat has files of its own, and no changes to a project.
                     if (!session.chat) DropdownMenuItem({ Text("Changes") }, leadingIcon = { Icon(MossIcon.Branch.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
                     DropdownMenuItem({ Text("Files") }, leadingIcon = { Icon(MossIcon.Folder.vector, null) }, onClick = { menu = false; action = CodeAction.Files })
+                    if (com.waifucave.moss.phone.vm.FoldersModel.can(session)) DropdownMenuItem({ Text("Folders") }, leadingIcon = { Icon(MossIcon.FolderOpen.vector, null) },
+                        onClick = { menu = false; foldering = true })
                     DropdownMenuItem({ Text("Options") }, leadingIcon = { Icon(MossIcon.Gear.vector, null) }, onClick = { menu = false; action = CodeAction.Options })
                     if (onSideChats != null) DropdownMenuItem({ Text("Side chats") }, leadingIcon = { Icon(MossIcon.Chat.vector, null) }, onClick = { menu = false; onSideChats() })
                 }

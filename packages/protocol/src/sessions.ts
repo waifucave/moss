@@ -1011,16 +1011,16 @@ export const SESSIONS_METHODS = {
     doc: "What a coding session's message box can do now: whether a message joins the running turn, whether the conversation can be compacted, the agent's own commands and the plugins' skills, and the person's messages still waiting. Changes nothing.",
   }),
   sessionAddFolder: defineMethod({
-    name: "session.addFolder", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.addFolder", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, folder: TreePath }), result: Ok,
-    doc: "Gives a coding session another folder of its environment's home to work in beside its own (`home/<Environment>/…`), from its next turn on.",
+    doc: "Gives a coding session another folder of its environment's home to work in beside its own (`home/<Environment>/…`), from its next turn on. A paired phone's too, held to what `agent.start` holds a phone to.",
   }),
   sessionRemoveFolder: defineMethod({
-    name: "session.removeFolder", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.removeFolder", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, folder: TreePath }), result: Ok,
-    doc: "Takes back a folder `session.addFolder` gave a coding session, from its next turn on. The folder itself is left as it is.",
+    doc: "Takes back a folder `session.addFolder` gave a coding session, from its next turn on. The folder itself is left as it is. A paired phone's too.",
   }),
   sessionChangeFolder: defineMethod({
     name: "session.changeFolder", owner: "D", roles: ["app", "cli"], userOnly: true,

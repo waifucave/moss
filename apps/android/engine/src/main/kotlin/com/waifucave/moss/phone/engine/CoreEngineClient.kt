@@ -1186,6 +1186,9 @@ class CoreEngineClient(
                 val before = beside()
                 ReadBack.afterUncertain({ boxed { calls.act(session, act) } ?: throw MessageBoxNotOffered() }, ::uncertain) { beside().filter { it !in before }.singleOrNull() }
             }
+            is BoxAct.Folder -> try { boxed { calls.act(session, act) } }
+                catch (_: MessageBoxNotOffered) { throw EnvironmentRefused("Update MOSS on your environment to change folders from here.") }
+                catch (e: EngineRpcError) { throw if (e.words.isBlank()) e else EnvironmentRefused(e.words) }
             else -> boxed { calls.act(session, act) }
         }
     }

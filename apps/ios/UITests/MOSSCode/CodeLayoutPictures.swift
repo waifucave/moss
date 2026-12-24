@@ -131,6 +131,19 @@ final class CodeLayoutPictures: XCTestCase {
         try ready(identified("session-title"))
     }
 
+    /// The folders a chat works in beside its own.
+    func testFolders() throws {
+        try launch("session", session: "chat1b", scenario: "chatVersions")
+        app.buttons["session-more"].tap()
+        try ready(item("Folders"))
+        item("Folders").tap()
+        try ready(app.buttons["Add website"])
+        app.buttons["Add website"].tap()
+        try capture("chats-folders", when: app.buttons["Remove website"])
+        app.buttons["Remove website"].tap()
+        try ready(app.buttons["Add website"])
+    }
+
     /// Where a new one begins: in a chat, where the person was last, or in a folder.
     func testChatChoice() throws {
         app.launchArguments = ["-screen", "home", "-scenario", "chats", "-stillMotion"]
