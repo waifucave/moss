@@ -4,20 +4,20 @@
 import { rmSync } from "node:fs";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 
-/** One copy, with the stream's keyed digest of its value: an item the person changed here since is his own and stays. */
-export interface LeftCopy { id: string; mac?: string }
-
-/** `digest`'s answer for an item that is there with no record of where it came from. */
-export const UNRECORDED = "unrecorded";
+/** One copy, with the stream's keyed digest of its value: an item the person changed here since is his own and stays. `found` is the digest of
+ *  what was still there after a removal, for an item whose record went with it (`LeftCopiesOptions.found`). */
+export interface LeftCopy { id: string; mac?: string; found?: string }
 
 export interface LeftCopiesOptions {
   file: string;
   /** When this computer's record of `peer` was made: a later one is a new pairing, and its copies are wanted again. */
   pairingOf(peer: string): number | undefined;
-  /** The digest of what is stored now; undefined when there is nothing, "" when the place holds something else, `UNRECORDED` for an item no
-   *  record speaks of. Throws while it can't be read. */
+  /** The digest of what is stored now; undefined when there is nothing, "" for something that is no copy. Throws while it can't be
+   *  read. */
   digest(id: string): Promise<string | undefined>;
   remove(id: string): Promise<void>;
+  /** For items whose record goes with them: the digest of the bare value that is there, undefined when there is nothing. */
+  found?(id: string): Promise<string | undefined>;
   /** What the log calls an item (its id when not given). */
   nameOf?(id: string): string;
   log?(line: string): void;
@@ -34,7 +34,9 @@ export class LeftCopies {
     const saved = readJson(o.file) as { peer?: unknown; pairing?: unknown; items?: unknown } | undefined;
     if (typeof saved?.peer !== "string" || typeof saved.pairing !== "number" || !Array.isArray(saved.items)) return;
     this.#by = { peer: saved.peer, pairing: saved.pairing };
-    for (const i of saved.items as { id?: unknown; mac?: unknown }[]) if (typeof i?.id === "string") this.#items.set(i.id, { id: i.id, ...(typeof i.mac === "string" ? { mac: i.mac } : {}) });
+    for (const i of saved.items as { id?: unknown; mac?: unknown; found?: unknown }[]) if (typeof i?.id === "string") {
+      this.#items.set(i.id, { id: i.id, ...(typeof i.mac === "string" ? { mac: i.mac } : {}), ...(typeof i.found === "string" ? { found: i.found } : {}) });
+    }
     this.#pairedAgain();
   }
 
@@ -45,7 +47,7 @@ export class LeftCopies {
   /** Whether `id`, holding a value with this digest, is such a copy: never offered to another computer as this one's own. */
   has(id: string, mac: string): boolean {
     const c = this.#items.get(id);
-    return c !== undefined && (c.mac === undefined || c.mac === mac);
+    return c !== undefined && (c.mac === undefined || c.found !== undefined || c.mac === mac);
   }
 
   /** `peer` removed this computer: these are to go. On the drive before it returns. */
@@ -65,14 +67,14 @@ export class LeftCopies {
     if (this.#pairedAgain()) return removed;
     for (const c of [...this.#items.values()]) {
       try {
-        const now = await this.#o.digest(c.id);
-        if (now === undefined || c.mac === undefined || now === c.mac) {
+        const now = c.found === undefined ? await this.#o.digest(c.id) : await this.#o.found?.(c.id);
+        const copy = c.found ?? c.mac;
+        if (now === undefined || copy === undefined || now === copy) {
           await this.#o.remove(c.id);
           // Gone is what a read says, not what the store answered.
-          const after = await this.#o.digest(c.id);
-          if (after !== undefined && after !== "" && (c.mac === undefined || after === c.mac || after === UNRECORDED)) {
-            // Its record went with the removal: what is there is still the copy.
-            if (after === UNRECORDED) this.#items.set(c.id, { id: c.id });
+          const after = this.#o.found === undefined ? await this.#o.digest(c.id) : await this.#o.found(c.id);
+          if (after !== undefined && after !== "" && (this.#o.found !== undefined || c.mac === undefined || after === c.mac)) {
+            if (this.#o.found !== undefined) this.#items.set(c.id, { ...c, found: after });
             this.#o.log?.(`${this.#o.nameOf?.(c.id) ?? c.id} is still here after it was removed; it is tried again`);
             continue;
           }
