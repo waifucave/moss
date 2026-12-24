@@ -717,7 +717,23 @@ function loadKernel32() {
     LockFileEx: { args: [H, FFIType.u32, FFIType.u32, FFIType.u32, FFIType.u32, FFIType.ptr], returns: B },
     UnlockFileEx: { args: [H, FFIType.u32, FFIType.u32, FFIType.u32, FFIType.ptr], returns: B },
     CloseHandle: { args: [H], returns: B },
+    GetModuleHandleW: { args: [FFIType.ptr], returns: H },
+    GetProcAddress: { args: [H, FFIType.ptr], returns: H },
+    QueueUserWorkItem: { args: [H, H, FFIType.u32], returns: B },
   }).symbols;
+}
+
+/** `WT_EXECUTELONGFUNCTION`: the call may take long, so the pool counts no thread on it. */
+const WORK_MAY_TAKE_LONG = 0x10;
+let closeHandleAt: bigint | undefined;
+/** Closes a file's handle on a thread of Windows' own pool: closing one can wait on what else looks at the file (once 6 s on a machine with
+ *  nothing to do), and a file's handle belongs to the whole process, so any thread may. False when it couldn't be handed over: still open. */
+function closeBeside(handle: bigint): boolean {
+  const k = K32();
+  try {
+    closeHandleAt ??= BigInt(k.GetProcAddress(BigInt(k.GetModuleHandleW(Buffer.from("kernel32.dll\0", "utf16le")) as never) as never, Buffer.from("CloseHandle\0", "latin1")) as never);
+    return closeHandleAt !== 0n && (k.QueueUserWorkItem(closeHandleAt as never, handle as never, WORK_MAY_TAKE_LONG) as unknown as number) !== 0;
+  } catch { return false; }
 }
 function K32(): ReturnType<typeof loadKernel32> {
   if (process.platform !== "win32") throw new Error("the Windows lock store runs on Windows only");
@@ -755,7 +771,7 @@ const SYSTEM_SID = "S-1-5-18";
  *  Administrators or SYSTEM, with allow entries for nobody else — and the store refuses to open
  *  it otherwise, so a squatted or over-shared directory fails closed instead of handing out
  *  principals nobody owns. */
-export function createWindowsLockStore(leasesDir: string, o: { poolState?: boolean } = {}): LeaseStore {
+export function createWindowsLockStore(leasesDir: string, o: { poolState?: boolean; /** The engine's: a handle is closed beside its main thread, the lock let go of at once as ever. */ closeBeside?: boolean } = {}): LeaseStore {
   if (process.platform !== "win32") throw new Error("the Windows lock store runs on Windows only");
   if (o.poolState === true) {
     // The pool's state folder (`poolStateDir`): made and claimed by `sandbox setup` (administrators', inheritance cut,
@@ -771,8 +787,8 @@ export function createWindowsLockStore(leasesDir: string, o: { poolState?: boole
     if (problem !== null) throw new Error(`refusing untrusted leases dir ${leasesDir}: ${problem}`);
   }
   return {
-    tryLock: path => lockOpenedLease(openLeaseHandle(path)),
-    tryLockLater: async path => lockOpenedLease(await openLeaseLater(path)),
+    tryLock: path => lockOpenedLease(openLeaseHandle(path), o.closeBeside === true),
+    tryLockLater: async path => lockOpenedLease(await openLeaseLater(path), o.closeBeside === true),
   };
 }
 
@@ -784,8 +800,15 @@ export function openLeaseHandle(lockPath: string): bigint {
   return BigInt(k.CreateFileW(path, GENERIC_READ_WRITE, FILE_SHARE_LOCK, null, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, null) as never);
 }
 
-function lockOpenedLease(handle: bigint): PoolLockGuard | null {
+function lockOpenedLease(handle: bigint, beside: boolean): PoolLockGuard | null {
   const k = K32();
+  const close = (free: boolean): void => {
+    // A lock that couldn't be let go of goes with its handle, so that one is closed here.
+    if (free && beside && closeBeside(handle)) return;
+    try {
+      k.CloseHandle(handle);
+    } catch { /* ignore */ }
+  };
   if (handle === INVALID_HANDLE_VALUE) return null;
   // OVERLAPPED, zeroed: lock 1 byte at offset 0. hEvent NULL + FAIL_IMMEDIATELY never waits.
   const region = new Uint8Array(32);
@@ -796,9 +819,7 @@ function lockOpenedLease(handle: bigint): PoolLockGuard | null {
     locked = false;
   }
   if (!locked) {
-    try {
-      k.CloseHandle(handle);
-    } catch { /* ignore */ }
+    close(true);
     return null;
   }
   let released = false;
@@ -806,12 +827,11 @@ function lockOpenedLease(handle: bigint): PoolLockGuard | null {
     release(): void {
       if (released) return;
       released = true;
+      let free = false;
       try {
-        k.UnlockFileEx(handle, 0, 1, 0, new Uint8Array(32));
+        free = (k.UnlockFileEx(handle, 0, 1, 0, new Uint8Array(32)) as unknown as number) !== 0;
       } catch { /* ignore */ }
-      try {
-        k.CloseHandle(handle);
-      } catch { /* ignore */ }
+      close(free);
     },
   };
 }
