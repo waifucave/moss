@@ -304,6 +304,10 @@ button.cl-session__row[aria-current="true"] {
   gap: var(--moss-space-xs);
 }
 
+.cl-session__changes + .cl-session__list {
+  margin-top: 4px;
+}
+
 .cl-session__diffstat {
   /* The branch's name gives way before its counts and before Create PR, which stands at this row's end. */
   flex: 1 1 0;
@@ -401,7 +405,7 @@ button.cl-session__row[aria-current="true"] {
   flex: 1 0 100%;
   box-sizing: border-box;
   min-width: 0;
-  padding: 2px 8px 6px 34px;
+  padding: 5px 8px 8px 38px;
 }
 
 .cl-session__linked > .cl-session__button {
@@ -420,8 +424,9 @@ button.cl-session__row[aria-current="true"] {
 }
 
 .cl-session__linked > .cl-session__own-menu {
+  top: calc(100% - 8px);
   right: auto;
-  left: 34px;
+  left: 38px;
 }
 
 .cl-session__act {
@@ -578,7 +583,7 @@ button.cl-session__row[aria-current="true"] {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
 }
 
