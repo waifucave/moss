@@ -324,7 +324,7 @@ export class SettingsList {
   /** A long choice list of this environment's. */
   async choicesHere(list: string): Promise<SettingChoice[]> {
     const field = pluginOfChoiceList(list);
-    if (field !== undefined) return this.#pluginChoices(field.pluginId, field.key);
+    if (field !== undefined) return this.#pluginChoices(field.pluginId, field.key, field.bot);
     if (list !== "models") throw new ContractError("not_found", `There is no choice list ${list}`);
     const r = (await this.#o.sources.call("models.list", {})) as { models?: { id?: unknown; name?: unknown; providerName?: unknown; signedIn?: unknown }[] };
     const out: SettingChoice[] = [];
@@ -340,8 +340,8 @@ export class SettingsList {
   }
 
   /** What a plugin names for one of its fields, each read as a choice; one that isn't is left out. */
-  async #pluginChoices(pluginId: string, key: string): Promise<SettingChoice[]> {
-    const said = await this.#o.sources.pluginChoices?.(pluginId, key);
+  async #pluginChoices(pluginId: string, key: string, bot?: string): Promise<SettingChoice[]> {
+    const said = await this.#o.sources.pluginChoices?.(pluginId, key, bot);
     if (said === undefined) throw new ContractError("not_found", `${pluginId} names no choices for ${key}`);
     return (Array.isArray(said) ? said.slice(0, 256) : []).flatMap((c) => { const r = SettingChoice.safeParse(c); return r.success ? [r.data] : []; });
   }
