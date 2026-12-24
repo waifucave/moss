@@ -1,5 +1,5 @@
 // The terminal tabs beside a session, as its agent may read them: which there are, and what stands in each. The person
-// opens and types into them (`app-terminals.ts`); nothing here opens, writes to or closes one.
+// opens them (`app-terminals.ts`), or the agent does (`agent-terminals.ts`); nothing here opens, writes to or closes one.
 //
 // What is kept is the end of each terminal's output, in memory, for as long as its tab is there: never on disk, never in
 // a log. A tab belongs to one session, and only that session's agent sees it.
@@ -18,6 +18,8 @@ export interface TerminalTabView {
   title: string;
   /** Where it was opened: a folder of the tree, as the person's window named it. */
   folder?: string;
+  /** The agent opened it itself (`agent-terminals.ts`): it may stop and close it. */
+  yours?: true;
   running: boolean;
   exitCode?: number | null;
 }
@@ -27,6 +29,8 @@ interface Tab {
   session: string;
   folder?: string;
   title?: string;
+  /** The agent's own tab, by the name it gave it: what a program calls itself doesn't change it. */
+  named?: string;
   raw: string;
   exited?: { code: number | null };
   heard: Set<() => void>;
@@ -68,9 +72,23 @@ export class TerminalTabs {
   readonly #tabs = new Map<string, Tab>();
 
   /** A terminal the window opened beside a session. One opened beside none is nobody's to read. */
-  opened(id: string, session: string | undefined, folder?: string): void {
+  opened(id: string, session: string | undefined, folder?: string, named?: string): void {
     if (session === undefined) return;
-    this.#tabs.set(id, { id, session, raw: "", heard: new Set(), ...(folder === undefined ? {} : { folder }) });
+    this.#tabs.set(id, { id, session, raw: "", heard: new Set(), ...(folder === undefined ? {} : { folder }), ...(named === undefined ? {} : { named }) });
+  }
+
+  /** The agent's next command in a tab of its own. */
+  again(id: string, named: string): void {
+    const t = this.#tabs.get(id);
+    if (t === undefined) return;
+    t.named = named;
+    delete t.exited;
+  }
+
+  /** All that is kept of a tab, as it came: for a window that joins it. */
+  kept(session: string, id: string): { data: string; exited?: { code: number | null } } | undefined {
+    const t = this.#tabs.get(id);
+    return t === undefined || t.session !== session ? undefined : { data: t.raw, ...(t.exited === undefined ? {} : { exited: t.exited }) };
   }
 
   output(o: { terminalId: string; data: string; exited?: { code: number | null } }): void {
@@ -98,7 +116,7 @@ export class TerminalTabs {
 
   list(session: string): TerminalTabView[] {
     return [...this.#tabs.values()].filter((t) => t.session === session).map((t) => ({
-      id: t.id, title: t.title ?? lastPart(t.folder) ?? "Terminal", running: t.exited === undefined,
+      id: t.id, ...(t.named === undefined ? {} : { yours: true as const }), title: t.named ?? t.title ?? lastPart(t.folder) ?? "Terminal", running: t.exited === undefined,
       ...(t.folder === undefined ? {} : { folder: t.folder }), ...(t.exited === undefined ? {} : { exitCode: t.exited.code }),
     }));
   }

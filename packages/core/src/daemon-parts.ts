@@ -102,10 +102,11 @@ import { grantsInForce, type PluginRegistry } from "./contracts/plugin-registry"
 import { mayStartSessions } from "./contracts/device-registry";
 import { startComputerNode, type ComputerNode, type ComputerNodeOptions } from "./computers/node";
 import { computerMethods } from "./computers/rpc";
-import { nodeParts, type SafetyReviewer } from "./computers/node-parts";
+import { confirmPasteVia, nodeParts, type SafetyReviewer } from "./computers/node-parts";
 import type { HolderNoticeAbout } from "./computers/fenced-executor";
 import type { EngineNoticeStore } from "./engine-notices/store";
 import { appTerminals } from "./computers/app-terminals";
+import { AgentTerminals } from "./computers/agent-terminals";
 import { TerminalTabs } from "./computers/terminal-tabs";
 import type { ApprovalBroker } from "./contracts/approval-broker";
 import type { FencedSpawner } from "./fence/spawn";
@@ -559,6 +560,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
 
     let node: ComputerNode | undefined;
     const terminalTabs = new TerminalTabs();
+    let agentTerminals: AgentTerminals | undefined;
     // The one MossFence and the one approval broker on this computer: the node (its folder tree, its terminals' paste
     // card), the agents and the bot side all go through these, never a copy of their own.
     const fence = new MossFence({
@@ -669,7 +671,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // The terminal panel's methods for this computer's app (lane J's `appTerminals`): the node's terminals, the paste
       // card with them, the output to the connection that opened each one.
       if (input.coreEvent) {
-        const panel = appTerminals({ terminals: n.terminals, tabs: terminalTabs, coreEvent: input.coreEvent, log: (line) => log(`[environments] ${line}`) });
+        const panel = appTerminals({ terminals: n.terminals, tabs: terminalTabs, agent: () => agentTerminals, coreEvent: input.coreEvent, log: (line) => log(`[environments] ${line}`) });
         Object.assign(input.handlers, panel.handlers);
         closers.push(() => panel.close());
       }
@@ -829,6 +831,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(agentSpawner === undefined ? {} : { windows: { spawner: agentSpawner, caller: (session: string) => ({ kind: "session", sessionId: session, sessionKind: "agent" }) as Extract<Caller, { kind: "session" }> } }),
             log: (line) => console.error(`[agents] ${line}`),
           });
+          const agentTabs = agentTerminals = new AgentTerminals({
+            book: terminalTabs, inside: exec.local, changed: (id, tabs) => d.host.setTerminals(id, tabs), confirmPaste: confirmPasteVia(approvals, () => here),
+          });
+          closers.push(() => agentTabs.closeAll());
           const made = createAgents({
             home: input.mossHome, computer: here, socketPath: a.socketPath, host: d.host, approvals, tree: n.tree, fence, clock: input.clock,
             // The person's read rules: their plain places go to a fenced agent's sandbox, and an agent that starts outside
@@ -887,6 +893,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(a.tellPerson ? { tellPerson: a.tellPerson } : {}),
             panel: { show: (id, what) => d.host.setShows(id, what), treePath: (real) => n.tree.toTreePath(here, real) ?? undefined },
             terminals: {
+              agent: agentTabs, treePath: (real) => n.tree.toTreePath(here, real) ?? undefined,
               tabs: terminalTabs,
               folder: async (path) => { try { const at = n.tree.resolve(path); return at.computer === here ? at.path : undefined; } catch { return undefined; } },
             },
@@ -948,7 +955,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             return replyRefusal(replyWiring, replyCallerOf(sessionId, meta?.kind ?? "bot", meta?.bot), meta?.bot, realPath);
           },
         }),
-        ...(node ? { levelOf: (c: string) => node!.registry.get(c)?.level, onSessionEnded: (id: string) => void node!.terminals.closeSession(id) } : {}),
+        ...(node ? { levelOf: (c: string) => node!.registry.get(c)?.level, onSessionEnded: (id: string) => { void node!.terminals.closeSession(id); agentTerminals?.closeSession(id); } } : {}),
         // Lane M's gate (lane D's #246): the bot side's turns are its `bot-turns` source, and none starts while it's closed.
         ...(input.updateGate ? { updateGate: input.updateGate } : {}),
         ...(input.offline ? { offline: input.offline } : {}),

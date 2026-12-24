@@ -1931,6 +1931,11 @@
                           "maxLength": 4096
                         }
                       ]
+                    },
+                    "tab": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
                     }
                   },
                   "required": [
@@ -1938,6 +1943,34 @@
                     "what"
                   ],
                   "additionalProperties": false
+                },
+                "terminals": {
+                  "maxItems": 32,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "running": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "title",
+                      "running"
+                    ],
+                    "additionalProperties": false
+                  }
                 },
                 "branchOf": {
                   "type": "string",

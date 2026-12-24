@@ -105,7 +105,7 @@ export interface BridgeToolSource {
   settled?(timeoutMs: number): Promise<void>;
   /** The bots' approval check applied to a call of a core tool this agent's bridge serves itself (a bot's agent's `SendMessage`, which
    *  is judged as the same call in its bot's own session: the computer's level, the card). Absent: none is asked. */
-  judge?(session: AgentSessionFacts, ctx: BridgeCallContext, call: { served: string; input: Record<string, unknown>; callId: string }): Promise<{ allowed: true } | { allowed: false; message: string }>;
+  judge?(session: AgentSessionFacts, ctx: BridgeCallContext, call: { served: string; input: Record<string, unknown>; callId: string; outsideTab?: { cwd: string } }): Promise<{ allowed: true } | { allowed: false; message: string }>;
 }
 
 export const NO_PLUGIN_TOOLS: BridgeToolSource = {
@@ -231,7 +231,7 @@ export function bridgeInstructions(a: { bot?: string; serverName: string; window
       "A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
       "To show the person a file or a picture, call send_file.",
       `The MCP server "${a.serverName}" gives you ${reach}, and Glossary, to look up and load the skills and tools MOSS's plugins offer you.`,
-      ...(a.window === true ? ["Two more you load through Glossary: Terminal, to read a terminal tab beside this conversation when they mean something on it (a command they just ran, an error they see), and Panel, to put a file, the changes or the background tasks in front of them."] : []),
+      ...(a.window === true ? ["Two more you load through Glossary: Terminal, to run something in a tab beside this conversation that goes on for long or asks them something, and to read a tab when they mean what is on it (a command they just ran, an error they see), and Panel, to put a file, the changes or the background tasks in front of them."] : []),
     ].join(" ");
   }
   const who = `the bot "${a.bot}"`;

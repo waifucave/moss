@@ -6,7 +6,7 @@ import { isAbsolute, resolve, sep } from "node:path";
 import type { BridgeToolDef } from "./tools";
 
 /** What a session's agent asked the window to show last (`SessionView.shows`, without its stamp). */
-export type PanelShow = { what: "file"; path: string } | { what: "changes"; path?: string } | { what: "tasks" } | { what: "nothing" };
+export type PanelShow = { what: "file"; path: string } | { what: "changes"; path?: string } | { what: "tasks" } | { what: "terminal"; tab: string } | { what: "nothing" };
 
 export const PANEL: BridgeToolDef = {
   name: "Panel",

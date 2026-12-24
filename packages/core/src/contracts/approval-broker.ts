@@ -142,6 +142,9 @@ export interface ApprovalRequest {
    *  it runs without asking (`levelDecision`). For an edit or a move it is never read: the broker decides from the
    *  paths itself (`MossApprovalBrokerOptions.pathClass`). */
   contained?: boolean;
+  /** A command that runs in the person's own shell, outside every sandbox, in a terminal tab beside a coding session (its agent's `Terminal`):
+   *  never contained, no saved rule answers it, and the safety reviewer is told so. The level decides as for any other command. `cwd`: where. */
+  outsideSandbox?: { cwd: string };
   /** Real paths the action touches, for rule 3. */
   paths?: readonly string[];
   /** The key an "always" answer saves (`Bash(git push:*)`, `mcp__blender__Render`); the requester computes it. */

@@ -1001,6 +1001,8 @@ export interface ShellApi {
 export interface TerminalApi {
   /** In a folder of the tree on that computer (its home folder by default); `session` shows it in that panel. */
   open(opts: { computer: string; cwd?: string; session?: string; cols: number; rows: number }): Promise<{ terminalId: string }>;
+  /** MOSS Code's own terminal panel: shows a tab the session's agent opened. What it said so far; its output comes by `onData`. */
+  join(session: string, terminalId: string): Promise<{ data: string; exited?: { code: number | null } }>;
   input(terminalId: string, event: TerminalInputEvent): Promise<void>;
   /** Output as it comes, and `exited` once the shell ends. `pipes` is true once, with no data, when the shell runs on pipes
    *  instead of a console (Windows without its pseudo-console helper): no colours or full-screen programs there. */

@@ -12,7 +12,9 @@ import type { MossConn, MossHandler } from "../ipc/moss";
 import type { CoreEventInput, CoreEventOptions } from "../ipc/core-events";
 import { MethodError, toMethodError } from "../rpc/handler";
 import { ERR } from "@waifucave/moss-protocol";
+import { ContractError } from "../contracts/common";
 import type { TerminalRouter } from "../tree/terminals";
+import type { AgentTerminals } from "./agent-terminals";
 import type { TerminalTabs } from "./terminal-tabs";
 
 const M = COMPUTERS_METHODS;
@@ -22,7 +24,9 @@ export interface AppTerminalsOptions {
   /** The MOSS server's `core.event` sender (`MossServer.coreEvent`), which routes each event by its rules. */
   coreEvent: (event: CoreEventInput, opts?: CoreEventOptions) => number;
   /** What stands in each tab, for the agent of its session (`terminal-tabs.ts`): told of a tab from its opening until the window closes it, its shell's end between. */
-  tabs?: Pick<TerminalTabs, "opened" | "output" | "closed">;
+  tabs?: Pick<TerminalTabs, "opened" | "output" | "closed" | "kept">;
+  /** The tabs the sessions' agents opened, which any window of the person may join; undefined until the agents are up. */
+  agent?: () => AgentTerminals | undefined;
   log?: (line: string) => void;
 }
 
@@ -40,6 +44,12 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
       conn.follows.delete(followKey(out.terminalId));
     }
   });
+  /** An agent's tab and the windows that show it: each hears it, and types into it. */
+  const joined = new Map<string, Set<MossConn>>();
+  let offAgent: (() => void) | undefined;
+  const joinKey = (id: string) => `terminal-join:${id}`;
+  const leave = (id: string, conn: MossConn) => { const set = joined.get(id); set?.delete(conn); if (set?.size === 0) joined.delete(id); };
+  const agentTab = (conn: MossConn, id: string): AgentTerminals | undefined => (joined.get(id)?.has(conn) === true ? o.agent?.() : undefined);
   const followKey = (id: string) => `terminal:${id}`;
   const tabKey = (id: string) => `terminal-tab:${id}`;
   const parse = <T>(spec: { name: string; params: { safeParse(v: unknown): { success: true; data: T } | { success: false; error: { issues: { path: PropertyKey[]; message: string }[] } } } }, raw: unknown): T => {
@@ -80,20 +90,44 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
       conn.follows.set(followKey(terminalId), () => void closeOne(terminalId));
       return { terminalId };
     }),
+    [M.terminalJoin.name]: wrap(async (conn, raw) => {
+      const p = parse(M.terminalJoin, raw);
+      const agent = o.agent?.();
+      const kept = agent?.has(p.terminalId) === true ? o.tabs?.kept(p.session, p.terminalId) : undefined;
+      if (agent === undefined || kept === undefined) throw new MethodError(ERR.NOT_FOUND, `no terminal ${p.terminalId}`);
+      offAgent ??= agent.onOutput((out) => {
+        const to = joined.get(out.terminalId);
+        if (to !== undefined) o.coreEvent({ type: "terminal_output", ...out }, { to: (c) => to.has(c) });
+      });
+      const set = joined.get(p.terminalId) ?? new Set();
+      joined.set(p.terminalId, set.add(conn));
+      conn.follows.set(joinKey(p.terminalId), () => leave(p.terminalId, conn));
+      return kept;
+    }),
     [M.terminalWrite.name]: wrap(async (conn, raw) => {
       const p = parse(M.terminalWrite, raw);
+      const agent = agentTab(conn, p.terminalId);
+      if (agent !== undefined) {
+        // The person's own keys: a session writes into no terminal, its own included.
+        if (conn.caller.kind === "session") throw new ContractError("refused", "a session writes into no terminal; it takes the person's own key presses and pastes");
+        await agent.write(p.terminalId, p.data, p.paste === true);
+        return { ok: true };
+      }
       mine(conn, p.terminalId);
       await o.terminals.write(p.terminalId, p.data, { ...(p.paste ? { paste: true } : {}), as: conn.caller });
       return { ok: true };
     }),
     [M.terminalResize.name]: wrap(async (conn, raw) => {
       const p = parse(M.terminalResize, raw);
+      if (agentTab(conn, p.terminalId) !== undefined) return { ok: true };
       mine(conn, p.terminalId);
       await o.terminals.resize(p.terminalId, p.cols, p.rows);
       return { ok: true };
     }),
     [M.terminalClose.name]: wrap(async (conn, raw) => {
       const p = parse(M.terminalClose, raw);
+      const agent = agentTab(conn, p.terminalId);
+      if (agent !== undefined) { agent.close(p.terminalId); joined.delete(p.terminalId); return { ok: true }; }
       conn.follows.get(tabKey(p.terminalId))?.();
       conn.follows.delete(tabKey(p.terminalId));
       mine(conn, p.terminalId);
@@ -105,6 +139,7 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
     handlers,
     close: async () => {
       offOutput();
+      offAgent?.();
       await Promise.all([...owners.keys()].map(closeOne));
     },
   };

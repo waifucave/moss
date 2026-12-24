@@ -545,8 +545,17 @@ export function outsideSandboxInputError(tool: string, input: Record<string, unk
   return undefined;
 }
 
+/** The judged session of a command a coding session's agent opens in a terminal tab outside the sandbox (`Terminal`, `outside`): set only by
+ *  the core's own door for it (`agentToolJudge`), never by a model's call. */
+export interface OutsideTabContext { outsideTab?: { cwd: string } }
+
 /** The card's sentence for a command that leaves the sandbox, the same on macOS, Windows and Linux (on each the command runs as the person): MOSS's own words, so a `text` field. */
 export const OUTSIDE_SANDBOX_SENTENCE = "It runs as you, with the network and everything your account can reach.";
+
+/** The same for a terminal tab an agent opens, which stays when its turn is over. */
+export const OUTSIDE_TAB_SENTENCE = `It runs in a terminal beside the conversation until it ends or you stop it. ${OUTSIDE_SANDBOX_SENTENCE}`;
+/** What it wants to do, in the card's sentence. */
+export const OUTSIDE_TAB_ACT = "run a command in your own shell, outside the sandbox,";
 
 /** Added to that sentence when the person has read rules: outside the sandbox nothing holds a command to them. */
 export const OUTSIDE_SANDBOX_READ_RULES_SENTENCE = "Your read rules won't hold for it.";
@@ -938,7 +947,22 @@ export function botApprovalCheck(
     const escape: OutsideSandboxFlag = builtin ? outsideSandboxFlagOf(tool, input) : "off";
     // A bot's own model's shell call in its main conversation (lane M4): a card for it doesn't hold the turn.
     const deferred = canHold && builtin && opts.deferred?.covers(ctx, tool) === true && !subagentCall(ctx, call) && page === undefined ? opts.deferred : undefined;
-    if (escape === "odd") {
+    const tab = builtin && OUTSIDE_SANDBOX_TOOLS.has(tool) ? (ctx as OutsideTabContext).outsideTab : undefined;
+    if (tab !== undefined) {
+      // A tab of the agent's in the person's own shell (the owner, 2026-12-24): the session's level decides, as for any command nothing contains.
+      // Automatic runs it, the reviewer is asked where it judges and is told that it is outside, a card shows the exact line where it asks,
+      // read-only refuses. Each time: no saved rule answers it and none is offered.
+      const command = (input as Record<string, unknown>).command;
+      if (typeof command !== "string" || command.trim() === "") return { behavior: "deny", message: "The terminal was refused: name the command it runs." };
+      if (shownCode(command).length > CODE_MAX) return { behavior: "deny", message: "The terminal was refused: the command is longer than a card can show in full. Split it into smaller commands." };
+      req.outsideSandbox = { cwd: tab.cwd };
+      delete req.contained;
+      delete req.ruleKey;
+      req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+      req.fields.command = { type: "code", code: shownCode(command), language: tool === "PowerShell" ? "powershell" : "sh" };
+      req.fields.reason = { type: "text", text: `${OUTSIDE_TAB_SENTENCE}${opts.readRulesHeld?.() === true ? ` ${OUTSIDE_SANDBOX_READ_RULES_SENTENCE}` : ""}` };
+      req.words = { ...req.words, act: OUTSIDE_TAB_ACT };
+    } else if (escape === "odd") {
       // A value the runtime would never honor (`resolveExecutionPath` tests `=== true`, and its Bash validator
       // refuses a non-boolean flag): refused outright, never passed through unflagged, with no card.
       return { behavior: "deny", message: `${builtin ? tool : "The tool"} was refused: \`dangerouslyDisableSandbox\` must be either left out (to stay in the sandbox) or exactly true (to ask to leave it on a card).` };
@@ -985,14 +1009,14 @@ export function botApprovalCheck(
       if (typeof input.timeout === "number") req.fields.detail = { type: "text", text: outsideSandboxTimeoutLine(input.timeout) };
     } else if (opts.commandsAlwaysCard && builtin && COMMAND_TOOLS.has(tool)) req.cardAlways = true;
     // A command that stays in the sandbox (`dangerouslyDisableSandbox` absent or `false`) is contained, as before.
-    else if (opts.commandsSandboxed === true && builtin && BUILTIN_EFFECTS.get(tool) === "execute" && input.dangerouslyDisableSandbox !== true) req.contained = true;
+    else if (tab === undefined && opts.commandsSandboxed === true && builtin && BUILTIN_EFFECTS.get(tool) === "execute" && input.dangerouslyDisableSandbox !== true) req.contained = true;
     // Windows (lane WS9): a read-only command of MOSS's fenced Bash, or of its PowerShell by that shell's equal rule, runs
     // with no card, as the runtime's own Bash does on macOS and Linux (its default-mode pre-approval, which since agent SDK
     // 0.0.86 no host tool of that name gets). Only
     // where the daemon says the fence holds every such command (`fencedReadOnlyCommands`: Windows, its fence set up),
     // the command sandboxed by this computer's fence (`commandsSandboxed`, never `commandsAlwaysCard`), and judged by the
     // runtime's own rule (`fencedReadOnlyCommand`); at every level, as there. Nothing anywhere else changes.
-    if (escape === "off" && builtin && opts.commandsSandboxed === true && opts.commandsAlwaysCard !== true && opts.fencedReadOnlyCommands?.() === true && fencedReadOnlyCommand(tool, input)) {
+    if (tab === undefined && escape === "off" && builtin && opts.commandsSandboxed === true && opts.commandsAlwaysCard !== true && opts.fencedReadOnlyCommands?.() === true && fencedReadOnlyCommand(tool, input)) {
       return { behavior: "allow", updatedInput: input };
     }
     // What runs is what was shown: the allow carries the canonical judged input the card showed (stable key order),

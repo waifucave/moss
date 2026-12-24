@@ -40,6 +40,7 @@ import { keptContext, windowOf } from "../sessions/context-kept";
 import { HarnessGroup } from "./bridge/group";
 import { PANEL, panelCall, type PanelShow } from "./bridge/panel";
 import { TERMINAL, terminalCall } from "./bridge/terminal";
+import type { AgentTerminals } from "../computers/agent-terminals";
 import type { TerminalTabs } from "../computers/terminal-tabs";
 import type { MossExecTools } from "../contracts/exec-tools";
 import type { AgentRoutingFactory } from "./moss-code/routing";
@@ -169,7 +170,11 @@ export interface AgentManagerOptions {
   /** `Terminal`: the terminal tabs beside a session, and a tab's folder as a path of this disk (undefined: not here, or not to be named). Without it none is offered it. */
   /** `Panel`: what a session's agent asks to have shown beside its conversation, and a path of this disk as the window names it. Without it none is offered it. */
   panel?: { show(session: string, what: PanelShow): void; treePath(real: string): string | undefined };
-  terminals?: { tabs: Pick<TerminalTabs, "list" | "read">; folder(treePath: string): Promise<string | undefined> };
+  terminals?: {
+    tabs: Pick<TerminalTabs, "list" | "read">; folder(treePath: string): Promise<string | undefined>;
+    /** The tabs an agent opens itself (`computers/agent-terminals.ts`), and a folder of this disk as the tree names it. */
+    agent?: Pick<AgentTerminals, "open" | "stop" | "close">; treePath?(real: string): string | undefined;
+  };
   /** The user's OKs for agents with no admitted sandbox (sandbox/oks.ts): `FileAgentOks` in the daemon. */
   oks?: AgentOks;
   /** The plugins' skills, agent definitions and hooks per session (B-M2's registry); none until then. */
@@ -3083,25 +3088,38 @@ export class AgentManager {
         }
         const signal = e.driver.currentSignal();
         if (this.#windowTools(e).some((t) => t.name === c.tool)) {
-          // As the session's own Read of that place: the same check, the same rules.
-          const mayRead = async (at: string) => {
+          const judged = async (call: { served: string; input: Record<string, unknown>; outsideTab?: { cwd: string } }) => {
             const level = this.#routineLevelOf(e);
-            return (await source.judge?.(this.#facts(e), {
+            return source.judge?.(this.#facts(e), {
               computer: e.computer, origin: e.driver.currentOrigin() ?? "agent", ...(level === undefined ? {} : { level }), ...(signal ? { signal } : {}), session: this.#facts(e),
-            }, { served: "Read", input: { file_path: at }, callId: c.callId })) ?? { allowed: true as const };
+            }, { ...call, callId: c.callId });
           };
-          const r = c.tool === PANEL.name
+          // As the session's own Read of that place: the same check, the same rules.
+          const mayRead = async (at: string) => (await judged({ served: "Read", input: { file_path: at } })) ?? { allowed: true as const };
+          const agentTabs = this.#o.terminals?.agent;
+          const folder = this.#o.terminals?.treePath?.(e.rootPath);
+          const r: { text: string; isError: boolean; display?: ToolDisplay } = c.tool === PANEL.name
             ? await panelCall(c.input, {
               root: e.rootPath, mayRead, show: (what) => this.#o.panel!.show(e.id, what), treePath: (real) => this.#o.panel!.treePath(real),
               look: async (real) => { try { return (await stat(real)).isFile() ? "file" : "folder"; } catch { return "gone"; } },
             })
             : await terminalCall(this.#o.terminals!.tabs, e.id, c.input, {
+              ...(agentTabs === undefined ? {} : {
+                own: {
+                  terminals: agentTabs, cwd: e.rootPath, ...(folder === undefined ? {} : { folder }),
+                  // Its own shell command, judged as one; outside its sandbox, as one in the person's shell. With nothing to judge it, none runs.
+                  mayRun: async (command, outside) => (await judged({ served: hostOsOf() === "windows" ? "PowerShell" : "Bash", input: { command }, ...(outside ? { outsideTab: { cwd: e.rootPath } } : {}) }))
+                    ?? { allowed: false as const, message: "The terminal was refused: this environment has no approvals to judge it." },
+                  opened: (tab) => this.#o.panel?.show(e.id, { what: "terminal", tab }),
+                },
+              }),
               signal: signal ?? e.gone.signal,
               mayRead: async (folder) => {
                 const at = folder === undefined ? e.rootPath : await this.#o.terminals!.folder(folder);
                 return at === undefined ? { allowed: false, message: "That tab was opened in another environment's folder; its rules can't be checked here, so it wasn't read." } : mayRead(at);
               },
             });
+          if (r.display !== undefined) e.shows.put(c.tool, c.input, r.display);
           return { content: [{ type: "text", text: r.text }], isError: r.isError };
         }
         const group = this.#groupFor(e);

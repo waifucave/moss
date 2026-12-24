@@ -214,3 +214,57 @@ test.skipIf(process.platform === "win32")("a coding session finds Terminal and r
   await w.until("the second list", () => said("and-now").length === 6);
   expect(w.results("and-now")[5]).toContain("No terminal tab is open");
 });
+
+test.skipIf(process.platform === "win32")("a coding session's agent opens a terminal: the person answers its program there, and it reads what came out; outside the sandbox by the session's level", async () => {
+  const w = await engine();
+  const said = (m: string) => (w.api.asked.some((a) => a.text.includes(m)) ? w.results(m) : []);
+  const view = async (id: string) => (await app!.request("session.get", { id })).session;
+  const turnOver = (id: string) => w.until("the turn's end", async () => (await view(id)).status === "idle");
+  w.api.answer("open-the-session", { call: "Glossary", input: { load: "Terminal" } });
+  const { session: id } = await app!.request("agent.start", { backend: "moss-code", computer: "Studio", root: "home/Studio/work", prompt: "open-the-session", clientMessageId: crypto.randomUUID() });
+  await turnOver(id);
+  const first = w.api.asked.find((a) => a.text.includes("open-the-session") && a.body.tools !== undefined)!;
+  const tool = `mcp__${/mcp__(moss_[0-9a-f]+)__ListSessions/.exec(first.text)![1]}__Terminal`;
+
+  // Inside: no card, as its Bash. It goes on after the turn.
+  const line = "printf 'Which colour? '; read c; echo \"painted it $c\"; (echo x > ../outside.txt) 2>/dev/null || echo kept-inside";
+  w.api.answer("make-it-ask", { call: tool, input: { do: "open", title: "Colour", command: line } });
+  await w.ask(id, "make-it-ask");
+  await w.until("the answer to open", () => said("make-it-ask").length === 2);
+  expect(said("make-it-ask")[1]).toContain("Which colour?");
+  await turnOver(id);
+  const [tab] = (await view(id)).terminals;
+  expect(tab).toMatchObject({ title: "Colour", running: true });
+  expect((await view(id)).shows).toMatchObject({ what: "terminal", tab: tab.id });
+  // The person's window joins it and types; the agent's own words never reach it.
+  expect((await app!.request("terminal.join", { session: id, terminalId: tab.id })).data).toContain("Which colour?");
+  await app!.request("terminal.write", { terminalId: tab.id, data: "green\r" });
+  w.api.answer("what-did-i-say", { call: tool, input: { do: "read", tab: tab.id, wait_ms: 3_000 } });
+  await w.until("its end", async () => (await view(id)).terminals[0].running === false);
+  await w.ask(id, "what-did-i-say");
+  await w.until("the read", () => said("what-did-i-say").length === 3);
+  expect(said("what-did-i-say")[2]).toContain("painted it green");
+  expect(said("what-did-i-say")[2]).toContain("kept-inside");
+  await turnOver(id);
+  // The row the conversation draws.
+  expect(JSON.stringify(await w.events(id))).toContain('"label":"Opened a terminal","value":"Colour"');
+
+  // Outside, where a card is asked: the exact line, and nothing runs before the yes.
+  await app!.request("session.setLevel", { id, level: "ask" });
+  const out = "echo from-your-shell; [ -t 0 ] && echo a-real-terminal";
+  w.api.answer("outside-please", { call: tool, input: { do: "open", title: "Outside", command: out, outside: true } });
+  await w.ask(id, "outside-please");
+  let card: Record<string, any> | undefined;
+  await w.until("its card", async () => (card = (await app!.request("card.list", {})).cards[0]) !== undefined);
+  expect(card!.fields.command.code).toBe(out);
+  expect((await view(id)).terminals).toHaveLength(1);
+  await app!.request("session.interrupt", { id });
+  await turnOver(id);
+  expect((await view(id)).terminals).toHaveLength(1);
+  // Fully automatic: it runs, with no card.
+  await app!.request("session.setLevel", { id, level: "automatic", confirmed: true });
+  w.api.answer("outside-again", { call: tool, input: { do: "open", title: "Outside", command: out, outside: true } });
+  await w.ask(id, "outside-again");
+  await w.until("it ran", () => JSON.stringify(said("outside-again").at(-1) ?? "").includes("a-real-terminal"));
+  expect((await app!.request("card.list", {})).cards).toHaveLength(0);
+});

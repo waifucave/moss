@@ -1107,6 +1107,8 @@ export class DurableSessionHost implements SessionHost {
   readonly #work = new Map<string, SessionWork>();
   /** What each session's agent asked to have shown beside it (`setShows`), in memory alone. */
   readonly #shows = new Map<string, NonNullable<SessionView["shows"]>>();
+  /** The terminal tabs its agent opened (`computers/agent-terminals.ts`), in memory alone. */
+  readonly #terminals = new Map<string, NonNullable<SessionView["terminals"]>>();
   /** How far each session's exchange with other sessions has gone without the person (the loop brake): fed here as each turn of
    *  any session starts, read by both `SendMessage` tools (agents/bridge/messenger.ts, bots/tools.ts). */
   readonly depths = new ExchangeDepths();
@@ -2243,10 +2245,18 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** The session's agent asks the window to show something beside the conversation (`Panel`). */
-  setShows(id: string, o: { what: string; path?: string }): void {
+  setShows(id: string, o: { what: string; path?: string; tab?: string }): void {
     const s = this.#must(id);
     this.#shows.set(id, { ...o, n: Math.max(this.#clock.now(), (this.#shows.get(id)?.n ?? 0) + 1) });
     this.#emitView(s);
+  }
+
+  /** The terminal tabs the session's agent has open now. */
+  setTerminals(id: string, tabs: readonly { id: string; title: string; running: boolean }[]): void {
+    const s = this.#sessions.get(id);
+    if (tabs.length === 0) this.#terminals.delete(id);
+    else this.#terminals.set(id, tabs.map((t) => ({ ...t })));
+    if (s !== undefined) this.#emitView(s);
   }
 
   /** The plugins turned off for a session. */
@@ -4232,7 +4242,8 @@ export class DurableSessionHost implements SessionHost {
     const icon = this.icons.get(s.meta.id);
     const waits = s.meta.kind === "coding" ? s.queue.filter((q) => q.input.from === "user").length : 0;
     const shows = this.#shows.get(s.meta.id);
-    return { ...view, ...(shows === undefined ? {} : { shows }), ...(waits === 0 ? {} : { queued: waits }), ...structuredClone(this.#work.get(s.meta.id)), needsYou: { cards: s.cards, questions: s.questions.size }, ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...graph, ...(icon === undefined ? {} : { icon }) };
+    const terminals = this.#terminals.get(s.meta.id);
+    return { ...view, ...(shows === undefined ? {} : { shows }), ...(terminals === undefined ? {} : { terminals }), ...(waits === 0 ? {} : { queued: waits }), ...structuredClone(this.#work.get(s.meta.id)), needsYou: { cards: s.cards, questions: s.questions.size }, ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...graph, ...(icon === undefined ? {} : { icon }) };
   }
 
   #emitView(s: Hosted): void {

@@ -28,7 +28,7 @@ export interface ExecWiring {
 }
 
 /** MOSS's exec tools for the daemon. */
-export function mossExecToolsFor(w: ExecWiring): MossExecTools {
+export function mossExecToolsFor(w: ExecWiring): MossExecTools & { /** How a session's command is started here, under its own sandbox. */ local: LocalStarter } {
   const temps = new Map<string, string>();
   const tempOf = (session: string): string => {
     let dir = temps.get(session);
@@ -66,6 +66,7 @@ export function mossExecToolsFor(w: ExecWiring): MossExecTools {
     ...(w.log === undefined ? {} : { log: w.log }),
   });
   return {
+    local,
     exec_command: (s, i, sig) => tools.exec_command(s, i, sig),
     write_stdin: (s, i, sig) => tools.write_stdin(s, i, sig),
     apply_patch: (s, i, sig) => tools.apply_patch(s, i, sig),

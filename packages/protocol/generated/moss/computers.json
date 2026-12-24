@@ -18534,6 +18534,73 @@
         "additionalProperties": false
       }
     },
+    "terminal.join": {
+      "doc": "Shows a terminal tab the session's agent opened (`SessionView.terminals`): what it said so far, and from then on its output as `terminal_output`; the person types into it, stops it and closes it by the calls their own terminals take.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "layer"
+      ],
+      "capability": "terminal",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "terminalId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "session",
+          "terminalId"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "string",
+            "maxLength": 1000000
+          },
+          "exited": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "code"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "additionalProperties": false
+      }
+    },
     "terminal.write": {
       "doc": "What lane E's runtime derived from the user's key presses or a paste in the terminal panel.",
       "owner": "J",

@@ -150,7 +150,7 @@ export const API_CALLS = {
   /** Components only: the person's explicit give-back of a tab they took over. */
   "browser.giveBack": { capability: "browser", where: "ui" },
   /** Components only, of the bundled `moss` tree: what reaches a terminal the runtime derives from trusted events. */
-  "terminal.open": { capability: "terminal", where: "ui" }, "terminal.input": { capability: "terminal", where: "ui" },
+  "terminal.open": { capability: "terminal", where: "ui" }, "terminal.join": { capability: "terminal", where: "ui" }, "terminal.input": { capability: "terminal", where: "ui" },
   "terminal.onData": { capability: "terminal", where: "ui" }, "terminal.resize": { capability: "terminal", where: "ui" },
   "terminal.close": { capability: "terminal", where: "ui" },
   /** Components only (a layer's own frames in a bot's tab or filling a sidebar or bar spot): the window itself. The reads answer where it is; the acts
