@@ -1,5 +1,5 @@
-// A coding session with open tasks, after the engine was stopped and started: its task list is the one it had (agent SDK 0.0.127). A whole engine, against
-// a stand-in for Anthropic that answers as the row says.
+// A coding session with open tasks, after the engine was stopped and started, and after it moved to another environment: its task list is the one it
+// had (agent SDK 0.0.127). Whole engines, against a stand-in for Anthropic that answers as the row says.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,13 +13,12 @@ import { MemoryNetwork } from "../../src/links/memory-wire";
 import { ANTHROPIC_CREDENTIAL_SECRET_NAME } from "../../src/runtime-sdk/keychain";
 
 setDefaultTimeout(60_000);
-let daemon: RunningDaemon | undefined;
-let app: Awaited<ReturnType<typeof appConn>> | undefined;
+interface Engine { daemon: RunningDaemon; app: Awaited<ReturnType<typeof appConn>>; stop(): Promise<void> }
+const running = new Set<Engine>();
 let root: string | undefined;
 let server: ReturnType<typeof Bun.serve> | undefined;
 afterEach(async () => {
-  app?.close(); app = undefined;
-  await daemon?.stop(); daemon = undefined;
+  for (const e of [...running]) await e.stop();
   await server?.stop(true); server = undefined;
   if (root !== undefined) rmSync(root, { recursive: true, force: true });
 });
@@ -43,7 +42,6 @@ async function appConn(path: string, token: string) {
   await request(METHODS.hello, { protocolVersion: MOSS_PROTOCOL_VERSION, role: "app", token, clientName: "resumed-tasks-test", features: [] });
   return { request, close: () => socket.end() };
 }
-
 
 type Block = { type: string; text?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown; is_error?: boolean };
 interface Asked { body: { system?: unknown; tools?: { name: string; defer_loading?: boolean }[]; messages: { role: string; content: string | Block[] }[] }; text: string }
@@ -78,50 +76,86 @@ function anthropic(): { url: string; asked: Asked[]; answer(mark: string, ...ans
   return { url: `http://127.0.0.1:${server.port}`, asked, answer: (mark, ...answers) => void scripts.set(mark, answers) };
 }
 
-
-test("a coding session with open tasks has its list again after the engine was stopped and started", async () => {
-  const api = anthropic();
-  root = realpathSync(mkdtempSync(join(tmpdir(), "moss-resumed-tasks-")));
-  const home = join(root, "Studio");
+/** An environment on a home of its own; the answer starts its engine, again after each stop. */
+async function environment(name: string, net: MemoryNetwork, api: { url: string }): Promise<() => Promise<Engine>> {
+  const home = join(root!, name), userHome = join(root!, `${name}-user`);
   mkdirSync(home, { recursive: true });
-  mkdirSync(join(root, "Studio-user", "work"), { recursive: true });
+  mkdirSync(join(userHome, "work"), { recursive: true });
   writeFileSync(join(home, "settings.json"), JSON.stringify({ schemaVersion: 3, provider: { model: "anthropic/claude-opus-5-5", reasoningEffort: "medium" }, setup: { defaultMoved: true }, providers: { anthropic: { baseUrl: api.url } } }));
-  const secrets = new FileSecretStore(join(root, "secrets.json"));
+  const secrets = new FileSecretStore(join(home, "secrets.json"));
   await writeCredentialMaterial(secrets, ANTHROPIC_CREDENTIAL_SECRET_NAME, { kind: "api-key", key: "dummy" });
-  const net = new MemoryNetwork();
   // The engine's own secrets (its device key), kept over the restart as a keychain keeps them.
   const contractSecrets = new MossSecretStore({ home, values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } });
-  const boot = async () => {
-    daemon = await startDaemon({
+  return async () => {
+    const daemon = await startDaemon({
       home, secrets, contractSecrets, appPeer: "none",
-      links: { wire: (k: { publicKey: never }) => net.endpoint(k.publicKey), handshake: null, publicTime: null, mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio" } } as never,
-      parts: { userHome: join(root!, "Studio-user") },
+      links: { wire: (k: { publicKey: never }) => net.endpoint(k.publicKey), handshake: null, publicTime: null, mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name } } as never,
+      parts: { userHome },
     });
     await daemon.mossParts.ready;
-    app = await appConn(daemon.socketPath!, readFileSync(join(home, "run", "app.token"), "utf8"));
+    const app = await appConn(daemon.socketPath!, readFileSync(join(home, "run", "app.token"), "utf8"));
+    const e: Engine = { daemon, app, stop: async () => { running.delete(e); app.close(); await daemon.stop(); } };
+    running.add(e);
+    return e;
   };
-  await boot();
-  const turnEnds = async (id: string) => ((await app!.request("session.history", { id, limit: 500 })).events as { type: string }[]).filter((e) => e.type === "turn_completed").length;
-  const ended = async (id: string, turns: number) => { for (let i = 0; i < 400; i++) { if (await turnEnds(id) >= turns) return; await Bun.sleep(50); } throw new Error(`turn ${turns} did not end`); };
-  /** What the session's last call was answered. */
-  const lastResult = () => {
-    const blocks = api.asked.filter((a) => a.text.includes("tool_result")).at(-1)!.body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === "tool_result");
-    const c = blocks.at(-1)!.content;
-    return typeof c === "string" ? c : (c as Block[]).map((b) => b.text ?? "").join("");
-  };
+}
 
+const until = async (what: string, f: () => Promise<boolean> | boolean) => { for (let i = 0; i < 600; i++) { if (await f()) return; await Bun.sleep(50); } throw new Error(`timed out: ${what}`); };
+const ended = (e: Engine, id: string, turns: number) => until(`the end of turn ${turns}`, async () => ((await e.app.request("session.history", { id, limit: 500 })).events as { type: string }[]).filter((x) => x.type === "turn_completed").length >= turns);
+const say = (e: Engine, id: string, text: string) => e.app.request("session.send", { id, message: { text, clientMessageId: crypto.randomUUID() } });
+
+/** A session on `e` that made two tasks, and its list as its agent was told it. */
+async function withTasks(e: Engine, api: ReturnType<typeof anthropic>): Promise<{ session: string; before: string }> {
   api.answer("make-the-tasks", { call: "TaskCreate", input: { subject: "Build", description: "Build it" } }, { call: "TaskCreate", input: { subject: "Ship", description: "Ship it" } }, { call: "TaskList", input: {} });
-  const session = (await app!.request("agent.start", { backend: "moss-code", computer: "Studio", root: "home/Studio/work", prompt: "make-the-tasks", clientMessageId: crypto.randomUUID() })).session as string;
-  await ended(session, 1);
-  const before = lastResult();
+  const session = (await e.app.request("agent.start", { backend: "moss-code", computer: "Studio", root: "home/Studio/work", prompt: "make-the-tasks", clientMessageId: crypto.randomUUID() })).session as string;
+  await ended(e, session, 1);
+  const before = lastResult(api);
   expect(before).toContain("Build");
   expect(before).toContain("Ship");
+  return { session, before };
+}
+/** What the session's last call was answered. */
+function lastResult(api: { asked: Asked[] }): string {
+  const blocks = api.asked.filter((a) => a.text.includes("tool_result")).at(-1)!.body.messages.flatMap((m) => (Array.isArray(m.content) ? m.content : [])).filter((b) => b.type === "tool_result");
+  const c = blocks.at(-1)!.content;
+  return typeof c === "string" ? c : (c as Block[]).map((b) => b.text ?? "").join("");
+}
+const fresh = () => { root = realpathSync(mkdtempSync(join(tmpdir(), "moss-resumed-tasks-"))); return { api: anthropic(), net: new MemoryNetwork() }; };
 
-  app!.close();
-  await daemon!.stop();
-  await boot();
+test("a coding session with open tasks has its list again after the engine was stopped and started", async () => {
+  const { api, net } = fresh();
+  const boot = await environment("Studio", net, api);
+  const first = await boot();
+  const { session, before } = await withTasks(first, api);
+  await first.stop();
+  const again = await boot();
   api.answer("what-is-open", { call: "TaskList", input: {} });
-  await app!.request("session.send", { id: session, message: { text: "what-is-open", clientMessageId: crypto.randomUUID() } });
-  await ended(session, 2);
-  expect(lastResult()).toBe(before);
+  await say(again, session, "what-is-open");
+  await ended(again, session, 2);
+  expect(lastResult(api)).toBe(before);
+});
+
+test("moved to another environment it has its list there, with the engine it came from stopped", async () => {
+  const { api, net } = fresh();
+  const studio = await (await environment("Studio", net, api))(), laptop = await (await environment("Laptop", net, api))();
+  const { qr } = await studio.app.request("device.pair.begin", {});
+  await laptop.app.request("device.pair.join", { code: qr });
+  const broker = studio.daemon.mossParts.broker()!;
+  await until("the card", () => broker.cards().length === 1);
+  const card = broker.cards()[0]!;
+  await broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: Date.now() } }, { role: "app" });
+  await until("both listed", async () => (await laptop.app.request("device.list", {})).devices.length === 2);
+  const { session, before } = await withTasks(studio, api);
+  const stands = async (state: string) => { let s: { state: string; why?: string } | null = null; await until(`the move ${state}`, async () => { s = (await studio.app.request("session.moveStatus", { id: session })) as never; if (s?.state === "failed") throw new Error(s.why); return s?.state === state; }); };
+  await studio.app.request("session.move", { id: session, computer: "Laptop", ask: false });
+  await stands("ready");
+  await studio.app.request("session.moveGo", { id: session, take: [] });
+  await stands("done");
+  await studio.stop();
+  // (Its agent looks around there first.)
+  await ended(laptop, session, 2);
+  api.answer("what-is-open", { call: "TaskList", input: {} });
+  await say(laptop, session, "what-is-open");
+  await ended(laptop, session, 3);
+  expect(lastResult(api)).toBe(before);
 });
