@@ -80,6 +80,17 @@
   --bar-channels: 255 255 255;
   --bar-blur: 24px;
   --bar-h: 64px;
+  /* Glass over the page, and what stands on it. */
+  --glass-fill: rgb(255 255 255 / 62%);
+  --glass-rim: rgb(0 0 0 / 7%);
+  --glass-light: rgb(255 255 255 / 85%);
+  --glass-shadow: 0 2px 12px rgb(0 0 0 / 7%);
+  --mark-fill: rgb(116 116 128 / 14%);
+  --alert: #B5470B;
+  --tab-rim: color-mix(in srgb, #000 8%, var(--list-bg));
+  --badge: rgb(0 0 0 / 85%);
+  --badge-on: #000000;
+  --on-badge: #FFFFFF;
   /* The strip's width (HostRail.swift), and the side panel's (edges.tsx PANEL_DEFAULT): the window sets the one a drag on its edge kept. */
   --list-w: 76px;
   --panel-w: 340px;
@@ -136,6 +147,12 @@
     --scrim: rgba(0, 0, 0, 0.45);
     --bar-tint: #000000FC;
     --bar-channels: 0 0 0;
+    --glass-fill: rgb(38 38 38 / 58%);
+    --glass-rim: rgb(255 255 255 / 13%);
+    --glass-light: rgb(255 255 255 / 10%);
+    --glass-shadow: 0 2px 14px rgb(0 0 0 / 40%);
+    --mark-fill: rgb(118 118 128 / 30%);
+    --tab-rim: color-mix(in srgb, #FFF 16%, var(--list-bg));
     color-scheme: dark;
   }
 }
@@ -299,7 +316,7 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .found.is-on { background: var(--selected); }
 .finder__list > .found:is(:hover, .is-on)::before, .finder__list > .found:is(:hover, .is-on) + .found::before { opacity: 0; }
 .found__text { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.found__text > *, .found__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.found__text > *, .found__name { min-width: 0; overflow: hidden; white-space: nowrap; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 .found__head { display: flex; justify-content: space-between; gap: 8px; }
 .found__head b { font-weight: 600; }
 .found__text > .found__said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; color: var(--muted); font-size: 15px; line-height: 1.35; }
@@ -750,8 +767,6 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 
 /* ---- As on the iPad: the bot's head over the conversation with no bar, round glass buttons, full bubbles, the message box a pill,
    and the bot's three pages in a row at the foot (BotTop.swift, ConversationScreen.swift, ComposerView.swift, PhoneTabRow.swift). ---- */
-:root { --glass-fill: rgb(255 255 255 / 62%); --glass-rim: rgb(0 0 0 / 7%); --glass-light: rgb(255 255 255 / 85%); --glass-shadow: 0 2px 12px rgb(0 0 0 / 7%); --mark-fill: rgb(116 116 128 / 14%); --alert: #B5470B; }
-@media (prefers-color-scheme: dark) { :root { --glass-fill: rgb(38 38 38 / 58%); --glass-rim: rgb(255 255 255 / 13%); --glass-light: rgb(255 255 255 / 10%); --glass-shadow: 0 2px 14px rgb(0 0 0 / 40%); --mark-fill: rgb(118 118 128 / 30%); } }
 .conversation[hidden] { display: none; }
 .conversation[data-floating] { --bar-h: 68px; --portrait-overhang: 34px; }
 .conversation[data-floating] > .cl-title-tone { display: none; }
@@ -769,9 +784,9 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 /* It reaches over the button to the end while that is there. */
 .conversation:has(> .jump:not([data-gone])) > .soft-edge--foot { height: calc(var(--cl-dock-height, 70px) + 50px); }
 .soft-edge > i, .soft-edge::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-.soft-edge > i:nth-child(1) { backdrop-filter: blur(1px); mask-image: linear-gradient(var(--in), transparent, rgb(0 0 0 / 55%) 10px, rgb(0 0 0 / 70%) 26px, rgb(0 0 0 / 80%) 48px, #000 72px); }
+.soft-edge > i:nth-child(1) { backdrop-filter: blur(1px); mask-image: linear-gradient(var(--in), transparent, rgb(0 0 0 / 55%) 10px, rgb(0 0 0 / 70%) 26px, rgb(0 0 0 / 80%) 48px, black 72px); }
 .soft-edge > i:nth-child(2) { backdrop-filter: blur(2.2px); mask-image: linear-gradient(var(--in), transparent 22px, rgb(0 0 0 / 56%) 54px, rgb(0 0 0 / 77%) 72px, rgb(0 0 0 / 84%) 90px); }
-.soft-edge > i:nth-child(3) { backdrop-filter: blur(16px); opacity: var(--wide); mask-image: linear-gradient(var(--in), transparent 8px, rgb(0 0 0 / 25%) 36px, rgb(0 0 0 / 58%) 60px, rgb(0 0 0 / 94%) 90px, #000 110px); }
+.soft-edge > i:nth-child(3) { backdrop-filter: blur(16px); opacity: var(--wide); mask-image: linear-gradient(var(--in), transparent 8px, rgb(0 0 0 / 25%) 36px, rgb(0 0 0 / 58%) 60px, rgb(0 0 0 / 94%) 90px, black 110px); }
 .soft-edge::after { opacity: var(--pale); background: linear-gradient(var(--in), transparent, color-mix(in srgb, var(--bg) 8%, transparent) 10px, color-mix(in srgb, var(--bg) 38%, transparent) 36px, color-mix(in srgb, var(--bg) 70%, transparent) 60px, color-mix(in srgb, var(--bg) 95%, transparent) 90px, var(--bg) 110px); }
 .conversation:has(.card) > .soft-edge, .messages[data-at-start] ~ .soft-edge--top, .messages[data-at-end] ~ .soft-edge--foot { display: none; }
 .conversation[data-floating] > .cl-conversation-edge { visibility: hidden; }
@@ -794,7 +809,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .round-button:active { scale: 1.06; }
 /* A dot, never a number; the bell is cut out round it, so the ground shows as its rim. */
 .bell__sign { position: relative; display: grid; }
-.bell__sign[data-new] svg { mask-image: radial-gradient(circle at 86% 17%, transparent 27%, #000 29.5%); }
+.bell__sign[data-new] svg { mask-image: radial-gradient(circle at 86% 17%, transparent 27%, black 29.5%); }
 .bell__sign[data-new]::after { content: ""; position: absolute; left: 86%; top: 17%; width: 36%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: var(--waiting); }
 .bell__list { position: absolute; top: 64px; right: 0; z-index: 30; box-sizing: border-box; width: 400px; max-height: min(640px, 100vh - 80px); overflow-y: auto; scrollbar-width: none; padding: 14px 10px 10px; border: 1px solid var(--line-strong); border-radius: 40px; corner-shape: superellipse(1.65); background: var(--list-bg); box-shadow: var(--float-shadow); } /* 26, continuous */
 .bell__list h2 { margin: 0 0 10px; font-size: 15px; font-weight: 600; text-align: center; }
@@ -903,7 +918,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .side__page { grid-column: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .side__head { flex: none; display: flex; align-items: center; gap: 4px; padding: 12px 0 8px 20px; }
 .side__head:has(> .rail-button:first-child) { padding-left: 8px; }
-.side__head > h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 17px; font-weight: 600; line-height: 22px; white-space: nowrap; text-overflow: ellipsis; }
+.side__head > h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 17px; font-weight: 600; line-height: 22px; white-space: nowrap; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 .side__head > .rail-button { flex: none; }
 .side__none { display: grid; justify-items: center; gap: 4px; margin: 0; padding: 40px 24px; color: var(--muted); font-size: 15px; line-height: 22px; text-align: center; }
 .side__page .screen__view--empty .ma2-none, .side__page .ma2-none > span { max-width: none; font: inherit; }
@@ -966,7 +981,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 /* No room for it beside the buttons. */
 @container composer (width < 440px) { .composer__box > .composer__line { display: none !important; } }
 .composer__box:has(> .composer__line) > textarea:focus::placeholder { color: transparent !important; }
-.composer__box > textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.composer__box > textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: clip; }
 
 /* Send is in the bot's colour, as the person's own bubbles. */
 .conversation[data-floating] .composer__box > .send { background: var(--user-bg); color: var(--user-text); }
@@ -1029,15 +1044,13 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
    running out into the page's edge; the others are words on the bar, with a rounded fill off the page under the pointer. The row stands on
    the page's upper edge (inside the page's box, so it goes where the page goes), clear of its round corners and of the bell. ---- */
 /* The page's rim as it stands on the bar, solid: the tab's lies on it and must not darken it. */
-:root { --tab-rim: color-mix(in srgb, #000 8%, var(--list-bg)); }
-@media (prefers-color-scheme: dark) { :root { --tab-rim: color-mix(in srgb, #FFF 16%, var(--list-bg)); } }
 @media (prefers-contrast: more) { :root { --tab-rim: var(--muted); } }
 .middle:has(> .top-tabs) { overflow: visible; }
 .top-tabs { position: absolute; bottom: calc(100% - 1px); left: var(--page-radius); right: 72px; z-index: 4; display: flex; gap: 4px; height: 42px; box-sizing: border-box; padding: 1px var(--foot) 0; scroll-padding-inline: var(--foot); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-app-region: no-drag; animation: top-tabs-edges linear both; animation-timeline: scroll(self inline); }
 /* The row fades where more of it is; the tab in front is always scrolled clear of that. */
 @property --more-before { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --more-after { syntax: "<length>"; inherits: false; initial-value: 0px; }
-.top-tabs { mask-image: linear-gradient(90deg, transparent, #000 var(--more-before), #000 calc(100% - var(--more-after)), transparent); }
+.top-tabs { mask-image: linear-gradient(90deg, transparent, black var(--more-before), black calc(100% - var(--more-after)), transparent); }
 @keyframes top-tabs-edges { 0% { --more-before: 0px; --more-after: 20px; } 1% { --more-before: 20px; --more-after: 20px; } 99% { --more-before: 20px; --more-after: 20px; } 100% { --more-before: 20px; --more-after: 0px; } }
 /* With the right sidebar open the page begins at the window's edge, under the window's dots, and ends before the bell. */
 .window[data-side] .top-tabs { left: 70px; right: var(--page-radius); }
@@ -1100,8 +1113,8 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 /* Beside the cross, not under it. */
 .staged__open > .file-tile { padding: 9px 11px 0 0; }
 .staged__remove { flex: none; display: grid; place-items: center; padding: 0; border: 0; }
-.staged__item > .staged__remove { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 50%; background: rgb(0 0 0 / 85%); color: #FFF; }
-.staged__item > .staged__remove:hover { background: #000; }
+.staged__item > .staged__remove { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 50%; background: var(--badge); color: var(--on-badge); }
+.staged__item > .staged__remove:hover { background: var(--badge-on); }
 /* What the person attaches is a square, a picture or a file's sign, in the box and when it is sent. */
 .file-tile { display: grid; place-items: center; box-sizing: border-box; background: linear-gradient(var(--file-bg), var(--file-bg)), var(--surface); color: var(--file-text); }
 .sent-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }

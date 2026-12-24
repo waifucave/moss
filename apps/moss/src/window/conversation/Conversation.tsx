@@ -17,7 +17,7 @@ import { CodeBlock, OWN } from "./CodeBlock";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { galleryFiles } from "../../shared/basic-reply";
 import { BasicReply } from "./BasicReply";
-import { MessageMenu, Reactions, useHeld } from "./MessageMenu";
+import { MessageMenu, Reactions, keepsReplies, useHeld } from "./MessageMenu";
 import { ThreadMotion } from "./threadMotion";
 import { inALine, rootOf, threadOf } from "./threads";
 import { draws, rowBlocks, type RowBlock } from "./rowBlocks";
@@ -53,7 +53,7 @@ import { BubblePace } from "./bubblePace";
 import { shine, writing, written, writtenWidth } from "./writtenStep";
 
 /** What stays where it is while someone is at it: an open question, and a card that waits for them. */
-const HELD = '[data-kind="question"][data-state="pending"], [data-card]';
+const HELD = '[data-question-state="pending"], [data-card]';
 /** How close to the top (in pixels) a scroll starts reading the page before. */
 const OLDER_AT = 600;
 /** Pages read in a row for one bubble at most, when the engine's pages hold no bubble (only tool events). */
@@ -485,7 +485,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
         </p> : null) : state === "ready" && props.onNeedModel ? <p className="messages__note" data-setup-recovery>
           I need a model to reply. <button className="text-button" type="button" onClick={props.onNeedModel}>Choose a provider</button>
         </p> : state === "ready" && messages.length === 0 ? <p className="messages__note">Say hello to {props.bot.name}.</p> : null}
-        <OpenThread.Provider value={openThread}><Before take={take}>{timeline}</Before></OpenThread.Provider>
+        <OpenThread.Provider value={keepsReplies() ? openThread : undefined}><Before take={take}>{timeline}</Before></OpenThread.Provider>
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.compact ? props.cards.map(c => c === comparison ? null : <CardFrame key={c.id} card={c} />) : null}
         {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} /> : null}
@@ -576,14 +576,14 @@ function withReplies(messages: Shown[]): Shown[] {
   const by = new Map(messages.map((m) => [m.id, m]));
   return messages.map((m) => { const to = m.replyTo === undefined ? undefined : by.get(m.replyTo); return to === undefined ? m : sameAs(m, { ...m, quotes: inALine(to) }); });
 }
-/** Opens the thread a message is in. */
-/** The person's own reactions, by piece. The design only: no engine keeps them yet. */
+/** The person's own reactions, by piece: offered only where the environment keeps them (`keepsReplies`). */
 const OwnReactions = createContext<{ all: Readonly<Record<string, string>>; remove: (key: string) => void }>({ all: {}, remove: () => {} });
+/** Opens the thread a message is in; none where the environment keeps no threads. */
 const OpenThread = createContext<((message: string) => void) | undefined>(undefined);
 /** The message a reply answers, small and grey over it, with an arrow to it. A press opens their thread. */
 function ReplyLine({ of, children }: { of: string; children: string }) {
   const open = useContext(OpenThread);
-  return <button type="button" className="said-quote" title="Show the thread" aria-label={`Reply to: ${children}. Show the thread`} disabled={open === undefined} onClick={() => open?.(of)}><span>{children}</span></button>;
+  return <button type="button" className="said-quote" title={open === undefined ? undefined : "Show the thread"} aria-label={`Reply to: ${children}${open === undefined ? "" : ". Show the thread"}`} disabled={open === undefined} onClick={() => open?.(of)}><span>{children}</span></button>;
 }
 
 /** One thread over the conversation, its messages back to back over the message box, which answers in it. They come from where they stand in the
@@ -765,7 +765,6 @@ const Bubble = memo(function Bubble(props: { m: Shown; /** The time over it, whe
   const files = claimed?.size ? m.files?.filter(f => !(f.preview && f.kind === "image" && f.n && claimed.has(f.n))) : m.files;
   if (m.takenBack === true) return <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id}><div className="bubble-gone">{m.from === "user" ? "You" : props.askerName} took this message back</div></div>;
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
-  if (m.from === "report" && m.report !== undefined) return <ReportCard m={m} />;
   if (m.from === "note" && props.bot !== undefined) return <FailedNote text={m.text} bot={props.bot} />;
   if (m.from === "note") return <p className={`note${m.routineFailed === true ? " note--failed" : ""}`} data-bubble="note" {...(m.routineFailed === true ? { "data-routine-failed": "" } : {})}>{m.text}{m.command !== undefined ? <> <code className="note__command" data-note-command style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace", wordBreak: "break-all" }}>{m.command}</code></> : null}<DeliveryMark delivery={m.delivery} /></p>;
   return (<>
@@ -808,35 +807,6 @@ function PersonAnswer({ m }: { m: Message }) {
       {several === undefined ? m.text : several.map((a, i) => <span key={i} className="bubble__pair"><small className="bubble__quoted" data-quoted>{a.question}</small>{a.answer}</span>)}
     </div>
   </>;
-}
-
-/** Text past this many characters or lines starts folded to a few lines, with "Show all" under it. */
-const FOLD_CHARS = 600;
-const FOLD_LINES = 8;
-
-/** A report or message from someone else (a coding agent, another bot, a session, a plugin): a small card with its title, and its
- *  words under it, folded when long. Never a tool call, never the person's bubble. MOSS Code's event look, as its styles give it. */
-function ReportCard(props: { m: Message }) {
-  const { m } = props;
-  const r = m.report!;
-  const [open, setOpen] = useState(false);
-  const long = m.text.length > FOLD_CHARS || m.text.split("\n").length > FOLD_LINES;
-  const body = r.markdown ? <div className="cl-conv-md"><MarkdownText text={m.text} onOpenLink={openLink} /></div> : <div className="cl-conv-event__plain">{m.text}</div>;
-  return (
-    <section className="cl-conv-event report" style={{ alignSelf: "flex-start", maxWidth: "min(620px, 78%)", margin: "6px 0" }} data-kind="agent-report" data-bubble="report" data-tone={r.tone} {...(r.tone === "bad" ? { "data-status": "failed" } : {})}>
-      <header className="cl-conv-event__head">
-        <span className="cl-conv-event__title" data-report-title>{r.title}</span>
-        <span className="cl-conv-event__facts">{shortTime(m.at)}</span>
-      </header>
-      {m.text.trim() === "" ? null : long ? (
-        <div className="cl-conv-fold cl-conv-event__body" data-report-body {...(open ? { "data-open": "" } : {})}>
-          <div className="cl-conv-fold__body">{body}</div>
-          <button type="button" className="cl-conv-fold__toggle" aria-expanded={open} data-report-toggle onClick={() => setOpen((o) => !o)}>{open ? "Show less" : "Show all"}</button>
-        </div>
-      ) : <div className="cl-conv-event__body" data-report-body>{body}</div>}
-      <DeliveryMark delivery={m.delivery} />
-    </section>
-  );
 }
 
 /** A link of a bot's reply: main opens it in the person's browser after their click (http, https or mailto only). */

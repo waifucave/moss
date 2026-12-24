@@ -1,5 +1,5 @@
 // The person's round button at the strip's foot, and the small menu it opens: where the bots run, the engine's notices, the Plugins
-// page and Settings. What can't wait shows on the button itself: how many notices are unseen, and a bolt while the environment that
+// page and Settings. How many notices are unseen is in the button's words (the bell shows it), and it wears a bolt while the environment that
 // runs the bots can't be reached.
 import { useRef, useState, type KeyboardEvent } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";

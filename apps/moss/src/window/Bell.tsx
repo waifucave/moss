@@ -41,7 +41,7 @@ export function Bell({ notices, cards, bots }: { notices?: MossView["notices"]; 
   };
   return (
     <div className="bell" ref={box}>
-      <button type="button" className="round-button" aria-label={count > 0 ? `${count} need you` : "Notifications"} title="Notifications" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="round-button" aria-label={count > 0 ? `Notifications, ${count} new` : "Notifications"} title="Notifications" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="bell__sign" data-new={count > 0 || undefined}><MossIcon name="bell" size={22} /></span>
       </button>
       {open ? (

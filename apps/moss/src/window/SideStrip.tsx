@@ -35,6 +35,8 @@ export function SideStrip(now: {
   onAt: (to: SideEntry | undefined) => void; onFile: (file: Attachment | undefined) => void; onWide: (wide: boolean) => void; onSettings: () => void;
   /** Opens one plugin in Settings. */
   onPlugin: (id: string) => void;
+  /** Moves when the routines may have changed. */
+  readAgain?: number;
   /** Opens a file of the bot's own folder elsewhere than in the strip. */
   onHomeFile?: (path: string) => void;
 }) {
@@ -68,7 +70,7 @@ export function SideStrip(now: {
             : shown.id === "files" ? <FileList bot={bot} files={props.files} onFile={props.onFile} {...(props.onHomeFile !== undefined ? { onHomeFile: props.onHomeFile } : {})} />
             : shown.id === "plugins" ? <Plugins onPlugin={props.onPlugin} />
             : shown.id === "agents" ? <Agents key={bot.id} bot={bot} />
-            : shown.id === "routines" ? <Routines front bot={bot} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} />
+            : shown.id === "routines" ? <Routines front bot={bot} {...(now.cardsKey !== undefined ? { cardsKey: now.cardsKey } : {})} {...(now.readAgain !== undefined ? { readAgain: now.readAgain } : {})} />
             : panel(shown.id === "environment" ? ENVIRONMENT_SCREEN : shown.id)}
         </section>
       ) : null}
@@ -96,12 +98,13 @@ function FileList({ bot, files, onFile, onHomeFile }: { bot: BotRow; files: read
     </button></li>))}</ul><BotHome key={bot.id} bot={bot.id} title={`${bot.name}'s folder`} {...(onHomeFile !== undefined ? { onFile: onHomeFile } : {})} /></div>;
 }
 
+const MOVED = "It couldn’t be opened. It may have been moved.";
 /** A file as far as it can be shown here: the picture the engine made of it. The whole of it opens in its own app. */
 export function FileView({ bot, file, bare }: { bot: string; file: Attachment; /** Without the two buttons under it: its page has them. */ bare?: boolean }) {
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string>();
   const act = (action: "open" | "reveal"): void => {
     if (file.seq === undefined || file.n === undefined) return;
-    void bridge().openReplyFile?.(bot, file.seq, file.n, action).then((r) => setFailed(!r.ok), () => setFailed(true));
+    void bridge().openReplyFile?.(bot, file.seq, file.n, action).then((r) => setFailed(r.why ?? (r.ok ? undefined : MOVED)), () => setFailed(MOVED));
   };
   return (
     <div className="side__file">
@@ -111,7 +114,7 @@ export function FileView({ bot, file, bare }: { bot: string; file: Attachment; /
       {file.n === undefined || bare === true ? null : <footer>
         <button type="button" className="side__do" onClick={() => act("open")}>Open</button>
         <button type="button" className="side__do" onClick={() => act("reveal")}>Show in folder</button>
-        {failed ? <p role="alert">It couldn’t be opened. It may have been moved.</p> : null}
+        {failed !== undefined ? <p role="alert">{failed}</p> : null}
       </footer>}
     </div>
   );
@@ -122,7 +125,7 @@ function Plugins({ onPlugin }: { onPlugin: (id: string) => void }) {
   const [plugins, setPlugins] = useState<readonly PluginRow[] | "unknown">();
   useEffect(() => { let live = true; void bridge().plugins().then((p) => { if (live) setPlugins("waiting" in p ? "unknown" : p); }, () => { if (live) setPlugins("unknown"); }); return () => { live = false; }; }, []);
   if (plugins === undefined) return null;
-  if (plugins === "unknown") return <None>Your computer can’t be reached right now.</None>;
+  if (plugins === "unknown") return <None>Your environment can’t be reached right now.</None>;
   if (plugins.length === 0) return <None>What you add in Settings shows up here.</None>;
   return <ul className="side__list">{plugins.map((p) => (
     <li key={p.id}><button type="button" onClick={() => onPlugin(p.id)}>
@@ -148,7 +151,7 @@ function Agents({ bot }: { bot: BotRow }) {
     return () => { live = false; clearInterval(again); };
   }, [bot.id, bot.mood]);
   if (agents === undefined) return null;
-  if (agents === "unknown") return <None>Your computer can’t be reached right now.</None>;
+  if (agents === "unknown") return <None>Your environment can’t be reached right now.</None>;
   if (agents.length === 0) return <None>When {bot.name} hands work to a coding agent, you can follow it here.</None>;
   return <ul className="side__list">{agents.map((a) => (
     <li key={a.id}><button type="button" onClick={() => { setFailed(undefined); void (bridge().openCodingSession?.(a.id) ?? Promise.resolve(false)).then((ok) => { if (!ok) setFailed(a.id); }, () => setFailed(a.id)); }}>

@@ -44,7 +44,7 @@ export function BotLook({ bot, rev, aside, onClose }: { bot: BotRow; /** Moves w
         <div className="bot-look__page">
           <Face name={now} {...(face !== undefined ? { face } : {})} mood={bot.mood} size={96} surface="page" />
           <input className="bot-look__name" value={name} maxLength={80} aria-label="The bot's name" onChange={(e) => setName(e.target.value)} />
-          {rec === "waiting" ? <p role="status">Its look shows once your computer answers.</p>
+          {rec === "waiting" ? <p role="status">Its look shows once your environment answers.</p>
             : <FacePicker name={now} {...(face !== undefined ? { face } : {})} onPick={(f) => void edit({ face: f })} />}
           {failed ? <p role="alert">It couldn’t be saved. Try again.</p> : null}
         </div>

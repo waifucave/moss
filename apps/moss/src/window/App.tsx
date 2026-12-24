@@ -239,6 +239,9 @@ export function App() {
   // The strip: every card the router placed in this window that this conversation doesn't draw.
   // On the Mac another bot's stands behind the bell, as on the iPad.
   const stripCards = shownView.cards.filter((c) => !inConversation.includes(c) && !(MAC && c.bot !== undefined && c.own !== true));
+  // The bell has what waits and stands nowhere on the page: not the card in the message box, which asks one at a time.
+  const boxed = inConversation.find((c) => c.own !== true);
+  const bellCards = shownView.cards.filter((c) => c !== boxed && c.own !== true && !stripCards.includes(c));
   const guideAside = shownView.cards.length > 0 || shownView.setupWaits === true;
   // Settings and a bot's panel step aside only for a card that arrived while they were open (most often one they asked
   // for: a level, a device, a deletion), never for the cards already waiting when the person opened them.
@@ -288,7 +291,7 @@ export function App() {
   const onListening = useCallback((on: boolean) => {
     setListeningBot((cur) => (on ? botId : cur === botId ? undefined : cur));
   }, [botId]);
-  const corner = <><Bell notices={shownView.notices} cards={shownView.cards} bots={shownView.bots} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>;
+  const corner = <><Bell notices={shownView.notices} cards={bellCards} bots={shownView.bots} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>;
   if (typeof __MOSS_TEST_BUILD__ === "string" && menuScene) {
     return <MenuPreview key={menuScene} scene={menuScene} />;
   }
@@ -350,7 +353,7 @@ export function App() {
           <HostSlot host={environmentHost.current} />
         </aside>
       ) : bot !== undefined && panel ? <SidePanel key={bot.id} environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }} bot={bot} kept={panelTabs.current} files={replyFiles?.bot === bot.id ? replyFiles.files : undefined} blocked={shownView.cards.length > 0} cardsKey={view.cards.map((c) => c.id).join(",")} readAgain={panelCloses + (view.routinesRev ?? 0)} onClose={() => setPanel(false)} onSettings={() => setBotPanel(bot.id)} /> : null}
-      {bot !== undefined ? <SideStrip open={side.open} files={replyFiles?.bot === bot.id ? replyFiles.files : []} {...(side.file !== undefined ? { file: side.file } : {})} wide={side.wide === true} onFile={(file) => { if (file !== undefined && MAC) openFile(file); else setSide((s) => ({ ...s, file })); }} {...(MAC ? { onHomeFile: (path: string) => tabs.open(homeFile(bot.id, path)) } : {})} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
+      {bot !== undefined ? <SideStrip open={side.open} readAgain={panelCloses + (view.routinesRev ?? 0)} files={replyFiles?.bot === bot.id ? replyFiles.files : []} {...(side.file !== undefined ? { file: side.file } : {})} wide={side.wide === true} onFile={(file) => { if (file !== undefined && MAC) openFile(file); else setSide((s) => ({ ...s, file })); }} {...(MAC ? { onHomeFile: (path: string) => tabs.open(homeFile(bot.id, path)) } : {})} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
         environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }}
         onAt={(at) => { setSide((s) => ({ open: true, ...(at !== undefined ? { at, wide: s.wide } : {}) })); setEnvironment((e) => at === "environment" ? { ...e, open: true, front: true } : { open: false, front: false, asked: e.asked }); }} /> : null}
       {/* Settings and a bot's panel are dialogs over the window, as in MOSS Code. A card waiting in the window comes first: they step

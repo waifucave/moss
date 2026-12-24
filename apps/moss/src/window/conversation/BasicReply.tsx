@@ -137,7 +137,7 @@ export function BasicReply({ fence, message, bot }: { fence: FenceBlock; message
   const block = parseBasicReply(fence.code);
   if (!block) return <>{fence.fallback}</>;
   // A choice from before questions had their own card: its words.
-  if (block.type === "choices") return <div className="bubble bubble--bot cl-conv-md" data-bubble="bot"><ul>{block.items.map((text, i) => <li key={i}>{text}</li>)}</ul></div>;
+  if (block.type === "choices") return <div className="bubble bubble--bot cl-conv-md" data-bubble="bot" data-part="choices"><ul>{block.items.map((text, i) => <li key={i}>{text}</li>)}</ul></div>;
   const live = fence.streaming;
   return <section className="cl-conv-ui basic-reply" data-part={block.type} data-accent={accent}
     data-ink={paint?.ink} data-light={paint?.light} data-dark={paint?.dark}>

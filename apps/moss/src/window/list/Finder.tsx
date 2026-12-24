@@ -43,7 +43,7 @@ function Excerpt({ words, q }: { words: string; q: string }) {
   if (at < 0) return <>{words}</>;
   const near = Math.max(0, at - 40), space = words.slice(near, at).indexOf(" ");
   const from = near === 0 ? 0 : space < 0 ? at : near + space + 1;
-  return <>{from > 0 ? "…" : ""}{words.slice(from, at)}<mark>{words.slice(at, at + q.length)}</mark>{words.slice(at + q.length)}</>;
+  return <>{words.slice(from, at)}<mark>{words.slice(at, at + q.length)}</mark>{words.slice(at + q.length)}</>;
 }
 
 export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTMLElement | null; onOpen: (bot: string, message?: string) => void; onClose: () => void }) {
@@ -61,7 +61,7 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
     if (!needed) return;
     let live = true;
     setReading(true);
-    void readAll(props.bots, () => live, (more) => setSaid((now) => [...now, ...more].sort((a, b) => b.m.at - a.m.at))).finally(() => { if (live) setReading(false); });
+    void readAll(props.bots, () => live, (more) => setSaid((now) => [...now, ...more].sort((a, b) => b.m.at - a.m.at))).catch(() => {}).finally(() => { if (live) setReading(false); });
     return () => { live = false; setSaid([]); };
   }, [needed]);
 
