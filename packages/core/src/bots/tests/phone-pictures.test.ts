@@ -162,7 +162,7 @@ describe("what a phone's composer offers in a session another environment keeps"
     const s = await setup({ ask: async (computer, _call, act) => { asked.push([computer, act]); if (away) throw new Error("away"); return offers; } });
     far(s);
     expect(await s.call("session.composerOffers", { id: FAR })).toEqual(offers);
-    expect(asked).toEqual([["Laptop", { method: "session.composerOffers", params: { id: FAR }, phone: true }]]);
+    expect(asked).toEqual([["Laptop", { method: "session.composerOffers", params: { id: FAR }, phone: true, by: { device: (s.phone.caller() as { device: string }).device, client: "ios" } }]]);
     away = true;
     expect(await s.call("session.composerOffers", { id: FAR })).toMatchObject({ kind: "coding", pictures: false, models: [] });
     await s.b.shutdown();

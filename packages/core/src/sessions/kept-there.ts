@@ -8,7 +8,7 @@
 // * **Told**: the keeper's settings reach the others as they change and when a link comes up. Name, pin and archive are changed on
 //   whichever computer the person is at, reachable or not, and go both ways: each with its time, the last change wins.
 import { z } from "zod";
-import { carried, MOSS_METHODS, SESSIONS_METHODS, SessionId, SessionView, type UserMessageInput } from "@waifucave/moss-protocol";
+import { carried, DeviceId, MOSS_METHODS, SESSIONS_METHODS, SessionId, SessionView, type Caller, type UserMessageInput } from "@waifucave/moss-protocol";
 import { CONTRACT_ERROR_CODES, ContractError, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
 import { MethodError, type MethodHandler } from "../rpc/handler";
 import { composerModes, type ComposerOffersDeps } from "./composer-offers";
@@ -18,13 +18,15 @@ import { Meta as HandedMetaShape } from "../agents/hand-over";
 import { NOT_CARRIED, OlderPlace } from "../agents/older-place";
 import { putThere, type PutFile } from "../agents/sent-files";
 import type { StageImageMediaType } from "../agent/stage-image";
+import type { DeviceRecord } from "../contracts/device-registry";
 import type { UserInput } from "../contracts/session-host";
 import type { FileAsk } from "./named-files";
 import { isMoveCall, moveCall, type SessionMoves } from "../agents/moves";
 
 const M = SESSIONS_METHODS;
-/** One act for the keeper. `phone`: it came from the person's phone, which may choose only what its composer offers. */
-export const KeptAct = z.object({ method: z.string().max(64), params: z.record(z.string(), z.unknown()), phone: z.literal(true).optional() });
+/** One act for the keeper. `phone`: it came from the person's phone (`by`: which one), which may do there what it may do at the environment it is
+ *  linked to, judged by the keeper's own record of that phone. */
+export const KeptAct = z.object({ method: z.string().max(64), params: z.record(z.string(), z.unknown()), phone: z.literal(true).optional(), by: z.object({ device: DeviceId, client: z.enum(["ios", "android", "web"]) }).optional() });
 export type KeptAct = z.infer<typeof KeptAct>;
 
 /** A session that has just begun there is listed here a moment later. */
@@ -145,8 +147,8 @@ export const ListChanged = z.object({ type: z.enum(["routines_changed", "code_ro
 export type ListChanged = z.infer<typeof ListChanged>;
 
 /** The keeper's side: the act on this computer's own method. */
-export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; method(name: string): MethodHandler | undefined; models?: ComposerOffersDeps["models"]; moves?: () => SessionMoves | undefined; besides?: () => Besides | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string } }, raw: unknown, device?: string): Promise<unknown> {
-  const { method, params, phone } = KeptAct.parse(raw);
+export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; method(name: string): MethodHandler | undefined; models?: ComposerOffersDeps["models"]; moves?: () => SessionMoves | undefined; besides?: () => Besides | undefined; /** This environment, and its level now. */ self?: () => { name: string; level: string }; /** This environment's record of one of the person's devices (the group's, links/one-group.ts). */ record?(device: string): Pick<DeviceRecord, "kind" | "revokedAt"> | undefined }, raw: unknown, device?: string): Promise<unknown> {
+  const { method, params, phone, by } = KeptAct.parse(raw);
   // Its move, on from here: asked about to its end, when another computer keeps it.
   if (isMoveCall(method) && phone === undefined) {
     const moves = o.moves?.();
@@ -165,13 +167,18 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   if (typeof id === "string" && (o.host.get(id)?.kind !== "coding" || !o.host.keptHere(id))) throw new ContractError("not_found", "That session isn't here.");
   // What a phone can't press at the environment it is paired with, it can't press through it either.
   if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", "This is done on a computer.");
-  const modes = typeof id === "string" && phone === true && o.models !== undefined ? composerModes((await o.models(id)).options) : [];
-  if (phone === true && method === M.sessionSetConfig.name && !modes.some((m) => m.option === params["option"] && m.id === params["value"])) throw new ContractError("refused", "this mode isn't offered");
+  // A phone this environment knows is judged here as if it were linked here: as itself, by every handler's own rule for it. (One it doesn't know yet, by
+  // what was already asked of it where it is linked and by the two rules below.)
+  const known = by === undefined ? undefined : o.record?.(by.device);
+  if (known !== undefined && (known.kind !== "phone" || known.revokedAt !== undefined)) throw new ContractError("refused", `This phone isn't one of your devices any more, so ${self?.name ?? "that environment"} takes nothing from it.`);
+  const as: Caller = by !== undefined && known !== undefined ? { kind: "user", client: by.client, device: by.device } : { kind: "user", client: "app" };
+  const modes = typeof id === "string" && phone === true && known === undefined && o.models !== undefined ? composerModes((await o.models(id)).options) : [];
+  if (phone === true && known === undefined && method === M.sessionSetConfig.name && !modes.some((m) => m.option === params["option"] && m.id === params["value"])) throw new ContractError("refused", "this mode isn't offered");
   const run = o.method(method);
   // (Still starting: as one that can't be reached yet.)
   if (run === undefined) throw new ContractError("computer_offline", "This environment isn't ready yet. Try again in a moment.");
   try {
-    const out = await run(params, { caller: { kind: "user", client: "app" }, ...(device === undefined ? {} : { from: { device, ...(phone === true ? { phone: true as const } : {}) } }) });
+    const out = await run(params, { caller: as, ...(device === undefined ? {} : { from: { device, ...(phone === true ? { phone: true as const } : {}) } }) });
     return method === M.sessionComposerOffers.name && modes.length > 0 ? { ...(out as object), modes } : out;
   } catch (err) {
     if (!(err instanceof MethodError)) throw err;
