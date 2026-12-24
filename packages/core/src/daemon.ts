@@ -38,6 +38,7 @@ import { withLocalModel } from "./local-model/bot-driver";
 import { noInternetCard } from "./local-model/card";
 import { Offline } from "./local-model/offline";
 import { keptMeanwhile } from "./local-model/meanwhile";
+import { keptConversation } from "./agents/heard";
 import { LocalModelService } from "./local-model/service";
 import { smallSession } from "./local-model/small-session";
 import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/bot-child";
@@ -6602,7 +6603,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         // The model MOSS runs itself: a bot on it, or one whose provider can't be reached, is answered by the small driver.
         const makeDriver = withEndedModels(withRetentionOffer(withLocalModel({
-          own: botDriverFactory(botDeps),
+          own: botDriverFactory({ ...botDeps, kept: (ctx) => keptConversation(side()?.host.history(ctx.sessionId) ?? []) }),
           small: botDriverFactory({ ...botDeps, small: smallSession({ home: mossHome, os: hostOs(), records: (id) => side()?.host.history(id) ?? [] }) }),
           local: localModel,
           endpointOf: endpointOfModel,

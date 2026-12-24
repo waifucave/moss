@@ -494,6 +494,7 @@ class InProcessSession implements AgentSession {
     // The root is the manager's to make, as for lane K's moss-code: a missing one is refused, never created here.
     if (!isDirectory(spec.root)) throw new ContractError("not_found", `the agent's root folder ${spec.root} isn't there`);
     const resume = spec.reattach !== undefined && await sessionKept(deps.home, spec.reattach.agentSessionId);
+    if (spec.reattach !== undefined && !resume) (spec as { begunAnew?: () => void }).begunAnew?.();
     await this.#launch(resume ? spec.reattach!.agentSessionId : undefined);
   }
 
