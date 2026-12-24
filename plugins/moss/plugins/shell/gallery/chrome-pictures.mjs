@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { captureCrossing, checkRest, compareMaterials, scrollFilm } from "./material-comparison.mjs";
+import { checkBotGlass } from "./bot-glass.mjs";
 import { ownsPosition } from "./shard.mjs";
 import { inspectIconControls } from "./icon-measures.mjs";
 
@@ -60,7 +61,8 @@ async function checkPortrait(page, theme) {
     const capsule = document.querySelector(".conversation__capsule");
     const name = capsule.getBoundingClientRect();
     const pane = document.querySelector(".conversation");
-    for (const style of [getComputedStyle(pane, "::after"), getComputedStyle(capsule.parentElement, "::before"), getComputedStyle(capsule), getComputedStyle(pane.querySelector(".conversation__who canvas"))]) {
+    // The name's capsule is glass since 2026-12-24; nothing else around the portrait is.
+    for (const style of [getComputedStyle(pane, "::after"), getComputedStyle(capsule.parentElement, "::before"), getComputedStyle(pane.querySelector(".conversation__who canvas"))]) {
       if (style.backdropFilter !== "none" || style.filter !== "none") throw new Error("Unexpected portrait blur");
     }
     const face = pane.querySelector(".conversation__who canvas").getBoundingClientRect();
@@ -175,9 +177,10 @@ export async function chromePictures(browser, site, out, shard) {
         }
         const first = rect(".messages > :first-child");
         const centre = r => r.left + r.width / 2;
-        if (bar.height !== 45 || face.width <= 36 || Math.abs(centre(face) - centre(bar)) > 1 ||
-            Math.abs(face.top + face.height / 2 - bar.bottom) > 1 || Math.abs(centre(name) - centre(bar)) > 1 ||
-            name.top <= bar.bottom || name.bottom >= first.top || document.querySelector(".conversation__who [data-mood-words]")) {
+        // The portrait stands free at the top, its name over its foot (the design of 2026-12-24; it hung from a 45px bar).
+        if (bar.height !== 68 || face.width !== 64 || Math.abs(centre(face) - centre(bar)) > 1 ||
+            Math.abs(face.top - bar.top - 4) > 1 || Math.abs(centre(name) - centre(bar)) > 1 ||
+            Math.abs(name.top - face.bottom + 10) > 1 || name.bottom >= first.top || document.querySelector(".conversation__who [data-mood-words]")) {
           throw new Error("The portrait, name and first message must clear one another at the top");
         }
       });
@@ -216,13 +219,13 @@ export async function chromePictures(browser, site, out, shard) {
       const top = document.querySelector(".conversation__head, .cl-window__bar");
       const rect = el => el.getBoundingClientRect();
       const bubble = rect(document.querySelector("[data-crossing]"));
-      const edge = document.querySelector(".cl-conversation-edge");
+      const edge = document.querySelector(app === "bot" ? ".soft-edge--foot" : ".cl-conversation-edge");
       if (bubble.top >= rect(input).top || bubble.bottom <= rect(input).top) throw new Error("Message missed the composer");
-      if (rect(top).height !== 45 || log.scrollTop <= 0) throw new Error("Expected a scrolled conversation under a 45px bar");
+      if (rect(top).height !== (app === "bot" ? 68 : 45) || log.scrollTop <= 0) throw new Error("Expected a scrolled conversation under its bar");
       // MOSS dissolves the text before its input. In MOSS Code it runs sharp and the opaque box cuts it (the owner's reference of 2026-12-23).
       const after = getComputedStyle(edge, "::after"), before = getComputedStyle(edge, "::before");
       if (getComputedStyle(edge).backgroundImage !== "none") throw new Error("Expected no paint on the edge itself");
-      if (app === "bot" ? !after.backdropFilter.includes("blur") : after.backdropFilter !== "none" || after.maskImage !== "none" || before.display !== "none") {
+      if (app === "bot" ? !getComputedStyle(edge.children[2]).backdropFilter.includes("blur") : after.backdropFilter !== "none" || after.maskImage !== "none" || before.display !== "none") {
         throw new Error(app === "bot" ? "Expected a blurred transcript edge" : "Expected no blur and no fade at the box");
       }
       return { input: rect(input).width, top: rect(top).bottom - rect(log).top, under: rect(log).bottom - rect(edge).bottom };
@@ -282,9 +285,10 @@ export async function chromePictures(browser, site, out, shard) {
     await page.waitForTimeout(100);
     await log.evaluate(el => { el.scrollTop = el.scrollHeight; });
     for (const check of [
-      () => checkRest(page, name),
+      ...(app === "bot" ? [] : [() => checkRest(page, name)]),
       () => captureCrossing(page, app, capture),
-      () => compareMaterials(browser, page, app, theme, capture),
+      // MOSS's own glass has its own check; the comparison of bars and weights is MOSS Code's.
+      ...(app === "bot" ? [() => checkBotGlass(page, name)] : [() => compareMaterials(browser, page, app, theme, capture)]),
       () => scrollFilm(browser, site, out, app, theme, capture),
     ]) {
       // Keep every piece of evidence even if one of the comparisons fails.
