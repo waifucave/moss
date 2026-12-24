@@ -115,7 +115,7 @@ function replyAttachmentsOf(v: unknown, seq: number | undefined): Attachment[] |
 function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => AnswerBubble | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
   if (e.type === "user_message" && typeof e.text === "string") {
     const files = Array.isArray(e.files) ? (e.files as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const }] : []) : [];
-    const images = Array.isArray(e.images) ? (e.images as { n?: unknown; path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const, ...(typeof f.n === "number" ? { sent: f.n } : {}) }] : []) : [];
+    const images = Array.isArray(e.images) ? (e.images as { n?: unknown; path?: unknown; width?: unknown; height?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const, ...(typeof f.n === "number" ? { sent: f.n } : {}), ...(typeof f.width === "number" && typeof f.height === "number" ? { width: f.width, height: f.height } : {}) }] : []) : [];
     const all = [...files, ...images];
     // The person's answer or skip of a bot's question: the bubble is drawn from the question's own record (the engine marks the message).
     const said = typeof e.answersQuestion === "string" ? bubbleOf?.(e) : undefined;

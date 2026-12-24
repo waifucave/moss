@@ -3,9 +3,10 @@
 // The picture's place in the conversation is recorded at once, by its path, as before; the preview is made after, off the main loop,
 // and recorded when it is ready. So nothing waits for one, and a picture none could be made of keeps its name. Made the way a reply's
 // pictures are (`makePreview`), a step smaller.
+import { closeSync, openSync, readSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import { PICTURE_PREVIEW_MAX_BYTES, PICTURE_PREVIEW_SIDE } from "@waifucave/moss-protocol";
-import { isPictureName, makePreview } from "./reply-files";
+import { headerDimensions, isPictureName, makePreview } from "./reply-files";
 
 /** The most previews made at one moment: each is a short run of the system's own picture tool. */
 export const PREVIEWS_AT_ONCE = 2;
@@ -28,6 +29,39 @@ async function inTurn<T>(make: () => Promise<T>): Promise<T> {
 /** A picture file's small preview, base64 JPEG, or undefined when none can be made (as `makePreview` says). */
 export function smallPreview(realPath: string): Promise<string | undefined> {
   return inTurn(() => makePreview(realPath, { side: PICTURE_PREVIEW_SIDE, maxBytes: PICTURE_PREVIEW_MAX_BYTES }));
+}
+
+/** How much of a file its size is read from: a photo's comes after its own small picture. */
+const HEADER_MAX = 256 * 1024;
+/** How large a picture is shown, from the head of its file: its size, turned where the photo says it is (EXIF). Undefined where the head
+ *  doesn't say. */
+export function shownSize(path: string): { width: number; height: number } | undefined {
+  let head: Buffer;
+  try {
+    const fd = openSync(path, "r");
+    try {
+      const buffer = Buffer.alloc(HEADER_MAX);
+      head = buffer.subarray(0, readSync(fd, buffer, 0, HEADER_MAX, 0));
+    } finally { closeSync(fd); }
+  } catch { return undefined; }
+  const size = headerDimensions(head);
+  if (size === undefined || size.width < 1 || size.height < 1 || size.width > 1_000_000 || size.height > 1_000_000) return undefined;
+  return lying(head) ? { width: size.height, height: size.width } : size;
+}
+/** Whether a JPEG's EXIF says it is shown turned by a quarter (orientation 5 to 8). */
+function lying(b: Buffer): boolean {
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return false;
+  for (let at = 2; at + 4 <= b.length && b[at] === 0xff; at += 2 + b.readUInt16BE(at + 2)) {
+    if (b[at + 1] === 0xda) return false;
+    if (b[at + 1] !== 0xe1 || b.toString("latin1", at + 4, at + 8) !== "Exif") continue;
+    const tiff = at + 10, little = b.toString("latin1", tiff, tiff + 2) === "II";
+    const u16 = (o: number) => (o + 2 > b.length ? 0 : little ? b.readUInt16LE(o) : b.readUInt16BE(o));
+    if (tiff + 8 > b.length) return false;
+    const dir = tiff + (little ? b.readUInt32LE(tiff + 4) : b.readUInt32BE(tiff + 4));
+    for (let i = 0; i < u16(dir); i++) if (u16(dir + 2 + i * 12) === 0x0112) return u16(dir + 10 + i * 12) >= 5;
+    return false;
+  }
+  return false;
 }
 
 /** The last part of a path, whichever system wrote it. */

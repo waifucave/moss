@@ -95,7 +95,7 @@ import { TurnTimes } from "../bots/turn-times";
 import { endsAnswer, type LiveEvent } from "../sync/live-turns";
 import { CONTEXT_EVENT, keepContext } from "./context-kept";
 import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-lines";
-import { fileNameOf, pictureReadBy, smallPreview } from "./picture-previews";
+import { fileNameOf, pictureReadBy, shownSize, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { thereIn } from "../agents/transcript";
 import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
@@ -1389,6 +1389,7 @@ export class DurableSessionHost implements SessionHost {
     // The library keeps what the person attached; what a client says of it doesn't count.
     const attach = (full.images ?? full.files) === undefined ? undefined : this.#replyFiles?.(s.meta)?.attach;
     for (const ref of [...(full.images ?? []), ...(full.files ?? [])]) { delete ref.file; const file = attach?.(ref.path); if (file !== undefined) ref.file = file; }
+    for (const ref of full.images ?? []) { delete ref.width; delete ref.height; Object.assign(ref, shownSize(ref.path)); }
     // A turn its agent doesn't have yet (the drive is still taking its start) is not cut off: what is said meanwhile waits behind it.
     if (s.running?.begun === true && s.meta.kind === "bot") {
       const during = s.running;

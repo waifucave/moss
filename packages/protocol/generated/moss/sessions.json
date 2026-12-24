@@ -859,6 +859,41 @@
         "additionalProperties": false
       }
     },
+    "library.small": {
+      "doc": "The small picture (longest side 480, base64 JPEG) of a kept picture, by the id its message carries: for a phone that shows the pictures the person sent, asked for each when it is on screen. None when none can be made, or when the file can't be had now.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "capability": "conversation.*",
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^file_[0-9a-f]{32}$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "picture": {
+            "type": "string",
+            "maxLength": 43692
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "library.space": {
       "doc": "How much space the library's kept files take, and what is still being copied to the main environment.",
       "owner": "D",

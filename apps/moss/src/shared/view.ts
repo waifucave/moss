@@ -227,6 +227,9 @@ export interface Attachment {
   state?: string;
   /** A picture the person sent, by its number in their message: its small picture comes by it (`preview`). */
   sent?: number;
+  /** How large that one is, so its place has its size before the small picture is there. */
+  width?: number;
+  height?: number;
 }
 
 /** One question a bot asked (`AskUserQuestion`): its words and its options, as plain data. */
