@@ -106,8 +106,8 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     const text = JSON.stringify((await rpc.request<{ card: unknown }>("card.get", { id: card.id })).card);
     for (const line of COPY_OK_LINES) if (!text.includes(line)) fail(`the copy's OK card doesn't say "${line}": ${text.slice(0, 300)}`);
     // From here on the person has half a sentence in the box and looks on. The window loads anew for the copy, and once more where the bundled one goes
-    // only after that: what they see stays as it is until the new window stands there with all of it.
-    await toSessionTab(ctx, session);
+    // only after that: what they see stays as it is until the new window stands there with all of it. (The session's tab is up since the row began: asking for
+    // it again would answer the waiting card no.)
     const HALF = "Half a sentence that isn't sent";
     const box = await until("the session's message box", 30_000, async () => {
       for (const d of await treeDocs(cdp)) { const c = await cdp.centerOf(d.session, ".cl-composer textarea").catch(() => undefined); if (c !== undefined) return { session: d.session, c }; }
