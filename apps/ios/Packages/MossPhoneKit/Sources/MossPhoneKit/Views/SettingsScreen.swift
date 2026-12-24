@@ -333,6 +333,8 @@ public struct SettingsScreen: View {
                 } footer: { Text("Watch and control \(c.name)'s screen from this phone.").foregroundStyle(Theme.subtle) }
             }
 
+            if model.app == .moss { MossFolderSection() }
+
             Section {
                 if model.leavesAll { Button("Leave your devices", role: .destructive) { Task { await model.leave() } }.accessibilityIdentifier("settings-leave") }
                 else {
