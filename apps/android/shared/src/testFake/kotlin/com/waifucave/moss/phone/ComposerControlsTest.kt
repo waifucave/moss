@@ -263,12 +263,12 @@ class ComposerControlsUiTest {
         }
     }
 
-    @Test fun theConfirmationIsOnePlainSentenceWithTwoButtons() {
+    @Test fun theConfirmationIsTwoPlainSentencesWithTwoButtons() {
         session(controls = "confirm")
         waitFor("confirm-sheet")
         compose.onNodeWithTag("confirm-yes", useUnmergedTree = true)
         compose.onNodeWithTag("confirm-no", useUnmergedTree = true)
         compose.onAllNodesWithText(PermissionLevel.CONFIRM_BODY, useUnmergedTree = true).fetchSemanticsNodes().let { assertEquals(1, it.size, "one sentence") }
-        assertTrue(PermissionLevel.CONFIRM_BODY.count { it == '.' } == 1)
+        assertTrue(PermissionLevel.CONFIRM_BODY.count { it == '.' } == 2)
     }
 }

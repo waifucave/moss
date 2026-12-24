@@ -216,7 +216,7 @@ struct CodeHome: View {
                     MossGlyph(model.permission?.symbol ?? .shieldPlain)
                         .frame(width: 40, height: 36).background(Color.primary.opacity(0.08), in: Capsule())
                 }
-                .accessibilityLabel(model.permission?.title(chat: model.chat) ?? "Approval level")
+                .accessibilityLabel(model.permission?.title(chat: model.chat) ?? "Permission mode")
             }
         .padding(.horizontal, ComposerMetrics.side)
         .buttonStyle(.plain)

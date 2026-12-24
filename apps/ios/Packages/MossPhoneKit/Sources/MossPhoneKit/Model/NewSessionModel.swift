@@ -17,8 +17,8 @@ public final class NewSessionModel {
     var cleanName: String { projectName.trimmingCharacters(in: .whitespacesAndNewlines) }
     var leadHint: String {
         backend == "moss-code"
-            ? "MOSS limits built-in tools to coordination and checks. Plugins stay available."
-            : "This agent keeps its own tools and delegates by instruction."
+            ? "It hands out the work and checks it. Your plugins still work."
+            : "It keeps its own tools and is asked to hand out the work."
     }
     var hostName: String { computer }
 

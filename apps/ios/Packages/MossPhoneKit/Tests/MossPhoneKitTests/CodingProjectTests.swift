@@ -50,6 +50,6 @@ extension CodingProjectTests {
         XCTAssertNil(sessions.sessions.first { $0.id == "c1" }?.codingProject)
         XCTAssertTrue(sessions.sessions.contains { $0.id == id && $0.isProjectLead })
         draft.backend = "moss-code"
-        XCTAssertTrue(draft.leadHint.contains("limits built-in tools"))
+        XCTAssertTrue(draft.leadHint.contains("hands out the work"))
     }
 }

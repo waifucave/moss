@@ -213,7 +213,7 @@ export const S = {
   agent: "Agent",
   notInstalled: "not installed",
   notInstalledLabel: "Not installed",
-  noAgents: "No agent can be started on this computer.",
+  noAgents: "No agent can be started on this environment.",
   modelEffort: "Model and effort",
   modelHintLast: "last used for this agent",
   modelHintDefault: "the agent's default",
