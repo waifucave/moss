@@ -363,6 +363,8 @@ export class SessionRecordSync {
       this.#o.host.hasWhole?.(id);
       // (What was written there while the last page was on its way.)
       await this.#pullRest(link, peer, id);
+      // Read here as soon as this answers.
+      if (await this.#o.host.settled?.(id) === false) throw new ContractError("failed", "That conversation couldn't be saved on this environment.");
     })().finally(() => this.#fetching.delete(id));
     this.#fetching.set(id, run);
     return run;

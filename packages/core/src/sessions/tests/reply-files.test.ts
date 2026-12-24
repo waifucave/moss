@@ -211,7 +211,7 @@ describe("the host records a reply's pictures before what follows it", () => {
     await host.sendUser("b_alpha", { text: "hi", device: "d1", sentAt: 1, clientMessageId: "m1" });
     await flush();
     driver.emit({ type: "tool_call", callId: "c1", name: "send_file", argsJson: "{}" });
-    expect(host.recordReplyFiles("b_alpha", [{ n: 1, written: "/ok/a.txt", name: "a.txt", kind: "file", state: "ok" }], "a note")).toBe(true);
+    expect(await host.recordReplyFiles("b_alpha", [{ n: 1, written: "/ok/a.txt", name: "a.txt", kind: "file", state: "ok" }], "a note")).toBe(true);
     driver.emit({ type: "tool_result", callId: "c1", output: "Shown", isError: false });
     driver.end();
     await flush();

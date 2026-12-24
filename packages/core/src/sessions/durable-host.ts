@@ -2312,9 +2312,9 @@ export class DurableSessionHost implements SessionHost {
 
   /** Imported speech is history, never queued input or authority to run a tool.
    *  Folded input outside a turn remains out of the queue on restart too. */
-  importCodingHistory(id: string, device: string, messages: readonly { role: "user" | "assistant"; text: string }[]): void {
+  async importCodingHistory(id: string, device: string, messages: readonly { role: "user" | "assistant"; text: string }[]): Promise<void> {
     const s = this.#sessions.get(id);
-    if (!s || s.meta.kind !== "coding" || this.length(id) !== 1) throw new ContractError("conflict", "This session already has history.");
+    if (!s || s.meta.kind !== "coding" || this.#logOf(s).length !== 1) throw new ContractError("conflict", "This session already has history.");
     for (const [index, m] of messages.entries()) {
       if (m.role === "user") {
         this.#record(s, { type: "input", disposition: "folded", input: {
@@ -2322,6 +2322,7 @@ export class DurableSessionHost implements SessionHost {
         } });
       } else this.#record(s, { type: "driver", event: { type: "agent_text", text: m.text } }, true);
     }
+    await this.#kept(s);
   }
 
   /** Records an event the core itself makes in a session's log, in the runtime's vocabulary (a bot's greeting as its

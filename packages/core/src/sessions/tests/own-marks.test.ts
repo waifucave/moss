@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionView } from "@waifucave/moss-protocol";
-import { FakeClock } from "../../contracts/fakes/clock";
+import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { DurableSessionHost, PINS_MAX } from "../durable-host";
 import type { SessionDriver, TurnControl } from "../../contracts/session-host";
@@ -13,12 +13,13 @@ import { markUnread } from "../unread";
 let home: string | undefined;
 afterEach(() => { if (home !== undefined) rmSync(home, { recursive: true, force: true }); home = undefined; });
 
-test("the marks of a session show in its view, last a restart, and go again; a bot's conversation takes none", () => {
+test("the marks of a session show in its view, last a restart, and go again; a bot's conversation takes none", async () => {
   home = mkdtempSync(join(tmpdir(), "moss-marks-"));
   const open = () => new DurableSessionHost({ home: home!, clock: new FakeClock(), computer: "Studio" } as never);
   let host = open();
   host.open({ id: "s_code", kind: "coding", computer: "Studio" }, new FakeSessionDriver());
   host.open({ id: "s_bot", kind: "bot", bot: "pip", computer: "Studio" }, new FakeSessionDriver());
+  await flush();
   const seen: SessionView[] = [];
   host.watch((v) => { seen.push(v); });
   host.organize("s_code", { unread: true });

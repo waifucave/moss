@@ -292,7 +292,7 @@ export type SessionRecord = SessionRecordBody & {
 export interface SessionHost {
   /** The plugins the person turned off for a session. */
   pluginsOff?(id: string): readonly string[];
-  importCodingHistory?(id: string, device: string, messages: readonly { role: "user" | "assistant"; text: string }[]): void;
+  importCodingHistory?(id: string, device: string, messages: readonly { role: "user" | "assistant"; text: string }[]): Promise<void>;
   open(spec: SessionSpec, driver: SessionDriver): SessionView;
   /** A freshly minted project member. Prepare its initial files before publishing it. */
   openMember?(spec: SessionSpec, driver: SessionDriver, prepare: (meta: unknown) => Promise<void>): Promise<void>;

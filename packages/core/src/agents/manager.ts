@@ -1191,7 +1191,7 @@ export class AgentManager {
       try {
         await entry.driver.loadOutside();
         this.#o.host.open(spec, entry.driver);
-        this.#o.host.importCodingHistory!(id, req.caller.device, redactDeep(history.messages, [entry.token]));
+        await this.#o.host.importCodingHistory!(id, req.caller.device, redactDeep(history.messages, [entry.token]));
         return { sessionId: id, transcript: transcript.treeWirePath };
       } catch (err) {
         await entry.driver.stop();

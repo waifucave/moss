@@ -153,7 +153,7 @@ describe("a session's message to a session another environment runs", () => {
     const w = await computers(["Studio", "Laptop"], { runner: "Studio", lease });
     const child = new FakeSessionDriver();
     w.laptop.host.open({ id: "c_child01", kind: "coding", computer: "Laptop", backend: "fake", startedBy: { kind: "session", session: "c_project1" }, reports: true }, child);
-    const follow = (from: typeof w.laptop, to: typeof w.studio, id: string) => to.host.ingest(from.host.get(id)!, from.host.history(id, { afterSeq: (to.host.get(id) === undefined ? 0 : to.host.length(id)) - 1 }), { from: from.dev.id, late: false });
+    const follow = (from: typeof w.laptop, to: typeof w.studio, id: string) => to.host.ingest(from.host.get(id)!, from.host.history(id, { afterSeq: (to.host.get(id) === undefined ? 0 : to.host.head(id)) - 1 }), { from: from.dev.id, late: false });
     follow(w.laptop, w.studio, "c_child01");
     const told = () => w.studio.host.history("c_project1").flatMap((x) => (x.type === "input" && x.input.from === "task-notification" ? [[x.input.agent, x.input.text]] : []));
     const ask = async (text: string) => { await w.studio.host.deliver("c_child01", { from: "session", session: "c_project1", text, depth: 1 }); await until(() => child.turns.at(-1)?.input !== undefined && (child.turns.at(-1)!.input as { text: string }).text === text); };
