@@ -119,9 +119,9 @@ import type { GhRunner } from "./sessions/work/github";
 import { SeenChanges } from "./sessions/work/seen";
 import { type SessionWorkDeps, wireSessionWork } from "./sessions/work/rpc";
 import { AnyPlace, StartPlaces } from "./agents/places";
-import { putThere, SentFiles } from "./agents/sent-files";
+import { SentFiles } from "./agents/sent-files";
 import { HandOver, type StartThere } from "./agents/hand-over";
-import { actHere, actThere, KeptTold } from "./sessions/kept-there";
+import { actHere, KeptThere, KeptTold } from "./sessions/kept-there";
 import { answerFile, namedFilesDeps } from "./sessions/named-files";
 import type { MethodHandler } from "./rpc/handler";
 import { MoveHalves } from "./agents/move-halves";
@@ -352,6 +352,8 @@ export interface DaemonParts {
   agents?: DaemonAgents;
   /** Where a session starts, here and on the person's other environments (agents/places.ts). */
   place?: AnyPlace;
+  /** Which of the person's environments keeps a session, and what they do with it there. */
+  there?: KeptThere;
   /** A session the person starts on another of their computers. */
   startThere?: StartThere;
   /** Moving a session to another of the person's environments (agents/moves.ts). */
@@ -523,6 +525,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     /** Why a session may not read a file here, by this computer's read rules. */
     let replyRefusalOf: ((sessionId: string, realPath: string) => Promise<string | undefined>) | undefined;
     let moves: SessionMoves | undefined;
+    let there: KeptThere | undefined;
     let besides: Besides | undefined;
     let followed: DaemonParts["followed"];
     let side: BotSide | undefined;
@@ -1036,17 +1039,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       await during("parts: the bot side started", () => s.start());
       await nextTurn();
       blocking("parts: the bot side's methods and usage", () => {
-        const made = s.methods({ localDevice: links?.key.id ?? "local", settled: async (id) => moves?.settled(id), opened: (id) => moves?.opened(id),
-          actThere: actThere(async (computer, act) => {
+        const elsewhere = there = new KeptThere({
+          host: s.host, send: (computer, id, input, message) => s.bots.sendUserToSession(computer, id, input, message), settled: async (id) => moves?.settled(id), opened: (id) => moves?.opened(id),
+          ask: async (computer, call, params) => {
             if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment.");
-            return place.ask(computer, "session.act", act);
-          }),
-          askFile: async (computer, q) => { if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment."); return place.ask(computer, "session.file", q); },
-          fileThere: (computer, session, file) => putThere(async (p) => {
-            if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment.");
-            return place.ask(computer, "file.put", p);
-          }, session, file),
-          pictureThere: async (computer, p) => { if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment."); return (await place.ask<{ path: string }>(computer, "picture.put", p)).path; },
+            return place.ask(computer, call, params);
+          },
+        });
+        const made = s.methods({ localDevice: links?.key.id ?? "local", there: elsewhere,
           ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) });
         sessionMethods = made;
         Object.assign(input.handlers, laneMethodHandlers(made));
@@ -1099,7 +1099,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           }) }),
           ...(b.contextWindowOf === undefined ? {} : { contextWindowOf: b.contextWindowOf }),
           ...(b.connectorsOf === undefined ? {} : { connectorsOf: b.connectorsOf }),
-          connectorsThere: (v) => (v.kind !== "coding" || !s.host.runsElsewhere(v.id) || place === undefined ? undefined : place.ask(v.computer, "session.act", { method: SESSIONS_METHODS.sessionConnectors.name, params: { id: v.id } })),
+          connectorsThere: (v) => { const keeper = elsewhere.acts(v.id); return keeper === undefined ? undefined : elsewhere.act(keeper, { method: SESSIONS_METHODS.sessionConnectors.name, params: { id: v.id } }); },
         };
         const panels = sessionPanelMethods(panelDeps, wired.service);
         sessionMethods = { ...made, [SESSIONS_METHODS.sessionConnectors.name]: panels[SESSIONS_METHODS.sessionConnectors.name]! };
@@ -1318,7 +1318,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       arriving.tellAll();
       closers.push(() => { offLinks(); told.close(); moving.close(); off(); p.close(); });
     }
-    return { ...(place ? { place } : {}), ...(moves ? { moves } : {}), ...(besides ? { besides } : {}), ...(followed ? { followed } : {}), ...(startThere ? { startThere } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
+    return { ...(place ? { place } : {}), ...(there ? { there } : {}), ...(moves ? { moves } : {}), ...(besides ? { besides } : {}), ...(followed ? { followed } : {}), ...(startThere ? { startThere } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
   } catch (err) {
     await close();
     throw err;

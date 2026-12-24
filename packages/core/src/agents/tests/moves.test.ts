@@ -20,12 +20,12 @@ import { AnyPlace, OlderPlace, StartPlaces } from "../places";
 import { agentMethods } from "../rpc";
 import { Handed, HandOver } from "../hand-over";
 import { markMoving, readAgentRecord } from "../records";
-import { putThere, SentFiles } from "../sent-files";
+import { SentFiles } from "../sent-files";
 import { sessionMetaPath } from "../../sessions/ids";
 import { peerSessionMethods, sessionsMethods, stagePictureHere } from "../../bots/rpc";
 import { botQuestions } from "../../bots/questions";
 import { answerFile, namedFilesDeps } from "../../sessions/named-files";
-import { actHere, actThere, KeptTold } from "../../sessions/kept-there";
+import { actHere, KeptThere, KeptTold } from "../../sessions/kept-there";
 import { toMethodError } from "../../rpc/handler";
 import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
 import { closePair, LAPTOP, make, STUDIO, type Pair } from "./pair";
@@ -80,10 +80,14 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const peerDoor = peerSessionMethods({ home: w.mossHome, bots: { has: () => false } as never, host, clock: w.clock })["peer.session.send"]!;
     doors.set(w.computer, (id, _device, message) => peerDoor({ id, device: "studio0000000000000", sentAt: w.clock.now(), message: { text: message.text, clientMessageId: message.clientMessageId, ...(message.images === undefined ? {} : { images: message.images }), ...(message.files === undefined ? {} : { files: message.files }) } }, { caller: { kind: "peer", device: peer } } as never) as Promise<{ seq: number }>);
     const models = async () => ({ models: [], default: `${w.computer}/model`, options: [{ id: "work-mode", name: "Mode", current: "agent", values: [{ value: "agent", name: "Agent" }, { value: "plan", name: "Plan" }] }] }) as never;
+    const there: KeptThere = new KeptThere({
+      host, send: (c, id, input, message) => sendThere(c, id, input.device, message), settled: (id) => moves.settled(id), opened: (id) => moves.opened(id),
+      ask: (c, call, params) => { if (call === "session.file") box.asked.push(`${c} ${params["offset"] === undefined ? "look" : "read"}`); return place.ask(c, call, params); },
+    });
     const methods = sessionsMethods({
       home: w.mossHome, computer: w.computer, bots, host, clock: w.clock, localDevice: self, questions, phoneMay: () => true, composerModels: models,
       setAgentModel: (id, m, e) => w.manager.setModel(id, m, e), setAgentLevel: (id, l) => w.manager.setLevel(id, l), followedLevel: (id) => w.manager.sessionHooks().followedLevel?.(id), setAgentOption: (id, o, v) => w.manager.setOption(id, o, v),
-      actThere: actThere((c, act) => place.ask(c, "session.act", act)), askFile: (c, q) => { box.asked.push(`${c} ${q.offset === undefined ? "look" : "read"}`); return place.ask(c, "session.file", q); }, replyRefusal: (id, real) => refusal(id, real), openPath: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); }, fileThere: (c, id, f) => putThere((p) => place.ask(c, "file.put", p), id, f), userHome: w.userHome, settled: (id) => moves.settled(id), opened: (id) => moves.opened(id),
+      there, replyRefusal: (id, real) => refusal(id, real), openPath: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); }, userHome: w.userHome,
     });
     /** This computer's read rules: nothing in `Diary`. */
     const refusal = async (_id: string, real: string) => (real.includes("Diary") ? "that file is one the person's read rules keep this session from reading" : undefined);
@@ -123,14 +127,13 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const sync = syncOf(host);
     const starts = agentMethods({
       manager: w.manager, backends: () => [w.backend], computer: w.computer, localDevice: () => self, phoneMayStart: (device) => device === "paired", place: () => place, moves: () => moves, besides: () => besides, followed: (made, c) => over.followed(made, c), session: (id) => host.get(id),
-      keeper: (id) => (host.get(id)?.kind === "coding" && host.runsElsewhere(id) ? host.get(id)!.computer : undefined),
+      there: () => there,
       startThere: () => over.startThere(async (c, params) => {
         box.broken?.("session.begin", c, params);
         const r = await place.ask(c, "session.begin", params);
         if (box.lost?.("session.begin") === true) throw new ContractError("computer_offline", `${c} can't be reached now.`);
         return r;
       }),
-      sendThere: (c, id, m) => sendThere(c, id, m.device, m),
     });
     const call = (method: string, params: unknown) => starts[method]!(params, { caller: { kind: "user", client: "app" } }) as Promise<any>;
     const offs = [place.mount(), transport.watch((v) => { if (v.up) { moves.up(named(peer).computer); void told.up(named(peer).computer); } }), () => told.close(), () => moves.close(), () => sync.close(), () => place.close()];
