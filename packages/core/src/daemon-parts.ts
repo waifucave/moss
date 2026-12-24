@@ -577,9 +577,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     // The files the library keeps, on the main environment in the end (sessions/kept-files/).
     const linkedTo = (name: string): boolean => links != null && links.transport.links().some((l) => l.up && links.registry.get(l.peer)?.computer?.toLowerCase() === name.toLowerCase());
     const otherEnvironments = (): string[] => (links?.registry.list() ?? []).flatMap((d) => (d.revokedAt === undefined && d.runsCore && d.computer !== undefined && d.computer.toLowerCase() !== here.toLowerCase() ? [d.computer] : []));
+    const outOf = (computer: string) => links != null && outOfDevices(links.registry, computer);
     const keptFiles = new KeptFiles({
       home: input.mossHome, self: () => here, now: () => (links ? links.clock.now() : Date.now()), preview: smallPreview, log: (line) => log(line),
-      main: () => (main === undefined ? (otherEnvironments().length === 0 ? here : undefined) : main.main()), others: otherEnvironments, up: linkedTo,
+      main: () => (main === undefined ? (otherEnvironments().length === 0 ? here : undefined) : main.main()), others: otherEnvironments, up: linkedTo, out: outOf,
       ask: links ? askLibrary({ transport: links.transport, registry: links.registry, self: () => here }) : () => Promise.reject(new ContractError("computer_offline", "This environment is linked with no other.")),
     });
     closers.push(() => keptFiles.close());
@@ -592,7 +593,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     }
     /** `get_file` of a session: into its bot's scratch, or the folder beside MOSS's home where what comes to it lies. */
     const getFileOf = (sess: { sessionId: string; bot?: string }) => (elsewhere: () => boolean) => getFileTool({
-      kept: () => keptFiles, session: sess.sessionId, given: (id) => { const h = side?.host; return h?.get(sess.sessionId) !== undefined && givenTo(h.history(sess.sessionId), id); },
+      kept: () => keptFiles, out: outOf, session: sess.sessionId, given: (id) => { const h = side?.host; return h?.get(sess.sessionId) !== undefined && givenTo(h.history(sess.sessionId), id); },
       folder: sess.bot === undefined ? join(sentRootOf(input.mossHome, sess.sessionId), sess.sessionId) : join(botPaths(input.mossHome, sess.bot).scratch, "attachments"),
       said: (path) => (elsewhere() ? homeTreePath({ userHome: input.userHome, computer: here, dir: path }) ?? path : path),
     });
@@ -1121,7 +1122,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         });
         closers.push(() => library.close(), keptFiles.watch(() => library.keptChanged()));
         const filesOf = (): NamedFilesDeps => namedFilesDeps({
-          history: (id) => s.host.history(id), mossHome: input.mossHome, userHome: input.userHome, computer: runner.self, own: own.dir, kept: () => keptFiles, ...(replyRefusalOf === undefined ? {} : { refusal: replyRefusalOf }),
+          history: (id) => s.host.history(id), mossHome: input.mossHome, userHome: input.userHome, computer: runner.self, own: own.dir, kept: () => keptFiles, out: (computer) => elsewhere.out(computer), ...(replyRefusalOf === undefined ? {} : { refusal: replyRefusalOf }),
         }, s.host, (computer, q) => elsewhere.askFile(computer, q));
         Object.assign(input.handlers, laneMethodHandlers(libraryMethods({ library, files: filesOf, own, kept: keptFiles, localDevice: links?.key.id ?? "local" })));
         // What the runtime keeps of an agent that ran on another environment, once its session is deleted here (deletion/placed.ts).
@@ -1142,7 +1143,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         closers.push(() => { if (placedAgain !== undefined) clearTimeout(placedAgain); });
         if (links) closers.push(links.transport.watch((v) => { const c = v.up ? links!.registry.get(v.peer)?.computer : undefined; if (c !== undefined) settlePlaced(c); }));
         const made = s.methods({ localDevice: links?.key.id ?? "local", there: elsewhere,
-          deletion: { there: { up: isUp, delete: (computer, id) => elsewhere.delete(computer, id) }, gone: (ids) => { for (const id of ids) library.forget(id); }, placed },
+          deletion: { there: { up: isUp, out: (computer) => elsewhere.out(computer), delete: (computer, id) => elsewhere.delete(computer, id) }, gone: (ids) => { for (const id of ids) library.forget(id); }, placed },
           ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) });
         Object.assign(input.handlers, laneMethodHandlers(made));
         // The session panels' reads: a coding session's or an agent's changes (its folder on this computer, through the

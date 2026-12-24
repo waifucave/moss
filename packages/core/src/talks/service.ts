@@ -8,6 +8,7 @@
 // While one is open the window shows it, drawn by the app itself. Talks are behind the person's switch (`on`, `talks.enabled`), off until they turn it on.
 import { randomUUID } from "node:crypto";
 import { TALK_MAX_MS, type OpenTalk, type SessionView, type SpokenWords, type TalkEnded } from "@waifucave/moss-protocol";
+import { awayError } from "../links/away";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 
 export interface TalksDeps {
@@ -20,6 +21,8 @@ export interface TalksDeps {
   place(view: SessionView): string;
   /** Whether that other environment can be reached now. */
   reachable(computer: string): boolean;
+  /** Whether it was one of the person's environments and isn't any more. */
+  out?(computer: string): boolean;
   /** Whether that plugin runs and may send as the person (`user.send`). */
   mayTalk(plugin: string): boolean;
   /** Sends as the person. */
@@ -68,7 +71,7 @@ export class Talks {
     if (view === undefined) throw new ContractError("not_found", p.environment === undefined || p.environment === this.o.computer() ? `no session ${p.session}` : `That session isn't listed here yet. Open it once, or talk with it on ${p.environment}.`);
     if (view.kind !== "bot" && view.kind !== "coding") throw new ContractError("refused", "You can talk with a bot, a chat or a coding session.");
     const environment = this.o.place(view);
-    if (environment !== this.o.computer() && !this.o.reachable(environment)) throw new ContractError("computer_offline", `${environment} can't be reached now, and this session is there. Try again when it is back.`);
+    if (environment !== this.o.computer() && !this.o.reachable(environment)) throw awayError(environment, { out: this.o.out, there: "this session is there" });
     this.#over("replaced");
     const since = this.#now(), most = this.o.maxMs ?? TALK_MAX_MS;
     const talk: OpenTalk = { id: `talk_${randomUUID()}`, session: p.session, environment, plugin: p.plugin, since, until: since + most };

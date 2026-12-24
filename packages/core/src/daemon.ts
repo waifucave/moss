@@ -4390,7 +4390,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const side = daemonParts?.bots, here = daemonParts?.node?.registry.self().name ?? "";
       return side === undefined ? here : placeOf(view, { here, runsElsewhere: (s) => side.host.runsElsewhere(s), botsRunHere: () => side.bots.botsRunHere(), botRunsOn: (bot) => side.bots.computerFor(bot) });
     },
-    reachable: (computer) => daemonParts?.there?.linked(computer) === true,
+    reachable: (computer) => daemonParts?.there?.linked(computer) === true, out: (computer) => daemonParts?.there?.out(computer) === true,
     mayTalk: (id) => grantsInForce(pluginHost?.registry.get(id)).includes("user.send"),
     // Where the session runs, as a typed message of the person's gets there (`session.send`).
     send: async (id, said) => {

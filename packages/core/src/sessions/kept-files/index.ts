@@ -12,6 +12,7 @@ import { open } from "node:fs/promises";
 import { z } from "zod";
 import { KeptFileId, LIBRARY_LINK, type LibraryLinkCall } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
+import { awayError, type OutOf } from "../../links/away";
 import { Kept, KeptStore, newKeptId, type NotKept, type Taking } from "./store";
 
 export { KEPT_FILE_MAX, KEPT_LEAVES_FREE, type Kept, type NotKept } from "./store";
@@ -43,6 +44,8 @@ export interface KeptFilesDeps {
   /** The person's other environments, and whether one can be reached now. */
   others(): string[];
   up(computer: string): boolean;
+  /** Whether it was one of them and isn't any more. */
+  out: OutOf | undefined;
   ask(computer: string, call: LibraryLinkCall, params: Record<string, unknown>): Promise<unknown>;
   /** A picture's small preview. */
   preview?(path: string): Promise<string | undefined>;
@@ -118,7 +121,7 @@ export class KeptFiles {
     catch (err) {
       this.#seen.delete(w.file.id);
       if (again && err instanceof ContractError && err.code === "not_found") return this.#moved(w.file, offset, max, session);
-      if (offline(err)) throw new ContractError("computer_offline", `${w.file.name} is on ${w.on}, which can't be reached now. Try again when it is back.`);
+      if (offline(err)) throw awayError(w.on, { out: this.o.out, there: `${w.file.name} is there` });
       throw err;
     }
   }
@@ -135,6 +138,7 @@ export class KeptFiles {
   async #moved(f: Kept, offset: number, max: number, session?: string): Promise<Uint8Array> {
     const now = await this.where(f.id, f.from);
     if ("file" in now) return this.piece(now, offset, max, session, false);
+    if ("away" in now) throw awayError(now.away, { out: this.o.out, there: `${f.name} is there` });
     throw new ContractError("gone" in now ? "not_found" : "computer_offline", "gone" in now ? `${f.name} was deleted from the library.` : `${f.name} can't be reached now. Try again in a moment.`);
   }
 
@@ -309,10 +313,10 @@ export class KeptFiles {
   }
 
   async #ask(computer: string, call: LibraryLinkCall, params: Record<string, unknown>): Promise<unknown> {
-    if (!this.o.up(computer)) throw new ContractError("computer_offline", `The library is on ${computer}, which can't be reached now. Try again when it is back.`);
+    if (!this.o.up(computer)) throw awayError(computer, { out: this.o.out, there: "the library is there" });
     try { return await this.o.ask(computer, call, params); }
     catch (err) {
-      if (offline(err)) throw new ContractError("computer_offline", `The library is on ${computer}, which can't be reached now. Try again when it is back.`);
+      if (offline(err)) throw awayError(computer, { out: this.o.out, there: "the library is there" });
       if (older(err)) throw new ContractError("refused", `${computer}'s MOSS is older and keeps no files yet. Update MOSS there.`);
       throw err;
     }

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { bytesText } from "../computers/copy-room";
 import { cleanFileName } from "../bots/staged-files";
 import { ContractError } from "../contracts/common";
+import { awayWords, type OutOf } from "../links/away";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { KeptFiles } from "./kept-files";
 
@@ -27,6 +28,8 @@ export function givenTo(records: readonly { type: string; event?: { type: string
 
 export interface GetFileDeps {
   kept(): KeptFiles | undefined;
+  /** Whether an environment was one of the person's and isn't any more. */
+  out: OutOf | undefined;
   given(id: string): boolean;
   session: string;
   /** The session's own folder for what comes to it, here. */
@@ -47,7 +50,7 @@ export function getFileTool(d: GetFileDeps): CoreToolDef {
       if (kept === undefined || !d.given(id)) return fail(`${id} isn't a file of this conversation.`);
       const w = await kept.where(id);
       if ("gone" in w) return fail("The person deleted that file from the library.");
-      if ("away" in w) return fail(`That file is on ${w.away}, which is off. Try again when it is back.`);
+      if ("away" in w) return fail(awayWords(w.away, { out: d.out, there: "that file is there" }));
       if ("none" in w) return fail("The library doesn't have that file.");
       const dir = join(d.folder, `got-${randomBytes(6).toString("hex")}`), path = join(dir, cleanFileName(w.file.name));
       try {

@@ -24,12 +24,12 @@ type Rec = { seq: number; ts: number; type: string; event?: { type: string; [k: 
 function world() {
   const root = mkdtempSync(join(tmpdir(), "moss-sending-"));
   roots.push(root);
-  const off = new Set<string>(), engines = new Map<string, KeptFiles>(), logs = new Map<string, Rec[]>(), opened: string[] = [];
+  const off = new Set<string>(), /** No longer the person's. */ left = new Set<string>(), out = (c: string) => left.has(c), engines = new Map<string, KeptFiles>(), logs = new Map<string, Rec[]>(), opened: string[] = [];
   const env = (self: string) => {
     const userHome = join(root, self), mossHome = join(userHome, ".moss");
     mkdirSync(mossHome, { recursive: true });
     const kept = new KeptFiles({
-      home: mossHome, self: () => self, now: () => Date.now(), main: () => "Studio", others: () => ["Studio", "Laptop"].filter((c) => c !== self), up: (c) => !off.has(c) && !off.has(self), free: async () => 1e13, waits: { soonMs: 30, laterMs: 30 },
+      home: mossHome, self: () => self, now: () => Date.now(), main: () => "Studio", others: () => ["Studio", "Laptop"].filter((c) => c !== self), up: (c) => !off.has(c) && !off.has(self), out, free: async () => 1e13, waits: { soonMs: 30, laterMs: 30 },
       ask: async (c, call, params) => { if (off.has(c) || off.has(self)) throw new ContractError("offline", "no link"); return engines.get(c)!.answer(self, call, structuredClone(params)); },
     });
     engines.set(self, kept);
@@ -42,13 +42,13 @@ function world() {
     });
     const tool = (session: string) => sendFileTool({ checks: checks(session), resolve: async (given) => ({ place: { path: given }, picture: false }), record: (files, caption) => { say(session, { type: "driver", event: { type: "reply_files", threadId: session, files: [...files], ...(caption === undefined ? {} : { caption }) } }); return true; } });
     const files = (computer = "Laptop"): NamedFilesDeps => ({
-      history: (id) => records(id) as never, mossHome, userHome, computer: self, kept: () => kept, open: async (p) => { opened.push(p); },
+      history: (id) => records(id) as never, mossHome, userHome, computer: self, kept: () => kept, out, open: async (p) => { opened.push(p); },
       session: () => ({ computer }), ask: (c) => Promise.reject(new ContractError("computer_offline", `${c} can't be reached now.`)),
     });
     const file = (name: string, text: string) => { const p = join(userHome, name); writeFileSync(p, text); const t = new Date(Date.now() - 5_000); utimesSync(p, t, t); return p; };
     return { self, userHome, mossHome, kept, records, say, checks, tool, files, file };
   };
-  return { root, off, opened, studio: env("Studio"), laptop: env("Laptop") };
+  return { root, off, left, opened, studio: env("Studio"), laptop: env("Laptop") };
 }
 const until = async (what: () => boolean | Promise<boolean>) => { for (const end = Date.now() + 5_000; !(await what()); await Bun.sleep(10)) if (Date.now() > end) throw new Error("it never came"); };
 const entry = (r: Rec | undefined, n = 0) => (r!.event!["files"] as ReplyFile[])[n]!;
@@ -85,7 +85,10 @@ test("while neither can be reached it is said in words; deleted from the library
   const w = world(), { laptop, studio } = w;
   w.off.add("Laptop");
   await laptop.tool("s1").run({ files: [laptop.file("a.txt", "a")] });
-  expect(await openNamed(studio.files(), "s1", { seq: 1, n: 1 }, "open")).toEqual({ name: "file", why: "a.txt is on Laptop, which can't be reached now. Try again when it is back.", on: "Laptop", state: "away" });
+  expect(await openNamed(studio.files(), "s1", { seq: 1, n: 1 }, "open")).toEqual({ name: "file", why: "Laptop can't be reached now, and a.txt is there. Try again when it is back.", on: "Laptop", state: "away" });
+  w.left.add("Laptop");
+  expect((await openNamed(studio.files(), "s1", { seq: 1, n: 1 }, "open")).why).toBe("Laptop isn't one of your environments any more, and a.txt is there.");
+  w.left.delete("Laptop");
   w.off.delete("Laptop");
   const id = entry(laptop.records("s1")[0]).file!;
   await studio.kept.remove([id]);
@@ -111,12 +114,18 @@ test("another session is told the id in a message and fetches the file itself; o
   const id = entry(laptop.records("s1")[0]).file!;
   await until(async () => (await laptop.kept.waiting()).length === 0);
   w.off.add("Laptop");
-  const tool = (session: string) => getFileTool({ kept: () => studio.kept, session, folder: join(studio.userHome, "got", session), given: (x) => givenTo(studio.records(session), x), said: (p) => p });
+  const tool = (session: string) => getFileTool({ kept: () => studio.kept, out: (c) => w.left.has(c), session, folder: join(studio.userHome, "got", session), given: (x) => givenTo(studio.records(session), x), said: (p) => p });
   expect(await tool("s2").run({ id })).toEqual({ text: `${id} isn't a file of this conversation.`, isError: true });
   studio.say("s2", { type: "input", input: { from: "session", text: `Look at ${id} please` } });
   const got = await tool("s2").run({ id });
   expect([got.isError, readFileSync(got.text.split(" (")[0]!, "utf8"), statSync(got.text.split(" (")[0]!).mode & 0o111]).toEqual([false, "1,2", 0]);
   expect((await tool("s1").run({ id })).isError).toBe(false); // it showed it itself
+  // One that still waits on Laptop, while that is off, and once it is no environment of the person's.
+  await laptop.tool("s1").run({ files: [laptop.file("more.csv", "3,4")] });
+  const waits = entry(laptop.records("s1")[1]).file!;
+  expect((await tool("s1").run({ id: waits })).text).toBe("Laptop can't be reached now, and that file is there. Try again when it is back.");
+  w.left.add("Laptop");
+  expect((await tool("s1").run({ id: waits })).text).toBe("Laptop isn't one of your environments any more, and that file is there.");
   expect([filesNamedLine(`Look at ${id}`), filesNamedLine("Look at the plan")]).toEqual(["\n(get_file brings a file_… of this message here.)", ""]);
 });
 

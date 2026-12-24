@@ -3,6 +3,7 @@ import { DEVICES_METHODS, type LibraryLinkCall } from "@waifucave/moss-protocol"
 import { ContractError, type Unsubscribe } from "../../contracts/common";
 import type { LinkTransport } from "../../contracts/link-transport";
 import type { FileDeviceRegistry } from "../../devices/registry";
+import { outWords } from "../../links/away";
 import { deviceOfComputer, peerComputer } from "../../links/bot-relay";
 import type { KeptFiles } from "./index";
 
@@ -13,7 +14,7 @@ type Registry = Pick<FileDeviceRegistry, "get" | "list">;
 export function askLibrary(o: { transport: Pick<LinkTransport, "connect">; registry: Registry; self(): string }): (computer: string, call: LibraryLinkCall, params: Record<string, unknown>) => Promise<unknown> {
   return async (computer, call, params) => {
     const device = deviceOfComputer(o.registry, computer);
-    if (device === undefined) throw new ContractError("computer_offline", `${computer} isn't one of your environments now.`);
+    if (device === undefined) throw new ContractError("computer_offline", outWords(computer));
     const link = await o.transport.connect(device);
     return (await link.request<{ result: unknown }>(LINK.name, { computer: o.self(), call, params }, { timeoutMs: 60_000, ...(call === "read" ? { priority: "files" as const } : {}) }))?.result;
   };

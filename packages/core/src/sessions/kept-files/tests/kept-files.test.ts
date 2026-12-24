@@ -22,7 +22,7 @@ function group(names: string[]) {
     start(name: string): KeptFiles {
       mkdirSync(g.home(name), { recursive: true });
       const k: KeptFiles = new KeptFiles({
-        home: g.home(name), self: () => name, now: () => Date.now(), main: () => g.main, others: () => names.filter((n) => n !== name), up: (c) => !g.off.has(c) && !g.off.has(name),
+        home: g.home(name), self: () => name, now: () => Date.now(), main: () => g.main, others: () => names.filter((n) => n !== name), up: (c) => !g.off.has(c) && !g.off.has(name), out: undefined,
         free: async () => g.free.get(name) ?? 100 * KEPT_LEAVES_FREE, waits: { soonMs: 40, laterMs: 40, lookMs: 500 }, log: (line) => void g.said.push(line),
         ask: async (computer: string, call: LibraryLinkCall, params) => {
           if (g.off.has(computer) || g.off.has(name)) throw new ContractError("offline", "no link");

@@ -33,6 +33,7 @@ import { basename, relative, sep } from "node:path";
 import { wordsOf } from "./beside";
 import type { z } from "zod";
 import { SESSIONS_METHODS, type AgentPlaceCall, type MoveState, type MoveThing, type SessionView } from "@waifucave/moss-protocol";
+import { outWords, type OutOf } from "../links/away";
 import { ContractError } from "../contracts/common";
 import type { DeliveredInput, SessionRecord } from "../contracts/session-host";
 import type { HandedMeta, SessionHanding } from "../sessions/durable-host";
@@ -100,7 +101,7 @@ export interface MovesOptions {
   /** How long ago the person or an agent last used the link to `computer` (`links/use.ts`), in ms. */
   unusedFor?(computer: string): number;
   /** Whether `computer` isn't one of the person's environments any more (it left or was removed, or this one was): nothing waits for it. */
-  out?(computer: string): boolean;
+  out?: OutOf;
   packingMs?: number;
   /** The pause between two sessions handed over quietly. */
   betweenMs?: number;
@@ -853,7 +854,6 @@ const insideOf = (p: Pick<Part, "at">): string => relative(p.at.top, p.at.path).
 const inTree = (tree: string, p: Pick<Part, "at">): string => (insideOf(p) === "" ? tree : `${tree}/${insideOf(p)}`);
 const named = (p: { title?: string | undefined }): string => JSON.stringify((p.title || "A session").slice(0, 120));
 const staysOf = (v: SessionView, why: Stays["why"], agent?: string): Stays => ({ session: v.id, ...(v.title === undefined ? {} : { title: v.title.slice(0, 400) }), environment: v.computer, why, ...(agent === undefined ? {} : { agent: agent.slice(0, 200) }) });
-const outWords = (computer: string): string => `${computer} isn't one of your environments any more.`;
 const halfWords = (m: { from: string; to: string }, why: string, went: number, out = false): string =>
   `${why.slice(0, 280)} ${went === 0 ? "The project" : `${went} of its sessions ${went === 1 ? "is" : "are"} on ${m.to} now, the rest`} is still on ${m.from}.${out ? "" : ` Move it again to take ${went === 0 ? "it" : "the rest"}.`}`;
 const BY: Record<NamedBy, MoveThing["by"]> = { agent: "agent", person: "attached", wrote: "wrote", read: "read", words: "guess", command: "guess" };
