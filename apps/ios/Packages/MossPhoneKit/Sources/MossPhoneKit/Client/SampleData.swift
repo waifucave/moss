@@ -499,7 +499,7 @@ public enum SampleData {
         {"id":"card_away00001","kind":"change","computer":null,"origin":"user","issuedAt":1,"expiresAt":null,"change":"device-revoke","hash":"\(String(repeating: "6", count: 64))",
          "fields":{"title":{"type":"text","text":"Revoke this device?"},
                    "what":{"type":"text","text":"It is off now: it loses access at once, and deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers."},
-                   "detail":{"type":"rows","rows":[{"label":"The device","value":"Laptop","name":true},{"label":"What it is","value":"desktop"}]}},
+                   "detail":{"type":"rows","rows":[{"label":"The device","value":"Laptop","name":true},{"label":"What it is","value":"Environment"}]}},
          "options":[{"id":"approve","kind":"approve","label":"Approve"},{"id":"deny","kind":"deny","label":"Deny"}],
          "say":{"ask":"Revoke this device?","labels":{"title":"Request","what":"What it asks","detail":"Details"},"said":["title"]}}
         """)!

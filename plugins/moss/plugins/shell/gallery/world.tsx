@@ -661,7 +661,7 @@ const REMOVAL_CARD = {
   [REMOVAL_CARD_ID]: {
     title: "Remove this device?",
     what: "It is off now: it loses access at once, and deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers.",
-    detail: "The device: Laptop\nWhat it is: desktop",
+    detail: "The device: Laptop\nWhat it is: Environment",
   },
 };
 export const removalCard = (): CardMeta =>

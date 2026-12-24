@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
-import { PAGE_CSS, ROWS_STYLE, SIZE_SCRIPT, commandLineHtml, commandLinesHtml, esc, sealedEscape, sealedPage, tokenCss } from "../src/sealed-look";
+import { PAGE_CSS, ROWS_STYLE, SIZE_SCRIPT, TITLED_STYLE, commandLineHtml, commandLinesHtml, esc, sealedEscape, sealedPage, tokenCss } from "../src/sealed-look";
 
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -30,6 +30,13 @@ describe("the sealed pages' look", () => {
   test("labelled rows start at the question's own edge; a list keeps the inset its marks stand in", () => {
     expect(ROWS_STYLE).toMatch(/dl\.rows \{[^}]*margin: 0; padding: 0 \}/);
     expect(PAGE_CSS).toContain(".list, .rows { margin: 0; padding-inline-start: 1.2em }");
+  });
+
+  test("rows, the question and the sentence look the same on every card: a quiet label, a value and a question in the text's colour, regular weight, one size", () => {
+    expect(ROWS_STYLE).toContain("body:has(> dl.rows) { font-size: var(--moss-card-font-size, 14px); font-weight: 400; color: var(--moss-card-text, var(--seal-text)) }");
+    expect(ROWS_STYLE).toContain("dl.rows dt { color: var(--moss-card-muted, var(--seal-muted)) }");
+    expect(TITLED_STYLE).toContain(".seal-title body { font-size: var(--moss-card-font-size, 14px); font-weight: 400; color: var(--moss-card-text, var(--seal-text)) }");
+    expect(TITLED_STYLE).not.toContain("seal-what");
   });
 
   test("a token that is not a plain value never lands, and a text is escaped once", () => {

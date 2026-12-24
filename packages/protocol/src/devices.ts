@@ -32,6 +32,8 @@ import { CommandApprovalNote, SESSION_WORK_CALLS, SESSION_WORK_BRANCHES_MAX, Ses
 export const ADD_CARD_WORDS_LEAD = "Check that these four words are the same on the other device's screen: ";
 /** The add card's rows: what the other device calls itself, what it says it is, and the computer it would join. */
 export const ADD_CARD_ROW_LABELS = { name: "The name it gives itself", kind: "What it says it is", joins: "It would join" } as const;
+/** What a device is, in the words every list of devices says it with (Settings, the phones): a card says it with the same. */
+export const deviceKindWords = (kind: string): string => (kind === "phone" ? "Phone" : kind === "browser" ? "Browser" : "Environment");
 /** The four words of an add card's `what` text, or `undefined` when the text is not the engine's own sentence with four words. */
 export function addCardWordsOf(what: unknown): readonly [string, string, string, string] | undefined {
   if (typeof what !== "string" || !what.startsWith(ADD_CARD_WORDS_LEAD)) return undefined;

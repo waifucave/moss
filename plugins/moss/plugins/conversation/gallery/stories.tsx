@@ -15,6 +15,8 @@ import { ThinkingRow } from "../client/messages/ThinkingRow";
 import type { BotItem, ConversationItem, QuestionItem, ToolCall } from "../client/types";
 import {
   approval,
+  CONFIRM_CARD,
+  ELICITATION_CARD,
   user,
   APPROVAL_PENDING,
   APPROVAL_STATES,
@@ -71,7 +73,7 @@ const noop = () => undefined;
 
 // The cards pending and their sealed frames' words (an MCP Apps view draws nothing until the app serves them: the
 // SDK's AppView is empty, so the tool's text result shows).
-const runtime = mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, options: { [NO_INTERNET_CARD]: ["wait", "allow"] } }, { titledCards: [NO_INTERNET_CARD] });
+const runtime = mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, options: { [NO_INTERNET_CARD]: ["wait", "allow"] } }, { titledCards: [NO_INTERNET_CARD, CONFIRM_CARD, ELICITATION_CARD] });
 
 const COMMON: Omit<ConversationViewProps, "items"> = {
   bot: BOT,
@@ -99,7 +101,7 @@ function View(props: Partial<ConversationViewProps> & { items: readonly Conversa
 const ROWS_CARD = "card-rows";
 const rowsRuntime = mockRuntime({ cards: { [ROWS_CARD]: {
   title: "Let a routine run at a higher level?", what: "It would run without asking until you take it back.", detail: "Routine: Nightly backup\nBot: Alpha\nLevel: Fully automatic",
-} } });
+} } }, { titledCards: [ROWS_CARD] });
 const ROWS: ConversationItem[] = [
   user(at(0, 16, 7), "Let the backup run without asking me each night."),
   approval(at(0, 16, 7), { cardId: ROWS_CARD, cardKind: "change", options: [{ id: "deny", kind: "deny" }, { id: "approve", kind: "approve" }] }),
