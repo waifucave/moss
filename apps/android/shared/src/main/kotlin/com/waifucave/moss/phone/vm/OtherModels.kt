@@ -826,8 +826,10 @@ class SettingsModel(
 
     /** The environment asks with its own card; while it can't be reached, the phone asks and forgets them by itself. */
     suspend fun leave() {
+        val up = connection is ConnectionState.Connected
+        if (up && host.devices.isEmpty()) host.refresh()
         val me = host.devices.firstOrNull { it.isCaller }
-        if (connection is ConnectionState.Connected && me != null) host.leave(me) else confirmingUnpair = true
+        if (up && me != null) host.leave(me) else confirmingUnpair = true
     }
 
     /** The person confirmed. Forgets the active host; switches to another if one remains, or back to the pairing screen. */

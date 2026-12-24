@@ -539,7 +539,9 @@ public final class SettingsModel {
     public var leavesAll: Bool { hosts.first(where: \.isActive)?.joined == true }
     /// The environment asks with its own card; while it can't be reached, the phone asks and forgets them by itself.
     public func leave() async {
-        guard hosts.first(where: \.isActive)?.reachable != false, let me = host.devices.first(where: \.isCaller) else { confirmingUnpair = true; return }
+        let up = hosts.first(where: \.isActive)?.reachable != false
+        if up, host.devices.isEmpty { await host.refresh() }
+        guard up, let me = host.devices.first(where: \.isCaller) else { confirmingUnpair = true; return }
         await host.leave(me)
     }
 
