@@ -179,7 +179,7 @@ test("a coding session keeps its task list and send_file", async () => {
   expect(started).toBeDefined();
   await w.until("the agent's turn", () => w.api.asked.some((a) => a.text.includes("said-to-the-agent") && a.body.tools !== undefined));
   const first = w.api.asked.find((a) => a.text.includes("said-to-the-agent") && a.body.tools !== undefined)!;
-  for (const name of ["TaskCreate", "TaskUpdate", "TaskList", "send_file"]) expect(loaded(first)).toContain(name);
+  for (const name of ["TaskCreate", "TaskUpdate", "TaskList", "send_file", "get_file"]) expect(loaded(first)).toContain(name);
 });
 
 test("a bot sends a coding session a file: the message names its id, get_file brings it into that session's own folder, and its Read reads it, the original gone", async () => {
@@ -190,8 +190,7 @@ test("a bot sends a coding session a file: the message names its id, get_file br
   await w.until("the agent's first turn", () => w.api.asked.some((a) => a.text.includes("said-to-the-agent") && a.body.tools !== undefined));
   let id = "", path = "";
   w.api.answer("please-read-it",
-    (a) => { id = /file_[0-9a-f]{32}/.exec(last(a))?.[0] ?? "no id"; rmSync(report); return { call: "Glossary", input: { load: "get_file" } }; },
-    () => ({ call: "get_file", input: { id } }),
+    (a) => { id = /file_[0-9a-f]{32}/.exec(last(a))?.[0] ?? "no id"; rmSync(report); return { call: "get_file", input: { id } }; },
     (a) => { path = /"(?:text|content)":"([^"]+?) \(report\.txt/.exec(last(a))?.[1] ?? "no path"; return { call: "Read", input: { file_path: path } }; },
     { say: "read" });
   await w.turn(w.bot, "send-it-on", { call: "SendMessage", input: { to: started.session, message: `please-read-it${files(report)}` } });

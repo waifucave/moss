@@ -1,6 +1,6 @@
 // `get_file`: a session or a bot brings a file it was given into its own folder, by the id the library keeps it under, wherever it was sent
 // from and whether or not that environment is on. Given: the id stands in this session's own conversation, in a message to it or on a file it
-// showed itself.
+// showed itself. A coding session has it loaded, as send_file; a bot finds it through Glossary (`ON_DEMAND_CORE_TOOLS`).
 import { randomBytes } from "node:crypto";
 import { mkdir, open, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -40,7 +40,6 @@ export function getFileTool(d: GetFileDeps): CoreToolDef {
   return {
     name: GET_FILE_TOOL,
     description: "Brings a file of a message here by its file_… id, wherever it was sent from; answers its path.",
-    load: "on-demand",
     inputSchema: { type: "object", properties: { id: { type: "string", description: "The file_… id as the message has it." } }, required: ["id"], additionalProperties: false },
     async run(input, extra) {
       const id = String((input as { id?: unknown } | null)?.id ?? "").trim(), kept = d.kept();
