@@ -158,6 +158,21 @@ describe("plugin.ui and plugin.layer.api", () => {
     }
   });
 
+  test("plugin.shown hands on what the window shows; what is no plugin's id is refused", async () => {
+    const registry = { list: () => [], entries: () => [], get: () => undefined, watch: () => () => {} } as never;
+    const shown: unknown[] = [];
+    const ui = pluginUi({ registry, router: async () => null, emit: () => {}, shown: (x) => shown.push(x) });
+    try {
+      const say = ui.methods[PLUGINS_METHODS.pluginShown.name]!;
+      expect(await say({ open: ["office"], listed: ["media", "luna/tarot"] }, ctx)).toEqual({ ok: true });
+      expect(await say({ opened: "office" }, ctx)).toEqual({ ok: true });
+      expect(await Promise.resolve().then(() => say({ opened: "../office" }, ctx)).then(() => "taken", () => "refused")).toBe("refused");
+      expect(shown).toEqual([{ open: ["office"], listed: ["media", "luna/tarot"] }, { opened: "office" }]);
+    } finally {
+      ui.close();
+    }
+  });
+
   test("plugin.layer.call: the connection's plugin, never a parameter's; as the plugin, with no session; capped per plugin", async () => {
     const seen: unknown[] = [];
     const registry = { list: () => [], entries: () => [], get: () => undefined, watch: () => () => {} } as never;

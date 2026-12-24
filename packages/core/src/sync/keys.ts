@@ -331,6 +331,7 @@ export class KeySync {
         return text === undefined ? undefined : stream.digest(text);
       },
       remove: async (id) => { const item = keyItemOf(id); if (item) await source.remove(item); },
+      held: (id) => stream.meta(id)?.deleted === false,
       log: (line) => o.log?.(`[keys sync] ${line}`),
     });
     const stream = await RecordStream.start<string>({

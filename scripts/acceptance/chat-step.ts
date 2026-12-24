@@ -64,9 +64,21 @@ export async function chatStep(ctx: ExampleCtx): Promise<string> {
     await picture(ctx, "chat-by-itself");
     await rest(one);
     done.push("a command that ended after its turn brought the agent's answer by itself");
+    // An agent it sends off works in the background: the next message is answered meanwhile, and what the agent did is told by itself. (Its order is spelled
+    // so that the pretend model doesn't take it for the session's own.)
+    const order = `ACCEPTANCE-CALL Bash ${JSON.stringify({ command: "sleep 12 && printf plan > plan.txt", description: "Write the plan down" })}`;
+    const sent = JSON.stringify({ description: "Write the plan", prompt: order, subagent_type: "general-purpose" }).replace("ACCEPTANCE-CALL", "ACCEPTANCE\\u002dCALL");
+    await rpc.request("session.send", { id: first, message: { text: `ACCEPTANCE-CALL Agent ${sent}`, clientMessageId: crypto.randomUUID() } });
+    await shows("Started an agent");
+    await rest(one);
     await rpc.request("session.send", { id: first, message: { text: FIRST, clientMessageId: crypto.randomUUID() } });
     await shows(`ACCEPTANCE-REPLY-OK ${FIRST}`);
     await rest(one);
+    await picture(ctx, "chat-agent-away");
+    if (existsSync(join(folder(one), "plan.txt"))) fail("the agent was done before the next message was answered, so this showed nothing");
+    await until("what the agent did, told by itself", 90_000, async () => (existsSync(join(folder(one), "plan.txt")) && (await talk()).split(AFTER).length > 2 ? true : undefined), async () => (await talk()).slice(-600));
+    await rest(one);
+    done.push("an agent worked in the background while the next message was answered, wrote its file in the chat's folder, and its end was told by itself");
     // (Every message of the person's has an Edit: the last one's, scrolled to as a person does.)
     const { doc, x, y } = await until("Edit, under the last message", 30_000, async () => {
       for (const d of await treeDocs(cdp)) {

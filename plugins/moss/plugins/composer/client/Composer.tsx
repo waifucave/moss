@@ -41,6 +41,7 @@ import { useSlashMenu } from "./SlashMenu";
 import { Waiting } from "./Waiting";
 import { hintOf, writtenMod } from "./hints";
 import { PlanNote as PlanNoteLine } from "./PlanNote";
+import { Talk } from "./Talk";
 import { PluginMark } from "./PluginMark";
 import { S } from "./strings";
 import type { ComposerActionId, ComposerContext, ComposerProps } from "./types";
@@ -123,6 +124,8 @@ export function Composer(props: ComposerProps) {
     renderAction,
     added,
     mic,
+    wave,
+    talk,
     slash,
     initialMenu,
     openLevel,
@@ -468,7 +471,10 @@ export function Composer(props: ComposerProps) {
       : null;
   // The microphone stands beside them, whatever is in the box. Send comes with the first word or picture: at rest there is nothing to send
   // and no button for it (a plugin's own in its place says itself when it shows).
-  const micPlace = mic === undefined ? null : <span key="mic" className="cl-composer__mic">{mic}</span>;
+  // While a talk is open its line has the microphone, and the box's own gives way.
+  const talks = talk !== undefined && talk.phase !== "over";
+  const micPlace = wave === undefined && (mic === undefined || talks) ? null
+    : <span key="mic" className="cl-composer__mic">{wave !== undefined && <span className="cl-composer__wave" data-alone={talks || mic === undefined || undefined}>{wave}</span>}{!talks && mic}</span>;
   const sendButton = action(
     "send",
     empty && task !== true ? null : (
@@ -708,8 +714,9 @@ export function Composer(props: ComposerProps) {
       {slash?.goBack && <GoBack {...slash.goBack} keyed={empty} />}
       {slashResult}
       {planNote && <PlanNoteLine {...planNote} />}
+      {talk && <Talk {...talk} />}
       {waiting.length > 0 && <Waiting messages={waiting} joins={whileRunning === "joins"} />}
-      {next && (
+      {next && !talks && (
         <div className="cl-composer__next" role="group" aria-label={S.next}>
           {next.messages.map((text) => <button key={text} type="button" className="cl-composer__next-one" title={text} onClick={() => next.onPick(text)}><span className="cl-composer__next-words">{text}</span></button>)}
         </div>

@@ -866,7 +866,13 @@ export async function startSignInSync(deps: SignInSyncDeps): Promise<SignInSync>
       // With no refresher recorded it is no copy the stream wrote.
       return refresher === undefined ? "" : stream.digest(source.encode({ refresher, ...parts }));
     },
+    // Its recorded refresher goes with the removal, so what is left is told by its parts alone.
+    found: async (id) => {
+      const p = await source.peek(id);
+      return p === undefined ? undefined : stream.digest(JSON.stringify([p.a, p.b ?? null, p.c ?? null]));
+    },
     remove: (id) => source.removeAll(id),
+    held: (id) => stream.meta(id)?.deleted === false,
     nameOf: (id) => `a ${signInRefOf(id)?.kind ?? "sign-in"} sign-in`,
     ...(deps.log ? { log: (line: string) => deps.log!(`[signins] ${line}`) } : {}),
   });

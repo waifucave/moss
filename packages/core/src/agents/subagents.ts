@@ -9,8 +9,8 @@
 //   `subagent_type`, `model` when given) and the description as its title; its result is that call's
 //   `completed` or `failed`. The subagent's own calls carry `_meta.claudeCode.parentToolUseId`. The quirk names the
 //   adapter 0.100.0 the plugin targets: whether it still sends these frames is unmeasured.
-// * MOSS's own coding agent and in-process subagents (the runtime's `Agent` tool): its name in the call's title; neither
-//   backend offers the tool today, so neither reports a row yet.
+// * MOSS's own coding agent (the runtime's `Agent` tool, in the person's sessions): its name in the call's title; whose a call is comes
+//   beside the ACP lines (`ScriptCalls.agentOf`). In-process subagents of a bot don't offer the tool.
 // * The other agents: none known.
 import type { SubagentQuirk } from "../contracts/agent-backend";
 

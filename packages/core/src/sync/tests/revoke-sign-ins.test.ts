@@ -4,7 +4,7 @@
 // keys stream and the sign-in stream as the daemon wires them, a throwaway store each, dummy values only, nothing here
 // starts the engine. A row's evidence is a count or a yes/no, never a value.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -101,7 +101,7 @@ interface Computer {
 const pluginRef = (name: string) => ({ owner: { kind: "plugin" as const, pluginId: PLUGIN }, name });
 const isPluginSignIn = (pluginId: string, name: string) => pluginId === PLUGIN && name === PLUGIN_SECRET;
 
-async function world(names: string[], o: { pairAll?: boolean } = {}) {
+async function world(names: string[], o: { pairAll?: boolean; leftRetryMs?: number } = {}) {
   const c = await makeLinkCluster(names, { clock, ...(o.pairAll === false ? { pairAll: false } : {}) });
   stops.push(() => c.close());
   let last = Date.now();
@@ -127,11 +127,11 @@ async function world(names: string[], o: { pairAll?: boolean } = {}) {
     });
     stops.push(() => signIns.close());
     const keys = await startKeySync({ key: d.key, transport: d.transport, registry: d.registry, clock: { now } as never, onRevokedHere: (fn) => door.add((id) => fn(id, true)) }, {
-      home, contract, named, notices: { add: (x) => notices.push(x) }, scanEveryMs: 0,
+      home, contract, named, notices: { add: (x) => notices.push(x) }, scanEveryMs: 0, ...(o.leftRetryMs === undefined ? {} : { leftRetryMs: o.leftRetryMs }),
       signIns: signIns.stream, renewsOn: { renewsOn: (item) => signIns.renewsOn(item), watch: (fn) => signIns.watch(fn) },
       moreSignIns: () => [MCP], moreHeld: () => signIns.heldItems(),
       isPluginSignIn, pluginName: (id) => (id === PLUGIN ? PLUGIN_NAME : undefined), mcpName: (a) => (a === MCP ? MCP_NAME : undefined),
-      signInsRevoked: () => signIns.revokedBy(),
+      signInsRevoked: () => signIns.revokedBy(), signInsLeft: signIns.left,
       log: (l) => logs.push(l),
     });
     stops.push(() => keys.close());
@@ -485,6 +485,44 @@ describe("the removed environment removes the sign-in copies another environment
     // The notice is made after the plugin's and the keys' removals too.
     await waitFor(() => removedNotice(laptop).length === 1);
     expect(removedNotice(laptop)[0]!.text).not.toContain("Codex");
+  });
+});
+
+describe("a sign-in copy the store calls removed but still holds", () => {
+  test("is removed again, and only then said to be gone", async () => {
+    const w = await world(["Studio", "Laptop"], { leftRetryMs: 50 });
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await w.link("Studio", "Laptop");
+    await signInEverything(studio);
+    await waitFor(async () => JSON.stringify(await present(laptop)) === JSON.stringify(ALL));
+    let kept = 1;
+    const del = laptop.inner.delete.bind(laptop.inner);
+    laptop.inner.delete = async (name: string) => (name === CODEX && kept-- > 0 ? true : del(name));
+    await w.revoke("Studio", "Laptop");
+    await waitFor(() => laptop.logs.some((l) => l.includes("a named sign-in is still here after it was removed; it is tried again")));
+    await waitFor(async () => (await present(laptop)).codex === false);
+    await waitFor(() => removedNotice(laptop).some((n) => n.text.includes("Codex")));
+  });
+
+  test("the person's own, made there in between, stays", async () => {
+    const w = await world(["Studio", "Laptop"], { leftRetryMs: 300 });
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await w.link("Studio", "Laptop");
+    await signInEverything(studio);
+    await waitFor(async () => JSON.stringify(await present(laptop)) === JSON.stringify(ALL));
+    let removals = 0;
+    const del = laptop.inner.delete.bind(laptop.inner);
+    laptop.inner.delete = async (name: string) => (name === CODEX && removals++ === 0 ? true : del(name));
+    await w.revoke("Studio", "Laptop");
+    await waitFor(() => laptop.logs.some((l) => l.includes("a named sign-in is still here after it was removed; it is tried again")));
+    const own = JSON.stringify({ ...JSON.parse(laptop.inner.items.get(CODEX)!) as object, refreshToken: "rt-dummy-own" });
+    await laptop.named.set(CODEX, own);
+    await waitFor(() => !readdirSync(join(laptop.home, "sync")).includes("sign-ins-left.json"));
+    expect(removals).toBe(1);
+    expect(laptop.inner.items.get(CODEX)).toBe(own);
+    expect(removedNotice(laptop).some((n) => n.text.includes("Codex"))).toBe(false);
   });
 });
 

@@ -1,6 +1,6 @@
-// Settings, Voice in MOSS Code: MOSS Voice's own section, with every provider that writes down what is said. The names, prices and sentences are the
+// Settings, Voice in MOSS Code: MOSS Voice's own section, with every provider that writes down what is said, and those one can talk with a session through. The names, prices and sentences are the
 // providers' own (their moss.json); only their states are made up.
-import { fakeApi, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { fakeApi, fakeCore, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { useEffect, useRef, useState } from "react";
 import fish from "../../fish-audio/moss.json" with { type: "json" };
 import google from "../../model-google/moss.json" with { type: "json" };
@@ -21,11 +21,23 @@ const noKey = (id: string): State => ({ needs: "key", why: `add your ${entries.f
 
 const LANGUAGES = [{ value: "", title: "This environment's", now: true }, ...Object.entries({ de: "Deutsch", en: "English", es: "Español", fr: "Français", it: "Italiano", ja: "日本語" }).map(([value, title]) => ({ value, title }))];
 
-function Voice({ states, about, press }: { states: Record<string, State>; about?: string; press?: string }) {
+/** Talking with a session aloud: off, on with nobody's key given (`none`), or with one used. */
+type Talk = "off" | "none" | "used";
+const talkers = (talk: Talk) => [fish, google, openai, xai].flatMap((m) => {
+  const e = m.contributes["moss.voice.conversations"][0]!;
+  return e.models.map((x) => {
+    const id = `${e.id}#${e.id}#${x.id}`, ready = talk === "used" && e.id !== "xai";
+    return { words: x.words, row: { id, name: `${e.name} ${x.title}`, about: x.help, price: x.detail, ready, ...(ready ? {} : { needs: "key", why: `add your ${e.name} key in Settings first` }), ...(ready && x.id === "live-3" ? { used: true } : {}) } };
+  });
+}).sort((a, b) => Number(b.words === "agent") - Number(a.words === "agent")).map((t) => t.row);
+
+interface VoiceProps { states: Record<string, State>; about?: string; press?: string; talk?: Talk }
+function Voice({ states, about, press, talk }: VoiceProps) {
   const [runtime] = useState(() => {
     const listeners = entries.map((e) => ({ id: e.id, name: e.name, price: e.price, about: e.about, ready: false, ...states[e.id] }));
-    const api = fakeApi({ pluginId: "moss/voice", host: { call: (async (name: string) => (name === "listeners" ? listeners : name === "languageChoices" ? LANGUAGES : { choices: [] })) as never, on: () => () => undefined } });
-    return runtimeWith({ api: () => api });
+    const api = fakeApi({ pluginId: "moss/voice", host: { call: (async (name: string) => (name === "listeners" ? listeners : name === "talkers" ? talkers(talk ?? "off") : name === "languageChoices" ? LANGUAGES : { choices: [] })) as never, on: () => () => undefined } });
+    const core = fakeCore(talk === undefined ? {} : { "talk.list": () => ({ talks: [], on: talk !== "off" }), "talk.allow": () => ({ ok: true }) });
+    return runtimeWith({ api: () => api, core: () => core });
   });
   const at = useRef<HTMLDivElement>(null);
   // The question mark of `about`, opened as a press opens it, once the list is there.
@@ -44,10 +56,10 @@ function Voice({ states, about, press }: { states: Record<string, State>; about?
   return <div ref={at}><TestLayer runtime={runtime}><VoiceSection /></TestLayer></div>;
 }
 
-function Page(props: { states: Record<string, State>; about?: string; press?: string }) {
+function Page(props: VoiceProps & { item?: string }) {
   return (
     <SettingsModal
-      section="moss-voice#settings" onSection={noop} onClose={noop} values={VALUES} onChange={noop} onOpenLanguage={noop} onOpenPluginManager={noop} onOpenPluginLogs={noop}
+      section="moss-voice#settings" {...(props.item !== undefined ? { item: props.item } : {})} onSection={noop} onClose={noop} values={VALUES} onChange={noop} onOpenLanguage={noop} onOpenPluginManager={noop} onOpenPluginLogs={noop}
       onRemoveDevice={noop} onEditBot={noop} onMakeMain={noop} onPairBegin={noop} onPairJoin={noop} onPairCancel={noop}
       extraSections={[{ id: "moss-voice#settings", title: "Voice", render: () => <Voice {...props} /> }]}
     />
@@ -66,4 +78,7 @@ export const voiceStories: Story[] = [
   { id: "settings/voice-why", title: "Settings: Voice, one that can't be picked, pressed", notes: "The reason stands under it until the next press.", width: 1060, height: 820, render: () => <Page states={SOME} press="OpenAI" /> },
   { id: "settings/voice-language", title: "Settings: Voice, the language being chosen", notes: "In the page, with a search, as Settings' other long lists.", width: 1060, height: 820, render: () => <Page states={SOME} press="Change" /> },
   { id: "settings/voice-no-keys", title: "Settings: Voice before any key", notes: "This Mac writes it down; a press on any other goes to where its key is entered.", width: 1060, height: 820, render: () => <Page states={NONE} /> },
+  { id: "settings/voice-talk-off", title: "Settings: Voice, talking with a session switched off", notes: "The last row: off until the person turns it on.", width: 1060, height: 820, render: () => <Page states={SOME} talk="off" /> },
+  { id: "settings/voice-talk-none", title: "Settings: Voice, where the wave leads while nobody is set up", notes: "The switch on and who one talks through brought into view. Each waits for a key: a press goes to where it is entered.", width: 1060, height: 820, render: () => <Page states={NONE} talk="none" item="talk" /> },
+  { id: "settings/voice-talk", title: "Settings: Voice, who one talks through", notes: "The first speaks the agent's own words and is used. The others talk by themselves: only once picked, their price beside them.", width: 1060, height: 820, render: () => <Page states={SOME} talk="used" item="talk" /> },
 ];

@@ -31,6 +31,8 @@ import { Aloud, Sentences } from "../src/aloud";
 import { LiveTake } from "../src/live";
 import { spokenText } from "../src/plain";
 import { spokenAnswer } from "../src/spoken";
+import { TalkHost, type TalkHolder } from "./talk";
+import { Wanted } from "./wanted";
 import type { HostPluginApi, HookInput, PointEntry } from "@waifucave/moss-plugin-sdk";
 
 export const PROVIDERS = "moss.voice.providers";
@@ -77,6 +79,13 @@ const reason = (err: unknown): string => (err instanceof Error ? err.message : S
 const log = (line: string) => console.error(`voice: ${line}`);
 const topOf = (id: string): string => id.split("/")[0]!;
 
+/** The talk that is on, with a session (`talk.ts`). */
+const talkHost = new TalkHost({
+  api: () => need(), whom: (session) => whomOf({ session }), language: () => spokenLanguage(), wordsLanguage: () => wordsLanguage(), ofMain: (e, session) => ofMain(e, session), playing: () => playerReady,
+  voice: async (whom) => ("bot" in whom ? voiceOf(whom.bot) : codeVoice()), log: (line) => log(line),
+});
+let offTalks: (() => void) | undefined;
+
 export function start(given: HostPluginApi): void {
   api = given;
   talks.clear();
@@ -96,10 +105,12 @@ export function start(given: HostPluginApi): void {
   holds.clear();
   for (const k of Object.keys(stops)) delete stops[k];
   readiness.clear();
-  wanted = undefined;
+  wanted.forget();
   botHold = undefined;
   beginnings.clear();
   playerReady = new Promise<void>((r) => { readied = r; });
+  offTalks?.();
+  offTalks = talkHost.start();
 }
 
 const named = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
@@ -243,7 +254,7 @@ async function listenerOf(entry: Provider, chosen: string | undefined, language:
 /** Who writes down what is said to coding sessions, and to a bot whose own voice doesn't listen: the one the person picked, while it can; else the first that needs no setting up. Only these are asked
  *  anything: any other learns nothing of him before he picks it, not even through a check of his key. */
 export async function listenerNow(): Promise<Listener | undefined> {
-  await settleWanted();
+  await wanted.settle();
   const { all, chosen, language } = await listening();
   for (const entry of [...all.filter((e) => listenerId(e) === chosen), ...all.filter((e) => listenerId(e) !== chosen && e.value.fallback === true)]) {
     const l = await listenerOf(entry, chosen, language);
@@ -252,33 +263,20 @@ export async function listenerNow(): Promise<Listener | undefined> {
   return undefined;
 }
 
-/** The one the person pressed while all it waited for was his key (Settings, Voice): it becomes his pick once the key is there. Forgotten when he picks another
- *  meanwhile, when the key he gave isn't taken, and after a while. */
-let wanted: { id: string; from: string | undefined; why: string | undefined; until: number } | undefined;
-const WANTED_MS = 10 * 60_000;
-
-/** Makes the wanted one his pick if it can listen now. */
-async function settleWanted(): Promise<void> {
-  const w = wanted;
-  if (w === undefined) return;
-  const { all, chosen, language } = await listening();
-  const entry = all.find((e) => listenerId(e) === w.id);
-  if (entry === undefined || chosen !== w.from || Date.now() > w.until) {
-    if (wanted === w) wanted = undefined;
-    return;
-  }
-  const now = await listenerOf(entry, chosen, language, true);
-  if (!now.ready && now.why === w.why) return;
-  // Another press meanwhile has its own turn.
-  if (wanted !== w) return;
-  wanted = undefined;
-  if (now.ready) await need().settings.set("listener", w.id).catch(() => undefined);
-}
+const wanted = new Wanted({
+  chosen: async () => need().settings.get<string>("listener").catch(() => undefined),
+  look: async (id) => {
+    const { all, chosen, language } = await listening();
+    const entry = all.find((e) => listenerId(e) === id);
+    return entry === undefined ? undefined : listenerOf(entry, chosen, language, true);
+  },
+  pick: async (id) => { await need().settings.set("listener", id); },
+});
 
 /** Every provider that could write down what is said, for Settings: each with whether it can now, the one used marked; first those that need
  *  no setting up, then by name. */
 export async function listeners(): Promise<Listener[]> {
-  await settleWanted();
+  await wanted.settle();
   const { all, chosen, language } = await listening();
   const read = await Promise.all(all.map((e) => listenerOf(e, chosen, language, true)));
   const used = read.find((l) => l.ready && l.id === chosen) ?? read.find((l) => l.ready && l.entry.value.fallback === true);
@@ -557,6 +555,7 @@ export async function talkedTo(session: string): Promise<void> {
  *  each piece of it asked for as soon as the one before is made. `next`: it waits for what this bot says now. */
 export async function say(o: { bot: string; session: string; text: string | Sentences; asked: boolean; next?: boolean; signal?: AbortSignal; code?: true; voice?: BotVoice }): Promise<Said> {
   const a = need();
+  if (talkHost.session !== undefined) return { speaking: false, note: "You are in a talk." };
   const picked = await activeMode();
   if (picked.other) {
     if (typeof picked.mode?.value.reply !== "string") return { speaking: false, note: "The voice picked in Settings doesn't speak replies through MOSS Voice." };
@@ -673,7 +672,8 @@ function follow(bot: string, session: string): void {
 export async function replies(input: HookInput): Promise<void> {
   const bot = input.bot;
   if (input.session.kind !== "bot" || bot === undefined) return;
-  if (input.event === "turn.start") return follow(bot, input.session.id);
+  // A talk says what its session answers itself.
+  if (input.event === "turn.start") return talkHost.session === input.session.id ? undefined : follow(bot, input.session.id);
   if (input.event === "message.out") {
     if (typeof input.text === "string" && input.text.trim() !== "") lastReply.set(input.session.id, input.text);
     return;
@@ -864,12 +864,7 @@ export const ui = {
   },
   /** The person pressed one that waits for his key alone (`id`), and goes to give it: it becomes his pick once it is there. */
   async pickWithKey(args: unknown): Promise<{ ok: boolean }> {
-    const id = (args as { id?: unknown } | null)?.id;
-    const { all, chosen, language } = await listening();
-    const entry = all.find((e) => listenerId(e) === id);
-    if (entry === undefined) return { ok: false };
-    wanted = { id: listenerId(entry), from: chosen, why: (await listenerOf(entry, chosen, language)).why, until: Date.now() + WANTED_MS };
-    return { ok: true };
+    return { ok: await wanted.want((args as { id?: unknown } | null)?.id) };
   },
   /** The choices of the `listener` setting, for wherever the settings list is shown (MOSS's Settings, the phones, the chat): the same providers. */
   async listenerChoices(): Promise<Choice[]> {
@@ -980,10 +975,42 @@ export const ui = {
     return { who: sounding };
   },
   /** The player, mounted: it accepts speech now; what it should hold and each bot's stop count so far. */
-  async ready(): Promise<{ holds: string[]; stops: Record<string, number> }> {
+  async ready(): Promise<{ holds: string[]; stops: Record<string, number>; talk?: Record<string, unknown> }> {
     readied?.();
-    return { holds: [...holds], stops: { ...stops } };
+    const talk = talkHost.state();
+    return { holds: [...holds], stops: { ...stops }, ...(talk !== undefined ? { talk } : {}) };
   },
+  /** The background part's microphone didn't open for the talk that is on. */
+  talkFailed(args: unknown): { ok: true } {
+    const p = args as { talk?: unknown; why?: unknown } | null;
+    talkHost.failed(p?.talk, typeof p?.why === "string" ? p.why.slice(0, 300) : "The microphone didn't open.");
+    return { ok: true };
+  },
+  /** The talk as it is now, for a part that has just come (`talk` is sent each time it changes); null where there was none. */
+  async talkNow(): Promise<Record<string, unknown> | null> { return talkHost.state() ?? null; },
+  /** The person's press: the voice stops speaking now. */
+  talkHush(args: unknown): { ok: true } { talkHost.hush((args as { talk?: unknown } | null)?.talk); return { ok: true }; },
+  /** The person closed the line that says why it ended. */
+  talkAway(args: unknown): { ok: true } { talkHost.away((args as { talk?: unknown } | null)?.talk); return { ok: true }; },
+  /** The person's press: their microphone off (`on: false`) or on again. The talk goes on. */
+  talkMicrophone(args: unknown): { ok: true } {
+    const p = args as { talk?: unknown; on?: unknown } | null;
+    talkHost.mute(p?.talk, p?.on === false);
+    return { ok: true };
+  },
+  /** The choices of the `conversation` setting, for wherever the settings list is shown: who holds a talk, with what an hour costs. */
+  async conversationChoices(): Promise<Choice[]> {
+    return [{ value: "", title: "The first that speaks the agent's own words" }, ...(await talkHost.holders()).map((h) => ({
+      value: h.id, title: h.name, ...(h.price !== undefined ? { detail: h.price } : {}), ...(h.about !== undefined ? { help: h.about } : {}),
+      ...(!h.ready ? { off: h.why ?? "it isn't set up", ...(h.needs !== undefined ? { needsKey: h.id.slice(0, h.id.indexOf("#")) } : {}) } : {}), ...(h.used === true ? { now: true as const } : {}),
+    }))];
+  },
+  /** The same for Settings, Voice, in its own shape. */
+  async talkers(): Promise<TalkHolder[]> { return talkHost.holders(); },
+  /** The person pressed one that waits for their key alone (`id`), and goes to give it: they talk through it once it is there. */
+  async talkWithKey(args: unknown): Promise<{ ok: boolean }> { return { ok: await talkHost.want((args as { id?: unknown } | null)?.id) }; },
+  /** Whether there is somebody to talk through, for the wave: without, a press leads to where one is set up. */
+  async talkReady(): Promise<{ ready: boolean }> { return { ready: await talkHost.ready() }; },
   /** The user's reset in a bot's editor: the bot goes text-only. */
   async forget(args: unknown): Promise<{ ok: true }> {
     const bot = (args as { bot?: unknown } | null)?.bot;

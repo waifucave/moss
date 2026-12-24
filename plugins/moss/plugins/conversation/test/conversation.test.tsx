@@ -164,6 +164,22 @@ describe("the view", () => {
     expect(container.querySelector(".cl-conv-call .cl-conv-call .cl-conv-result__range")?.textContent).toBe("Line 1");
   });
 
+  test("an agent sent into the background: its call has the words it was sent off with, its steps stand under it, and a step after the turn's end starts no turn", () => {
+    const sent = { type: "tool_call", callId: "a", name: "Agent", argsJson: JSON.stringify({ description: "Write the plan", prompt: "Write it." }), ts: NOW };
+    const away = { type: "tool_result", callId: "a", output: JSON.stringify({ status: "async_launched", agentId: "x", description: "Write the plan" }), ts: NOW };
+    const over = { type: "turn_completed", usage: { inputTokens: 1, outputTokens: 1 }, ts: NOW };
+    const step = [{ type: "tool_call", callId: "w", name: "Write", argsJson: JSON.stringify({ file_path: "/x/plan.md" }), parentCallId: "a", ts: NOW }, { type: "tool_result", callId: "w", output: "ok", ts: NOW }];
+    // Waited for: the turn runs while it works.
+    expect(project([sent, step[0]!]).turn?.running).toBe(true);
+    const { items, turn } = project([sent, away, over, ...step]);
+    expect([items.filter((i) => i.kind === "tool").length, turn?.running ?? false]).toEqual([1, false]);
+    const { container } = renderView({ items });
+    expect(container.querySelector(".cl-conv-tools__summary")?.textContent).toMatch(/Started an agent.*Write the plan/);
+    fireEvent.click(container.querySelector(".cl-conv-tools__summary")!);
+    expect(container.querySelector(".cl-conv-call__children")?.textContent).toContain("plan.md");
+    expect(container.querySelector("[data-result=agent]")?.textContent).toBe("Write the planIn the background");
+  });
+
   test("a pinned card leaves one waiting announcement without a second visible working row", async () => {
     const { container } = await renderSettled({ items: APPROVAL_PENDING, waitingStatus: true, turn: { running: true, phase: "waiting" } });
     expect(container.querySelector(".cl-conv__stack")).toBeTruthy();
