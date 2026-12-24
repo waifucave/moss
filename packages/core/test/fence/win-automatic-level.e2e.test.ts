@@ -8,7 +8,7 @@
 // the test user's own task: a brand-new account). Lines start `[auto]` (never `[e2e]`: the interactive pass counts
 // `[e2e] … -> ok` lines as commands that ran). It writes a throwaway MOSS home in that user's profile (`.moss-auto`)
 // and empty folders it removes after; it prints no file's content.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
@@ -24,8 +24,11 @@ import { WIN_ROOTS_MAX } from "../../src/fence/win-credential-roots";
 import { USER_STATUS_ARGS } from "../../src/fence/win-sandbox";
 import { currentUserSid } from "../../src/platform/win-pipe";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
+import { partRows } from "./win-parts";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
+/** This run's part of the rows (win-parts.ts says which). */
+const test = partRows("automatic-level");
 const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
 const moss = join(home, ".moss-auto");
 const BOT = "auto";

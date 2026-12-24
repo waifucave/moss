@@ -17,6 +17,7 @@ import { appendFileSync, copyFileSync, createWriteStream, existsSync, mkdirSync,
 import { join, resolve } from "node:path";
 import { MEASURED_ON_MAC_ONLY, MEASURED_ROWS } from "../acceptance/measured";
 import { NOT_ON_LINUX, NOT_ON_LINUX_ROWS, NOT_ON_MAC, NOT_ON_MAC_ROWS, NOT_ON_WINDOWS_MARK } from "../acceptance/not-on-linux";
+import { computersPart, rowsOfComputersPart } from "../acceptance/computers-parts";
 import { LIVE_FOLDERS_NOT_SET_UP, MOUNT_STEPS, PACKAGED_COMPUTERS_STEPS, packagedComputers } from "../acceptance/mount-step";
 /** The engine's own words when it refuses MOSS's coding agent on Windows (packages/core/src/agents/sandbox/in-process.ts `notAvailableHere`). */
 const NOT_ON_WINDOWS_NOTICE = "isn't available on Windows yet";
@@ -514,7 +515,9 @@ if (import.meta.main) {
   if (parts.some((id) => !known.some((u) => u.id === id))) { console.error(`acceptance-unit: no unit "${unit}" in scripts/acceptance/shards.ts (${known.map((u) => u.id).join(", ")}, main)`); process.exit(2); }
   // The computers unit's packaged form (mount-step.ts) runs its own rows: those are the ones the table must hold.
   const packaged = unit === "computers" ? packagedComputers() : undefined;
-  const expected = packaged !== undefined ? [...PACKAGED_COMPUTERS_STEPS] : known.filter((u) => parts.includes(u.id)).flatMap((u) => u.rows);
+  // One part of the computers unit (computers-parts.ts, the Windows job) is held to its own rows: a part that lost one is red.
+  const part = unit === "computers" && packaged === undefined ? computersPart() : undefined;
+  const expected = packaged !== undefined ? [...PACKAGED_COMPUTERS_STEPS] : part !== undefined ? [...rowsOfComputersPart(part)] : known.filter((u) => parts.includes(u.id)).flatMap((u) => u.rows);
   const out = resolve(outArg);
   mkdirSync(out, { recursive: true });
   installExitLine({ prefix: "acceptance-unit", fatalCode: 1 });
@@ -523,6 +526,6 @@ if (import.meta.main) {
   const ticker = startHarnessTicker(undefined, undefined, (l) => appendFileSync(join(out, HARNESS_LATE_FILE), renderHarnessLate([l])));
   const end = await runUnit(unit, out);
   ticker.stop();
-  const { v, text } = judgeAttempt(unit, out, exitOf(end), expected, packaged !== undefined ? " (packaged)" : "", end);
+  const { v, text } = judgeAttempt(unit, out, exitOf(end), expected, packaged !== undefined ? " (packaged)" : part !== undefined ? ` (part ${part})` : "", end);
   finish(text, v.ok, out);
 }

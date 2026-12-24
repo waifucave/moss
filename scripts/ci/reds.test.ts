@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { TARGETS } from "./full-run";
-import { asSummary, asText, type Doors, readReds, rowsOf } from "./reds";
+import { asLanding, asSummary, asText, type Doors, readReds, rowsOf, UNASKED } from "./reds";
 
 const T = "2026-12-24T09:15:43.1234567Z ";
 const log = (...lines: string[]): string => lines.map((l) => T + l).join("\n");
@@ -144,6 +144,15 @@ describe("the last finished run of every kind", () => {
     readReds(d, "o/r");
     expect(d.asked.filter((a) => !/^api (--method GET |--paginate )?repos\//.test(a))).toEqual([]);
   });
+});
+
+test("a landing's summary names the last finished run of every kind main's gate does not ask for, its commit and what was red; ci.yml's full run is not among them", () => {
+  const kinds = readReds(github([{ sha: "s2aaaaaaaaaa", hour: 9, conclusion: "failure", jobs: [red(1)] }, { sha: "s9", hour: 9, conclusion: "failure", title: "CI · all · all", jobs: [red(2)] }]), "o/r", UNASKED);
+  expect(kinds.map((k) => k.name)).toEqual(TARGETS.slice(1).map((t) => (t.title === undefined ? t.file : `${t.file} (${t.title})`)));
+  const text = asLanding(kinds);
+  expect(text).toContain(`1 of ${UNASKED.length} were red: ci.yml (${WIN}). This holds nothing up.`);
+  expect(text).toContain("at s2aaaaaaaa, 2026-12-24 09:00 UTC\n  - `acceptance-windows · media` `row 1`: `no 1`");
+  expect(text).toContain("- ios.yml (iOS apps · full): no finished run found");
 });
 
 test("the all-day workflow reads the last results whenever it starts runs, with the right to read alone", () => {
