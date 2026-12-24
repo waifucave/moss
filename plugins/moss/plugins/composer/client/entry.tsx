@@ -53,8 +53,6 @@ interface FolderList {
 type SessionKind = "bot" | "side-thread" | "agent" | "coding";
 
 export interface ComposerEntryProps {
-  /** Words to put in the box, each `n` once. */
-  fill?: { text: string; n: number };
   bot: { id: string; name: string };
   session: string;
   sessionKind?: SessionKind;
