@@ -24,7 +24,7 @@ export const API_LIVES = {
   "files.writeEnd": "tree.write", "files.list": "tree.list", "files.remove": "tree.remove", "files.move": "tree.move", "files.glob": "tree.glob", "files.grep": "tree.grep", "files.watch": "tree.watch",
   "files.path": HERE, "files.pickOpen": HERE, "files.pickFolder": HERE, "files.pickSave": HERE, "files.url": HERE, "files.onDrop": HERE,
   "browser.toolCaller": HERE, "browser.tabs": "browser.tabs", "browser.open": "browser.open", "browser.close": "browser.close", "browser.navigate": "browser.navigate",
-  "browser.show": "browser.show", "browser.hide": "browser.hide", "browser.screenshot": "browser.screenshot", "browser.cdp": "browser.cdp", "browser.watch": "browser.tabs",
+  "browser.show": "browser.show", "browser.hide": "browser.hide", "browser.screenshot": "browser.screenshot", "browser.cdp": "browser.cdp", "browser.point": "browser.point", "browser.watch": "browser.tabs",
   "browser.onCdpEvent": "browser.cdp", "browser.giveBack": "browser.giveBack",
   "terminal.open": "terminal.open", "terminal.input": "terminal.write", "terminal.onData": "terminal.open", "terminal.resize": "terminal.resize", "terminal.close": "terminal.close",
   "shell.state": HERE, "shell.watch": HERE, "shell.apps": HERE, "shell.account": HERE, "shell.openBotEditor": HERE, "shell.openPanel": HERE, "shell.closePanel": HERE, "shell.togglePanel": HERE,
