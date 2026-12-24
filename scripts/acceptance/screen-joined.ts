@@ -281,11 +281,14 @@ async function signIn(e: Engine): Promise<void> {
 
 /** A bot's card in MOSS's window on the environment that doesn't run the bots (`--sessions`). */
 async function botCardRows(both: Engine[]): Promise<void> {
-  const leads = async (e: Engine): Promise<string | undefined> => (await e.app.request<{ lease: { heldBy?: { kind: string } | null } }>("main.get", {})).lease.heldBy?.kind;
-  const [main, other] = await until("one of the two to run the bots, and the other to know it", 90_000, async () => {
-    const kinds = await Promise.all(both.map(leads)), at = kinds.indexOf("self");
-    return at >= 0 && kinds[1 - at] === "computer" ? [both[at]!, both[1 - at]!] as const : undefined;
-  });
+  // Each ran them alone before the pairing; without an account the one that let go names nobody, so what counts is that exactly one runs them.
+  const runs = async (e: Engine): Promise<string> => { const { heldBy, state } = (await e.app.request<{ lease: { heldBy?: { kind: string } | null; state?: string } }>("main.get", {})).lease; return heldBy?.kind ?? `nobody (${state ?? "?"})`; };
+  let said: string[] = [];
+  const [main, other] = await until("exactly one of the two to run the bots", 90_000, async () => {
+    said = await Promise.all(both.map(runs));
+    const at = said.indexOf("self");
+    return at >= 0 && said[1 - at] !== "self" ? [both[at]!, both[1 - at]!] as const : undefined;
+  }).catch((e: unknown) => { row("bots_run_by", J(said)); throw e; });
   row("bots_run_on", main.name);
   await signIn(main);
   await main.app.request("computer.setLevel", { name: main.name, level: "ask" });
