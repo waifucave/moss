@@ -21,7 +21,7 @@ export interface MoveSessionDeps {
   home(who: MoveWho): string;
   git(dir: string, ...args: string[]): string;
   /** Every request the run's provider got so far, as text, oldest first. */
-  sent(): { said: string; whole: string }[];
+  sent(): { said: string; whole: string; /** Which of MOSS's own small jobs asked (own-jobs.ts); none for a turn. */ job?: string }[];
   /** Beta given the plugins and the provider Alpha has, and started again on them. */
   prepareBeta(): Promise<void>;
   stopAlpha(): Promise<void>;

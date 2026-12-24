@@ -60,6 +60,8 @@ export interface AgentDriverOptions {
   /** Starts the agent (or reattaches to it); called by the first turn, or before it by `warm` (`warm: true`: the session
    *  was opened and nobody has typed yet, so a start that would ask the person anything fails instead of asking). */
   start(o?: { warm?: boolean }): Promise<AgentSession>;
+  /** Its waiting notes go to the agent with its next turn (`SessionDriver.keepsNotes`): a project's main agent. */
+  keepsNotes?(): boolean;
   /** The prompt a turn's input becomes. */
   promptOf(input: TurnInput): Promise<{ text: string; images?: PromptPicture[] }>;
   /** The agent started (each time it does): what it reported of itself, for the per-agent memory of its models. */
@@ -171,8 +173,12 @@ async function contextOf(session: AgentSession, model: string | undefined): Prom
   } catch { return null; } finally { clearTimeout(timer); }
 }
 
+/** A note as the agent reads it, before the turn's own words. */
+const noteText = (n: TurnInput): string => (n.from === "note" || n.from === "notice" ? `[${n.label}] ${n.text}` : n.text);
+
 export class AgentDriver implements SessionDriver {
   readonly canFold = false;
+  keepsNotes(): boolean { return this.#opts.keepsNotes?.() === true; }
   readonly #opts: AgentDriverOptions;
   #session: AgentSession | undefined;
   #starting: Promise<AgentSession> | undefined;
@@ -437,7 +443,8 @@ export class AgentDriver implements SessionDriver {
     };
     ctl.signal.addEventListener("abort", onAbort, { once: true });
     try {
-      const prompt = await this.#opts.promptOf(input);
+      const made = await this.#opts.promptOf(input);
+      const prompt = ctl.notes === undefined ? made : { ...made, text: [...ctl.notes.map(noteText), made.text].join("\n\n") };
       // Stopped while the prompt was made: nothing is sent (the cancel above found no prompt to cancel).
       if (this.#stopping) return { reason: "stopped" };
       if (ctl.signal.aborted) return { reason: "interrupted" };

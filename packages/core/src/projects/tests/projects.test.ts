@@ -182,6 +182,25 @@ test("a session is put into a project and taken out again: it keeps what it is a
   for (const session of [project]) expect(await a.call("projects.moveSession", { session, project: null }).catch((e: Error) => e.message)).toContain("main conversation");
 });
 
+test("a line for the main agent goes with its next turn, once, and isn't mixed into a command", async () => {
+  const { a } = world();
+  const { project } = await shop(a);
+  const id = await own(a, "catalog");
+  await a.call("projects.moveSession", { session: id, project });
+  const say = async (text: string) => {
+    await a.host.sendUser(project, { text, device: STUDIO, clientMessageId: text, sentAt: Date.now() });
+    await waitFor(() => a.host.history(project).filter((r) => r.type === "turn_ended").length === a.host.history(project).filter((r) => r.type === "turn_started").length && a.host.get(project)?.status === "idle", `the turn of ${text}`);
+  };
+  const prompts = () => readFileSync(join(a.w.mossHome, "agents", project, "acp.ndjson"), "utf8").split("\n").filter((l) => l.includes('"session/prompt"')).map((l) => JSON.parse(l).msg.params.prompt[0].text as string);
+  const line = "The person put a session into this project";
+  await say("/compact");
+  expect(prompts().at(-1)).not.toContain(line);
+  await say("What now?");
+  expect(prompts().at(-1)).toContain(line);
+  await say("And then?");
+  expect(prompts().at(-1)).not.toContain(line);
+});
+
 test("a chat goes into a project too: it stays a chat in a folder of its own, gets the person's words with the others, and comes out again", async () => {
   const { a } = world();
   const { project } = await shop(a);
@@ -249,6 +268,11 @@ test("the person's words go to every session of a project that isn't archived, o
   expect(await b.call("projects.tell", { id: project, text: "Use metres.", clientMessageId: "all-1" })).toEqual({ told: 2, missed: [] });
   expect([heard(a, here, "Use metres."), heard(b, there, "Use metres."), heard(a, old, "Use metres."), heard(a, project, "Use metres.")]).toEqual([1, 1, 0, 0]);
   expect(notes(a, project).at(-1)).toContain("Use metres.");
+  // Its agent is sent them with its next turn: each session that joined, and the person's words.
+  await a.host.sendUser(project, { text: "What now?", device: STUDIO, clientMessageId: "lead-1", sentAt: Date.now() });
+  await waitFor(() => a.host.history(project).some((r) => r.type === "input" && r.input.from === "user" && r.input.text === "What now?") && a.host.get(project)?.status === "idle", "the main agent's turn");
+  const asked = readFileSync(join(a.w.mossHome, "agents", project, "acp.ndjson"), "utf8");
+  for (const words of [`(${there})`, "The person put a session into this project", "The person wrote to every session of this project themselves (2 got it)", "What now?"]) expect(asked).toContain(words);
   // The same press again is the same message.
   await a.call("projects.tell", { id: project, text: "Use metres.", clientMessageId: "all-1" });
   expect(heard(a, here, "Use metres.")).toBe(1);

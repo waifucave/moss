@@ -6651,7 +6651,7 @@ async function computersRun(): Promise<void> {
         if (r.status !== 0) fail(`git ${args[0]}: ${(r.stderr ?? "").trim().slice(0, 200)}`);
         return r.stdout;
       },
-      sent: () => fake!.requests.map((r) => ({ said: r.lastUserText, get whole() { return JSON.stringify(r.body ?? ""); } })),
+      sent: () => fake!.requests.map((r) => ({ said: r.lastUserText, ...(r.job === undefined ? {} : { job: r.job }), get whole() { return JSON.stringify(r.body ?? ""); } })),
       prepareBeta: keysDeps.prepareBeta,
       stopAlpha: async () => {
         alpha.proc.kill("SIGTERM");

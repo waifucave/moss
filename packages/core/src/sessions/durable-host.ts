@@ -651,11 +651,12 @@ function enqueue(queue: QueueItem[], item: QueueItem, aheadOfOthers: boolean): v
 type TurnStartedBody = Extract<SessionRecordBody, { type: "turn_started" }> & { inputSeq: number; on?: string; /** Its driver
  *  says what its model took (`acksInputs`): a restart puts back what the turn's `inputs_taken` records don't count. */ acks?: true;
   /** The messages it takes, by the seq each was first recorded at (a message put back in line keeps its first one): the input it
-   *  starts with, then the notes that waited for it. For clients only (the wire's `turn_started.messages`); a replay never reads it. */ takes?: number[] };
+   *  starts with, then the notes that waited for it. For clients only (the wire's `turn_started.messages`); a replay never reads it. */ takes?: number[];
+  /** The notes that wait go on waiting: this turn is a command. */ leaves?: true };
 
 /** An input record of a note that joined the running turn (`joined`): its disposition stays `note`, as a replay reads it; clients
  *  are shown it as joined (the wire's `folded`). */
-type InputBody = Extract<SessionRecordBody, { type: "input" }> & { joined?: true };
+type InputBody = Extract<SessionRecordBody, { type: "input" }> & { joined?: true; /** A note given while a turn ran that waits for the next one. */ waits?: true };
 
 function rememberClientId(map: Hosted["clientIds"], id: string, entry: { seq: number; disposition: Disposition }): void {
   map.delete(id);
@@ -799,7 +800,7 @@ class Replay {
             break;
           case "note":
             // While a turn ran, a note folded into it (or, for a driver that can't fold, was only recorded).
-            if (!this.running) this.pending.push({ seq: r.seq, input: r.input });
+            if (!this.running || (r as { waits?: unknown }).waits === true) this.pending.push({ seq: r.seq, input: r.input });
             else {
               this.turn?.folds.push({ seq: r.seq, input: r.input });
               this.ranFolds.push({ seq: r.seq, input: r.input });
@@ -824,8 +825,10 @@ class Replay {
         // The notes waiting for it were the first folds handed to it.
         this.turn = (r as Partial<TurnStartedBody>).acks === true ? { start, folds: [...this.pending], taken: 0, back: new Set() } : undefined;
         this.ranStart = start;
-        this.ranFolds = [...this.pending];
-        this.pending = [];
+        // (A turn that took none of them leaves them waiting.)
+        const leaves = (r as Partial<TurnStartedBody>).leaves === true;
+        this.ranFolds = leaves ? [] : [...this.pending];
+        if (!leaves) this.pending = [];
         this.running = true;
         this.runningSeq = r.seq;
         this.runningOn = typeof (r as Partial<TurnStartedBody>).on === "string" ? (r as Partial<TurnStartedBody>).on : undefined;
@@ -1186,7 +1189,7 @@ export class DurableSessionHost implements SessionHost {
       }
       existing.driver = driver;
       // A driver that can't fold takes no notes: what waited for one is dropped, recorded so, its senders told.
-      if (!driver.canFold && existing.pending.length > 0) {
+      if (!driver.canFold && driver.keepsNotes?.() !== true && existing.pending.length > 0) {
         const notes = existing.pending;
         existing.pending = [];
         this.#dropItems(existing, notes, UNFOLDED_NOTE_WHY);
@@ -3141,8 +3144,9 @@ export class DurableSessionHost implements SessionHost {
       running.folds.emit({ seq: record.seq, input });
       return { disposition, seq: record.seq };
     }
-    const record = this.#record(s, { type: "input", input, disposition: "note" });
-    if (!running) s.pending.push({ seq: record.seq, input });
+    const waits = running !== undefined && s.driver?.keepsNotes?.() === true;
+    const record = this.#record(s, { type: "input", input, disposition: "note", ...(waits ? { waits: true as const } : {}) });
+    if (!running || waits) s.pending.push({ seq: record.seq, input });
     // A driver that can't fold never gets a note given while it works: recorded as not delivered (clients show it so).
     else this.#tryRecord(s, { type: "driver", event: { type: INPUTS_DROPPED_EVENT, orders: [record.seq], why: UNFOLDED_NOTE_WHY, owed: [] } }, true);
     return { disposition: "note", seq: record.seq };
@@ -3192,8 +3196,12 @@ export class DurableSessionHost implements SessionHost {
     // The turn's start is recorded before anything changes: if the disk refuses it, the input stays first in line.
     const acks = driver.acksInputs === true;
     // The notes waiting for it are handed to it at its start (below) by a driver that folds.
-    const takes = [orderOf(first), ...(driver.canFold ? s.pending.map(orderOf) : [])];
-    const started: TurnStartedBody = { type: "turn_started", origin, inputSeq, ...(this.#computer === undefined ? {} : { on: this.#computer }), ...(acks ? { acks: true as const } : {}), takes };
+    // One that keeps them for its next turn gets them with that turn's input, but not with a command (`/compact`), whose words they would become,
+    // nor with a background task's turn, which may end without asking the agent anything.
+    const keeps = !driver.canFold && driver.keepsNotes?.() === true;
+    const withInput = keeps && input.from !== "task" && !(input.from === "user" && input.text.trimStart().startsWith("/"));
+    const takes = [orderOf(first), ...(driver.canFold || withInput ? s.pending.map(orderOf) : [])];
+    const started: TurnStartedBody = { type: "turn_started", origin, inputSeq, ...(this.#computer === undefined ? {} : { on: this.#computer }), ...(acks ? { acks: true as const } : {}), ...(keeps && !withInput && s.pending.length > 0 ? { leaves: true as const } : {}), takes };
     let startedSeq = -1;
     try {
       startedSeq = this.#record(s, started).seq;
@@ -3216,17 +3224,18 @@ export class DurableSessionHost implements SessionHost {
     const running: Running = { origin, abort: new AbortController(), folds: new FoldChannel(), openCalls: new Map(), start: { ...first }, acks, taken: 0, startedSeq, ...(s.reply !== undefined ? { times: new TurnTimes(() => this.#clock.now()) } : {}) };
     s.running = running;
     delete s.mirrored;
-    const pending = driver.canFold ? s.pending : [];
+    const pending = driver.canFold ? s.pending : [], notes = withInput ? s.pending.map((n) => structuredClone(n.input)) : [];
     // A driver that can't fold is never handed the notes that waited: dropped, recorded so (clients show them not delivered),
     // their senders told.
-    if (!driver.canFold && s.pending.length > 0) this.#dropItems(s, s.pending, UNFOLDED_NOTE_WHY);
-    s.pending = [];
+    if (!driver.canFold && !keeps && s.pending.length > 0) this.#dropItems(s, s.pending, UNFOLDED_NOTE_WHY);
+    if (!keeps || withInput) s.pending = [];
     for (const note of pending) running.folds.emit(note);
     this.#setStatus(s, "prompting");
     const ctl: TurnControl = {
       origin,
       signal: running.abort.signal,
       onFold: (fn) => running.folds.subscribe(fn),
+      ...(notes.length > 0 ? { notes } : {}),
       record: (event) => this.#recordDriver(s, running, event),
       written: (tokens) => {
         if (s.running !== running || !Number.isInteger(tokens) || tokens <= 0 || tokens === running.written) return;
