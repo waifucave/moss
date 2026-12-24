@@ -510,14 +510,16 @@ async function checkBarBacking(page, id, keep) {
   };
   // The photograph is of a place in the view, so the bar must still stand there once it is taken. A waiting card brings itself into view when its last
   // frame is drawn, now and then only after the wait above, and moves the page with it: then the photograph shows what lay further down (12-24:
-  // the card's own words, a change of 255). That is no picture of the bar: it goes back to its place and is photographed there.
+  // the card's own words, a change of 255). That is no picture of the bar: it goes back to its place and is photographed there. Moved before its place was
+  // read, the bar stands outside the view, where nothing can be photographed: that is the same.
   const placeOf = async () => { const b = await bar.boundingBox(); return b ? { x: b.x, y: b.y, width: b.width, height: b.height } : undefined; };
   const photographed = async (not) => {
     for (let i = 0; i < 5; i++) {
       const place = await placeOf();
       if (place === undefined) return undefined;
-      const shot = await settled(place, not);
-      if (JSON.stringify(await placeOf()) === JSON.stringify(place)) return { place, shot };
+      const inView = place.y >= 0 && place.y + place.height <= page.viewportSize().height;
+      const shot = inView ? await settled(place, not) : undefined;
+      if (shot !== undefined && JSON.stringify(await placeOf()) === JSON.stringify(place)) return { place, shot };
       await bar.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }), undefined, { timeout: 5000 });
     }
     throw new Error("the page moved under each of five photographs of the bar");
@@ -721,9 +723,15 @@ async function checkTitleRow(page, id, theme) {
     const own = Number.parseFloat(getComputedStyle(row).getPropertyValue("--cl-safe-left")), start = Number.isNaN(own) ? 80 : own;
     const scale = area.width / (row.offsetWidth || 1);
     let from = row.closest(".cl-sidebar").getBoundingClientRect().left + start * scale, free = 0;
+    // The bell's place (`.cl-bell__button`, the app's `#moss-notices`): it stands there at every width of the sidebar, waiting or not.
+    const bell = { left: from + 98 * scale, right: from + 126 * scale };
+    const under = buttons.filter((b) => b.right > bell.left && b.left < bell.right).length;
+    // What is free lies before a button, or between the last one and the bell's place (else the row's end).
+    const last = Math.max(...buttons.map((b) => b.right));
+    free = Math.max(0, Math.min(area.right, last <= bell.left ? bell.left : area.right) - Math.max(from, last));
     for (const b of buttons) { free = Math.max(free, b.left - from); from = Math.max(from, b.right); }
     return {
-      width: Math.round(area.width / scale), free: Math.round(free / scale), past: Math.round((from - area.right) / scale), over: Math.round(Math.min(...buttons.map((b) => Math.min(b.top - area.top, area.bottom - b.bottom))) / scale),
+      under, width: Math.round(area.width / scale), free: Math.round(free / scale), past: Math.round((from - area.right) / scale), over: Math.round(Math.min(...buttons.map((b) => Math.min(b.top - area.top, area.bottom - b.bottom))) / scale),
       region: region(row), holds: [...row.querySelectorAll("*")].filter((e) => e.closest("button") === null && region(e) === "no-drag").map((e) => e.className),
     };
   }, id);
@@ -731,6 +739,7 @@ async function checkTitleRow(page, id, theme) {
   const at = `${theme}/${id}: the sidebar's first row (${r.width} px)`;
   return [
     ...(r.free < 40 ? [`${at} leaves ${r.free} px between its buttons to take hold of the window by, 40 at least`] : []), ...(r.past > 0 ? [`${at}: a button goes ${r.past} px past it`] : []),
+    ...(r.under > 0 ? [`${at}: ${r.under} of its buttons in the bell's place`] : []),
     ...(r.over < 6 ? [`${at} leaves ${r.over} px above or below a button`] : []), ...(r.region !== "drag" || r.holds.length > 0 ? [`${at} doesn't drag the window by ${r.holds.join(", ") || "itself"}`] : []),
   ];
 }

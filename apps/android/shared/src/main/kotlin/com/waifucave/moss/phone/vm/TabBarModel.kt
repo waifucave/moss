@@ -69,7 +69,7 @@ data class BarItem(val row: SessionRow, val icon: String) {
     val id: String get() = row.id
     val needsYou: Boolean get() = (row.needsYou?.total ?: 0) > 0
     /** What TalkBack says: the session's title and where it runs. */
-    val label: String get() = "${row.title ?: "Untitled"}, ${row.computer}"
+    val label: String get() = "${row.title ?: row.untitled}, ${row.computer}"
 }
 
 /** A computer's sessions in the picker. */

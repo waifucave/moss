@@ -2,7 +2,7 @@
 // It hangs from the row's three dots inside the sidebar's width. A row's own menu stands beside it, over the conversation; while a request waits
 // there it stands under it instead, so no menu ever lies over a request.
 import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { S } from "./strings";
 import type { TranscriptView } from "./types";
@@ -42,6 +42,17 @@ export interface SessionMenuProps {
   onClose: () => void;
 }
 
+/** The window's bar. */
+const BAR = 45;
+
+/** Where a menu `h` high stands in its window: under its row, over it where the window ends first. Where neither side has the room it stands on
+ *  the window's foot, over the row itself: always whole in the window, which it would otherwise push up as its first row takes the focus. Never over
+ *  the window's bar, whose own buttons lie there: in the smallest window it scrolls inside (its greatest height, styles.css). */
+export function menuTop(row: { top: number; bottom: number }, h: number, win: { top: number; bottom: number }): number {
+  const top = row.bottom + 4 + h <= win.bottom - 8 ? row.bottom + 4 : row.top - 4 - h >= win.top + BAR ? row.top - 4 - h : win.bottom - 8 - h;
+  return Math.max(BAR, Math.min(top, win.bottom - 8 - h) - win.top);
+}
+
 /** A menu's place: in the window's own box, hung from the opener's row (`beside`), within the row's width and flush with its end. */
 export function MenuPlace({ opener, beside, width, over = false, whole = false, children }: { opener: RefObject<HTMLButtonElement | null>; beside: string; width: number; /** Its rows' own menus stand beside it, past the sidebar. */ over?: boolean; /** It stands on `beside`'s own left edge, as wide as that. */ whole?: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
@@ -49,15 +60,15 @@ export function MenuPlace({ opener, beside, width, over = false, whole = false, 
   const row = opener.current?.closest<HTMLElement>(beside);
   // In the window's own box, over the sidebar's list (which would cut it), at the row's place in it.
   const host = opener.current?.closest<HTMLElement>(".cl-window") ?? document.body;
+  // The room under the bar, for the menu's greatest height.
+  const room = { "--cl-menu-room": `${Math.max(120, host.clientHeight - BAR - 8)}px` } as CSSProperties;
   useLayoutEffect(() => {
     if (row == null || box.current === null) return;
-    const r = row.getBoundingClientRect(), of = host.getBoundingClientRect(), h = box.current.offsetHeight, room = of.bottom;
-    // Under the row; over it where the window ends first.
-    const top = r.bottom + 4 + h > room - 8 && r.top - 4 - h > of.top + 8 ? r.top - 4 - h : r.bottom + 4;
-    setAt({ left: whole ? r.left - of.left : Math.max(8, r.right - of.left - Math.min(width, r.width)), top: Math.max(8, top - of.top) });
+    const r = row.getBoundingClientRect(), of = host.getBoundingClientRect(), h = box.current.offsetHeight;
+    setAt({ left: whole ? r.left - of.left : Math.max(8, r.right - of.left - Math.min(width, r.width)), top: menuTop(r, h, of) });
   }, [row, host, width, whole]);
   return createPortal(
-    <div ref={box} className="cl-sidebar__menu" data-over={over || undefined} data-row={whole || undefined} style={at === undefined ? { visibility: "hidden" } : { left: at.left, top: at.top, width: whole ? row?.clientWidth : Math.min(width, row?.clientWidth ?? width) }}>{children}</div>,
+    <div ref={box} className="cl-sidebar__menu" data-over={over || undefined} data-row={whole || undefined} style={at === undefined ? { ...room, visibility: "hidden" } : { ...room, left: at.left, top: at.top, width: whole ? row?.clientWidth : Math.min(width, row?.clientWidth ?? width) }}>{children}</div>,
     host,
   );
 }

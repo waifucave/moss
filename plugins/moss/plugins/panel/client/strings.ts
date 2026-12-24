@@ -56,13 +56,15 @@ export const S = {
   connectorsState: (total: number, needSignIn: number) =>
     needSignIn > 0 ? n(needSignIn, "1 to sign in again", "# to sign in again") : n(total, "1 connected", "# connected"),
   signIn: "Sign in",
+  signInTo: (name: string) => `Sign in to ${name}`,
+  signInRuns: "Finish signing in in your browser.",
   useHere: (name: string) => `Use ${name} in this session`,
   keepAwake: "Keep awake",
   keepAwakeTitle: "It doesn't go to sleep until you archive this session or turn this off. Closing a laptop still puts it to sleep.",
   outputs: "Outputs",
   outputsAway: (computer: string) => `${computer} can't be reached now: newer files may be missing.`,
   outputKind: { page: "Page", file: "File", image: "Image" } as const,
-  showMore: (count: number) => n(count, "Show 1 more", "Show # more"),
+  showMore: "Show more",
   changes: "Changes",
   diffStat: (added: number, removed: number) => `+${added} −${removed}`,
   diffStatLabel: (files: number, added: number, removed: number) =>

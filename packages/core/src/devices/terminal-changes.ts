@@ -24,7 +24,7 @@ export interface TerminalChange {
 /** The engine's fixed words for one change: never the device's own text (its name goes in a row of its own). */
 export function terminalChangeWords(c: Pick<TerminalChange, "kind" | "at">): string {
   const when = new Date(c.at).toISOString().slice(0, 10);
-  if (c.kind === "main") return `This environment was made the main environment from a terminal on ${when}`;
+  if (c.kind === "main") return `Made the main environment from a terminal on ${when}`;
   return c.kind === "paired" ? `A device was paired from a terminal on ${when}` : `A device was removed from a terminal on ${when}`;
 }
 

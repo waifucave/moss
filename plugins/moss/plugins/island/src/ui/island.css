@@ -198,11 +198,9 @@
   color: var(--moss-island-text, #FFFFFF);
 }
 
-/* The one sentence under a card's own title (the no-internet card). */
+/* The one sentence under a card's own title (the no-internet card), as large and as dark as the title. */
 .clv-card-sentence {
   display: block;
-  font-size: var(--moss-font-size-label, 13px);
-  color: var(--moss-island-muted, #8B8B8B);
 }
 
 .clv-host-line {

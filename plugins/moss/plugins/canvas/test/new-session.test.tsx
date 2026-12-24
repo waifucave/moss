@@ -85,16 +85,21 @@ describe("the new session page", () => {
     expect(d.of("agent.start")[0]).toMatchObject({ root: "lib+", computer: "Studio", prompt: '"Budget.xlsx" add a total' });
   });
 
-  test("a chat, chosen in the folder menu, starts with MOSS's own agent and no folder; a folder picked after it makes it a session again", async () => {
+  test("a chat starts with MOSS's own agent and no folder; one the person picks goes along, and can be taken away again", async () => {
     const d = door();
-    const { started } = show(d);
-    fireEvent.click(await pill(/^Folder: web-app/));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Chat/ }));
-    fireEvent.click(await pill(/^Chat$/));
+    const { started } = show(d, { initialChat: true });
+    fireEvent.click(await pill(/^Add a folder$/));
     expect(screen.queryByRole("button", { name: /^(Where in|Runs on|Agent:)/ })).toBeNull();
+    // Folders only: no repository to clone, and no other kind of session.
+    expect(screen.queryByRole("menuitem", { name: /repositories/i })).toBeNull();
+    expect(screen.queryByRole("menuitemradio", { name: /^Chat/ })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Search folders" })).not.toBeNull();
+    // Nor the branch a folder is on.
+    expect((await screen.findByRole("menuitemradio", { name: /^docs-site/ })).textContent).toBe("docs-site");
     fireEvent.click(screen.getByRole("menuitemradio", { name: /^docs-site/ }));
     fireEvent.click(await pill(/^Folder: docs-site/));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Chat/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "No folder" }));
+    await pill(/^Add a folder$/);
     await pill(/^Model:/);
     write("Plan a birthday");
     await waitFor(() => expect(send().disabled).toBe(false));
@@ -103,6 +108,17 @@ describe("the new session page", () => {
     const [asked] = d.of("agent.start");
     expect(asked).toMatchObject({ backend: "moss-code", chat: true, computer: "Studio", prompt: "Plan a birthday" });
     expect("root" in asked).toBe(false);
+    cleanup();
+    const e = door();
+    const other = show(e, { initialChat: true });
+    fireEvent.click(await pill(/^Add a folder$/));
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /^docs-site/ }));
+    await pill(/^Folder: docs-site/);
+    write("What is in it?");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    await waitFor(() => expect(other.started).toEqual(["s_new"]));
+    expect(e.of("agent.start")[0]).toMatchObject({ chat: true, root: expect.any(String), prompt: "What is in it?" });
   });
 
   test("asked for from a session's own menu it opens in that folder, here or on another environment; one that isn't there leaves the choice to the person", async () => {
@@ -138,33 +154,24 @@ describe("the new session page", () => {
 
   test("the window's switch makes it a chat's page and back: a greeting by the hour with the person's first name, and the agent chosen before", async () => {
     const d = door();
-    const told: boolean[] = [];
     let turn!: (chat: boolean) => void;
     function Page() {
       const [draft, setDraft] = useState("");
       const [chat, setChat] = useState(false);
       turn = setChat;
-      return <NewSessionPage source={d.source} draft={draft} onDraft={setDraft} onStarted={() => undefined} onSend={async () => undefined} greeting="Hello" initialChat={chat} onChat={(c) => { told.push(c); setChat(c); }} personName="Sam Example" hour={9} />;
+      return <NewSessionPage source={d.source} draft={draft} onDraft={setDraft} onStarted={() => undefined} onSend={async () => undefined} greeting="Hello" initialChat={chat} personName="Sam Example" hour={9} />;
     }
     render(<Page />);
     await pill(/^Folder: web-app/);
     const agent = (await pill(/^Agent:/)).getAttribute("aria-label");
     expect(screen.getByRole("heading").textContent).toBe("Hello");
     act(() => turn(true));
-    await pill(/^Chat$/);
+    await pill(/^Add a folder$/);
     expect(screen.getByRole("heading").textContent).toBe("Good morning, Sam");
     expect(box().getAttribute("placeholder")).toBe("Ask or tell me anything");
     act(() => turn(false));
     await pill(/^Folder: web-app/);
     expect((await pill(/^Agent:/)).getAttribute("aria-label")).toBe(agent);
-    expect(told).toEqual([]);
-    // Chosen in the folder menu, the window is told, so its switch follows.
-    fireEvent.click(await pill(/^Folder: web-app/));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Chat/ }));
-    fireEvent.click(await pill(/^Chat$/));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /^docs-site/ }));
-    await pill(/^Folder: docs-site/);
-    expect(told).toEqual([true, false]);
   });
 
   test("a chat's greeting without a name, over the day", () => {
@@ -172,18 +179,17 @@ describe("the new session page", () => {
   });
 
   test("on Windows a chat says that it can't run commands yet, and a session in a folder doesn't", async () => {
-    show(door(), { windows: true });
-    fireEvent.click(await pill(/^Folder: web-app/));
     const line = () => screen.queryByText("Chats can't run commands on Windows yet. A session in a folder can.");
-    expect(line()).toBeNull();
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Chat/ }));
-    expect(line()).not.toBeNull();
-    fireEvent.click(await pill(/^Chat$/));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /^docs-site/ }));
+    show(door(), { windows: true });
+    await pill(/^Folder: web-app/);
     expect(line()).toBeNull();
     cleanup();
+    show(door(), { windows: true, initialChat: true });
+    await pill(/^Add a folder$/);
+    expect(line()).not.toBeNull();
+    cleanup();
     show(door(), { windows: false, initialChat: true });
-    await pill(/^Chat$/);
+    await pill(/^Add a folder$/);
     expect(line()).toBeNull();
   });
 

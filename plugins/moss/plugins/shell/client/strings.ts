@@ -33,6 +33,7 @@ export const S = {
   looking: "Your goal and folder are being looked at. Suggestions follow in a moment.",
   looked: "From your goal and folder, this could come first.",
   untitledChat: "New chat",
+  notSent: "It could not be sent. Try again.",
   bell: "Notices",
   bellWaiting: (n: number) => `Needs you (${n})`,
   needsYou: "Needs you",
@@ -109,6 +110,9 @@ export const S = {
   projects: "Projects",
   routines: "Routines",
   library: "Library",
+  /** Under the box that starts a chat: the last files of the library, and the way to all of them. */
+  recentFiles: "Recent files",
+  allFiles: "Show all",
   findSession: "Find a session",
   findSessionAbout: "Search the sessions by name and by what was said in them.",
   dialogHeld: "Answer the waiting card first, then open it again.",

@@ -34,6 +34,7 @@ import {
   IconStop,
   IconTasks,
 } from "./icons";
+import { isOver } from "./tasks";
 import { S } from "./strings";
 import type { SessionPr, SessionTaskRow, SessionViewProps } from "./types";
 
@@ -83,7 +84,7 @@ function Some<T>({ items, few, row }: { items: readonly T[]; few: number; row: (
   return (
     <>
       <ul className="cl-session__list">{(all || left <= 0 ? items : items.slice(0, few)).map(row)}</ul>
-      {!all && left > 0 && <button type="button" className="cl-session__more" onClick={() => setAll(true)}>{S.showMore(left)}</button>}
+      {!all && left > 0 && <button type="button" className="cl-session__more" onClick={() => setAll(true)}>{S.showMore}</button>}
     </>
   );
 }
@@ -141,6 +142,13 @@ function Switch({ on, label, onSwitch }: { on: boolean; label: string; onSwitch:
   return <button type="button" role="switch" aria-checked={on} aria-label={label} className="cl-session__switch" onClick={() => onSwitch(!on)}><span className="cl-session__knob" /></button>;
 }
 
+/** A connector's own picture; its first letter when it has none, or none that loads. */
+function ConnectorTile({ name, picture }: { name: string; picture: string | undefined }) {
+  const [failed, setFailed] = useState<string | undefined>(undefined);
+  if (picture !== undefined && failed !== picture) return <img className="cl-session__tile" data-picture="" src={picture} alt="" onError={() => setFailed(picture)} />;
+  return <span className="cl-session__tile" aria-hidden="true">{[...name][0]?.toUpperCase()}</span>;
+}
+
 export function SessionView(props: SessionViewProps) {
   const { kind = "coding", agents, outputs } = props;
   // A bot's tab and a side thread are slim: whatever the host passes, they never show a folder's things.
@@ -165,6 +173,7 @@ export function SessionView(props: SessionViewProps) {
         {a.startedAt !== undefined && <Elapsed from={a.startedAt} to={a.endedAt} brief />}
       </button>
       {a.canStop && props.onStopTask && <button type="button" className="cl-tasks__stop" aria-label={S.stopTask(a.title)} title={S.stopTask(a.title)} onClick={() => props.onStopTask?.(a)}><IconStop /></button>}
+      {a.note !== undefined && !isOver(a) && <p className="cl-session__meta cl-tasks__note" title={a.note}>{a.note}</p>}
       {a.server && <Server at={a.server} {...(props.onOpenAddress ? { onOpen: props.onOpenAddress } : {})} />}
     </li>
   );
@@ -237,13 +246,17 @@ export function SessionView(props: SessionViewProps) {
           <Some items={connectors.items} few={FEW} row={(c) => (
             <li key={c.plugin} className="cl-session__connector" data-off={c.off || undefined}>
               <button type="button" className="cl-session__row" onClick={() => connectors.onOpen?.(c.plugin)} title={c.name}>
-                <span className="cl-session__tile" aria-hidden="true">{[...c.name][0]?.toUpperCase()}</span>
+                <ConnectorTile name={c.name} picture={c.icon ? `/_icon/${encodeURIComponent(c.plugin)}` : undefined} />
                 <span className="cl-session__name">{c.name}</span>
-                {c.needSignIn && !c.off && <span className="cl-session__meta" data-status="needs-you">{S.signIn}</span>}
+                {c.needSignIn && !c.off && !(c.canSignIn && connectors.onSignIn) && <span className="cl-session__meta" data-status="needs-you">{S.signIn}</span>}
               </button>
+              {c.canSignIn && !c.off && connectors.onSignIn && (
+                <button type="button" className="cl-session__link" data-attention aria-label={S.signInTo(c.name)} onClick={() => connectors.onSignIn!(c.plugin)}>{S.signIn}</button>
+              )}
               {connectors.onSwitch && <Switch on={!c.off} label={S.useHere(c.name)} onSwitch={(on) => connectors.onSwitch!(c.plugin, on)} />}
             </li>
           )} />
+          {connectors.note !== undefined && <p className="cl-session__note" role="status">{connectors.note}</p>}
         </Section>
       ) : (
         <Section title={S.connectors} summary={
@@ -269,7 +282,7 @@ export function SessionView(props: SessionViewProps) {
           {outputs.problem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{outputs.problem}</p>}
           {outputs.more && outputs.onShowMore ? (
             <button type="button" className="cl-session__more" onClick={outputs.onShowMore}>
-              {S.showMore(outputs.more)}
+              {S.showMore}
             </button>
           ) : null}
         </Section>
@@ -336,7 +349,7 @@ export function SessionView(props: SessionViewProps) {
           <ul className="cl-session__list">
             {agents.slice(0, FEW_TASKS).map(task)}
           </ul>
-          {agents.length > FEW_TASKS && <button type="button" className="cl-session__more" onClick={openTasks}>{S.showMore(agents.length - FEW_TASKS)}</button>}
+          {agents.length > FEW_TASKS && <button type="button" className="cl-session__more" onClick={openTasks}>{S.showMore}</button>}
           {(props.finishedTasks ?? 0) > 0 && (
             <button type="button" className="cl-session__row" onClick={openTasks}>
               <IconTasks />

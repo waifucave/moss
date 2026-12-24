@@ -39,6 +39,12 @@ public final class ConversationModel {
     @ObservationIgnored private(set) var movedAt = -1.0
     /// The person's messages on their way from this phone.
     @ObservationIgnored private var sending = 0
+    /// What is new to the person in this coding session; a bot's conversation has none, nor has an archived session.
+    @ObservationIgnored private(set) lazy var fresh: SessionFresh? = {
+        guard case .session(let row) = source, row.archived != true else { return nil }
+        let client = self.client
+        return SessionFresh(seen: row.seen) { try await client.markSeen(session: row.id, upTo: $0) }
+    }()
     // Calls can overlap or nest. A completed inner call returns to the preceding live one.
     private var toolMarks: [(id: String, icon: MossIcon)] = []
     var activeTool: MossIcon? { toolMarks.last?.icon }
@@ -113,7 +119,7 @@ public final class ConversationModel {
     public var title: String {
         switch source {
         case .bot(let b): return b.name
-        case .session(let s): return s.title ?? "Session"
+        case .session(let s): return s.title ?? (s.chat ? s.untitled : "Session")
         }
     }
     public var isRunning: Bool { turnLine != nil }
@@ -128,7 +134,7 @@ public final class ConversationModel {
     public var placeholder: String {
         switch source {
         case .bot(let b): return "Message \(b.name)"
-        case .session: return "Message"
+        case .session(let s): return s.chat ? "Reply" : "Message"
         }
     }
 
@@ -357,6 +363,7 @@ public final class ConversationModel {
         case .sessionChanged(let row) where row.id == sessionID:
             // The computer's own answer for this session: the Mac and the phone show the same values.
             level = row.level; computerName = row.computer
+            fresh?.saw(row.seen)
             if let m = row.model, m != offers?.model { offers?.model = m; if let o = offers, let c = o.models.first(where: { $0.id == m }) { offers?.efforts = c.efforts } }
         case .sessionRemoved(let id) where id == sessionID:
             markGone()

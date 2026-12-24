@@ -14,13 +14,13 @@ import { boot, removeTemps, tempDir } from "./fixtures";
 
 afterEach(removeTemps);
 
-async function setup() {
+async function setup(more: Partial<Parameters<typeof boot>[0]> = {}) {
   const clock = new FakeClock();
   const userHome = tempDir();
   const home = join(userHome, ".moss");
   mkdirSync(home, { recursive: true });
   const phone = await pairedPhone(clock);
-  const b = await boot({ home, userHome, clock, plugins: [], botSource: "records", computer: "Studio" });
+  const b = await boot({ home, userHome, clock, plugins: [], botSource: "records", computer: "Studio", ...more });
   const all = b.side.methods({ localDevice: "studio0000000000000", phoneMay: phone.mayStart });
   const ask = (id: string, caller: Caller = phone.caller()) => all["session.openQuestions"]!({ id }, { caller } as never) as Promise<{ open: { callId: string; seq: number; askedAt: number; questions: any[] }[] }>;
   const d = new FakeSessionDriver({ canFold: false });
@@ -55,6 +55,16 @@ describe("session.openQuestions", () => {
     const conversation = s.b.bots.mainSession("nova");
     expect((await s.ask(conversation)).open).toEqual([]);
     await expect(s.ask("s_none")).rejects.toThrow(/no session/);
+    await s.b.shutdown();
+  });
+
+  test("a connector's question is given as one that can be skipped, and the skip reaches the connector", async () => {
+    const given: unknown[] = [];
+    const s = await setup({ connectorTasks: { answer: (...a: unknown[]) => { given.push(a); return { ok: true }; }, restore: () => {} } as never });
+    s.d.emit({ type: "question_asked", callId: "connector-1", questions: [{ question: "Which size?", header: "Notes", options: [{ label: "small" }, { label: "large" }] }] });
+    expect((await s.ask("s_code")).open).toMatchObject([{ callId: "connector-1", canSkip: true }]);
+    await s.all["session.answer"]!({ id: "s_code", callId: "connector-1", answers: {}, skipped: true }, { caller: s.phone.caller() } as never);
+    expect(given).toEqual([["s_code", "connector-1", { answers: {}, skipped: true }]]);
     await s.b.shutdown();
   });
 

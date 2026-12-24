@@ -215,6 +215,11 @@ button.cl-session__row[aria-current="true"] {
   color: var(--moss-color-danger);
 }
 
+/* A connector that waits for a sign-in: the button that starts it. */
+.cl-session__connector > .cl-session__link {
+  padding: 6px 8px;
+}
+
 .cl-session__link {
   flex: none;
   padding: 0;
@@ -269,6 +274,11 @@ button.cl-session__row[aria-current="true"] {
   background: var(--moss-color-control);
   color: var(--moss-color-text-muted);
   font-size: 10px;
+}
+
+.cl-session__tile[data-picture] {
+  background: none;
+  object-fit: contain;
 }
 
 /* The changes row: the name and its counts, then Create PR. When the card is too narrow for both, the button moves under the name
@@ -418,6 +428,11 @@ button.cl-session__row[aria-current="true"] {
   text-align: left;
 }
 
+/* A task's own words stand under its name. */
+.cl-session__task > .cl-tasks__note {
+  padding-left: 38px;
+}
+
 .cl-tasks__card > :is(.cl-session__link, .cl-session__meta) {
   display: block;
   padding: 0 12px 10px;
@@ -425,6 +440,15 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-session__row:disabled {
   cursor: default;
+}
+
+/* A task's own words keep to one line and fade at its end. */
+.cl-tasks__note {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
 }
 
 .cl-session__time {
@@ -601,7 +625,7 @@ button.cl-session__row[aria-current="true"] {
 .cl-tasks__row {
   display: flex;
   align-items: center;
-  min-height: 42px;
+  min-height: 44px;
   padding-right: 6px;
   border-radius: var(--moss-radius-large);
 }
@@ -620,7 +644,7 @@ button.cl-session__row[aria-current="true"] {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  min-height: 42px;
+  min-height: 44px;
   padding: 4px 6px 4px 12px;
   border: none;
   border-radius: var(--moss-radius-large);

@@ -247,7 +247,7 @@ describe("model, voice and actions", () => {
     expect(document.activeElement?.textContent).toContain("GPT-6");
     fireEvent.click(screen.getByRole("menuitem", { name: /^Effort/ }));
     // Each level says in a line what it means.
-    expect(screen.getByRole("menuitemradio", { name: /^High/ }).textContent).toBe("HighThinks before each step, for harder work");
+    expect(screen.getByRole("menuitemradio", { name: /^High/ }).textContent).toBe("High"); // names only, as in the reference (117)
     fireEvent.click(screen.getByRole("menuitemradio", { name: /^High/ }));
     expect(onChange).toHaveBeenCalledWith({ model: "openai/gpt-6", effort: "high" });
     expect(menu.isConnected).toBe(false);

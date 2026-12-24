@@ -1218,7 +1218,40 @@
                 },
                 "chat": {
                   "type": "object",
-                  "properties": {},
+                  "properties": {
+                    "version": {
+                      "type": "object",
+                      "properties": {
+                        "root": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "pattern": "^[A-Za-z0-9._:-]+$"
+                        },
+                        "from": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "pattern": "^[A-Za-z0-9._:-]+$"
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "files": {
+                          "type": "boolean",
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "root",
+                        "from",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
                   "additionalProperties": false
                 },
                 "level": {
@@ -2037,7 +2070,40 @@
               },
               "chat": {
                 "type": "object",
-                "properties": {},
+                "properties": {
+                  "version": {
+                    "type": "object",
+                    "properties": {
+                      "root": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9._:-]+$"
+                      },
+                      "from": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9._:-]+$"
+                      },
+                      "at": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "files": {
+                        "type": "boolean",
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "root",
+                      "from",
+                      "at"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
                 "additionalProperties": false
               },
               "level": {
@@ -3800,6 +3866,14 @@
                 },
                 "output": {
                   "type": "boolean"
+                },
+                "connector": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 300
                 },
                 "server": {
                   "type": "object",
@@ -5747,9 +5821,26 @@
                 "needSignIn": {
                   "type": "boolean"
                 },
+                "canSignIn": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "off": {
                   "type": "boolean",
                   "const": true
+                },
+                "icon": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "servers": {
+                  "maxItems": 32,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
                 }
               },
               "required": [
@@ -5764,6 +5855,50 @@
         "required": [
           "total",
           "needSignIn"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.connectorSignIn": {
+      "doc": "Signs in to a connector of a session that waits for it: its sign-in page opens in the person's browser.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "plugin": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          }
+        },
+        "required": [
+          "id",
+          "plugin"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
         ],
         "additionalProperties": false
       }
@@ -7335,7 +7470,7 @@
       }
     },
     "session.branch": {
-      "doc": "A new coding session with the conversation up to an answer, where the session runs. The session itself stays as it is.",
+      "doc": "A new coding session with the conversation up to an answer, where the session runs. The session itself stays as it is. With `instead`: another version of a chat, up to a message the person writes anew.",
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
@@ -7364,6 +7499,11 @@
               "folder",
               "worktree"
             ]
+          },
+          "instead": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -11247,7 +11387,39 @@
               },
               "chat": {
                 "type": "object",
-                "properties": {}
+                "properties": {
+                  "version": {
+                    "type": "object",
+                    "properties": {
+                      "root": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9._:-]+$"
+                      },
+                      "from": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9._:-]+$"
+                      },
+                      "at": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "files": {
+                        "type": "boolean",
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "root",
+                      "from",
+                      "at"
+                    ]
+                  }
+                }
               },
               "level": {
                 "type": "string",

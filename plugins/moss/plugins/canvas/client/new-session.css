@@ -427,14 +427,19 @@
 
 /* Only the box, in the window's search (129): 172 high in a rim of 7, a step lighter than the window it fills. */
 .cv-start[data-compose] {
-  justify-items: stretch;
+  align-items: stretch;
   height: auto;
   padding: 7px 7px 0;
   background: transparent;
 }
 
+.cv-start[data-compose]::before {
+  display: none;
+}
+
 .cv-start[data-compose] .cv-start__page {
   width: auto;
+  padding-bottom: 0;
 }
 
 .cv-start[data-compose] .cv-start__box {
