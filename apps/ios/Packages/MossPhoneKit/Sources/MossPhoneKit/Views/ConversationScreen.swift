@@ -493,6 +493,7 @@ public struct ConversationScreen: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .modifier(KeepsSessions(model: model))
+        .modifier(TakesHandedFiles(model: model))
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
         .sheet(item: $linked) { target in
             NavigationStack {

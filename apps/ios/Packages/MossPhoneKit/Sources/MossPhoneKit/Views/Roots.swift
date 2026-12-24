@@ -116,6 +116,7 @@ public struct AppLaunch {
         l.newBot = args.contains("-newBot") || args.contains("-newBotTry")
         l.newBotTry = args.contains("-newBotTry")
         l.composer.file = args.contains("-file")
+        l.handedFile = args.contains("-handedFile")
         if let i = args.firstIndex(of: "-controls"), i + 1 < args.count { l.composer.controls = args[i + 1] }
         if let i = args.firstIndex(of: "-dictation"), i + 1 < args.count { l.composer.dictation = args[i + 1] }
         l.composer.focus = args.contains("-focus"); l.composer.picker = args.contains("-picker")
@@ -169,6 +170,8 @@ public struct AppLaunch {
     /// Types a name and presses Create, for the picture of a refusal.
     public var newBotTry = false
     public var composer = ComposerPreset()
+    /// For pictures and tests: a file comes in as from another app.
+    public var handedFile = false
     /// A picture or a test asked for a screen or a scenario: the app runs on the fake, whatever engine it was given.
     public var explicit = false
     #if DEBUG
@@ -326,12 +329,68 @@ public struct MossRoot: View {
     }
 
     private func select(_ bot: Bot, on host: PairedComputer, target: String? = nil, closeRail: Bool = true) {
-        selectedID = bot.id
+        select(bot.id, on: host, target: target, closeRail: closeRail)
+    }
+    private func select(_ id: String, on host: PairedComputer, target: String? = nil, closeRail: Bool = true) {
+        selectedID = id
         if target != nil { botTab = .chat }
         searchTarget = target
         if closeRail { railOpen = false }
-        recent[host.id] = bot.id
-        if real { UserDefaults.standard.set(bot.id, forKey: DefaultsPinStore.lastBotKey(host.id)) }
+        recent[host.id] = id
+        if real { UserDefaults.standard.set(id, forKey: DefaultsPinStore.lastBotKey(host.id)) }
+    }
+
+    // MARK: From outside the app
+
+    private func ready(for door: PhoneDoor?) -> Bool {
+        guard checked, paired != nil, let door else { return false }
+        switch door {
+        case .bot, .session, .newSession: return true
+        // They go to the bot chosen last.
+        case .newMessage, .file: return selectedID != nil
+        }
+    }
+    private var outside: OutsideDoors.Listed? {
+        guard let paired else { return checked ? .unpaired : nil }
+        guard bots.loaded, !bots.loadFailed else { return nil }
+        return .items((bots.pinned + bots.others).map { DoorItem(host: paired.id, subject: $0.id, name: $0.bot.name, place: paired.name, at: $0.lastAt) })
+    }
+    private func open(_ door: PhoneDoor) async -> Bool {
+        let doors = PhoneDoors.shared
+        switch door {
+        case .bot(let id, let host):
+            guard var on = paired else { return false }
+            if let host, host != on.id {
+                guard let other = try? await client.selectHost(id: host) else { doors.note = "That environment isn't paired with this phone any more."; return true }
+                switchToHost(other)
+                on = other
+            } else if bots.loaded, !bots.loadFailed, !bots.rows.contains(where: { $0.id == id }) {
+                doors.note = "That bot isn't there any more."
+                return true
+            }
+            clearTheWay()
+            select(id, on: on)
+        case .newMessage:
+            clearTheWay()
+            doors.writeIn = selectedID
+        case .file(let file):
+            guard let selectedID else { return false }
+            clearTheWay()
+            doors.land(file, in: selectedID)
+        case .session, .newSession: break
+        }
+        return true
+    }
+    /// The conversation is what the person sees now: nothing stands over it.
+    private func clearTheWay() {
+        showSettings = false; showCards = false; showNotices = false; showSearch = false; showNewBot = false
+        settingsBot = nil; environmentScreen = nil
+        railOpen = false
+        botTab = .chat
+    }
+    private var cardsCovered: Bool {
+        railOpen || botTab != .chat || settingsBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices
+            || environmentScreen != nil || PhoneDoors.shared.moving != nil
     }
 
     private func botPage(_ host: PairedComputer) -> some View {
@@ -424,7 +483,7 @@ public struct MossRoot: View {
                     }
                 }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
-                .environment(\.cardsCovered, railOpen || botTab != .chat || settingsBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices || environmentScreen != nil)
+                .environment(\.cardsCovered, cardsCovered)
                 .sheet(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS", app: .moss, simulatedCamera: !real) }
                 .task {
                     guard let asked = launch.environmentScreen, environmentScreen == nil else { return }
@@ -491,6 +550,9 @@ public struct MossRoot: View {
             }
         }
         .opensPairingLinks(pairing, appName: "MOSS", checked: checked, paired: paired != nil)
+        .modifier(OutsideDoors(app: .moss, client: client, ready: ready(for: PhoneDoors.shared.asked?.door), listed: outside, keep: real,
+                               places: (bots.pinned + bots.others).map { FilePlace(id: $0.id, name: $0.bot.name, bot: $0.bot) },
+                               open: open, choose: { id in if let paired { select(id, on: paired) } }))
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.moreOptionsOpen, launch.moreOptions)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
@@ -544,6 +606,11 @@ public struct MossRoot: View {
         }
         .task(id: launch.screen) {
             #if DEBUG
+            if launch.handedFile {
+                let file = FileManager.default.temporaryDirectory.appending(path: "Notes.txt")
+                try? Data("Milk, eggs, bread".utf8).write(to: file)
+                PhoneDoors.shared.take(file)
+            }
             if launch.screen == .pairWords {
                 if launch.pairLink { await pairing.opened(PairingAddress.sample(for: launch.pairLinkOther ? .code : .moss)) }
                 else { await pairing.scanned("moss-pair:sample") }
@@ -572,6 +639,8 @@ public struct MossCodeRoot: View {
     /// The open conversation and drafts are scoped to the paired host.
     @State private var drafts: HostDraftStore
     @State private var path: [SessionRow] = []
+    /// The session opened last on each environment.
+    @State private var lastOpened: [String: String] = [:]
     /// The sessions list, revealed at the left.
     @State private var sidebarOpen: Bool
     @State private var addingEnvironment = false
@@ -775,6 +844,72 @@ public struct MossCodeRoot: View {
         sidebarOpen = false
     }
 
+    // MARK: From outside the app
+
+    private var listedSessions: [SessionRow] {
+        sessions.rows.filter { $0.archived != true && $0.isListed }.sorted { $0.updatedAt > $1.updatedAt }
+    }
+    private func ready(for door: PhoneDoor?) -> Bool {
+        guard checked, let paired, let door else { return false }
+        switch door {
+        case .newSession, .bot, .newMessage: return true
+        case .session(_, let host): return (host != nil && host != paired.id) || (sessions.loaded && !sessions.loadFailed)
+        case .file: return sessions.loaded && !sessions.loadFailed
+        }
+    }
+    private var outside: OutsideDoors.Listed? {
+        guard let paired else { return checked ? .unpaired : nil }
+        guard sessions.loaded, !sessions.loadFailed else { return nil }
+        return .items(listedSessions.map { DoorItem(host: paired.id, subject: $0.id, name: $0.title ?? $0.untitled, place: paired.name, at: $0.updatedAt) })
+    }
+    private func open(_ door: PhoneDoor) async -> Bool {
+        let doors = PhoneDoors.shared
+        guard let paired else { return false }
+        switch door {
+        case .session(let id, let host):
+            if let host, host != paired.id {
+                guard let other = try? await client.selectHost(id: host) else { doors.note = "That environment isn't paired with this phone any more."; return true }
+                // Its sessions are read first; then this is asked again.
+                switchToHost(other)
+                return false
+            }
+            clearTheWay()
+            if let row = sessions.sessions.first(where: { $0.id == id }) { openRow(row) } else { doors.note = "That session isn't there any more." }
+        case .newSession(let words):
+            clearTheWay()
+            sidebarOpen = false
+            path = []
+            tab = .home
+            if !words.isEmpty { newSession.firstMessage = newSession.firstMessage.isEmpty ? words : newSession.firstMessage + "\n\n" + words }
+            doors.writeIn = PhoneDoors.start
+        case .file(let file):
+            clearTheWay()
+            let last = path.last?.id ?? lastOpened[paired.id] ?? (real ? UserDefaults.standard.string(forKey: DefaultsBarStore.lastSessionKey(paired.id)) : nil)
+            guard let row = listedSessions.first(where: { $0.id == last }) ?? listedSessions.first else {
+                doors.stop(file)
+                doors.note = "Start a session first, then open the file again."
+                return true
+            }
+            openRow(row)
+            doors.land(file, in: row.id)
+        case .bot, .newMessage: break
+        }
+        return true
+    }
+    private func chose(_ id: String) {
+        if let row = sessions.sessions.first(where: { $0.id == id }) { openRow(row) }
+    }
+    /// The page the person asked for is what they see now: nothing stands over it.
+    private func clearTheWay() {
+        showSettings = false; showCards = false; showNotices = false; showNew = false; showNewProject = false
+        previewShard = false; addingEnvironment = false; environmentScreen = nil
+    }
+    private func keepLast(_ row: SessionRow?, on host: PairedComputer) {
+        guard let row else { return }
+        lastOpened[host.id] = row.id
+        if real { UserDefaults.standard.set(row.id, forKey: DefaultsBarStore.lastSessionKey(host.id)) }
+    }
+
     private func home(_ paired: PairedComputer) -> some View {
         NavigationStack {
             Group {
@@ -855,7 +990,7 @@ public struct MossCodeRoot: View {
     /// What follows the app's own life: the shown session, the keyboard, the app put away and brought back, the bar's start.
     private func living<V: View>(_ v: V, _ paired: PairedComputer) -> some View {
         v
-            .onChange(of: path) { _, p in bar.show(p.last?.id); if let row = p.last { newSession.opened(row) } }
+            .onChange(of: path) { _, p in bar.show(p.last?.id); if let row = p.last { newSession.opened(row) }; keepLast(p.last, on: paired) }
             .onChange(of: scenePhase) { _, phase in sceneChanged(phase) }
             .task(id: paired.id) { bar.computer = paired.name; await bar.start() }
     }
@@ -870,7 +1005,7 @@ public struct MossCodeRoot: View {
         }
     }
 
-    private var cardsCovered: Bool { addingEnvironment || showCards || showSettings || showNew || showNewProject || showNotices || previewShard || environmentScreen != nil }
+    private var cardsCovered: Bool { addingEnvironment || showCards || showSettings || showNew || showNewProject || showNotices || previewShard || environmentScreen != nil || PhoneDoors.shared.moving != nil }
 
     public var body: some View {
         Group {
@@ -954,6 +1089,9 @@ public struct MossCodeRoot: View {
             }
         }
         .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil)
+        .modifier(OutsideDoors(app: .code, client: client, ready: ready(for: PhoneDoors.shared.asked?.door), listed: outside, keep: real,
+                               places: listedSessions.map { FilePlace(id: $0.id, name: $0.title ?? $0.untitled) },
+                               open: open, choose: chose))
         .environment(\.nowMs, real ? nil : Fake.now)
         .environment(\.moreOptionsOpen, launch.moreOptions)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
@@ -1008,6 +1146,11 @@ public struct MossCodeRoot: View {
         }
         .task(id: launch.screen) {
             #if DEBUG
+            if launch.handedFile {
+                let file = FileManager.default.temporaryDirectory.appending(path: "Notes.txt")
+                try? Data("Milk, eggs, bread".utf8).write(to: file)
+                PhoneDoors.shared.take(file)
+            }
             if launch.screen == .pairWords {
                 if launch.pairLink { await pairing.opened(PairingAddress.sample(for: launch.pairLinkOther ? .moss : .code)) }
                 else { await pairing.scanned("moss-pair:sample") }
