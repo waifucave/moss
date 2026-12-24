@@ -103,6 +103,8 @@ export type LaneMethodHandler = (params: unknown, ctx: {
   caller: Caller;
   /** What the connection's client said it can do (`MossHelloParams.features`). */
   features?: readonly string[];
+  /** The person made it on another of their environments (`MethodContext.from`). */
+  from?: { device: string; phone?: true };
   stream?: { send(event: { type: string; seq: number; sessionId: string; ts: number; [key: string]: unknown }): void; follows: Map<string, () => void> };
 }) => Promise<unknown>;
 
