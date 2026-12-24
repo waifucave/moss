@@ -482,7 +482,8 @@
 
 .cl-conv-user__chip {
   display: inline-flex;
-  align-items: center;
+  /* On the line of the words around it: the sign alone would set the line by its foot. */
+  align-items: baseline;
   gap: 4px;
   margin: 0 2px;
   padding: 0 7px;
@@ -491,6 +492,10 @@
   color: var(--moss-color-text);
   font-size: var(--moss-font-size-control);
   vertical-align: baseline;
+}
+
+.cl-conv-user__chip > .cl-conv-icon {
+  align-self: center;
 }
 
 .cl-conv-user__meta {
@@ -783,6 +788,26 @@
 
 .cl-conv-md__table {
   overflow-x: auto;
+}
+
+/* A Markdown file (MarkdownFile.tsx), in whatever shows it: the reading column without the conversation around it. */
+.cl-conv-file {
+  width: 100%;
+  margin: 0;
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-body);
+  line-height: var(--moss-font-line-body);
+}
+
+.cl-conv-file[data-small] {
+  max-width: none;
+  zoom: 0.55;
+}
+
+/* It stands in a list of files; its own points are still a first list's. */
+.cl-conv-file[data-small] ul {
+  list-style: disc;
 }
 
 .cl-conv-code {

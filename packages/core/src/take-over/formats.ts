@@ -102,7 +102,7 @@ export function claudeSettings(text: string): Parts | undefined {
   const out = none();
   for (const rule of strings(p["deny"])) {
     if (PLACED.test(rule) && !looksSecret(rule)) out.reads.push(rule);
-    else out.not.push({ kind: "deny", what: shown(rule), why: /^Read\(/.test(rule) ? "It depends on the folder Claude Code runs in. Name the place under Data & privacy." : NO_COMMAND_RULES });
+    else out.not.push({ kind: "deny", what: shown(rule), why: /^Read\(/.test(rule) ? "It depends on the folder Claude Code runs in. Name the place under Private files." : NO_COMMAND_RULES });
   }
   for (const rule of strings(p["ask"])) out.not.push({ kind: "ask", what: shown(rule), why: NO_COMMAND_RULES });
   allowing(strings(p["allow"]).length, out);

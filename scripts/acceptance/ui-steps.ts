@@ -539,9 +539,17 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     }
     const moved = () => ctx.appLog().split("\n").filter((l) => l.includes("window: moved by its title area"));
     const was = moved().length;
-    // Pressed on MOSS's mark, which is part of the row and no control: a fixed point in the row can be under one of its
-    // buttons (the Bots/Code pair sits there in the open sidebar's first row; try 14k's packaged run pressed it at 160,20).
-    const at = (await cdp.evaluate(side.session, `(() => { const mark = document.querySelector('.cl-sidebar__top .cl-sidebar__brand'); if (!mark) return { x: 160, y: 20 }; const b = mark.getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; })()`)) as { x: number; y: number };
+    // Pressed in the middle of the widest stretch between the row's buttons, past the window's own controls (macOS): a fixed point can be under a button.
+    const at = (await cdp.evaluate(side.session, `(() => {
+      const row = document.querySelector('.cl-sidebar__top'), b = row.getBoundingClientRect(), own = Number.parseFloat(getComputedStyle(row).getPropertyValue('--cl-safe-left'));
+      let from = Math.max(b.left, Number.isNaN(own) ? 80 : own), best = { from, room: 0 };
+      for (const r of [...row.querySelectorAll('button')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0).sort((x, y) => x.left - y.left)) {
+        if (r.left - from > best.room) best = { from, room: r.left - from };
+        from = Math.max(from, r.right);
+      }
+      return { x: Math.round(best.from + best.room / 2), y: Math.round(b.top + b.height / 2), room: Math.round(best.room) };
+    })()`)) as { x: number; y: number; room: number };
+    if (at.room < 40) fail(`the sidebar's title row leaves ${at.room} px to take hold of the window by`);
     const press = (type: string, x: number, y: number, buttons: number) => cdp.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 }, side.session);
     await press("mouseMoved", at.x, at.y, 0);
     await press("mousePressed", at.x, at.y, 1);

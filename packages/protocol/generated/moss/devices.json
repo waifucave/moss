@@ -2892,6 +2892,8 @@
               "session.told",
               "session.begin",
               "session.file",
+              "session.made",
+              "session.delete",
               "projects.begin",
               "projects.get",
               "projects.states",
@@ -2973,7 +2975,8 @@
               "session.servers",
               "session.points",
               "session.pointLook",
-              "session.goBack"
+              "session.goBack",
+              "session.openPage"
             ]
           },
           "params": {

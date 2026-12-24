@@ -9,17 +9,19 @@ export const MORE_OPTIONS_TEXT = "More options";
 
 /** What such a card says: its question, its one note, how far its first answer reaches (`Card.say.always`), and what stands for the app
  *  where the system gives no icon. */
-export interface AccessCardSaid { kind: AccessKind; title: string; note?: string; reach?: string; mark: "app" | "pointer" | "globe"; letter: string }
+export interface AccessCardSaid { kind: AccessKind; title: string; note?: string; reach?: string; mark: "app" | "pointer" | "browser"; letter: string }
 
 const textOf = (v: unknown): string | undefined => {
   const f = v as { type?: unknown; text?: unknown } | undefined | null;
   return f?.type === "text" && typeof f.text === "string" ? f.text : undefined;
 };
 
-/** The app's name inside the engine's own question ("Allow Alpha to use TextEdit?"): its first letter is the tile's. */
+/** The app's name inside the engine's own question ("Allow Alpha to use TextEdit?"): its first letter is the tile's. None in a question that
+ *  asks something else about the person's browser ("Use MOSS's browser instead?"): the tile has the browser's mark then. */
 const letterOf = (title: string): string => {
   const at = title.lastIndexOf(" to use ");
-  const name = (at < 0 ? title : title.slice(at + 8)).trim();
+  if (at < 0) return "";
+  const name = title.slice(at + 8).trim();
   return (Array.from(name.normalize("NFC")).find((c) => /[\p{L}\p{N}]/u.test(c)) ?? "?").toLocaleUpperCase("en");
 };
 
@@ -30,7 +32,7 @@ export function accessCardOf(card: { access?: unknown; accessRow?: unknown; say?
   if (title === undefined) return undefined;
   const note = textOf(card.fields.reason), reach = card.say?.always;
   const mark = card.access === "foreground" || card.accessRow === `${APP_ACCESS_ID_PREFIX}${APP_ACCESS_FOREGROUND}` ? "pointer"
-    : card.accessRow === `${APP_ACCESS_ID_PREFIX}${APP_ACCESS_OWN_BROWSER}` ? "globe" : "app";
+    : card.accessRow === `${APP_ACCESS_ID_PREFIX}${APP_ACCESS_OWN_BROWSER}` ? "browser" : "app";
   return { kind: card.access, title, ...(note !== undefined && note !== "" ? { note } : {}), ...(typeof reach === "string" && reach !== "" ? { reach } : {}), mark, letter: letterOf(title) };
 }
 
@@ -43,16 +45,16 @@ export function splitOptions<T extends { more?: boolean }>(options: readonly T[]
 export const isIconPng = (v: unknown): v is string => typeof v === "string" && v.length <= 96_000 && v.startsWith("iVBORw0KGgo") && /^[A-Za-z0-9+/]+={0,2}$/.test(v);
 
 /** The two marks, from MOSS's own icon set (plugin-sdk `icons.json`, 24 by 24, stroke 1.5; access-card.test.ts holds them to it). */
-export const ACCESS_MARKS: Readonly<Record<"pointer" | "globe", string>> = {
+export const ACCESS_MARKS: Readonly<Record<"pointer" | "browser", string>> = {
   pointer: "M5.15 3.7 L19.11 8.66 Q21.6 9.55 19.1 10.71 L17.27 11.56 Q15.9 12.2 16.96 13.27 L20.16 16.49 Q21.3 17.65 20.15 18.8 L18.8 20.15 Q17.65 21.3 16.49 20.16 L13.27 16.96 Q12.2 15.9 11.56 17.27 L10.71 19.1 Q9.55 21.6 8.68 19.1 L3.79 5.08 Q3.05 2.95 5.15 3.7 Z",
-  globe: "M12 3.45 A8.55 8.55 0 1 1 12 20.55 A8.55 8.55 0 1 1 12 3.45 Z M7.2 5 Q6.9 9 10.3 9.5 C14 10 14.4 12.2 12.1 14.2 Q9.9 16.1 10.4 17.2 M18.9 7 L16.8 9.2 Q15.3 10.9 17.7 12.2 L20.4 13.6",
+  browser: "M9 3.65 H15 C18.85 3.65 20.35 5.15 20.35 9 V15 C20.35 18.85 18.85 20.35 15 20.35 H9 C5.15 20.35 3.65 18.85 3.65 15 V9 C3.65 5.15 5.15 3.65 9 3.65 Z M3.65 9.5 H20.35 M7.25 6.65 H7.35 M10.75 6.65 H10.85",
 };
 const markSvg = (path: string): string => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
 
 /** The app's icon, or its tile. */
 const iconHtml = (said: AccessCardSaid, icon: string | undefined, esc: (t: string) => string): string =>
   isIconPng(icon) ? `<img class="access-icon" alt="" src="data:image/png;base64,${icon}">`
-    : `<span class="access-icon access-tile" aria-hidden="true">${said.mark === "app" ? esc(said.letter) : markSvg(ACCESS_MARKS[said.mark])}</span>`;
+    : `<span class="access-icon access-tile" aria-hidden="true">${said.mark === "app" && said.letter !== "" ? esc(said.letter) : markSvg(ACCESS_MARKS[said.mark === "pointer" ? "pointer" : "browser"])}</span>`;
 
 /** The icon, the question, the note and how far Always allow reaches: `escape` is the page's one text rule (`sealedEscape`) and `esc` its HTML escape. */
 export function accessCardHtml(said: AccessCardSaid, input: { icon?: string; escape: (text: string) => string; esc: (text: string) => string }): string {
@@ -75,7 +77,9 @@ export const ACCESS_CARD_CSS = `
 .own-access .state { margin-top: 6px }
 .own-access .state:empty { display: none }
 .access-answers { display: grid; grid-template-columns: 1fr auto; align-items: start }
-.access-answers > .seal-button { grid-column: 2; grid-row: 1; z-index: 1 }
+.access-shown { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; grid-column: 2; grid-row: 1; z-index: 1 }
+/* Beside "More options" two answers stand under each other where a row is too narrow. */
+.access-more ~ .access-shown { max-width: calc(100vw - 154px) }
 .access-more { grid-column: 1 / -1; grid-row: 1; min-width: 0 }
 .access-more > summary { display: inline-flex; align-items: center; min-height: 32px; list-style: none; cursor: pointer; color: var(--seal-muted) }
 .access-more > summary::-webkit-details-marker { display: none }

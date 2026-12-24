@@ -120,6 +120,17 @@ export async function moveSessionStep(d: MoveSessionDeps): Promise<string> {
     const h = await d.request<{ events: unknown[] }>("Alpha", "session.history", { id: far, limit: 200 }).catch(() => undefined);
     return (await view("Alpha", far))?.computer === "Beta" && h !== undefined && JSON.stringify(h.events).includes(STARTED_ON) ? true : undefined;
   }, 1_000);
+  // Delivered on Beta since the move: Alpha's Outputs panel and its library have it.
+  const outputs = join(d.home("Beta"), ".moss", "outputs", id);
+  mkdirSync(outputs, { recursive: true });
+  writeFileSync(join(outputs, "made-on-beta.md"), "# Made on Beta");
+  const listed = await d.request<{ items: { name: string }[]; away?: string }>("Alpha", "session.outputs", { id }, 60_000);
+  if (listed.away !== undefined || !listed.items.some((f) => f.name === "made-on-beta.md")) d.fail(`Alpha's Outputs of the session on Beta: ${JSON.stringify(listed)}`);
+  await d.until("Alpha's library to have what was made on Beta", 90_000, async () => {
+    const l = await d.request<{ items: { name: string; computer: string; session: string }[] }>("Alpha", "library.list", { query: "made-on-beta" }, 60_000);
+    return l.items.some((f) => f.name === "made-on-beta.md" && f.computer === "Beta" && f.session === id) ? true : undefined;
+  }, 1_000);
+
   // Typed on Alpha with a picture and a file, both answered on Beta by an agent that is told where they lie there.
   const picture = await d.request<{ path: string }>("Alpha", "session.stageImage", { id, mediaType: "image/png", dataBase64: DOT }, 60_000);
   const file = await d.request<{ path?: string }>("Alpha", "session.putFile", { id, name: "plan.txt", dataBase64: Buffer.from("the plan").toString("base64"), last: true }, 60_000);
@@ -145,5 +156,5 @@ export async function moveSessionStep(d: MoveSessionDeps): Promise<string> {
     shown = both.join(" and ");
     return both.every((v) => v === JSON.stringify(set)) ? true : undefined;
   }).catch((e: unknown) => d.fail(`${e instanceof Error ? e.message : String(e)} (they show ${shown})`));
-  return `on Beta at ${done.root} with its changed and its new file, Alpha's folder as it was; with Alpha's engine stopped the agent on Beta was asked with the conversation from Alpha; Alpha back on, it says the session is on ${copy.computer} and holds what was said there, and a message sent from Alpha, with a picture and a file, was answered on Beta, where both lie; stopped, named and set from Alpha; one started from Alpha on Beta worked on there with Alpha off, and Alpha has what was said; a file that stayed on Alpha was found from Beta, and with Alpha off Beta said where it is`;
+  return `on Beta at ${done.root} with its changed and its new file, Alpha's folder as it was; with Alpha's engine stopped the agent on Beta was asked with the conversation from Alpha; Alpha back on, it says the session is on ${copy.computer} and holds what was said there, and a message sent from Alpha, with a picture and a file, was answered on Beta, where both lie; stopped, named and set from Alpha; one started from Alpha on Beta worked on there with Alpha off, and Alpha has what was said; a file that stayed on Alpha was found from Beta, and with Alpha off Beta said where it is; what was made on Beta showed in Alpha's Outputs and library`;
 }

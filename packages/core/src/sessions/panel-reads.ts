@@ -2,26 +2,26 @@
 // diff panel, and a bot's slim column, draw. Each serves what the core already knows, read only, nothing new kept:
 // - `session.diff` and the other calls about its folder and its tasks: `work/rpc.ts`, from the computer that runs it.
 // - `session.outputs`: the files the session delivered to its outputs folder (`<home>/outputs/<session>`), names only.
-// - `session.context`: its last turn's measured prompt (`turn_completed.contextTokens`) against its model's window; for an
-//   agent, the context its agent reported (an agent that reports none: `{ reported: false }`, said as such, never nothing).
+// - `session.context`: its last turn's measured prompt (the turn's `contextTokens`) against its model's window; for an
+//   agent, the context its agent reported (an agent that reports none: `{ reported: false }`, said as such, never nothing),
+//   and what fills it where the agent says that (`context-kept.ts`).
 // - `session.connectors`: how many plugin MCP servers it gets, and how many of their plugins wait for a sign-in.
 // The roles and the capability are the other session reads' (`conversation.read`); the server applies them first. A
 // plugin's own connection (a `layer`) also needs `files` for `session.diff`, since the diff carries the folder's file
 // contents: the bundled diff panel's OK lists both, a third-party layer with `conversation.read` alone is refused.
-import { ContextKindsCount, type ContextKinds } from "./context-kinds";
 import { readdirSync, statSync } from "node:fs";
 import { lstat, readdir, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
-import { SESSIONS_METHODS, type SessionView } from "@waifucave/moss-protocol";
+import { SESSIONS_METHODS, type SessionCompactPlace, type SessionView } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { sessionFolder, type PanelAccess } from "./session-folder";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { outdirPath } from "./outdir";
 import { openWith, programsHere, type OpenWithDeps } from "./open-with";
 import { osOpen } from "./reply-file-door";
+import { keptContext, windowOf } from "./context-kept";
 import type { SessionRecord } from "../contracts/session-host";
 import type { NextMessages } from "./next-messages";
-import { projectRecords } from "./wire";
 import { sessionWork, type SessionWorkService } from "./work/rpc";
 
 export { DIFF_PLUGIN_CAPABILITY, phoneDiff } from "./work/rpc";
@@ -29,8 +29,6 @@ export { DIFF_PLUGIN_CAPABILITY, phoneDiff } from "./work/rpc";
 /** How far back `session.context` looks for the last measured turn, in records. */
 export const CONTEXT_SCAN_RECORDS = 2_000;
 const CONTEXT_SCAN_STEP = 200;
-/** How far back the kinds are counted: what is older counts to the rest. */
-const KINDS_SCAN_RECORDS = 20_000;
 
 export interface SessionPanelDeps {
   access?: PanelAccess;
@@ -50,10 +48,25 @@ export interface SessionPanelDeps {
   home: string;
   /** A model tag's context window, when the catalog knows it. */
   contextWindowOf?(model: string): number | undefined;
+  /** Where a coding session's conversation is made short, where its agent takes a place for it (`AgentManager.compactPlace`). */
+  compactPlaceOf?(id: string): SessionCompactPlace | undefined;
+  /** The window of an agent's session (`AgentManager.windowOf`). */
+  agentWindowOf?(id: string): number | undefined;
+  /** The same read on the computer that keeps the session; none: it is kept here. */
+  contextThere?(view: SessionView, parts: boolean): Promise<unknown> | undefined;
+  /** Whether it is being made short now, or will be as its turn ends. */
+  compactingOf?(id: string): "now" | "waits" | undefined;
   /** The plugin MCP servers a session gets, with whether each one's plugin waits for a sign-in. */
   connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; off?: true }[] }>;
   /** The same read on the computer that keeps the session; none: it is kept here. */
   connectorsThere?(view: SessionView): Promise<unknown> | undefined;
+  /** A coding session another environment keeps: its outputs as that one has them, and one of them opened here as if it were
+   *  (sessions/library/, sessions/named-files.ts). */
+  keptAway?: {
+    is(v: SessionView): boolean;
+    outputs(v: SessionView): Promise<{ made: readonly { name: string }[]; away?: string }>;
+    open(id: string, output: string, action: "open" | "reveal"): Promise<{ exists?: boolean; why?: string }>;
+  };
   /** What the person might write next (`next-messages.ts`); absent, none. */
   nextMessages?: Pick<NextMessages, "of">;
   /** Opens a file of this computer in its usual app, or shows it in its folder (`osOpen` unless given). */
@@ -81,15 +94,6 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
   };
   /** Such a conversation: no view here yet, but it is coming. */
   const waiting = (id: string): boolean => deps.view(id) === undefined && deps.awaiting?.(id) === true;
-  /** What fills a coding session's context by kind, read back from its end to where its conversation was last made short. */
-  const kindsOf = (id: string, length: number): ContextKinds | undefined => {
-    const count = new ContextKindsCount();
-    for (let end = length; end > 0 && length - end < KINDS_SCAN_RECORDS; end -= CONTEXT_SCAN_STEP) {
-      const start = Math.max(0, end - CONTEXT_SCAN_STEP);
-      for (const r of [...deps.history(id, { afterSeq: start - 1, limit: end - start })].reverse()) if (!count.read(r)) return count.result();
-    }
-    return count.result();
-  };
   return {
     [M.sessionFiles.name]: handler(M.sessionFiles, async ({ id, path, offset }, ctx) => {
       const caller = requireUser(ctx, "browse a session folder");
@@ -102,7 +106,11 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
 
     [M.sessionOutputs.name]: handler(M.sessionOutputs, async ({ id, limit }) => {
       if (waiting(id)) return { items: [], more: 0 };
-      viewOf(id);
+      const v = viewOf(id);
+      if (deps.keptAway?.is(v) === true) {
+        const { made, away } = await deps.keptAway.outputs(v), max = limit ?? 20;
+        return { items: made.slice(0, max).map((f) => ({ id: f.name, name: f.name, kind: kindOf(f.name) })), more: Math.max(0, made.length - max), ...(away === undefined ? {} : { away }) };
+      }
       let dir: string;
       try { dir = outdirPath(deps.home, id); } catch { return { items: [], more: 0 }; }
       let names: string[];
@@ -141,7 +149,12 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
     [M.sessionOutputOpen.name]: handler(M.sessionOutputOpen, async ({ id, output, action }, ctx) => {
       const caller = requireUser(ctx, "open a file");
       if (caller.device !== undefined && caller.device !== deps.localDevice) throw new ContractError("refused", "a session's file is opened from the app on this computer");
-      viewOf(id);
+      const v = viewOf(id);
+      if (deps.keptAway?.is(v) === true) {
+        const got = await deps.keptAway.open(id, output, action);
+        if (got.exists !== true) throw new ContractError(got.why === undefined ? "not_found" : "refused", got.why ?? `${output} isn't there any more.`);
+        return { ok: true as const };
+      }
       const dir = outdirPath(deps.home, id);
       let listed = false;
       try { listed = !output.startsWith(".") && (await readdir(dir)).includes(output) && (await lstat(join(dir, output))).isFile(); } catch { /* the folder is gone */ }
@@ -155,30 +168,45 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       return { messages: waiting(id) ? [] : await deps.nextMessages?.of(id) ?? [] };
     }),
 
-    [M.sessionContext.name]: handler(M.sessionContext, async ({ id, kinds }) => {
+    [M.sessionContext.name]: handler(M.sessionContext, async ({ id, parts }) => {
       if (waiting(id)) return null;
       const v = viewOf(id);
       // An agent's context is what its agent reports: one that reports none is said to, whatever its model's window.
       const agent = v.kind === "coding" || v.kind === "agent";
       const unknown = agent ? { reported: false as const } : null;
-      const window = v.model === undefined ? undefined : deps.contextWindowOf?.(v.model);
+      // Away or older: what this environment knows.
+      const there = agent ? await deps.contextThere?.(v, parts === true)?.catch(() => undefined) : undefined;
+      if (there !== undefined) return there as { reported: false };
+      const kept = agent ? keptContext(deps.home, id) : undefined;
+      const window = agent && deps.agentWindowOf !== undefined ? deps.agentWindowOf(id) : windowOf(kept?.fill, v.model, deps.contextWindowOf);
       if (window === undefined || window <= 0) return unknown;
-      // Back from the end, a page at a time, for the last turn whose prompt was measured.
+      const compacting = agent ? deps.compactingOf?.(id) : undefined;
+      const place = agent ? deps.compactPlaceOf?.(id) : undefined;
+      const answer = (tokens: number, compactedAt?: number) => ({
+        used: Math.min(1, tokens / window), tokens, window,
+        ...(place === undefined ? {} : { place: { limit: Math.min(place.limit, window), room: place.room } }),
+        ...(kept === undefined ? {} : { at: kept.at, measured: kept.fill.measured }),
+        ...(kept !== undefined && parts ? { fill: { parts: kept.fill.parts, deferred: kept.fill.deferred, items: kept.fill.items } } : {}),
+        ...(compacting === undefined ? {} : { compacting }), ...(compactedAt === undefined ? {} : { compactedAt }),
+      });
+      // Back from the end, a page at a time, for the last turn whose prompt was measured; or for the conversation being made short since.
       const length = deps.length(id);
+      let compactedAt: number | undefined;
       for (let end = length; end > 0 && length - end < CONTEXT_SCAN_RECORDS; end -= CONTEXT_SCAN_STEP) {
         const start = Math.max(0, end - CONTEXT_SCAN_STEP);
-        const events = projectRecords(deps.history(id, { afterSeq: start - 1, limit: end - start }), { kind: v.kind, sealed: true });
-        for (let i = events.length - 1; i >= 0; i--) {
-          const e = events[i]!;
-          if (e.type !== "turn_completed") continue;
-          const tokens = e.contextTokens;
-          if (typeof tokens === "number" && Number.isInteger(tokens) && tokens > 0) {
-            const parts = kinds && agent ? kindsOf(id, length) : undefined;
-            return { used: Math.min(1, tokens / window), tokens, window, ...(parts === undefined || parts.messages + parts.answers + parts.tools + parts.rest !== tokens ? {} : { kinds: parts }) };
-          }
+        const page = [...deps.history(id, { afterSeq: start - 1, limit: end - start })];
+        for (let i = page.length - 1; i >= 0; i--) {
+          const r = page[i]!;
+          if (agent && r.type === "driver" && r.event.type === "compaction" && r.event["outcome"] === "compacted") compactedAt ??= r.ts;
+          if (r.type !== "turn_ended") continue;
+          const tokens = r.end.usage?.contextTokens;
+          if (typeof tokens !== "number" || !Number.isInteger(tokens) || tokens <= 0) continue;
+          if (kept !== undefined) return answer(kept.fill.tokens, compactedAt);
+          // Counted before it was made short: that number no longer holds.
+          return compactedAt === undefined ? answer(tokens) : unknown;
         }
       }
-      return unknown;
+      return kept === undefined ? unknown : answer(kept.fill.tokens, compactedAt);
     }),
 
     [M.sessionConnectors.name]: handler(M.sessionConnectors, async ({ id }) => {

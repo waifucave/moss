@@ -128,7 +128,7 @@ export function programKeyMethods(deps: ProgramKeyMethodsDeps): Record<string, M
   };
   const table = () => {
     const t = deps.table();
-    if (t === undefined) throw new MossRpcError(ERR.RETRY, "this environment's answer keys aren't open yet: try again in a moment");
+    if (t === undefined) throw new MossRpcError(ERR.RETRY, "this environment's answer keys aren't open yet: try again in a moment", { code: "not_yet" });
     return t;
   };
 
@@ -168,7 +168,7 @@ export function programKeyMethods(deps: ProgramKeyMethodsDeps): Record<string, M
       const program = conn.program;
       if (conn.role !== "app" || program === undefined) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, "only a program of this desktop holds its answer key");
       const table = deps.table();
-      if (table === undefined) throw new MossRpcError(ERR.RETRY, "this environment's answer keys aren't open yet: try again in a moment");
+      if (table === undefined) throw new MossRpcError(ERR.RETRY, "this environment's answer keys aren't open yet: try again in a moment", { code: "not_yet" });
       const p = params as { publicKey: string; held: ProgramKeyInput["held"]; alg?: ProgramKeyInput["alg"]; signature: string; rotation?: ProgramKeyHandOver };
       const input: ProgramKeyInput = { device: deps.device(), program, publicKey: p.publicKey, held: p.held, ...(p.alg !== undefined ? { alg: p.alg } : {}), signature: p.signature };
       let r;

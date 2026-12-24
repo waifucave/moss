@@ -772,11 +772,14 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         id: upload
+        # A red leg's pictures too, for seven days: its message is about one of them, and without it the cause can only be guessed (2026-12-23:
+        # a line seen through a title bar, whose picture was gone with the leg). A green leg's stay 14 days.
+        if: ${{ !cancelled() }}
         continue-on-error: true
         with:
           name: gallery-${{ matrix.shard }}-of-6
           path: ${{ runner.temp }}/gallery
-          retention-days: 14
+          retention-days: ${{ job.status == 'success' && 14 || 7 }}
           if-no-files-found: error
 
       # The upload is not the job's verdict (2026-12-12: a unit whose rows passed went red on GitHub's "Failed to CreateArtifact ... Request

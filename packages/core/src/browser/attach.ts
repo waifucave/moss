@@ -1,5 +1,5 @@
 // The built-in browser attach (the owner's one-browser ruling): MOSS's built-in browser as another
-// browser OpenSky can attach to, beside the person's own through Winter for Chrome. OpenSky's plugin
+// browser OpenSky can attach to, beside the person's own. OpenSky's plugin
 // process listens on a socket in its own data folder (the direction its fence already allows, as the
 // extension socket does); this broker, in the daemon, connects in and serves the daemon browser's own
 // tabs over it. Same service, so everything the Browser tool had comes with it: the panel's live view

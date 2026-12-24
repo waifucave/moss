@@ -10,7 +10,7 @@ import type { TranscriptView } from "./types";
 export interface SessionMenuProps {
   /** The menu's place: under this button, its right edge on the button's row. */
   opener: RefObject<HTMLButtonElement | null>;
-  row: { title: string; pinned?: boolean; archived?: boolean; level?: string; transcript?: TranscriptView };
+  row: { title: string; pinned?: boolean; archived?: boolean; level?: string; transcript?: TranscriptView; chat?: true };
   ownWindow: boolean;
   /** Nothing in the window waits for an answer: a row's own menu may stand beside this one, over the conversation. */
   beside: boolean;
@@ -22,6 +22,8 @@ export interface SessionMenuProps {
   onUnread?: () => void;
   onPin?: () => void;
   onRename?: () => void;
+  /** Its label, the ones other sessions have, and the change of it (`new`: a name is asked for). */
+  labels?: { on?: string; all: readonly string[]; onPick(label: string | null): void; onNew(): void };
   /** The other environments it can move to, and the pick of one: the page that moves it opens. */
   moveTo?: readonly string[];
   onMove?: (to: string) => void;
@@ -67,15 +69,19 @@ export function SessionMenu(p: SessionMenuProps) {
   const item = (id: string, label: string, on: (() => void) | undefined, hotkey?: string, more: Partial<MenuItem> = {}): MenuItem[] =>
     on === undefined ? [] : [{ id, label, action: true, onPick: on, ...(hotkey === undefined ? {} : { hotkey }), ...more }];
   const sub = (id: string, label: string, items: MenuItem[]): MenuItem[] => (items.length === 0 ? [] : [{ id, label, submenu: { label, sections: [{ items }] } }]);
-  const view = p.row.transcript ?? "standard";
-  const transcript: MenuItem[] = p.onTranscript === undefined ? [] : [{ id: "transcript", label: S.transcript, value: S.transcriptViews[view], submenu: { label: S.transcript, intro: S.transcriptKey, sections: [{ items: (["short", "standard", "all"] as const).map((v) => ({ id: `transcript-${v}`, label: S.transcriptViews[v], checked: v === view, onPick: () => p.onTranscript!(v) })) }] } }];
+  // (A chat is short unless every step was asked for.)
+  const view = p.row.transcript ?? (p.row.chat === true ? "short" : "standard");
+  const transcript: MenuItem[] = p.onTranscript === undefined ? [] : [{ id: "transcript", label: S.transcript, value: S.transcriptViews[view], submenu: { label: S.transcript, intro: S.transcriptKey, sections: [{ items: (p.row.chat === true ? ["short", "all"] as const : ["short", "standard", "all"] as const).map((v) => ({ id: `transcript-${v}`, label: S.transcriptViews[v], checked: v === view, onPick: () => p.onTranscript!(v) })) }] } }];
   // Where it works, and which project it belongs to: a title over each only where there are both.
   const places = p.onMove === undefined ? [] : (p.moveTo ?? []).flatMap((to) => item(`move:${to}`, to, () => p.onMove!(to)));
   const into = p.onProject === undefined ? [] : (p.projects ?? []).flatMap((x) => item(`project:${x.id}`, x.name, () => p.onProject!(x.id)));
   const moves = [...(places.length > 0 ? [{ ...(into.length > 0 ? { title: S.toEnvironment } : {}), items: places }] : []), ...(into.length > 0 ? [{ title: S.toProject, items: into }] : [])];
   const sections = [
     { items: [...item("pr", S.openPr, p.onOpenPr, "G"), ...sub("open", S.openIn, [...item("window", p.ownWindow ? S.showWindow : S.openInWindow, p.onWindow), ...item("folder", S.openInFolder, p.onFolder), ...(p.onProgram === undefined ? [] : programs.flatMap((x) => item(`program:${x.id}`, x.name, () => p.onProgram!(x.id))))])] },
-    { items: [...item("pin", p.row.pinned ? S.unpin : S.pin, p.onPin, "P"), ...item("unread", S.markUnread, p.onUnread, "U"), ...item("rename", S.rename, p.onRename, "R")] },
+    { items: [...item("pin", p.row.pinned ? S.unpin : S.pin, p.onPin, "P"), ...item("unread", S.markUnread, p.onUnread, "U"), ...item("rename", S.rename, p.onRename, "R"), ...(p.labels === undefined ? [] : sub("label", S.label, [
+      ...p.labels.all.map((l, n) => ({ id: `label-${n}`, label: l, checked: l === p.labels!.on, onPick: () => p.labels!.onPick(l) })),
+      ...item("label-new", S.labelNew, p.labels.onNew), ...(p.labels.on === undefined ? [] : item("label-none", S.labelNone, () => p.labels!.onPick(null))),
+    ]))] },
     { items: moves.length === 0 ? [] : [{ id: "move", label: S.move, submenu: { label: S.move, sections: moves } }] },
     { items: [
       ...item("branch", S.branchOff, p.onBranchOff, "F"),

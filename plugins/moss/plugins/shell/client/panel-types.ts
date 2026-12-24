@@ -37,6 +37,8 @@ export interface PanelTogglesProps {
   loading?: boolean;
   /** What the buttons belong to (the session tab): the room held for a button that never came is kept until this changes, so nothing moves when the last answer lands. */
   roomKey?: string;
+  /** A chat's bar: without the terminal and the changes. */
+  quiet?: boolean;
 }
 
 /** One view the panel holds: a tab. Its header row is the view's own (a terminal's list, the changes' base), drawn only when

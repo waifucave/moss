@@ -89,8 +89,11 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
       if (typeof raw.backend !== "string") throw r.refuse("which agent?");
       try { return await r.request("agent.options", { backend: raw.backend, computer }); } catch (err) { return refusedOf(err, "agent", `${computer} didn't answer.`); }
     case "agent.folders": {
-      keys("at", "for");
-      const at = raw.at === undefined ? undefined : await redeem(raw.at);
+      keys("at", "for", "library");
+      // The folder of the person's own library files, which only this environment names.
+      const own = raw.library === true ? obj(await r.request("library.own", {})).root : undefined;
+      if (raw.library === true && typeof own !== "string") return { refused: { about: "folder", why: "The library has no folder here yet." } };
+      const at = typeof own === "string" ? await redeem(tokens.issue(part, own, "agent.start")) : raw.at === undefined ? undefined : await redeem(raw.at);
       if (at !== undefined && "refused" in at) return at;
       try {
         const got = obj(await r.request("agent.folders", { computer, ...(at === undefined ? {} : { root: at.root }) }));
@@ -140,9 +143,12 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
   }
 
   async function start(): Promise<unknown> {
-    keys("backend", "root", "model", "effort", "prompt", "projectName", "worktree", "images", "files");
+    keys("backend", "root", "chat", "model", "effort", "prompt", "projectName", "worktree", "images", "files");
     const worktree = raw.worktree === undefined ? undefined : obj(raw.worktree);
     if (raw.worktree !== undefined && (raw.worktree === null || typeof raw.worktree !== "object" || Object.keys(worktree!).some((k) => k !== "base") || (worktree!.base !== undefined && (typeof worktree!.base !== "string" || worktree!.base === "" || worktree!.base.length > 256)))) throw r.refuse("a worktree names the branch it starts from, or nothing");
+    // A chat has a folder of its own, made at its start (`agent.start` with `chat`).
+    const chat = raw.chat === true;
+    if (raw.chat !== undefined && (!chat || raw.root !== undefined || raw.worktree !== undefined || raw.projectName !== undefined)) throw r.refuse("a chat names no folder");
     // The person's first message: the same right as a send of its own.
     const images = sendImages(raw.images);
     const files = sentFiles(raw.files);
@@ -157,19 +163,19 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
       if (err instanceof RpcCallError) return refusedOf(err, "agent", `${computer} didn't answer.`);
       throw err;
     }
-    const at = await redeem(raw.root);
-    if ("refused" in at) return at;
+    const at = chat ? undefined : await redeem(raw.root);
+    if (at !== undefined && "refused" in at) return at;
     // With pictures or files the words go with them, right after the start; words alone go with the start itself.
     const { prompt, ...rest } = checked;
     const attached = pictures.length > 0 || files.length > 0;
     let session: string;
     try {
-      const got = obj(await r.request("agent.start", { ...rest, computer, root: at.root, ...(worktree === undefined ? {} : { worktree }), ...(attached || prompt === undefined ? {} : { prompt }) }));
+      const got = obj(await r.request("agent.start", { ...rest, computer, ...(at === undefined ? { chat: true } : { root: at.root }), ...(worktree === undefined ? {} : { worktree }), ...(attached || prompt === undefined ? {} : { prompt }) }));
       if (typeof got.session !== "string") return { refused: { about: "agent", why: "The session didn't start." } };
       session = got.session;
     } catch (err) {
       const no = refusedOf(err, "agent", "The session didn't start.");
-      return { refused: { ...no.refused, ...(no.refused.about === "folder" ? {} : { folder: folderOf(at) }) } };
+      return { refused: { ...no.refused, ...(at === undefined || no.refused.about === "folder" ? {} : { folder: folderOf(at) }) } };
     }
     r.openSession?.(c.windowId, session);
     if (!attached) return { session };

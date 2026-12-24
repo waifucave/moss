@@ -50,6 +50,8 @@
 //                       `ACCEPTANCE-STREAM-DONE`: what a long reply costs the window while it streams
 //   ACCEPTANCE-FAIL-<id> → a turn that fails: a 400 `invalid_request_error` (nothing the runtime retries), until the run
 //                       calls `heal(<id>)`; then the text `ACCEPTANCE-REPLY-OK ACCEPTANCE-FAIL-<id>` (Try again's step)
+//   ACCEPTANCE-COUNTED (anywhere in the conversation, beside another directive or alone) → the answer's `usage` is the request's own size, a token
+//                       for four characters, as a provider counts it; without it every request counts 10 (the context card's rows)
 //   anything else     → the text `ACCEPTANCE-REPLY-OK`
 // and after a `tool_result`, the text `ACCEPTANCE-DONE: <the result's text>`. A request whose `x-api-key` isn't the
 // run's dummy key gets the 401 the real provider gives; the run reports only whether it matched, never a key.
@@ -59,6 +61,7 @@
 // source; a rule with no source isn't checked.
 import { createHash } from "node:crypto";
 import { activeCatalog } from "../../packages/core/src/runtime-sdk/model-plugins/catalog-source";
+import { ownJob } from "./own-jobs";
 
 export interface FakeRequest {
   path: string;
@@ -72,6 +75,8 @@ export interface FakeRequest {
   /** The `model`, `model_id`, `backend` and `worker` properties of the offered Agent tool's input schema (what the model is told it takes), when Agent was offered. */
   agentModel?: unknown;
   lastUserText: string;
+  /** Which of MOSS's own small jobs asked (own-jobs.ts); none for a turn. */
+  job?: string;
   /** The last tool result's text, whether it was an error, and how many images came with it (an `image` block). */
   toolResult?: { text: string; isError: boolean; images?: number };
   /** Every tool result the request carried, by its call's id (a round of several calls, `ACCEPTANCE-CALLS`): the
@@ -260,6 +265,13 @@ function projectReply(said: string, messages: Message[]): string | undefined {
   return reports.includes(layoutReport) && reports.includes(catalogReport) ? PROJECT_SUMMARY : "One check is still running.";
 }
 
+/** The tokens a request counts: with `ACCEPTANCE-COUNTED` in it, one for four characters of its prompt, its loaded tools and its messages. */
+function counted(raw: string, body: { system?: unknown; tools?: unknown[]; messages?: unknown[] }): number {
+  if (!raw.includes("ACCEPTANCE-COUNTED")) return 10;
+  const loaded = (body.tools ?? []).filter((t) => (t as { defer_loading?: unknown }).defer_loading !== true);
+  return Math.ceil([body.system ?? "", loaded, body.messages ?? []].reduce((n: number, x) => n + JSON.stringify(x).length, 0) / 4);
+}
+
 /** What the child agent answers (`ACCEPTANCE-CHILD`): a mark no directive matches, for the run to find in the parent's
  *  transcript. */
 export const CHILD_REPORT = "ACCEPTANCE_CHILD_REPORT: notes written";
@@ -374,6 +386,8 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       const lastUser = carriesMessage ? last : [...messages].reverse().find((m) => m.role === "user" && !(Array.isArray(m.content) && m.content.some((b) => b.type === "tool_result")));
       record.lastUserText = (carriesMessage ? lastSaid : textOf(lastUser?.content)).slice(-4000);
       if (carriesMessage && lastBlocks.some((b) => b.type === "tool_result")) console.error(`acceptance fake: a user turn with ${lastBlocks.filter((b) => b.type === "tool_result").length} tool result(s) and a new message: acting on the message ${JSON.stringify(withoutNotifications(lastSaid).slice(0, 200))}`);
+      const job = ownJob(textOf((body as { system?: unknown }).system));
+      if (job !== undefined) record.job = job;
       // What the fake acts on: the newest directive in that text. A turn quit before its answer (the reopen steps')
       // leaves its message unanswered, and the next request carries it into the same user text: the upgrade pair's
       // step 4 ("ACCEPTANCE-TAG-…") once got the held slow turn of an old run's "ACCEPTANCE-SLOW-…".
@@ -414,12 +428,12 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       const titleText = record.lastUserText.startsWith("USER MESSAGE:") ? o.titleFor?.(record.lastUserText) : undefined;
       if (said.includes("ACCEPTANCE-STREAM") && result === undefined && titleText === undefined) {
         record.answered = "stream";
-        return streamTurn(req.signal, id, model, record.stream);
+        return streamTurn(req.signal, id, model, record.stream, counted(raw, body));
       }
       if (said.includes("ACCEPTANCE-SLOW") && result === undefined && titleText === undefined) {
         record.answered = "slow";
         // `ACCEPTANCE-SLOW-SILENT`: held before its first word, as a model that thinks is.
-        return slowTurn(req.signal, id, model, record.stream, o.slowHoldMs, said.includes("ACCEPTANCE-SLOW-SILENT"));
+        return slowTurn(req.signal, id, model, record.stream, o.slowHoldMs, said.includes("ACCEPTANCE-SLOW-SILENT"), counted(raw, body));
       }
       let content: Record<string, unknown>[];
       let stop: string;
@@ -724,7 +738,7 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
         record.toolUse = glossary;
       }
       record.answered = stop === "tool_use" ? "tool_use" : "text";
-      const usage = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+      const usage = { input_tokens: counted(raw, body), output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
       if (!record.stream) {
         return Response.json({ id, type: "message", role: "assistant", model, content, stop_reason: stop, stop_sequence: null, usage });
       }
@@ -750,8 +764,8 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
 
 /** A long reply streamed slowly (ACCEPTANCE-STREAM): about 300 words in paragraphs, two words a delta, 40 ms apart. */
 const STREAM_WORDS = Array.from({ length: 300 }, (_, i) => (i > 0 && i % 60 === 0 ? `\n\nword${i}` : `word${i}`));
-function streamTurn(signal: AbortSignal, id: string, model: string, stream: boolean): Response {
-  const usage = { input_tokens: 10, output_tokens: 300, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+function streamTurn(signal: AbortSignal, id: string, model: string, stream: boolean, tokens: number): Response {
+  const usage = { input_tokens: tokens, output_tokens: 300, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
   const whole = `${STREAM_WORDS.join(" ")} ACCEPTANCE-STREAM-DONE`;
   if (!stream) return Response.json({ id, type: "message", role: "assistant", model, content: [{ type: "text", text: whole }], stop_reason: "end_turn", stop_sequence: null, usage });
   const enc = new TextEncoder();
@@ -777,8 +791,8 @@ function streamTurn(signal: AbortSignal, id: string, model: string, stream: bool
 
 /** A turn that keeps running (ACCEPTANCE-SLOW): the stream's start and a partial text at once, then nothing for two
  *  minutes or until the caller drops the request; a non-streaming request waits the same and then answers. */
-function slowTurn(signal: AbortSignal, id: string, model: string, stream: boolean, holdMs = 120_000, silent = false): Response | Promise<Response> {
-  const usage = { input_tokens: 10, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+function slowTurn(signal: AbortSignal, id: string, model: string, stream: boolean, holdMs = 120_000, silent = false, tokens = 10): Response | Promise<Response> {
+  const usage = { input_tokens: tokens, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
   const hold = (): Promise<void> => new Promise((resolve) => {
     const t = setTimeout(resolve, holdMs);
     signal.addEventListener("abort", () => { clearTimeout(t); resolve(); }, { once: true });

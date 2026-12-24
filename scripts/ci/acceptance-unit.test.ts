@@ -199,6 +199,22 @@ describe("the acceptance unit's verdict", () => {
     expect(b.problems[0]).toStartWith("daemon-1.log: the engine's main thread was held 8.3 s with no named step");
   });
 
+  test("a main thread held over 5 s fails whatever the witness saw; the verdict says beside it where to look", () => {
+    const log = (lost: number) => [
+      "[loop] the witness of a block of 1.4 s with 1.4 s unnamed: it lost 0.0 s",
+      `[loop] the witness of a block of 5.6 s with 5.6 s unnamed: it lost ${lost.toFixed(1)} s`,
+      "[loop] the longest block in this run: 5.6 s (0.6 s CPU), no named step; the most a block had with no named step: 5.6 s; the longest named step: none",
+    ].join("\n");
+    for (const [lost, words] of [[5.1, "the machine gave nobody a turn: the witness lost 5.1 s of 5.6 s"], [0.1, "the engine was blocked: the witness was on time (it lost 0.1 s of 5.6 s)"], [2.5, "the machine was full for a part of it: the witness lost 2.5 s of 5.6 s"]] as const) {
+      const logs = [{ file: "daemon-1.log", text: log(lost) }];
+      const { problems } = engineBlocks(logs);
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toStartWith("daemon-1.log: the engine's main thread was held 5.6 s with no named step (more than 5 s)");
+      expect(problems[0]).toEndWith(words);
+      expect(judge({ exit: 0, table: TABLE, progress: OK_PROGRESS, logs }).ok).toBe(false);
+    }
+  });
+
   test("a named step over the ceiling fails; one under it and an unnamed 5 s pass", () => {
     const line = (step: number, unnamed: number) => `[loop] the longest block in this run: ${step.toFixed(1)} s, its longest named step walk ${step.toFixed(1)} s; the most a block had with no named step: ${unnamed.toFixed(1)} s; the longest named step: ${step.toFixed(1)} s (walk)`;
     expect(engineBlocks([{ file: "daemon-1.log", text: line(NAMED_BLOCK_CEILING_S, 5) }]).problems).toEqual([]);

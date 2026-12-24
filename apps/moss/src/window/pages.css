@@ -119,6 +119,8 @@
 .ma2-publisher-id { color: var(--faint); }
 .ma2-pick { flex-wrap: nowrap; justify-content: flex-end; }
 .ma2-pick select { min-width: 0; max-width: 100%; }
+.ma2-pick:has(.ma2-pick__help) { flex-wrap: wrap; }
+.ma2-pick__help { flex-basis: 100%; text-align: right; }
 /* A bot's Speed and Effort: the word and its choice on one row (the choice's own row is a block-level flex). */
 
 /* A bot's memory, read only. */

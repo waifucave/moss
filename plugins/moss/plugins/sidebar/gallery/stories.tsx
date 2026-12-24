@@ -64,6 +64,13 @@ const SHARD_MOOD_PROJECTS: SidebarProject[] = [
   },
 ];
 
+const pick = (id: string, label: string) => ({ ...PROJECTS.flatMap((p) => p.sessions).find((x) => x.id === id)!, label });
+const LABELLED = [
+  { id: "moss:label:ready", name: "Ready", path: "Ready", sessions: [pick("session-docs", "Ready"), pick("session-icons", "Ready")] },
+  { id: "moss:label:waiting on sam", name: "Waiting on Sam", path: "Waiting on Sam", sessions: [pick("session-hub", "Waiting on Sam")] },
+  { ...PROJECTS[0]!, sessions: PROJECTS[0]!.sessions.slice(0, 1) }, { ...PROJECTS[1]!, sessions: PROJECTS[1]!.sessions.slice(0, 1) },
+];
+
 const MOVE_THINGS = [
   { id: "a", name: "garden-photos", kind: "folder" as const, size: 412_000_000, by: "agent" as const, why: "The pictures the page shows", where: "Pictures/garden-photos", ticked: true },
   { id: "b", name: "planting.csv", kind: "file" as const, size: 48_200, by: "attached" as const, where: "Downloads/planting.csv", ticked: true },
@@ -95,6 +102,14 @@ export const stories: Story[] = [
     width: 323,
     height: TALL,
     render: () => <Framed><SidebarDemo start={{ kind: "agent", agentId: "session-panels" }} initialFoldedProjects={[]} /></Framed>,
+  },
+  {
+    id: "sidebar/labels",
+    title: "Sessions gathered by the person's own labels",
+    notes: "A label is set in a session's menu. The sessions that share one stand together, before the folders.",
+    width: 323,
+    height: TALL,
+    render: () => <Framed><SidebarDemo projects={LABELLED} start={{ kind: "agent", agentId: "session-hub" }} initialFoldedProjects={[]} /></Framed>,
   },
   {
     id: "sidebar/shard-moods",

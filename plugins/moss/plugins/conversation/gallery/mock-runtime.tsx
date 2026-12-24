@@ -22,6 +22,9 @@ const LABELS: Record<string, string> = {
   session: "Allow until MOSS restarts",
   once: "Allow once",
   refuse: "Refuse",
+  builtin: "Use MOSS Code's browser",
+  setup: "Set up access",
+  no: "Not now",
 };
 
 /** An option's kind, by its id (the mock core's options). */
@@ -53,7 +56,7 @@ export function mockRuntime(options: MockRuntimeOptions = {}, extra: Partial<Tes
     sealedText: (cardId, element) => {
       const [kind, name] = element.split(":") as ["field" | "button" | "say" | "next", string];
       if (kind === "next") return name === "label" ? "Allow and switch to Edits allowed" : "It edits files without asking, and asks before other risky actions.";
-      if (kind === "say") return options.access?.[cardId] === undefined ? undefined : "Always allow counts for all bots and agents.";
+      if (kind === "say") return options.access?.[cardId] === undefined || cards[cardId]?.title?.startsWith("Allow ") !== true || cards[cardId]?.reason?.startsWith("macOS asks ") === true ? undefined : "Always allow counts for all bots and agents.";
       return kind === "field" ? cards[cardId]?.[name as SealedField] : LABELS[name] ?? name;
     },
     ...extra,

@@ -15,6 +15,8 @@ export interface SessionDeletionMethodsDeps {
     sideChats?(id: string): SessionView[];
     get(id: string): SessionView | undefined;
     remove(id: string): Promise<{ id: string; bot?: string; kind: string }[]>;
+    /** Whether it is the copy of a session another environment keeps. */
+    runsElsewhere?(id: string): boolean;
     /** The person's session icons: a deleted session's icon record is cleared, so the other computers drop it too. */
     icons?: { set(id: string, icon: undefined): boolean };
   };
@@ -30,6 +32,11 @@ export interface SessionDeletionMethodsDeps {
   files?: Omit<SessionFileDeps, "home">;
   /** This computer's tree name: a session another computer runs is deleted there, not here. */
   computer?(): string;
+  /** A coding session another environment keeps, deleted there (the link's `session.delete`): `up` whether that one can be reached
+   *  now, `delete` deletes it; one that isn't there any more is fine. */
+  there?: { up(computer: string): boolean; delete(computer: string, id: string): Promise<void> };
+  /** What was deleted, for whoever keeps a list of sessions' files. */
+  gone?(ids: readonly string[]): void;
   now?(): number;
   log?(line: string): void;
 }
@@ -78,7 +85,21 @@ export async function deleteSession(deps: SessionDeletionMethodsDeps, id: string
     }
   }
   if (main !== undefined) await deps.bots?.conversationDeleted(main);
-  return removed.map((s) => s.id);
+  const ids = removed.map((s) => s.id);
+  deps.gone?.(ids);
+  return ids;
+}
+
+const notNow = (computer: string): string => `${computer} has this session and can't be reached now. Delete it when it is back.`;
+
+/** The keeper's side of `there.delete`: a coding session this computer keeps, which the person deleted on another of theirs. */
+export async function deleteKeptHere(deps: SessionDeletionMethodsDeps, id: string): Promise<{ ok: true }> {
+  const v = deps.host.get(id);
+  if (v !== undefined) {
+    if (v.kind !== "coding" || deps.computer === undefined || v.computer !== deps.computer() || deps.host.runsElsewhere?.(id) === true) throw new ContractError("refused", "That session isn't kept here.");
+    await deleteSession(deps, id);
+  }
+  return { ok: true };
 }
 
 export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record<string, MethodHandler> {
@@ -88,20 +109,27 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
       const v = deps.host.get(p.id);
       if (!v) throw new ContractError("not_found", `no session ${p.id}`);
       const main = isMain(deps, v);
+      /** The other environment that keeps it. */
+      let kept: string | undefined;
+      /** It said the session is deleted there. */
+      let goneThere = false;
       if (main && v.bot !== undefined && deps.bots?.botsRunHere !== undefined && !deps.bots.botsRunHere().includes(v.bot)) {
         throw new ContractError("refused", `${v.bot}'s conversation runs on another computer: delete it there, where the copy the others follow is kept`);
       }
       if (!main && deps.computer !== undefined && v.computer !== undefined && v.computer !== deps.computer()) {
-        throw new ContractError("refused", `this session runs on ${v.computer}: delete it there`);
+        if (v.kind !== "coding" || deps.there === undefined || deps.host.runsElsewhere?.(p.id) !== true) throw new ContractError("refused", `this session runs on ${v.computer}: delete it there`);
+        if (!deps.there.up(v.computer)) throw new ContractError("computer_offline", notNow(v.computer));
+        kept = v.computer;
       }
       const name = (v.title ?? "").trim() || (main ? (v.bot ?? p.id) : p.id);
-      const res = await byThePerson(ctx, {
+      /** `why`: it was asked before, and the environment that has the session didn't delete it. */
+      const ask = (why?: string): ReturnType<typeof byThePerson<object>> => byThePerson(ctx, {
         what: "delete a session", confirm: p.confirm, openCard: deps.openCard,
         card: {
           change: "session-delete",
-          title: main ? "Delete this conversation?" : "Delete this session?",
+          title: main ? "Delete this conversation?" : why !== undefined ? "The session wasn't deleted. Try again?" : "Delete this session?",
           yes: "Delete",
-          what: "This deletes it from this environment for good. It can't be undone.",
+          what: why !== undefined ? why : kept === undefined ? "This deletes it from this environment for good. It can't be undone." : `This deletes it from ${kept}, where it runs, and from this environment for good. It can't be undone.`,
           rows: [
             { label: main ? "The conversation" : "The session", value: name },
             // A title is anyone's to write (a bot's too): the id beside it is the engine's own.
@@ -113,11 +141,19 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
           ],
         },
         run: async () => {
+          if (kept !== undefined && !goneThere) { await deps.there!.delete(kept, p.id); goneThere = true; }
           await deleteSession(deps, p.id);
           return {};
         },
-        onError: (err) => deps.log?.(`[sessions] ${p.id}'s deletion didn't finish (${err instanceof Error ? err.name : "error"}): it is finished at the next start`),
+        onError: (err) => {
+          if (kept === undefined || goneThere) return deps.log?.(`[sessions] ${p.id}'s deletion didn't finish (${err instanceof Error ? err.name : "error"}): it is finished at the next start`);
+          // Nothing is deleted here before the other environment says it did: the person hears why, on a card that can be answered again.
+          const said = err instanceof ContractError && err.code !== "computer_offline" ? err.message.slice(0, 300) : `${kept} couldn't be reached.`;
+          deps.log?.(`[sessions] ${p.id} wasn't deleted: ${said}`);
+          ask(`${said} Nothing was deleted on this environment. Deleting it removes it from ${kept}, where it runs, and from here for good.`).catch((again: unknown) => deps.log?.(`[sessions] ${p.id}: it couldn't be asked about again (${again instanceof Error ? again.name : "error"})`));
+        },
       });
+      const res = await ask();
       return res.applied ? { applied: true as const } : res;
     }),
   };

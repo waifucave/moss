@@ -961,7 +961,7 @@ export function selfGrantDenyWrite(home: string, options?: HostStorageFenceOptio
     // load guard.
     // The development folders and the bundled plugins too (#234's check 5, K3), read live: a folder added now is in the
     // next call's list, for the write tools, the escape floor and every runner started after it.
-    ...pluginLoadDenies([join(home, "plugins"), join(sdkHomeFor(home), "plugins"), ...pluginLoadFoldersOf(home)].map(realOrNearest)),
+    ...pluginLoadDenies([join(home, "plugins"), join(sdkHomeFor(home), "plugins"), ...pluginLoadFoldersOf(home)].map((p) => realOrNearest(p))),
   ];
 }
 
@@ -975,7 +975,10 @@ export function persistencePaths(userHome: string = homedir(), platform: NodeJS.
   if (platform !== process.platform) return listed; // another OS's list: strings only, nothing on this disk is read
   // Each by its real path too: a sandbox judges a write where it lands, so a dotfiles manager's linked `~/.gitconfig`
   // or `~/.gitconfig.local` is denied at its target as well (#392's review).
-  return [...new Set(listed.flatMap((p) => { const r = realOrNearest(p); return r === p ? [p] : [p, r]; }))];
+  // Read anew every time (a link made now counts at the next call), a shared parent folder once per list: most entries aren't there, and
+  // every tool call of a session asks for this list.
+  const folders = new Map<string, string>();
+  return [...new Set(listed.flatMap((p) => { const r = realOrNearest(p, folders); return r === p ? [p] : [p, r]; }))];
 }
 
 /** The links on the way to each `persistencePaths` entry inside the user's home (a stow-style `~/.config/git`, each
@@ -1013,13 +1016,18 @@ function sessionSandbox(input: MossOptionsInput): SandboxSettingsConfig {
   return childSandboxConfigFor(input.home, input.cwd, input.extraDirs, input.outputsDir === undefined ? {} : { outputsDir: input.outputsDir });
 }
 
-/** A path's real path, or its nearest existing ancestor's real path with the rest appended. */
-function realOrNearest(path: string): string {
+/** A path's real path, or its nearest existing ancestor's real path with the rest appended. `folders`: the folders one list has read. */
+function realOrNearest(path: string, folders?: Map<string, string>): string {
+  const known = folders?.get(path);
+  if (known !== undefined) return known;
   try {
     return realpathSync(path);
   } catch {
     const parent = dirname(path);
-    return parent === path ? path : join(realOrNearest(parent), basename(path));
+    if (parent === path) return path;
+    const real = realOrNearest(parent, folders);
+    folders?.set(parent, real);
+    return join(real, basename(path));
   }
 }
 

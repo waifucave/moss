@@ -1,17 +1,20 @@
 import { iconComponent, MossBrandMark } from "@waifucave/moss-plugin-sdk/ui";
 
 export const IconBots = iconComponent("chats", 16, "cl-sidebar-icon");
+/** The chats' half of the switch. */
+export const IconChat = iconComponent("chat", 16, "cl-sidebar-icon");
 export const IconCode = iconComponent("code", 16, "cl-sidebar-icon");
 export const IconPlus = iconComponent("plus", 18, "cl-sidebar-icon");
 export const IconPlusSmall = iconComponent("plus", 16, "cl-sidebar-icon");
 export const IconSearch = iconComponent("search", 18, "cl-sidebar-icon");
-export const IconOutputs = iconComponent("shapes", 18, "cl-sidebar-icon");
+export const IconOutputs = iconComponent("library", 18, "cl-sidebar-icon");
 export const IconPlugins = iconComponent("plugin", 18, "cl-sidebar-icon");
 export const IconMore = iconComponent("more", 18, "cl-sidebar-icon");
 export const IconMoreSmall = iconComponent("more", 16, "cl-sidebar-icon");
 /** A folder on another environment. */
 export const IconElsewhere = iconComponent("monitor", 14, "cl-sidebar-icon");
 /** A session whose environment can't be reached. */
+export const IconWaits = iconComponent("clock", 14, "cl-sidebar-icon");
 export const IconOffline = iconComponent("cloud-off", 16, "cl-sidebar-icon");
 export const IconChevronDown = iconComponent("chevron-down", 14, "cl-sidebar-icon");
 export const IconChevronRight = iconComponent("chevron-right", 14, "cl-sidebar-icon");

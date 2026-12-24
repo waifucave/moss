@@ -1,7 +1,7 @@
 // A coding project across the person's environments (projects/service.ts): two of them, each with a real manager and a real session
 // host, over an in-memory link. The records' own stream has its rows in `sync.test.ts`; here a record written on one is put on the other.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ProjectView, SessionView } from "@waifucave/moss-protocol";
 import { hostForSync } from "../../daemon-session-sync";
@@ -13,6 +13,7 @@ import { SentFiles } from "../../agents/sent-files";
 import { closePair, LAPTOP, make, STUDIO } from "../../agents/tests/pair";
 import { waitFor, type World } from "../../agents/tests/world";
 import { DurableSessionHost } from "../../sessions/durable-host";
+import { sessionLogPath, sessionMetaPath } from "../../sessions/ids";
 import { SessionRecordSync } from "../../sync/session-records";
 import { hostOs } from "../../tree/names";
 import { projectMethods } from "../rpc";
@@ -37,7 +38,7 @@ function world(o: { suggest?: (words: string) => Promise<string> } = {}) {
     const host = w.host as unknown as DurableSessionHost, transport = p.net.endpoint(self);
     const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
     const place: AnyPlace = new AnyPlace({
-      kept: { act: async () => ({}), told: () => ({ ok: true }), begin: (raw) => over.begin(raw), file: async () => ({}) }, projects: () => projects,
+      kept: { act: async () => ({}), told: () => ({ ok: true }), begin: (raw) => over.begin(raw), file: async () => ({}), made: async () => ({}), remove: async () => ({}) }, projects: () => projects,
       self: () => w.computer, files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => ({ projects: w.mossHome, temp: w.mossHome }), over }),
       here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (r) => w.manager.startRoot(r) }),
@@ -181,6 +182,22 @@ test("a session is put into a project and taken out again: it keeps what it is a
   for (const session of [project]) expect(await a.call("projects.moveSession", { session, project: null }).catch((e: Error) => e.message)).toContain("main conversation");
 });
 
+test("a chat goes into a project too: it stays a chat in a folder of its own, gets the person's words with the others, and comes out again", async () => {
+  const { a } = world();
+  const { project } = await shop(a);
+  const { sessionId: id } = await a.w.manager.start({ caller: { kind: "user", clientMessageId: "chat", device: "a".repeat(32) }, backend: "fake", root: "home/Studio/project1", chat: true, title: "Trip", prompt: "Where to?" });
+  await waitFor(() => a.host.get(id)?.status === "idle", "the chat's first turn");
+  const { chat, root } = a.host.get(id)!;
+  expect(chat).toBeDefined();
+  await a.call("projects.moveSession", { session: id, project });
+  expect(a.host.get(id)).toMatchObject({ chat, root, project: { id: project } });
+  expect(await a.call("projects.tell", { id: project, text: "Use metres.", clientMessageId: "all-1" })).toEqual({ told: 1, missed: [] });
+  expect(a.host.history(id).some((r) => r.type === "input" && r.input.from === "user" && r.input.text === "Use metres.")).toBe(true);
+  await a.call("projects.moveSession", { session: id, project: null });
+  expect(a.host.get(id)).toMatchObject({ chat, root });
+  expect(a.host.get(id)?.project).toBeUndefined();
+});
+
 test("a session another environment keeps joins there, is readable at the main agent's, stays a member over a restart, and leaves when the project is finished", async () => {
   const { a, b } = world();
   const { project } = await shop(a);
@@ -287,4 +304,56 @@ test("the main session deleted takes its project along, and the file is only the
   expect(new ProjectStore(projectsPath(p.a.mossHome)).get(project)?.name).toBe("Plain");
   await a.host.remove(project);
   expect((await a.call("projects.list")).projects).toEqual([]);
+});
+
+/** A project and a plain session on one environment, and an engine started on them with a projects' file that can't be read. */
+const damaged = async () => {
+  const { a, p } = world(), home = p.a.mossHome;
+  const { project } = await a.call("projects.create", { ...about, computer: "Studio", root: "home/Studio/project1" });
+  const { sessionId: plain } = await p.a.manager.start({ caller: { kind: "user", device: STUDIO, clientMessageId: "plain" }, backend: "fake", root: "home/Studio/project1", title: "Plain", prompt: "Look." });
+  await waitFor(() => a.host.get(plain)?.status === "idle", "the plain session's turn");
+  const text = "{ not a projects' file";
+  writeFileSync(projectsPath(home), text);
+  const said: string[] = [];
+  const start = () => { const host = new DurableSessionHost({ home, clock: p.a.clock, approvals: p.a.approvals, warn: (line) => said.push(line) }); closers.push(() => void host.close()); return host; };
+  const files = (id: string) => [sessionLogPath(home, undefined, id), sessionMetaPath(home, undefined, id)].filter((f) => existsSync(f)).length;
+  /** The file is as it was, is never taken for "no projects", and one line said so. */
+  const left = () => {
+    expect(readFileSync(projectsPath(home), "utf8")).toBe(text);
+    expect(() => new ProjectStore(projectsPath(home)).list()).toThrow();
+    expect(said.filter((l) => l.includes("projects.json"))).toHaveLength(1);
+  };
+  return { project, plain, start, files, left };
+};
+
+test("with a projects' file that can't be read, a plain session is deleted for good", async () => {
+  const { plain, start, files, left } = await damaged();
+  expect(files(plain)).toBe(2);
+  expect((await start().remove(plain)).map((r) => r.id)).toEqual([plain]);
+  expect(files(plain)).toBe(0);
+  expect(start().get(plain)).toBeUndefined();
+  left();
+});
+
+test("with a projects' file that can't be read, a project's main session is deleted for good", async () => {
+  const { project, plain, start, files, left } = await damaged();
+  await start().remove(project);
+  expect(files(project)).toBe(0);
+  const again = start();
+  expect(again.get(project)).toBeUndefined();
+  expect(again.get(plain)?.title).toBe("Plain");
+  left();
+});
+
+test("with a projects' file that can't be read, a project's main session is named, pinned and finished as before", async () => {
+  const { project, start, left } = await damaged();
+  const host = start();
+  host.organize(project, { title: "Chairs" });
+  host.organize(project, { pinned: false });
+  expect(host.get(project)).toMatchObject({ title: "Chairs", project: { id: project } });
+  expect(host.get(project)?.pinned).toBe(false);
+  await host.finishProject(project);
+  expect(start().get(project)).toMatchObject({ title: "Chairs" });
+  expect(start().get(project)?.project).toBeUndefined();
+  left();
 });

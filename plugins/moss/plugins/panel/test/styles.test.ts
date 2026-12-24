@@ -12,7 +12,11 @@ const LEAVES: string[] = [
   ".cl-session__name",
   ".cl-tasks__name",
   ".cl-members__title",
-  ".cl-panel-icon"
+  ".cl-panel-icon",
+  ".cl-library__name",
+  ".cl-library__from",
+  ".cl-library__beside-name",
+  ".cl-library__paper",
 ];
 
 /** Nothing in the panel leaves the flow. */

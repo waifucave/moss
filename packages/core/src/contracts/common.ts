@@ -4,7 +4,7 @@
 // the tests in `tests/` pin each fake's behaviour, so a lane can build against the fake and trust it to act as the real
 // implementation will. The real implementations live in their owners' folders and pass the same tests where a test
 // is not about the fake itself. After the spine merges, a contract changes only through the controller (plan §3).
-import { MOSS_ERR } from "@waifucave/moss-protocol";
+import { ERR, MOSS_ERR } from "@waifucave/moss-protocol";
 
 export type Unsubscribe = () => void;
 
@@ -41,6 +41,8 @@ export const CONTRACT_ERROR_CODES = [
   /** The other side is in the middle of something (a session running a turn); the same call succeeds once it ends, so
    *  a caller tries again rather than giving up. */
   "busy",
+  /** The side of the engine this needs is still starting. Nothing ran; the same ask is taken as soon as that side is up. */
+  "not_yet",
   "invalid",
   /** A peer on an older protocol can't take the call as meant (a `noFollow` read to a tree 1.0 holder): refused here,
    *  never sent. */
@@ -62,6 +64,7 @@ export const RPC_ERROR_OF: Partial<Record<ContractErrorCode, number>> = {
   bot_asleep: MOSS_ERR.BOT_ASLEEP,
   fenced: MOSS_ERR.FENCED,
   not_main: MOSS_ERR.NOT_MAIN,
+  not_yet: ERR.RETRY,
 };
 
 /** A contract's typed failure. Its message and detail never hold a secret's value. */

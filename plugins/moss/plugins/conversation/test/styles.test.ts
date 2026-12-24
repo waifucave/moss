@@ -18,6 +18,7 @@ const LEAVES = [
   ".cl-conv-thinking__label", ".cl-conv-tools__sentence", ".cl-conv-call__detail", ".cl-conv-call__path",
 
   ".cl-code-direction", // An arrow drawing on its own, turned round in a right-to-left reply.
+  ".cl-conv-file[data-small]", // A Markdown file's small picture on its card in the library: a file's text, outside any conversation, never a frame.
   ".cl-conv__jump", // A button with only an arrow and text, never a frame.
   ".cl-conv__jump-words", // Its words.
   ".cl-conv-new__wave", // A drawn line beside the word "New".

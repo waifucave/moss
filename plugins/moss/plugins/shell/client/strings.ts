@@ -32,6 +32,7 @@ export const S = {
   welcome: (name: string) => `Welcome to ${name}. Start with one thing or a whole list: each piece goes to a session of its own, and what they find comes back here. You can also give the project instructions or a routine.`,
   looking: "Your goal and folder are being looked at. Suggestions follow in a moment.",
   looked: "From your goal and folder, this could come first.",
+  untitledChat: "New chat",
   bell: "Notices",
   bellWaiting: (n: number) => `Needs you (${n})`,
   needsYou: "Needs you",
@@ -94,6 +95,7 @@ export const S = {
   openInApp: "Open in its app",
   showInFolder: "Show in its folder",
   goToSession: "Go to its session",
+  goToChat: "Go to its chat",
   /** What the window can do (`WindowAction`): each with its sentence. */
   newSessionAbout: "Start a session with a coding agent.",
   openPanel: (name: string) => `Open the ${name.toLowerCase()}`,
@@ -224,6 +226,7 @@ export const S = {
   nothingHereDetail: "No plugin fills this page. Find one that does, and it opens here.",
   loading: "Loading…",
   // An agent's live tab.
+  waitsForApp: (app: string) => `Waiting until you stop using ${app}`,
   agentStatus: {
     starting: "Starting",
     ready: "Ready",
@@ -237,3 +240,6 @@ export const S = {
   stop: "Stop",
   agentOn: (backend: string, computer: string) => `${backend} on ${computer}`,
 };
+
+/** A session's title as the window shows it; one with none yet is named by what it is. */
+export const titleOfSession = (s: { title?: string; chat?: unknown } | undefined): string => (s?.title?.trim() ? s.title : s?.chat !== undefined ? S.untitledChat : S.untitled);
