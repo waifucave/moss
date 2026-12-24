@@ -447,7 +447,21 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     await press("Changes", "button.cl-panel-toggle[aria-label=Changes]");
     check("its_folders_changes_on_beta_are_shown_here", await until("the changed file in the panel", 30_000, async () => { for (const d of await cdp.documents()) if ((await cdp.evaluate(d.session, `[...document.querySelectorAll("[class^='cl-diff-file']")].some((n) => n.textContent.includes("tide.txt"))`).catch(() => false)) === true) return true; return undefined; }).then(() => true, async () => { row("diff_says", J(await alpha.app.request("session.diff", { id: session })).slice(0, 1500)); return false; }));
 
+    // A coding routine whose folder is on Beta: listed on the page here, and run there by a press here.
+    const tide = (await beta.app.request<{ routine: { id: string } }>("coderoutines.create", { computer: "Beta", name: "The tide watch", schedule: "every 24h", instructions: "ACCEPTANCE-TAG-TIDEWATCH", backend: "moss-code", model: "anthropic/claude-opus-5-5", root: "home/Beta/work/app" })).routine;
+    /** Presses what carries these words, among the elements `selector` finds. */
+    const pressWords = async (what: string, selector: string, words: string): Promise<void> => {
+      await until(what, 30_000, async () => { for (const d of await cdp.documents()) if ((await cdp.evaluate(d.session, `(() => { document.querySelectorAll("[data-joined-press]").forEach((n) => n.removeAttribute("data-joined-press")); const n = [...document.querySelectorAll(${J(selector)})].find((x) => x.textContent.trim().startsWith(${J(words)})); n?.setAttribute("data-joined-press", ""); return n !== undefined; })()`).catch(() => false)) === true) return true; return undefined; });
+      await press(what, "[data-joined-press]");
+    };
+    await pressWords("Routines in the side bar", ".cl-sidebar__action", "Routines");
+    check("a_coding_routine_on_beta_is_listed_here", await until("the routine's row", 30_000, async () => { for (const d of await cdp.documents()) if ((await cdp.evaluate(d.session, `[...document.querySelectorAll(".cv-routine")].some((n) => n.textContent.includes("The tide watch") && n.textContent.includes("Beta"))`).catch(() => false)) === true) return true; return undefined; }).then(() => true, async () => { row("routines_say", J(await alpha.app.request("coderoutines.list", {})).slice(0, 1500)); return false; }));
+    await press("the routine's menu", ".cv-routine .cv-start__icon[aria-haspopup=menu]");
+    await pressWords("Run now", "[role^=menuitem]", "Run now");
+    check("run_now_pressed_here_runs_it_on_beta", await until("its run on Beta", 60_000, async () => (await beta.app.request<{ runs: { outcome: string }[] }>("coderoutines.get", { computer: "Beta", id: tide.id })).runs.some((x) => x.outcome === "done")).then(() => true, () => false));
+
     // Beta away: the card stays, and says so before anyone presses.
+    await press("the session's row again", sessionRowSelector(session), 60_000);
     const third = await ask("third.txt");
     await until("the third card's buttons in the window", 45_000, () => allow(third));
     check("reachable_the_card_says_nothing_of_it", !(await says("can't be reached now. You can answer once it is back.")));
