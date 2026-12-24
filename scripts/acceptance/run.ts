@@ -10420,6 +10420,7 @@ async function uiPhase(app: { exe: string; args: string[] }, daemonUp: boolean, 
       uiSettings: () => { try { return JSON.parse(readFileSync(join(home, "settings", "ui.json"), "utf8")) as { appearance?: string }; } catch { return {}; } },
       setAppearance: (scheme: "dark" | "light" | "system") => writeFileSync(appearanceFile, scheme),
       pressKey,
+      setMainFront: (front: boolean) => writeFileSync(join(root, "main-front"), front ? "front" : "back"),
       mainWindow: (what: "close" | "open" | `move ${number} ${number}`) => writeFileSync(join(root, "main-window"), `${what} ${++windowSeam}`),
       daemonLog: () => readLog(join(logs, `daemon-${daemonRun}.log`)),
       ...(pressable ? {
