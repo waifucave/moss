@@ -196,7 +196,8 @@ test("a bot sends a coding session a file: the message names its id, get_file br
     { say: "read" });
   await w.turn(w.bot, "send-it-on", { call: "SendMessage", input: { to: started.session, message: `please-read-it${files(report)}` } });
   const agents = () => w.api.asked.filter((a) => a.text.includes("said-to-the-agent") && a.body.tools !== undefined);
-  await w.until("the agent reading it", () => agents().some((a) => a.text.includes("forty tomato plants")));
+  await w.until("the agent reading it", () => agents().some((a) => a.text.includes("forty tomato plants")))
+    .catch((err: Error) => { throw new Error(`${err.message}; the bot was told ${JSON.stringify(w.results("send-it-on"))}; the agent was asked ${agents().map((a) => last(a).slice(-600)).join("\n---\n")}`); });
   expect(agents().find((a) => a.text.includes("please-read-it"))!.text).toContain(`${report} (${id})`);
   expect(path).toContain(started.session);
   // The bot can bring back what it sent, into its own folder.
