@@ -386,6 +386,41 @@ jobs:
         run: |
           [ "$UNIT" != failure ] || { echo "::error::the step 'Acceptance · ${{ matrix.unit }} (for its renders)' failed"; exit 1; }
 
+  bar-long:
+    name: bar probe ${{ matrix.os }} alone ${{ matrix.alone }} ${{ matrix.share }} of 6
+    if: ${{ !inputs.readme_only && inputs.scenes == '' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 24
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+        alone: ["0", "1"]
+        share: [2, 4]
+        exclude:
+          - { os: macos-26, alone: "1" }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: bash scripts/ci/apt-retry.sh update -qq
+        if: runner.os == 'Linux'
+      - name: Build, then show the windows over and over
+        working-directory: plugins/moss/plugins/shell
+        env:
+          PROBE_SHARE: ${{ matrix.share }}/6
+          PROBE_ALONE: ${{ matrix.alone }}
+          PROBE_MINUTES: "15"
+        run: |
+          bun gallery/build.ts "$RUNNER_TEMP/site"
+          node node_modules/playwright/cli.js install --with-deps chromium
+          node gallery/bar-probe.mjs "$RUNNER_TEMP/site"
+
   # Use the same six gallery shards as ci.yml. Each (theme, story) pair belongs to exactly one.
   # The first also renders the canvas and base theme. Each leg prints its own selection under
   # galleries-<i>of6. The stories filter only controls which finished pictures are printed.
