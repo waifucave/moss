@@ -3,6 +3,7 @@
 // and our inner shim decides `bind` and `connect` by the resolved path, allowed only inside the session's own folders (the scratch folder). On macOS the same
 // folders would go to the Seatbelt profile as `unixSocketRoots`; they do not yet (see below). Anywhere the supervisor can't run (the older mode, another architecture) the runtime keeps its
 // blanket refusal and nothing is added. Never silent: the runtime reports which mode a run had (`RunCommandResult.launcher`).
+import { dirname } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { tempProjectKeyFor } from "../runtime-sdk/project-keys";
 import { sessionTempDir } from "@waifucave/clover-agent-runtime";
@@ -25,6 +26,12 @@ const clean = (p: string): boolean => p.startsWith("/") && !p.includes("\0") && 
 /** The program that is the inner shim: moss-core's own subcommand in a compiled install, this checkout's file under bun in a dev run. */
 export function innerShimProgram(): string[] {
   return inCompiledBinary() ? [process.execPath, SHIM_ARG] : [process.execPath, new URL("./linux-sandbox-shim.ts", import.meta.url).pathname];
+}
+
+/** What the inner shim is read from, for a sandbox that hides the folder MOSS lies in (it starts inside the sandbox): the engine's own file, and
+ *  in a dev run the checkout's sources beside it. */
+export function innerShimPlaces(): string[] {
+  return inCompiledBinary() ? [process.execPath] : [process.execPath, dirname(import.meta.dir)];
 }
 
 /** What to add to a runtime session's sandbox settings for its own Unix sockets, or `{}`. */

@@ -67,7 +67,9 @@ export interface StartFile { name: string; data: Uint8Array }
 
 export interface StartRequest {
   agent: string;
-  folder: FolderToken;
+  /** None for a chat, which has a folder of its own. */
+  folder?: FolderToken;
+  chat?: true;
   computer?: string;
   worktree?: { base?: string };
   model?: string;
@@ -151,7 +153,7 @@ export function startSource(call: Call): StartSource {
     cloneStop: async (computer, clone) => { await asked("agent.cloneStop", { computer, clone }); },
     start: async (r) => {
       const got = await asked<{ session?: string; unsent?: string }>("agent.start", {
-        backend: r.agent, root: r.folder.token,
+        backend: r.agent, ...(r.chat ? { chat: true } : r.folder !== undefined ? { root: r.folder.token } : {}),
         ...(wide && r.computer !== undefined ? { computer: r.computer, ...(r.worktree !== undefined ? { worktree: r.worktree } : {}), ...(r.images?.length ? { images: r.images } : {}), ...(r.files?.length ? { files: r.files } : {}) } : {}),
         ...(r.model !== undefined ? { model: r.model } : {}), ...(r.effort !== undefined ? { effort: r.effort } : {}),
         ...(r.prompt !== undefined && r.prompt !== "" ? { prompt: r.prompt } : {}), ...(r.projectName !== undefined ? { projectName: r.projectName } : {}),

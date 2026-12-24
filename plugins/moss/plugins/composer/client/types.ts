@@ -67,6 +67,8 @@ export interface ComposerLevel {
   computer: string;
   level: string;
   levels: ComposerLevelOption[];
+  /** The names of all levels, where they aren't the usual ones (a chat's). */
+  words?: Readonly<Record<string, { label: string; short: string }>>;
   /** The environment's level now: what the session follows with none of its own. Where the two differ the words stand in a box with a cross. */
   follows?: string;
   /** The person's own pick (a level), or following the environment again (`null`): the host sets it, and MOSS asks before Fully automatic. Without
