@@ -105,6 +105,7 @@ export class StreamHub {
   readonly #streams = new Map<string, Stream>();
   readonly #acceptors = new Map<string, Acceptor[]>();
   readonly #offers: EngineStreamOffer[] = [];
+  readonly #awaited = new Set<() => void>();
   /** Why recently ended streams ended, for a write or end that comes after. */
   readonly #recent = new Map<string, string>();
   #seq = 0;
@@ -122,6 +123,7 @@ export class StreamHub {
     const acceptor: Acceptor = { pluginId: who.pluginId, side: who.side, name, seq: ++this.#seq, listener };
     mine.push(acceptor);
     this.#acceptors.set(who.pluginId, mine);
+    for (const look of [...this.#awaited]) look();
     return () => {
       const list = this.#acceptors.get(who.pluginId);
       if (list !== undefined) {
@@ -133,14 +135,35 @@ export class StreamHub {
     };
   }
 
+  /** The newest acceptor of `name` on the other side of `who`'s plugin. */
+  #acceptorOf(who: { pluginId: string; side: HostProcess | "ui" }, name: string): Acceptor | undefined {
+    const other = (a: Acceptor) => (who.side === "ui" ? a.side !== "ui" : a.side === "ui");
+    return (this.#acceptors.get(who.pluginId) ?? []).filter((a) => a.name === name && other(a)).sort((a, b) => b.seq - a.seq)[0];
+  }
+
+  /** Whether the other half of `who`'s plugin accepts `name` now. */
+  accepts(who: { pluginId: string; side: HostProcess | "ui" }, name: string): boolean {
+    return this.#acceptorOf(who, name) !== undefined;
+  }
+
+  /** Settles once the other half accepts `name`, and after `ms` in any case: a half that has just started says so a moment later. */
+  accepted(who: { pluginId: string; side: HostProcess | "ui" }, name: string, ms: number): Promise<void> {
+    if (this.accepts(who, name)) return Promise.resolve();
+    return new Promise((resolve) => {
+      const done = (): void => { clearTimeout(timer); this.#awaited.delete(look); resolve(); };
+      const look = (): void => { if (this.accepts(who, name)) done(); };
+      const timer = setTimeout(done, ms);
+      this.#awaited.add(look);
+    });
+  }
+
   /** The writer's half opens `name` to one of its plugin's acceptors on the other side: the newest one registered (a
    *  reloaded frame's acceptor replaces the old one's). Refused with why when none. `listener` hears `open` and `aborted`.
    *  The returned function is the watch ending: it aborts the stream unless the writer had ended it. */
   open(who: { pluginId: string; side: HostProcess | "ui" }, name: string, meta: unknown, listener: (event: StreamEvent) => void): Unsubscribe {
     checkName(name);
     const metaOk = checkMeta(meta);
-    const other = (a: Acceptor) => (who.side === "ui" ? a.side !== "ui" : a.side === "ui");
-    const acceptor = (this.#acceptors.get(who.pluginId) ?? []).filter((a) => a.name === name && other(a)).sort((a, b) => b.seq - a.seq)[0];
+    const acceptor = this.#acceptorOf(who, name);
     if (acceptor === undefined) {
       throw new ContractError("not_found", `${who.pluginId} has no ${who.side === "ui" ? "host half" : "component"} accepting a stream named "${name}" (the other half calls streams.accept("${name}", …) first)`);
     }

@@ -95,6 +95,8 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
       const agent = o.agent?.();
       const kept = agent?.has(p.terminalId) === true ? o.tabs?.kept(p.session, p.terminalId) : undefined;
       if (agent === undefined || kept === undefined) throw new MethodError(ERR.NOT_FOUND, `no terminal ${p.terminalId}`);
+      // Asked from another environment (links/one-door.ts): no window here to tell what comes, so it reads what stands there now.
+      if (conn.connId < 0) return kept;
       offAgent ??= agent.onOutput((out) => {
         const to = joined.get(out.terminalId);
         if (to !== undefined) o.coreEvent({ type: "terminal_output", ...out }, { to: (c) => to.has(c) });

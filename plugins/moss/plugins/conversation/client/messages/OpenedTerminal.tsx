@@ -9,7 +9,7 @@ export function OpenedTerminal({ unit, ctx }: { unit: { title: string; tab: stri
   return (
     <div className="cl-conv-tools" data-kind="terminal" data-status="succeeded">
       <button type="button" className="cl-conv-tools__summary" disabled={open === undefined} onClick={() => open?.(unit.tab)}>
-        <span className="cl-conv-tools__icon" data-icon="terminal" aria-hidden="true"><ToolIcon name="terminal" size={16} className="cl-conv-icon" /></span>
+        <span className="cl-conv-tools__icon" data-icon="terminal" aria-hidden="true"><ToolIcon name="terminal" size={16} className="cl-conv-icon" running={false} /></span>
         <span className="cl-conv-tools__sentence" title={S.openedTerminal(unit.title)}>{S.openedTerminal(unit.title)}</span>
       </button>
     </div>

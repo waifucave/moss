@@ -2016,13 +2016,7 @@ export class DurableSessionHost implements SessionHost {
    */
   async remove(id: string): Promise<{ id: string; bot?: string; kind: SessionKind }[]> {
     if (!this.#sessions.has(id)) throw new ContractError("not_found", `no session ${id}`);
-    const order: Hosted[] = [];
-    const walk = (sid: string): void => {
-      for (const child of [...this.#sessions.values()]) if ((child.meta.parent === sid || child.meta.sideOf === sid) && !order.includes(child)) walk(child.meta.id);
-      const s = this.#sessions.get(sid);
-      if (s && !order.includes(s)) order.push(s);
-    };
-    for (const v of [...this.versionsOf(id), id]) walk(v);
+    const order = this.#goesWith(id);
     const out: { id: string; bot?: string; kind: SessionKind }[] = [];
     for (const s of order) {
       const sid = s.meta.id;
@@ -2042,6 +2036,20 @@ export class DurableSessionHost implements SessionHost {
       out.push({ id: sid, ...(s.meta.bot === undefined ? {} : { bot: s.meta.bot }), kind: s.meta.kind });
     }
     return out;
+  }
+
+  /** A session and all that is deleted with it, the ones it started first: its side chats, its agents and threads, a chat's versions. */
+  goesWith(id: string): SessionView[] { return this.#goesWith(id).map((s) => ({ ...s.view })); }
+
+  #goesWith(id: string): Hosted[] {
+    const order: Hosted[] = [];
+    const walk = (sid: string): void => {
+      for (const child of [...this.#sessions.values()]) if ((child.meta.parent === sid || child.meta.sideOf === sid) && !order.includes(child)) walk(child.meta.id);
+      const s = this.#sessions.get(sid);
+      if (s && !order.includes(s)) order.push(s);
+    };
+    for (const v of [...this.versionsOf(id), id]) walk(v);
+    return order;
   }
 
   /** Lane BT's restore: picks up the sessions whose files came back into `transcripts/` (a bot brought back from the

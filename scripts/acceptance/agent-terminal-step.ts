@@ -69,16 +69,26 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
     await until("the program's question on the tab", 30_000, async () => ((await screen()).includes("Which colour?") ? true : undefined), screen);
     if ((await seen("document.querySelector('[data-panel-button][data-news]') !== null")).length > 0) fail("the sign stayed after the tab was opened");
     await picture(ctx, "agent-terminal-asks");
-    await press("the terminal", ".cl-term__screen");
-    // A terminal takes only keys the app saw pressed in its window: the run's own key press, one at a time, each seen echoed.
+    const doc = await press("the terminal", ".cl-term__screen");
+    // One press of a person's reaches the app's own input and the page that has the focus. The harness's (`sendInputEvent`) stops at the window's
+    // outer page, so its other half goes to the focused terminal once the app has seen the first (as in card-answers-step.ts).
     if (ctx.pressKey === undefined) fail("this run can't press a key in the window (no MOSS_TEST_KEY_FILE)");
+    const key = async (name: string, dom: { key: string; code: string; windowsVirtualKeyCode: number; text: string }) => {
+      const seenBy = () => ctx.appLog().split(`keys: pressed ${name} in the window`).length;
+      const before = seenBy();
+      ctx.pressKey!(name, []);
+      await until(`the app seeing ${name} pressed`, 10_000, async () => (seenBy() > before ? true : undefined), screen);
+      const { text, ...of } = dom;
+      await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", text, ...of }, doc);
+      await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...of }, doc);
+    };
     let typed = "";
     for (const c of "green") {
-      ctx.pressKey!(c, []);
+      await key(c, { key: c, code: `Key${c.toUpperCase()}`, windowsVirtualKeyCode: c.toUpperCase().charCodeAt(0), text: c });
       typed += c;
       await until(`"${typed}" on the tab`, 10_000, async () => ((await screen()).replace(/\s+/g, " ").includes(`Which colour? ${typed}`) ? true : undefined), screen);
     }
-    ctx.pressKey!("Return", []);
+    await key("Return", { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
     await until("the program's answer on the tab", 30_000, async () => ((await screen()).includes("painted it green") ? true : undefined), screen);
     await picture(ctx, "agent-terminal-answered");
     done.push("its line led to the tab, and the person's answer typed there reached the program");

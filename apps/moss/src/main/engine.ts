@@ -1388,10 +1388,14 @@ export class MossEngine {
     void this.client?.request("bot.markRead", { id: bot, at }, 5_000).catch(() => undefined);
   }
 
-  async routines(bot: string): Promise<RoutineRow[] | { waiting: true }> {
-    const r = await this.read<{ routines: RoutineView[] }>("routines", "routine.list", { bot });
+  async routines(bot: string): Promise<{ rows: RoutineRow[]; away: string[] } | { waiting: true }> {
+    const [r, environments] = await Promise.all([
+      this.read<{ routines: RoutineView[]; away?: string[] }>("routines", "routine.list", { bot }),
+      this.ask<{ computers?: { name: string; link?: string }[] }>("computer.list"),
+    ]);
     if (r === undefined) return { waiting: true };
-    return r.routines.filter((x) => x.bot === bot).map(routineRowOf);
+    const here = environments?.computers?.find((c) => c.link === "self")?.name;
+    return { rows: r.routines.filter((x) => x.bot === bot).map((x) => ({ ...routineRowOf(x), ...(here === undefined || x.computer === here ? {} : { on: x.computer }) })), away: r.away ?? [] };
   }
 
   async routineInstructions(bot: string, id: string): Promise<{ text: string } | { ok: false; why: string }> {

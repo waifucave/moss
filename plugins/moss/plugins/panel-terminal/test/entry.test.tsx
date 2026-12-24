@@ -23,7 +23,7 @@ describe("the terminal entry", () => {
           return { terminalId: `t${++n}` };
         },
         input: async (id, event) => void writes.push([id, event.type, (event as unknown as KeyboardEvent).key ?? null]),
-        onData: (id, fn) => {
+        join: async () => ({ data: "" }), onData: (id, fn) => {
           feeds.set(id, fn);
           return () => feeds.delete(id);
         },
@@ -64,7 +64,7 @@ describe("the terminal entry", () => {
       terminal: {
         open: async () => ({ terminalId: `t${++n}` }),
         input: async () => undefined,
-        onData: () => () => undefined,
+        join: async () => ({ data: "" }), onData: () => () => undefined,
         resize: async () => undefined,
         close: async (id: string) => void closed.push(id),
       },
@@ -128,7 +128,7 @@ describe("the terminal entry", () => {
       terminal: {
         open: async () => ({ terminalId: `t${++n}` }),
         input: async () => undefined,
-        onData: (id, fn) => {
+        join: async () => ({ data: "" }), onData: (id, fn) => {
           feeds.set(id, fn);
           return () => feeds.delete(id);
         },
@@ -161,7 +161,7 @@ describe("a terminal's tab title", () => {
     const feeds = new Map<string, (data: string) => void>();
     const api = fakeApi({
       sessions: { list: async () => [], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
-      terminal: { open: async () => ({ terminalId: "t1" }), input: async () => undefined, onData: (id, fn) => { feeds.set(id, fn as (d: string) => void); return () => feeds.delete(id); }, resize: async () => undefined, close: async () => undefined },
+      terminal: { open: async () => ({ terminalId: "t1" }), join: async () => ({ data: "" }), input: async () => undefined, onData: (id, fn) => { feeds.set(id, fn as (d: string) => void); return () => feeds.delete(id); }, resize: async () => undefined, close: async () => undefined },
     });
     const titles: (string | null)[] = [];
     const control: { current: { close(): void } | null } = { current: null };

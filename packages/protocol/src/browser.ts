@@ -118,6 +118,18 @@ export const TabView = z.object({
 });
 export type TabView = z.infer<typeof TabView>;
 
+/** An area of a page, in its own pixels. */
+export const BrowserPointArea = z.strictObject({ x: z.number().finite(), y: z.number().finite(), width: z.number().finite().nonnegative(), height: z.number().finite().nonnegative() });
+export type BrowserPointArea = z.infer<typeof BrowserPointArea>;
+/** One part of a page the person can point at: where it stands, what it is and its label (never a field's value). */
+export const BrowserPagePart = z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number(), kind: z.string(), name: z.string() });
+export type BrowserPagePart = z.infer<typeof BrowserPagePart>;
+export const BrowserPageReading = z.object({ title: z.string(), url: z.string(), width: z.number(), height: z.number(), parts: z.array(BrowserPagePart) });
+export type BrowserPageReading = z.infer<typeof BrowserPageReading>;
+/** What a chosen part or area says, and where in the page it stands. */
+export const BrowserPartWords = z.object({ words: z.string(), place: z.string() });
+export type BrowserPartWords = z.infer<typeof BrowserPartWords>;
+
 export const Screenshot = z.object({
   format: z.enum(["png", "jpeg", "webp"]),
   /** base64. */
@@ -301,6 +313,12 @@ export const BROWSER_METHODS = {
     name: "browser.giveBack", owner: "L", roles: ["layer", "remote", "peer"], capability: "browser",
     params: Tab, result: Ok,
     doc: "Gives a held tab back to the agents: the hold ends; it never takes a tab.",
+  }),
+  browserPoint: defineMethod({
+    name: "browser.point", owner: "L", roles: ["layer"], capability: "browser",
+    params: z.object({ id: utf16(128, 1), /** The part chosen, by its place in the reading before, or an area. */ of: z.union([z.number().int().nonnegative().max(10_000), BrowserPointArea]).optional() }),
+    result: z.union([BrowserPageReading, BrowserPartWords]),
+    doc: "What the person points at in a shown page: its parts, or the words of the one they chose. It only reads.",
   }),
   browserScreenshot: defineMethod({
     name: "browser.screenshot", owner: "L", ...API,

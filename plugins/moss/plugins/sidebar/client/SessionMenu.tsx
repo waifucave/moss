@@ -32,6 +32,10 @@ export interface SessionMenuProps {
   onLevel?: () => void;
   /** How much of its work its conversation shows. */
   onTranscript?: (view: TranscriptView) => void;
+  /** Writes the conversation into a file, where the person's own dialog puts it. */
+  onExport?: () => void;
+  /** Whether its environment stays awake for it, and the switch of that. */
+  awake?: { on: boolean; onSwitch(on: boolean): void };
   onCopyId?: () => void;
   onCopyBranch?: () => void;
   onArchive?: () => void;
@@ -80,6 +84,10 @@ export function SessionMenu(p: SessionMenuProps) {
   // (A chat is short unless every step was asked for.)
   const view = p.row.transcript ?? (p.row.chat === true ? "short" : "standard");
   const transcript: MenuItem[] = p.onTranscript === undefined ? [] : [{ id: "transcript", label: S.transcript, value: S.transcriptViews[view], submenu: { label: S.transcript, intro: S.transcriptKey, sections: [{ items: (p.row.chat === true ? ["short", "all"] as const : ["short", "standard", "all"] as const).map((v) => ({ id: `transcript-${v}`, label: S.transcriptViews[v], checked: v === view, onPick: () => p.onTranscript!(v) })) }] } }];
+  const copies = [...item("copy-id", S.copyId, p.onCopyId), ...item("copy-branch", S.copyBranch, p.onCopyBranch)];
+  const stays: MenuItem[] = p.awake === undefined ? [] : [{ id: "awake", label: S.keepAwake, on: p.awake.on, onPick: () => p.awake!.onSwitch(!p.awake!.on) }];
+  const further = [{ items: copies }, { items: stays }].filter((s) => s.items.length > 0);
+  const more: MenuItem[] = further.length === 0 ? [] : [{ id: "more", label: S.sessionMore, submenu: { label: S.sessionMore, sections: further } }];
   const sections = [
     { items: [...item("pr", S.openPr, p.onOpenPr, "G"), ...sub("open", S.openIn, [...item("window", p.ownWindow ? S.showWindow : S.openInWindow, p.onWindow), ...item("folder", S.openInFolder, p.onFolder), ...(p.onProgram === undefined ? [] : programs.flatMap((x) => item(`program:${x.id}`, x.name, () => p.onProgram!(x.id))))])] },
     { items: [...item("pin", p.row.pinned ? S.unpin : S.pin, p.onPin, "P"), ...item("unread", S.markUnread, p.onUnread, "U"), ...item("rename", S.rename, p.onRename, "R"), ...(p.labels === undefined ? [] : sub("label", S.label, [
@@ -89,9 +97,10 @@ export function SessionMenu(p: SessionMenuProps) {
     { items: [...sub("move", S.move, p.onMove === undefined ? [] : (p.moveTo ?? []).flatMap((to) => item(`move:${to}`, to, () => p.onMove!(to))))] },
     { items: [
       ...item("branch", S.branchOff, p.onBranchOff, "F"),
+      ...item("export", S.exportSession, p.onExport),
       ...transcript,
       ...item("level", S.permissions, p.onLevel, undefined, { opens: true, ...(p.row.level === undefined ? {} : { value: p.row.level }) }),
-      ...sub("more", S.sessionMore, [...item("copy-id", S.copyId, p.onCopyId), ...item("copy-branch", S.copyBranch, p.onCopyBranch)]),
+      ...more,
     ] },
     { items: [...item("archive", p.row.archived ? S.putBack : S.archive, p.onArchive, "A"), ...item("delete", S.deleteSession, p.onDelete, "Backspace", { danger: true })] },
   ].filter((s) => s.items.length > 0);

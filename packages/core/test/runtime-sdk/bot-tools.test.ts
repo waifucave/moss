@@ -227,7 +227,7 @@ test.skipIf(process.platform === "win32")("a coding session's agent opens a term
   const tool = `mcp__${/mcp__(moss_[0-9a-f]+)__ListSessions/.exec(first.text)![1]}__Terminal`;
 
   // Inside: no card, as its Bash. It goes on after the turn.
-  const line = "printf 'Which colour? '; read c; echo \"painted it $c\"; (echo x > ../outside.txt) 2>/dev/null || echo kept-inside";
+  const line = "printf 'Which colour? '; read c; echo \"painted it $c\"; echo kept > from-the-tab.txt; (echo x > ../outside.txt) 2>/dev/null || echo kept-inside";
   w.api.answer("make-it-ask", { call: tool, input: { do: "open", title: "Colour", command: line } });
   await w.ask(id, "make-it-ask");
   await w.until("the answer to open", () => said("make-it-ask").length === 2);
@@ -247,6 +247,9 @@ test.skipIf(process.platform === "win32")("a coding session's agent opens a term
   await w.ask(id, "what-did-i-say");
   await w.until("the read", () => said("what-did-i-say").length === 3);
   expect(said("what-did-i-say")[2]).toContain("painted it green");
+  // What was typed stands on the tab, and the program works in the session's own folder.
+  expect(below(said("what-did-i-say")[2]!)).toContain("Which colour? green");
+  expect(readFileSync(join(w.work, "from-the-tab.txt"), "utf8")).toBe("kept\n");
   expect(said("what-did-i-say")[2]).toContain("kept-inside");
   await turnOver(id);
   // The row the conversation draws.

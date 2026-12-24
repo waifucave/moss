@@ -14,7 +14,10 @@ const LEAVES: string[] = [
 ];
 
 /** Nothing leaves the flow: the annotate tools are a strip below the page, never over it. */
-const POSITIONED: string[] = [];
+const POSITIONED: string[] = [
+  // The picture the person points in, which fills the frame while the live view has no place there, and the marks on it.
+  ".cl-browser__point", ".cl-browser__point-box", ".cl-browser__point-name", ".cl-browser__point-hint", ".cl-browser__point-said",
+];
 
 describe("the browser view's stylesheet", () => {
   test("uses exactly the tokens tokens.ts names", () => {
