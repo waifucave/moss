@@ -44,7 +44,7 @@ async function mount(s: SessionView = session({}), opts: { lead?: true; task?: b
     ...(opts.settings === undefined ? {} : { settings: opts.settings }),
     // The session as the core holds it (`sessions.get`): its model is what a pick last set.
     sessions: { list: async () => [s], get: async () => (held === ALPHA && s.kind !== "bot" ? s : { ...s, model: held.model, ...(held.effort !== undefined ? { effort: held.effort } : {}) }), watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
-    computers: { list: async () => opts.computers ?? [STUDIO], watch: (l: () => void) => { opts.onComputers?.(l); return () => undefined; } },
+    computers: { list: async () => opts.computers ?? [STUDIO], watch: (l) => { opts.onComputers?.(l as () => void); return () => undefined; } },
     ...(opts.files ? { files: fakeFiles(opts.files) } : {}),
   });
   const runtime = runtimeWith({
