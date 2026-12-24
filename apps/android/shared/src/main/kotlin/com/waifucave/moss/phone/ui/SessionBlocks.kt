@@ -94,6 +94,8 @@ private fun SessionBlock(item: BasicItem, known: SessionsListModel?) {
     }
     val quiet = c.quiet
     val large = largeText()
+    // The largest letters are a little smaller here, so that a name's two lines hold what one does at the usual size.
+    val name = if (large) MossType.body else MossType.chat
     val word = row?.word.takeIf { !failed }
     Row(Modifier.fillMaxWidth().testTag("session-block").clip(BUBBLE_SHAPE).background(c.cardGround).bubbleRim()
         .clickable(enabled = !opening, role = Role.Button) {
@@ -106,9 +108,9 @@ private fun SessionBlock(item: BasicItem, known: SessionsListModel?) {
         if (row != null) AgentMark(row.backend, 26.dp)
         else Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { if (missing) Icon(MossIcon.Terminal.vector, null, Modifier.size(22.dp), tint = quiet) }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            FadingText(row?.title ?: item.title, MossType.chat.copy(fontWeight = FontWeight.Medium), if (missing) quiet else c.text,
+            FadingText(row?.title ?: item.title, name.copy(fontWeight = FontWeight.Medium), if (missing) quiet else c.text,
                 // Twice one line, which grows as its letters do (a larger size by itself grows less). A little more, so that nothing is ever rounded away.
-                if (large) Modifier.height(with(LocalDensity.current) { MossType.chat.run { fontSize.toDp() * (lineHeight.value / fontSize.value) } * 2 } + 2.dp) else Modifier, maxLines = if (large) 2 else 1)
+                if (large) Modifier.height(with(LocalDensity.current) { name.run { fontSize.toDp() * (lineHeight.value / fontSize.value) } * 2 } + 2.dp) else Modifier, maxLines = if (large) 2 else 1)
             // Its place is kept while nothing is known yet. What the session is doing is always read whole: a long environment's name gives way.
             Row(if (line.isEmpty()) Modifier.clearAndSetSemantics { } else if (failed || missing) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier) {
                 FadingText(if (word != null) row!!.computer else line.ifEmpty { " " }, MossType.footnote, quiet, Modifier.weight(1f, fill = false))

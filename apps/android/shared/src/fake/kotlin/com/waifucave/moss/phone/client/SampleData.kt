@@ -257,8 +257,8 @@ object SampleData {
             ChatMessage("m7", MessageRole.bot, "The release notes are written up at https://example.com/notes", ago(140)),
             ChatMessage("m8", MessageRole.bot, "", ago(130), file = ChatFile("Release notes.pdf", "12 pages · 1.2 MB")),
             ChatMessage("m9", MessageRole.bot, MARKDOWN_REPLY, ago(120)),
-            ChatMessage("m9a", MessageRole.bot, "I put Claude Code on the settings page.", ago(119)),
-            ChatMessage.agentOpened("m9b", "c2", "claude-code", "Settings page", ago(118)),
+            ChatMessage.agentOpened("m9a", "c2", "claude-code", "Settings page", ago(119)),
+            ChatMessage("m9b", MessageRole.bot, "I put Claude Code on the settings page.", ago(118)),
             // What the bot alone is told: an agent's message while it works, then each way it ends. Not in the chat.
             ChatMessage.agentMessage("m10", null, "Tests pass; opening the PR next.", ago(125), "s_agent_1")!!,
             ChatMessage.agentFinished("m11", "codex", AgentEnd.finished, "Fixed the login bug; PR #12.\n\n- 3 files changed\n- the tests pass", ago(120), "s_agent_1"),
