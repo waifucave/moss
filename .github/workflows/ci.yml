@@ -872,7 +872,7 @@ jobs:
       - name: Every artifact of the table is built, and nothing else
         run: bun scripts/release/check-artifacts.ts --os linux-${{ matrix.arch }}
 
-      # What fills the installers: the ten largest pieces of each app, with what each is for (scripts/release/installer-sizes.ts).
+      # What fills the installers: the largest pieces of each app, with what each is for (scripts/release/installer-sizes.ts).
       - name: The largest pieces of both apps
         run: |
           dir=linux-unpacked
@@ -1388,7 +1388,7 @@ jobs:
           bun scripts/release/build.ts --channel latest
           ls -l apps/desktop/out/dist
 
-      # What fills the installers: the ten largest pieces of each app, with what each is for (scripts/release/installer-sizes.ts).
+      # What fills the installers: the largest pieces of each app, with what each is for (scripts/release/installer-sizes.ts).
       - name: The largest pieces of both apps
         shell: bash
         run: |

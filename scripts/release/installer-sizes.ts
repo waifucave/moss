@@ -4,7 +4,7 @@
 // files it made against that (`sizeProblems`: build.ts for macOS and Windows, check-artifacts.ts for Linux and for the release
 // workflow) and fails from 1.9 GiB, so a build says so long before a release day does.
 //
-// `--pieces` lists the largest pieces of an unpacked app, by the size they add to the installer, with what each is for:
+// `--pieces` lists the twenty largest pieces of an unpacked app, by the size they add to the installer, with what each is for:
 //
 //   bun scripts/release/installer-sizes.ts --pieces <unpacked app> [<the other app>]
 import { createHash } from "node:crypto";
@@ -71,7 +71,7 @@ const PURPOSE: readonly [RegExp, string][] = [
   [/^resources\/plugins\/mochi-maker/, "the Mochi Maker panel"],
   [/^resources\/plugins\/vscode\/server/, "MOSS Editor: the code editor's server, with the Node it runs on"],
   [/moss\/bin\/deno/, "runs the video site scripts yt-dlp needs"], [/moss\/bin\/yt-dlp/, "reads videos from the web"], [/moss\/bin\/ffmpeg/, "converts video and sound"],
-  [/^resources\/plugins\/preview/, "the device preview panel"], [/^resources\/plugins\/scene/, "the 3D panels"], [/^resources\/plugins\/alpha/, "Alpha, the first bot"],
+  [/^resources\/preview/, "the device preview's helper for Apple's simulators"], [/^resources\/plugins\/preview/, "the device preview panel"], [/^resources\/plugins\/scene/, "the 3D panels"], [/^resources\/plugins\/alpha/, "Alpha, the first bot"],
   [/^resources\/plugins\/moss\/plugins\/opensky-browser/, "computer use: the browsers and Linux's apps"],
   [/^resources\/(app|app\.asar)/, "the app's own code"], [/^resources\/host/, "the other app's shell, for the engine's host"],
 ];
@@ -111,7 +111,7 @@ export function repeated(files: readonly AppFile[]): { paths: string[]; extra: n
 
 const sum = (files: readonly AppFile[], of: "size" | "packed"): number => files.reduce((n, f) => n + f[of], 0);
 
-export function piecesReport(name: string, files: readonly AppFile[], top = 10): string[] {
+export function piecesReport(name: string, files: readonly AppFile[], top = 20): string[] {
   const twice = repeated(files);
   return [
     `${name}: ${mb(sum(files, "packed"))} packed (about), ${mb(sum(files, "size"))} on disk, ${files.length} files`,
