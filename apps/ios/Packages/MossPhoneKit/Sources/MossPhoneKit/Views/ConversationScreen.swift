@@ -381,8 +381,9 @@ public struct ConversationScreen: View {
             .overlay {
                 if model.openThread != nil {
                     let thread = model.thread
-                    ThreadOver(messages: thread.messages, given: thread.given, speaker: speaker, context: replyInterface, now: nowOverride) { withAnimation(.smooth(duration: 0.22)) { model.closeThread() } }
-                        .transition(.opacity)
+                    ThreadOver(messages: thread.messages, given: thread.given, speaker: speaker, context: replyInterface, now: nowOverride, model: model,
+                               step: writing && thread.messages.last?.role == .user ? model.stepLine ?? "Thinking" : nil)
+                        .id(model.openThread).transition(.identity)
                 }
             }
             // Inset the resting position while keeping the full scroll surface behind the glass.

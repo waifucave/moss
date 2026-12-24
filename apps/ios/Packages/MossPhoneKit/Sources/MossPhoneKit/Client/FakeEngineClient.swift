@@ -888,6 +888,23 @@ public actor FakeEngineClient: EngineClient {
         emit(.statusLine(subject: session, line: line))
     }
 
+    private var threadAnswers: [String: Int] = [:]
+    /// Two answers in the thread, then one beside it, which closes it.
+    func answerInThread(session: String, to id: String) async {
+        let said = ["Yes, that stays as it is.", "I wrote it on the ticket too.", "By the way, it looks like rain on Friday. Take a jacket."]
+        let n = threadAnswers[session, default: 0]
+        threadAnswers[session] = n + 1
+        try? await Task.sleep(for: .seconds(3.5))
+        // A newer message of the person's is the one that is answered.
+        guard threadAnswers[session] == n + 1 else { return }
+        statusLines[session] = nil
+        emit(.statusLine(subject: session, line: nil))
+        var m = ChatMessage(id: UUID().uuidString, role: .bot, text: said[n % 3], at: clock())
+        if n % 3 != 2 { m.replyTo = id }
+        conversations[session, default: []].append(m)
+        emit(.message(subject: session, m))
+    }
+
     // MARK: Composer
 
     public private(set) var efforts: [String: String] = [:]

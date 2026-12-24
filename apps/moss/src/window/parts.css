@@ -219,13 +219,13 @@
 .bubble[data-reaction] { position: relative; margin-bottom: 14px; }
 .reaction { position: absolute; left: -8px; bottom: -14px; display: grid; place-items: center; box-sizing: border-box; width: 30px; height: 26px; border: 1px solid var(--card-rim); border-radius: 13px; background: var(--surface); box-shadow: 0 0 0 2px var(--bg); font-size: 14px; line-height: 1; }
 /* A thread over its conversation: what is behind goes soft and pales; the message box stays, and answers in it. */
-.thread { position: absolute; inset: 0; z-index: 2; border-radius: inherit; overflow: hidden; background: color-mix(in srgb, var(--bg) 62%, transparent); backdrop-filter: blur(28px); transition: opacity 0.22s; cursor: default; }
-@starting-style { .thread { opacity: 0; } }
+.thread { position: absolute; inset: 0; z-index: 2; border-radius: inherit; overflow: hidden; cursor: default; }
+.thread__ground { position: absolute; inset: 0; background: color-mix(in srgb, var(--bg) 62%, transparent); backdrop-filter: blur(28px); }
 .thread > .thread__messages { position: absolute; inset: 0; box-sizing: border-box; padding-bottom: calc(var(--cl-dock-height, 70px) + 12px) !important; }
-.thread__messages > .messages__block { margin-top: auto; animation: thread-in 0.3s ease-out; }
-@keyframes thread-in { from { translate: 0 16px; } }
-@media (prefers-reduced-motion: reduce) { .thread { transition: none; } .thread__messages > .messages__block { animation: none; } }
-@media (prefers-reduced-transparency: reduce) { .thread { background: var(--bg); backdrop-filter: none; } }
+.thread__messages > .messages__block { margin-top: auto; }
+/* It is in the thread now: its place in the chat stays, empty. */
+.messages [data-message][data-in-thread] { visibility: hidden; }
+@media (prefers-reduced-transparency: reduce) { .thread__ground { background: var(--bg); backdrop-filter: none; } }
 .question .cl-conv-question__send { cursor: pointer; }
 .question .cl-conv-question__send:disabled { cursor: default; opacity: 0.4; }
 
@@ -350,6 +350,7 @@
 @starting-style { .held { background: transparent; } }
 .held[data-leaving] { background: transparent; transition-duration: 0.16s; }
 .conversation[data-floating] .held__piece.bubble-row { position: absolute; display: block; max-width: none; margin: 0; transform-origin: 0 0; transition: translate 0.3s cubic-bezier(0.3, 1.3, 0.5, 1), scale 0.3s; }
+.held[data-leaving="over"] > .held__piece { opacity: 0; }
 .held[data-leaving] > .held__piece.held__piece { translate: 0 0 !important; scale: 1 !important; transition-duration: 0.16s; }
 .held__bar, .held__menu { position: absolute; border: 0; background: var(--glass-fill); backdrop-filter: blur(22px) saturate(1.8); box-shadow: inset 0 0 0 1px var(--glass-rim), inset 0 1px 0 var(--glass-light), 0 8px 30px rgb(0 0 0 / 22%); transition: opacity 0.18s, scale 0.3s cubic-bezier(0.3, 1.4, 0.5, 1); }
 .held__bar { box-sizing: border-box; overflow-y: auto; scrollbar-width: none; display: grid; grid-template-columns: repeat(7, 38px); padding: 4px 6px; border-radius: 23px; transform-origin: 0 100%; }

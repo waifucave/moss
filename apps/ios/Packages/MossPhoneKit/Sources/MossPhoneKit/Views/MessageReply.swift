@@ -54,7 +54,7 @@ struct MessageActions: ViewModifier {
         if message.text.isEmpty { return message.file?.name ?? message.files.first?.name ?? "" }
         return message.role == .user ? MessageQuote.split(message.text).body : message.text
     }
-    private func reply() { withAnimation(.smooth(duration: 0.25)) { model.open(threadOf: message.id, answer: true) } }
+    private func reply() { model.open(threadOf: message.id, answer: true) }
 
     func body(content: Content) -> some View {
         if model.kind == .bot, [.user, .bot, .agent].contains(message.role), !words.isEmpty {

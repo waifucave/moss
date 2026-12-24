@@ -68,6 +68,8 @@ const TALK: [ago: number, from: "user" | "bot", text: string, mark?: Mark][] = [
   [80, "bot", "It's in your calendar."],
   [78, "bot", "The 9:40 leaves from platform 3, not 5.", { to: "Both are now: I changed them to seats 35 and 36." }],
 ];
+/** What a bot answers in a thread; every third stands beside it, in the chat. */
+const IN_THREAD = ["Yes, that stays as it is.", "I wrote it on the ticket too.", "By the way, it looks like rain on Friday. Take a jacket."];
 const ANSWERS = [
   "Done. I'll keep an eye on it and tell you if anything changes.",
   "Yes. Two things first:\n\n- The date is still open\n- I need the address\n\nThe rest is ready.",
@@ -170,9 +172,12 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     busy.delete(bot);
     fake.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: engine.view().bots.find((b) => b.id === bot)?.name ?? bot, since: Date.now() });
   };
-  const answerSoon = async (bot: string): Promise<void> => {
+  const moodOf = (bot: string) => {
     const name = engine.view().bots.find((b) => b.id === bot)?.name ?? bot;
-    const mood = (state: "thinking" | "working" | "done", tool?: string): void => fake.feed.set({ subject: { kind: "bots", id: bot }, state, name, ...(tool !== undefined ? { tool } : {}), since: Date.now() });
+    return (state: "thinking" | "working" | "done", tool?: string): void => fake.feed.set({ subject: { kind: "bots", id: bot }, state, name, ...(tool !== undefined ? { tool } : {}), since: Date.now() });
+  };
+  const answerSoon = async (bot: string): Promise<void> => {
+    const mood = moodOf(bot);
     const mine = ++turn;
     busy.delete(bot);
     await wait(500);
@@ -187,10 +192,34 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
   };
   const none = () => () => {};
   const marks = new Map(TALK.flatMap(([, , text, mark]) => (mark !== undefined ? [[text, mark] as const] : []))), idOf = new Map<string, string>();
+  // What is said next and answers something, until it is heard; then by its id. And each bot's newest message of the person's.
+  const coming: { bot: string; text: string; mark: Mark }[] = [], byId = new Map<string, Mark>(), lastMine = new Map<string, string>();
+  const threads = new Map<string, number>();
+  /** Two answers in the thread, then one beside it, which closes it. */
+  const answerInThread = async (bot: string): Promise<void> => {
+    const mine = ++turn, n = (threads.get(bot) ?? 0) + 1;
+    threads.set(bot, n);
+    busy.delete(bot);
+    const mood = moodOf(bot);
+    await wait(700);
+    for (const step of ["Thinking", "Looking at the booking"]) {
+      if (turn !== mine) return;
+      mood("thinking");
+      fake.hear(bot, { type: "turn_step", seq: 0, ts: Date.now(), text: step });
+      await wait(1_500);
+    }
+    if (turn !== mine) return;
+    const text = IN_THREAD[(n - 1) % IN_THREAD.length]!;
+    if (n % 3 !== 0) coming.push({ bot, text, mark: { toId: lastMine.get(bot)! } });
+    fake.say(bot, { type: "assistant_message", text });
+    mood("done");
+  };
   const marked = (bot: string, m: Message): Message => {
-    if (bot !== REPLIES) return m;
-    idOf.set(m.text, m.id);
-    const { to, toId, ...said } = marks.get(m.text) ?? {}, id = toId ?? (to !== undefined ? idOf.get(to) : undefined);
+    if (m.from === "user") lastMine.set(bot, m.id);
+    const at = `${bot}/${m.id}`, i = byId.has(at) ? -1 : coming.findIndex((c) => c.bot === bot && c.text === m.text);
+    if (i >= 0) byId.set(at, coming.splice(i, 1)[0]!.mark);
+    if (bot === REPLIES) idOf.set(m.text, m.id);
+    const { to, toId, ...said } = byId.get(at) ?? (bot === REPLIES ? marks.get(m.text) : undefined) ?? {}, id = toId ?? (to !== undefined ? idOf.get(to) : undefined);
     return { ...m, ...said, ...(id !== undefined ? { replyTo: id } : {}) };
   };
   // What waits behind the bell: answered on its page, it is gone from the list.
@@ -206,7 +235,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     // A copy in the mockup's temporary folder opens, in whatever app this computer opens such a file with.
     openShown: async (file, action) => { const path = await copyOf(file); return { ok: await Bun.spawn(["open", ...(action === "reveal" ? ["-R"] : []), path]).exited === 0 }; },
     send: async (bot, text, images, files, about, replyTo) => {
-      if (replyTo !== undefined) marks.set(text, { toId: replyTo });
+      if (replyTo !== undefined) coming.push({ bot, text, mark: { toId: replyTo } });
       const those = (ids: readonly string[] | undefined) => (ids ?? []).flatMap((id) => attached.get(id) ?? []);
       const along = about === undefined ? undefined : attached.get(keep(about).id);
       const pictures = [...those(images), ...(along !== undefined && about!.kind === "image" ? [along] : [])], papers = [...those(files), ...(along !== undefined && about!.kind === "file" ? [along] : [])];
@@ -216,7 +245,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
         return { ok: true };
       }
       const sent = await engine.send(bot, text, crypto.randomUUID());
-      if (sent.ok) void answerSoon(bot);
+      if (sent.ok) void (replyTo !== undefined ? answerInThread(bot) : answerSoon(bot));
       return sent;
     },
     // The plus attaches the same samples each time.

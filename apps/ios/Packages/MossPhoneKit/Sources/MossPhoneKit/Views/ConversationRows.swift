@@ -279,19 +279,21 @@ struct ConversationRows: View, Equatable {
                 }
                 VStack(alignment: m.role == .user ? .trailing : .leading, spacing: ChatRhythm.sameSpeaker) {
                     if let open, m.question?.callId == open.callId { answering(open) } else if chat, let q = m.question {
-                        AnsweredQuestionView(question: q, asker: speaker, answers: block.given[q.callId] ?? [])
+                        AnsweredQuestionView(question: q, asker: speaker, answers: block.given[q.callId] ?? []).modifier(SeatOf(id: m.id, flight: model.flight))
                     } else {
-                        if let words = block.quotes[m.id] { ReplyLine(words: words) { withAnimation(.smooth(duration: 0.25)) { model.open(threadOf: m.id) } } }
-                        if m.takenBack { TakenBack(who: m.role == .user ? "You" : speaker) } else {
+                        if let words = block.quotes[m.id] { ReplyLine(words: words) { model.open(threadOf: m.id) } }
+                        if m.takenBack { TakenBack(who: m.role == .user ? "You" : speaker).modifier(SeatOf(id: m.id, flight: model.flight)) } else {
                         MessageRow(message: m, botName: speaker, place: places[m.rowID]?.end ?? BubblePlace(), room: room,
                                    mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),
                                    answered: block.answered, replied: block.replies[m.id], onOpenReplyFile: { share($0, m) })
                             .equatable()
+                            .modifier(SeatOf(id: m.id, flight: chat ? model.flight : nil))
                         if m.edited { EditedMark().padding(.top, -1) }
                         }
                     }
                 }
                     .modifier(MessageActions(message: m, model: model))
+                    .modifier(LeavesForThread(id: m.id, flight: chat ? model.flight : nil))
                     .modifier(BubbleColumn(outgoing: m.role == .user))
                     .id(m.rowID)
                     #if DEBUG

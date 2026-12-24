@@ -69,11 +69,23 @@ public final class ConversationModel {
     private(set) var openThread: String?
     private(set) var answering: String?
     /// Opens the thread a message is in; `answer`: to write a reply to that message.
-    func open(threadOf id: String, answer: Bool = false) {
+    func open(threadOf id: String, answer: Bool = false, lifted: CGFloat = 0) {
+        threadCloses = false
+        flight.lifted = (id, lifted)
         openThread = RowBlocks.root(of: id, in: RowBlocks.read(messages, replies: replies).links)
         answering = answer ? id : nil
     }
-    func closeThread() { openThread = nil; answering = nil }
+    /// Asks it to close: its messages go back to their places first (`ThreadOver`), then it is gone.
+    func closeThread() { if openThread != nil { threadCloses = true }; answering = nil }
+    func threadGone() { openThread = nil; threadCloses = false; answering = nil; flight.inThread = [] }
+    private(set) var threadCloses = false
+    /// Where the chat's messages stand, and which of them are in the thread now.
+    let flight = ThreadFlight()
+    /// Whether the newest message is the bot's and stands beside the open thread: the chat goes on.
+    var saidBeside: Bool {
+        guard let openThread, let last = messages.last, last.role != .user else { return false }
+        return RowBlocks.root(of: last.id, in: RowBlocks.read(messages, replies: replies).links) != openThread
+    }
     /// The open thread's messages, in order, and what was picked in its questions.
     var thread: (messages: [ChatMessage], given: [String: [QuestionAnswer]]) {
         guard let openThread else { return ([], [:]) }
@@ -512,12 +524,17 @@ public final class ConversationModel {
         let quoted = reply
         let text = quoted?.attaching(to: body) ?? body
         let id = failedSend?.text == text ? failedSend!.id : makeID()
-        if openThread != nil, let to = answering ?? thread.messages.last?.id { replies[id] = to }
+        let inThread = openThread != nil
+        if inThread, let to = answering ?? thread.messages.last?.id { replies[id] = to }
         sending += 1
         do {
             try await client.send(session: sessionID, text: text, clientMessageId: id, images: staged.map(\.path), files: stagedFiles.map(\.path))
             if reply == quoted { reply = nil }
             answering = nil
+            #if DEBUG
+            // The sample's bots answer in a thread.
+            if inThread, let sample = client as? FakeEngineClient { Task { [sessionID] in await sample.answerInThread(session: sessionID, to: id) } }
+            #endif
             if draft.trimmingCharacters(in: .whitespacesAndNewlines) == body { draft = "" }
             // The keyboard stays up, so the next message may already have been begun behind this one: only its words are left.
             else if draft.hasPrefix(sent) { draft.removeFirst(sent.count) }

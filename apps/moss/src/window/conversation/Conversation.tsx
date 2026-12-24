@@ -18,6 +18,7 @@ import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/c
 import { galleryFiles } from "../../shared/basic-reply";
 import { BasicReply } from "./BasicReply";
 import { MessageMenu, Reactions, useHeld } from "./MessageMenu";
+import { ThreadMotion } from "./threadMotion";
 import { inALine, rootOf, threadOf } from "./threads";
 import { draws, rowBlocks, type RowBlock } from "./rowBlocks";
 import { replyPieces } from "./replyPieces";
@@ -391,8 +392,17 @@ export function Conversation(props: { /** Opens the page with the bot's look and
   const right = useHeld(), [reactions, setReactions] = useState<Readonly<Record<string, string>>>({});
   const react = useCallback((key: string, emoji?: string) => setReactions((now) => { const { [key]: was, ...rest } = now; return emoji === undefined || emoji === was ? rest : { ...rest, [key]: emoji }; }), []);
   const own = useMemo(() => ({ all: reactions, remove: (key: string) => react(key) }), [reactions, react]);
-  const openThread = useCallback((message: string) => setThread(message), []);
+  const [threadGoes, setThreadGoes] = useState(false), lift = useRef<{ id: string; by: number }>(undefined), heardBefore = useRef<Set<string>>(undefined);
+  const openThread = useCallback((message: string) => { heardBefore.current = undefined; setThreadGoes(false); setThread(message); }, []);
   const inThread = thread === undefined || props.compact === true || props.away === true ? undefined : threadOf(rootOf(thread, all), all);
+  // A message of the bot's that isn't in the open thread closes it: the chat goes on.
+  const inIt = inThread?.map((m) => m.id).join();
+  useEffect(() => {
+    if (inIt === undefined) { heardBefore.current = undefined; return; }
+    const was = heardBefore.current, ids = new Set(inIt.split(","));
+    heardBefore.current = new Set(all.map((m) => m.id));
+    if (was !== undefined && all.some((m) => !was.has(m.id) && !ids.has(m.id) && m.coming !== true && (m.from === "bot" || m.from === "question"))) setThreadGoes(true);
+  }, [all, inIt]);
   // The menu bar panel is a place to SEND from: the face, the name and the composer, no messages (the owner, 12-20).
   // An answer lights the menu bar dot; the panel's own button opens the conversation.
   const shown = props.compact ? [] : all;
@@ -470,9 +480,10 @@ export function Conversation(props: { /** Opens the page with the bot's look and
       {/* As on the iPad and the iPhone (the owner, 2026-12-23; it was gone since 2026-12-20). */}
       {!props.compact && <JumpToEnd key={`jump-${id}`} shown={far && !quiet && state === "ready"} kind={phrase !== undefined ? "thinking" : unseen ? "answer" : "arrow"} onPress={toEnd} />}
       {props.away === true ? <Beside since={props.about?.name} messages={shown} asker={props.bot.id} askerName={props.bot.name} accent={accent} line={phrase !== undefined ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null} /> : null}
-      {inThread !== undefined ? <ThreadOver messages={inThread} asker={props.bot.id} askerName={props.bot.name} accent={accent} onClose={() => { setThread(undefined); setAnswering(undefined); }} /> : null}
+      {inThread !== undefined ? <ThreadOver messages={inThread} asker={props.bot.id} askerName={props.bot.name} accent={accent} line={phrase !== undefined && inThread.at(-1)?.from === "user" ? <StatusLine key={id} bot={bot} phrase={phrase} /> : null} {...(lift.current !== undefined ? { lift: lift.current } : {})} leave={threadGoes}
+        onClose={() => { lift.current = undefined; setThread(undefined); setAnswering(undefined); setThreadGoes(false); }} /> : null}
       {right.held !== undefined ? <MessageMenu key={right.held.key} held={right.held} bot={props.bot.id} {...(reactions[right.held.key] !== undefined ? { chosen: reactions[right.held.key]! } : {})} onReact={(e) => react(right.held!.key, e)}
-        onReply={() => { const { message } = right.held!; setThread(message); setAnswering(message); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onClose={right.let} /> : null}
+        onReply={(by) => { const { message } = right.held!; lift.current = { id: message, by }; openThread(message); setAnswering(message); requestAnimationFrame(() => dock.current?.querySelector("textarea")?.focus({ preventScroll: true })); }} onClose={right.let} /> : null}
       <Composer small={props.away === true} {...(inThread !== undefined ? { answers: answering ?? inThread.at(-1)!.id, onAnswered: () => setAnswering(undefined) } : {})} {...(props.about !== undefined ? { about: props.about } : {})} {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} {...(asking !== undefined ? { asking } : {})} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
       </OwnReactions.Provider>
     </main>
@@ -560,24 +571,41 @@ function ReplyLine({ of, children }: { of: string; children: string }) {
   return <button type="button" className="said-quote" title="Show the thread" aria-label={`Reply to: ${children}. Show the thread`} disabled={open === undefined} onClick={() => open?.(of)}><span>{children}</span></button>;
 }
 
-/** One thread over the conversation, its messages back to back over the message box, which answers in it. A press beside them, or Escape, closes it. */
-function ThreadOver({ messages, asker, askerName, accent, onClose }: { messages: readonly Shown[]; asker: string; askerName: string; accent: ReplyAccent | undefined; onClose: () => void }) {
-  const box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { const el = box.current; if (el !== null) el.scrollTop = el.scrollHeight; }, [messages.length]);
+/** One thread over the conversation, its messages back to back over the message box, which answers in it. They come from where they stand in the
+ *  chat and go back there (threadMotion.ts). A press beside them, Escape, or a message of the bot's outside the thread closes it. */
+function ThreadOver({ messages, asker, askerName, accent, line, lift, leave, onClose }: { messages: readonly Shown[]; asker: string; askerName: string; accent: ReplyAccent | undefined; /** What the bot does now, under them. */ line: ReactNode; /** The held message, and how far it was moved. */ lift?: { id: string; by: number }; leave: boolean; onClose: () => void }) {
+  const box = useRef<HTMLDivElement>(null), ground = useRef<HTMLDivElement>(null), motion = useRef<ThreadMotion>(undefined), done = useRef(onClose);
+  done.current = onClose;
+  const ids = messages.map((m) => m.id);
+  useLayoutEffect(() => {
+    const el = box.current!, chat = el.closest(".conversation")!.querySelector<HTMLElement>(":scope > .messages")!;
+    el.scrollTop = el.scrollHeight;
+    motion.current = new ThreadMotion(chat, el, ground.current!);
+    motion.current.open(ids, lift);
+    return () => motion.current?.end();
+  }, []);
+  // Whatever it holds now: what was there moves up, what is new comes in.
+  useLayoutEffect(() => { const el = box.current!; el.scrollTop = el.scrollHeight; motion.current?.settle(ids); });
+  const close = useCallback(() => motion.current?.close(() => done.current()), []);
+  useEffect(() => { if (leave) close(); }, [leave, close]);
   useEffect(() => {
-    const key = (e: globalThis.KeyboardEvent): void => { if (e.key === "Escape" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onClose(); } };
+    const key = (e: globalThis.KeyboardEvent): void => { if (e.key === "Escape" && !e.isComposing && document.querySelector(".held") === null) { e.preventDefault(); e.stopPropagation(); close(); } };
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
-  }, [onClose]);
+  }, [close]);
   return (
-    <div className="thread" role="dialog" aria-label="Thread" onClick={(e) => { if (e.target instanceof Element && e.target.closest(".bubble, .bubble-gone, .ask, .attachment, .basic-reply, button, a") === null) onClose(); }}>
+    <div className="thread" role="dialog" aria-label="Thread" onClick={(e) => { if (e.target instanceof Element && e.target.closest(".bubble, .bubble-gone, .ask, .attachment, .basic-reply, .held, button, a") === null) close(); }}>
+      <div className="thread__ground" ref={ground} />
       <div className="messages thread__messages" ref={box}>
-        <div className="messages__block">{messages.map((m, i) => { const { quotes: _q, ...plain } = m; return <Bubble key={m.id} m={plain} {...(i === 0 ? { begins: dividerTime(m.at) } : {})} asker={asker} askerName={askerName} live={false} onAction={() => {}} {...(accent !== undefined ? { accent } : {})} />; })}</div>
+        <div className="messages__block">
+          <p className="messages__time">{dividerTime(messages[0]!.at)}</p>
+          {messages.map((m) => { const { quotes: _q, ...plain } = m; return <Bubble key={m.id} m={plain} asker={asker} askerName={askerName} live={false} onAction={() => {}} {...(accent !== undefined ? { accent } : {})} />; })}
+          {line}
+        </div>
       </div>
     </div>
   );
 }
-
 /** The files a bot's reply showed (`send_file`, or its Markdown pictures): a picture with its preview inline, any
  *  other file as a chip. A click opens the real file through the engine's door (by entry); a secondary click
  *  offers "Show in folder". A file that is gone — the door's `stat` says so, or an open found it gone — shows its

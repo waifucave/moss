@@ -31,7 +31,7 @@ struct Holds<Content: View>: View {
     @Environment(\.heldPiece) private var piece
     @Environment(\.holdsIn) private var model
     @Environment(\.self) private var values
-    @State private var place = Place()
+    @State private var place = ViewPlace()
     @State private var held: CGRect?
 
     var body: some View {
@@ -58,7 +58,7 @@ struct Holds<Content: View>: View {
                         if let held {
                             HeldMessage(frame: held, outgoing: piece.outgoing, chosen: reaction,
                                         react: { react(reaction == $0 ? nil : $0, piece, model) },
-                                        reply: { withAnimation(.smooth(duration: 0.25)) { model.open(threadOf: message, answer: true) } }, copy: { copy(piece) }, gone: { self.held = nil }) {
+                                        reply: { model.open(threadOf: message, answer: true, lifted: $0) }, copy: { copy(piece) }, gone: { self.held = nil }) {
                                 content.environment(\.self, values).environment(\.holdsIn, nil)
                             }
                         }
@@ -78,13 +78,13 @@ struct Holds<Content: View>: View {
     private func copy(_ piece: HeldPiece) { UIPasteboard.general.setItems([piece.outgoing ? [UTType.utf8PlainText.identifier: piece.words] : Markdown.copied(piece.words)]) }
 }
 
-/// Where the bubble stands in the window, asked for only when it is held.
-@MainActor private final class Place {
+/// Where a view stands in the window, asked for only when it is needed.
+@MainActor final class ViewPlace {
     weak var view: UIView?
     var frame: CGRect? { view.flatMap { $0.window == nil ? nil : $0.convert($0.bounds, to: nil) } }
 }
-private struct PlaceReader: UIViewRepresentable {
-    let place: Place
+struct PlaceReader: UIViewRepresentable {
+    let place: ViewPlace
     func makeUIView(context: Context) -> UIView { let v = UIView(); v.isUserInteractionEnabled = false; place.view = v; return v }
     func updateUIView(_ view: UIView, context: Context) { place.view = view }
 }
@@ -122,12 +122,15 @@ private struct HeldMessage<Bubble: View>: View {
     let outgoing: Bool
     let chosen: String?
     let react: (String) -> Void
-    let reply: () -> Void
+    /// How far down it was moved: the thread takes it from there.
+    let reply: (CGFloat) -> Void
     let copy: () -> Void
     let gone: () -> Void
     @ViewBuilder let bubble: () -> Bubble
     @State private var up = false
     @State private var picking = false
+    /// The thread has it now.
+    @State private var over = false
     /// How high the emoji keys stand.
     @State private var keys: CGFloat = 0
     @Environment(\.colorScheme) private var scheme
@@ -150,13 +153,13 @@ private struct HeldMessage<Bubble: View>: View {
             ZStack(alignment: .topLeading) {
                 Color.black.opacity(up ? (scheme == .dark ? 0.48 : 0.28) : 0).contentShape(.rect).onTapGesture { close() }
                     .accessibilityLabel("Close").accessibilityAddTraits(.isButton)
-                bubble().frame(width: frame.width, height: frame.height).allowsHitTesting(false)
+                bubble().frame(width: frame.width, height: frame.height).allowsHitTesting(false).opacity(over ? 0 : 1)
                     .scaleEffect(up ? scale : 1, anchor: .topLeading)
                     .offset(x: up ? x : frame.minX, y: up ? y : frame.minY)
                 reactions.frame(width: bar.width, height: bar.height)
                     .scaleEffect(up ? 1 : 0.5, anchor: outgoing ? .bottomTrailing : .bottomLeading).opacity(up && !picking ? 1 : 0)
                     .offset(x: side(bar.width), y: y - gap - bar.height)
-                actions.frame(width: menu.width, height: menu.height)
+                actions(moved: y - frame.minY).frame(width: menu.width, height: menu.height)
                     .scaleEffect(up ? 1 : 0.5, anchor: outgoing ? .topTrailing : .topLeading).opacity(up && !picking ? 1 : 0)
                     .offset(x: side(menu.width), y: y + size.height + gap)
                 if picking { EmojiKeys { e in react(e); close() }.frame(width: 1, height: 1).opacity(0.02) }
@@ -188,16 +191,16 @@ private struct HeldMessage<Bubble: View>: View {
         .glassEffect(.regular.interactive(), in: .capsule)
     }
 
-    private var actions: some View {
+    private func actions(moved: CGFloat) -> some View {
         VStack(spacing: 0) {
-            action("Reply", .reply) { reply() }
-            action("Copy", .copy) { copy() }
+            action("Reply", .reply) { reply(moved); Task { await ThreadFlight.ready(); over = true; close() } }
+            action("Copy", .copy) { copy(); close() }
         }
         .padding(.vertical, 8)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26, style: .continuous))
     }
     private func action(_ title: String, _ icon: MossIcon, _ act: @escaping () -> Void) -> some View {
-        Button { act(); close() } label: {
+        Button { act() } label: {
             HStack(spacing: 14) { MossGlyph(icon, size: 21).frame(width: 24); Text(title).font(.body); Spacer(minLength: 0) }
                 .foregroundStyle(Color.primary).padding(.horizontal, 22).frame(height: 44).contentShape(.rect)
         }

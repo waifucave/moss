@@ -407,7 +407,7 @@ struct ComposerView: View {
 
     /// Escape on an attached keyboard: the open thread first, then the bot's work.
     private var escape: (() -> Void)? {
-        if model.openThread != nil { return { withAnimation(.smooth(duration: 0.22)) { model.closeThread() } } }
+        if model.openThread != nil { return { model.closeThread() } }
         guard isStreaming, !escapeCloses else { return nil }
         return { Task { await model.stop() } }
     }

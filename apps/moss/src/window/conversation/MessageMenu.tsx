@@ -30,11 +30,12 @@ const MORE = [..."😀😄😅🥹😊😍😘😎🤔🙄😴😢😭😡🤯�
 const markOf = (piece: HTMLElement): number => (piece.dataset.reaction === undefined ? 0 : 10);
 const GAP = 8, BAR = 46, SIDE = 10;
 
-export function MessageMenu({ held, bot, chosen, onReact, onReply, onClose }: { held: Held; bot: string; /** The reaction it has. */ chosen?: string; onReact: (emoji: string) => void; onReply: () => void; onClose: () => void }) {
+export function MessageMenu({ held, bot, chosen, onReact, onReply, onClose }: { held: Held; bot: string; /** The reaction it has. */ chosen?: string; onReact: (emoji: string) => void; /** `by`: how far down the piece was moved. */ onReply: (by: number) => void; onClose: () => void }) {
   const layer = useRef<HTMLDivElement>(null), slot = useRef<HTMLDivElement>(null), menu = useRef<HTMLDivElement>(null);
   const [from] = useState(() => held.piece.getBoundingClientRect());
-  const [at, setAt] = useState<{ y: number; scale: number }>(), [more, setMore] = useState(false), [leaving, setLeaving] = useState(false);
-  const close = useCallback((): void => { setLeaving(true); setTimeout(onClose, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 160); }, [onClose]);
+  const [at, setAt] = useState<{ y: number; scale: number }>(), [more, setMore] = useState(false), [leaving, setLeaving] = useState<"back" | "over">();
+  // `over`: the thread takes the piece from where it is.
+  const close = useCallback((how: "back" | "over" = "back"): void => { setLeaving(how); setTimeout(onClose, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 160); }, [onClose]);
   useLayoutEffect(() => {
     // Over everything, the bots and the top bar too, and still drawn with the conversation's own styles.
     layer.current?.showPopover();
@@ -66,7 +67,7 @@ export function MessageMenu({ held, bot, chosen, onReact, onReply, onClose }: { 
   const reveal = (f: NonNullable<Held["file"]>): void => { const door = bridge(); void (door.openReplyFile !== undefined ? door.openReplyFile(bot, f.seq, f.n, "reveal") : door.openShown?.({ bot, name: f.name, kind: "file", seq: f.seq, n: f.n }, "reveal")); };
   const act = (what: () => void) => () => { what(); close(); };
   return (
-    <div ref={layer} popover="manual" className="held" role="dialog" aria-label="Message" data-mine={held.mine || undefined} data-leaving={leaving || undefined}
+    <div ref={layer} popover="manual" className="held" role="dialog" aria-label="Message" data-mine={held.mine || undefined} data-leaving={leaving}
       onPointerDown={(e) => { if (!(e.target instanceof Element) || e.target.closest(".held__bar, .held__menu") === null) close(); }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
       <div ref={slot} className={`held__piece bubble-row bubble-row--${held.mine ? "user" : "bot"}`} aria-hidden="true" style={{ left: held.mine ? from.right - from.width * scale : from.left, top: from.top, translate: `0 ${y - from.top}px`, scale: String(scale) }} />
       <div className="held__bar" data-more={more || undefined} role="group" aria-label="Reactions" style={{ ...edge, bottom: innerHeight - y + GAP, maxHeight: Math.max(BAR, y - GAP - SIDE) }}>
@@ -75,7 +76,7 @@ export function MessageMenu({ held, bot, chosen, onReact, onReply, onClose }: { 
         {more ? MORE.map(emoji) : null}
       </div>
       <div ref={menu} className="held__menu" role="menu" style={{ ...edge, top: y + from.height * scale + GAP + markOf(held.piece) }}>
-        <button type="button" role="menuitem" onClick={act(onReply)}><MossIcon name="reply" size={18} />Reply</button>
+        <button type="button" role="menuitem" onClick={() => { onReply(y - from.top); close("over"); }}><MossIcon name="reply" size={18} />Reply</button>
         <button type="button" role="menuitem" onClick={act(() => void navigator.clipboard.writeText(held.words))}><MossIcon name="copy" size={18} />Copy</button>
         {held.file !== undefined && (bridge().openReplyFile ?? bridge().openShown) !== undefined ? <button type="button" role="menuitem" onClick={act(() => reveal(held.file!))}><MossIcon name="folder" size={18} />Show in folder</button> : null}
       </div>

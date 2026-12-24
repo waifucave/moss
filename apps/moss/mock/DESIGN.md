@@ -195,9 +195,12 @@ A message can answer an older one, the person's or the bot's. It says which in a
 | What | How |
 |---|---|
 | The line | over the bubble, on its side: an arrow (down, then right) and the older message's first line, 13 medium, grey, on one line that fades at its end; 10 over it, 2 to 4 under. A picked option's follow-up names the question it was picked in |
-| A press on it | opens the thread over the chat: every message that hangs on the same first one, in order, back to back, just over the message box; the chat behind goes soft and pales. The bell and the bots stay as they are |
-| The message box | stays, says "Reply", and answers the thread's last message (or the one that was held). What is sent joins the thread and the chat; the thread stays open |
-| Closed by | a press beside the messages, or Escape (before it stops the bot) |
+| A press on it | opens the thread over the chat: every message that hangs on the same first one, in order, back to back, just over the message box; the chat behind goes soft and pales. The bots stay as they are |
+| How it comes | as in the system's Messages: they are the chat's own messages, not copies. Each starts where it stands in the chat and moves to its place over the message box; one that is too high comes down, one out of sight comes in from beyond the edge it is behind; the lines over them go. Their places in the chat stay, empty. iPad and iPhone: a spring of 0.5 s, bounce 0.12; Mac: 0.48 s on (0.32, 0.72, 0, 1). A held message goes on from where it was lifted to |
+| How it goes | each back to where it stands in the chat then, 0.38 s, the chat clear again and the lines back. Reduced motion: it is there and gone at once |
+| The message box | stays, says "Reply", and answers the thread's last message (or the one that was held). What is sent joins the thread and the chat; the thread stays open, and the next message replies again |
+| The bot in it | its step stands under the person's message, and its replies come in there; the others move up |
+| Closed by | a press beside the messages, Escape (before it stops the bot), or a message of the bot's that isn't a reply in it: the chat goes on, with that message at its end |
 | Begun by | iPad and iPhone: Reply in the menu of a held message, or a pull to the left: the thread opens with that message and the keyboard comes. Mac: Reply in the menu of the right button, with the cursor in the message box |
 
 | Also | How |
@@ -206,7 +209,7 @@ A message can answer an older one, the person's or the bot's. It says which in a
 | Taken back | in the bubble's place its outline alone with "Ember took this message back", grey; it can't be held or answered |
 | A bot's reaction | on the lower outer corner of the person's bubble, as the person's own on a bot's |
 
-The sample is Ember's chat on all three. To build: the engine's own replies, reactions, corrections and take-backs (lane/ctl-bot-thread) in the place of the mockup's marks (`Message.replyTo`, `reaction`, `edited`, `takenBack`; the same names in `ChatMessage`); `send` with the message it answers; a thread whose first messages aren't loaded; bots are no longer told of `choices` in a moss-bot block (one in an old message shows as a list); tests of quotes and picks; Android.
+The sample is Ember's chat on all three: its bot answers twice in a thread, then once beside it. To build: the engine's own replies, reactions, corrections and take-backs (lane/ctl-bot-thread) in the place of the mockup's marks (`Message.replyTo`, `reaction`, `edited`, `takenBack`; the same names in `ChatMessage`); `send` with the message it answers; a thread whose first messages aren't loaded; bots are no longer told of `choices` in a moss-bot block (one in an old message shows as a list); tests of quotes and picks; Android.
 
 ## A file's card (all devices, the owner's word, 2026-12-24)
 

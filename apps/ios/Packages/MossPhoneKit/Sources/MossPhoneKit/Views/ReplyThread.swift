@@ -53,15 +53,49 @@ struct TakenBack: View {
     }
 }
 
-/// One thread over the conversation, its messages back to back over the message box, which answers in it. A press beside them closes it.
+/// The chat's messages and the thread's are the same ones: where each stands in the chat, and which are in the thread now (their places in the
+/// chat stay, empty).
+@MainActor @Observable final class ThreadFlight {
+    var inThread: Set<String> = []
+    @ObservationIgnored var places: [String: ViewPlace] = [:]
+    /// The held message, and how far down it was moved.
+    @ObservationIgnored var lifted: (id: String, by: CGFloat) = ("", 0)
+    nonisolated init() {}
+    /// The thread's messages stand over the chat's.
+    static func ready() async { for _ in 0..<3 { await FrameClock.presented() } }
+}
+/// Tells where a message's bubble stands in the chat.
+struct SeatOf: ViewModifier {
+    let id: String
+    let flight: ThreadFlight?
+    @State private var place = ViewPlace()
+    func body(content: Content) -> some View {
+        content.background { if let flight { PlaceReader(place: place).onAppear { flight.places[id] = place } } }
+    }
+}
+struct LeavesForThread: ViewModifier {
+    let id: String
+    let flight: ThreadFlight?
+    func body(content: Content) -> some View { content.opacity(flight?.inThread.contains(id) == true ? 0 : 1) }
+}
+
+/// One thread over the conversation, its messages back to back over the message box, which answers in it. As in the system's Messages they come from
+/// where they stand in the chat, the ones out of sight from beyond the edge, and go back there. A press beside them closes it, and so does a message
+/// of the bot's that isn't in it.
 struct ThreadOver: View {
     let messages: [ChatMessage]
     let given: [String: [QuestionAnswer]]
     let speaker: String
     let context: ReplyInterfaceContext
     let now: Int64?
-    let close: () -> Void
-    @State private var up = false
+    let model: ConversationModel
+    /// What the bot does now, under them.
+    let step: String?
+    /// How far each still is from its place here.
+    @State private var ways: [String: CGFloat] = [:]
+    @State private var here = false
+    @State private var ground = false
+    @State private var seats = ThreadFlight()
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
@@ -70,32 +104,75 @@ struct ThreadOver: View {
                 VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
                     if let first = messages.first {
                         Text(TimeText.chatDivider(at: first.at, now: now ?? Int64(Date().timeIntervalSince1970 * 1000))).font(.caption).foregroundStyle(Theme.subtle)
-                            .frame(maxWidth: .infinity).padding(.top, 20).padding(.bottom, 12)
+                            .frame(maxWidth: .infinity).padding(.top, 20).padding(.bottom, 12).opacity(ground ? 1 : 0)
                     }
-                    ForEach(messages.indices, id: \.self) { i in
-                        let m = messages[i]
+                    ForEach(Array(messages.enumerated()), id: \.element.id) { i, m in
                         VStack(alignment: m.role == .user ? .trailing : .leading, spacing: 3) {
-                            if m.takenBack { TakenBack(who: m.role == .user ? "You" : speaker) }
-                            else if let q = m.question { AnsweredQuestionView(question: q, asker: speaker, answers: given[q.callId] ?? []) }
-                            else { MessageRow(message: m, botName: speaker, mark: nil).equatable() }
+                            Group {
+                                if m.takenBack { TakenBack(who: m.role == .user ? "You" : speaker) }
+                                else if let q = m.question { AnsweredQuestionView(question: q, asker: speaker, answers: given[q.callId] ?? []) }
+                                else { MessageRow(message: m, botName: speaker, mark: nil).equatable() }
+                            }
+                            .modifier(SeatOf(id: m.id, flight: seats))
                             if m.edited, !m.takenBack { EditedMark() }
                         }
                         .modifier(BubbleColumn(outgoing: m.role == .user))
+                        .offset(y: ways[m.id] ?? 0)
                         .padding(.top, ChatRhythm.extra(after: i > 0 ? messages[i - 1].role : nil, before: m.role, followsSeen: false))
+                        .transition(.offset(y: 28).combined(with: .opacity))
+                    }
+                    .opacity(here ? 1 : 0)
+                    if let step {
+                        ThinkingBubble(step: step).modifier(BubbleColumn(outgoing: false))
+                            .padding(.top, ChatRhythm.extra(after: messages.last?.role, before: .bot, followsSeen: false))
+                            .opacity(ground ? 1 : 0).transition(.opacity)
                     }
                 }
                 .padding(.horizontal, ReplyStyle.bubbles.sideMargin).padding(.bottom, ChatRhythm.endGap)
                 .inReadingColumn()
                 .frame(minHeight: g.size.height, alignment: .bottom)
-                .background { Color.clear.contentShape(.rect).onTapGesture(perform: close) }
-                .offset(y: up || still ? 0 : 18)
+                .background { Color.clear.contentShape(.rect).onTapGesture { model.closeThread() } }
+                .animation(still ? nil : .smooth(duration: 0.32), value: messages.map(\.id))
+                .animation(still ? nil : .smooth(duration: 0.32), value: step == nil)
             }
             .defaultScrollAnchor(.bottom)
         }
         .environment(\.replyInterface, context).environment(\.replyStyle, .bubbles)
-        .background { Rectangle().fill(.regularMaterial).overlay(Color(uiColor: .systemBackground).opacity(0.45)).ignoresSafeArea() }
-        .onAppear { withAnimation(still ? nil : .smooth(duration: 0.3)) { up = true } }
-        .accessibilityAddTraits(.isModal).accessibilityAction(.escape, close)
+        .background { Rectangle().fill(.regularMaterial).overlay(Color(uiColor: .systemBackground).opacity(0.45)).ignoresSafeArea().opacity(ground ? 1 : 0) }
+        .task { await open() }
+        .onChange(of: messages.map(\.id)) { _, ids in if here { model.flight.inThread = Set(ids) } }
+        .onChange(of: model.saidBeside) { _, beside in if beside { model.closeThread() } }
+        .onChange(of: model.threadCloses) { _, closes in if closes { close() } }
+        .accessibilityAddTraits(.isModal).accessibilityAction(.escape) { model.closeThread() }
         .accessibilityIdentifier("reply-thread")
+    }
+
+    /// From each message's place here to its place in the chat.
+    private func waysBack() -> [String: CGFloat] {
+        let all = model.messages.map(\.id), page = UIScreen.main.bounds.height, chat = model.flight.places
+        let firstSeen = all.firstIndex { chat[$0]?.frame != nil } ?? all.endIndex
+        return Dictionary(uniqueKeysWithValues: messages.compactMap { m in
+            guard let to = seats.places[m.id]?.frame else { return nil }
+            let above = -to.height - 24, below = page + 24
+            // One the chat doesn't draw is far away: it comes from beyond the edge it is behind.
+            let from = chat[m.id]?.frame?.minY ?? ((all.firstIndex(of: m.id) ?? 0) < firstSeen ? above : below)
+            return (m.id, min(max(from, above), below) - to.minY)
+        })
+    }
+    private func open() async {
+        guard !here else { return }
+        // Laid out, not yet seen.
+        await FrameClock.presented()
+        if !still { ways = waysBack(); if let way = ways[model.flight.lifted.id] { ways[model.flight.lifted.id] = way + model.flight.lifted.by } }
+        model.flight.lifted = ("", 0)
+        here = true
+        model.flight.inThread = Set(messages.map(\.id))
+        // One picture of them exactly over the chat's, and off they go.
+        await FrameClock.presented()
+        withAnimation(still ? nil : .spring(duration: 0.5, bounce: 0.12)) { ways = [:]; ground = true }
+    }
+    private func close() {
+        guard !still, here else { model.threadGone(); return }
+        withAnimation(.smooth(duration: 0.38), completionCriteria: .logicallyComplete) { ways = waysBack(); ground = false } completion: { model.threadGone() }
     }
 }
