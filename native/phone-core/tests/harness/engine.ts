@@ -44,7 +44,7 @@ const daemon = await startDaemon({
   home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, appPeer: "none",
   links: {
     binary: BIN, sidecar: { relay: "disabled", n0Lookup: false, bind: opt("--bind") ?? "127.0.0.1:0" }, handshake: null, publicTime: null,
-    mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio", os: "linux" },
+    mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: opt("--name") ?? "Studio", os: "linux" },
   },
   parts: {
     userHome: join(root, "user"),
@@ -142,6 +142,11 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
     case "begin": {
       const v = await ok<{ pairingId: string; qr: string }>("device.pair.begin", {});
       return { pairingId: v.pairingId, qr: typeof cmd.advertise === "string" ? advertise(v.qr, cmd.advertise) : v.qr };
+    }
+    case "join": {
+      // This engine's person joins the other computer by its code: both are then one group.
+      const v = await ok<{ pairingId: string }>("device.pair.join", { code: cmd.qr });
+      return { pairingId: v.pairingId };
     }
     case "addCards":
       // How many add cards are still pending (a pairing that ended should leave none).
