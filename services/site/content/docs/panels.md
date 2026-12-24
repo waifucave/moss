@@ -26,4 +26,14 @@ On an Apple silicon Mac, the MOSS Code installer includes the simulator helper. 
 
 If the helper is missing, choose **Get the tool**. If the download fails, choose **Try again**. Device preview is unavailable on Windows and Linux.
 
+## A small window above other apps
+
+While a panel shows a page in **Browser** or another environment in **Screen**, press **Show in a small window above other apps** at the end of the panel's tab row. The live picture gets a small window of its own that stays above your other apps while you work in them.
+
+- Drag it anywhere. Drag its bottom right corner to make it larger.
+- Press the picture to go back to that tab in MOSS Code. Press the cross to close it.
+- An amber dot means the session waits for you. Press it to go there and answer.
+
+There is one small window at a time, and it closes by itself when the page or screen ends. You only watch in it: it takes no clicks or typing for the page. On Linux it needs an X11 desktop, since Wayland keeps no window above the others.
+
 Every panel is a plugin that MOSS ships, and a plugin can add a panel of its own. [Plugins](/docs/plugins/) says how plugins are added.

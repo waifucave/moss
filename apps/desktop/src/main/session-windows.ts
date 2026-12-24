@@ -10,6 +10,8 @@
 // windows that open again after a restart. index.ts creates the windows. These are our own windows on every system (no
 // native tabs), so nothing here is macOS's.
 
+import { cleanFloatOf, type FloatOf } from "./float/model";
+
 /** A rectangle on the screen, in screen points (Electron's `Rectangle`). */
 export interface Rect { x: number; y: number; width: number; height: number }
 
@@ -35,6 +37,7 @@ export const isSessionId = (v: unknown): v is string => typeof v === "string" &&
  *  - `focus`: bring the session's own window forward (its row in the list, a card's or a notification's open);
  *  - `back`: the session leaves its own window and comes back as a tab of the main window (the window's tab menu);
  *  - `main`: the main window comes forward, at a session or at the start page (a session window's way to anything else);
+ *  - `float`: what the session's panel shows live goes into a small window above the other apps (float/); `unfloat`: that window goes;
  *  - `title`: a session window's shell says its session's name, for the window's title. */
 export type SessionWindowAsk =
   | { op: "open"; session: string }
@@ -42,6 +45,8 @@ export type SessionWindowAsk =
   | { op: "focus"; session: string }
   | { op: "back"; session: string }
   | { op: "main"; session?: string }
+  | { op: "float"; session: string; of: FloatOf }
+  | { op: "unfloat" }
   | { op: "title"; title: string };
 
 /** An ask as it came over the transport: checked field by field, anything else is no ask. */
@@ -50,7 +55,9 @@ export function cleanAsk(v: unknown): SessionWindowAsk | undefined {
   const a = v as Record<string, unknown>;
   if (a.op === "title") return typeof a.title === "string" ? { op: "title", title: a.title.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 200) } : undefined;
   if (a.op === "main") return a.session === undefined ? { op: "main" } : isSessionId(a.session) ? { op: "main", session: a.session } : undefined;
+  if (a.op === "unfloat") return { op: "unfloat" };
   if (!isSessionId(a.session)) return undefined;
+  if (a.op === "float") { const of = cleanFloatOf(a.of); return of === undefined ? undefined : { op: "float", session: a.session, of }; }
   if (a.op === "open" || a.op === "focus" || a.op === "back") return { op: a.op, session: a.session };
   if (a.op === "drop") return { op: "drop", session: a.session, ...(a.outside === true ? { outside: true } : {}) };
   return undefined;

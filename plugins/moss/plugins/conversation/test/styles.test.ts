@@ -316,3 +316,8 @@ test("a question's rows count their inner room in the card's width: the person's
   expect(rows.find((d) => d.property === "width")?.value).toBe("100%");
   expect(rows.find((d) => d.property === "box-sizing")?.value).toBe("border-box");
 });
+
+test("a permission card that asks no question has no strip over its words", () => {
+  const rule = parseCss(readFileSync(join(import.meta.dir, "../client/code-look.css"), "utf8")).find((r) => r.prelude.endsWith(".cl-conv-approval__head:not(:has(iframe))"));
+  expect(rule?.declarations).toEqual([{ property: "display", value: "none" }] as never);
+});

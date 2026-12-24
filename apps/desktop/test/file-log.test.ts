@@ -218,6 +218,7 @@ const KEPT: string[] = [
   "quit (signal): the system ends the app (the engine is not told to quit)",
   "quit (menu): handover",
   "browser: the engine starts a tab's stream s1 (video,h264)",
+  "float: nothing to show (page)",
   "browser: a tab's stream s1 started (h264)",
   "browser network filter: a connection from another process (port 52166) was closed",
   "browser network filter: the browser's own connection from port 52166 was seen only in reading 2",
@@ -328,6 +329,7 @@ const REDUCED: [string, string][] = [
   [`browser: the tab events refused (${SECRET}); the host's state only`, "browser: the tab events refused; the host's state only"],
   [`browser: shutdown failed: ${SECRET}`, "browser: shutdown failed"],
   [`browser: tab.open failed: ${SECRET}`, "browser: tab.open failed"],
+  [`float: MOSS Code didn't come forward: ${SECRET}`, "float: MOSS Code didn't come forward"],
   [`browser: the engine refused a tab's picture (640x480): ${SECRET}`, "browser: the engine refused a tab's picture"],
   [`mcp-apps: a link didn't open (${URL_})`, "mcp-apps: a link didn't open"],
   [`mcp-apps: a page didn't load: ${SECRET}`, "mcp-apps: a page didn't load"],
@@ -478,7 +480,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 208, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 209, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 14, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
