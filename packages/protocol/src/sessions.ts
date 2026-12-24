@@ -218,7 +218,20 @@ export const SESSION_WORK_BRANCHES_MAX = 10;
 export const SESSION_LABEL_MAX = 40;
 /** A chat (`agent.start` with `chat`): a coding session of MOSS's own agent in an empty folder of its own, which sees that folder and
  *  nothing else of the person's files. `folders`: the ones they added to it (none yet: this version adds none). */
-export const SessionChat = z.object({});
+export const SessionChat = z.object({
+  /** Another version of a chat: a message of the person's was written anew (`session.branch`'s `instead`), and this one goes on from
+   *  there. All versions of a chat are one chat to the person: one row in a list, whose name, pin, archive and deletion are for all of them. */
+  version: z.object({
+    /** The first version, by which they belong together. */
+    root: SessionId,
+    /** The version whose message was written anew, and how many records they share. In each of the two the first message of the person's
+     *  at that place or later is the one with two versions. */
+    from: SessionId,
+    at: z.number().int().nonnegative(),
+    /** Files in the chat's folder were changed after that message, and are here as they are now, not as they were then. */
+    files: z.literal(true).optional(),
+  }).optional(),
+});
 export type SessionChat = z.infer<typeof SessionChat>;
 
 export const SessionView = z.object({
@@ -1232,9 +1245,12 @@ export const SESSIONS_METHODS = {
       seq: z.number().int().nonnegative().optional(),
       /** `folder`: in the session's own folder; `worktree`: in a git worktree of its own, from the last commit. */
       place: z.enum(["folder", "worktree"]),
+      /** In a chat at rest: the person's message, by its place in the log, that is to be written anew. The new session is a version of the
+       *  chat (`SessionView.chat.version`) with what came before that message. */
+      instead: z.number().int().nonnegative().optional(),
     }),
     result: z.object({ id: SessionId }),
-    doc: "A new coding session with the conversation up to an answer, where the session runs. The session itself stays as it is.",
+    doc: "A new coding session with the conversation up to an answer, where the session runs. The session itself stays as it is. With `instead`: another version of a chat, up to a message the person writes anew.",
   }),
   sessionPutFile: defineMethod({
     name: "session.putFile", owner: "K", roles: ["app"], userOnly: true,

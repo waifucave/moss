@@ -28,6 +28,7 @@ import { CodeQuestion } from "./messages/CodeQuestion";
 import { RoutineResult } from "./messages/RoutineResult";
 import { TaskNotification } from "./messages/TaskNotification";
 import { askedOf } from "./messages/asked";
+import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { branchableOf, SendMarked } from "./messages/beside";
 import { ThinkingRow } from "./messages/ThinkingRow";
 import { StartedSession } from "./messages/StartedSession";
@@ -142,7 +143,9 @@ export interface ConversationViewProps extends ConversationActions {
   /** The connectors' own pictures (`MessageContext.connectors`). */
   connectors?: Readonly<Record<string, string>>;
   /** A message to go to, by its event's number, once it is among the items; `ask` tells one asking from the next. */
-  goTo?: { seq: number; ask: number };
+  goTo?: { seq: number; ask: number; /** The person's first message there or later. */ later?: true };
+  /** In a chat: its messages with versions. */
+  versions?: readonly MessageVersions[];
   /** Later items exist beyond what the host has handed over (a transcript read from its start, as the archive's is):
    *  the view asks for them as the reader nears the end, or when what it has doesn't fill the view. */
   hasLater?: boolean;
@@ -381,6 +384,7 @@ export function ConversationView(props: ConversationViewProps) {
     onBranch,
     onAgain,
     onEditMessage,
+    onVersion,
     onSendOn,
     onPin,
     agentStatus,
@@ -405,7 +409,7 @@ export function ConversationView(props: ConversationViewProps) {
   }, [items, now, format.locale, format.timeZone, editsLive, show]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef(props);
   latest.current = props;
-  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onAgain, onEditMessage, onSendOn, onPin };
+  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onAgain, onEditMessage, onVersion, onSendOn, onPin };
   const present = (Object.keys(handlers) as (keyof typeof handlers)[]).filter((k) => handlers[k] !== undefined).join(",");
   const actions = useMemo<ConversationActions>(() => {
     const out: Record<string, unknown> = {};
@@ -427,7 +431,7 @@ export function ConversationView(props: ConversationViewProps) {
   const running = turn?.running === true;
   const branchKey = onBranch === undefined ? undefined : JSON.stringify(branchableOf(items, running, props.branchFrom));
   const branchable = useMemo(() => (branchKey === undefined ? undefined : (JSON.parse(branchKey) as NonNullable<MessageContext["branchable"]>)), [branchKey]);
-  const askedKey = onAgain === undefined && onEditMessage === undefined ? undefined : JSON.stringify(askedOf(items, running, props.hasEarlier === true));
+  const askedKey = onAgain === undefined && onEditMessage === undefined && onVersion === undefined ? undefined : JSON.stringify(askedOf(items, running, props.hasEarlier === true, props.versions));
   const asked = useMemo(() => (askedKey === undefined ? undefined : (JSON.parse(askedKey) as NonNullable<MessageContext["asked"]>)), [askedKey]);
   const ctx = useMemo<MessageContext>(
     () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(agents.length > 0 ? { agents } : {}), ...(props.members === undefined ? {} : { members: props.members }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.connectors === undefined ? {} : { connectors: props.connectors }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
@@ -547,7 +551,8 @@ export function ConversationView(props: ConversationViewProps) {
     const el = viewport.current;
     const goTo = props.goTo;
     if (!el || goTo === undefined || shown.current === goTo.ask) return;
-    const it = (u: Unit) => u.type === "message" && (u.item as { seq?: number }).seq === goTo.seq;
+    const seq = goTo.later ? items.flatMap((i) => (i.kind === "user" && i.seq !== undefined && i.seq >= goTo.seq ? [i.seq] : []))[0] : goTo.seq;
+    const it = (u: Unit) => u.type === "message" && (u.item as { seq?: number }).seq === seq && seq !== undefined;
     const folded = units.find((u) => u.type === "work" && u.units.some(it));
     // Folded into its turn's line, in the short view: that opens first.
     if (folded?.type === "work" && !isOpen(folded)) return toggle(folded.key);
