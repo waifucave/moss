@@ -107,7 +107,7 @@ A session can also have a window of its own, with the same conversation, message
 
 - Drag its tab out of the bar and let go outside the window. The new window opens where you let go.
 - Shift-click its tab, or its row in the sidebar.
-- Choose **Open in its own window** from the tab's menu or the row's menu (a right-click).
+- Right-click its tab and choose **Open in its own window**, or its row in the sidebar and choose **Open in**, then **A window of its own**.
 
 A session is in one place at a time. While it has a window of its own, it has no tab in the main window, and its row in the sidebar has a small window mark. Clicking the row brings its window to the front.
 
