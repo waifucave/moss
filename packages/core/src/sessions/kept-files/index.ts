@@ -10,9 +10,9 @@ import { open } from "node:fs/promises";
 import { z } from "zod";
 import { KeptFileId, LIBRARY_LINK, type LibraryLinkCall } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
-import { Kept, KeptStore, type NotKept, type Taking } from "./store";
+import { Kept, KeptStore, newKeptId, type NotKept, type Taking } from "./store";
 
-export { KEPT_FILE_MAX, KEPT_LEAVES_FREE, type Kept } from "./store";
+export { KEPT_FILE_MAX, KEPT_LEAVES_FREE, type Kept, type NotKept } from "./store";
 
 const PIECE = 3 * 1024 * 1024;
 const AT_ONCE = 200;
@@ -39,6 +39,8 @@ export interface KeptFilesDeps {
   others(): string[];
   up(computer: string): boolean;
   ask(computer: string, call: LibraryLinkCall, params: Record<string, unknown>): Promise<unknown>;
+  /** A picture's small preview. */
+  preview?(path: string): Promise<string | undefined>;
   free?(): Promise<number>;
   log?(line: string): void;
   /** Tests shorten the waits. */
@@ -70,6 +72,8 @@ export class KeptFiles {
 
   /** Keeps a file as it is now; the message goes out with its id, wherever the main environment is. */
   take(t: Taking, waitMs?: number): Promise<{ id: string } | { why: NotKept }> { return this.#store.take(t, waitMs); }
+  /** The same for a file of the person's own message: its id at once, the copy behind. One that can't be taken is opened from its path. */
+  takeBehind(t: Taking): string { const id = newKeptId(); void this.#store.take(t, 0, id).catch(() => {}); return id; }
 
   async where(id: string, source?: string): Promise<Where> {
     const mine = await this.#store.find(id);
@@ -108,6 +112,14 @@ export class KeptFiles {
       if (offline(err)) throw new ContractError("computer_offline", `${w.file.name} is on ${w.on}, which can't be reached now. Try again when it is back.`);
       throw err;
     }
+  }
+
+  /** Whether so much more fits on this environment's disk. */
+  room(size: number): Promise<boolean> { return this.#store.room(size); }
+
+  async preview(w: Extract<Where, { file: Kept }>): Promise<string | undefined> {
+    if ("here" in w) return this.o.preview?.(w.here);
+    return z.object({ preview: z.string().max(400_000).optional() }).parse(await this.o.ask(w.on, "preview", { id: w.file.id })).preview;
   }
 
   /** It was handed on while it was read: the rest comes from where it is now. */
@@ -179,6 +191,10 @@ export class KeptFiles {
       }
       case "remove": await this.#store.remove(Ids.parse(params).ids); return { ok: true };
       case "waiting": return this.#waitingHere();
+      case "preview": {
+        const k = this.#store.get(Read.shape.id.parse((params as { id?: unknown }).id)), preview = k === undefined ? undefined : await this.o.preview?.(this.#store.pathOf(k));
+        return preview === undefined ? {} : { preview };
+      }
       case "again": this.handOn(); return { ok: true };
     }
   }

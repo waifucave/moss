@@ -27,19 +27,26 @@ export const Kept = z.object({
 });
 export type Kept = z.infer<typeof Kept>;
 /** One whose copy isn't finished: the original as it was at the sending, to begin again from after a restart. */
-const Copying = Kept.omit({ sha: true }).extend({ of: z.object({ path: z.string(), mtimeMs: z.number() }) });
+const Copying = Kept.omit({ sha: true }).extend({ /** None: it was being brought from another environment, and isn't begun again. */ of: z.object({ path: z.string(), mtimeMs: z.number() }).optional() });
 type Copying = z.infer<typeof Copying>;
 const Gone = z.object({ id: KeptFileId, at: z.number() });
 const Line = z.union([z.object({ kept: Kept }), z.object({ copying: Copying }), z.object({ gone: Gone }), z.object({ drop: KeptFileId })]);
 
 export type NotKept = "large" | "full" | "missing";
-export interface Taking { path: string; name: string; by: Kept["by"]; session?: string; bot?: string }
+export interface Taking {
+  /** A file here, or what writes one that lies on another environment into the place it is given. */
+  from: { path: string } | { size: number; fill(part: string): Promise<void> };
+  name: string; by: Kept["by"]; session?: string; bot?: string;
+}
+export const newKeptId = (): string => `file_${randomBytes(16).toString("hex")}`;
 
 export class KeptStore {
   readonly #kept = new Map<string, Kept>();
   readonly #copying = new Map<string, { of: Copying; done: Promise<Kept | undefined> }>();
   readonly #gone = new Map<string, number>();
   readonly ready: Promise<void>;
+  /** Being taken, by the id that was given for it. */
+  readonly #begun = new Map<string, Promise<void>>();
   #writing: Promise<void> = Promise.resolve();
   readonly #dir: string;
   constructor(private readonly o: { home: string; self(): string; now(): number; /** Tests: what is free on the disk. */ free?(): Promise<number>; /** What is held changed; `more`: there is something new. */ changed?(more: boolean): void; log?(line: string): void }) {
@@ -48,19 +55,27 @@ export class KeptStore {
   }
 
   /** Keeps a file as it is now. The copy is waited for up to `waitMs`; one that takes longer goes on behind. */
-  async take(t: Taking, waitMs = 8_000): Promise<{ id: string } | { why: NotKept }> {
+  take(t: Taking, waitMs = 8_000, id = newKeptId()): Promise<{ id: string } | { why: NotKept }> {
+    const taking = this.#take(t, waitMs, id);
+    const begun = taking.then(() => {}, () => {}).finally(() => { this.#begun.delete(id); });
+    this.#begun.set(id, begun);
+    return taking;
+  }
+
+  async #take(t: Taking, waitMs: number, id: string): Promise<{ id: string } | { why: NotKept }> {
     await this.ready;
-    const st = await stat(t.path).catch(() => undefined);
-    if (st === undefined || !st.isFile()) return { why: "missing" };
+    const real = "path" in t.from ? await stat(t.from.path).catch(() => undefined) : undefined;
+    if ("path" in t.from && !real?.isFile()) return { why: "missing" };
+    const st = { size: "size" in t.from ? t.from.size : real!.size };
     if (st.size > KEPT_FILE_MAX) return { why: "large" };
     if (!(await this.room(st.size))) return { why: "full" };
-    const of: Copying = { id: `file_${randomBytes(16).toString("hex")}`, name: t.name.slice(0, 255), size: st.size, at: this.o.now(), by: t.by, from: this.o.self(), ...(t.session === undefined ? {} : { session: t.session }), ...(t.bot === undefined ? {} : { bot: t.bot }), of: { path: t.path, mtimeMs: st.mtimeMs } };
+    const of: Copying = { id, name: t.name.slice(0, 255), size: st.size, at: this.o.now(), by: t.by, from: this.o.self(), ...(t.session === undefined ? {} : { session: t.session }), ...(t.bot === undefined ? {} : { bot: t.bot }), ...("path" in t.from ? { of: { path: t.from.path, mtimeMs: real!.mtimeMs } } : {}) };
     if (!(await this.#write({ copying: of }))) return { why: "full" };
-    const done = this.#copy(of);
+    const done = this.#copy(of, "fill" in t.from ? t.from.fill : undefined);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<"late">((r) => { timer = setTimeout(() => r("late"), waitMs); });
     const got = await Promise.race([done, late]).finally(() => clearTimeout(timer));
-    return got === undefined ? { why: (await this.room(st.size)) ? "missing" : "full" } : { id: of.id };
+    return got === undefined ? { why: (await this.room(st.size)) ? "missing" : "full" } : { id };
   }
 
   /** Whether `size` more bytes leave enough free. */
@@ -89,7 +104,7 @@ export class KeptStore {
   has(sha: string): boolean { for (const k of this.#kept.values()) if (k.sha === sha) return true; return false; }
 
   /** One held here, waiting for its copy when that is under way. */
-  async find(id: string): Promise<Kept | undefined> { await this.ready; return this.#kept.get(id) ?? await this.#copying.get(id)?.done; }
+  async find(id: string): Promise<Kept | undefined> { await this.ready; await this.#begun.get(id); return this.#kept.get(id) ?? await this.#copying.get(id)?.done; }
 
   /** One another environment kept whose content is here already. */
   async add(k: Kept): Promise<boolean> {
@@ -147,13 +162,13 @@ export class KeptStore {
     if (k !== undefined && !this.has(k.sha)) await rm(this.pathOf(k), { force: true }).catch(() => {});
   }
 
-  #copy(c: Copying): Promise<Kept | undefined> {
+  #copy(c: Copying, fill?: (part: string) => Promise<void>): Promise<Kept | undefined> {
     const done = (async () => {
       const part = join(this.#dir, "incoming", c.id);
       try {
         await mkdir(join(this.#dir, "incoming"), { recursive: true, mode: 0o700 });
         // (A disk that can share the content does: such a copy takes no time and no space.)
-        await copyFile(c.of.path, part, constants.COPYFILE_FICLONE);
+        if (fill !== undefined) await fill(part); else await copyFile(c.of!.path, part, constants.COPYFILE_FICLONE);
         await chmod(part, 0o600);
         const { of: _of, ...rest } = c;
         const k: Kept = { ...rest, size: (await stat(part)).size, sha: await shaOf(part) };
@@ -221,8 +236,8 @@ export class KeptStore {
     }
     // One whose copy the engine's end cut off: made again while the original is what it was at the sending.
     for (const c of copying.values()) {
-      const st = await stat(c.of.path).catch(() => undefined);
-      if (st?.isFile() && st.size === c.size && st.mtimeMs === c.of.mtimeMs) void this.#copy(c); else await this.#write({ drop: c.id });
+      const st = c.of === undefined ? undefined : await stat(c.of.path).catch(() => undefined);
+      if (st?.isFile() && st.size === c.size && st.mtimeMs === c.of!.mtimeMs) void this.#copy(c); else await this.#write({ drop: c.id });
     }
   }
 

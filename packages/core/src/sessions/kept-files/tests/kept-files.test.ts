@@ -50,7 +50,7 @@ const kind = (w: Where) => Object.keys(w)[0];
 
 test("it opens with its source off: what is sent on Laptop lies on Studio, and Desktop reads it there", async () => {
   const g = group(["Studio", "Laptop", "Desktop"]);
-  const sent = id(await g.engines.get("Laptop")!.take({ path: g.file("plan.txt", "the plan"), name: "plan.txt", by: "session", session: "s1" }));
+  const sent = id(await g.engines.get("Laptop")!.take({ from: { path: g.file("plan.txt", "the plan") }, name: "plan.txt", by: "session", session: "s1" }));
   await until(() => g.contents("Studio") === 1 && g.contents("Laptop") === 0);
   g.off.add("Laptop");
   expect(await text(g.engines.get("Desktop")!, sent)).toBe("the plan");
@@ -60,7 +60,7 @@ test("it opens with its source off: what is sent on Laptop lies on Studio, and D
 test("a sent file is what it was when it was sent", async () => {
   const g = group(["Studio"]);
   const path = g.file("notes.txt", "first"), k = g.engines.get("Studio")!;
-  const one = id(await k.take({ path, name: "notes.txt", by: "session" }));
+  const one = id(await k.take({ from: { path }, name: "notes.txt", by: "session" }));
   writeFileSync(path, "changed since");
   rmSync(path);
   expect(await text(k, one)).toBe("first");
@@ -69,8 +69,8 @@ test("a sent file is what it was when it was sent", async () => {
 test("the second copy takes no space, and goes only with the last that has it", async () => {
   const g = group(["Studio", "Laptop"]);
   const studio = g.engines.get("Studio")!, laptop = g.engines.get("Laptop")!, path = g.file("a.bin", Buffer.alloc(200_000, 7));
-  const first = id(await studio.take({ path, name: "a.bin", by: "session" }));
-  const second = id(await laptop.take({ path, name: "again.bin", by: "person" }));
+  const first = id(await studio.take({ from: { path }, name: "a.bin", by: "session" }));
+  const second = id(await laptop.take({ from: { path }, name: "again.bin", by: "person" }));
   await until(async () => (await studio.list()).files.length === 2);
   expect([g.contents("Studio"), (await studio.list()).bytes]).toEqual([1, 200_000]);
   expect(g.asked.filter((a) => a.endsWith(" read"))).toEqual([]);
@@ -83,7 +83,7 @@ test("the second copy takes no space, and goes only with the last that has it", 
 test("the main environment is off when it is sent: it opens from where it lies, and goes to the library when that one is back, also after a restart", async () => {
   const g = group(["Studio", "Laptop", "Desktop"]);
   g.off.add("Studio");
-  const sent = id(await g.engines.get("Laptop")!.take({ path: g.file("b.txt", "waits"), name: "b.txt", by: "session" }));
+  const sent = id(await g.engines.get("Laptop")!.take({ from: { path: g.file("b.txt", "waits") }, name: "b.txt", by: "session" }));
   expect([await text(g.engines.get("Laptop")!, sent), await text(g.engines.get("Desktop")!, sent)]).toEqual(["waits", "waits"]);
   expect(await g.engines.get("Laptop")!.waiting()).toEqual([{ computer: "Laptop", files: 1, bytes: 5 }]);
   await g.stop("Laptop");
@@ -98,7 +98,7 @@ test("the main environment is off when it is sent: it opens from where it lies, 
 test("while neither can be reached it is said where it is, at once", async () => {
   const g = group(["Studio", "Laptop", "Desktop"]);
   g.off.add("Studio");
-  const sent = id(await g.engines.get("Laptop")!.take({ path: g.file("c.txt", "c"), name: "c.txt", by: "session" }));
+  const sent = id(await g.engines.get("Laptop")!.take({ from: { path: g.file("c.txt", "c") }, name: "c.txt", by: "session" }));
   g.off.add("Laptop");
   expect(await g.engines.get("Desktop")!.where(sent, "Laptop")).toEqual({ away: "Studio" });
   g.off.delete("Studio");
@@ -111,7 +111,7 @@ test("another environment becomes the main one: the files stay reachable and in 
   const g = group(["Studio", "Laptop", "Desktop"]);
   const studio = g.engines.get("Studio")!, desktop = g.engines.get("Desktop")!;
   const ids: string[] = [];
-  for (const n of [1, 2, 3]) ids.push(id(await studio.take({ path: g.file(`${n}.txt`, `file ${n}`), name: `${n}.txt`, by: "session" })));
+  for (const n of [1, 2, 3]) ids.push(id(await studio.take({ from: { path: g.file(`${n}.txt`, `file ${n}`) }, name: `${n}.txt`, by: "session" })));
   await studio.remove([ids[2]!]);
   g.main = "Laptop";
   expect(await text(desktop, ids[0]!)).toBe("file 1");
@@ -127,7 +127,7 @@ test("two that both take themselves for the main one keep what they have", async
   const g = group(["Studio", "Laptop"]);
   const laptop = g.engines.get("Laptop")!;
   g.main = undefined;
-  const sent = id(await laptop.take({ path: g.file("d.txt", "d"), name: "d.txt", by: "session" }));
+  const sent = id(await laptop.take({ from: { path: g.file("d.txt", "d") }, name: "d.txt", by: "session" }));
   expect(await laptop.answer("Studio", "offer", { files: [], gone: [] })).toEqual({ main: false });
   expect([kind(await laptop.where(sent)), g.contents("Laptop")]).toEqual(["here", 1]);
 });
@@ -136,7 +136,7 @@ test("a break in the middle: the rest is fetched, not the whole again", async ()
   const g = group(["Studio", "Laptop"]);
   const big = Buffer.alloc(8 * 1024 * 1024, "moss");
   g.cut = 2;
-  const sent = id(await g.engines.get("Laptop")!.take({ path: g.file("big.bin", big), name: "big.bin", by: "session" }));
+  const sent = id(await g.engines.get("Laptop")!.take({ from: { path: g.file("big.bin", big) }, name: "big.bin", by: "session" }));
   await until(() => g.contents("Studio") === 1 && g.contents("Laptop") === 0);
   expect(g.asked.filter((a) => a === "Laptop>Studio offer").length).toBeGreaterThan(1);
   expect(g.asked.filter((a) => a === "Studio>Laptop read")).toHaveLength(4); // three pieces, and the one that broke
@@ -147,16 +147,16 @@ test("too large, or a disk that would be left too full: it isn't taken, and why 
   const g = group(["Studio", "Laptop"]);
   const studio = g.engines.get("Studio")!, path = g.file("e.txt", "e");
   g.free.set("Studio", KEPT_LEAVES_FREE);
-  expect(await studio.take({ path, name: "e.txt", by: "session" })).toEqual({ why: "full" });
+  expect(await studio.take({ from: { path }, name: "e.txt", by: "session" })).toEqual({ why: "full" });
   g.free.set("Studio", KEPT_LEAVES_FREE + 1);
-  expect("id" in await studio.take({ path, name: "e.txt", by: "session" })).toBe(true);
+  expect("id" in await studio.take({ from: { path }, name: "e.txt", by: "session" })).toBe(true);
   const sparse = g.file("large.bin", "");
   (await import("node:fs")).truncateSync(sparse, KEPT_FILE_MAX + 1);
-  expect(await studio.take({ path: sparse, name: "large.bin", by: "session" })).toEqual({ why: "large" });
-  expect(await studio.take({ path: g.root, name: "a folder", by: "session" })).toEqual({ why: "missing" });
+  expect(await studio.take({ from: { path: sparse }, name: "large.bin", by: "session" })).toEqual({ why: "large" });
+  expect(await studio.take({ from: { path: g.root }, name: "a folder", by: "session" })).toEqual({ why: "missing" });
   // The main one's disk is full: the copy stays where it is, and opens there.
   g.free.set("Studio", 0);
-  const laptop = g.engines.get("Laptop")!, sent = id(await laptop.take({ path: g.file("f.txt", "stays"), name: "f.txt", by: "session" }));
+  const laptop = g.engines.get("Laptop")!, sent = id(await laptop.take({ from: { path: g.file("f.txt", "stays") }, name: "f.txt", by: "session" }));
   await until(() => laptop.noRoom === 1);
   expect([g.contents("Laptop"), await text(studio, sent)]).toEqual([1, "stays"]);
 });
@@ -164,7 +164,7 @@ test("too large, or a disk that would be left too full: it isn't taken, and why 
 test("beside an older MOSS everything stays as it was: nothing is lost, nothing fails", async () => {
   const g = group(["Studio", "Laptop"]);
   g.older.add("Studio");
-  const laptop = g.engines.get("Laptop")!, sent = id(await laptop.take({ path: g.file("g.txt", "g"), name: "g.txt", by: "session" }));
+  const laptop = g.engines.get("Laptop")!, sent = id(await laptop.take({ from: { path: g.file("g.txt", "g") }, name: "g.txt", by: "session" }));
   await Bun.sleep(60);
   expect([await text(laptop, sent), g.contents("Laptop")]).toEqual(["g", 1]);
   expect(await laptop.where("file_" + "1".repeat(32))).toEqual({ none: true });

@@ -461,6 +461,8 @@ export const BOT_READ_DENIED: readonly (readonly string[])[] = [
   // from its own command). Held by path, so from the first command on, before either exists: macOS's rules are path strings, Linux's view of the home lists only what exists and never binds a named deny,
   // and the session tools' check is by path. Both are made by the engine after a command has ended.
   ["quarantine"], ["quarantine-log.jsonl"],
+  // The files the library keeps for every conversation (sessions/kept-files/): a bot gets one it was given with `get_file`.
+  ["library"],
 ];
 
 /** A name against one segment of a `BOT_READ_DENIED` entry or a policy glob: `*` any name, `*<suffix>` any name ending so. */

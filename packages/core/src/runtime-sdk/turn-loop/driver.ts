@@ -82,6 +82,7 @@ import { NAMESPACE_RE } from "@waifucave/moss-plugin-sdk";
 import { GLOSSARY_TOOL_NAME, glossaryTool, type GlossaryDeps } from "./glossary";
 import { GONE_BOT_TOOLS, GONE_BUILTINS, GONE_TWINS, goneToolsHook } from "./gone-tools";
 import { pluginLine, textInPrompt, textsWithLoad } from "./plugin-texts";
+import { GET_FILE_TOOL } from "../../sessions/get-file-tool";
 import { FileFormStream, filesInWords, takeFileForms } from "../../bots/file-forms";
 import { RUN_TOOL_NAME, isRunTool, hasOtherEngine, innerOfRunTool, namedEnvironment, otherToolItems, otherToolsOf, runToolDef, withInnerArguments, type OtherTool } from "../../tree/run-tool";
 import { partsServe } from "./only-backends";
@@ -132,7 +133,7 @@ export const ON_DEMAND_BUILTINS: readonly { name: string; description: string }[
 
 /** The core tools that start on-demand: what a bot doesn't need in an ordinary chat. Building a plugin, a picture of an app it built, making and changing
  *  bots, and running a tool only another environment has. The rest are loaded: talking to others, asking, settings, routines, environments. */
-export const ON_DEMAND_CORE_TOOLS: ReadonlySet<string> = new Set(["PluginInstall", "PluginStatus", "PluginValidate", "AppScreenshot", "MakeBot", "EditBot", REQUEST_ACCESS_TOOL, RUN_TOOL_NAME]);
+export const ON_DEMAND_CORE_TOOLS: ReadonlySet<string> = new Set(["PluginInstall", "PluginStatus", "PluginValidate", "AppScreenshot", "MakeBot", "EditBot", REQUEST_ACCESS_TOOL, RUN_TOOL_NAME, GET_FILE_TOOL]);
 
 /** The fields every hook and tool hook sees of a tool call. */
 interface ToolUseInput { tool_name?: string; tool_input?: unknown; tool_use_id?: string; tool_response?: unknown }
@@ -360,6 +361,8 @@ export interface BotDriverDeps {
   deviceLine?(ctx: BotSessionContext, input: TurnInput): string | undefined;
   /** A session's reply-file checks for its `send_file` tool (`sessions/reply-files.ts`); without it the tool is not offered. */
   replyFiles?(ctx: BotSessionContext): ReplyFilesDeps | undefined;
+  /** `get_file` for a session (`sessions/get-file-tool.ts`). */
+  getFile?(ctx: BotSessionContext, elsewhere: () => boolean): CoreToolDef | undefined;
   /** Records the files one `send_file` call showed, in that session's conversation. */
   recordReplyFiles?(sessionId: string, files: readonly ReplyFile[], caption?: string): boolean;
   /** What the conversation saw, for the approvals (lane C's `SeenUrls`: a page whose address came from the user or a
@@ -1096,6 +1099,7 @@ export class BotSessionDriver implements SessionDriver {
       ...(ctx.attachedChanged === undefined ? {} : { attachedChanged: (device) => ctx.attachedChanged!(device) }),
       folder: ctx.paths.root,
       replyFiles: () => this.#d.replyFiles?.(ctx),
+      getFile: (elsewhere) => this.#d.getFile?.(ctx, elsewhere),
       recordReplyFiles: (entries, caption) => this.#d.recordReplyFiles?.(ctx.sessionId, entries, caption) ?? false,
       ...(ctx.visitedChanged === undefined ? {} : { visitedChanged: (visited) => ctx.visitedChanged!(visited) }),
     }, this.#router, deps.tree);
@@ -2616,14 +2620,15 @@ export class BotSessionDriver implements SessionDriver {
       if (form.files.length === 0) missed.push('a files block that names no file: write {"type":"files","items":["/full/path/report.pdf"]}');
       else missed.push(...(this.#door === undefined ? form.files.map((f) => `${f}: files can't be shown in this conversation.`) : await this.#door.showFiles(form.files, form.title)));
     }
-    if (missed.length > 0) this.#tellNotShown(t, missed);
+    const notKept = this.#door?.notKeptLines() ?? [];
+    if (missed.length > 0 || notKept.length > 0) this.#tellNotShown(t, missed, notKept);
   }
 
   /** The bot hears of the files that were not shown: after its next tool call while its runtime works, else in one more runtime turn (`#hostTurn`). */
-  #tellNotShown(t: RunningTurn, missed: readonly string[]): void {
+  #tellNotShown(t: RunningTurn, missed: readonly string[], notKept: readonly string[] = []): void {
     if (this.#fileNotesSaid >= MAX_FILE_NOTES) return;
     this.#fileNotesSaid += 1;
-    const text = formatTurnInput({ from: "note", label: "MOSS", text: `Not shown to the person: ${missed.join("; ")}\nCorrect it, or tell the person.`, by: { kind: "core" } }, this.#ctx.kind);
+    const text = formatTurnInput({ from: "note", label: "MOSS", text: [...(missed.length === 0 ? [] : [`Not shown to the person: ${missed.join("; ")}\nCorrect it, or tell the person.`]), ...notKept].join("\n"), by: { kind: "core" } }, this.#ctx.kind);
     if (this.#turn === t && !t.ended && !t.interrupted) this.#foldIn(t.book, { text });
     else this.#fileNotes.push(text);
   }
@@ -3138,7 +3143,7 @@ export class BotSessionDriver implements SessionDriver {
     await this.#recordChain.catch(() => {});
     await this.#settleTurn(end);
     try { this.#d.shellGrants?.turnEnded(this.#ctx); } catch { /* the watch never fails a turn */ }
-    return end.text === undefined ? end : { ...end, text: filesInWords(await this.#hooks.messageOut(hs, end.text).catch(() => end.text!)) };
+    return end.text === undefined ? end : { ...end, text: filesInWords(await this.#hooks.messageOut(hs, end.text).catch(() => end.text!), (path) => this.#door?.keptAs(path)) };
   }
 
   /** A core tool whose result asks the turn to go on (`endTurn`) noted for `turn`, while a host turn runs. */

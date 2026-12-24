@@ -5,6 +5,7 @@
 // a message from another bot or an agent, a background agent's task notification (its final report unchanged, its
 // stop reason and transcript), a routine's result posted into the bot's conversation or the instructions that start a
 // side thread, a plugin's message and a note.
+import { filesNamedLine } from "../../sessions/get-file-tool";
 import type { TurnInput } from "../../contracts/session-host";
 import { defuseTagNames } from "./defuse";
 
@@ -47,7 +48,7 @@ export const PAGE_MESSAGE_FRAME = `[Words sent by a page a tool of a plugin drew
  *  attribute-escaped; the body can't close the wrapper (`body`). */
 export function formatSessionMessage(input: { session: string; text: string }, title?: string): string {
   const t = title?.replace(/[\p{Cc}\p{Cf}\u2028\u2029]+/gu, " ").trim().slice(0, 100).toWellFormed();
-  return wrap("message", { "from-session": input.session, ...(t ? { title: t } : {}) }, `${SESSION_MESSAGE_FRAME}\n${input.text}`);
+  return wrap("message", { "from-session": input.session, ...(t ? { title: t } : {}) }, `${SESSION_MESSAGE_FRAME}\n${input.text}${filesNamedLine(input.text)}`);
 }
 
 /** `deviceLine`: the device line due before a user's message (`sessions/device-line.ts`), when the caller has one; it goes
@@ -61,16 +62,16 @@ export function formatTurnInput(input: TurnInput, kind: "bot" | "side-thread", d
       return parts.filter((p) => p.length > 0).join("\n");
     }
     case "bot":
-      return wrap("message", { "from-bot": input.bot, session: input.session }, input.text);
+      return wrap("message", { "from-bot": input.bot, session: input.session }, `${input.text}${filesNamedLine(input.text)}`);
     case "agent":
-      return wrap("message", { "from-agent": input.agent }, input.text);
+      return wrap("message", { "from-agent": input.agent }, `${input.text}${filesNamedLine(input.text)}`);
     case "session":
       return formatSessionMessage(input);
     case "task-notification":
       return wrap("task-notification", {
         agent: input.agent, backend: input.backend, "stop-reason": input.stopReason, transcript: input.transcript,
         ...(input.usage === undefined ? {} : { tokens: `${input.usage.inputTokens} in, ${input.usage.outputTokens} out` }),
-      }, `${TASK_NOTIFICATION_FRAME}\n${input.text}`);
+      }, `${TASK_NOTIFICATION_FRAME}\n${input.text}${filesNamedLine(input.text)}`);
     case "routine":
       if (kind === "side-thread") return wrap("routine", { name: input.name, id: input.routine }, input.text);
       // A notification: the frame tells the bot to write it up for the person. A posted result folded in here

@@ -12,6 +12,8 @@ import { join } from "node:path";
 import { z } from "zod";
 import { cleanFileName, receivedRootOf, refusedKind } from "../bots/staged-files";
 import { ContractError } from "../contracts/common";
+import { ReplyFile } from "@waifucave/moss-protocol";
+import type { Kept, Where } from "./kept-files";
 import { listedFile, osOpen, treeToLocal, type ReplyFileDoorDeps } from "./reply-file-door";
 import { outdirPath } from "./outdir";
 import { smallPreview } from "./picture-previews";
@@ -27,8 +29,9 @@ export type Moved = z.infer<typeof Moved>;
 export const MOVES_KEPT = 20;
 
 /** A name in the conversation: a listed file by its entry, or a path as it is written there; or a file of the session's outputs folder; or, with no session (`OWN` in its place), one of the person's own files in the library. */
-export type Named = { seq: number; n: number } | { path: string } | { output: string } | { own: string; on: string };
+export type Named = { seq: number; n: number } | { path: string } | { output: string } | { own: string; on: string } | { /** One the library keeps, whose conversation is gone. */ kept: string };
 export const OWN = "own";
+export const KEPT = "kept";
 export const FileAsk = z.object({
   id: z.string().min(1).max(256), name: z.union([z.object({ seq: z.number().int().nonnegative(), n: z.number().int().min(1).max(20) }), z.object({ path: Disk }), z.object({ output: z.string().min(1).max(255) }), z.object({ own: z.string().min(1).max(255), on: z.string().min(1).max(200) })]),
   /** A picture's small preview with it. */
@@ -109,6 +112,7 @@ async function saidAt(deps: NamedFilesDeps, id: string, path: string, moved: rea
 const isNote = (r: object): boolean => { const i = r as { type?: string; input?: { from?: string } }; return i.type === "input" && i.input?.from === "notice"; };
 
 async function look(deps: NamedFilesDeps, id: string, name: Named): Promise<{ name: string; places: Place[] }> {
+  if ("kept" in name) throw new ContractError("not_found", "That file isn't in a conversation.");
   if ("own" in name) return { name: name.own, places: [{ computer: name.on, path: name.own, own: true }] };
   const s = deps.session(id);
   if (s === undefined) throw new ContractError("not_found", "That session isn't here.");
@@ -179,28 +183,70 @@ async function bytes(path: string, at: number, want: number): Promise<Buffer> {
   try { const buf = Buffer.alloc(want); return buf.subarray(0, (await h.read(buf, 0, want, at)).bytesRead); } finally { await h.close(); }
 }
 
-export type Found = { name: string; size: number; changedAt: number } & ({ path: string } | { computer: string });
+export type Found = { name: string; size: number; changedAt: number } & ({ path: string } | { computer: string } | { /** The library's copy. */ kept: Extract<Where, { file: Kept }> });
+
+/** What was sent under this name, when the library was given it: its id there and when, from the conversation's own record. */
+interface Sent { file: string; at: number; name: string; size?: number; source?: string }
+function sentAs(deps: NamedFilesDeps, id: string, name: Named): Sent | undefined {
+  if (deps.kept?.() === undefined || "own" in name || "output" in name) return undefined;
+  if ("kept" in name) return { file: name.kept, at: Infinity, name: "file" };
+  const all = deps.history(id);
+  for (let i = all.length - 1; i >= 0; i--) {
+    const r = all[i]! as { seq: number; ts?: number; type: string; event?: { type: string; files?: unknown }; input?: { files?: { path: string; file?: string }[]; images?: { path: string; file?: string }[] } };
+    if ("seq" in name && r.seq !== name.seq) continue;
+    if (r.type === "input" && "path" in name) {
+      const ref = [...(r.input?.files ?? []), ...(r.input?.images ?? [])].find((x) => x.file !== undefined && x.path === name.path);
+      if (ref !== undefined) return { file: ref.file!, at: r.ts ?? 0, name: slashes(ref.path).split("/").at(-1) || "file" };
+    }
+    if (r.type !== "driver" || (r.event?.type !== "reply_files" && r.event?.type !== "assistant_message") || !Array.isArray(r.event.files)) { if ("seq" in name) return undefined; continue; }
+    for (const raw of r.event.files) {
+      const f = ReplyFile.safeParse(raw).data;
+      if (f?.file === undefined || ("seq" in name ? f.n !== name.n : f.written !== name.path && f.treePath !== name.path)) continue;
+      const source = f.treePath === undefined ? undefined : /^(?:home|disk)\/([^/]+)/.exec(f.treePath)?.[1];
+      return { file: f.file, at: r.ts ?? 0, name: f.name, ...(f.size === undefined ? {} : { size: f.size }), ...(source === undefined ? {} : { source }) };
+    }
+    if ("seq" in name) return undefined;
+  }
+  return undefined;
+}
+/** The original is still what was sent. */
+const unchanged = (sent: Sent, f: { size: number; changedAt: number }): boolean => f.changedAt <= sent.at && (sent.size === undefined || sent.size === f.size);
 
 /** The first of its places where the file is. Undefined: it is nowhere any more. Throws, with the computer's name, when one that may
  *  have it can't be reached. */
 export async function findFile(deps: NamedFilesDeps, id: string, name: Named): Promise<Found | undefined> {
+  let sent = sentAs(deps, id, name), away: string | undefined;
+  if (sent !== undefined) {
+    // The original here while it is what was sent; else the library's copy, wherever that lies.
+    if (!("kept" in name)) for (const p of (await look(deps, id, name)).places) {
+      const f = same(p.computer, deps.computer) ? await here(deps, id, p) : undefined;
+      if (f !== undefined && unchanged(sent, f)) return { name: sent.name, ...f };
+    }
+    const w = await deps.kept!()!.where(sent.file, sent.source);
+    if ("file" in w) return { name: w.file.name, size: w.file.size, changedAt: w.file.at, kept: w };
+    if ("gone" in w) throw new ContractError("refused", `${sent.name} was deleted from the library.`);
+    if ("away" in w) away = w.away;
+    else if ("kept" in name) return undefined;
+    else sent = undefined; // the library never got it: from its path, as ever
+  }
+  if ("kept" in name) throw new ContractError("computer_offline", `That file is on ${away}, which can't be reached now. Try again when it is back.`);
   const at = await look(deps, id, name);
-  let away: string | undefined;
   const asked = new Set<string>();
   for (const p of at.places) {
     if (same(p.computer, deps.computer)) {
       const f = await here(deps, id, p);
-      if (f !== undefined) return { name: at.name, ...f };
+      if (f !== undefined && (sent === undefined || unchanged(sent, f))) return { name: at.name, ...f };
       continue;
     }
     if (asked.has(p.computer.toLowerCase())) continue;
     asked.add(p.computer.toLowerCase());
     try {
       const a = FileAnswer.parse(await deps.ask(p.computer, { id, name }));
-      if (a.exists) return { name: at.name, computer: p.computer, size: a.size ?? 0, changedAt: a.changedAt ?? 0 };
+      const f = { size: a.size ?? 0, changedAt: a.changedAt ?? 0 };
+      if (a.exists && (sent === undefined || unchanged(sent, f))) return { name: at.name, computer: p.computer, ...f };
     } catch (err) {
-      if (!(err instanceof ContractError) || err.code !== "computer_offline") throw err;
-      away = p.computer;
+      if (!(err instanceof ContractError) || (err.code !== "computer_offline" && sent === undefined)) throw err;
+      away ??= p.computer;
     }
   }
   if (away !== undefined) throw new ContractError("computer_offline", `${at.name} is on ${away}, which can't be reached now. Try again when it is back.`);
@@ -210,7 +256,8 @@ export async function findFile(deps: NamedFilesDeps, id: string, name: Named): P
 /** A piece of a file found, from wherever it is. */
 export async function pieceOf(deps: NamedFilesDeps, id: string, name: Named, f: Found, offset: number, max: number): Promise<Buffer> {
   if ("path" in f) return bytes(f.path, offset, Math.min(max, f.size - offset));
-  const a = FileAnswer.parse(await deps.ask(f.computer, { id, name, offset, max }));
+  if ("kept" in f) return Buffer.from(await deps.kept!()!.piece(f.kept, offset, max));
+  const a = FileAnswer.parse(await deps.ask(f.computer, { id, name: name as FileAsk["name"], offset, max }));
   if (!a.exists || a.size !== f.size || a.changedAt !== f.changedAt || a.dataBase64 === undefined) throw new ContractError("refused", `${f.name} changed on ${f.computer} while it was opened. Open it again.`);
   return Buffer.from(a.dataBase64, "base64");
 }
@@ -219,7 +266,8 @@ export async function pieceOf(deps: NamedFilesDeps, id: string, name: Named, f: 
 export async function previewOf(deps: NamedFilesDeps, id: string, name: Named): Promise<string | undefined> {
   const f = await findFile(deps, id, name);
   if (f === undefined) return undefined;
-  return "path" in f ? smallPreview(f.path) : FileAnswer.parse(await deps.ask(f.computer, { id, name, preview: true })).preview;
+  if ("kept" in f) return deps.kept!()!.preview(f.kept);
+  return "path" in f ? smallPreview(f.path) : FileAnswer.parse(await deps.ask(f.computer, { id, name: name as FileAsk["name"], preview: true })).preview;
 }
 
 const FETCHED = /^from-[0-9a-f]{24}$/;
@@ -228,14 +276,15 @@ const KEEP_MS = 30 * 24 * 60 * 60_000;
 
 /** A file of another computer's as one that can be opened here: a copy beside MOSS's home, read-only, used again while the file
  *  there is the same. */
-export async function fetchFile(deps: NamedFilesDeps, id: string, name: Named, f: Found & { computer: string }): Promise<string> {
+export async function fetchFile(deps: NamedFilesDeps, id: string, name: Named, f: Exclude<Found, { path: string }>): Promise<string> {
+  const from = "kept" in f ? f.kept.file.id : f.computer, where = "kept" in f ? ("on" in f.kept ? f.kept.on : f.kept.file.from) : f.computer;
   const base = join(receivedRootOf(deps.mossHome), id);
   const clean = cleanFileName(f.name);
   await mkdir(base, { recursive: true, mode: 0o700 });
   const now = Date.now();
   for (const d of (await readdir(base)).filter(isFetched)) {
     const held = await stat(join(base, d, clean)).catch(() => undefined);
-    if (held?.isFile() && held.size === f.size && Math.abs(held.mtimeMs - f.changedAt) < 2_000 && (await computerOf(join(base, d))) === f.computer) return join(base, d, clean);
+    if (held?.isFile() && held.size === f.size && Math.abs(held.mtimeMs - f.changedAt) < 2_000 && (await computerOf(join(base, d))) === from) return join(base, d, clean);
     const st = await stat(join(base, d)).catch(() => undefined);
     if (st !== undefined && now - st.mtimeMs > KEEP_MS) await rm(join(base, d), { recursive: true, force: true }).catch(() => {});
   }
@@ -249,15 +298,15 @@ export async function fetchFile(deps: NamedFilesDeps, id: string, name: Named, f
     try {
       for (let at = 0; at === 0 || at < f.size; ) {
         const piece = await pieceOf(deps, id, name, f, at, CHUNK);
-        if (at === 0) { if (refusedKind(clean, piece.subarray(0, 16)) !== undefined) throw new ContractError("refused", `${f.name} is a program, so it isn't opened from ${f.computer}.`); }
-        if (piece.length === 0 && at < f.size) throw new ContractError("refused", `${f.name} changed on ${f.computer} while it was opened. Open it again.`);
+        if (at === 0) { if (refusedKind(clean, piece.subarray(0, 16)) !== undefined) throw new ContractError("refused", `${f.name} is a program, so it isn't opened from ${where}.`); }
+        if (piece.length === 0 && at < f.size) throw new ContractError("refused", `${f.name} changed on ${where} while it was opened. Open it again.`);
         await h.write(piece);
         at += piece.length;
         if (f.size === 0) break;
       }
     } finally { await h.close(); }
     const mark = await open(join(dir, ".from"), "wx", 0o600);
-    try { await mark.write(f.computer); } finally { await mark.close(); }
+    try { await mark.write(from); } finally { await mark.close(); }
     await utimes(part, new Date(f.changedAt), new Date(f.changedAt));
     await chmod(part, 0o400);
     await rename(part, join(dir, clean));
@@ -270,10 +319,10 @@ export async function fetchFile(deps: NamedFilesDeps, id: string, name: Named, f
 const computerOf = async (dir: string): Promise<string> => { const h = await open(join(dir, ".from"), "r").catch(() => undefined); if (h === undefined) return ""; try { return (await h.readFile("utf8")).trim(); } finally { await h.close(); } };
 
 /** The session host's side of it, for both who asks and who answers. */
-export function namedFilesDeps(door: ReplyFileDoorDeps & Pick<NamedFilesDeps, "own">, host: { get(id: string): { kind: string; computer: string; root?: string } | undefined; movedOf(id: string): readonly Moved[] | undefined }, ask?: NamedFilesDeps["ask"]): NamedFilesDeps {
+export function namedFilesDeps(door: ReplyFileDoorDeps & Pick<NamedFilesDeps, "own">, host: { get(id: string): { kind: string; computer: string; root?: string } | undefined; movedOf(id: string): readonly Moved[] | undefined }, ask?: NamedFilesDeps["ask"], /** A bot's conversation too: for a file of it that the library keeps. */ any = false): NamedFilesDeps {
   return {
     ...door,
-    session: (id) => { const v = host.get(id), moved = host.movedOf(id); return v?.kind !== "coding" ? undefined : { computer: v.computer, ...(v.root === undefined ? {} : { root: v.root }), ...(moved === undefined ? {} : { moved }) }; },
+    session: (id) => { const v = host.get(id), moved = host.movedOf(id); return v === undefined || (v.kind !== "coding" && !any) ? undefined : { computer: v.computer, ...(v.root === undefined ? {} : { root: v.root }), ...(moved === undefined ? {} : { moved }) }; },
     ask: (computer, q) => (ask === undefined ? Promise.reject(new ContractError("computer_offline", `${computer} can't be reached now.`)) : ask(computer, q)),
   };
 }
@@ -287,7 +336,7 @@ export async function openNamed(deps: NamedFilesDeps, id: string, name: Named, a
     if (f === undefined) return { name: called.slice(0, 255), exists: false };
     called = f.name;
     if (action !== "stat") {
-      if (action === "reveal" && "computer" in f) throw new ContractError("refused", `${f.name} is on ${f.computer}, so its folder can't be shown here. Open it to get a copy.`);
+      if (action === "reveal" && !("path" in f)) throw new ContractError("refused", "kept" in f ? `${f.name} is in the library, not in a folder. Open it to get a copy.` : `${f.name} is on ${f.computer}, so its folder can't be shown here. Open it to get a copy.`);
       const path = "path" in f ? f.path : await fetchFile(deps, id, name, f);
       // A path pressed in a tool's row is to be looked at: one that would run is shown in its folder.
       const runs = "path" in name && refusedKind(f.name, await bytes(path, 0, 16)) !== undefined;

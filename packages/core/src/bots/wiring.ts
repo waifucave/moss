@@ -167,6 +167,8 @@ export interface BotSideOptions {
   homeReads?: SessionsMethodsDeps["homeReads"];
   /** The reply-file door's re-check (`session.replyFile`): why THIS session may not read a listed file now. */
   replyRefusal?: (sessionId: string, realPath: string) => Promise<string | undefined>;
+  /** The library's kept files (`sessions/kept-files/`). */
+  keptFiles?: SessionsMethodsDeps["keptFiles"];
   /** The person's session icons, the one store the daemon also gives the settings sync. */
   icons?: DurableSessionHostOptions["icons"];
   /** What the person says about their projects, the one store the daemon also gives its sync. */
@@ -629,6 +631,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         userHome: o.userHome ?? homedir(),
         ...(o.homeReads ? { homeReads: o.homeReads } : {}),
         ...(o.replyRefusal === undefined ? {} : { replyRefusal: o.replyRefusal }),
+        ...(o.keptFiles === undefined ? {} : { keptFiles: o.keptFiles }),
         onClose: (stop) => void closers.push(stop),
       });
       return {

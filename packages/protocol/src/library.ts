@@ -17,10 +17,10 @@ export const LIBRARY_VIEW_MAX = 64 * 1024 * 1024;
 export const LIBRARY_PIECE = 3 * 1024 * 1024;
 
 /** What the person's environments ask each other about the files the library keeps (`link.library`): `offer` what lies here to the main
- *  one, `look` whether these are there, `read` a piece, `list` them all, `remove`, how much is `waiting` to go to the main one, and `again`:
- *  the main one is done fetching, so offer once more. A new one is added at the end; an environment that doesn't know it says so. */
+ *  one, `look` whether these are there, `read` a piece, `list` them all, `remove`, how much is `waiting` to go to the main one, `again`: the
+ *  main one is done fetching, so offer once more, and a picture's small `preview`. A new one is added at the end; an environment that doesn't know it says so. */
 export const LIBRARY_LINK = "link.library";
-export const LIBRARY_LINK_CALLS = ["offer", "look", "read", "list", "remove", "waiting", "again"] as const;
+export const LIBRARY_LINK_CALLS = ["offer", "look", "read", "list", "remove", "waiting", "again", "preview"] as const;
 export type LibraryLinkCall = (typeof LIBRARY_LINK_CALLS)[number];
 
 /** Whether a file of a message can be opened now: `ready`; `away`, only on `on`, which is off; `deleted` from the library by the person;
@@ -47,8 +47,9 @@ export const LibraryItem = z.object({
   project: z.object({ id: utf16(256, 1), name: utf16(400) }).optional(),
   /** It lies on an environment that can't be reached now, and nowhere else. */
   off: z.literal(true).optional(),
-  /** The library keeps it (`library.remove` deletes it): it stays when its session is deleted. `attached`: the person sent it. */
-  kept: z.object({ file: KeptFileId, attached: z.literal(true).optional() }).optional(),
+  /** The library keeps it (`library.remove` deletes it): it stays when its session is deleted. The same file sent again in one conversation
+   *  is one entry with each sending's id. `attached`: the person sent it; `bot`: it is of that bot's conversation. */
+  kept: z.object({ files: z.array(KeptFileId).min(1).max(200), attached: z.literal(true).optional(), bot: utf16(200, 1).optional() }).optional(),
 });
 export type LibraryItem = z.infer<typeof LibraryItem>;
 

@@ -64,8 +64,10 @@ import type { CloudCard } from "./computers/cloud";
 import { CloudPairer } from "./computers/cloud-join";
 import { cloudInit, imageDownloads, type Download } from "./computers/image";
 import { realpathSync } from "node:fs";
+import type { CoreToolDef } from "./runtime-sdk/turn-loop/servers";
 import { join } from "node:path";
-import { homeTreePath } from "./bots/paths";
+import { botPaths, homeTreePath } from "./bots/paths";
+import { sentRootOf } from "./bots/staged-files";
 import { heldFolderOfAny, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { personHeldFolders } from "./approvals/held-folders";
 import { requestReviewer } from "./approvals/request-reviewer";
@@ -95,7 +97,7 @@ import type { BotSide, BotSideOptions, ComposerSources } from "./bots/wiring";
 import { commandViews } from "./commands/views";
 import { createBotSide } from "./bots/wiring";
 import { LeaseMainComputer, soleComputer, type MainComputer } from "./bots/main-computer";
-import type { DriverFactory } from "./bots/service";
+import { plainText, type DriverFactory } from "./bots/service";
 import type { MossCodeDeps } from "./agents/moss-code/backend";
 import { earlierBlock, earlierMessages } from "./local-model/profile";
 import type { Clock } from "./contracts/clock";
@@ -146,6 +148,10 @@ import { deviceOfComputer, linkBotRelay, linkDeliverySender, mountSessionDoors, 
 import { LinkOutbox } from "./links/outbox";
 import { leaseFence } from "./tree/fencing";
 import { mountPeerUserMessageDoor, peerSessionMethods, stagePictureHere } from "./bots/rpc";
+import { KeptFiles } from "./sessions/kept-files";
+import { answerLibrary, askLibrary } from "./sessions/kept-files/link";
+import { getFileTool, givenTo } from "./sessions/get-file-tool";
+import { smallPreview } from "./sessions/picture-previews";
 import { replyFilesDepsFor, replyRefusal, type ReplyFilesWiring } from "./sessions/reply-files-deps";
 import type { SessionMeta } from "./sessions/durable-host";
 import { hostForSync } from "./daemon-session-sync";
@@ -362,6 +368,9 @@ export interface DaemonParts {
   bots?: BotSide;
   /** Lane K's agents, when they run here. */
   agents?: DaemonAgents;
+  /** The files the library keeps (sessions/kept-files/), and a session's `get_file`. */
+  keptFiles?: KeptFiles;
+  getFile?(session: { sessionId: string; bot?: string }): (elsewhere: () => boolean) => CoreToolDef;
   /** Where a session starts, here and on the person's other environments (agents/places.ts). */
   place?: AnyPlace;
   /** Which of the person's environments keeps a session, and what they do with it there. */
@@ -562,6 +571,29 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     }
     // This computer's name, one for the node's broker, the bot side and the agents.
     const here = main?.self ?? computer ?? "this-computer";
+
+    // The files the library keeps, on the main environment in the end (sessions/kept-files/).
+    const linkedTo = (name: string): boolean => links != null && links.transport.links().some((l) => l.up && links.registry.get(l.peer)?.computer?.toLowerCase() === name.toLowerCase());
+    const otherEnvironments = (): string[] => (links?.registry.list() ?? []).flatMap((d) => (d.revokedAt === undefined && d.runsCore && d.computer !== undefined && d.computer.toLowerCase() !== here.toLowerCase() ? [d.computer] : []));
+    const keptFiles = new KeptFiles({
+      home: input.mossHome, self: () => here, now: () => (links ? links.clock.now() : Date.now()), preview: smallPreview, log: (line) => log(line),
+      main: () => (main === undefined ? (otherEnvironments().length === 0 ? here : undefined) : main.main()), others: otherEnvironments, up: linkedTo,
+      ask: links ? askLibrary({ transport: links.transport, registry: links.registry, self: () => here }) : () => Promise.reject(new ContractError("computer_offline", "This environment is linked with no other.")),
+    });
+    closers.push(() => keptFiles.close());
+    if (links) {
+      closers.push(answerLibrary({ transport: links.transport, registry: links.registry, files: keptFiles }));
+      // What waits here goes on when the main environment can be reached, and when another becomes it.
+      closers.push(links.transport.watch((v) => { if (v.up) keptFiles.handOn(); }));
+      if (main !== undefined) closers.push(main.watch(() => keptFiles.handOn()));
+      if (links.main) closers.push(links.main.choice.watch(() => keptFiles.handOn()));
+    }
+    /** `get_file` of a session: into its bot's scratch, or the folder beside MOSS's home where what comes to it lies. */
+    const getFileOf = (sess: { sessionId: string; bot?: string }) => (elsewhere: () => boolean) => getFileTool({
+      kept: () => keptFiles, session: sess.sessionId, given: (id) => { const h = side?.host; return h?.get(sess.sessionId) !== undefined && givenTo(h.history(sess.sessionId), id); },
+      folder: sess.bot === undefined ? join(sentRootOf(input.mossHome, sess.sessionId), sess.sessionId) : join(botPaths(input.mossHome, sess.bot).scratch, "attachments"),
+      said: (path) => (elsewhere() ? homeTreePath({ userHome: input.userHome, computer: here, dir: path }) ?? path : path),
+    });
 
     let node: ComputerNode | undefined;
     // The one MossFence and the one approval broker on this computer: the node (its folder tree, its terminals' paste
@@ -826,7 +858,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
                 home: input.mossHome, os: hostOs(), pluginFolders: () => b.registry.list().map((r) => r.folder),
                 ...(b.otherTools === undefined ? {} : { otherTools: (kind: "agent" | "coding", bot?: string) => b.otherTools!(kind, bot) }),
                 log: (line) => console.error(`[agents] ${line}`),
-                replyFiles: (sess) => replyFilesDepsFor({ tree: n.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: here, personReads }, replyCallerOf(sess.sessionId, sess.kind, sess.bot), sess.bot),
+                replyFiles: (sess) => replyFilesDepsFor({ tree: n.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: here, personReads, kept: () => keptFiles }, replyCallerOf(sess.sessionId, sess.kind, sess.bot), sess.bot),
+                getFile: (sess, elsewhere) => getFileOf(sess)(elsewhere),
                 recordReplyFiles: (id, files, caption) => d.host.recordReplyFiles(id, files, caption),
           };
           const routingFactory = agentRouting(routingInput);
@@ -916,7 +949,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // Reply files: one checks factory for the host (every session's pictures and `send_file` entries), the
       // driver's `send_file` tool and the reply-file door's re-check, all from this computer's tree and fence.
       const replyWiring: ReplyFilesWiring | undefined = node === undefined ? undefined : {
-        tree: node.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: runner.self, personReads,
+        tree: node.tree, fence, mossHome: input.mossHome, userHome: input.userHome, self: runner.self, personReads, kept: () => keptFiles,
       };
       function replyCallerOf(sessionId: string, kind: SessionMeta["kind"], bot: string | undefined) { return { kind: "session" as const, sessionId, sessionKind: kind, ...(bot === undefined ? {} : { bot }) }; }
       // Windows: whether the sandbox is set up is looked at off the event loop here; the bot side made next asks for it at once.
@@ -945,6 +978,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(b.settingsList ? { settingsList: b.settingsList } : {}),
         userHome: input.userHome,
         homeReads: { fence, personReads, userHome: input.userHome },
+        keptFiles: () => keptFiles,
         ...(replyWiring === undefined ? {} : {
           replyFiles: (meta: SessionMeta) => replyFilesDepsFor(replyWiring, replyCallerOf(meta.id, meta.kind, meta.bot), meta.bot),
           replyRefusal: replyRefusalOf = async (sessionId: string, realPath: string) => {
@@ -1077,12 +1111,13 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const library = new Library({
           own, others: () => (links?.registry.list() ?? []).flatMap((d) => (d.revokedAt === undefined && d.runsCore && d.computer !== undefined && d.computer.toLowerCase() !== runner.self.toLowerCase() ? [d.computer] : [])),
           home: input.mossHome, self: () => runner.self, host: s.host, up: isUp, ask: (computer, q) => elsewhere.made(computer, q), log: (line) => log(line),
+          kept: { list: () => keptFiles.list(), botName: (id) => (s.bots.has(id) ? plainText(s.bots.effective(id).name) : undefined) },
         });
-        closers.push(() => library.close());
+        closers.push(() => library.close(), keptFiles.watch(() => library.keptChanged()));
         const filesOf = (): NamedFilesDeps => namedFilesDeps({
-          history: (id) => s.host.history(id), mossHome: input.mossHome, userHome: input.userHome, computer: runner.self, own: own.dir, ...(replyRefusalOf === undefined ? {} : { refusal: replyRefusalOf }),
+          history: (id) => s.host.history(id), mossHome: input.mossHome, userHome: input.userHome, computer: runner.self, own: own.dir, kept: () => keptFiles, ...(replyRefusalOf === undefined ? {} : { refusal: replyRefusalOf }),
         }, s.host, (computer, q) => elsewhere.askFile(computer, q));
-        Object.assign(input.handlers, laneMethodHandlers(libraryMethods({ library, files: filesOf, own, localDevice: links?.key.id ?? "local" })));
+        Object.assign(input.handlers, laneMethodHandlers(libraryMethods({ library, files: filesOf, own, kept: keptFiles, localDevice: links?.key.id ?? "local" })));
         const made = s.methods({ localDevice: links?.key.id ?? "local", there: elsewhere,
           deletion: { there: { up: isUp, delete: (computer, id) => elsewhere.delete(computer, id) }, gone: (ids) => { for (const id of ids) library.forget(id); } },
           ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) });
@@ -1415,7 +1450,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       closers.push(() => made.close());
       void made.start().catch((err: unknown) => log(`code routines: not started: ${err instanceof Error ? err.message : String(err)}`));
     }
-    return { ...(everywhere ? { cards: everywhere } : {}), ...(place ? { place } : {}), ...(there ? { there } : {}), ...(moves ? { moves } : {}), ...(besides ? { besides } : {}), ...(followed ? { followed } : {}), ...(startThere ? { startThere } : {}), ...(projects ? { projects } : {}), ...(codeRoutines ? { codeRoutines } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
+    return { keptFiles, getFile: getFileOf, ...(everywhere ? { cards: everywhere } : {}), ...(place ? { place } : {}), ...(there ? { there } : {}), ...(moves ? { moves } : {}), ...(besides ? { besides } : {}), ...(followed ? { followed } : {}), ...(startThere ? { startThere } : {}), ...(projects ? { projects } : {}), ...(codeRoutines ? { codeRoutines } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
   } catch (err) {
     await close();
     throw err;

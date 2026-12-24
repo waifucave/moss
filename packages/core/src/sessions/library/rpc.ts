@@ -1,8 +1,9 @@
 // `library.*`: the list, a small preview, one file to show beside it, and opening it as the conversation's files are (`named-files.ts`).
 import { stat } from "node:fs/promises";
-import { LIBRARY_METHODS, LIBRARY_PIECE, LIBRARY_READ_MAX, LIBRARY_VIEW_MAX } from "@waifucave/moss-protocol";
+import { LIBRARY_METHODS, LIBRARY_PIECE, LIBRARY_READ_MAX, LIBRARY_VIEW_MAX, type KeptFileState } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import { handler, requireUser, type MethodHandler } from "../../rpc/handler";
+import type { KeptFiles } from "../kept-files";
 import { findFile, openNamed, pieceOf, previewOf, type NamedFilesDeps } from "../named-files";
 import { namedBy, ownId, type Library } from "./index";
 import { freeName, makeOwnFolder } from "./own";
@@ -11,7 +12,7 @@ import { extOf, isText, libraryKind, SHOWN_AS } from "./kinds";
 const TEXT_MAX = 1024 * 1024;
 const PREVIEW_TEXT = 1_000;
 
-export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps; localDevice?: string; /** The person's own files' folder here. */ own?: { dir: string; said: string; self(): string; pathOf(name: string): string | undefined } }): Record<string, MethodHandler> {
+export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps; kept?: KeptFiles; localDevice?: string; /** The person's own files' folder here. */ own?: { dir: string; said: string; self(): string; pathOf(name: string): string | undefined } }): Record<string, MethodHandler> {
   const M = LIBRARY_METHODS;
   const one = (id: string) => { const f = namedBy(id); if (f === undefined) throw new ContractError("not_found", "no such file"); return f; };
   /** What the person should read is answered, not thrown. */
@@ -53,6 +54,28 @@ export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps
         const piece = await pieceOf(deps.files(), f.session, f.name, found, offset, LIBRARY_PIECE), next = offset + piece.length;
         return { name, size: found.size, ...(mediaType === undefined ? {} : { mediaType }), dataBase64: piece.toString("base64"), ...(piece.length > 0 && next < found.size ? { next } : {}) };
       } catch (err) { return { name, why: said(err) }; }
+    }),
+    [M.libraryFiles.name]: handler(M.libraryFiles, async ({ ids }, ctx) => {
+      requireUser(ctx, "look at a conversation's files");
+      const files = await Promise.all(ids.map(async (id): Promise<KeptFileState> => {
+        const w = await deps.kept?.where(id);
+        if (w === undefined || "none" in w) return { id, state: "none" };
+        if ("file" in w) return { id, state: "ready", name: w.file.name, size: w.file.size };
+        return "gone" in w ? { id, state: "deleted" } : { id, state: "away", on: w.away };
+      }));
+      return { files };
+    }),
+    [M.librarySpace.name]: handler(M.librarySpace, async (_, ctx) => {
+      requireUser(ctx, "look at the library");
+      if (deps.kept === undefined) throw new ContractError("refused", "This environment keeps no files.");
+      const [{ on, bytes, files, away }, waiting] = await Promise.all([deps.kept.list(), deps.kept.waiting()]);
+      return { on, bytes, files: files.length, ...(away === undefined ? {} : { away }), waiting, ...(deps.kept.noRoom === 0 ? {} : { noRoom: deps.kept.noRoom }) };
+    }),
+    [M.libraryRemove.name]: handler(M.libraryRemove, async ({ files }, ctx) => {
+      requireUser(ctx, "delete files of the library");
+      if (deps.kept === undefined) throw new ContractError("refused", "This environment keeps no files.");
+      await deps.kept.remove(files);
+      return { ok: true as const };
     }),
     [M.libraryPlace.name]: handler(M.libraryPlace, async ({ name, extension }, ctx) => {
       requireUser(ctx, "save a file in the library");

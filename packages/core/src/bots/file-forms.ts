@@ -1,6 +1,9 @@
 // The files form of a bot's message (`BOT_FILES` in basic-replies.ts): a closed `moss-bot` block of type `files` names files by path. The engine
 // takes the block out of the message and shows the files as `send_file` does in a coding session (`reply_files`), so an app never sees the block and
 // needs to know nothing of it. Kept apart from the forms an app draws: a path never reaches a phone.
+import { REPLY_FILE_SEND_TOOL_MAX } from "@waifucave/moss-protocol";
+import { isLocalTarget, sendFileEntries, writtenPlace, type ReplyFilesDeps } from "../sessions/reply-files";
+
 /** One files block: the paths as the bot wrote them and its title. No paths: the block couldn't be read, or named none. */
 export interface FileForm {
   files: string[];
@@ -36,12 +39,13 @@ export function takeFileForms(text: string): { text: string; forms: FileForm[] }
   return forms.length === 0 ? undefined : { text: rest.replace(/\n{3,}/g, "\n\n").trim(), forms };
 }
 
-/** A message for another bot or a report, where a block shows nothing: the files' paths in words. */
-export function filesInWords(text: string): string {
+/** A message for another bot or a report, where a block shows nothing: the files' paths in words, each with the id the library keeps it under
+ *  (`idOf`), which whoever reads it fetches it by. */
+export function filesInWords(text: string, idOf: (path: string) => string | undefined = () => undefined): string {
   const taken = takeFileForms(text);
   if (taken === undefined) return text;
   const files = taken.forms.flatMap((f) => f.files);
-  return [taken.text, ...(files.length === 0 ? [] : [`Files: ${files.join(", ")}`])].filter((p) => p !== "").join("\n\n");
+  return [taken.text, ...(files.length === 0 ? [] : [`Files: ${files.map((f) => { const id = idOf(f); return id === undefined ? f : `${f} (${id})`; }).join(", ")}`])].filter((p) => p !== "").join("\n\n");
 }
 
 const OPENING = "```moss-bot";
@@ -81,4 +85,12 @@ export class FileFormStream {
     this.#held = "";
     this.#lineStart = true;
   }
+}
+
+/** A bot's message to another session with a files block in it: the files into the library, their paths and ids in words. */
+export async function messageWithFiles(text: string, checks: ReplyFilesDeps | undefined): Promise<string> {
+  const named = takeFileForms(text)?.forms.flatMap((f) => f.files).filter(isLocalTarget).slice(0, REPLY_FILE_SEND_TOOL_MAX) ?? [];
+  if (named.length === 0 || checks === undefined) return filesInWords(text);
+  const { outcomes } = await sendFileEntries(named.map((given) => ({ given, check: { place: writtenPlace(given), picture: false } })), "attach", checks);
+  return filesInWords(text, (path) => outcomes.find((o) => o.given === path)?.entry?.file);
 }

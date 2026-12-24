@@ -53,9 +53,9 @@ export type UserInput = {
   device: string;
   sentAt: number;
   clientMessageId: string;
-  images?: { n: number; path: string }[];
+  images?: { n: number; path: string; /** The library's copy (`sessions/kept-files/`). */ file?: string }[];
   /** Other attachments, as folder-tree paths (§8.5). */
-  files?: { n: number; path: string }[];
+  files?: { n: number; path: string; file?: string }[];
   /** Set when another computer relayed it (`peer.session.send`): the relaying computer's device, and whether the
    *  sending device's signature held (`verifyUserMessage`). Unsigned, its turn's origin is `peer` (review N3). */
   relayed?: { by: string; signed: boolean };

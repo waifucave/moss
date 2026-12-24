@@ -188,17 +188,27 @@
                 "kept": {
                   "type": "object",
                   "properties": {
-                    "file": {
-                      "type": "string",
-                      "pattern": "^file_[0-9a-f]{32}$"
+                    "files": {
+                      "minItems": 1,
+                      "maxItems": 200,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^file_[0-9a-f]{32}$"
+                      }
                     },
                     "attached": {
                       "type": "boolean",
                       "const": true
+                    },
+                    "bot": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
                     }
                   },
                   "required": [
-                    "file"
+                    "files"
                   ],
                   "additionalProperties": false
                 }
