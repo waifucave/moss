@@ -3,48 +3,12 @@
 
 use std::path::PathBuf;
 
-use moss_phone_core::{
-    belong::{in_bytes, out_bytes, read_group, read_in, read_on_phone, GroupSet, Own, Record},
-    bytes::b64,
-    keys::{device_id_for, Ed25519Key},
-};
-use serde_json::{json, Value};
+mod signers;
 
-struct Device {
-    key: Ed25519Key,
-    name: &'static str,
-    kind: &'static str,
-}
-impl Device {
-    fn new(n: u8, name: &'static str, kind: &'static str) -> Self {
-        Device { key: Ed25519Key::from_seed(&[n; 32]), name, kind }
-    }
-    fn id(&self) -> String {
-        device_id_for(&self.key.public())
-    }
-    fn public(&self) -> String {
-        b64(&self.key.public())
-    }
-    fn record(&self) -> Record {
-        Record {
-            id: self.id(), name: self.name.into(), kind: self.kind.into(), runs_core: self.kind != "phone", public_key: self.public(), os: None, computer: None,
-            has_display: None, app: None, phone_parent: None, answer_key: None,
-        }
-    }
-    fn lets_in(&self, d: &Device, stay: i64, gen: i64) -> Value {
-        let (r, key) = (d.record(), self.public());
-        let sig = b64(&self.key.sign(&in_bytes(&key, stay, &r, gen, 0)));
-        json!({ "key": key, "stay": stay, "gen": gen, "rev": 0, "sig": sig,
-            "device": { "id": r.id, "name": r.name, "kind": r.kind, "runsCore": r.runs_core, "publicKey": r.public_key } })
-    }
-    fn takes_out(&self, d: &Device, known: &[&Device]) -> Value {
-        let mut known: Vec<String> = known.iter().map(|k| k.id()).collect();
-        known.sort();
-        let (id, key) = (d.id(), self.public());
-        let sig = b64(&self.key.sign(&out_bytes(&key, 0, &id, 0, &known, &[])));
-        json!({ "key": key, "stay": 0, "device": id, "gen": 0, "known": known, "heard": [], "sig": sig })
-    }
-}
+use moss_phone_core::belong::{read_group, read_in, read_on_phone, GroupSet, Own};
+use serde_json::{json, Value};
+use signers::Device;
+
 fn set(ins: Vec<Value>, outs: Vec<Value>) -> GroupSet {
     let mut s = GroupSet::default();
     s.merge(&json!({ "ins": ins, "outs": outs }));

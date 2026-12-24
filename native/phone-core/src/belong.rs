@@ -89,7 +89,7 @@ fn gen(v: &Value, key: &str) -> Option<i64> {
     let n = v.get(key)?.as_f64()?;
     (n.fract() == 0.0 && n >= 0.0 && n <= MAX_GEN as f64 && !n.is_sign_negative()).then_some(n as i64)
 }
-fn is_id(s: &str) -> bool {
+pub(crate) fn is_id(s: &str) -> bool {
     (16..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
 }
 fn text(v: &Value, key: &str, max: usize) -> Option<String> {
@@ -161,6 +161,10 @@ pub fn out_bytes(key: &str, stay: i64, device: &str, gen: i64, known: &[String],
     let known = Cbor::Array(known.iter().map(Cbor::text).collect());
     let heard = Cbor::Array(heard.iter().map(|(d, g)| Cbor::Array(vec![Cbor::text(d), Cbor::int(*g)])).collect());
     encode(&Cbor::Array(vec![Cbor::text("moss/group-out/1"), Cbor::text(key), Cbor::int(stay), Cbor::text(device), Cbor::int(gen), known, heard]))
+}
+/// What one of a phone's keys signs to say, to the environment `environment`, that the phone with the key `first` is the same one.
+pub fn same_phone_bytes(environment: &str, first: &str, second: &str) -> Vec<u8> {
+    encode(&Cbor::Array(vec![Cbor::text("moss/same-phone/1"), Cbor::text(environment), Cbor::text(first), Cbor::text(second)]))
 }
 fn signed(key: &str, data: &[u8], sig: &str) -> bool {
     matches!((bytes::from_b64(key), bytes::from_b64(sig)), (Some(k), Some(s)) if keys::verify_ed25519(&k, data, &s))

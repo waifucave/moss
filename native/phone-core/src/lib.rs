@@ -28,6 +28,7 @@ pub mod computers;
 mod endpoint;
 pub mod engine;
 pub mod error;
+pub mod group;
 pub mod identity;
 pub mod json;
 pub mod keys;
@@ -43,6 +44,7 @@ pub mod visible;
 use std::sync::Arc;
 
 pub use computers::{PairedComputer, PhoneApp};
+pub use group::{GroupChange, SamePhone};
 pub use error::{CoreError, StorageError};
 pub use identity::{AnswerKeyHolder, PhoneIdentity, PhoneOs, SecretStorage};
 pub use cards::CardView;
@@ -123,13 +125,25 @@ impl PhoneCore {
             return Err(CoreError::refused("a pairing is open: finish or cancel it before forgetting the last computer"));
         }
         computers::forget(&self.storage, &id)?;
+        group::forgotten(&self.storage, &id)?;
         if !computers::list(&self.storage)?.is_empty() {
             return Ok(());
         }
+        self.storage.delete(group::GROUP.into())?;
         let fresh = identity::Identity::renew(&self.storage, self.config.device_name.clone(), self.config.holder, self.config.os)?;
         // The endpoint bound with the old key is closed and rebound at its next use (`endpoint`).
         *self.identity.write().unwrap() = Arc::new(fresh);
         Ok(())
+    }
+
+    /// This phone has a key for each environment it was paired with one by one, each in a core of its own. Said by this one, for the environment
+    /// `computer_id` alone: the phone with the device id `first` is the same one. `Connection::say_same_phone` of `first`'s core hands it over.
+    pub fn same_phone(&self, computer_id: String, first: String) -> Result<SamePhone, CoreError> {
+        let me = self.ident();
+        if !belong::is_id(&computer_id) || !belong::is_id(&first) || first == me.id {
+            return Err(CoreError::invalid("not another device's id"));
+        }
+        Ok(SamePhone { public_key: bytes::b64(&me.device.public()), sig: bytes::b64(&me.device.sign(&belong::same_phone_bytes(&computer_id, &first, &me.id))) })
     }
 
     /// Starts pairing with the computer whose QR was scanned, for one of the two phone apps. Returns once both sides

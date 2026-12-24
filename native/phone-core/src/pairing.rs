@@ -554,6 +554,8 @@ async fn confirm(mut s: Agreed, storage: Arc<dyn SecretStorage>, identity: Arc<I
         paired_at: now_ms() as i64,
     };
     computers::store_pairing(&storage, &computer, items)?;
+    // Not worth losing a whole pairing for: unsaved, it reads as one from before.
+    let _ = crate::group::paired(&storage, &computer.id);
     let _ = identity;
     // The computer adds this phone once both confirms crossed, and closes the connection a moment after; closing it
     // here first could drop this phone's confirm before it is read.
