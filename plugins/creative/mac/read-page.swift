@@ -42,6 +42,24 @@ func match(_ wanted: String, in codes: [String]) -> String? {
     return same.first { Locale.Language(identifier: $0).maximalIdentifier.contains(w.script?.identifier ?? "-") } ?? same.first
 }
 
+/// Words side by side stand a space apart: macOS gives each half of the space beside it, so their boxes touch, and a PDF reader, which takes a
+/// space from the gap it sees, would run the words together.
+func parted(_ boxes: [CGRect]) -> [CGRect] {
+    var out = boxes
+    for i in out.indices.dropFirst() {
+        // Which of the two is the left one depends on the script.
+        let (l, r) = out[i - 1].midX <= out[i].midX ? (i - 1, i) : (i, i - 1)
+        let missing = 0.3 * min(out[l].height, out[r].height) - (out[r].minX - out[l].maxX)
+        guard missing > 0 else { continue }
+        // Never more than a quarter of a word: a mark by itself stays a mark.
+        out[l].size.width -= min(missing / 2, out[l].width / 4)
+        let by = min(missing / 2, out[r].width / 4)
+        out[r].origin.x += by
+        out[r].size.width -= by
+    }
+    return out
+}
+
 let codes = (try? reader().supportedRecognitionLanguages()) ?? []
 
 switch CommandLine.arguments.dropFirst().first {
@@ -70,14 +88,15 @@ case "page":
     for found in request.results ?? [] {
         guard let best = found.topCandidates(1).first else { continue }
         let text = best.string
-        var words: [[Any]] = []
+        var (words, boxes): ([String], [CGRect]) = ([], [])
         // Words are what spaces part; a line of Japanese or Chinese has none and stays one.
         for part in text.split(whereSeparator: \.isWhitespace) {
             guard let box = (try? best.boundingBox(for: part.startIndex..<part.endIndex)) ?? nil else { continue }
             let (xs, ys) = ([box.topLeft.x, box.topRight.x, box.bottomLeft.x, box.bottomRight.x].map { Double($0) * w }, [box.topLeft.y, box.topRight.y, box.bottomLeft.y, box.bottomRight.y].map { (1 - Double($0)) * h })
-            words.append([String(part), xs.min()!, ys.min()!, xs.max()!, ys.max()!, Double(best.confidence) * 100])
+            words.append(String(part))
+            boxes.append(CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!))
         }
-        if !words.isEmpty { lines.append(words) }
+        if !words.isEmpty { lines.append(zip(words, parted(boxes)).map { [$0, $1.minX, $1.minY, $1.maxX, $1.maxY, Double(best.confidence) * 100] }) }
     }
     answer(["language": chosen, "lines": lines])
 default:
