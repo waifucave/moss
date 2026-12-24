@@ -8,14 +8,15 @@ import { writeJsonAtomic } from "../sessions/atomic-file";
 import { transcriptsDir } from "../sessions/ids";
 import { SAVED_ID } from "./agent-sessions";
 
-export interface PlacedOrder { id: string; computer: string; saved: string[] }
+/** `kept`: that computer keeps the session itself, and it is deleted there; without it, what its runtime keeps of the agent goes. */
+export interface PlacedOrder { id: string; computer: string; saved: string[]; kept?: true }
 
 export interface PlacedDeps {
   /** This computer's tree name. */
   self(): string;
   /** Whether that computer can be reached now. */
   up(computer: string): boolean;
-  /** Has it delete what it keeps of that agent (`agent.forget`): true once nothing of it is there. Throws when it can't be asked. */
+  /** Has it delete the session it keeps, or what it keeps of that agent (`agent.forget`): true once nothing of it is there. Throws when it can't be asked. */
   forget(order: PlacedOrder): Promise<boolean>;
 }
 
@@ -25,7 +26,7 @@ export function placedOrders(home: string): PlacedOrder[] {
   try {
     const v = JSON.parse(readFileSync(path(home), "utf8")) as unknown;
     return (Array.isArray(v) ? v as PlacedOrder[] : []).filter((o) => o !== null && typeof o === "object" && SessionId.safeParse(o.id).success && typeof o.computer === "string" && Array.isArray(o.saved))
-      .map((o) => ({ id: o.id, computer: o.computer, saved: o.saved.filter((s) => typeof s === "string" && SAVED_ID.test(s)) }));
+      .map((o) => ({ id: o.id, computer: o.computer, ...(o.kept === true ? { kept: true as const } : {}), saved: o.saved.filter((s) => typeof s === "string" && SAVED_ID.test(s)) }));
   } catch { return []; }
 }
 

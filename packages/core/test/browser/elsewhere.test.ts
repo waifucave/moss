@@ -1,13 +1,15 @@
 // A session's browser tab on another of the person's computers, in this computer's panel (`browser/elsewhere.ts`): opened by their press, its live picture here, their
 // first press takes it over there and their input goes to it, given back when they leave; what happens there (another address, a close, the link) is seen here. Two real
 // browser services over an in-memory link, the far one with the real watch, take and give-back doors; no network and no browser.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { LinkView, TabInputEvent, TabView } from "@waifucave/moss-protocol";
 import type { Link, LinkPriority, LinkStream } from "../../src/contracts/link-transport";
 import { BrowserService } from "../../src/browser";
 import { browserTakeHandlers, browserViewerHandlers } from "../../src/browser/methods";
 import { serveBrowserPeers } from "../../src/browser/peers";
 import { RemoteTake } from "../../src/browser/remote-take";
+import type { MethodHandler } from "../../src/rpc/handler";
+import { callsAsPerson, servesPerson } from "../person-there";
 import { FakeApp } from "./fakes";
 
 const wait = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms));
@@ -91,6 +93,9 @@ afterEach(() => { for (const d of disposers.splice(0)) d(); });
 const PERSON = { kind: "user" } as const;
 const SIZE = { width: 460, height: 700 };
 
+/** Notebook's MOSS is an older one, which answers `peer.call` alone. */
+let older = false;
+
 /** The person sits at Studio; the session `s_1` runs on Notebook, with its browser there. */
 async function pair() {
   const wire = link();
@@ -104,17 +109,15 @@ async function pair() {
   disposers.push(serveBrowserPeers({ service: there, peers: { transport: wire.transport("notebook", "studio"), computer: () => undefined, mayCall: () => true } }));
   const take = new RemoteTake({ service: there, transport: wire.transport("notebook", "studio"), hostInput: async (_tab, events) => { input.push(...events); return true; } });
   disposers.push(() => take.dispose());
-  const doors = { ...browserViewerHandlers({ service: there }), ...browserTakeHandlers({ take }) } as Record<string, (p: unknown, ctx: unknown) => Promise<unknown>>;
-  wire.sides.notebook!.doors.set("peer.call", async (raw) => {
-    const p = raw as { method: string; params: unknown };
-    return { result: await doors[p.method]!(p.params, { caller: { kind: "peer", device: "studio", asKind: "user" } }) };
-  });
+  const doors = { ...browserViewerHandlers({ service: there }), ...browserTakeHandlers({ take }) } as Record<string, MethodHandler>;
+  servesPerson(wire.transport("notebook", "studio"), doors, { older });
   const events: string[] = [];
   const here = new BrowserService({ computer: "Studio", app: () => new FakeApp(), emit: (e: { type: string; tab?: TabView; id?: string }) => events.push(e.type === "tab_changed" ? `${e.tab!.url} ${e.tab!.place}${e.tab!.heldByUser ? " held" : ""}` : `closed ${e.id}`) } as never);
   let online = true;
   const away = here.serveElsewhere({
     transport: wire.transport("studio", "notebook"),
     computer: (name) => (name === "Notebook" ? { device: "notebook", online } : undefined),
+    call: callsAsPerson(wire.transport("studio", "notebook"), (name) => (name === "Notebook" ? "notebook" : undefined)),
     open: (session, page) => there.openForPerson(session, page, "studio"),
   });
   disposers.push(() => here.dispose(), () => there.dispose());
@@ -129,7 +132,9 @@ async function pair() {
   return { wire, there, here, away, app, told, input, events, open, picture, offline: () => { online = false; wire.set(false); }, back: () => { online = true; wire.set(true); } };
 }
 
-describe("a session's page on another environment, in this one's panel", () => {
+for (const way of ["", ", whose MOSS is older"]) describe(`a session's page on another environment${way}, in this one's panel`, () => {
+  beforeAll(() => { older = way !== ""; });
+
   test("the person's press opens it there as the session's own tab; here it is the session's too, shown in the panel, and its agent is told", async () => {
     const p = await pair();
     const tab = await p.open();

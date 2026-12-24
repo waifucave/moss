@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "page: only a page of another environment in the browser panel; sessions: only its sessions and their cards in the window. Both without the screen's own checks"
+        description: "page: only a page of another environment in the browser panel; sessions: only its sessions and their cards in the window (both without the screen's own checks); screen: only the screen, watched and driven from the panel"
         type: string
         default: ""
 
@@ -78,24 +78,24 @@ jobs:
           [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js" || node "$pkg/install.js"
           test -f "$pkg/path.txt"
       - name: Build MOSS (a test build)
-        if: ${{ inputs.only != 'page' }}
+        if: ${{ inputs.only != 'page' && inputs.only != 'screen' }}
         timeout-minutes: 10
         working-directory: apps/moss
         run: bun run scripts/build.ts --test-build
       - name: The sessions of another environment and their cards in the window
-        if: ${{ inputs.only != 'page' }}
+        if: ${{ inputs.only != 'page' && inputs.only != 'screen' }}
         timeout-minutes: 15
         run: |
           mkdir -p /private/tmp/ss && export TMPDIR=/private/tmp/ss JOINED_LOGS="$RUNNER_TEMP/joined-sessions-logs"
           bun scripts/acceptance/screen-joined.ts --sessions --helper native/screen/macos/.build/release/moss-screen --harness native/screen/macos/.build/release/screen-harness --link native/link/target/release/moss-link
       - name: A page of another environment in the browser panel
-        if: ${{ inputs.only != 'sessions' }}
+        if: ${{ inputs.only != 'sessions' && inputs.only != 'screen' }}
         timeout-minutes: 15
         run: |
           mkdir -p /private/tmp/sp && export TMPDIR=/private/tmp/sp JOINED_LOGS="$RUNNER_TEMP/joined-page-logs"
           bun scripts/acceptance/screen-joined.ts --page --helper native/screen/macos/.build/release/moss-screen --harness native/screen/macos/.build/release/screen-harness --link native/link/target/release/moss-link
       - name: Watch and drive the runner's screen from the panel
-        if: ${{ inputs.only == '' }}
+        if: ${{ inputs.only == '' || inputs.only == 'screen' }}
         timeout-minutes: 15
         run: |
           # A short folder: an engine's socket path has a limit.

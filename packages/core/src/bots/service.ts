@@ -682,6 +682,11 @@ export class BotService {
   /** `bots.pause`: the user's switch for every bot and routine at once (§9.2). */
   async setPaused(paused: boolean, caller: Caller): Promise<void> {
     if (caller.kind !== "user") throw new ContractError("refused", "only the user pauses or resumes the bots", { rpc: MOSS_ERR.NOT_THE_USER });
+    this.pauseMoved(paused);
+  }
+
+  /** The switch moved: by the person here, or on another of their environments (sync/settings.ts). */
+  pauseMoved(paused: boolean): void {
     if (!this.#o.gate.setPaused(paused, this.#o.clock.now())) return;
     this.#events.emit({ type: "bots_paused", ts: this.#o.clock.now(), paused });
     // Paused, what runs is held at its next tool call (the drivers read `mayAct`); resumed, it goes on, and what
