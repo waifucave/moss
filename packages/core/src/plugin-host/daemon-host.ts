@@ -812,7 +812,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   // the GRANTED set holds `network:public` (any plugin's, after its OK card's warning line), on 443 or 80: that fetch is keyless,
   // through MOSS's web safeguards (runtime-sdk/model-plugins/public-fetch.ts, which allows https and the default port
   // only).
-  const gate = createApiRouter({ registry: o.registry, handlers, commandOwner: (name) => commandOwner(o.registry, name), allowNetwork: pluginNetworkAllowed, ...(o.pictures !== undefined ? { pictureKind: (id: string) => o.pictures!.kindOf(id) } : {}), ...(o.userEndpoint !== undefined ? { userEndpoint: o.userEndpoint } : {}) });
+  const gate = createApiRouter({ registry: o.registry, handlers, starting: () => o.areas?.starting?.(), commandOwner: (name) => commandOwner(o.registry, name), allowNetwork: pluginNetworkAllowed, ...(o.pictures !== undefined ? { pictureKind: (id: string) => o.pictures!.kindOf(id) } : {}), ...(o.userEndpoint !== undefined ? { userEndpoint: o.userEndpoint } : {}) });
   host.serveApi(guardApiRouter(gate, recordOf));
 
   // The registry's changes: a plugin removed or no longer startable (off, refused, its host code gone) is dropped, its

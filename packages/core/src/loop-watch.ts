@@ -27,6 +27,7 @@
 // the disk and the times the system took a processor away from it, so work is told from a wait for the disk or for a full machine.
 // The records line says the longest block's CPU too, so a block that was work in this process is told from one that waited.
 import { FRAMES_SAMPLED, MODULE_SINK, NOTE_SINK, SYNC_SINK, clearFrameSamples, syncClockLine, syncClockState, type ModuleSink, type NoteSink, type SyncSink } from "./sync-clock";
+import { startLoopWitness, type LoopWitness } from "./loop-witness";
 
 const TICK_MS = 250;
 const SAY_MS = 1_000;
@@ -76,6 +77,8 @@ export interface LoopWatchOptions {
   main?(): number;
   /** Read at a tick only; without it a block's line says nothing of the disk and the processor. */
   waits?(): Waits;
+  /** How much of a stretch the witness thread was kept from waking, in ms (loop-witness.ts); undefined where none runs. */
+  witness?(from: number, to: number): number | undefined;
   say?(line: string): void;
   /** Called with the name of each step as it starts; a test's recorder. */
   started?(name: string): void;
@@ -454,6 +457,8 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
         if (worked !== undefined) say(`[loop] in it the main thread worked ${seconds(worked)} and waited ${seconds(at - lastAt - worked)}${waitsNow === undefined || lastWaits === undefined ? "" : `; this process read ${waitsNow.diskPages - lastWaits.diskPages} pages from the disk and was taken off a processor ${waitsNow.takenOff - lastWaits.takenOff} times`}`);
         // A second or more the named steps don't account for: where the code was, by the points passed.
         if (late - namedMs >= SAY_MS) {
+          const lost = o.witness?.(lastAt + TICK_MS, at);
+          if (lost !== undefined) say(`[loop] the witness of a block of ${seconds(late)} with ${seconds(late - namedMs)} unnamed: it lost ${seconds(Math.min(lost, late))}`);
           const line = pointsLine(lastAt, at);
           if (line !== undefined) say(line);
         }
@@ -512,6 +517,7 @@ const shared = createLoopWatch({
   // Fractions of a millisecond, so a step of a few microseconds adds up in its tally.
   now: () => performance.timeOrigin + performance.now(),
   ...mainReadings(),
+  witness: (from, to) => witness?.lost(from, to),
   started: (name) => { for (const l of listeners) l(name); },
   counted: (name) => { for (const l of countListeners) l(name); },
   say: sayShared,
@@ -540,12 +546,14 @@ export function observeCounts(listener: (name: string) => void): () => void {
   return () => { countListeners.delete(listener); };
 }
 let timer: ReturnType<typeof setInterval> | undefined;
+let witness: LoopWitness | undefined;
 
 /** The engine's own watch: a tick every 250 ms, once per process. It belongs to the call that started it: that call gets
  *  its stop, and a call while it runs gets a stop that does nothing, so a test process that started a daemon and stopped it
  *  prints no `[loop]` line for its own waits afterwards. */
 export function startLoopWatch(): () => void {
   if (timer !== undefined) return () => {};
+  if (process.env.MOSS_LOOP_WITNESS === "1") witness = startLoopWitness();
   shared.reset();
   const mine = setInterval(() => shared.tick(), TICK_MS);
   mine.unref?.();
@@ -556,6 +564,8 @@ export function startLoopWatch(): () => void {
     if (timer !== mine) return;
     clearInterval(mine);
     timer = undefined;
+    witness?.stop();
+    witness = undefined;
     shared.stopSummary();
     shared.sayRecords();
     sayShared(syncClockLine());

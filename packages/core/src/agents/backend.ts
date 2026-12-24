@@ -103,6 +103,8 @@ type UsesResult = { ok: true; env: Record<string, string> } | { ok: false; found
 export interface AcpStartSpec extends AgentStartSpec {
   importHistory?: import("./acp/outside").OutsideHistory;
   background?: import("./background").AgentBackground;
+  /** The session is a chat (`agents/chat.ts`): what it may reach. */
+  chat?: import("./chat").ChatPlaces;
   coordinating?: boolean;
   /** The session's memory folder, there and as it really is, for MOSS's coding agent in a session the person opened: the one folder of the
    *  MOSS home it reads and writes. None: the runtime keeps no memory for it. */

@@ -34,6 +34,7 @@ export const S = {
   keepAwake: "Keep awake",
   keepAwakeTitle: "It doesn't go to sleep until you archive this session or turn this off. Closing a laptop still puts it to sleep.",
   outputs: "Outputs",
+  outputsAway: (computer: string) => `${computer} can't be reached now: newer files may be missing.`,
   outputKind: { page: "Page", file: "File", image: "Image" } as const,
   showMore: (count: number) => n(count, "Show 1 more", "Show # more"),
   changes: "Changes",

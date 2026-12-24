@@ -42,6 +42,7 @@ import * as panelTerminalClient from "../../panel-terminal/client/index";
 import { FEED } from "../../panel-terminal/gallery/fixtures";
 import panelManifest from "../../panel/moss.json";
 import * as panelClient from "../../panel/client/index";
+import { FILES as LIBRARY_FILES, NOW as LIBRARY_NOW, previewOf as libraryPreview, textOf as libraryText } from "../../panel/gallery/library-fixtures";
 import { SESSION as SESSION_COLUMN, TASK_INSIDE, TASKS } from "../../panel/gallery/fixtures";
 import pluginIndexManifest from "../../plugin-index/moss.json";
 import * as pluginIndexClient from "../../plugin-index/client/index";
@@ -110,6 +111,9 @@ export const BUNDLED: { pluginId: string; capabilities: string[]; entries: UiEnt
   entries: entriesOf(`moss/${p.dir}`, p.manifest),
   client: p.client,
 }));
+
+/** The library's sample files, at the world's own time. */
+const LIBRARY = LIBRARY_FILES.map((f) => ({ ...f, at: f.at - LIBRARY_NOW + NOW }));
 
 // -------------------------------------------------------------------------------------------------
 // In flight
@@ -239,7 +243,10 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
   for (const it of items) {
     switch (it.kind) {
       case "user":
-        push("user_message", it.at, { text: it.text, ...(it.device ? { device: it.device.id } : {}) });
+        push("user_message", it.at, {
+          text: it.text, ...(it.device ? { device: it.device.id } : {}),
+          ...(it.attachments ? { files: it.attachments.filter((a) => a.kind === "file").map(({ n, path }) => ({ n, path })), images: it.attachments.filter((a) => a.kind === "image").map(({ n, path }) => ({ n, path })) } : {}),
+        });
         break;
       case "bot":
         push("assistant_message", it.at, { text: it.text });
@@ -297,7 +304,7 @@ export interface WorldOptions {
   /** Each session's transcript, and whether its turn is still going. */
   transcripts?: Record<string, { items: readonly ConversationItem[]; running?: boolean }>;
   /** What the sessions' agent (Codex) can do beside a session, as `agent.backends` says it: with none the window offers neither. */
-  beside?: { branches: "answer" | "end"; sideChats?: true };
+  beside?: { branches: "answer" | "end"; sideChats?: true; /** Which agent: Codex, or this one. */ id?: string };
   /** Cards waiting now. */
   cards?: CardMeta[];
   /** What each of these sessions waits for, instead of its usual. */
@@ -412,6 +419,9 @@ const coreHandlers: Handlers = {
     const matching = ARCHIVED.filter((s) => !query || (s.title ?? "").toLowerCase().includes(query.toLowerCase()));
     return { sessions: matching, more: false };
   },
+  "library.list": ({ query, kinds, from }) => ({ items: LIBRARY.filter((f) => from !== "own" && (!query || f.name.includes(query)) && (!kinds || kinds.includes(f.kind))), more: false, asking: false }),
+  "library.preview": ({ id }) => libraryPreview(LIBRARY.find((f) => f.id === id)!),
+  "library.read": ({ id }) => { const f = LIBRARY.find((x) => x.id === id)!; return { name: f.name, ...(libraryText(f.name) === undefined ? {} : { text: libraryText(f.name)! }) }; },
   "archive.history": ({ id }) => ({ events: id === "w-1" ? ARCHIVE_HISTORY : [] }),
 };
 
@@ -465,7 +475,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
       const handler = (method === "account.status" && options.accountName !== undefined
         ? () => ({ signedIn: true, provider: "email", user: { id: "u1", name: options.accountName } })
         : method === "agent.backends" && options.beside !== undefined
-          ? () => ({ backends: [{ id: "Codex", name: "Codex", computers: [], ...options.beside }] })
+          ? () => ({ backends: [{ id: "Codex", name: options.beside!.id ?? "Codex", computers: [], ...options.beside }] })
         : method === "session.diff" && options.changes !== undefined ? () => ({ ...(coreHandlers[method]!({}) as object), files: options.changes, notice: undefined })
         : method === "session.pins" ? (p: unknown) => ({ pins: (events((p as { id: string }).id) as { type: string; seq: number; ts: number; text?: string }[]).filter((e) => e.type === "assistant_message" && options.pins?.some((t) => e.text!.startsWith(t)) === true).map((e) => ({ seq: e.seq, at: e.ts, text: e.text!.split("\n")[0]! })) })
         : method === "session.nextMessages" ? () => ({ messages: options.nextMessages ?? [] })
