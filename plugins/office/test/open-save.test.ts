@@ -41,6 +41,8 @@ class FakeCraft {
   refuseClose = false;
   /** An editor that says a document is clean only in its list, never by a `dirty` event (nothing says it after a save). */
   quiet = false;
+  /** Done once, when the editor has written down what it holds and its answer is still on the way. */
+  meanwhile?: () => void;
   #next = 1;
   constructor(readonly app: OfficeApp, readonly canvas: HTMLCanvasElement) {
     this.add("Untitled", "blank");
@@ -132,10 +134,18 @@ class FakeCraft {
       if (method === "window.activate" && a === "gridcraft") return void (this.active = Number(params.window));
       throw new Error(`unknown method ${method}`);
     };
+    /** The answer as it was when it was asked for, whatever comes before it arrives. */
+    const said = async <T>(answer: Promise<T>): Promise<T> => {
+      const is = await answer, then = this.meanwhile;
+      this.meanwhile = undefined;
+      then?.();
+      return is;
+    };
     return {
-      execute, request,
+      execute: (c: string, p?: Record<string, unknown>) => (c === "view.switchWindows" && p?.id === undefined ? said(execute(c, p)) : execute(c, p)),
+      request: (m: string, p?: Record<string, unknown>) => (m === "window.list" ? said(request(m, p)) : request(m, p)),
       commands: async () => [],
-      docInspect: async () => (a === "deckcraft" && this.docs.length === 0 ? Promise.reject(new Error("no presentation is open")) : a === "deckcraft" ? { path: this.shown?.content === "blank" ? null : this.shown?.title ?? null, dirty: this.shown?.dirty ?? false } : { path: null, dirty: this.shown?.dirty ?? false, text: this.shown?.content ?? "" }),
+      docInspect: () => said((async () => (a === "deckcraft" && this.docs.length === 0 ? Promise.reject(new Error("no presentation is open")) : a === "deckcraft" ? { path: this.shown?.content === "blank" ? null : this.shown?.title ?? null, dirty: this.shown?.dirty ?? false } : { path: null, dirty: this.shown?.dirty ?? false, text: this.shown?.content ?? "" }))()),
       uiInspect: async () => ({ documents: this.docs.map((d) => ({ title: d.title, dirty: d.dirty, path: d.content === "blank" ? null : d.title })) }),
       screenshot: async () => ({}),
     };
@@ -258,6 +268,14 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect((await w.ctl.save(true)).saved).toBe(true);
       expect(textOf(w.fs.store.get(A))).toBe("A-original+edit+more");
       expect(w.fs.store.get(B)).toEqual(b0);
+    });
+
+    test("a change made while the editor is asked what it holds is unsaved, though the answer still calls the document clean", async () => {
+      const w = await world(appId, { [A]: a0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.meanwhile = () => w.craft.edit("+typed");
+      await w.editor.bindActive(`A.${ext}`);
+      expect([w.craft.meanwhile === undefined, w.craft.shown.dirty, w.editor.dirty, w.ctl.view.dirty]).toEqual([true, true, true, true]);
     });
 
     test("the person's save key is the panel's Save: the file is written, and the editor never sees the key", async () => {

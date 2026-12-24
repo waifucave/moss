@@ -165,6 +165,7 @@ export class Editor implements EditorLike {
     });
     c.addEventListener(`${id}:dirty`, (e) => {
       this.dirty = ((e as CustomEvent).detail as { dirty?: unknown } | undefined)?.dirty === true;
+      this.#heard++;
       this.#tell();
     });
     c.addEventListener(`${id}:save`, (e) => this.#onSave((e as CustomEvent).detail));
@@ -298,10 +299,18 @@ export class Editor implements EditorLike {
     return within(fn.apply(api, args), Math.max(500, ms), `${this.app.title}: ${method}`);
   }
 
+  /** How many times the editor said by an event whether the shown document is changed. */
+  #heard = 0;
+
   async #snapshot(ms = SNAPSHOT_MS): Promise<Snapshot> {
-    const s = await readSnapshot(this.app.id, (method, args) => this.#askWithin(method, args, ms));
-    this.#syncDirty(s);
-    return s;
+    for (let again = 2; ; again--) {
+      const heard = this.#heard;
+      const s = await readSnapshot(this.app.id, (method, args) => this.#askWithin(method, args, ms));
+      // An event that came while the answer was on its way is the newer word: a change the person made just then would read as saved, and
+      // the editor says "changed" once only. So it is asked again.
+      if (heard === this.#heard) this.#syncDirty(s);
+      if (heard === this.#heard || again === 0) return s;
+    }
   }
 
   /** The panel's unsaved state is the shown document's, as the editor's own list says it: a `dirty` event only says the last
