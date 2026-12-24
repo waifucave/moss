@@ -1,0 +1,44 @@
+name: queue red
+
+# A landing in main's queue that is red already is said to be red at once: when a job the `gate` of ci.yml needs has failed, the rest of that group's ci.yml
+# run is ended, and `gate` (which waits for every job) says red within a few minutes, naming the job, instead of when the slowest job is through.
+# scripts/ci/queue-red.ts says what counts; it decides nothing and starts nothing. The queue alone: a push, a pull request and a lane's own run are never
+# looked at. This is in no gate: when it can't read the run, the queue reports as it did before.
+on:
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: queue-red-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  watch:
+    name: queue red
+    runs-on: ubuntu-24.04
+    # As long as the longest group's run can take; it ends with the run.
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            .github/workflows
+            .bun-version
+          sparse-checkout-cone-mode: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: End the group's run once it is red
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: bun scripts/ci/queue-red.ts --repo "$REPO" --sha "$SHA"
