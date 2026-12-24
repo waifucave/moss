@@ -350,8 +350,11 @@ export class GroupKeeper {
    *  True when this computer moved. */
   async #together(peer: string, theirs: GroupInfo): Promise<boolean> {
     const mine = this.#o.registry.group();
-    if (theirs.group === null || mine?.id === theirs.group || mine?.pendingCreate || mine?.pendingJoin || this.#o.oneGroup?.pairing() === true) return false;
-    if (mine) {
+    if (theirs.group === null || mine?.id === theirs.group || this.#o.oneGroup?.pairing() === true) return false;
+    // This one's own record never got to the service (it was out of reach, or whoever let this one in had moved on by then): it joins
+    // the other's, and only then lets its own go.
+    const waiting = mine?.pendingCreate !== undefined || mine?.pendingJoin !== undefined;
+    if (mine && !waiting) {
       const theyLeft = theirs.left?.includes(mine.id) === true;
       const weLeft = this.#o.registry.groupsLeftFor().includes(theirs.group);
       if (weLeft && !theyLeft) return false;
@@ -377,7 +380,14 @@ export class GroupKeeper {
       await this.#o.store.delete(groupKeyRef(theirs.group));
       throw err;
     }
-    if (this.#o.registry.group() !== undefined) return true;
+    const now = this.#o.registry.group();
+    if (now !== undefined) {
+      // Another one was set here meanwhile (a pairing's): it is kept.
+      if (!waiting || now.id !== mine!.id || (now.pendingCreate === undefined && now.pendingJoin === undefined)) return true;
+      this.#o.registry.leaveGroup("removed");
+      await this.#o.store.delete(groupKeyRef(now.id));
+      if (this.#o.registry.group() !== undefined) return true;
+    }
     this.#o.registry.setGroup({ id: theirs.group, joinedAt: this.#o.clock.now(), ownKey: own, members: { [peer]: { key: admit.by, since: this.#o.clock.now() } } });
     this.#o.onChanged?.();
     await this.#readQuiet();

@@ -417,7 +417,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       requireUser(ctx, "add a device");
       const d = deps.oneGroup?.removedHere().find((x) => x.id === p.id);
       if (!d) throw new MethodError(ERR.NOT_FOUND, `no removed device ${p.id}`);
-      return confirmed(ctx, () => { deps.oneGroup!.addBack(p.id); }, changeCard("device-add", verbs("Add", "Don't add"), "Add this device back?", undefined, [
+      return confirmed(ctx, () => { deps.oneGroup!.addBack(p.id); }, changeCard("device-add", verbs("Add", "Don't add"), "Add this device back?", "It was removed on this environment alone. Your others have it.", [
         { label: "The device", value: d.name, name: true }, { label: "What it is", value: deviceKindWords(d.kind) },
       ], undefined, { thisOnly: true }));
     }),

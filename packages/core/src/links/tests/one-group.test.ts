@@ -27,10 +27,10 @@ afterEach(async () => {
   stops = [];
 });
 
-async function waitFor(cond: () => boolean, what = "it", ms = 10_000): Promise<void> {
+async function waitFor(cond: () => boolean, what: string | (() => string) = "it", ms = 10_000): Promise<void> {
   const end = Date.now() + ms;
   while (!cond()) {
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    if (Date.now() > end) throw new Error(`timed out waiting for ${typeof what === "string" ? what : what()}`);
     await Bun.sleep(20);
   }
 }
@@ -166,7 +166,23 @@ for (const service of [false, true]) {
       await pair(b, c);
       await allList([a, b, c, d], ["Studio", "Laptop", "Server", "Office"]);
       expect([a, b, c, d].flatMap((x) => x.broker.cards())).toEqual([]);
-      if (hs) await waitFor(() => new Set([a, b, c, d].map((x) => x.links.registry.group()?.id)).size === 1, "one record at the handshake");
+      if (hs) await waitFor(() => new Set([a, b, c, d].map((x) => x.links.registry.group()?.id)).size === 1, () => `one record at the handshake: ${JSON.stringify([a, b, c, d].map((x) => [x.name, x.links.registry.group(), x.links.registry.groupsLeftFor()]))}`);
+    }, 40_000);
+
+    if (service) test("one whose join of a record never got through comes in with the others", async () => {
+      const { ds: [a, b, c] } = await start("Studio", "Laptop", "Server");
+      await pair(a, b);
+      await pair(a, c);
+      await allList([a, b, c], ["Studio", "Laptop", "Server"]);
+      const ids = () => new Set([a, b, c].map((x) => x.links.registry.group()?.id));
+      await waitFor(() => ids().size === 1 && !ids().has(undefined), "one record at the handshake");
+      // Whoever let Server into another record had moved on before its join got there: it waits on a record nobody else is on.
+      const own = c.links.registry.group()!;
+      await c.links.groups!.leave();
+      c.links.registry.setGroup({ id: "gone-record", joinedAt: own.joinedAt, ownKey: own.ownKey, members: {}, pendingJoin: { key: own.ownKey, t: clock.now(), sig: "x", by: "x", bysig: "x" } });
+      await c.links.groups!.exchange(idOf(a)).catch(() => undefined);
+      await b.links.groups!.exchange(idOf(c)).catch(() => undefined);
+      await waitFor(() => ids().size === 1 && c.links.registry.group()?.pendingJoin === undefined, "Server back on the others' record");
     }, 40_000);
 
     test("a device nobody confirmed is refused", async () => {
