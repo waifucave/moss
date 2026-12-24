@@ -92,6 +92,7 @@ export const S = {
   chatNoCommands: "Chats can't run commands on Windows yet. A session in a folder can.",
   runsOn: "Runs on",
   environmentPill: (name: string) => `Runs on ${name}`,
+  levelPill: (level: string) => `Permission mode: ${level}`,
   thisEnvironment: "This environment",
   environmentOff: "Off",
   addEnvironment: "Add an environment",

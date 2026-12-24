@@ -20,6 +20,7 @@ import {
   user,
   APPROVAL_PENDING,
   APPROVAL_STATES,
+  AWAY_EDIT,
   NO_INTERNET,
   NO_INTERNET_CARD,
   CONNECTOR_CARD,
@@ -262,6 +263,13 @@ export const stories: Story[] = [
     title: "An approval waiting for the user",
     notes: "Every word inside the card is a sealed frame the core draws; the plugin only places them.",
     render: () => <View items={APPROVAL_PENDING} turn={{ running: true, phase: "waiting" }} />,
+  },
+  {
+    id: "conversation/approval-away",
+    height: 640,
+    title: "An approval of a session whose environment can't be reached",
+    notes: "It stays, and says so over its answers, before anyone presses.",
+    render: () => <View items={AWAY_EDIT} turn={{ running: true, phase: "waiting" }} />,
   },
   {
     id: "conversation/approval-states",
