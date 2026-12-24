@@ -753,6 +753,10 @@
       "pluginHost.fetchCredit",
       "pluginHost.fetchSend",
       "pluginHost.log",
+      "pluginHost.socketClose",
+      "pluginHost.socketOpen",
+      "pluginHost.socketRead",
+      "pluginHost.socketSend",
       "pluginHost.state",
       "pluginHost.unwatch",
       "protocol.hello"
@@ -765,6 +769,9 @@
       "pluginHost.fetchBody",
       "pluginHost.fetchSendCredit",
       "pluginHost.invoke",
+      "pluginHost.socketClosed",
+      "pluginHost.socketMessage",
+      "pluginHost.socketSent",
       "pluginHost.start",
       "pluginHost.stop"
     ]
