@@ -142,6 +142,13 @@ function Switch({ on, label, onSwitch }: { on: boolean; label: string; onSwitch:
   return <button type="button" role="switch" aria-checked={on} aria-label={label} className="cl-session__switch" onClick={() => onSwitch(!on)}><span className="cl-session__knob" /></button>;
 }
 
+/** A connector's own picture; its first letter when it has none, or none that loads. */
+function ConnectorTile({ name, picture }: { name: string; picture: string | undefined }) {
+  const [failed, setFailed] = useState<string | undefined>(undefined);
+  if (picture !== undefined && failed !== picture) return <img className="cl-session__tile" data-picture="" src={picture} alt="" onError={() => setFailed(picture)} />;
+  return <span className="cl-session__tile" aria-hidden="true">{[...name][0]?.toUpperCase()}</span>;
+}
+
 export function SessionView(props: SessionViewProps) {
   const { kind = "coding", agents, outputs } = props;
   // A bot's tab and a side thread are slim: whatever the host passes, they never show a folder's things.
@@ -239,7 +246,7 @@ export function SessionView(props: SessionViewProps) {
           <Some items={connectors.items} few={FEW} row={(c) => (
             <li key={c.plugin} className="cl-session__connector" data-off={c.off || undefined}>
               <button type="button" className="cl-session__row" onClick={() => connectors.onOpen?.(c.plugin)} title={c.name}>
-                <span className="cl-session__tile" aria-hidden="true">{[...c.name][0]?.toUpperCase()}</span>
+                <ConnectorTile name={c.name} picture={c.icon ? `/_icon/${encodeURIComponent(c.plugin)}` : undefined} />
                 <span className="cl-session__name">{c.name}</span>
                 {c.needSignIn && !c.off && !(c.canSignIn && connectors.onSignIn) && <span className="cl-session__meta" data-status="needs-you">{S.signIn}</span>}
               </button>

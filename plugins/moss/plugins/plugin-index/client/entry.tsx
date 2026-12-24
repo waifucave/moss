@@ -7,7 +7,7 @@ import { useCore, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import { type CoreAnswers, type TypedCore, typedCore } from "./core-answers";
 import type { IndexEntryView, IndexView, PluginDetail, PluginSummary } from "@waifucave/moss-plugin-sdk";
 import { plain } from "./local";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Add } from "./Add";
 import { WithMenu } from "./controls";
 import { IconBack, IconMore } from "./icons";
@@ -331,6 +331,8 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   const [connected, setConnected] = useKept<string[]>("plugins.connected", () => []);
   const [connecting, setConnecting] = useState<Record<string, "asking" | "sent">>({});
   const [connectFailed, setConnectFailed] = useState<Record<string, string>>({});
+  /** The OK card of each "Connect" pressed here: what its yes couldn't do is said at that connector. */
+  const pressedCards = useRef(new Map<string, string>());
   const [signIns, setSignIns] = useState<Record<string, { index: number; state: string }>>({});
 
   // What is installed: `plugin.list` alone, never a call per plugin.
@@ -458,7 +460,9 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
       if (note === undefined) return;
       const shown: DetailStatus = { tone: "danger", text: note };
       const change = String(e.change ?? "");
-      if (change === "plugin-update") setUpdateStatus(shown);
+      const connector = pressedCards.current.get(String(e.card ?? ""));
+      if (connector !== undefined) setConnectFailed((all) => ({ ...all, [connector]: S.failed(note) }));
+      else if (change === "plugin-update") setUpdateStatus(shown);
       else if (change === "plugin-index-remove") setIndexStatus(shown);
       else if (change === "dev-folder") {
         setAddStatus(shown);
@@ -509,13 +513,14 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
 
   const popular = known.map((c): PopularPlugin => {
     const plugin = c.plugin;
-    const at = plugin === undefined ? undefined : installed?.find((p) => p.id === plugin)?.state;
+    const row = plugin === undefined ? undefined : installed?.find((p) => p.id === plugin);
+    const at = row?.state;
     const sign = plugin === undefined ? undefined : signIns[plugin]?.state;
     const step = connecting[c.id] !== undefined ? "asking" : plugin === undefined ? undefined : at === "found" ? "ok"
       : sign === undefined || sign === "signed-in" || at !== "running" ? "added" : sign === "refreshing" ? "signing-in" : "sign-in";
     return {
       id: c.id, name: c.name, about: c.about, site: new URL(c.address).host,
-      ...(c.limit !== undefined ? { limit: c.limit } : {}), ...(plugin !== undefined ? { plugin } : {}), ...(step !== undefined ? { step } : {}),
+      ...(c.limit !== undefined ? { limit: c.limit } : {}), ...(plugin !== undefined ? { plugin } : {}), ...(typeof row?.icon === "object" ? { icon: row.icon.url } : {}), ...(step !== undefined ? { step } : {}),
       ...(connectFailed[c.id] !== undefined ? { failed: connectFailed[c.id]! } : {}),
     };
   });
@@ -530,7 +535,8 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     if (!core || c === undefined) return;
     const step = (to?: "asking" | "sent") => setConnecting(({ [id]: _, ...others }) => (to === undefined ? others : { ...others, [id]: to }));
     step("asking");
-    onKnown(id, () => core.call("plugin.install", { source: { from: "wrap", kind: "mcp-url", value: c.address } }).then((r) => {
+    onKnown(id, () => core.call("plugin.install", { source: { from: "wrap", kind: "mcp-url", value: c.address }, ...(c.access === "sign-in" ? { connect: true } : {}) }).then((r) => {
+      if (r.card !== undefined) pressedCards.current.set(r.card, id);
       setConnected((all) => [...all.filter((x) => x !== r.id), r.id]);
       step("sent");
     }), step);

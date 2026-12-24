@@ -99,6 +99,8 @@ export interface PopularPlugin {
   about: string;
   /** The host of its maker's address. */
   site: string;
+  /** Its server's own picture, once it is connected; until then, and when it doesn't load, its first letter. */
+  icon?: string;
   /** What has to be so at the maker's first. */
   limit?: string;
   /** The plugin it is added as. */

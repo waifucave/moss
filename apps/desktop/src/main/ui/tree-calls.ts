@@ -569,7 +569,7 @@ export function pageParams(method: string, params: unknown, part: string, tokens
       return path === undefined ? { why: "a folder comes from the folder picker (ui.pick), not from the page" } : { params: { source: { from: "folder", path } } };
     }
     case "wrap": {
-      if (typeof src.kind === "string" && TEXT_WRAPS.has(src.kind)) return { params: { source: src } };
+      if (typeof src.kind === "string" && TEXT_WRAPS.has(src.kind)) return { params: { source: src, ...(p.connect === true ? { connect: true } : {}) } };
       if (typeof src.kind === "string" && PATH_WRAPS.has(src.kind)) {
         const path = tokens.redeem(src.value, part, "plugin.install");
         return path === undefined ? { why: "a folder comes from the folder picker (ui.pick), not from the page" } : { params: { source: { from: "wrap", kind: src.kind, value: path } } };

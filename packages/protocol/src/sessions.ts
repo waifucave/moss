@@ -986,6 +986,10 @@ export const SESSIONS_METHODS = {
         canSignIn: z.literal(true).optional(),
         /** Turned off for this session. */
         off: z.literal(true).optional(),
+        /** It has a picture of its own, which the app serves by the plugin's id. */
+        icon: z.literal(true).optional(),
+        /** The names its servers' tools go by (`mcp__<name>__…`). */
+        servers: z.array(utf16(64, 1)).max(32).optional(),
       })).max(100).optional(),
     }),
     doc: "How many plugin MCP servers a session gets, and how many of them belong to a plugin with a sign-in that isn't signed in; and which plugins those are, by name.",

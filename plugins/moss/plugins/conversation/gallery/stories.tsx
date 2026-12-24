@@ -63,6 +63,8 @@ import {
   longConversation,
   openuiBlock,
   thinking,
+  CONNECTOR_PICTURE,
+  CONNECTOR_STEPS,
 } from "./fixtures";
 import { mockRuntime } from "./mock-runtime";
 import type { Story } from "./story";
@@ -218,6 +220,12 @@ export const stories: Story[] = [
     render: () => (
       <View items={TOOLS} turn={{ running: true, phase: "working" }} initialExpanded={TOOLS_OPEN} renderToolResult={blenderResult} />
     ),
+  },
+  {
+    id: "conversation/connector-steps",
+    title: "A connector's steps",
+    notes: "The picture is the one the connector's own server gave (a made-up one here), in the run's row and in its steps; the second connector has none, so its steps keep the drawing.",
+    render: () => <View items={CONNECTOR_STEPS} initialExpanded={[CONNECTOR_STEPS[1]!.id]} connectors={{ "mcp-notes-notes": CONNECTOR_PICTURE }} />,
   },
   {
     id: "conversation/approval",

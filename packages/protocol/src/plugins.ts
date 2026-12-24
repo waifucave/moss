@@ -660,7 +660,11 @@ export const PLUGINS_METHODS = {
      *  that card; no install is its OK. */
     name: "plugin.install", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, capability: "plugins.install",
     chat: { action: "plugin.install" },
-    params: z.object({ source: InstallSource }),
+    params: z.object({
+      source: InstallSource,
+      /** "Connect" on a connector of `plugin.connector.list`: once the person said yes, its maker's sign-in opens in their browser by itself. */
+      connect: z.literal(true).optional(),
+    }),
     /** A layer installs from an index or npm only, never a folder on disk or a wrapped item (#179's review, check 2). */
     roleParams: { layer: z.object({ source: z.discriminatedUnion("from", [IndexSource, NpmSource]) }) },
     /** `more`: the other plugins one wrapped MCP config made (one per server), each with its own OK card. */
@@ -1309,6 +1313,6 @@ export const PLUGINS_EVENTS = {
   pluginCardNote: defineEvent({
     type: "plugin_card_note", owner: "B", roles: ["app", "cli", "layer"], capability: "plugins.watch", schema: PluginCardNoteEvent,
     fixture: { type: "plugin_card_note", ts: 1781270000000, card: "card_0a1b2c3d", change: "dev-folder", note: "This folder's 24 hours had already ended; add it again from Plugins › Add." },
-    doc: "A yes on a plugin change card (a removal, an update, an index, a development folder) couldn't do what the card asked: why, for that card. A layer gets it only with `plugins.watch` (the Plugins page).",
+    doc: "A yes on a plugin change card (a removal, an update, an index, a development folder, a connector whose sign-in follows) couldn't do what the card asked: why, for that card. A layer gets it only with `plugins.watch` (the Plugins page).",
   }),
 } as const;

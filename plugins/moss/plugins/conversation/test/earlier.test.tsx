@@ -109,8 +109,9 @@ test("near the top the page before comes by itself, and what is being read stays
 });
 
 test("a page that has come and isn't drawn yet isn't asked for again, however the reader scrolls meanwhile", async () => {
-  for (let steps = 0; steps < 16; steps++) {
-    const s = await open(300);
+  // The moments between the page's answer and its drawing, in turns of the microtask queue.
+  for (const steps of [1, 2, 3]) {
+    const s = await open(130);
     s.hold();
     await scrollTo(400);
     expect(s.waits()).toBe(1);

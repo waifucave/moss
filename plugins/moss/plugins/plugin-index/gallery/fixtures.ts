@@ -100,3 +100,6 @@ export const CONNECTORS = [
   connector("hugging-face", "Hugging Face", "https://huggingface.co/mcp?login", "Finds models, datasets, apps and papers on Hugging Face."),
   connector("todoist", "Todoist", "https://ai.todoist.net/mcp", "Reads, adds and finishes your Todoist tasks."),
 ];
+
+/** A made-up picture of a connector's own, as its server would give one: no maker's sign. */
+export const OWN_PICTURE = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#3a7d5c"/><circle cx="24" cy="26" r="10" fill="#f2efe4"/><path d="M14 50 34 30l16 20z" fill="#f2c14e"/></svg>');

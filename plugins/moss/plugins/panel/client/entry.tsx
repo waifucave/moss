@@ -34,7 +34,7 @@ interface Loaded {
   computers: ComputerView[];
   changes?: Changes;
   outputs?: { items: { id: string; name: string; kind: "page" | "file" | "image" }[]; more: number };
-  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; off?: boolean }[] };
+  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; icon?: true; off?: boolean }[] };
 }
 
 /** What of the session's row tells that its changes moved. */

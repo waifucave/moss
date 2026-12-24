@@ -392,6 +392,17 @@
   font-weight: var(--moss-font-weight-medium);
 }
 
+.cl-plugin-index__letter[data-picture] {
+  background: none;
+}
+
+.cl-plugin-index__letter > img {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--moss-radius-small);
+  object-fit: contain;
+}
+
 /* As in the rows above, the line under one stands from the words on. */
 .cl-plugin-index__known > .cl-plugin-index__text {
   box-sizing: border-box;

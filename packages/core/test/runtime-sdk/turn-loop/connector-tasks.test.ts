@@ -48,19 +48,20 @@ async function engine(server: CurrentServer, o: { home?: string; kind?: string; 
     taskStarted: (_s: string, id: string, info: any) => void running.set(id, info), taskEnded: (_s: string, id: string) => { running.delete(id); ended.push(id); },
   };
   let mcp: PluginMcp | undefined;
+  const introduced: { pluginId: string; server: string; info: unknown }[] = [];
   const file = join(home, "run", "connector-tasks.json");
   const tasks = new ConnectorTasks({
     file, now: o.now ?? Date.now, host: () => host as never, nameOf: () => "Notes", log: (l) => void lines.push(l), ask: (q) => mcp!.askAbout(q),
     card: (req, answered) => `card_${cards.push({ req, answered })}`, withdraw: () => {}, openPage: async (_s, url) => void pages.push(url),
   });
   const http = new HttpMcpOpener({ registry, settings: () => ({ account: {}, device: {} }), secrets: () => ({ get: async () => null }), fetch: pinnedFetch(), localFetch: pinnedFetch({}, { localNames: true }), log: (l) => void lines.push(l) });
-  mcp = new PluginMcp({ registry, host: { openMcp: async () => { throw new Error("no host servers"); } } as never, http, self: () => "Studio", log: (l) => void lines.push(l), tasks: () => tasks });
+  mcp = new PluginMcp({ registry, host: { openMcp: async () => { throw new Error("no host servers"); } } as never, http, self: () => "Studio", log: (l) => void lines.push(l), tasks: () => tasks, onIntroduced: (at) => void introduced.push(at) });
   const client = mcp;
   const close = () => { tasks.close(); client.close(); };
   ends.push(close);
   await client.refresh();
   return {
-    home, file, tasks, mcp: client, lines, told, events, running, ended, pages, cards, open, close, gone: () => { alive = false; }, away: (v: boolean) => { here = !v; }, stopped: () => watchers.forEach((fn) => fn({ id: "b_alpha", status: "stopped" })),
+    introduced, home, file, tasks, mcp: client, lines, told, events, running, ended, pages, cards, open, close, gone: () => { alive = false; }, away: (v: boolean) => { here = !v; }, stopped: () => watchers.forEach((fn) => fn({ id: "b_alpha", status: "stopped" })),
     tools: () => client.servers("bot")[0]?.tools.map((t) => t.name),
     call: async (tool: string, input: Record<string, unknown> = {}) => (await client.call({ server: "notes-tools-notes", tool, input, as, session: "b_alpha" } as never)).content.map((c) => (c as { text?: string }).text).join("\n"),
     kept: () => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as { v: number; tasks: Record<string, unknown>[] } : { v: 1, tasks: [] }),
@@ -94,6 +95,13 @@ describe("which protocol a server is spoken to in", () => {
     const e = await engine(s);
     expect(await e.call("quick")).toBe("quick here");
     expect(s.seen.some((x) => x.method === "initialize")).toBe(false);
+  });
+
+  test("each says who it is, in its own protocol's place, once it is listed", async () => {
+    for (const speaks of ["current", "older"] as const) {
+      const e = await engine(serve({ speaks }));
+      expect(e.introduced).toEqual([{ pluginId: "notes-tools", server: "notes", info: { name: speaks, version: "1", icons: [{ src: `https://${speaks}.example/icon.png` }] } }]);
+    }
   });
 
   test("header values: plain text as it is, anything else encoded; wrongly named ones are no tool", () => {

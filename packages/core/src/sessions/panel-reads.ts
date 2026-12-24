@@ -51,7 +51,7 @@ export interface SessionPanelDeps {
   /** A model tag's context window, when the catalog knows it. */
   contextWindowOf?(model: string): number | undefined;
   /** The plugin MCP servers a session gets, with whether each one's plugin waits for a sign-in. */
-  connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; off?: true }[] }>;
+  connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; off?: true; icon?: true; servers?: string[] }[] }>;
   /** The same read on the computer that keeps the session; none: it is kept here. */
   connectorsThere?(view: SessionView): Promise<unknown> | undefined;
   /** Starts the browser sign-in of a session's connector; rejects with a sentence. */

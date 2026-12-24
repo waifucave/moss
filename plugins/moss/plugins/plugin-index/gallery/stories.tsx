@@ -8,7 +8,7 @@ import { Indexes, Updates } from "../client/Manage";
 import { PluginIndex } from "../client/PluginIndex";
 import { S } from "../client/strings";
 import type { AddWay, InstallState, PopularPlugin } from "../client/types";
-import { CHOICE_SETTINGS, CONNECTORS, ENTRIES, INDEXES, INSTALLED, INSTALLED_LOG, INSTALLED_SETTINGS, installedDetail, NOW } from "./fixtures";
+import { CHOICE_SETTINGS, CONNECTORS, ENTRIES, INDEXES, INSTALLED, INSTALLED_LOG, INSTALLED_SETTINGS, installedDetail, NOW, OWN_PICTURE } from "./fixtures";
 import type { Story } from "./story";
 
 const noop = () => undefined;
@@ -55,7 +55,7 @@ export function InstalledDemo({ query = "" }: { query?: string }) {
 export function PopularDemo() {
   const steps: Record<string, Partial<PopularPlugin>> = {
     linear: { step: "ok", plugin: "linear" }, atlassian: { step: "sign-in", plugin: "atlassian" }, sentry: { step: "signing-in", plugin: "sentry" },
-    vercel: { step: "added", plugin: "vercel" }, cloudflare: { failed: S.failed("the network is away") },
+    vercel: { step: "added", plugin: "vercel", icon: OWN_PICTURE }, cloudflare: { failed: S.failed("the network is away") },
   };
   const popular = CONNECTORS.map((c): PopularPlugin => ({ id: c.id, name: c.name, about: c.about, site: new URL(c.address).host, ...(c.limit !== undefined ? { limit: c.limit } : {}), ...steps[c.id] }));
   return (
@@ -100,7 +100,7 @@ export const pluginIndexStories: Story[] = [
   ) },
   { id: "plugin-index/add-picked", title: "A folder chosen", notes: "The chosen folder's name and its Install; the card then asks for its OK.", width: 900, height: 1000, render: () => <AddDemo picked status={{ tone: "info", text: "Answer the card: it asks for the plugin's OK before it runs." }} /> },
   { id: "plugin-index/installed", title: "Installed plugins", notes: "What is installed, by what needs you, what is on and what is off; a plugin's parts are under it, not rows of their own.", width: 900, height: 900, render: () => <InstalledDemo /> },
-  { id: "plugin-index/popular", title: "Popular plugins, each step", notes: "The connectors MOSS knows by itself, each with its maker's address: to connect, waiting for its OK, its sign-in, the sign-in in the browser, one that is there, and one that didn't work.", width: 900, height: 620, render: () => <PopularDemo /> },
+  { id: "plugin-index/popular", title: "Popular plugins, each step", notes: "The connectors MOSS knows by itself, each with its maker's address: to connect, waiting for its OK, its sign-in, the sign-in in the browser, one that is there, with the picture its own server gave (a made-up one here), and one that didn't work.", width: 900, height: 620, render: () => <PopularDemo /> },
   { id: "plugin-index/popular-narrow", title: "Popular plugins, narrow", width: 620, height: 900, render: () => <PopularDemo /> },
   { id: "plugin-index/installed-search", title: "Installed plugins, searched", width: 900, height: 500, render: () => <InstalledDemo query="tar" /> },
   { id: "plugin-index/detail", title: "One plugin opened", notes: "Where it came from, what its OK lets it do, the tools it gives, its settings (a key only as saved, entered in the app's own key dialog) and its log.", width: 900, height: 1100, render: () => <DetailDemo id="tarot-panel" /> },

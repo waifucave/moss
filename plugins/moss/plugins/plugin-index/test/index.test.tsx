@@ -290,7 +290,7 @@ describe("the Plugins page: what is installed", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Connect site 0" }));
     await act(() => settle());
-    expect(core.calls.filter((c) => c.method === "plugin.install").map((c) => c.params)).toEqual([{ source: { from: "wrap", kind: "mcp-url", value: "https://mcp.site-0.example/mcp?login" } }]);
+    expect(core.calls.filter((c) => c.method === "plugin.install").map((c) => c.params)).toEqual([{ source: { from: "wrap", kind: "mcp-url", value: "https://mcp.site-0.example/mcp?login" }, connect: true }]);
     expect([known("site-0").dataset.step, known("site-0").textContent?.includes("Waiting for your OK"), screen.queryByRole("button", { name: /^Sign in/ })]).toEqual(["ok", true, null]);
     state = "running";
     await hear(core);
@@ -308,6 +308,34 @@ describe("the Plugins page: what is installed", () => {
     expect(core.calls.some((c) => c.method === "plugin.get" && (c.params as { id: string }).id === "mcp-site")).toBe(true);
     // Only what was connected here is asked for its sign-in, never each plugin of the list.
     expect(new Set(core.calls.filter((c) => c.method === "plugin.auth.list").map((c) => (c.params as { id: string }).id))).toEqual(new Set(["mcp-site"]));
+  });
+
+  /** The pictures asked for from now on: this world serves none, so each has failed already when it is looked for. */
+  const picturesTried = () => {
+    const tried: string[] = [], set = HTMLImageElement.prototype.setAttribute;
+    HTMLImageElement.prototype.setAttribute = function (name: string, value: string) { if (name === "src" && !tried.includes(value)) tried.push(value); set.call(this, name, value); };
+    return { tried, stop: () => { HTMLImageElement.prototype.setAttribute = set; } };
+  };
+
+  test("once it is connected its own picture stands where the letter was, and in the person's list; one that doesn't load leaves the letter", async () => {
+    const { tried, stop } = picturesTried();
+    await mount({}, "found", {
+      "plugin.connector.list": () => connectorsOf(2, { "site-0": "mcp-site" }) as never,
+      "plugin.list": () => ({ plugins: [{ ...INSTALLED[0]!, id: "mcp-site", name: "site 0", state: "running", children: [], icon: "mcp-site.png", treeHash: "sha256:a" }] as never, adultConfirmed: false }),
+    });
+    stop();
+    for (const img of document.querySelectorAll("img")) fireEvent.error(img);
+    // The one that isn't connected asks for none.
+    expect(tried).toEqual(["/_icon/mcp-site?v=sha256%3Aa"]);
+    expect(["site-0", "site-1"].map((id) => known(id).querySelector(".cl-plugin-index__letter")?.textContent)).toEqual(["S", "S"]);
+  });
+
+  test("a sign-in that didn't open after the yes says so at its connector", async () => {
+    const { core } = await mount({}, "found", { "plugin.connector.list": () => connectorsOf(1) as never, "plugin.install": () => ({ id: "mcp-site", state: "found", card: "card_7" }) as never });
+    fireEvent.click(screen.getByRole("button", { name: "Connect site 0" }));
+    await act(() => settle());
+    await act(async () => { core.emit("plugin_card_note", { type: "plugin_card_note", card: "card_7", change: "connector-sign-in", note: "Its sign-in service didn't answer. Try again later." } as never); await settle(); });
+    expect(within(known("site-0")).getByRole("alert").textContent).toBe("That didn't work: Its sign-in service didn't answer. Try again later.");
   });
 
   test("one that can't be added says why in its place, and can be tried again", async () => {

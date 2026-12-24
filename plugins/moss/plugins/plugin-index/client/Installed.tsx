@@ -161,8 +161,9 @@ export function popularFor(popular: readonly PopularPlugin[], query: string, kin
   return popular.filter((c) => q === "" || c.name.toLowerCase().includes(q) || c.about.toLowerCase().includes(q));
 }
 
-/** A connector MOSS knows by itself: a tile with its first letter (MOSS shows no maker's sign), what it is for, its maker's address and the one next step. */
+/** A connector MOSS knows by itself: a tile with its first letter, or its server's own picture once it is connected, what it is for, its maker's address and the one next step. */
 function Popular({ c, props }: { c: PopularPlugin; props: InstalledProps }) {
+  const [failed, setFailed] = useState<string | undefined>(undefined);
   const plugin = c.plugin;
   const next = c.step === undefined || c.step === "asking" ? (
     <button type="button" className="cl-plugin-index__button" aria-label={S.connectName(c.name)} disabled={c.step === "asking" || props.onConnect === undefined} onClick={() => props.onConnect?.(c.id)}>{S.connect}</button>
@@ -173,7 +174,9 @@ function Popular({ c, props }: { c: PopularPlugin; props: InstalledProps }) {
   );
   return (
     <li className="cl-plugin-index__known" data-connector={c.id} data-step={c.step}>
-      <span className="cl-plugin-index__letter" aria-hidden="true">{c.name.charAt(0).toUpperCase()}</span>
+      {c.icon !== undefined && failed !== c.icon
+        ? <span className="cl-plugin-index__letter" data-picture=""><img src={c.icon} alt="" onError={() => setFailed(c.icon)} /></span>
+        : <span className="cl-plugin-index__letter" aria-hidden="true">{c.name.charAt(0).toUpperCase()}</span>}
       <span className="cl-plugin-index__text">
         <span className="cl-plugin-index__first">
           <span className="cl-plugin-index__name">{c.name}{c.limit !== undefined && <HelpMark text={c.limit} />}</span>

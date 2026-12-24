@@ -1716,6 +1716,14 @@
   height: 16px;
 }
 
+/* A connector's own picture in the drawing's place. */
+.cl-conv-tools__connector {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: contain;
+}
+
 /* A theme can add the hint and result to a run. */
 .cl-conv-tools__detail,
 .cl-conv-tools__meta {
