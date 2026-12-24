@@ -1188,17 +1188,52 @@ public actor FakeEngineClient: EngineClient {
     /// Bytes a test stages for `replyFile`, keyed `"session#seq#n"`.
     public var replyFileBytes: [String: Data] = [:]
     public private(set) var replyFileRequests: [(session: String, seq: Int64, n: Int)] = []
-    public func replyFile(session: String, seq: Int64, n: Int) async throws -> Data {
-        try await maybeFail()
-        replyFileRequests.append((session, seq, n))
-        return replyFileBytes["\(session)#\(seq)#\(n)"] ?? Data("file \(n)".utf8)
-    }
     public private(set) var attachedRequests: [(session: String, seq: Int64, file: String)] = []
-    public func attachedFile(session: String, seq: Int64, file: String) async throws -> Data {
+    /// What a file of the library's list is; a test stages it. `pieceSize`: how much one answer brings.
+    public var libraryBytes: [String: Data] = [:]
+    public var pieceSize = 512 * 1024
+    public func setPieces(_ size: Int) { pieceSize = size }
+    public func setLibraryBytes(_ id: String, _ data: Data) { libraryBytes[id] = data }
+    /// Tests: every file says it is so large.
+    private var said: Int64?
+    public func setSizes(_ size: Int64?) { said = size }
+    public private(set) var pieces: [(at: FileAt, offset: Int64)] = []
+    public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece {
         try await maybeFail()
-        attachedRequests.append((session, seq, file))
-        if keptStates[file]?.state == .deleted { throw EnvironmentRefused(words: "The file was deleted from the library.") }
-        return Data("attached".utf8)
+        pieces.append((at, offset))
+        let data: Data
+        switch at {
+        case .reply(let session, let seq, let n):
+            if offset == 0 { replyFileRequests.append((session, seq, n)) }
+            data = replyFileBytes["\(session)#\(seq)#\(n)"] ?? Data("file \(n)".utf8)
+        case .attached(let session, let seq, let file):
+            if offset == 0 { attachedRequests.append((session, seq, file)) }
+            if keptStates[file]?.state == .deleted { throw EnvironmentRefused(words: "The file was deleted from the library.") }
+            data = Data("attached".utf8)
+        case .library(let id): data = libraryBytes[id] ?? Data("library \(id)".utf8)
+        }
+        let from = min(Int(offset), data.count), to = min(from + pieceSize, data.count)
+        return FilePiece(size: said ?? Int64(data.count), bytes: data.subdata(in: from..<to), next: to < data.count ? Int64(to) : nil)
+    }
+    public var libraryItems = SampleData.libraryItems
+    public private(set) var removed: [[String]] = []
+    /// The next so many answers come before the list was made: nothing in them, and it is still looked for.
+    private var libraryLooks = 0
+    public func setLibraryLooks(_ n: Int) { libraryLooks = n }
+    public func setLibrary(_ items: [LibraryItem]) { libraryItems = items }
+    public func library(_ query: String, cursor: String?) async throws -> LibraryPage {
+        try await maybeFail()
+        if libraryLooks > 0 { libraryLooks -= 1; return LibraryPage(items: [], next: nil, asking: true) }
+        let words = query.lowercased().split(separator: " ")
+        let all = libraryItems.filter { i in words.allSatisfy { i.name.lowercased().contains($0) } }, from = cursor.flatMap(Int.init) ?? 0, to = min(from + 60, all.count)
+        return LibraryPage(items: Array(all[min(from, to)..<to]), next: to < all.count ? String(to) : nil)
+    }
+    public func librarySpace() async throws -> LibrarySpace { try await maybeFail(); return LibrarySpace(on: "Studio", bytes: 1_240_000_000, waiting: 2) }
+    public func removeFromLibrary(_ files: [String]) async throws {
+        try await maybeFail()
+        removed.append(files)
+        libraryItems.removeAll { !$0.kept.isEmpty && Set($0.kept).isSubset(of: files) }
+        for f in files { keptStates[f] = KeptFile(id: f, state: .deleted) }
     }
     public private(set) var botsCreated: [(name: String, model: String?)] = []
     public func newBotOptions() async throws -> NewBotOptions {
@@ -1248,14 +1283,24 @@ public actor FakeEngineClient: EngineClient {
 
     /// How many times the tabs were listed.
     public private(set) var watchableCalls = 0
-    public func watchableTabs() async throws -> [ViewableTab] {
+    /// The environments the calls about pages and screens named, in order; "" is the one this phone is connected to. One in `olderPlaces` can't be shown from here.
+    public private(set) var placesAsked: [String] = []
+    public var olderPlaces: Set<String> = []
+    public func setOlderPlaces(_ names: Set<String>) { olderPlaces = names }
+    private func reaches(_ on: String?) throws {
+        placesAsked.append(on ?? "")
+        if let on, olderPlaces.contains(on) { throw ScreenRefused(words: "\(on) can't be shown from here. If it is one of your environments, update MOSS on it.") }
+    }
+    public func watchableTabs(on: String?) async throws -> [ViewableTab] {
         watchableCalls += 1
+        try reaches(on)
         // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
         guard offersWatching else { throw Failure("no such door") }
         if case .unreachable = connection { throw Failure("unreachable") }
         return scenario == .browserTab ? [SampleData.alphaTab] : []
     }
-    public func watchTab(id: String) async throws -> TabWatching {
+    public func watchTab(id: String, on: String?) async throws -> TabWatching {
+        try reaches(on)
         try await maybeFail()
         guard scenario == .browserTab, id == SampleData.alphaTab.id else { throw Failure("no such tab") }
         let w = FakeTabWatch(pieces: tabScript ?? SampleData.tabPieces, relayed: relayedWatches)
@@ -1283,13 +1328,15 @@ public actor FakeEngineClient: EngineClient {
     /// The screen watches started, in order: tests read what each was sent and acknowledged.
     public private(set) var screenWatches: [FakeScreenWatch] = []
 
-    public func computerDisplays() async throws -> ComputerDisplays {
+    public func computerDisplays(on: String?) async throws -> ComputerDisplays {
+        try reaches(on)
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
         guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this environment yet") }
         return ComputerDisplays(displays: FakeScreenSamples.displays)
     }
-    public func watchScreen(display: UInt32) async throws -> ScreenWatching {
+    public func watchScreen(display: UInt32, on: String?) async throws -> ScreenWatching {
+        try reaches(on)
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
         if let words = screenRefusal { throw ScreenRefused(words: words) }
@@ -1550,6 +1597,8 @@ public actor FakeEngineClient: EngineClient {
         emit(.message(subject: session, m))
         if followedSeq[session] != nil { followedSeq[session] = seq }
     }
+    /// Tests: how the link stands, with nothing told.
+    public func setLink(_ state: ConnectionState) { connection = state }
     /// The link goes (the app was put away): events still happen on the computer but are not heard.
     public func dropLink() {
         linkDown = true

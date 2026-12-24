@@ -108,7 +108,7 @@ private fun ListWithTop(bottom: @Composable () -> Unit, top: @Composable ColumnS
 }
 
 @Composable
-private fun BottomSearch(query: String, prompt: String, change: (String) -> Unit) {
+internal fun BottomSearch(query: String, prompt: String, change: (String) -> Unit) {
     OutlinedTextField(query, change, singleLine = true, shape = CircleShape,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("panel-search"),
         placeholder = { NameText(prompt, MossType.body, MossTheme.colors.secondary) },
@@ -633,6 +633,10 @@ fun SessionsScreen(
     var archived by remember { mutableStateOf(false) }
     var restoreFailed by remember { mutableStateOf(false) }
     var restoring by remember { mutableStateOf(false) }
+    var library by remember { mutableStateOf(false) }
+    if (library && client != null) androidx.compose.ui.window.Dialog({ library = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        LibraryScreen(client) { library = false }
+    }
     val rows = model.rows.filter { it.bot == null && it.parent == null && (it.archived == true) == archived }.filter { row ->
         (environment == null || row.computer == environment) && (q.isEmpty() || listOf(row.title.orEmpty(), row.project, row.branch.orEmpty(), row.codingProject?.name.orEmpty()).any { it.contains(q, true) })
     }.sortedWith(compareByDescending<SessionRow> { it.pinned }.thenBy {
@@ -718,6 +722,13 @@ fun SessionsScreen(
                             if (pinned.isNotEmpty()) {
                                 item { GroupHeading("Pinned", Modifier.padding(start = SIDE, top = 12.dp)) }
                                 items(pinned, key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession) { scope.launch { drawer.close() }; onOpen(s) } }
+                            }
+                            if (byFolder && q.isEmpty() && client != null) item("library") {
+                                Row(Modifier.fillMaxWidth().clickable { library = true }.testTag("open-library").padding(horizontal = SIDE).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(MossIcon.Library.vector, null)
+                                    Spacer(Modifier.width(10.dp))
+                                    NameText("Library", MossType.name, c.text)
+                                }
                             }
                             if (projects.isNotEmpty()) item { GroupHeading("Projects", Modifier.padding(start = SIDE, top = 12.dp)) }
                             for (group in projects) {

@@ -32,6 +32,8 @@ class TabWatchModel(
     val video: TabVideoDecoder = H264SurfaceDecoder(),
     private val decodeJpeg: suspend (ByteArray) -> TabPicture? = { decodeTabJpeg(it) },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main),
+    /** Another environment than the one this phone is connected to, by its name. */
+    private val on: String? = null,
 ) {
     sealed class State {
         data object Starting : State()
@@ -255,7 +257,7 @@ class TabWatchModel(
     }
 
     private suspend fun run(g: Int) {
-        val w = try { if (pictures) client.watchTabPictures(tab.id) else client.watchTab(tab.id) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+        val w = try { if (pictures) client.watchTabPictures(tab.id, on) else client.watchTab(tab.id, on) } catch (e: CancellationException) { throw e } catch (e: Exception) {
             if (g == generation) { state = State.Failed("This tab can't be watched right now."); job = null }
             return
         }

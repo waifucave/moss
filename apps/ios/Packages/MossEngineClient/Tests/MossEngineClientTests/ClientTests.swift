@@ -214,7 +214,7 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     var waits: [String] = []
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String) { (name, "bots/a/\(name)") }
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String { "staged/1.png" }
-    func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data { Data("bytes".utf8) }
+    func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece { FilePiece(size: 5, bytes: Data("bytes".utf8), next: nil) }
     func bots() async throws -> [Bot] { botList }
     func botSummaries() async throws -> [BotSummary] { [] }
     /// When set, the conversation's pages by where they start (nil: the newest): an answer in the newest, its question
@@ -309,11 +309,11 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         settingsSetCalls.append((computer, id, value, confirmed))
         return SettingsEntry(id: id, section: "appearance", title: "Setting", kind: "text", value: value)
     }
-    func watchable() async throws -> [ViewableTab] {
+    func watchable(on: String?) async throws -> [ViewableTab] {
         if watchOffered { return tabs }
         throw notOffered()
     }
-    func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching {
+    func watchTab(id: String, maxKbps: Int?, on: String?) async throws -> TabWatching {
         guard watchOffered else { throw notOffered() }
         watched.append(id)
         return FakeTabWatch(pieces: [.config(codec: .jpeg, width: 10, height: 10, codecString: "jpeg")])

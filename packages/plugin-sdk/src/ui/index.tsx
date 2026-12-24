@@ -93,6 +93,8 @@ interface Runtime {
   cards: readonly CardMeta[];
   /** How long a frame stays away from the screen before it sleeps (§5.5). */
   sleepAfterMs: number;
+  /** Whether this layer's document has drawn all it shows first (`useDrawing`): how many of its parts still wait, whether it was said, and the word on its way. */
+  drawn: { waiting: number; told: boolean; timer?: ReturnType<typeof setTimeout> };
 }
 
 /** A frame away from the screen this long sleeps (§5.5: "a layer hidden for a while sleeps"). */
@@ -121,6 +123,7 @@ export function configureLayer(input: { bridge: LayerBridge; modules?: Record<st
     questions: [],
     cards: [],
     sleepAfterMs: input.sleepAfterMs ?? SLEEP_AFTER_MS,
+    drawn: { waiting: 0, told: false },
   };
   runtime = r;
   input.bridge.onMessage((m) => {
@@ -312,21 +315,18 @@ function EntryView({ part, component, props, stopped }: { part: Part; component:
   );
 }
 
-/** What in this document still waits for what it shows first, and whether the document has said that nothing does. */
-let drawing = 0;
-let drawnTold = false;
-let drawnTimer: ReturnType<typeof setTimeout> | undefined;
 /** What is there makes the next ask (a spot's answer mounts a part, which reads its session): only when nothing has waited this long is it all drawn. */
 const DRAWN_SETTLE_MS = 60;
-function tellDrawn(): void {
-  if (drawnTold || drawing > 0) return;
-  clearTimeout(drawnTimer);
-  drawnTimer = setTimeout(() => {
+function tellDrawn(r: Runtime): void {
+  const d = r.drawn;
+  if (d.told || d.waiting > 0) return;
+  clearTimeout(d.timer);
+  d.timer = setTimeout(() => {
     // It is there: said once it is on the picture too, two frames on (or, where the browser gives this document none, a moment later).
     const say = () => {
-      if (drawnTold || drawing > 0) return;
-      drawnTold = true;
-      runtime?.bridge.reportDrawn?.();
+      if (d.told || d.waiting > 0) return;
+      d.told = true;
+      r.bridge.reportDrawn?.();
     };
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => requestAnimationFrame(say));
     setTimeout(say, MEASURE_FALLBACK_MS);
@@ -339,11 +339,13 @@ function tellDrawn(): void {
  *  plugin's frame wait for themselves. */
 export function useDrawing(waiting: boolean): void {
   useLayoutEffect(() => {
-    if (!waiting) return;
-    drawing++;
+    // The layer it began in (none in a part drawn with no layer around it): a later one, in a test's process, has its own count.
+    const r = runtime;
+    if (!waiting || r === undefined) return;
+    r.drawn.waiting++;
     return () => {
-      drawing--;
-      tellDrawn();
+      r.drawn.waiting--;
+      tellDrawn(r);
     };
   }, [waiting]);
 }
@@ -386,7 +388,7 @@ export function LayerRoot({ info }: { info: MountInfo }) {
     });
   }, [info.pluginId, mod, r]);
   useDrawing(mod === undefined && r.load !== undefined);
-  useEffect(() => tellDrawn(), []);
+  useEffect(() => tellDrawn(r), [r]);
   useLayoutEffect(() => {
     const style = document.documentElement.style;
     for (const [k, v] of Object.entries(tokenStyle(tokens))) style.setProperty(k, v);

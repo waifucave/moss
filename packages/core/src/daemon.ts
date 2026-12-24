@@ -5621,8 +5621,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       },
       plugins: () => opened.registry.list(),
       indexed: (word) => pluginIndexes?.search({ query: word, limit: 6, adultConfirmed: opened.registry.adultConfirmed }) ?? [],
-      // The official MCP registry, by the pinned fetch every index is read with: public addresses only, short.
-      fetch: httpsFetch(8_000, pinnedFetch(opts.pluginFetch ?? (typeof __MOSS_TEST_BUILD__ === "string" ? mappedNamesSeam(process.env.MOSS_TEST_OUTSIDE_WORLD) : undefined))),
+      // The official MCP registry, by the pinned fetch every index is read with: public addresses only, short, and asked once (someone waits for the answer).
+      fetch: httpsFetch(8_000, pinnedFetch(opts.pluginFetch ?? (typeof __MOSS_TEST_BUILD__ === "string" ? mappedNamesSeam(process.env.MOSS_TEST_OUTSIDE_WORLD) : undefined)), { tries: 1 }),
       // The same door and the same card as the person's own press on the Plugins page; the card says which conversation wanted it.
       install: async (session, source, wish) => {
         const v = daemonParts?.bots?.host.get(session);

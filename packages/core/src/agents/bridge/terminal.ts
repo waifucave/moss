@@ -42,6 +42,9 @@ const stateOf = (t: TerminalTabView) => (t.running ? (t.yours ? "running" : "ope
 // Titles and folders are JSON-quoted, so what a program set as a title can't start a line of its own.
 const lineOf = (t: TerminalTabView) => `- ${t.id}: ${JSON.stringify(t.title.slice(0, 200))}, ${t.yours ? "yours, " : ""}${stateOf(t)}${t.folder === undefined ? "" : `, opened in ${JSON.stringify(t.folder)}`}`;
 
+/** What the command's sandbox said with its end, above what stands on the tab: the person doesn't see it there. */
+const noteOf = (r: { note?: string }) => (r.note === undefined ? "" : `\n${r.note}`);
+
 export async function terminalCall(
   tabs: Pick<TerminalTabs, "list" | "read">, session: string, raw: unknown,
   o: {
@@ -68,7 +71,7 @@ export async function terminalCall(
     // Its first words, so a command that ends or asks at once is known at once.
     const first = await tabs.read(session, id, { lines: 60, waitMs: FIRST_WAIT_MS, ...(o.signal ? { signal: o.signal } : {}) }).catch(() => undefined);
     return {
-      text: `${id} is open beside the conversation${first === undefined ? "." : `, ${stateOf(first)}.\n\n${first.text}`}`, isError: false,
+      text: `${id} is open beside the conversation${first === undefined ? "." : `, ${stateOf(first)}.${noteOf(first)}\n\n${first.text}`}`, isError: false,
       display: { kind: "terminal", label: "Opened a terminal", value: (first?.title ?? input.title).replace(/\s+/g, " ").trim().slice(0, 100) },
     };
   }
@@ -87,5 +90,5 @@ export async function terminalCall(
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
   const lines = num(input.lines), waitMs = num(input.wait_ms);
   const r = await tabs.read(session, tab.id, { ...(lines === undefined ? {} : { lines }), ...(waitMs === undefined ? {} : { waitMs }), ...(o.signal ? { signal: o.signal } : {}) });
-  return { text: `${JSON.stringify(r.title.slice(0, 200))}, ${stateOf(r)}${r.more ? "; earlier lines are left out" : ""}\n\n${r.text === "" ? "(nothing on it yet)" : r.text}`, isError: false };
+  return { text: `${JSON.stringify(r.title.slice(0, 200))}, ${stateOf(r)}${r.more ? "; earlier lines are left out" : ""}${noteOf(r)}\n\n${r.text === "" ? "(nothing on it yet)" : r.text}`, isError: false };
 }

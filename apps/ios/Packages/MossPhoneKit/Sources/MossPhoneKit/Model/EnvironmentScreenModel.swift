@@ -1,9 +1,9 @@
 import Foundation
 import Observation
 
-/// The person asks for an environment's screen where the environments are listed, not in Settings: this phone switches to that
-/// environment when it is paired with it, and its screen opens by itself; one it isn't paired with leads to pairing, never nowhere.
-/// A screen always comes from the environment itself, not through another one.
+/// The person asks for an environment's screen where the environments are listed, not in Settings. It comes through the environment this phone is
+/// connected to, which stays as it is; only where that can't show it (an older MOSS) does the phone switch to that environment, when it is paired with it.
+/// One that is neither known nor paired leads to pairing, never nowhere.
 @MainActor @Observable
 final class EnvironmentScreenModel: Identifiable {
     enum Step {
@@ -12,6 +12,8 @@ final class EnvironmentScreenModel: Identifiable {
         case choosing([String])
         case displays(ScreenDisplaysModel)
         case unpaired
+        /// It can't be shown from here: the sentence that says why.
+        case refused(String)
         case failed
     }
     private(set) var name: String?
@@ -45,7 +47,17 @@ final class EnvironmentScreenModel: Identifiable {
     private func open() async {
         step = .opening
         let hosts = await client.hosts().filter { $0.name == name }
-        guard let host = hosts.first(where: \.isActive) ?? hosts.first else { step = .unpaired; return }
+        let host = hosts.first(where: \.isActive) ?? hosts.first
+        if host?.isActive != true, let name, ((try? await client.environmentStates()) ?? []).contains(where: { $0.name == name }) {
+            do {
+                _ = try await client.computerDisplays(on: name)
+                step = .displays(ScreenDisplaysModel(client: client, on: name))
+                return
+            } catch let why as ScreenRefused where !why.words.isEmpty && host == nil { step = .refused(why.words); return } catch {
+                if host == nil { step = .failed; return }
+            }
+        }
+        guard let host else { step = .unpaired; return }
         if !host.isActive {
             guard let next = try? await client.selectHost(id: host.id) else { step = .failed; return }
             switched(next)

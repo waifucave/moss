@@ -30,6 +30,7 @@ struct SessionsSidebar: View {
     @State private var restoreFailed = false
     @State private var query = ""
     @State private var searching = false
+    @State private var showLibrary = false
     private var since: Int64? { if case .unreachable(let s) = model.connection { return s } else { return nil } }
     private var waiting: Set<String> { Set(cards.cards.filter { cards.note(for: $0) == nil }.compactMap(\.session)) }
     private struct Project: Identifiable {
@@ -193,6 +194,15 @@ struct SessionsSidebar: View {
                         sessionButton(row, waiting: waiting.contains(row.id))
                     }
                 } else {
+                    if query.isEmpty {
+                        Button { showLibrary = true } label: {
+                            Label("Library", moss: .library).font(.body.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).padding(.horizontal, 24).accessibilityIdentifier("open-library")
+                        .sheet(isPresented: $showLibrary) {
+                            NavigationStack { LibraryScreen(client: client).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showLibrary = false } } } }
+                        }
+                    }
                     if ordinary.first?.pinned == true {
                         Text("Pinned").font(.headline).accessibilityAddTraits(.isHeader).padding(.leading, 24)
                         ForEach(ordinary.filter { $0.pinned == true }) { row in

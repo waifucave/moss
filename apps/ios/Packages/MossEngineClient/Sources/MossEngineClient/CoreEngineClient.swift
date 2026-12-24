@@ -1715,19 +1715,17 @@ public actor CoreEngineClient: EngineClient {
         return StagedFile(path: r.path, name: r.name, size: Int64(data.count))
     }
 
-    public func replyFile(session: String, seq: Int64, n: Int) async throws -> Data {
-        try await fileWords { try await link().replyFile(session: session, seq: UInt64(clamping: seq), n: UInt32(clamping: n)) }
-    }
-    public func attachedFile(session: String, seq: Int64, file: String) async throws -> Data {
-        try await fileWords { try await link().attachedFile(session: session, seq: UInt64(clamping: seq), file: file) }
-    }
+    public func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece { try await fileWords { try await link().filePiece(at, offset: offset) } }
+    public func library(_ query: String, cursor: String?) async throws -> LibraryPage { try await link().library(query, cursor: cursor) }
+    public func librarySpace() async throws -> LibrarySpace { try await link().librarySpace() }
+    public func removeFromLibrary(_ files: [String]) async throws { try await link().removeFromLibrary(files) }
     /// Why an environment doesn't give a file, in its own words: it is off, too large, or not there any more.
-    private func fileWords(_ body: () async throws -> Data) async throws -> Data {
+    private func fileWords(_ body: () async throws -> FilePiece) async throws -> FilePiece {
         do { return try await notOfferedMapped("session.replyFile", body) }
         catch LinkError.rpc(let code, let words, let data) {
             if words.isEmpty || code == -32602 { throw LinkError.rpc(code: code, words: words, dataJSON: data) }
             throw EnvironmentRefused(words: words)
-        }
+        } catch LinkError.refused(let words) { throw EnvironmentRefused(words: words) }
     }
 
     public func keptFiles(_ ids: [String]) async throws -> [KeptFile] { try await link().libraryFiles(ids) }
@@ -1773,22 +1771,23 @@ public actor CoreEngineClient: EngineClient {
     }
     public func runCommand(session: String, command: String) async throws { try await link().runCommand(name: command) }
 
-    public func watchableTabs() async throws -> [ViewableTab] {
-        try await notOfferedMapped("browser.watchable") { try await link().watchable() }
+    public func watchableTabs(on: String?) async throws -> [ViewableTab] {
+        try await notOfferedMapped("browser.watchable") { try await link().watchable(on: on) }
     }
-    public func watchTab(id: String) async throws -> TabWatching {
-        try await notOfferedMapped("browser.stream") { try await link().watchTab(id: id, maxKbps: nil) }
+    public func watchTab(id: String, on: String?) async throws -> TabWatching {
+        try await notOfferedMapped("browser.stream") { try await link().watchTab(id: id, maxKbps: nil, on: on) }
     }
-    public func computerDisplays() async throws -> ComputerDisplays {
-        try await screenMapped { try await link().screenDisplays() }
+    public func computerDisplays(on: String?) async throws -> ComputerDisplays {
+        try await screenMapped { try await link().screenDisplays(on: on) }
     }
-    public func watchScreen(display: UInt32) async throws -> ScreenWatching {
-        try await screenMapped { try await link().watchScreen(display: display, maxKbps: nil) }
+    public func watchScreen(display: UInt32, on: String?) async throws -> ScreenWatching {
+        try await screenMapped { try await link().watchScreen(display: display, maxKbps: nil, on: on) }
     }
     /// A screen call an older engine doesn't offer reads as `ScreenNotOffered` (the screens say to update the computer).
     private func screenMapped<T>(_ body: () async throws -> T) async throws -> T {
         do { return try await body() }
         catch let e as LinkError where e.isNotOffered { throw ScreenNotOffered() }
+        catch LinkError.refused(let words) { throw ScreenRefused(words: words) }
         // The computer's own sentence for a refusal (a missing grant, for one), already cleaned by the core. An internal or
         // parse error (-32603, -32700) is not a sentence for a person: it keeps the screens' own words.
         catch LinkError.rpc(let code, let words, _) where code != -32603 && code != -32700 { throw ScreenRefused(words: words) }

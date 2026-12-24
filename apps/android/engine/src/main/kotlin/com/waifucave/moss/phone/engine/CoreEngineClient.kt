@@ -766,6 +766,8 @@ class CoreEngineClient(
     override suspend fun removeHost(id: String): PairedComputer? = io {
         PrefsPinStore.clear(ctx, id)
         PrefsBarStore.clear(ctx, id)
+        // Nothing of an environment that leaves this phone stays, and nothing goes on coming.
+        withContext(Dispatchers.Main.immediate) { com.waifucave.moss.phone.vm.Fetches.shared.stopAll() }
         java.io.File(ctx.cacheDir, "reply-files").deleteRecursively()
         var emittedChanged = false
         var activeAfter: PairedComputer? = null
@@ -1498,10 +1500,22 @@ class CoreEngineClient(
         StagedFile(f.path, visibleText(f.computersName, true), data.size.toLong())
     }
 
-    override suspend fun replyFile(session: String, seq: Long, n: Int): ByteArray = fileWords { c().replyFile(session, seq.toULong(), n.toUInt()) }
-    override suspend fun attachedFile(session: String, seq: Long, file: String): ByteArray = fileWords { c().attachedFile(session, seq.toULong(), file) }
+    override suspend fun filePiece(at: FileAt, offset: Long): FilePiece = fileWords {
+        val from = offset.toULong()
+        when (at) {
+            is FileAt.Reply -> c().replyFilePiece(at.session, at.seq.toULong(), at.n.toUInt(), from)
+            is FileAt.Attached -> c().attachedFilePiece(at.session, at.seq.toULong(), at.file, from)
+            is FileAt.Library -> c().libraryPiece(at.id, from)
+        }.let { FilePiece(it.size.toLong(), it.bytes, it.next?.toLong()) }
+    }
+    override suspend fun library(query: String, cursor: String?): LibraryPage = io {
+        val page = c().libraryList(query, cursor)
+        LibraryPage(page.items.map { LibraryItem(it.id, it.name, it.kind, it.at, it.size?.toLong(), it.on, it.off, it.of, it.attached, it.own, it.kept) }, page.next, page.asking)
+    }
+    override suspend fun librarySpace(): LibrarySpace = io { c().librarySpace().let { LibrarySpace(it.on, it.bytes.toLong(), it.waiting.toInt()) } }
+    override suspend fun removeFromLibrary(files: List<String>): Unit = io { c().libraryRemove(files) }
     /** Why an environment doesn't give a file, in its own words: it is off, too large, or not there any more. */
-    private suspend fun fileWords(f: suspend () -> ByteArray): ByteArray = io {
+    private suspend fun fileWords(f: suspend () -> FilePiece): FilePiece = io {
         try { f() } catch (e: CoreException) {
             Log.w(tag, "a file wasn't fetched: ${e.javaClass.simpleName}")
             if (e is CoreException.Rpc && e.code != -32601L && e.code != -32602L && e.computersWords.isNotBlank()) throw EnvironmentRefused(e.computersWords)
@@ -1548,21 +1562,21 @@ class CoreEngineClient(
 
     // Watching a tab (`browser.watchable`, `browser.stream`): the core's `TabWatch` is wrapped in `TabWatches.kt`.
 
-    override suspend fun watchableTabs(): List<ViewableTab> = io { c().watchable().map(TabTyped::tab) }
-    override suspend fun watchTab(id: String): TabWatching = io { TabWatchImpl(c().watchTab(id, null)) }
-    override suspend fun watchTabPictures(id: String): TabWatching = io { TabWatchImpl(c().watchTabPictures(id)) }
+    override suspend fun watchableTabs(on: String?): List<ViewableTab> = io { c().watchable(on).map(TabTyped::tab) }
+    override suspend fun watchTab(id: String, on: String?): TabWatching = io { TabWatchImpl(c().watchTab(id, null, on)) }
+    override suspend fun watchTabPictures(id: String, on: String?): TabWatching = io { TabWatchImpl(c().watchTabPictures(id, on)) }
 
     // Watching and driving a display (`screen.displays`, `screen.watch`): the core's `ScreenWatch` is wrapped in `ScreenWatches.kt`.
     // An engine that doesn't offer them reads as `ScreenNotOffered` (the screens say to update the computer).
 
-    override suspend fun computerDisplays(): ComputerDisplays = io {
-        try { ScreenTyped.displays(c().screenDisplays()) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) }
+    override suspend fun computerDisplays(on: String?): ComputerDisplays = io {
+        try { ScreenTyped.displays(c().screenDisplays(on)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
     }
-    override suspend fun watchScreen(display: Long): ScreenWatching = io {
-        try { ScreenWatchImpl(c().watchScreen(display.toUInt(), null)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) }
+    override suspend fun watchScreen(display: Long, on: String?): ScreenWatching = io {
+        try { ScreenWatchImpl(c().watchScreen(display.toUInt(), null, on)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
     }
-    override suspend fun watchScreenPictures(display: Long): ScreenWatching = io {
-        try { ScreenWatchImpl(c().watchScreenPictures(display.toUInt())) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) }
+    override suspend fun watchScreenPictures(display: Long, on: String?): ScreenWatching = io {
+        try { ScreenWatchImpl(c().watchScreenPictures(display.toUInt(), on)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) } catch (e: CoreException.Refused) { throw ScreenRefused(e.reason) }
     }
 
     // The link

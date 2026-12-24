@@ -252,39 +252,17 @@ class ConversationModel(
     }
 
     /**
-     * Fetches a file a reply listed, to a cache file the share sheet shows: only a file an entry in this
-     * conversation lists (by the message's own seq and the entry's `n`); the computer checks it again.
-     * `null` when it could not be fetched (gone, too large, or the engine refused it).
+     * Fetches a file of a message, to open it: one a reply listed (by the message's own seq and the entry's `n`), or one the person attached (by its
+     * id in the library); the computer checks it again. One the library keeps is got once. `null` when it isn't here: its card says why.
      */
     suspend fun fetchReplyFile(file: ChatReplyFile, inMessage: ChatMessage, dir: java.io.File): java.io.File? {
-        if (gone || file !in inMessage.files || file.state !in setOf("ok", "unchecked", "attached")) return null
+        if (gone || file !in inMessage.files || (file.state !in setOf("ok", "unchecked", "attached") && file.file == null)) return null
         if (kept.none { it.id == inMessage.id && file in it.files } && fileHistory.none { it.id == inMessage.id && file in it.files }) return null
         val seq = inMessage.id.substringAfterLast('#', "").toLongOrNull() ?: return null
         if (seq < 0 || inMessage.id != "$sessionID#$seq" || file.n !in 1..20) return null
-        if (keptFiles.isGetting(file, inMessage)) return null
         keptFiles.fetched = com.waifucave.moss.phone.client.FetchedFiles(java.io.File(dir, "kept"))
-        keptFiles.copy(file)?.let { return it }
-        keptFiles.gets(file, inMessage, true)
-        val bytes = try {
-            val got = if (file.state == "attached") client.attachedFile(sessionID, seq, file.file ?: return null) else client.replyFile(sessionID, seq, file.n)
-            keptFiles.keep(got, file)?.let { return it }
-            got
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) {
-            keptFiles.refuse(file, inMessage, (e as? com.waifucave.moss.phone.model.EnvironmentRefused)?.words ?: "Couldn't get it. Press to try again.")
-            // Its card says why, when the library knows: its environment went off, or the person deleted it.
-            keptFiles.ask(listOfNotNull(file.file))
-            return null
-        } finally { keptFiles.gets(file, inMessage, false) }
-        val safe = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').takeLast(180).ifBlank { "file" }
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            // A fresh directory keeps an earlier reader's URI bound to the exact bytes it opened.
-            val folder = java.io.File(dir, java.util.UUID.randomUUID().toString())
-            try {
-                if (!folder.mkdirs()) return@withContext null
-                java.io.File(folder, safe).apply { writeBytes(bytes) }
-            } catch (_: java.io.IOException) { null } catch (_: SecurityException) { null }
-        }
+        val at = if (file.state == "attached") FileAt.Attached(sessionID, seq, file.file ?: return null) else FileAt.Reply(sessionID, seq, file.n)
+        return keptFiles.fetch(KeptFiles.key(file, inMessage), file.file != null, file.name, at)
     }
 
     /**
@@ -794,9 +772,20 @@ class ConversationModel(
 
     // Browser
 
+    /** The other environment that tab is on. */
+    private var browserOn: String? = null
+
     /** Reads the tabs again: the one this conversation drives (a held tab is still watchable), or none when the computer offers no watching. */
     suspend fun refreshBrowser() {
-        val tabs = try { client.watchableTabs() } catch (e: CancellationException) { throw e } catch (e: Exception) { browserTab = null; return }
+        // What another environment runs has its pages there: they come through the one this phone is connected to.
+        val place = when (val s = source) { is Source.OfBot -> s.bot.computer; is Source.OfSession -> s.session.computer }
+        var on = place?.takeIf { it.isNotEmpty() && client.hosts().firstOrNull { h -> h.isActive }?.name?.equals(it, ignoreCase = true) == false }
+        suspend fun list(): List<ViewableTab>? = try { client.watchableTabs(on) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        var tabs = list()
+        // (That one's MOSS, or this one's, is older: the page is shown if it is here after all.)
+        if (tabs == null && on != null) { on = null; tabs = list() }
+        if (tabs == null) { browserTab = null; return }
+        browserOn = on
         val mine = tabs.firstOrNull { t ->
             when (val s = source) {
                 is Source.OfBot -> (t.owner as? ViewableTab.Owner.Bot)?.id == s.bot.id
@@ -807,7 +796,7 @@ class ConversationModel(
     }
 
     /** The watching of the conversation's tab, for the Browser screen. */
-    fun watchModel(): TabWatchModel? = browserTab?.let { TabWatchModel(it, client) }
+    fun watchModel(): TabWatchModel? = browserTab?.let { TabWatchModel(it, client, on = browserOn) }
 
     // Composer
 

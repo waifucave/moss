@@ -39,6 +39,8 @@ export interface PluginDownloadsOptions {
   /** The pinned https fetch by default; tests pass their own seam (a loopback server behind an https name). */
   platform?: PlatformFetch;
   limits?: FetchLimits;
+  /** The wait before a server that is briefly unwell is asked again; a real one by default. */
+  sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -323,7 +325,7 @@ export class PluginDownloads {
         }
         if (size !== d.size) throw new Error("The bundled preview archive changed size");
         sha256 = hash.digest("hex");
-      } else ({ sha256 } = await streamDownload(d.url, { size: d.size, dest: tmp, signal, progress, ...(this.#o.platform !== undefined ? { platform: this.#o.platform } : {}), ...(this.#o.limits !== undefined ? { limits: this.#o.limits } : {}) }));
+      } else ({ sha256 } = await streamDownload(d.url, { size: d.size, dest: tmp, signal, progress, again: { ...(this.#o.sleep !== undefined ? { sleep: this.#o.sleep } : {}), log: (line) => this.#o.log?.(`downloads: ${pluginId}'s ${name}: ${line}`) }, ...(this.#o.platform !== undefined ? { platform: this.#o.platform } : {}), ...(this.#o.limits !== undefined ? { limits: this.#o.limits } : {}) }));
       if (sha256 !== d.sha256) throw new Error(`its SHA-256 is ${sha256}, not the ${d.sha256} its manifest pins, so nothing was unpacked`);
       if (signal.aborted) throw new Error("it was cancelled");
       mkdirSync(stage, { mode: 0o700 });

@@ -430,14 +430,31 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String {
         try await mapped { try await c.stageImage(session: session, mediaType: mediaType, data: data) }
     }
-    func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data {
-        try await mapped { try await c.replyFile(session: session, seq: seq, n: n) }
+    func filePiece(_ at: FileAt, offset: Int64) async throws -> MossPhoneKit.FilePiece {
+        try await mapped {
+            let from = UInt64(clamping: offset), p: MossPhoneCore.FilePiece
+            switch at {
+            case .reply(let session, let seq, let n): p = try await c.replyFilePiece(session: session, seq: UInt64(clamping: seq), n: UInt32(clamping: n), offset: from)
+            case .attached(let session, let seq, let file): p = try await c.attachedFilePiece(session: session, seq: UInt64(clamping: seq), file: file, offset: from)
+            case .library(let id): p = try await c.libraryPiece(id: id, offset: from)
+            }
+            return MossPhoneKit.FilePiece(size: Int64(clamping: p.size), bytes: p.bytes, next: p.next.map { Int64(clamping: $0) })
+        }
     }
+    func library(_ query: String, cursor: String?) async throws -> MossPhoneKit.LibraryPage {
+        try await mapped {
+            let page = try await c.libraryList(query: query, cursor: cursor)
+            return MossPhoneKit.LibraryPage(items: page.items.map { i in
+                MossPhoneKit.LibraryItem(id: i.id, name: i.name, kind: i.kind, at: i.at, size: i.size.map { Int64(clamping: $0) }, on: i.on, off: i.off, of: i.of, attached: i.attached, own: i.own, kept: i.kept)
+            }, next: page.next, asking: page.asking)
+        }
+    }
+    func librarySpace() async throws -> MossPhoneKit.LibrarySpace {
+        try await mapped { let s = try await c.librarySpace(); return MossPhoneKit.LibrarySpace(on: s.on, bytes: Int64(clamping: s.bytes), waiting: Int(clamping: s.waiting)) }
+    }
+    func removeFromLibrary(_ files: [String]) async throws { try await mapped { try await c.libraryRemove(files: files) } }
     func libraryFiles(_ ids: [String]) async throws -> [MossPhoneKit.KeptFile] {
         try await mapped { try await c.libraryFiles(ids: ids).map { MossPhoneKit.KeptFile(id: $0.id, state: .init(rawValue: $0.state) ?? .none, on: $0.on, size: $0.size.map { Int64(clamping: $0) }) } }
-    }
-    func attachedFile(session: String, seq: UInt64, file: String) async throws -> Data {
-        try await mapped { try await c.attachedFile(session: session, seq: seq, file: file) }
     }
 
     private struct ActivityChange: Decodable { let type: String; let activity: PhoneActivity }
@@ -622,19 +639,19 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
     }
     func sendPhoneMessage(_ json: String) throws { do { try c.sendPhoneMessage(json: json) } catch { throw linkError(error) } }
-    func watchable() async throws -> [MossPhoneKit.ViewableTab] { try await mapped { try await c.watchable().map(Records.tab) } }
-    func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching {
-        try await mapped { TabWatchImpl(try await c.watchTab(tab: id, maxKbps: maxKbps.map { UInt32(max(0, $0)) })) }
+    func watchable(on: String?) async throws -> [MossPhoneKit.ViewableTab] { try await mapped { try await c.watchable(on: on).map(Records.tab) } }
+    func watchTab(id: String, maxKbps: Int?, on: String?) async throws -> TabWatching {
+        try await mapped { TabWatchImpl(try await c.watchTab(tab: id, maxKbps: maxKbps.map { UInt32(max(0, $0)) }, on: on)) }
     }
-    func screenDisplays() async throws -> ComputerDisplays {
+    func screenDisplays(on: String?) async throws -> ComputerDisplays {
         try await mapped {
-            let r = try await c.screenDisplays()
+            let r = try await c.screenDisplays(on: on)
             let os = r.os.flatMap(ComputerOs.init(rawValue:))
             return ComputerDisplays(displays: r.displays.map { Records.display($0, os: os) }, reason: r.computersReason)
         }
     }
-    func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching {
-        try await mapped { ScreenWatchImpl(try await c.watchScreen(display: display, maxKbps: maxKbps.map { UInt32(max(0, $0)) })) }
+    func watchScreen(display: UInt32, maxKbps: Int?, on: String?) async throws -> ScreenWatching {
+        try await mapped { ScreenWatchImpl(try await c.watchScreen(display: display, maxKbps: maxKbps.map { UInt32(max(0, $0)) }, on: on)) }
     }
 
     func state() -> MossEngineClient.LinkState {

@@ -15,7 +15,8 @@ import { ContractError } from "../../contracts/common";
 import { awayError, type OutOf } from "../../links/away";
 import { Kept, KeptStore, newKeptId, type NotKept, type Taking } from "./store";
 
-export { KEPT_FILE_MAX, KEPT_LEAVES_FREE, type Kept, type NotKept } from "./store";
+export { KEPT_FILE_MAX } from "@waifucave/moss-protocol";
+export { KEPT_LEAVES_FREE, type Kept, type NotKept } from "./store";
 
 const PIECE = 3 * 1024 * 1024;
 const AT_ONCE = 200;

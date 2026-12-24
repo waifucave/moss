@@ -186,10 +186,12 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String)
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String
     /// A file a reply listed (`session.replyFile`): the full bytes, fetched in chunks by the core.
-    func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data
+    func filePiece(_ at: FileAt, offset: Int64) async throws -> FilePiece
     /// Whether files of a conversation can be opened now (`library.files`).
     func libraryFiles(_ ids: [String]) async throws -> [KeptFile]
-    func attachedFile(session: String, seq: UInt64, file: String) async throws -> Data
+    func library(_ query: String, cursor: String?) async throws -> LibraryPage
+    func librarySpace() async throws -> LibrarySpace
+    func removeFromLibrary(_ files: [String]) async throws
 
     func activities(kind: String) async throws -> [PhoneActivity]
     func routines(bot: String) async throws -> RoutineListing
@@ -232,15 +234,15 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func models(session: String?) async throws -> NewBotOptions
     func runCommand(name: String) async throws
     /// `browser.watchable`: the tabs on the computer this phone may watch.
-    func watchable() async throws -> [ViewableTab]
+    func watchable(on: String?) async throws -> [ViewableTab]
     /// The next request the computer made of the phone's own browser (JSON, on its `browser.phone` stream); nil once closed.
     func nextPhoneItem() async -> PhoneLinkItem?
     /// Sends the computer one JSON message on that stream (an answer or a tab event); throws while it has none open.
     func sendPhoneMessage(_ json: String) throws
     /// `browser.stream`: starts watching a tab, H.264 or pictures; the core's `TabWatch`, in the screens' terms.
-    func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching
+    func watchTab(id: String, maxKbps: Int?, on: String?) async throws -> TabWatching
     /// `screen.displays`: the computer's displays this phone may watch and drive, and why the list is empty when it is.
-    func screenDisplays() async throws -> ComputerDisplays
+    func screenDisplays(on: String?) async throws -> ComputerDisplays
     /// `notices.list`, `notices.seen` and `notices.dismiss` (an nil id is every notice).
     func notices() async throws -> [EngineNotice]
     func noticesSeen(id: String?) async throws
@@ -259,7 +261,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func secretSave(name: String, purpose: String, value: String) async throws
     func providerKey(plugin: String, index: Int, key: String) async throws -> Bool
     /// `screen.watch`: starts watching a display and opens its control stream; the core's `ScreenWatch`, in the screens' terms.
-    func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching
+    func watchScreen(display: UInt32, maxKbps: Int?, on: String?) async throws -> ScreenWatching
 
     func state() -> LinkState
     func networkChanged()
@@ -285,14 +287,14 @@ public extension ConnectionLink {
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> RoutineListing { throw RoutineListUnavailable() }
     /// A link without screens reads as an engine that doesn't offer them.
-    func screenDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
+    func screenDisplays(on: String?) async throws -> ComputerDisplays { throw ScreenNotOffered() }
     /// A link that doesn't know the call keeps nothing.
     func markSeen(session: String, upTo: Int64) async throws {}
     /// A link that doesn't know icons can't keep one.
     func setSessionIcon(session: String, icon: String?) async throws { throw IconsNotKept() }
     /// A link that doesn't know the call can't set a level.
     func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> Bool { throw LevelNotOffered() }
-    func watchScreen(display: UInt32, maxKbps: Int?) async throws -> ScreenWatching { throw ScreenNotOffered() }
+    func watchScreen(display: UInt32, maxKbps: Int?, on: String?) async throws -> ScreenWatching { throw ScreenNotOffered() }
     /// A link that doesn't know the notices has none.
     func notices() async throws -> [EngineNotice] { [] }
     func noticesSeen(id: String?) async throws {}
@@ -335,7 +337,9 @@ public protocol CoreLink: AnyObject, Sendable {
 
 public extension ConnectionLink {
     func libraryFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
-    func attachedFile(session: String, seq: UInt64, file: String) async throws -> Data { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+    func library(_ query: String, cursor: String?) async throws -> LibraryPage { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+    func librarySpace() async throws -> LibrarySpace { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
+    func removeFromLibrary(_ files: [String]) async throws { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func readEnvironments() async throws -> LinkGroup { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func saySamePhone(_ other: LinkSamePhone) async throws -> Bool { false }
     func sayReplaced() async throws {}

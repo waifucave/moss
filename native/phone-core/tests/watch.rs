@@ -219,6 +219,8 @@ async fn serve_stream(
                 let params = msg["params"].clone();
                 calls.lock().unwrap().push((method.clone(), params.clone()));
                 let result = match method.as_str() {
+                    // (A MOSS from before another environment could be named answers with its own pages and says no name: "Older".)
+                    "browser.watchable" if params["computer"] == json!("Laptop") => json!({ "tabs": [tab_view("tab1")], "computer": "Laptop" }),
                     "browser.watchable" => json!({ "tabs": [tab_view("tab1")] }),
                     "browser.stream" if params["on"] == json!(true) => {
                         // As the engine does: the stream is opened, its header written, and only then is the call answered.
@@ -295,13 +297,13 @@ async fn the_stream_asked_for_is_taken_and_its_frames_parse() {
     }
     let c = Computer::start().await;
     let (_core, conn) = connect(&c).await;
-    let tabs = conn.watchable().await.unwrap();
+    let tabs = conn.watchable(None).await.unwrap();
     assert_eq!(tabs.len(), 1);
     assert_eq!((tabs[0].id.as_str(), tabs[0].title.as_str(), tabs[0].width, tabs[0].height), ("tab1", "Example page", 1280, 800));
     assert_eq!(tabs[0].owner, WatchOwner::Bot { id: "alpha".into() });
 
     // The computer opens the stream before it answers: the phone holds it for the answer.
-    let w = conn.watch_tab("tab1".into(), Some(1500)).await.unwrap();
+    let w = conn.watch_tab("tab1".into(), Some(1500), None).await.unwrap();
     let mut o = c.next_opened().await;
     assert_eq!(o.stream, "bs_1");
     let asked = &c.calls_of("browser.stream")[0];
@@ -314,9 +316,35 @@ async fn the_stream_asked_for_is_taken_and_its_frames_parse() {
     assert_eq!(next(&w).await, Some(TabFrame::Frame { key: true, timestamp_us: 1_000, data: vec![0, 0, 0, 1, 0x65, 9] }));
     assert_eq!(next(&w).await, Some(TabFrame::Frame { key: false, timestamp_us: 2_000, data: vec![0, 0, 0, 1, 0x41] }));
     // A second watch of the tab held here is refused, and the first goes on.
-    assert!(matches!(conn.watch_tab("tab1".into(), None).await, Err(CoreError::Refused { .. })));
+    assert!(matches!(conn.watch_tab("tab1".into(), None, None).await, Err(CoreError::Refused { .. })));
     assert_eq!(conn.state(), LinkState::Up);
     w.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_of_another_environment_is_named_in_every_call_and_never_another_ones() {
+    if !on_github() {
+        return;
+    }
+    let c = Computer::start().await;
+    let (_core, conn) = connect(&c).await;
+    let laptop = || Some("Laptop".to_string());
+    assert_eq!(conn.watchable(laptop()).await.unwrap().len(), 1);
+    let w = conn.watch_tab("tab1".into(), None, laptop()).await.unwrap();
+    let _o = c.next_opened().await;
+    w.take().await.unwrap();
+    w.give_back().await.unwrap();
+    w.stop();
+    c.wait_call("browser.stream", |p| p["on"] == json!(false)).await;
+    for method in ["browser.watchable", "browser.stream", "browser.take", "browser.giveBack"] {
+        assert!(c.calls_of(method).iter().all(|p| p["computer"] == json!("Laptop") && p.get("relayed").is_none()), "{method}");
+    }
+    // The answer names nobody: nothing of it is shown, and no page is watched.
+    let started = c.calls_of("browser.stream").len();
+    for said in [conn.watchable(Some("Older".into())).await.unwrap_err(), conn.watch_tab("tab1".into(), None, Some("Older".into())).await.unwrap_err()] {
+        assert!(said.to_string().contains("Update MOSS on the environment this phone is connected to."), "{said}");
+    }
+    assert_eq!(c.calls_of("browser.stream").len(), started);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -326,15 +354,15 @@ async fn a_relayed_link_is_told_to_the_app_and_an_older_computer_reads_as_not_re
     }
     let c = Computer::start().await;
     let (_core, conn) = connect(&c).await;
-    let plain = conn.watch_tab("tab1".into(), None).await.unwrap();
+    let plain = conn.watch_tab("tab1".into(), None, None).await.unwrap();
     let _o = c.next_opened().await;
     assert_eq!((plain.relayed(), plain.mode()), (false, None), "a computer that says nothing is not relayed");
     plain.stop();
-    let relayed = conn.watch_tab("tab_relayed".into(), None).await.unwrap();
+    let relayed = conn.watch_tab("tab_relayed".into(), None, None).await.unwrap();
     let mut o = c.next_opened().await;
     assert_eq!((relayed.relayed(), relayed.mode()), (true, Some("stills".to_string())));
     // A phone that can't decode the video asks for pictures alone.
-    let pictures = conn.watch_tab_pictures("tab1".into()).await.unwrap();
+    let pictures = conn.watch_tab_pictures("tab1".into(), None).await.unwrap();
     let _p = c.next_opened().await;
     assert_eq!(c.calls_of("browser.stream").last().unwrap()["codecs"], json!(["jpeg"]));
     pictures.stop();
@@ -354,7 +382,7 @@ async fn a_stream_nobody_asked_for_is_reset() {
     let c = Computer::start().await;
     let (_core, conn) = connect(&c).await;
     // Wait for the link: a call that needs it.
-    conn.watchable().await.unwrap();
+    conn.watchable(None).await.unwrap();
     let live = c.conn.lock().unwrap().clone().expect("the phone is connected");
     // Of the label the phone serves, but with no watch asked for; and of another label altogether.
     for (label, stream) in [("browser.stream", "bs_unasked"), ("tree.transfer", "bs_other")] {
@@ -365,7 +393,7 @@ async fn a_stream_nobody_asked_for_is_reset() {
     }
     assert_eq!(conn.state(), LinkState::Up);
     // A watch that is asked for afterwards is still served.
-    let w = conn.watch_tab("tab1".into(), None).await.unwrap();
+    let w = conn.watch_tab("tab1".into(), None, None).await.unwrap();
     let mut o = c.next_opened().await;
     write_frame(&mut o.send, &config_frame("jpeg")).await.unwrap();
     assert!(matches!(next(&w).await, Some(TabFrame::Config { codec: TabCodec::Jpeg, .. })));
@@ -381,7 +409,7 @@ async fn an_oversize_frame_ends_the_watch_and_not_the_link() {
     let (_core, conn) = connect(&c).await;
 
     // A frame that says its payload is longer than the format allows.
-    let w = conn.watch_tab("tab1".into(), None).await.unwrap();
+    let w = conn.watch_tab("tab1".into(), None, None).await.unwrap();
     let mut o = c.next_opened().await;
     write_frame(&mut o.send, &config_frame("h264")).await.unwrap();
     assert!(matches!(next(&w).await, Some(TabFrame::Config { .. })));
@@ -396,7 +424,7 @@ async fn an_oversize_frame_ends_the_watch_and_not_the_link() {
     c.wait_call("browser.stream", |p| p["on"] == json!(false) && p["id"] == json!("tab1")).await;
 
     // A link frame longer than the link takes at all.
-    let w = conn.watch_tab("tab1".into(), None).await.unwrap();
+    let w = conn.watch_tab("tab1".into(), None, None).await.unwrap();
     let mut o = c.next_opened().await;
     assert_eq!(o.stream, "bs_2");
     o.send.write_all(&((17u32 << 20).to_be_bytes())).await.unwrap();
@@ -405,7 +433,7 @@ async fn an_oversize_frame_ends_the_watch_and_not_the_link() {
     assert_eq!(conn.state(), LinkState::Up);
 
     // A frame before the stream's config is not a frame.
-    let w = conn.watch_tab("tab1".into(), None).await.unwrap();
+    let w = conn.watch_tab("tab1".into(), None, None).await.unwrap();
     let mut o = c.next_opened().await;
     write_frame(&mut o.send, &frame(2, 1, 1, &[1])).await.unwrap();
     assert_eq!(next(&w).await, Some(TabFrame::Ended { reason: TabEnd::Broken, computers_message: None }));
@@ -419,7 +447,7 @@ async fn acks_are_written_in_the_order_the_frames_were_handed_out() {
     }
     let c = Computer::start().await;
     let (_core, conn) = connect(&c).await;
-    let w = conn.watch_tab("tab1".into(), None).await.unwrap();
+    let w = conn.watch_tab("tab1".into(), None, None).await.unwrap();
     let mut o = c.next_opened().await;
     write_frame(&mut o.send, &config_frame("h264")).await.unwrap();
     for ts in [10i64, 20, 30] {
@@ -451,7 +479,7 @@ async fn ended_closes_the_watch_and_the_tab_can_be_watched_again() {
     }
     let c = Computer::start().await;
     let (_core, conn) = connect(&c).await;
-    let w = conn.watch_tab("tab1".into(), None).await.unwrap();
+    let w = conn.watch_tab("tab1".into(), None, None).await.unwrap();
     let mut o = c.next_opened().await;
     write_frame(&mut o.send, &config_frame("jpeg")).await.unwrap();
     write_frame(&mut o.send, &frame(2, 1, 1, &[0xff, 0xd8, 0xff, 0xd9])).await.unwrap();
@@ -467,7 +495,7 @@ async fn ended_closes_the_watch_and_the_tab_can_be_watched_again() {
     assert!(c.calls_of("browser.stream").iter().all(|p| p["on"] == json!(true)));
 
     // The tab can be watched again, and stopping a live watch tells the computer and ends `next_frame`.
-    let w2 = conn.watch_tab("tab1".into(), None).await.unwrap();
+    let w2 = conn.watch_tab("tab1".into(), None, None).await.unwrap();
     let o2 = c.next_opened().await;
     assert_eq!(o2.stream, "bs_2");
     w2.stop();
@@ -484,12 +512,12 @@ async fn a_cancelled_watch_call_frees_the_tab_and_tells_the_computer_to_stop() {
     let (_core, conn) = connect(&c).await;
     // The computer answers but never opens the stream; the app gives up (a cancelled coroutine aborts the call).
     c.silent.store(true, std::sync::atomic::Ordering::SeqCst);
-    let gave_up = tokio::time::timeout(Duration::from_millis(600), conn.watch_tab("tab1".into(), None)).await;
+    let gave_up = tokio::time::timeout(Duration::from_millis(600), conn.watch_tab("tab1".into(), None, None)).await;
     assert!(gave_up.is_err(), "the call was still waiting for the stream when it was cancelled");
     // The computer was told to stop that stream, and the tab can be watched again (it is not "already being watched").
     c.wait_call("browser.stream", |p| p["on"] == json!(false) && p["id"] == json!("tab1")).await;
     c.silent.store(false, std::sync::atomic::Ordering::SeqCst);
-    let w = conn.watch_tab("tab1".into(), None).await.expect("the tab is free again");
+    let w = conn.watch_tab("tab1".into(), None, None).await.expect("the tab is free again");
     let mut o = c.next_opened().await;
     write_frame(&mut o.send, &config_frame("jpeg")).await.unwrap();
     assert!(matches!(next(&w).await, Some(TabFrame::Config { .. })));
@@ -504,7 +532,7 @@ async fn taking_over_sends_input_on_a_stream_the_phone_opens_and_giving_back_end
     use moss_phone_core::{KeyAction, MouseAction, MouseButton, TabInput};
     let c = Computer::start().await;
     let (_core, conn) = connect(&c).await;
-    let w = conn.watch_tab("tab1".into(), None).await.unwrap();
+    let w = conn.watch_tab("tab1".into(), None, None).await.unwrap();
     let _o = c.next_opened().await;
     // Not taken yet: input is refused.
     let click = |a| TabInput::Mouse { action: a, x: 10.5, y: 20.0, button: Some(MouseButton::Left), clicks: Some(1), modifiers: vec![] };
@@ -561,7 +589,7 @@ async fn the_computers_browser_stream_is_served_and_what_is_not_a_request_ends_o
     }
     let c = Computer::start().await;
     let (_core, conn) = connect(&c).await;
-    conn.watchable().await.unwrap();
+    conn.watchable(None).await.unwrap();
     let live = c.conn.lock().unwrap().clone().expect("the phone is connected");
     // Nothing to send to before the computer opens its stream.
     assert!(matches!(conn.send_phone_message(r#"{"id":1,"ok":true}"#.into()), Err(CoreError::Offline { .. })));
@@ -606,7 +634,7 @@ async fn the_computers_browser_stream_is_served_and_what_is_not_a_request_ends_o
     let ended = tokio::time::timeout(Duration::from_secs(20), conn.next_phone_item()).await.expect("the end in time");
     assert_eq!(ended, Some(moss_phone_core::PhoneBrowserItem::StreamEnded));
     assert_eq!(conn.state(), LinkState::Up);
-    assert!(conn.watchable().await.is_ok(), "the link still carries calls");
+    assert!(conn.watchable(None).await.is_ok(), "the link still carries calls");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -617,7 +645,7 @@ async fn an_input_error_line_from_the_computer_reaches_the_app_and_a_too_long_re
     use moss_phone_core::{MouseAction, MouseButton, TabInput};
     let c = Computer::start().await;
     let (_core, conn) = connect(&c).await;
-    let w = conn.watch_tab("tab1".into(), None).await.unwrap();
+    let w = conn.watch_tab("tab1".into(), None, None).await.unwrap();
     let mut o = c.next_opened().await;
     write_frame(&mut o.send, &config_frame("jpeg")).await.unwrap();
     assert!(matches!(next(&w).await, Some(TabFrame::Config { .. })));

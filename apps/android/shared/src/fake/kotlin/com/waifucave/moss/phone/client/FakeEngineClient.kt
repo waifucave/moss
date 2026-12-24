@@ -1060,16 +1060,44 @@ class FakeEngineClient(
     /** Bytes a test stages for `replyFile`, keyed `"session#seq#n"`. */
     val replyFileBytes = mutableMapOf<String, ByteArray>()
     val replyFileRequests = mutableListOf<Triple<String, Long, Int>>()
-    override suspend fun replyFile(session: String, seq: Long, n: Int): ByteArray {
-        maybeFail()
-        replyFileRequests.add(Triple(session, seq, n))
-        return replyFileBytes["$session#$seq#$n"] ?: "file $n".toByteArray()
-    }
     val attachedRequests = mutableListOf<Triple<String, Long, String>>()
-    override suspend fun attachedFile(session: String, seq: Long, file: String): ByteArray {
+    /** What a file of the library's list is; a test stages it. [pieceSize]: how much one answer brings; [saidSize]: every file says it is so large. */
+    val libraryBytes = mutableMapOf<String, ByteArray>()
+    var pieceSize = 512 * 1024
+    var saidSize: Long? = null
+    val pieces = mutableListOf<Pair<com.waifucave.moss.phone.model.FileAt, Long>>()
+    override suspend fun filePiece(at: com.waifucave.moss.phone.model.FileAt, offset: Long): com.waifucave.moss.phone.model.FilePiece {
         maybeFail()
-        attachedRequests.add(Triple(session, seq, file))
-        return "attached".toByteArray()
+        if (connectionState() != ConnectionState.Connected) throw java.io.IOException("no link")
+        pieces.add(at to offset)
+        val data = when (at) {
+            is com.waifucave.moss.phone.model.FileAt.Reply -> {
+                if (offset == 0L) replyFileRequests.add(Triple(at.session, at.seq, at.n))
+                replyFileBytes["${at.session}#${at.seq}#${at.n}"] ?: "file ${at.n}".toByteArray()
+            }
+            is com.waifucave.moss.phone.model.FileAt.Attached -> { if (offset == 0L) attachedRequests.add(Triple(at.session, at.seq, at.file)); "attached".toByteArray() }
+            is com.waifucave.moss.phone.model.FileAt.Library -> libraryBytes[at.id] ?: "library ${at.id}".toByteArray()
+        }
+        val from = minOf(offset.toInt(), data.size); val to = minOf(from + pieceSize, data.size)
+        return com.waifucave.moss.phone.model.FilePiece(saidSize ?: data.size.toLong(), data.copyOfRange(from, to), to.toLong().takeIf { to < data.size })
+    }
+    var libraryItems = KeptFileSamples.library
+    val removed = mutableListOf<List<String>>()
+    /** The next so many answers come before the list was made: nothing in them, and it is still looked for. */
+    var libraryLooks = 0
+    override suspend fun library(query: String, cursor: String?): com.waifucave.moss.phone.model.LibraryPage {
+        maybeFail()
+        if (libraryLooks > 0) { libraryLooks--; return com.waifucave.moss.phone.model.LibraryPage(emptyList(), null, asking = true) }
+        val words = query.lowercase().split(" ").filter { it.isNotEmpty() }
+        val all = libraryItems.filter { i -> words.all { it in i.name.lowercase() } }; val from = cursor?.toInt() ?: 0
+        return com.waifucave.moss.phone.model.LibraryPage(all.drop(from).take(60), (from + 60).takeIf { it < all.size }?.toString())
+    }
+    override suspend fun librarySpace(): com.waifucave.moss.phone.model.LibrarySpace { maybeFail(); return com.waifucave.moss.phone.model.LibrarySpace("Studio", 1_240_000_000, 2) }
+    override suspend fun removeFromLibrary(files: List<String>) {
+        maybeFail()
+        removed.add(files)
+        libraryItems = libraryItems.filterNot { it.kept.isNotEmpty() && files.containsAll(it.kept) }
+        for (f in files) keptStates[f] = com.waifucave.moss.phone.model.KeptFile(f, com.waifucave.moss.phone.model.KeptFile.State.deleted)
     }
     val botsCreated = mutableListOf<Pair<String, String?>>().also { list ->
         if (scenario == Scenario.botLimit) repeat(BOTS_PER_DAY) { list.add("Earlier $it" to null) }
@@ -1336,14 +1364,23 @@ class FakeEngineClient(
     var watchableCalls = 0
         private set
 
-    override suspend fun watchableTabs(): List<ViewableTab> {
+    /** The environments the calls about pages and screens named, in order; "" is the one this phone is connected to. One in [olderPlaces] can't be shown from here. */
+    val placesAsked = mutableListOf<String>()
+    var olderPlaces = emptySet<String>()
+    private fun reaches(on: String?) {
+        placesAsked.add(on.orEmpty())
+        if (on != null && on in olderPlaces) throw ScreenRefused("$on can't be shown from here. If it is one of your environments, update MOSS on it.")
+    }
+    override suspend fun watchableTabs(on: String?): List<ViewableTab> {
+        reaches(on)
         watchableCalls += 1
         // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
         if (!offersWatching) throw Failure("no such door")
         if (connection is ConnectionState.Unreachable) throw Failure("unreachable")
         return if (scenario == Scenario.browserTab) listOf(SampleData.alphaTab) else emptyList()
     }
-    override suspend fun watchTab(id: String): TabWatching {
+    override suspend fun watchTab(id: String, on: String?): TabWatching {
+        reaches(on)
         maybeFail()
         if (scenario != Scenario.browserTab || id != SampleData.alphaTab.id) throw Failure("no such tab")
         val w = FakeTabWatch(tabScript ?: SampleData.tabPieces(), relayedWatches)
@@ -1356,19 +1393,21 @@ class FakeEngineClient(
         private set
     /** What a tab or a screen asked for as pictures sends; null: the sample's own. */
     var pictureScript: List<TabPiece>? = null
-    override suspend fun watchTabPictures(id: String): TabWatching { pictureWatches += 1; tabScript = pictureScript; return watchTab(id) }
+    override suspend fun watchTabPictures(id: String, on: String?): TabWatching { pictureWatches += 1; tabScript = pictureScript; return watchTab(id, on) }
 
     // Watching the computer's screen (the scripts and the watches are in [screens])
 
     val screens = FakeScreens()
 
-    override suspend fun computerDisplays(): ComputerDisplays {
+    override suspend fun computerDisplays(on: String?): ComputerDisplays {
+        reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
         return if (scenario == Scenario.screenShare) ComputerDisplays(screens.displays)
         else ComputerDisplays(emptyList(), "screen control is not on this environment yet")
     }
-    override suspend fun watchScreen(display: Long): ScreenWatching {
+    override suspend fun watchScreen(display: Long, on: String?): ScreenWatching {
+        reaches(on)
         if (!screens.offered) throw ScreenNotOffered()
         maybeFail()
         if (scenario != Scenario.screenShare || screens.displays.none { it.id == display }) throw Failure("no such display")
@@ -1377,7 +1416,7 @@ class FakeEngineClient(
     /** How often a screen was asked for as pictures alone. */
     var pictureScreens = 0
         private set
-    override suspend fun watchScreenPictures(display: Long): ScreenWatching { pictureScreens += 1; screens.script = pictureScript; return watchScreen(display) }
+    override suspend fun watchScreenPictures(display: Long, on: String?): ScreenWatching { pictureScreens += 1; screens.script = pictureScript; return watchScreen(display, on) }
 
     // Tab bar: icons, live sessions, the link dropping and coming back
 
