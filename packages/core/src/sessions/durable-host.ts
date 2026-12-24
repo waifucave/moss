@@ -3464,7 +3464,8 @@ export class DurableSessionHost implements SessionHost {
     this.#setStatus(s, "cancelling");
     running.abort.abort("interrupted");
     this.#approvals?.withdrawSession(s.meta.id);
-    if (s.driver) await this.#bounded(s, s.driver, (d) => d.interrupt(), "interrupt");
+    // One that waits for the drive hasn't reached its agent: it ends instead of beginning (`#run`).
+    if (s.driver && running.begun === true) await this.#bounded(s, s.driver, (d) => d.interrupt(), "interrupt");
     // A driver ends its turn when it stops; one that never does is cut loose, and its late end is ignored.
     if (s.running === running) {
       this.#clock.setTimeout(() => {
@@ -3693,7 +3694,8 @@ export class DurableSessionHost implements SessionHost {
   #untaken(s: Hosted, running: Running, end: TurnEnd, o: { start?: boolean } = {}): QueueItem[] {
     const held = running.folds.unclaimed();
     if (end.held === true) return [running.start, ...running.folds.handed(), ...held].filter((i): i is QueueItem => i !== undefined);
-    if (!running.acks) return held;
+    // (Without that word, one its agent was handed counts as taken; one whose turn still waited for the drive was never handed to anyone.)
+    if (!running.acks && running.begun === true) return held;
     // Never an agent's or a coding session's: one cut off is never resumed by itself (its report says so).
     const start = o.start === true || (end.reason === "interrupted" && startGoesBack(s.meta.kind)) ? running.start : undefined;
     const all = [start, ...running.folds.handed(), ...held];

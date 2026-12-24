@@ -6,11 +6,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { cpSync, fstatSync, mkdtempSync, readdirSync, rmSync, statSync, truncateSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { boot } from "../../bots/tests/fixtures";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { DeliveredInput, SessionRecord, UserInput } from "../../contracts/session-host";
 import { askUserQuestionBridge } from "../../runtime-sdk/question-bridge";
 import { QuestionBroker } from "../../agent/questions";
+import { STOPPED_BEFORE_RUN_WHY } from "@waifucave/moss-protocol";
 import { DurableSessionHost } from "../durable-host";
 import { logFlushForTests } from "../event-log";
 
@@ -432,4 +434,74 @@ test("a message while the drive takes the end of a turn whose own message goes b
   await until(() => driver.turns.length === 3);
   expect(driver.turns.map((t) => ("text" in t.input ? t.input.text : ""))).toEqual(["one", "one", "two"]);
   await host.close();
+});
+
+describe("a turn whose start waits for the drive, and it must not begin any more", () => {
+  const asks = (d: FakeSessionDriver): string[] => d.turns.map((t) => ("text" in t.input ? t.input.text : ""));
+
+  test("the person presses Stop: the agent never gets it, the turn ends once, the message is marked not run, and the next one runs", async () => {
+    const { disk, host, driver } = await opened();
+    disk.hold();
+    const sent = host.sendUser("b_alpha", user("one"));
+    await until(() => disk.waiting().length > 0);
+    const stop = host.interrupt("b_alpha", { by: "user" });
+    await aWhile();
+    disk.go();
+    await Promise.all([sent, stop]);
+    await until(() => ends(host).length > 0);
+    await aWhile();
+    expect([asks(driver), driver.interrupts, ends(host), host.get("b_alpha")!.status]).toEqual([[], 0, ["interrupted"], "idle"]);
+    expect(host.history("b_alpha").flatMap((r) => (r.type === "driver" && r.event.type === "inputs_dropped" ? [r.event["why"]] : []))).toEqual([STOPPED_BEFORE_RUN_WHY]);
+    await host.sendUser("b_alpha", user("two"));
+    await until(() => driver.turns.length > 0);
+    expect(asks(driver)).toEqual(["two"]);
+    await host.close();
+  });
+
+  test("the bot is archived: its agent never gets it, the turn ends once before the files move, and the bot brought back answers it once", async () => {
+    const b = await boot({ home: temp(), plugins: [], botSource: "records", modelOffer: () => "offered" });
+    const call = (name: string, params: unknown) => b.side.methods({ localDevice: "studio0000000000000" })[name]!(params, { caller: { kind: "user", client: "app" } } as never) as Promise<unknown>;
+    await call("bot.create", { name: "Nova" });
+    await b.host.settled("b_nova");
+    const disk = drive(), before = b.drivers.for("b_nova");
+    disk.hold();
+    const sent = b.host.sendUser("b_nova", user("one"));
+    await until(() => disk.waiting().length > 0);
+    const archived = call("bot.remove", { id: "nova" });
+    await aWhile();
+    expect(asks(before)).toEqual([]);
+    disk.go();
+    await Promise.all([sent, archived]);
+    expect([asks(before), b.host.get("b_nova")]).toEqual([[], undefined]);
+    await call("bot.restore", { id: "nova" });
+    await until(() => b.drivers.for("b_nova") !== before && b.drivers.for("b_nova").turns.length > 0);
+    expect(asks(b.drivers.for("b_nova"))).toEqual(["one"]);
+    b.drivers.for("b_nova").end({ text: "done" });
+    await b.host.settled("b_nova");
+    await aWhile();
+    expect(asks(b.drivers.for("b_nova"))).toEqual(["one"]);
+    expect(b.host.history("b_nova", { written: true }).flatMap((r) => (r.type === "turn_ended" ? [r.end.reason] : []))).toEqual(["interrupted", "end_turn"]);
+    await b.shutdown();
+  });
+
+  test("MOSS is closed: its agent never gets it, the turn ends once, and the next start answers it once", async () => {
+    const { disk, home, host, driver } = await opened();
+    disk.hold();
+    const sent = host.sendUser("b_alpha", user("one"));
+    await until(() => disk.waiting().length > 0);
+    const closed = host.close();
+    await aWhile();
+    disk.go();
+    await Promise.all([sent, closed]);
+    expect([asks(driver), ends(host)]).toEqual([[], ["interrupted"]]);
+    const next = start(home), again = new FakeSessionDriver();
+    next.open(BOT, again);
+    await until(() => again.turns.length > 0);
+    again.end({ text: "done" });
+    await next.settled("b_alpha");
+    await aWhile();
+    expect([asks(again), ends(next)]).toEqual([["one"], ["interrupted", "end_turn"]]);
+    expect(texts(next, "b_alpha")).toEqual(["one"]);
+    await next.close();
+  });
 });
