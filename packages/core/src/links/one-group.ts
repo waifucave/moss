@@ -252,6 +252,12 @@ export class OneGroup {
       }
       this.#save(s);
       await this.#settle();
+      const now = this.#state();
+      if (this.#again(now)) {
+        this.#save(now);
+        await this.#settle();
+        this.tellAll();
+      }
     });
   }
 
@@ -423,29 +429,42 @@ export class OneGroup {
   #keep(raw: unknown, member = true, from?: string): boolean {
     if (this.#closed) return false;
     const s = this.#state();
-    if (s.parted) return false;
+    if (s.parted) {
+      // Said by one it is pairing with this moment: read once the pairing is written down (`paired`).
+      if (from !== undefined && member) this.#leftOver.set(from, raw);
+      return false;
+    }
     const took = this.#take(s, raw);
     if (from !== undefined && member) {
       if (took.left) this.#leftOver.set(from, raw);
       else this.#leftOver.delete(from);
     }
     let news = took.news;
-    for (let again = news; again;) {
-      again = false;
-      for (const [peer, more] of [...this.#leftOver]) {
-        const t = this.#take(s, more);
-        if (!t.left) this.#leftOver.delete(peer);
-        if (t.news) again = true;
-      }
-    }
+    if (news) this.#again(s);
     if (member && mergeWhere(s.where, (raw as { where?: unknown } | null)?.where, this.#o.key.id)) news = true;
     if (news) this.#save(s);
     return news;
   }
 
+  /** Takes in what is left of what the members sent, as long as something of it is new; whether anything was. */
+  #again(s: BelongState): boolean {
+    let news = false;
+    for (let again = true; again;) {
+      again = false;
+      for (const [peer, more] of [...this.#leftOver]) {
+        const t = this.#take(s, more);
+        if (!t.left) this.#leftOver.delete(peer);
+        if (mergeWhere(s.where, (more as { where?: unknown } | null)?.where, this.#o.key.id)) news = true;
+        if (t.news) again = news = true;
+      }
+    }
+    return news;
+  }
+
   async #act(from: string): Promise<void> {
     await this.#settle();
-    this.tellAll(from);
+    // (It has what it just sent; one that couldn't take what it was told last is told now.)
+    this.tellAll(this.#told.has(from) ? from : undefined);
   }
 
   /** Signs for the devices paired with here that nothing was signed for yet, and brings the registry to what the
@@ -515,7 +534,7 @@ export class OneGroup {
     const computers = gone.filter((d) => d.runsCore).map((d) => d.id);
     const s = this.#state();
     this.#leftOver.clear();
-    this.#save({ ins: [], outs: [], stay: s.stay, mine: unique([...outsAboutMe(s, this.#o.key.id), ...outs]), opened: {}, cut: [], aware: [], where: {}, parted: { outs, from: computers } });
+    this.#save({ ins: [], outs: [], stay: s.stay, mine: unique([...outsAboutMe(s, this.#o.key.id), ...outs]), opened: {}, cut: [], aware: [], where: {}, parted: { outs, from: [...new Set([...s.cut, ...(s.parted?.from ?? []), ...gone.map((d) => d.id)])] } });
     this.#told.clear();
     this.#refusedAt.clear();
     await reg.partFrom(gone.map((d) => d.id));

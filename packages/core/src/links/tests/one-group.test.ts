@@ -223,6 +223,24 @@ for (const service of [false, true]) {
       await waitFor(() => linked(a, b) && linked(b, c), "all linked again");
     }, 40_000);
 
+    test("a computer that was out and is paired again has the group's phones again, and one that was out before it", async () => {
+      const { net, hs, ds: [a, b, c] } = await start("Studio", "Laptop", "Server");
+      const phone = await daemon(net, "Phone", { kind: "phone", ...(hs ? { hs } : {}) });
+      await pair(a, b);
+      await pair(a, c);
+      await pair(a, phone);
+      await allList([a, b, c], ["Studio", "Laptop", "Server", "Phone"]);
+      await remove(a, b);
+      await waitFor(() => listOf(b).length === 0 && !listOf(c).includes("Laptop"), "Laptop out");
+      await remove(a, c);
+      await waitFor(() => listOf(c).length === 0, "Server out");
+      await pair(a, b);
+      await allList([a, b], ["Studio", "Laptop", "Phone"]);
+      await pair(b, c);
+      await allList([a, b, c], ["Studio", "Laptop", "Server", "Phone"]);
+      expect([a, b, c].map((d) => mayAnswerCards(d.links.registry.get(idOf(phone))))).toEqual([true, true, true]);
+    }, 40_000);
+
     test("a device that leaves while no other is on is alone at once; the others list it until they reach it, or remove it by hand", async () => {
       const { ds: [a, b, c] } = await start("Studio", "Laptop", "Server");
       await pair(a, b);
