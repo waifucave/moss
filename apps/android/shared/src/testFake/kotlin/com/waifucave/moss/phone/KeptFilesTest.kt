@@ -1,12 +1,15 @@
 package com.waifucave.moss.phone
 
 import com.waifucave.moss.phone.client.FakeEngineClient
+import com.waifucave.moss.phone.client.FetchedFiles
 import com.waifucave.moss.phone.client.KeptFileSamples
+import com.waifucave.moss.phone.model.FileAt
 import com.waifucave.moss.phone.model.KeptFile
 import com.waifucave.moss.phone.model.wordsAlone
 import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.vm.KeptFiles
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -48,7 +51,7 @@ class KeptFilesTest {
         client.failNext = java.io.IOException("off")
         assertNull(model.fetchReplyFile(message.files[0], message, cache.root))
         assertEquals("Deleted from the library", model.keptFiles.word(message.files[0]))
-        assertEquals(emptySet<Any>(), model.keptFiles.getting)
+        assertEquals(emptyMap<String, Any>(), model.keptFiles.coming)
     }
 
     private suspend fun alpha(client: FakeEngineClient) = ConversationModel(ConversationModel.Source.OfBot(client.bots().first { it.id == "alpha" }), client).also { it.load() }
@@ -83,6 +86,93 @@ class KeptFilesTest {
         assertEquals("attached", model.fetchReplyFile(file, message, cache.root)?.readText())
         assertEquals(listOf(file.file), client.attachedRequests.map { it.third })
         assertEquals(true, model.keptFiles.shut(com.waifucave.moss.phone.model.ChatReplyFile(3, "old.txt", false, "attached")))
-        assertEquals(true, model.keptFiles.shut(com.waifucave.moss.phone.model.ChatReplyFile(4, "film.mov", false, "ok", 65L * 1024 * 1024)))
+        assertEquals(true, model.keptFiles.shut(com.waifucave.moss.phone.model.ChatReplyFile(4, "film.mov", false, "too_large", 65L * 1024 * 1024)))
+        assertEquals("the library keeps it: it comes whatever its size", false, model.keptFiles.shut(com.waifucave.moss.phone.model.ChatReplyFile(4, "film.mov", false, "too_large", 65L * 1024 * 1024, file = ids[0])))
+    }
+
+    private val long = ByteArray(1_000) { (it % 251).toByte() }
+    private fun kotlinx.coroutines.test.TestScope.fetching(free: () -> Long = { Long.MAX_VALUE }): Pair<FakeEngineClient, KeptFiles> {
+        val client = FakeEngineClient(FakeEngineClient.Scenario.keptFiles)
+        client.libraryBytes["k.film"] = long
+        client.pieceSize = 100
+        return client to KeptFiles(client).also { it.fetched = FetchedFiles(cache.root, free = free); it.io = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler) }
+    }
+    private val film = FileAt.Library("k.film")
+
+    /** Stopped by the person: what came stays, and the next press goes on from there. */
+    @Test fun aStoppedFileGoesOnWhereItWas() = runTest {
+        val (client, kept) = fetching()
+        kept.fetched!!.add(long.copyOf(300), ids[0], 0)
+        client.setConnection(com.waifucave.moss.phone.model.ConnectionState.Unreachable(null))
+        val job = async { kept.fetch("k", ids[0], "film.mov", film) }
+        runCurrent()
+        assertEquals("Waiting for the link", kept.line("k", ids[0], null))
+        kept.stop("k")
+        assertNull(job.await())
+        assertNull("it isn't an error", kept.refused["k"])
+        assertEquals(emptyMap<String, Any>(), kept.coming)
+        client.setConnection(com.waifucave.moss.phone.model.ConnectionState.Connected)
+        assertEquals(long.toList(), kept.fetch("k", ids[0], "film.mov", film)?.readBytes()?.toList())
+        assertEquals("nothing is got twice", 300L, client.pieces.minOf { it.second })
+        assertEquals("On this phone · 1000 bytes", kept.line("k", ids[0], 1_000))
+    }
+
+    /** The link goes and comes back: the file goes on by itself. */
+    @Test fun aFileWaitsForTheLinkAndGoesOn() = runTest {
+        val (client, kept) = fetching()
+        client.setConnection(com.waifucave.moss.phone.model.ConnectionState.Unreachable(null))
+        val job = async { kept.fetch("k", ids[0], "film.mov", film) }
+        advanceTimeBy(5_000)
+        assertEquals(true, kept.coming["k"]?.waits)
+        client.setConnection(com.waifucave.moss.phone.model.ConnectionState.Connected)
+        assertEquals(long.toList(), job.await()?.readBytes()?.toList())
+    }
+
+    @Test fun noRoomIsSaidAndAVeryLargeOneIsAskedAboutOnMobileData() = runTest {
+        var free = FetchedFiles.LEAVES + 10
+        val (client, kept) = fetching { free }
+        assertNull(kept.fetch("k", ids[0], "film.mov", film))
+        assertEquals("No room on this phone. It takes 1000 bytes more.", kept.refused["k"])
+        free = Long.MAX_VALUE
+        client.saidSize = KeptFiles.LARGE + 1
+        kept.metered = { true }
+        val asking = async { kept.fetch("k", ids[0], "film.mov", film) }
+        runCurrent()
+        assertEquals("film.mov", kept.asks?.name)
+        kept.decide(false)
+        assertNull(asking.await())
+        assertNull(kept.refused["k"])
+    }
+
+    /** The file just fetched stays, however large; one nobody opened for a day goes first. */
+    @Test fun aFileJustFetchedNeverGivesWay() {
+        val mine = FetchedFiles(cache.root)
+        mine.add(ByteArray(10), "old", 0)
+        mine.whole("old", "old").setLastModified(System.currentTimeMillis() - 3 * FetchedFiles.FRESH_MS)
+        mine.add(ByteArray(0), "new", 0)
+        java.io.RandomAccessFile(java.io.File(cache.root, "new/part"), "rw").use { it.setLength(FetchedFiles.MOST + 1) }
+        mine.whole("new", "film.mov")
+        assertNull(mine.at("old"))
+        assertNotNull(mine.at("new"))
+    }
+
+    @Test fun theLibraryListsOpensAndDeletes() = runTest {
+        val client = FakeEngineClient(FakeEngineClient.Scenario.keptFiles)
+        val model = com.waifucave.moss.phone.vm.LibraryModel(client)
+        model.kept.fetched = FetchedFiles(cache.root)
+        model.load()
+        assertEquals(6, model.items.size)
+        assertEquals(listOf("Alpha · On Studio · 1.2 MB", "Sent by you · On Studio · 2.2 MB", "Alpha · On Laptop, which is off · 46 MB"), model.items.take(3).map(model::line))
+        assertEquals(listOf(false, false, true, false, false, false), model.items.map(model::away))
+        assertEquals("1.2 GB kept on Studio. 2 files are still being copied there.", model.foot)
+        assertEquals("Trip_plan.pdf", model.open(model.items[0])?.name)
+        assertEquals("Alpha · On this phone · 1.2 MB", model.line(model.items[0]))
+        model.delete(model.items[0])
+        assertEquals(listOf(listOf(ids[0])), client.removed)
+        assertEquals("Harbour.jpg", model.items.first().name)
+        assertNull(model.kept.fetched!!.at(ids[0]))
+        model.query = "budget"
+        model.load()
+        assertEquals(listOf("Budget 2027.xlsx"), model.items.map { it.name })
     }
 }

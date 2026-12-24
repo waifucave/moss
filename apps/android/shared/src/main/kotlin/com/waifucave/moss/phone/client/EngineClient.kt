@@ -134,12 +134,16 @@ interface EngineClient {
      */
     suspend fun stageFile(session: String, name: String, data: ByteArray): StagedFile
 
-    /** A file a reply listed (`session.replyFile`): only one an entry in this conversation lists, fetched whole. */
-    suspend fun replyFile(session: String, seq: Long, n: Int): ByteArray
+    /** One piece of a file from [offset]: a reply's or the person's (`session.replyFile`: only one an entry in that conversation lists), or one of the library's list. */
+    suspend fun filePiece(at: com.waifucave.moss.phone.model.FileAt, offset: Long): com.waifucave.moss.phone.model.FilePiece
     /** Whether files of a conversation can be opened now (`library.files`), by the ids their entries carry. */
     suspend fun keptFiles(ids: List<String>): List<com.waifucave.moss.phone.model.KeptFile> = emptyList()
-    /** `session.replyFile` for what the person attached to their message at [seq], by its id in the library. */
-    suspend fun attachedFile(session: String, seq: Long, file: String): ByteArray = throw UnsupportedOperationException("session.replyFile")
+    /** The library's list, newest first (`library.list`): [query], words of a name; [cursor]: where the last page ended. */
+    suspend fun library(query: String, cursor: String?): com.waifucave.moss.phone.model.LibraryPage = throw UnsupportedOperationException("library.list")
+    /** What the kept files take, and where. */
+    suspend fun librarySpace(): com.waifucave.moss.phone.model.LibrarySpace = throw UnsupportedOperationException("library.space")
+    /** Deletes files the library keeps, on every environment. */
+    suspend fun removeFromLibrary(files: List<String>): Unit = throw UnsupportedOperationException("library.remove")
     /**
      * Making a bot from the phone (`bot.create`: a name and a model, nothing else): the models on offer, and the new bot (its
      * conversation opens next). The engine allows a device 5 a day and refuses past that with [com.waifucave.moss.phone.model.EngineRefusal].

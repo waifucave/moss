@@ -1458,10 +1458,22 @@ class CoreEngineClient(
         StagedFile(f.path, visibleText(f.computersName, true), data.size.toLong())
     }
 
-    override suspend fun replyFile(session: String, seq: Long, n: Int): ByteArray = fileWords { c().replyFile(session, seq.toULong(), n.toUInt()) }
-    override suspend fun attachedFile(session: String, seq: Long, file: String): ByteArray = fileWords { c().attachedFile(session, seq.toULong(), file) }
+    override suspend fun filePiece(at: FileAt, offset: Long): FilePiece = fileWords {
+        val from = offset.toULong()
+        when (at) {
+            is FileAt.Reply -> c().replyFilePiece(at.session, at.seq.toULong(), at.n.toUInt(), from)
+            is FileAt.Attached -> c().attachedFilePiece(at.session, at.seq.toULong(), at.file, from)
+            is FileAt.Library -> c().libraryPiece(at.id, from)
+        }.let { FilePiece(it.size.toLong(), it.bytes, it.next?.toLong()) }
+    }
+    override suspend fun library(query: String, cursor: String?): LibraryPage = io {
+        val page = c().libraryList(query, cursor)
+        LibraryPage(page.items.map { LibraryItem(it.id, it.name, it.kind, it.at, it.size?.toLong(), it.on, it.off, it.of, it.attached, it.own, it.kept) }, page.next)
+    }
+    override suspend fun librarySpace(): LibrarySpace = io { c().librarySpace().let { LibrarySpace(it.on, it.bytes.toLong(), it.waiting.toInt()) } }
+    override suspend fun removeFromLibrary(files: List<String>): Unit = io { c().libraryRemove(files) }
     /** Why an environment doesn't give a file, in its own words: it is off, too large, or not there any more. */
-    private suspend fun fileWords(f: suspend () -> ByteArray): ByteArray = io {
+    private suspend fun fileWords(f: suspend () -> FilePiece): FilePiece = io {
         try { f() } catch (e: CoreException) {
             Log.w(tag, "a file wasn't fetched: ${e.javaClass.simpleName}")
             if (e is CoreException.Rpc && e.code != -32601L && e.code != -32602L && e.computersWords.isNotBlank()) throw EnvironmentRefused(e.computersWords)
