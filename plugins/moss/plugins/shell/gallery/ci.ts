@@ -43,8 +43,9 @@ const shown = [...["settings", "main-unreachable", "send-refused", "choice-refus
 // The strip of open sessions in the top bar (screens, not stories of a part): one tab, five, many, the status line and the start page's tab, at two widths.
 shown.push(...["tabs-one", "tabs-five", "tabs-many", "tabs-many-rest", "tabs-many-middle", "tabs-many-end", "tabs-canvas", "session-window", "session-window-main"].flatMap((screen) => ["1440", "900"].flatMap((width) => ["light", "dark"].map((theme) => ({ name: `${theme}_screen--${screen}-${width}.png`, path: join(out, "png", theme, `screen--${screen}-${width}.png`) })))).filter((f) => existsSync(f.path)));
 // Three of Settings' pages (stories, not whole-window screens): Tools, Levels and Appearance (the theme plugin row); and the cards over it: a device
-// added, another main environment, a plugin removed, the longest question in the narrowest window, and a device that is off removed.
-shown.push(...["settings--tools", "settings--levels", "settings--appearance", "settings--pairing-card-short", "settings--card-main", "settings--card-plugin", "settings--card-long", "screen--settings-device-away-1440"].flatMap((story) => ["light", "dark"].map((theme) => ({ name: `${theme}_${story}.png`, path: join(out, "png", theme, `${story}.png`) }))).filter((f) => existsSync(f.path)));
+// added, another main environment, a plugin removed, the longest question in the narrowest window, and a device that is off removed;
+// beside them a conversation's card with labelled rows.
+shown.push(...["settings--tools", "settings--levels", "settings--appearance", "settings--pairing-card-short", "settings--card-main", "settings--card-plugin", "settings--card-long", "settings--pairing-card-long", "conversation--approval-rows", "screen--settings-device-away-1440"].flatMap((story) => ["light", "dark"].map((theme) => ({ name: `${theme}_${story}.png`, path: join(out, "png", theme, `${story}.png`) }))).filter((f) => existsSync(f.path)));
 // The conversation's delivery marks (a story): Queued, Not delivered, Not run.
 shown.push(...["light", "dark"].map((theme) => ({ name: `${theme}_conversation--delivery.png`, path: join(out, "png", theme, "conversation--delivery.png") })).filter((f) => existsSync(f.path)));
 // A reply with a link (a story): the text colour and an underline.
