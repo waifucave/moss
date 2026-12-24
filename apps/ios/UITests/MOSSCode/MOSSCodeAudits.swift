@@ -19,6 +19,8 @@ final class MOSSCodeAudits: XCTestCase {
     /// The list of sessions, and again from each place further down that brings a text into plain sight which wasn't before: what lies under the top bar
     /// or the message field is only reported by the audit, so each text of the list must stand clear of both in one of the audited places.
     private func auditList(_ screen: String, size: String?) throws {
+        // Several launches and audits in one row; each still has its own waits.
+        executionTimeAllowance = 600
         let args = try XCTUnwrap(AuditRunner.screensByApp[bundle]?.first { $0.0 == screen }?.1)
         try AuditRunner.run(bundleID: bundle, screen: screen, size: size, in: self)
         var (all, clear) = try look(args, size)
