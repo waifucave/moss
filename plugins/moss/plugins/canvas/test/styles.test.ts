@@ -68,6 +68,15 @@ describe("the canvas stylesheet", () => {
     expect(rules.filter((r) => r.prelude.startsWith(".cv-port[data-port")).length).toBe(4);
   });
 
+  test("the room a block feels the cursor in lies under every block's card, so a press on a block close to another is that block's own", () => {
+    const of = (prelude: string, property: string) => rules.find((r) => r.context.length === 0 && r.prelude === prelude)?.declarations.find((d) => d.property === property)?.value;
+    // A block is no layer of its own: its card is one, above the "near" area of any other.
+    for (const node of [".cv-node", ".cv-node[data-open]", ".cv-node[data-dragging]"]) expect([node, of(node, "z-index")]).toEqual([node, undefined]);
+    expect(of(".cv-node::before", "z-index")).toBe("0");
+    expect(of(".cv-card", "z-index")).toBe("var(--cv-z)");
+    for (const node of [".cv-node", ".cv-node[data-open]", ".cv-node[data-dragging]"]) expect(Number(of(node, "--cv-z"))).toBeGreaterThan(0);
+  });
+
   test("a text that does not fit fades, never an ellipsis", () => {
     expect(rules.filter((r) => r.declarations.some((d) => d.value.includes("ellipsis"))).map((r) => r.prelude)).toEqual([]);
     for (const sel of [".cv-summary", ".cv-title", ".cv-meta", ".cv-status__text", ".cv-last", ".cv-step__value"]) {

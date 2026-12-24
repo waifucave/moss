@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { SAMPLE_SESSION_SCENE, sceneAt } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { BlockType } from "../client/model";
 import { buildModel } from "../client/model";
-import { COL_W, EMPTY_LAYOUT, fitOpenCard, GROUP_COLS, GROUP_ROWS, OPEN_GROW, openRoom, overlaps, place, rectOf, slotRect, type Layout, type LayoutBlock, type Point } from "../client/layout";
+import { COL_W, EMPTY_LAYOUT, fitOpenCard, GROUP_COLS, GROUP_ROWS, nearestFree, OPEN_GROW, openRoom, overlaps, place, rectOf, settle, slotRect, type Layout, type LayoutBlock, type Point } from "../client/layout";
 import { BACKENDS } from "../gallery/fixtures";
 
 /** A small seeded PRNG (mulberry32), so a failing sequence can be replayed by its seed. */
@@ -184,5 +184,30 @@ describe("an open block's card fits the room that is free", () => {
     openRoom(rects[0]!, rects[0]!.w + OPEN_GROW.main, rects.slice(1));
     expect(place(placed, blocks)).toBe(placed);
     expect(JSON.stringify(blocks.map((b) => rectOf(placed, b.id, b.type, {})!))).toBe(before);
+  });
+});
+
+describe("no block rests on another", () => {
+  test("generated drops: the place found is clear of every other block; a free one is kept as it is", () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const rnd = prng(seed);
+      const others: { x: number; y: number; w: number; h: number }[] = [];
+      for (let i = 0; i < 25; i++) {
+        const want = { x: Math.round(rnd() * 900), y: Math.round(rnd() * 700), ...(rnd() < 0.3 ? { w: 176, h: 64 } : { w: 252, h: 86 }) };
+        const at = nearestFree(want, others);
+        const got = { ...want, ...at };
+        for (const o of others) expect([seed, i, overlaps(got, o)]).toEqual([seed, i, false]);
+        if (!others.some((o) => overlaps(want, o))) expect([seed, i, at]).toEqual([seed, i, { x: want.x, y: want.y }]);
+        others.push(got);
+      }
+    }
+  });
+
+  test("only blocks the person placed give way, the others keep their slots", () => {
+    const rects = new Map([["a", { x: 48, y: 48, w: 252, h: 86 }], ["b", { x: 60, y: 60, w: 252, h: 86 }], ["c", { x: 700, y: 60, w: 252, h: 86 }]]);
+    const settled = settle(rects, new Set(["b", "c"]));
+    expect(settled.get("a")).toEqual(rects.get("a")!);
+    expect(settled.get("c")).toEqual(rects.get("c")!);
+    expect(overlaps(settled.get("b")!, settled.get("a")!, 12)).toBe(false);
   });
 });
