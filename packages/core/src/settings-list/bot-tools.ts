@@ -66,6 +66,7 @@ export const SETTINGS_ACTIONS = {
   "plugin.field": "Change a plugin field marked as requiring its own card. id is the plugin ID, field the setting key, value the new value. Undo with the prior value",
   "plugin.list": "List installed plugins including providers",
   "plugin.index.search": "query to find a plugin",
+  "plugin.connector.list": "List the makers' own connectors MOSS knows, with their addresses for plugin.install",
   "plugin.install": "source {from:index, id}, {from:npm, name} or {from:wrap, kind:mcp-url, value} for an MCP server's https address with no secret in it, optional version. Undo with plugin.remove",
   "plugin.setEnabled": "id, enabled boolean, optional part app for only what it shows in the apps. Reverse to undo",
   "plugin.remove": "id, optional deleteData true to delete its data too. Reinstall to restore the plugin, sign in again",

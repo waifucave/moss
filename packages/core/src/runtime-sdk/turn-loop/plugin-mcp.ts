@@ -49,7 +49,7 @@ import { scopeOf, servesBackend, servesScope, type PluginScope } from "./only-ba
 import { LEVEL_META, SESSION_META, descriptionAt, readDescriptionByLevel } from "./description-by-level";
 import { blocking, during, point } from "../../loop-watch";
 import type { ConnectorTasks } from "./connector-tasks";
-import { CURRENT_PROTOCOL, currentParams, headerParams, isCurrentError, PARAM_HEADERS, paramHeaders, UNSUPPORTED_VERSION } from "../../agent/mcp/current-protocol";
+import { CURRENT_PROTOCOL, currentParams, headerParams, isCurrentError, PARAM_HEADERS, paramHeaders, SERVER_INFO_META, UNSUPPORTED_VERSION } from "../../agent/mcp/current-protocol";
 
 /** The MCP protocol version the core asks for (the host's servers speak it: the web plugin's `PROTOCOL_VERSIONS`). */
 export const PLUGIN_MCP_PROTOCOL_VERSION = "2025-06-18";
@@ -201,6 +201,9 @@ class ChannelClient {
   /** `probe`: ask the server which protocol it speaks; without it, it is spoken to as always (`initialize`). */
   constructor(private readonly open: () => Promise<McpChannel>, private readonly handshakeMs: number = LIST_TIMEOUT_MS, private readonly asks?: ChannelAsks, private readonly probe = false) {}
 
+  /** How the server introduced itself (its name, its icons): its own words, to show and for nothing else. */
+  introduction: unknown;
+
   /** It closed the channel when it was asked: it isn't asked again, unless the older way fails as well. */
   #shy = false;
 
@@ -217,6 +220,7 @@ class ChannelClient {
       if (e.detail?.rpc !== UNSUPPORTED_VERSION) throw err;
       said = { supportedVersions: isObject(e.detail.data) ? e.detail.data.supported : undefined };
     }
+    if (isObject(said)) this.introduction = (isObject(said._meta) ? said._meta[SERVER_INFO_META] : undefined) ?? said.serverInfo;
     const versions = isObject(said) && Array.isArray(said.supportedVersions) ? said.supportedVersions : [];
     if (versions.includes(CURRENT_PROTOCOL)) return "current";
     if (versions.length === 0 || versions.some((v) => typeof v === "string" && v < CURRENT_PROTOCOL)) return "older";
@@ -281,6 +285,7 @@ class ChannelClient {
         this.#era = "current" in greeted ? "current" : "older";
         if ("current" in greeted) return channel;
         const asks = this.asks, hello = greeted.hello;
+        this.introduction = isObject(hello) ? hello.serverInfo : undefined;
         const said = asks === undefined ? undefined : ((hello as { capabilities?: { experimental?: Record<string, unknown> } } | null)?.capabilities?.experimental)?.[asks.meta];
         this.confirmed = isObject(said) && said.version === asks?.version ? said : undefined;
         channel.send({ jsonrpc: "2.0", method: "notifications/initialized" });
@@ -427,6 +432,8 @@ export interface PluginMcpOptions {
   signInNeeded?(pluginId: string, server: string): string | undefined;
   /** Holds a call that a connector answers later (a task, a question first); read at each call. */
   tasks?(): Pick<ConnectorTasks, "holds" | "hold"> | undefined;
+  /** A remote server of a plugin's was listed: how it introduced itself (`plugin-host/connector-icons.ts` takes its icon from there). */
+  onIntroduced?(at: { pluginId: string; server: string; info: unknown }): void;
   /** A call of a session's ran into it: the session is shown the sign-in (once; `connector-sign-in-card.ts`). */
   onSignInNeeded?(at: { pluginId: string; server: string; as: Caller }): void;
   /** Why a `host` server can't work in this build, when it can't (its plugin needs `net.fetch`, which can't cross the
@@ -836,6 +843,7 @@ export class PluginMcp {
       const r = await during("plugin MCP: waiting for listing", () => Promise.race([client.request("tools/list", {}, { timeoutMs }), timeout]));
       clearTimeout(timer);
       point("plugin MCP: a server answered its listing");
+      if ((c.value as HostServerEntry).type === "http" && client.introduction !== undefined) this.#o.onIntroduced?.({ pluginId: c.pluginId, server: name, info: client.introduction });
       // The listing's tools read (sliced one server per loop turn and named in the loop watch).
       const tools = await this.#onPublishTurn(() => blocking("plugin MCP: a listing's tools read", () => {
         // A tool offered only while its plugin holds a capability (its server's `needs`, any plugin's): one that could only

@@ -1,7 +1,7 @@
 // A menu of choices, the one MOSS Code's composer and its new session page open: rows of one line (a title, a quiet word or a key at
-// its end), some with a second menu beside it. It stands in the flow where it is put: the composer's above its box, never over the
-// conversation, where a sealed card's buttons sit (review item 1). Its look is choice-menu.css.
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+// its end), some with a second menu beside it. It stands where it is put (the composer's over the word that opened it), and never while a
+// sealed card waits there (review item 1). Its look is choice-menu.css.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
 
 const IconCheck = iconComponent("check", 14, "cl-menu__mark");
@@ -66,6 +66,12 @@ export interface MenuFind {
   onChange: (value: string) => void;
 }
 
+/** The top of a row's own menu, `h` high, beside that row and whole in the window. */
+export function besideRow(row: { top: number; bottom: number }, h: number, win: { top: number; bottom: number }, place: "above" | "below"): number {
+  const at = place === "below" ? row.top : row.bottom - h;
+  return Math.max(win.top + 8, Math.min(at, win.bottom - 8 - h));
+}
+
 const ITEMS = '[role="menuitemradio"], [role="menuitemcheckbox"], [role="menuitem"]';
 
 /** Arrow keys, Home, End and Tab move through it; Escape or a pick closes it and hands focus back to the pill that opened it. A row with
@@ -111,6 +117,21 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
     into.current = false;
     (second.current?.querySelector<HTMLElement>("input") ?? second.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? second.current?.querySelector<HTMLElement>(ITEMS))?.focus();
   }, [openId]);
+
+  // A row's own menu stands beside that row (the owner's pictures of 2026-12-22): from the row's top down where the menu hangs, up from the row's
+  // foot where it stands, and moved only as far as the window asks. Where there was no room beside the first menu it stays where it fell.
+  useLayoutEffect(() => {
+    const own = second.current, first = menu.current;
+    const from = first?.querySelector('[aria-expanded="true"]');
+    if (!own || !first || !from) return;
+    own.style.marginTop = own.style.marginBottom = "";
+    const a = first.getBoundingClientRect(), b = own.getBoundingClientRect();
+    if (b.left < a.right && b.right > a.left) return;
+    const win = first.closest(".cl-window")?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+    const top = besideRow(from.getBoundingClientRect(), b.height, win, place);
+    if (place === "below") own.style.marginTop = `${top - a.top}px`;
+    else own.style.marginBottom = `${a.bottom - top - b.height}px`;
+  });
 
   // A row that stays and changes the list (a folder opened) may be gone after it: the focus goes to the list's first row, never to the page.
   const inside = useRef<"first" | "second" | undefined>(undefined);

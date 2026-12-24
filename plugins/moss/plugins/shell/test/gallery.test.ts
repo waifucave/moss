@@ -84,6 +84,13 @@ beforeAll(async () => {
   try {
     (0, eval)(readFileSync(join(outdir, "main.js"), "utf8"));
     await until(() => root!.querySelector("[data-gallery-ready]") !== null, 30_000);
+    // The screens that press their own way in (menus in menus) have pressed everything.
+    const pressed = () => [...root!.querySelectorAll<HTMLElement>("[data-opens]")].filter((e) => e.dataset.opened !== e.dataset.opens).map((e) => `${e.closest("[data-story]")?.getAttribute("data-story")} ${e.dataset.opened ?? 0}/${e.dataset.opens}`);
+    // Counted in looks: the gallery holds the clock still.
+    for (let i = 0; pressed().length > 0; i++) {
+      if (i === 600) throw new Error(`not all pressed: ${pressed().join(", ")}`);
+      await new Promise((r) => setTimeout(r, 25));
+    }
     // Each screen's spots resolve through its layer, as in the app: a moment for every nested spot to answer.
     for (let i = 0; i < 60; i++) await new Promise((r) => setTimeout(r, 10));
   } finally {
@@ -184,10 +191,10 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(223); // the library from the chats' side, and a chat's file shown (12-24); the library, and it with a file shown (12-23); six of the Routines page and seven of projects (12-23); the sidebar at its narrowest, at two sizes (12-24); the seven chats (12-23); the seven chats (12-23); the commands while a question waits (12-23); the two of the sign that floats a page (12-23); the search window's eleven and the two buttons with the sidebar hidden (12-23); the browser panel's dev servers, at two sizes; the card for removing an environment that is off, the menu of the environment under the box, at two sizes (12-23); the bell while a card waits (12-23); sessions under sessions, the person's menu, the changed files as a list and a file's menu, the panel's start page (12-23); messages to write next, one turn's changes, the short view and every step open (12-23); the side chat's five and the choice of a place for a new session from an answer (12-23); a page that didn't load, at two sizes (12-23); files the steps changed, more of them than the box shows, and the changes opened from it (12-23); a session with a level of its own (12-23); a Tab through the window and the pointer on an answer (12-23); the new session page at rest, with its four menus, and with a session that waits; the background tasks and a session's menu at two sizes (12-23)
+    expect(screenStories.length).toBe(245); // a message of a chat written anew (12-24); the whole window at three widths, alone and with two menus, the menus two presses deep, a command and a message opened (12-24); the library from the chats' side, and a chat's file shown (12-24); the library, and it with a file shown (12-23); six of the Routines page and seven of projects (12-23); the sidebar at its narrowest, at two sizes (12-24); the seven chats (12-23); the seven chats (12-23); the commands while a question waits (12-23); the two of the sign that floats a page (12-23); the search window's eleven and the two buttons with the sidebar hidden (12-23); the browser panel's dev servers, at two sizes; the card for removing an environment that is off, the menu of the environment under the box, at two sizes (12-23); the bell while a card waits (12-23); sessions under sessions, the person's menu, the changed files as a list and a file's menu, the panel's start page (12-23); messages to write next, one turn's changes, the short view and every step open (12-23); the side chat's five and the choice of a place for a new session from an answer (12-23); a page that didn't load, at two sizes (12-23); files the steps changed, more of them than the box shows, and the changes opened from it (12-23); a session with a level of its own (12-23); a Tab through the window and the pointer on an answer (12-23); the new session page at rest, with its four menus, and with a session that waits; the background tasks and a session's menu at two sizes (12-23)
     // the status-line screen (two sizes) removed 12-20: // with the project tab, a session window and the main window beside it (each at two sizes), with the panel tabs named after what they show (at 1024 and 1440), with settings-keys, the Files header at 460 px and the three-card stack at two sizes, with the hidden sidebar's three screens (each at two sizes), with the panel filling the area, alone and with a question waiting (each at two sizes), with the narrow compact row at 1440 and 1024, with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the polish lane's eighteen at 1440 and 1024 with its frame series
     expect(M2_SCREENS).toHaveLength(20); // with the library's two, settings-device-away (the card for removing an environment that is off), settings-screen (the Devices page opened at the Screen row) and settings-keys
-    expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(36);
+    expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(48);
     // A hidden sidebar is drawn nowhere: no sidebar element and no strip, and the button that shows it again in the bar.
     // A session window starts with its sidebar hidden too.
     const hiddenSide = (id: string) => id.includes("polish-sidebar-hidden") || ["screen/search-narrow", "screen/places-hidden"].includes(id) || /^screen\/session-window-\d/.test(id);
@@ -255,7 +262,7 @@ describe("the gallery", () => {
     // panel's sign is at the end of the panel's row. No plugin has a button of its own in the bar, and there is no "Other panels".
     const toggles = (story: Element) => [...story.querySelectorAll(".cl-window__toggles .cl-panel-toggles .cl-panel-toggle:not(.cl-panel-toggle--slot)")].map((b) => b.getAttribute("aria-label"));
     // A chat's bar has neither the terminal nor the changes: the panel's + still offers them.
-    const CHATS = screenStories.map((s) => s.id).filter((id) => /^screen\/chat-(empty|file|code|read-only)/.test(id));
+    const CHATS = screenStories.map((s) => s.id).filter((id) => /^screen\/chat-(empty|file|code|edit|read-only)/.test(id));
     const OPEN_PANEL = ["screen/panel-options-1024", "screen/panel-options-1440", "screen/panel-tabs-1024", "screen/panel-tabs-1440"];
     // Index the sections once. Repeating a whole-gallery walk for each screen and kind
     // made this check quadratic as the gallery gained stories. IDs are checked for uniqueness above.
@@ -291,7 +298,13 @@ describe("the gallery", () => {
     // Every screen names one.
     for (const story of screenStories) expect([story.id, story.subject !== undefined]).toEqual([story.id, true]);
     const kinds = (k: string) => screenStories.filter((s) => frames.get(s.id)!.querySelector(`.cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 190]); // six of the Routines page and seven of projects (12-23); the sidebar at its narrowest, at two sizes (12-24); the seven chats (12-23); the four chats (12-23); the commands while a question waits (12-23); the two of the sign that floats a page (12-23); the search window's eleven and the two buttons (12-23); the browser panel's dev servers, at two sizes; the card for removing an environment that is off, the menu of the environment under the box, at two sizes (12-23); messages to write next, one turn's changes and the two views of a transcript (12-23); the side chat's five and the new session's place (12-23); a page that didn't load, at two sizes (12-23); the three of changed files (12-23); a session with a level of its own (12-23); the open tab's picture and the two shards' (12-23); // the status-line screen (two sizes) removed 12-20; // with the project tab, the panel tabs named after what they show (two sizes), with settings-keys, the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles), and the session window's two (a session window and the main window beside it, two sizes)
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 212]); // a message of a chat written anew (12-24); the whole window at three widths, alone and with two menus, the menus two presses deep, a command and a message opened (12-24); six of the Routines page and seven of projects (12-23); the sidebar at its narrowest, at two sizes (12-24); the seven chats (12-23); the four chats (12-23); the commands while a question waits (12-23); the two of the sign that floats a page (12-23); the search window's eleven and the two buttons (12-23); the browser panel's dev servers, at two sizes; the card for removing an environment that is off, the menu of the environment under the box, at two sizes (12-23); messages to write next, one turn's changes and the two views of a transcript (12-23); the side chat's five and the new session's place (12-23); a page that didn't load, at two sizes (12-23); the three of changed files (12-23); a session with a level of its own (12-23); the open tab's picture and the two shards' (12-23); // the status-line screen (two sizes) removed 12-20; // with the project tab, the panel tabs named after what they show (two sizes), with settings-keys, the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles), and the session window's two (a session window and the main window beside it, two sizes)
+  });
+
+  test("the page that starts a chat has the last three files under its box; a message written anew says which of its versions it is", () => {
+    const at = (id: string) => root!.querySelector(`[data-story="screen/${id}-1440"]`)!;
+    expect([...at("chat-start").querySelectorAll(".cl-recent-files__card")].length).toBe(3);
+    expect(at("chat-code").querySelector(".cl-conv-user__versions")?.textContent).toBe("2 / 2");
   });
 
   test("the card-under-bar screen has a waiting card at the end of a transcript longer than the view", () => {
@@ -350,7 +363,7 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect(frame("plugin-index").querySelector(".cl-window__content .cl-plugin-index .cl-plugin-index__result")).toBeTruthy();
     expect(frame("plugin-index-for-panel").querySelector(".cl-plugin-index__looking")?.textContent).toContain("the terminal panel");
     // The Plugins page: what needs the person, their plugins, and one opened.
-    expect([...frame("plugins-installed").querySelectorAll(".cl-plugin-index__subhead")].map((h) => h.textContent)).toEqual(["Needs you", "Your plugins"]);
+    expect([...frame("plugins-installed").querySelectorAll(".cl-plugin-index__subhead")].map((h) => h.textContent)).toEqual(["Needs you", "Your plugins", "Popular plugins"]);
     expect(frame("plugins-detail").querySelector(".cl-plugin-index__detail .cl-page__title")?.textContent).toBe("Alpha");
     // The sidebar's Library button leads to the page, and one file shows beside the list.
     expect(frame("library").querySelector('.cl-sidebar__action[aria-current="page"]')!.textContent).toBe("Library");

@@ -29,8 +29,9 @@ const SNIPPET = 200;
 /** How much stands before the found word. */
 const LEAD = 40;
 
-/** `under`: the session its finds are shown as (a side chat's main session). */
-export interface SaidSession { id: string; kind: SessionKind; path: string; updatedAt: number; under?: string }
+/** `under`: the session its finds are shown as (a side chat's main session). `after`: what stands before that place is another version's of
+ *  the same chat, and found there. */
+export interface SaidSession { id: string; kind: SessionKind; path: string; updatedAt: number; under?: string; after?: number }
 /** `seq`: the message's event in the session named; none for one of its side chat's. */
 export interface SaidHit { session: string; seq?: number; at: number; by: "person" | "agent"; text: string }
 
@@ -90,6 +91,7 @@ export class SaidWords {
       const said = named.has(session) ? [] : this.#held.get(s.id)?.said ?? [];
       for (let i = said.length - 1; i >= 0; i--) {
         const m = said[i]!;
+        if (s.after !== undefined && m.seq < s.after) break;
         if (!words.every((w) => m.low.includes(w))) continue;
         named.add(session);
         hits.push({ session, ...(s.under === undefined ? { seq: m.seq } : {}), at: m.at, by: m.by, text: snippetOf(m.text, words) });

@@ -417,6 +417,10 @@ jobs:
       - name: apt reads only the Ubuntu archive (Playwright updates apt for its browser's packages)
         run: bash scripts/ci/apt-retry.sh update -qq
 
+      # As in ci.yml's gallery job: Playwright's own install stays on a slow mirror (12-24: eight of a leg's minutes, 51488735595).
+      - name: The browser's system packages, past a slow mirror
+        run: bash scripts/ci/playwright-deps.sh plugins/moss/plugins/shell
+
       - name: Build and render every gallery
         id: gallery
         continue-on-error: true

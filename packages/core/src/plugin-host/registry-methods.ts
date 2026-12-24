@@ -33,6 +33,7 @@ import { readReviewTree, REVIEW_CHANGED, type PluginReviews, type ReviewTree } f
 import { folderTreeHash } from "../registry/tree";
 import { manifestPathIn } from "../old-names";
 import { homedir } from "node:os";
+import { connectorAt, connectorList } from "../registry/connector-list";
 import { installWrapped } from "../registry/wrap";
 import { DataFolderBusy, forgetRemovedPlugin, hasRemovingMark, removingMarkIsBound, pendingRemovals, RemovalIncomplete, settleMarkedRemoval } from "../registry/leftovers";
 import { redactReadText } from "../computer-use/browser/http-read";
@@ -56,7 +57,7 @@ export function pluginLogTail(home: string, pluginId: string, n: number): string
 /** A listed description's length, per language. */
 const DESCRIPTION_MAX = 500;
 
-export function summaryOf(r: PluginRecord): PluginSummary {
+export function summaryOf(r: PluginRecord, kept?: string): PluginSummary {
   // The bundled `moss` tree is the app itself: its version is the app's (the generated VERSION), not its manifests'
   // unset "0.0.0".
   const app = r.source === "bundled" && topPluginIdOf(r.id) === "moss" && (r.manifest as { version?: unknown } | undefined)?.version === undefined;
@@ -69,15 +70,16 @@ export function summaryOf(r: PluginRecord): PluginSummary {
       ? Object.fromEntries(Object.entries(d as Record<string, string>).map(([k, v]) => [k, v.slice(0, DESCRIPTION_MAX)]))
       : undefined;
   // Its own icon (a top plugin's, from its manifest, a path inside its folder): the app serves it as a picture only.
-  const icon = r.parent === undefined ? manifestIconOf(r.manifest) : undefined;
+  // One with none has the one its server gave, once it is connected (`connector-icons.ts`).
+  const icon = r.parent === undefined ? manifestIconOf(r.manifest) ?? kept : undefined;
   return PluginSummary.parse({ ...r, ...(app ? { version: CORE_VERSION } : {}), ...(description !== undefined ? { description } : {}), ...(icon !== undefined ? { icon } : {}) });
 }
 
-function detailOf(r: PluginRecord, home: string, pinned = false, computers?: Record<string, string[]>, okFrom?: string): PluginDetail {
+function detailOf(r: PluginRecord, home: string, pinned = false, computers?: Record<string, string[]>, okFrom?: string, kept?: string): PluginDetail {
   const manifest = (r.manifest ?? {}) as Record<string, unknown>;
   const helper = (manifest.helper ?? {}) as { permissions?: string[] };
   return PluginDetail.parse({
-    ...summaryOf(r),
+    ...summaryOf(r, kept),
     manifest,
     provenance: r.provenance,
     capabilities: [...r.granted],
@@ -277,6 +279,10 @@ export function pluginRegistryMethods(o: {
   /** Raises a sensitive change's sealed card (lane C's broker, `brokerCardOpener`): a development folder added from
    *  the app waits for it. Absent until the daemon's broker is wired, when adding one from the app is refused. */
   openCard?: CardOpener;
+  /** The kept picture of a connector whose server gave one (`connector-icons.ts`). */
+  connectorIcon?: (pluginId: string) => { folder: string; icon: string } | undefined;
+  /** "Connect" was pressed for a connector of the list, and its card is up. */
+  connecting?: (pluginId: string, card: string) => void;
   /** Asked before a plugin is removed, after the checks and before its card: a part of the core that holds something the
    *  plugin runs (a cloud computer provider's machines, `CloudPoint.guardRemoval`) asks the person what to do with it, and
    *  throws to stop the removal. It may return what to do once the removal is confirmed (run just before the plugin's keys
@@ -410,6 +416,7 @@ export function pluginRegistryMethods(o: {
   };
   o.personInstalls?.((source, { asks }) => installDoor(source, { by: "user-app" }, asks));
   o.componentInstalls?.((pluginId, source) => installDoor(source, { by: "plugin", plugin: pluginId }));
+  const keptIcon = (id: string): string | undefined => o.connectorIcon?.(id)?.icon;
   const must = (id: string): PluginRecord => {
     const r = registry.get(id);
     if (r === undefined) throw new ContractError("not_found", `${id} isn't installed`);
@@ -423,11 +430,12 @@ export function pluginRegistryMethods(o: {
     [M.pluginList.name]: handler(M.pluginList, () => {
       const all = registry.list();
       const partly = partlyRemovedIds(o.home, all);
-      return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r), partlyRemoved: true as const } : summaryOf(r))), adultConfirmed: registry.adultConfirmed };
+      return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r, keptIcon(r.id)), partlyRemoved: true as const } : summaryOf(r, keptIcon(r.id)))), adultConfirmed: registry.adultConfirmed };
     }),
+    [M.pluginConnectorList.name]: handler(M.pluginConnectorList, () => ({ connectors: connectorList(registry.list()) })),
     [M.pluginGet.name]: handler(M.pluginGet, ({ id }) => {
       const r = must(id);
-      const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id));
+      const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id), keptIcon(id));
       return { plugin: partlyRemovedIds(o.home, [r]).has(id) ? { ...d, partlyRemoved: true as const } : d };
     }),
     [M.pluginSetEnabled.name]: handler(M.pluginSetEnabled, async ({ id, enabled, bots, part }, ctx) => {
@@ -540,7 +548,7 @@ export function pluginRegistryMethods(o: {
       const r = registry.get(id);
       if (r === undefined || r.parent !== undefined) return {};
       const icon = manifestIconOf(r.manifest);
-      return icon === undefined ? {} : { folder: r.folder, icon };
+      return icon === undefined ? o.connectorIcon?.(id) ?? {} : { folder: r.folder, icon };
     }),
     [M.pluginDevList.name]: handler(M.pluginDevList, () => ({ folders: folders.devFolders().map(devView) })),
     [M.pluginDevAdd.name]: handler(M.pluginDevAdd, async ({ path }, ctx) => {
@@ -609,10 +617,13 @@ export function pluginRegistryMethods(o: {
     }),
     // From a folder on disk (the app's "install from folder", the terminal): copied in, validated, found, and its sealed
     // OK card raised at once (§5.1). The index and npm wait for their clients.
-    [M.pluginInstall.name]: handler(M.pluginInstall, async ({ source }, ctx) => {
+    [M.pluginInstall.name]: handler(M.pluginInstall, async ({ source, connect }, ctx) => {
       const user = requireUser(ctx, "install a plugin");
       // A half-done removal's mark is dealt with where the folder lands (`target.leftovers`): the old removal's leftovers are cleared and its mark goes.
-      return installDoor(source, user.client === "cli" ? { by: "user-terminal" } : { by: "user-app" });
+      const done = await installDoor(source, user.client === "cli" ? { by: "user-terminal" } : { by: "user-app" });
+      // "Connect" on one of the list: its maker's sign-in follows the person's yes (`agent/mcp/connect-through.ts`).
+      if (connect === true && user.client === "app" && source.from === "wrap" && source.kind === "mcp-url" && done.state === "found" && done.card !== undefined && connectorAt(source.value)?.access === "sign-in") o.connecting?.(done.id, done.card);
+      return done;
     }),
     [M.pluginUpdate.name]: handler(M.pluginUpdate, async ({ id, list, card }, ctx) => {
       const user = requireUser(ctx, "update a plugin");
@@ -843,7 +854,7 @@ export const PLUGIN_METHOD_NAMES: readonly string[] = [
   "plugin.renameFolder", "plugin.confirmAdult", "plugin.dev.list", "plugin.dev.add", "plugin.dev.remove", "plugin.dev.renew",
   "plugin.index.list", "plugin.index.add", "plugin.index.remove", "plugin.index.search", "point.list", "point.active.list", "point.active.set", "command.list",
   "command.run", "glossary.query", "plugin.ui", "plugin.layer.api", "plugin.layer.call", "plugin.layer.watch", "plugin.layer.unwatch", "notify.send", "plugin.iconSource",
-  "plugin.review",
+  "plugin.review", "plugin.connector.list",
 ];
 
 /** What a method answers before the registry opens. */
@@ -855,6 +866,7 @@ export function beforePluginsOpen(method: string): unknown {
   if (method === "plugin.dev.list") return { folders: [] };
   if (method === "plugin.index.list") return { indexes: [] };
   if (method === "plugin.index.search") return { entries: [] };
+  if (method === "plugin.connector.list") return { connectors: connectorList([]) };
   if (method === "point.list") return { points: [] };
   if (method === "point.active.list") return { points: [] };
   if (method === "command.list") return { commands: [] };

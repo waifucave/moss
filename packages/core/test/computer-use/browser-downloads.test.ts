@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { waitForCapture, type CapturedFile } from "../../src/computer-use/browser/downloads";
 import { AutomationFailure } from "../../src/computer-use/errors";
 import type { TabHandle } from "../../src/computer-use/worker/bridge";
 import type { FakePage } from "./browser-fake-transport";
@@ -107,13 +108,30 @@ describe("a user's browser (Fetch interception)", () => {
   darwinTest("both captures armed (the downloads permission on) and a SLOW Fetch read: bytes arriving keep it alive — not 'stalled'", async () => {
     const big = "https://shop.example.com/big.bin";
     const page: FakePage = { ...PAGE, url: "https://shop.example.com/export", clickDownload: big };
-    const { h, r, p } = await opened("chrome", page, { nativeDownloads: ["chrome"] });
-    h.chrome.files[big] = { body: "x".repeat(200 * 1024), headers: { "content-type": "application/octet-stream", "content-disposition": 'attachment; filename="big.bin"' } };
-    h.chrome.commandDelay = (method) => (method === "IO.read" ? 80 : 0);
+    // The engine's clock goes on with the bytes alone, one ms a KiB: 400 KiB take far longer than the 150 ms nothing may come, however evenly this machine runs.
+    let clock = Date.parse("2026-01-02T00:00:00Z");
+    const { h, r, p } = await opened("chrome", page, { nativeDownloads: ["chrome"], engineDeps: { now: () => clock } });
+    h.chrome.files[big] = { body: "x".repeat(400 * 1024), headers: { "content-type": "application/octet-stream", "content-disposition": 'attachment; filename="big.bin"' } };
+    h.chrome.arriving = async (bytes) => { for (let left = bytes; left > 0; left -= 32 * 1024) { await Bun.sleep(30); clock += Math.min(left, 32 * 1024) / 1024; } };
     const got = await p("download", { target: 2, timeoutMs: 150 }) as { name: string; bytes: number };
-    expect(got).toMatchObject({ name: "big.bin", bytes: 200 * 1024 });
+    expect(got).toMatchObject({ name: "big.bin", bytes: 400 * 1024 });
     r.end();
   });
+
+  darwinTest("a read that brings nothing more is a stall: the wait says so and leaves it, though the browser never answers it", async () => {
+    const big = "https://shop.example.com/big.bin";
+    const page: FakePage = { ...PAGE, url: "https://shop.example.com/export", clickDownload: big };
+    const { h, r, p } = await opened("chrome", page);
+    h.chrome.files[big] = { body: "x".repeat(100 * 1024), headers: { "content-type": "application/octet-stream", "content-disposition": 'attachment; filename="big.bin"' } };
+    let reads = 0;
+    h.chrome.arriving = () => (++reads === 1 ? Promise.resolve() : new Promise<void>(() => undefined));
+    const e = await failure(p("download", { target: 2, timeoutMs: 300 }));
+    expect([(e as AutomationFailure).kind, e.message, reads]).toEqual(["WaitTimeout", "the download stalled — no bytes arrived for a while", 2]);
+    await Bun.sleep(0);
+    expect(h.chrome.sent.filter((x) => x.method === "IO.close" || x.method === "Fetch.failRequest").map((x) => x.method)).toEqual(["IO.close", "Fetch.failRequest"]);
+    r.end();
+  });
+
 
   test("a click that opens a page instead: the page goes through, and the wait says so", async () => {
     const html = "https://shop.example.com/report.html";
@@ -203,6 +221,31 @@ describe("data: links, destinations, limits, policy", () => {
     const text = await p("state", { full: true, emit: false }) as string;
     expect(text).toContain('the page started a download of "other.zip" — Google Chrome saved it in its own Downloads folder; download(ref) saves a file into this session');
     r.end();
+  });
+});
+
+describe("how long a download is waited for", () => {
+  const wait = (o: { now: () => number; at: () => number; startMs: number; totalMs?: number }) => {
+    const file = Promise.withResolvers<CapturedFile>();
+    const capture = { file: file.promise, started: true, fail: file.reject, progressAt: o.at };
+    return { done: waitForCapture(capture, { startMs: o.startMs, totalMs: o.totalMs ?? 600_000, signal: new AbortController().signal, now: o.now, nothing: () => "nothing" }), came: file.resolve };
+  };
+  const FILE = { stagedPath: "/x", name: "x", bytes: 1, mime: "text/plain" };
+
+  test("a computer that slept meanwhile hasn't waited: neither the stall nor the whole time is up when it wakes", async () => {
+    let clock = 0;
+    const w = wait({ now: () => clock, at: () => 0, startMs: 60_000 });
+    await Bun.sleep(120);
+    clock += 3 * 3_600_000;
+    await Bun.sleep(120);
+    w.came(FILE);
+    expect(await w.done).toEqual(FILE);
+  });
+
+  test("the same time awake with nothing coming is a stall", async () => {
+    let clock = 0;
+    const e = await failure(wait({ now: () => (clock += 500), at: () => 0, startMs: 2_000 }).done);
+    expect([e.message, clock >= 2_000 && clock <= 3_000]).toEqual(["the download stalled — no bytes arrived for a while", true]);
   });
 });
 

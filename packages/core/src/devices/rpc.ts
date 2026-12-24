@@ -9,7 +9,7 @@
 // computer, which shows its own card (`mountMainChoiceRequests`), since its main choice is its own to take. The peer
 // methods (`peer.*`, `sync.*`) ride the link and aren't here.
 import {
-  MOSS_ERR, DEVICES_METHODS, ERR, PhoneApp, ADD_CARD_WORDS_LEAD, ADD_CARD_ROW_LABELS,
+  MOSS_ERR, DEVICES_METHODS, ERR, PhoneApp, ADD_CARD_WORDS_LEAD, ADD_CARD_ROW_LABELS, deviceKindWords,
   type AccountView, type Caller, type ChangeResult, type DeviceView, type LinkView, type MethodSpec, type Program,
 } from "@waifucave/moss-protocol";
 import { answerKeyWords } from "../identity/sas";
@@ -218,7 +218,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       withdraw.set(pairingId, ctl);
       const opened = await deps.openCard(changeCard("device-add", verbs("Add", "Don't add"), "Add this device?", `${ADD_CARD_WORDS_LEAD}${real.join(" ")}`, [
         { label: ADD_CARD_ROW_LABELS.name, value: peer.name, name: true },
-        { label: ADD_CARD_ROW_LABELS.kind, value: peer.kind },
+        { label: ADD_CARD_ROW_LABELS.kind, value: deviceKindWords(peer.kind) },
         { label: ADD_CARD_ROW_LABELS.joins, value: registry.self().name, name: true },
       ], undefined, { thisOnly: true }), { signal: ctl.signal });
       if (!opened.card) {
@@ -380,7 +380,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
         return { applied: true };
       }
       const opened = await deps.openCard(changeCard("device-revoke", verbs("Remove", "Keep it"), "Remove this device?", words, [
-        { label: "The device", value: d.name, name: true }, { label: "What it is", value: d.kind },
+        { label: "The device", value: d.name, name: true }, { label: "What it is", value: deviceKindWords(d.kind) },
         ...(family.length === 2 ? [{ label: "The apps", value: "MOSS and MOSS Code" }] :
           d.kind === "phone" && (d.app === "moss" || d.app === "code") ? [{ label: "The app", value: PHONE_APP_NAMES[d.app] }] : []),
       ], p.id,
@@ -611,7 +611,7 @@ function mustMain(deps: Pick<DevicesMethodsDeps, "main">): NonNullable<DevicesMe
 const mainCard = (name: string): ApprovalRequest => ({
   kind: "change", origin: "user", computers: [], effect: "other", change: "main-computer", options: verbs("Make main"),
   // This computer's name is a row of its own, never a word inside the engine's title (the add card does the same).
-  fields: { title: { type: "text", text: "Make this environment the main environment?" }, detail: { type: "rows", rows: [{ label: "This environment", value: name, name: true }] } },
+  fields: { title: { type: "text", text: "Make this the main environment?" }, detail: { type: "rows", rows: [{ label: "This environment", value: name, name: true }] } },
 });
 
 /** Makes this computer the main one: at once from the user's terminal, otherwise once its card is approved. */

@@ -402,13 +402,17 @@ describe("the panel filling the area", () => {
   });
 });
 
+test("the window itself never scrolls: a focus past its edge can't push it up", () => {
+  expect(parseCss(css).find((r) => r.prelude === ".cl-window")?.declarations.find((d) => d.property === "overflow")?.value).toBe("clip");
+});
+
 describe("the sidebar hidden", () => {
   const rules = parseCss(css);
   const decl = (selector: string, property: string) => rules.find((r) => r.prelude === selector)?.declarations.find((d) => d.property === property)?.value;
 
   test("the grid has no sidebar track, in the column and with a drawer, and the content takes the whole width", () => {
     expect(decl('.cl-window[data-sidebar="hidden"]', "grid-template-columns")).toBe("minmax(0, 1fr)");
-    expect(decl('.cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"]', "grid-template-columns")).toBe("minmax(360px, 2fr) minmax(0, 3fr)");
+    expect(decl('.cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"]', "grid-template-columns")).toBe("minmax(360px, 1fr) minmax(0, 1fr)");
     expect(decl('.cl-window[data-sidebar="hidden"][data-panel="open"]:not([data-panel-mode="column"])', "grid-template-columns")).toBe("minmax(0, 1fr)");
     expect(decl('.cl-window[data-sidebar="hidden"][data-panel-full] .cl-window__panel', "grid-column")).toBe("1 / -1");
   });

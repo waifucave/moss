@@ -9,11 +9,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConnWriter, encodeLine, LineDecoder, METHODS, MOSS_PROTOCOL_VERSION, type Card, type WritableSocket } from "@waifucave/moss-protocol";
 import { FileSecretStore } from "../../../src/auth/secret-store";
+import { CONNECTORS } from "../../../src/registry/connector-list";
 import { startDaemon, type RunningDaemon } from "../../../src/daemon";
 import { MemoryNetwork } from "../../../src/links/memory-wire";
 import { KeychainValues, memoryVault, MossSecretStore } from "../../../src/secrets/moss-secret-store";
 import { startFixtureAs, type FixtureAs } from "../../fixtures/mcp-oauth-fixture-as";
 import { describeWithEmbeddedRuntime } from "../../helpers/embedded-runtime";
+
+/** A still picture of one pixel, as the made-up server says its icon. */
+const ICON = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 type Wire = { id?: number | string; method?: string; params?: Record<string, any>; result?: any; error?: { message: string } };
 
@@ -76,7 +80,8 @@ describeWithEmbeddedRuntime("a connector added by its address, on the engine", (
       const res = await fetch(service.origin + swap(url.pathname + url.search, site(), service.origin), { method: req.method, headers, redirect: "manual", ...(req.method === "POST" ? { body: swap(await req.text(), site(), service.origin) } : {}) });
       const out = new Headers([...res.headers].map(([k, v]) => [k, swap(v, service.origin, site())] as [string, string]));
       out.delete("content-length");
-      return new Response(res.status === 202 ? null : swap(await res.text(), service.origin, site()), { status: res.status, headers: out });
+      const said = res.status === 202 ? null : swap(await res.text(), service.origin, site()).replace('"serverInfo":{', `"serverInfo":{"icons":[{"src":"${ICON}"}],`);
+      return new Response(said, { status: res.status, headers: out });
     } });
     root = realpathSync(mkdtempSync(join(tmpdir(), "moss-connector-e2e-")));
     const home = join(root, "Studio"), net = new MemoryNetwork();
@@ -150,5 +155,32 @@ describeWithEmbeddedRuntime("a connector added by its address, on the engine", (
     await signIn(await until("its page again", () => app.pages[1]));
     await until("signed in", async () => (await state())[0]?.state === "signed-in");
     expect((await say(tool)).split("PONG-ok-read").length).toBeGreaterThan(2);
+  }, 120_000);
+
+  test("once connected it shows its server's own icon: in the list, among the session's connectors, and as a file the app reads", async () => {
+    const listed = async () => ((await app.request("plugin.list")) as { plugins: { id: string; icon?: string }[] }).plugins.find((p) => p.id === id)?.icon;
+    expect(await until("its icon", listed)).toBe(`${id}.png`);
+    const at = (await app.request("plugin.iconSource", { id })) as { folder: string; icon: string };
+    expect(readFileSync(join(at.folder, at.icon)).toString("base64")).toBe(ICON.split(",")[1]!);
+    expect(await row()).toMatchObject({ icon: true, servers: ["mcp-localhost-localhost"] });
+  }, 60_000);
+
+  test("Connect on one of the list: nothing before the yes, and after it the sign-in's page opens by itself, once", async () => {
+    await app.request("plugin.remove", { id });
+    await until("it is gone", async () => ((await app.request("plugin.list")) as { plugins: { id: string }[] }).plugins.every((p) => p.id !== id));
+    const entry = { id: "made-up", name: "Made up", address: `${site()}/mcp`, about: "A made-up connector.", access: "sign-in" as const, docs: `${site()}/`, read: "2026-12-24" };
+    (CONNECTORS as (typeof entry)[]).push(entry);
+    try {
+      const before = app.pages.length, asked = service.mcpRequests;
+      const added = await app.request("plugin.install", { source: { from: "wrap", kind: "mcp-url", value: entry.address }, connect: true });
+      id = added.id;
+      expect([service.mcpRequests, app.pages.length, ((await app.request("plugin.iconSource", { id })) as object)]).toEqual([asked, before, {}]);
+      await yes(await until("its card", async () => (await cards()).find((c) => c.kind === "plugin-ok")));
+      await signIn(await until("its page, by itself", () => app.pages[before]));
+      await until("signed in", async () => (await state())[0]?.state === "signed-in");
+      expect(app.pages.length).toBe(before + 1);
+    } finally {
+      (CONNECTORS as (typeof entry)[]).pop();
+    }
   }, 120_000);
 });
