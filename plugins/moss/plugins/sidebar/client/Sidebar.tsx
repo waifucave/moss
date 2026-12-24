@@ -28,6 +28,8 @@ import {
   IconPlugins,
   IconPlus,
   IconPlusSmall,
+  IconPlaceBack,
+  IconPlaceForward,
   IconSearch,
   IconShield,
   IconSidebar,
@@ -431,6 +433,12 @@ export function Sidebar(props: SidebarProps) {
       <div className="cl-sidebar__top">
         <span className="cl-sidebar__controls" aria-hidden="true" />
         {toggle}
+        {props.places !== undefined && (
+          <span className="cl-sidebar__places">
+            <button type="button" className="cl-sidebar__icon-button" aria-label={S.back} title={S.back} disabled={props.places.back === undefined} onClick={props.places.back}><IconPlaceBack /></button>
+            <button type="button" className="cl-sidebar__icon-button" aria-label={S.forward} title={S.forward} disabled={props.places.forward === undefined} onClick={props.places.forward}><IconPlaceForward /></button>
+          </span>
+        )}
         <span className="cl-sidebar__brand" title={S.app}>
           <SessionShard size={18} calm />
         </span>

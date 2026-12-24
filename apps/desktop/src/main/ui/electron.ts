@@ -488,6 +488,8 @@ export interface IpcHooks {
   /** One key press or click of the user's the main process saw land IN THE CALLER'S OWN FRAME (`frameId`), spent (the
    *  SendGate's `takeIn`, F2): a press in another frame of the window is not the caller's, and is left unspent. */
   takeGesture(windowId: number, frameId: string, arrived?: number): boolean;
+  /** Whether this watch of a screen is the one the person's press in the floating picture just brought back (float/): once, and no other screen. */
+  watchAgain?(params: unknown): boolean;
   /** Waits (briefly) until the window's latest press knows which frame it landed in (a click asks the frames under the
    *  pointer a moment after it), so `takeGesture` can tell. */
   settleGesture?(windowId: number): Promise<void>;
@@ -521,7 +523,7 @@ export interface IpcHooks {
    *  `frameId` names the focused frame (the review's S2: the record the main process keeps is per frame). */
   terminalInput(windowId: number, frameId: string, pluginId: string, terminalId: string, input: { kind: "key"; key: string } | { kind: "paste" }): Promise<void>;
   /** The user's own words from a `moss` surface's part (`user.send`), after the gate. */
-  userSend(windowId: number, to: unknown, message: { text: string; images?: unknown; files?: unknown }, active: boolean, frameId: string): Promise<{ seq?: number }>;
+  userSend(windowId: number, to: unknown, message: { text: string; wait?: true; images?: unknown; files?: unknown }, active: boolean, frameId: string): Promise<{ seq?: number }>;
   /** The shell's press on a drag region (`shell`: the main process's own record says this is the shell in `app.root`). */
   windowDrag(windowId: number, shell: boolean): void;
   /** The session a window shows now, as the `moss` layer's shell says (null: none). */
@@ -881,7 +883,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       ...(hooks.openLink ? { openLink: (url: string) => hooks.openLink!(pluginId, url) } : {}),
       // The key press or click must have come to THIS frame: its own transient activation (read in the preload) AND a press the
       // main process saw land in this frame (F2); a refused call spends nobody's gesture.
-      takeGesture: press,
+      takeGesture: (w: number) => press(w) || (method === "screen.remote.watch" && hooks.watchAgain?.(a.params) === true),
       request: hooks.treeRequest,
       // A session a part started (the person's own press) is shown: the window takes the session's tab (spec revision 20, §9.5).
       openSession: (windowId: number, session: string) => runtime.rootPartMessage(windowId, { type: "shell-act", act: { kind: "go", target: { session } } }),
@@ -1029,9 +1031,9 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const { windowId, only } = runtime.userSender(s.frame, mount);
     // A composer's words go to its own session and nowhere else.
     if (only !== undefined && !(typeof a.to === "object" && a.to !== null && Object.keys(a.to).length === 1 && (a.to as { session?: unknown }).session === only.session)) throw new LayerError("a composer sends to its own session");
-    const m = (a.message ?? {}) as { text?: unknown; images?: unknown; files?: unknown };
+    const m = (a.message ?? {}) as { text?: unknown; wait?: unknown; images?: unknown; files?: unknown };
     if (typeof m.text !== "string" || m.text.length > 1_000_000) throw new LayerError("the words are text");
-    return hooks.userSend(windowId, a.to, { text: m.text, ...(m.images !== undefined ? { images: m.images } : {}), ...(m.files !== undefined ? { files: m.files } : {}) }, a.active === true, `${s.frame.processId}:${s.frame.routingId}`);
+    return hooks.userSend(windowId, a.to, { text: m.text, ...(m.wait === true ? { wait: true as const } : {}), ...(m.images !== undefined ? { images: m.images } : {}), ...(m.files !== undefined ? { files: m.files } : {}) }, a.active === true, `${s.frame.processId}:${s.frame.routingId}`);
     } catch (err) {
       // Refused before the core's own checks (the part, the target, the words): the reason, never the words.
       if (err instanceof LayerError && !err.message.startsWith(ENGINE_SAID)) log(`send: refused (${err.message})`); // the engine's own sentence was logged by its kind where it came

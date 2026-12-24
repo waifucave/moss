@@ -47,8 +47,9 @@ export async function requestSendWith(
   session: string, text: string, images: { mediaType: string; data: string }[], files: SentFile[],
   log: (line: string) => void,
   kind: (err: unknown) => string,
+  wait = false,
 ): Promise<{ seq?: number }> {
-  return saying(() => sendWith((method, params) => client.request(method, params, 90_000), session, text, images, files), log, kind);
+  return saying(() => sendWith((method, params) => client.request(method, params, 90_000), session, text, images, files, wait), log, kind);
 }
 
 async function saying(send: () => Promise<{ seq?: number }>, log: (line: string) => void, kind: (err: unknown) => string): Promise<{ seq?: number }> {

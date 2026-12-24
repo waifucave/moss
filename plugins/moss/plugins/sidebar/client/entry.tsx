@@ -38,6 +38,10 @@ export interface SidebarEntryProps {
   /** The shell's say over closing a session's tab (it may ask first when a panel holds unsaved work). `false`: the tab is
    *  not closed now (the shell is asking, or kept it). None: the sidebar has no tab-close button. */
   onClose?: (id: string) => Promise<boolean> | boolean;
+  /** Opens the window's search. */
+  onSearch?: () => void;
+  /** The way to the place before and the one after; none in a window that has no such way. */
+  places?: { back?: () => void; forward?: () => void };
   /** The sessions in windows of their own (the shell's, one place at a time): their rows are marked, and a click on one brings its
    *  window forward (the shell's `navigate` does it). */
   windows?: readonly string[];
@@ -476,6 +480,8 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       {...(link ? { link } : {})}
       onNew={() => go({ kind: "new" })}
       onNewSession={() => go({ kind: "new" })}
+      {...(props.onSearch !== undefined ? { onSearch: props.onSearch } : {})}
+      {...(props.places !== undefined ? { places: props.places } : {})}
       // Closing a tab drops the panels of the tab shown, so only its row has the button; another tab has nothing to drop.
       {...(props.onClose ? { canCloseAgent: (id: string) => props.route.route === "agent" && props.route.params.session === id, onCloseAgent: (id: string) => void Promise.resolve(props.onClose?.(id)).catch(() => undefined) } : {})}
       onOpenSettings={() => go({ kind: "settings" })}

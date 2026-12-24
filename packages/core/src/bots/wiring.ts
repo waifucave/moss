@@ -7,6 +7,7 @@
 // agent that acts without asking starts read-only when its computer's level is unknown). Their hooks (K's
 // `AgentManager.sessionHooks()`) feed `ListAgents`' agent rows, `session.setModel` for agents and coding sessions,
 // and the reattaching of a restart's dormant sessions; `close` ends their processes when the daemon shuts down.
+import type { AgentOffers } from "../agents/manager";
 import { homedir } from "node:os";
 import { composerOffersMethods, type ComposerOffersDeps } from "../sessions/composer-offers";
 import { stageTargetOf } from "./staged-files";
@@ -80,6 +81,13 @@ export interface AgentHooks {
   setAgentModel(id: string, model: string, effort?: string): Promise<void>;
   /** `session.setConfig` on an agent or coding session. */
   setAgentOption?(id: string, option: string, value: string): Promise<void>;
+  agentOffers?(id: string): Promise<AgentOffers>;
+  /** `session.addFolder` and `session.removeFolder`. */
+  setAgentFolder?(id: string, folder: string, on: boolean): Promise<void>;
+  /** `session.setStyle`. */
+  setAgentStyle?(id: string, style: string): Promise<void>;
+  /** `session.setCompactAt`. */
+  setAgentCompactAt?(id: string, at: number | null): Promise<void>;
   /** `session.setLevel` on an agent or coding session: says when the new level applies. */
   setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
   /** A session's own plugins changed. */
@@ -602,7 +610,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         home: o.home, computer: o.computer, bots, host, clock: deps.clock ?? o.clock, localDevice: deps.localDevice,
         ...(updates === undefined ? {} : { updateGate: updates }),
         ...(hooks?.pluginsSwitched === undefined ? {} : { pluginsSwitched: (id: string) => hooks.pluginsSwitched!(id) }),
-        ...(hooks === undefined ? {} : { setAgentModel: (id: string, model: string, effort?: string) => hooks.setAgentModel(id, model, effort), ...(hooks.setAgentOption === undefined ? {} : { setAgentOption: (id: string, option: string, value: string) => hooks.setAgentOption!(id, option, value) }), ...(hooks.setAgentLevel === undefined ? {} : { setAgentLevel: (id: string, level: Level | null) => hooks.setAgentLevel!(id, level) }), ...(hooks.followedLevel === undefined ? {} : { followedLevel: (id: string) => hooks.followedLevel!(id) }) }),
+        ...(hooks === undefined ? {} : { setAgentModel: (id: string, model: string, effort?: string) => hooks.setAgentModel(id, model, effort), ...(hooks.agentOffers === undefined ? {} : { agentOffers: (id: string) => hooks.agentOffers!(id) }), ...(hooks.setAgentFolder === undefined ? {} : { setAgentFolder: (id: string, folder: string, on: boolean) => hooks.setAgentFolder!(id, folder, on) }), ...(hooks.setAgentStyle === undefined ? {} : { setAgentStyle: (id: string, style: string) => hooks.setAgentStyle!(id, style) }), ...(hooks.setAgentCompactAt === undefined ? {} : { setAgentCompactAt: (id: string, at: number | null) => hooks.setAgentCompactAt!(id, at) }), ...(hooks.setAgentOption === undefined ? {} : { setAgentOption: (id: string, option: string, value: string) => hooks.setAgentOption!(id, option, value) }), ...(hooks.setAgentLevel === undefined ? {} : { setAgentLevel: (id: string, level: Level | null) => hooks.setAgentLevel!(id, level) }), ...(hooks.followedLevel === undefined ? {} : { followedLevel: (id: string) => hooks.followedLevel!(id) }) }),
         questions,
         capabilitiesOf: (pluginId: string) => grantsInForce(o.registry.get(pluginId)),
         ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }),

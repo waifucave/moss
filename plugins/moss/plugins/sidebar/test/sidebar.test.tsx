@@ -51,6 +51,18 @@ describe("the actions (no bots in MOSS Code's window)", () => {
     }
   });
 
+  test("back and forward stand at the top where the window has a way to walk, each grey with nowhere to go", () => {
+    setup();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+    cleanup();
+    const back = mock(() => undefined);
+    setup({ onToggleCollapsed: () => undefined, places: { back } });
+    const top = [...document.querySelectorAll<HTMLButtonElement>(".cl-sidebar__top button")];
+    expect(top.map((b) => [b.getAttribute("aria-label"), b.disabled])).toEqual([["Hide the sidebar", false], ["Back", false], ["Forward", true]]);
+    fireEvent.click(top[1]!);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+
   test("the account at the bottom opens its menu, with Settings and Usage; the gear opens settings at once", () => {
     const onOpenUsage = mock(() => undefined);
     const h = setup({ onOpenUsage });

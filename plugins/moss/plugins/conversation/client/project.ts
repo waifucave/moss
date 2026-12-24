@@ -37,6 +37,8 @@ export interface ProjectOptions {
   backend?: (id: string) => string | undefined;
   /** Whether the session shown started this one. */
   nested?: (id: string) => boolean;
+  /** The person's waiting messages stand over the message box (a coding session): the conversation has each once a turn takes it, there. */
+  waitingAbove?: boolean;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
@@ -222,6 +224,16 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
     return item;
   };
 
+  /** The model has it now. One that stood over the box until then takes its place where that happened, not where it was typed. */
+  const taken = (item: (ConversationItem & { delivery?: Delivery }) | undefined): void => {
+    if (item?.delivery?.state !== "queued") return;
+    delete item.delivery;
+    const at = items.indexOf(item);
+    if (options.waitingAbove !== true || item.kind !== "user" || at < 0) return;
+    items.splice(at, 1);
+    items.push(item);
+  };
+
   // The pictures' small previews first: each comes after what it belongs to, which may be in a page read later.
   const pictures = new Map<string, { name: string; url: string }>();
   for (const e of events) {
@@ -250,10 +262,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       }
       case "turn_started":
         // The messages this turn starts with (the one that started it, then the notes that waited): no longer queued.
-        for (const n of seqsOf(e.messages)) {
-          const item = marked.get(n);
-          if (item?.delivery?.state === "queued") delete item.delivery;
-        }
+        for (const n of seqsOf(e.messages)) taken(marked.get(n));
         failedNote = undefined;
         failedWhy = undefined;
         turn = { running: true, phase: "thinking" };
@@ -541,7 +550,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         for (const n of seqsOf(e.messages)) {
           const item = marked.get(n);
           if (item === undefined) continue;
-          if (state === "taken") { if (item.delivery?.state === "queued") delete item.delivery; }
+          if (state === "taken") taken(item);
+          else if (e.takenBack === true) { const at = items.indexOf(item); if (at >= 0) items.splice(at, 1); }
           else if (state === "waiting") item.delivery = { state: "queued" };
           else if (state === "not_delivered") item.delivery = { state: "not_delivered", ...(why ? { why } : {}) };
         }
@@ -562,6 +572,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   }
   // The failed turn's note offers Try again only while it is the last thing in the transcript and no turn runs.
   if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) failedNote.retry = true;
-  const visible = nested.size ? items.filter((item) => item.kind !== "tool" || !nested.has(item.call)) : items;
+  const waits = (item: ConversationItem) => options.waitingAbove === true && item.kind === "user" && item.delivery?.state === "queued";
+  const visible = nested.size || options.waitingAbove ? items.filter((item) => !waits(item) && (item.kind !== "tool" || !nested.has(item.call))) : items;
   return { items: visible, came, turn: turn.running && startedAt !== undefined ? { ...turn, startedAt } : turn, ...(title ? { title } : {}) };
 }

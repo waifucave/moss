@@ -7,6 +7,8 @@
 // * What changes something (a start, a clone, stopping one) takes the person's own press, checked before this runs.
 // * What the engine refuses comes back as `{ refused: { about, why, folder? } }`: about says where on the page it belongs. A
 //   call that isn't what it should be is thrown, as everywhere.
+// * The folders are looked through for a session that is there already too (`for: "session.addFolder"`, the message box's /add-dir): those
+//   tokens are good for that call alone.
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 import { STAGE_IMAGE_MAX_BYTES, START_ABOUT, type StartAbout } from "@waifucave/moss-protocol";
@@ -14,9 +16,12 @@ import { RpcCallError } from "../protocol/client";
 import { sendImages } from "./brokers";
 import { sendWith, sentFiles } from "./sent-with";
 import { engineSentence } from "./engine-send";
-import { homeTreePathOf, neutralised, obj, PickTokens, startParams, type TreeCaller, type TreeRoute } from "./tree-calls";
+import { homeTreePathOf, neutralised, obj, PickTokens, startParams, type PickUse, type TreeCaller, type TreeRoute } from "./tree-calls";
 
 export const START_CALLS: ReadonlySet<string> = new Set(["agent.start", "agent.backends", "agent.options", "agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop"]);
+
+/** Whether `agent.folders` looks for a folder to give a session, and not to start one in. */
+export const forSession = (params: unknown): boolean => obj(params).for === "session.addFolder";
 
 const COMPUTER = /^[^\u0000-\u001f/\\]{1,64}$/;
 const REPO = /^(?:(?:https?:\/\/)?(?:www\.)?github\.com\/|git@github\.com:)?([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?\/?$/i;
@@ -38,8 +43,8 @@ function sentenceOf(err: unknown): string | undefined {
 }
 
 /** A token's folder as a tree path (of `computer`, when one is named), or why it can't be one. The token is spent. */
-export async function redeemFolder(r: TreeRoute, part: string, token: unknown, computer?: string): Promise<{ root: string; name: string } | Refused> {
-  const path = r.tokens?.redeem(token, part, "agent.start");
+export async function redeemFolder(r: TreeRoute, part: string, token: unknown, computer?: string, use: PickUse = "agent.start"): Promise<{ root: string; name: string } | Refused> {
+  const path = r.tokens?.redeem(token, part, use);
   if (path === undefined) return { refused: { about: "folder", why: "Choose the folder again." } };
   let root = path;
   if (isAbsolute(path)) {
@@ -59,6 +64,7 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
   if (typeof raw.computer !== "string" || !COMPUTER.test(raw.computer)) throw r.refuse("which environment?");
   if (r.tokens === undefined) throw r.refuse("folders can't be offered here");
   const computer = raw.computer;
+  const use: PickUse = r.method === "agent.folders" && forSession(raw) ? "session.addFolder" : "agent.start";
   const tokens = r.tokens;
   const keys = (...known: string[]) => { for (const k of Object.keys(raw)) if (k !== "computer" && !known.includes(k)) throw r.refuse(`${r.method} doesn't take ${k.slice(0, 40)}`); };
 
@@ -66,13 +72,13 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
     const f = obj(v);
     if (typeof f.root !== "string") return undefined;
     return {
-      token: tokens.issue(part, f.root, "agent.start"), name: neutralised(typeof f.name === "string" ? f.name : "", 80),
+      token: tokens.issue(part, f.root, use), name: neutralised(typeof f.name === "string" ? f.name : "", 80),
       ...(f.repository === true ? { repository: true as const } : {}), ...(typeof f.branch === "string" ? { branch: neutralised(f.branch, 256) } : {}),
     };
   };
   const foldersOf = (v: unknown): Folder[] => (Array.isArray(v) ? v : []).flatMap((x) => { const f = folderOf(x); return f === undefined ? [] : [f]; });
 
-  const redeem = (token: unknown) => redeemFolder(r, part, token, computer);
+  const redeem = (token: unknown) => redeemFolder(r, part, token, computer, use);
 
   switch (r.method) {
     case "agent.backends":
@@ -83,7 +89,7 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
       if (typeof raw.backend !== "string") throw r.refuse("which agent?");
       try { return await r.request("agent.options", { backend: raw.backend, computer }); } catch (err) { return refusedOf(err, "agent", `${computer} didn't answer.`); }
     case "agent.folders": {
-      keys("at");
+      keys("at", "for");
       const at = raw.at === undefined ? undefined : await redeem(raw.at);
       if (at !== undefined && "refused" in at) return at;
       try {
@@ -92,7 +98,7 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
         return {
           ...(typeof got.parent === "string" ? { folder: folderOf(got) } : { home: true, recent: foldersOf(got.recent) }),
           // The home itself is asked for without a token.
-          ...(typeof got.parent === "string" && got.parent.split("/").length > 2 ? { up: tokens.issue(part, got.parent, "agent.start") } : {}),
+          ...(typeof got.parent === "string" && got.parent.split("/").length > 2 ? { up: tokens.issue(part, got.parent, use) } : {}),
           folders: foldersOf(got.folders), more: got.more === true,
           ...(got.git === undefined ? {} : { git: { repository: git.repository, ...(git.branch === undefined ? {} : { branch: git.branch }), branches: git.branches } }),
         };

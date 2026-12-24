@@ -57,6 +57,7 @@ export interface WorldOptions {
   /** `AgentManagerOptions.readRules` and `readRulesGap`: the person's read rules, and the notice for an agent outside the sandbox. */
   readRules?: AgentManagerOptions["readRules"];
   readRulesGap?: AgentManagerOptions["readRulesGap"];
+  outputStyles?: AgentManagerOptions["outputStyles"];
   memoryFolder?: (home: string, root: string) => string | undefined;
   /** The manager's log lines. */
   log?: (line: string) => void;
@@ -120,6 +121,8 @@ export interface WorldOptions {
   askDuringReplay?: boolean;
   /** How the scripted agent answers a steer (`FakeAcpConfig.steer`). */
   steer?: "injected" | "startedNewTurn" | "failed" | "hang";
+  /** What the scripted agent says of itself (`FakeAcpConfig.saysSteering`, `commands`). */
+  says?: { steering?: true; folders?: true; commands?: { name: string; description: string; input?: { hint: string } | null }[] };
   noPictures?: true;
   selections?: UserSelections;
   pause?: AgentPauseGate;
@@ -212,7 +215,7 @@ export class World {
     const quirks = fakeLaunch(o.quirks ?? WELL_BEHAVED_QUIRKS);
     this.agent = writeFakeAgent(join(this.root, "agent"), {
       quirks, script: o.script ?? [], ...(o.history ? { history: o.history } : {}), version: "fake-agent 1.0.0",
-      ...(o.modes ? { modes: o.modes } : {}), ...(o.extraOption ? { extraOption: o.extraOption } : {}), ...(o.askDuringReplay ? { askDuringReplay: true } : {}), ...(o.steer ? { steer: o.steer } : {}), ...(o.noPictures ? { noPictures: true as const } : {}),
+      ...(o.modes ? { modes: o.modes } : {}), ...(o.extraOption ? { extraOption: o.extraOption } : {}), ...(o.askDuringReplay ? { askDuringReplay: true } : {}), ...(o.steer ? { steer: o.steer } : {}), ...(o.says?.steering ? { saysSteering: true as const } : {}), ...(o.says?.folders ? { takesFolders: true as const } : {}), ...(o.says?.commands ? { commands: o.says.commands } : {}), ...(o.noPictures ? { noPictures: true as const } : {}),
       ...(o.acpModes ? { acpModes: o.acpModes } : {}), ...(o.silentSetMode ? { silentSetMode: true } : {}), ...(o.editsFollowMode ? { editsFollowMode: true } : {}),
     });
     const sock = socketPath(this.root);
@@ -232,6 +235,7 @@ export class World {
       backends: () => [this.backend, ...extra], tokens: this.tokens, bridge: { ...bridgeCommand(), socketPath: sock, ...(o.bridgeServerName ? { serverName: o.bridgeServerName } : {}) }, watchdog: this.watchdog, clock: this.clock,
       ...(o.depths ? { depths: o.depths } : {}),
       ...(o.readRules ? { readRules: o.readRules } : {}),
+      ...(o.outputStyles ? { outputStyles: o.outputStyles } : {}),
       ...(o.shellMode ? { shellMode: o.shellMode } : {}),
       ...(o.attachedOf ? { attachedOf: o.attachedOf } : {}),
       ...(o.attachedElsewhere ? { attachedElsewhere: o.attachedElsewhere } : {}),

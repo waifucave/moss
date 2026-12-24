@@ -14,6 +14,7 @@ import { Card, SignedCardAnswer } from "./approvals";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { CODING_METHODS } from "./coding-texts";
+import { TAKE_OVER_METHODS } from "./take-over";
 import { SETTINGS_LIST_EVENTS, SETTINGS_LIST_METHODS } from "./settings-list";
 
 export const ComputerState = z.enum(["online", "offline", "asleep"]);
@@ -196,6 +197,7 @@ export const COMPUTERS_METHODS = {
   // The one settings list (G1, settings-list.ts): read, its long choices, and one change on the environment that owns it.
   ...SETTINGS_LIST_METHODS,
   codingProjects: CODING_METHODS.projects, codingText: CODING_METHODS.text, codingSetText: CODING_METHODS.setText,
+  ...TAKE_OVER_METHODS,
   computerList: defineMethod({
     name: "computer.list", owner: "J", roles: ["app", "cli", "remote", "layer"], capability: "computers.read",
     params: Empty, result: z.object({ computers: z.array(ComputerView) }),

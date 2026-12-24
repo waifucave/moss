@@ -357,9 +357,10 @@ describe("settings on the runtime", () => {
   test("an environment's level is changed through the settings list, and one the list doesn't offer is only said; opening the page calls nothing", async () => {
     const lv = await mount({ section: "levels" });
     // Laptop's list isn't here (it is off): its level is said, not drawn as a choice that can't be pressed.
-    expect(screen.queryByRole("radiogroup", { name: "Laptop's level" })).toBeNull();
-    expect(document.querySelector("[data-level]")?.textContent).toBe("Ask before every action");
+    expect(screen.queryByRole("button", { name: /^Laptop's level/ })).toBeNull();
+    expect(document.querySelector("span[data-level]")?.textContent).toBe("Ask before every action");
     expect(lv.core.calls.some((c) => c.method === "settings.set")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: /^Studio's level/ }));
     await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Studio's level" })).getByRole("radio", { name: "Read only" })); await settle(); });
     expect(lv.core.calls.filter((c) => c.method === "settings.set").map((c) => c.params)).toEqual([{ computer: "Studio", id: "computer.level", value: "read-only" }]);
     cleanup();

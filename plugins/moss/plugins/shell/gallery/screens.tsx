@@ -8,13 +8,13 @@
 // L's, so the host's placeholder for now). A bot's tab has its slim column and the browser; one of its coding agents
 // opens in the panel as a live tab of its own (the owner's item 90).
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { Spot, useTabTitle, type ShardDesign } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useTabTitle, type FloatingNow, type ShardDesign } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
 import { startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
 import "../../../../../packages/plugin-sdk/src/ui/start/start.css";
 import { useEffect, useRef, useState } from "react";
 import type { ConversationItem, FileEdit, ToolCall } from "../../conversation/client/types";
-import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, LONG_CARD, THIRD_CARD, WAITING_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
+import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, LONG_CARD, QUESTION_SINGLE, THIRD_CARD, WAITING_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
 import type { ShellStart } from "../client/Shell";
 import creativeManifest from "../../../../creative/moss.json";
 import mediaManifest from "../../../../media/moss.json";
@@ -35,7 +35,7 @@ import "../../canvas/client/projects.css";
 import "../../canvas/client/routines.css";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { arrivals, NOW, removalCard, waitingCard, world, type WorldOptions } from "./world";
+import { arrivals, NOW, SEARCH_CARD, removalCard, waitingCard, world, type WorldOptions } from "./world";
 
 /** A coding session: the user's ask, one run of work folded into a line, and the answer. */
 const CODE_ITEMS: ConversationItem[] = [
@@ -268,6 +268,8 @@ interface ScreenConfig {
    *  button acts only on the person's own input, which the page itself can't make): the screen then shows what the real conversation
    *  does with the refusal the world gives. Named on the screen's holder as `data-press-choice`. */
   pressChoice?: string;
+  /** Words typed into the search window. */
+  find?: string;
   /** After the screen has drawn, the tab strip is scrolled to its middle (the picture-taker can't scroll it itself). */
   scrollTabs?: "middle";
   /** After the screen has drawn, the conversation is read back to the row that begins with these words; then what `world.comes` holds back comes. */
@@ -285,6 +287,8 @@ interface ScreenConfig {
   elsewhere?: string[];
   /** What the app tells the shell while an approval card waits: the sessions of its bell's list, minutes ago each. */
   bell?: { id: string; title: string; minutes: number; side?: true }[];
+  /** What of the panel floats in a small window, as the app tells the shell. */
+  floating?: FloatingNow;
 }
 
 const PanelStub: EntryComponent = () => <div style={{ padding: 16 }}>A plugin's panel</div>;
@@ -361,10 +365,21 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
     attempt(50);
     return () => { if (timer !== undefined) clearTimeout(timer); if (press !== undefined) clearTimeout(press); };
   }, [words, send]);
+  useEffect(() => {
+    if (config.find === undefined) return;
+    const timer = setInterval(() => {
+      const field = holder.current?.querySelector<HTMLInputElement>(".cl-search__field");
+      if (!field) return;
+      clearInterval(timer);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, config.find);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }, 200);
+    return () => clearInterval(timer);
+  }, [config.find]);
   return (
     <div ref={holder} style={{ display: "contents" }} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})} {...(config.focusEdge ? { "data-focus-edge": "" } : {})} {...(config.act !== undefined ? { "data-act": JSON.stringify(config.act) } : {})}>
       <TestLayer runtime={runtime}>
-        <Spot name="app.root" props={{ translucent: true, start: config.start, ...(config.windowSession !== undefined ? { session: config.windowSession } : {}), ...(config.elsewhere !== undefined ? { elsewhere: config.elsewhere } : {}), ...(config.bell !== undefined ? { waiting: config.bell.map((w) => ({ id: w.id, open: w.id, title: w.title, since: Date.now() - w.minutes * 60_000, ...(w.side ? { side: true } : {}) })) } : {}) }} />
+        <Spot name="app.root" props={{ translucent: true, start: config.start, ...(config.windowSession !== undefined ? { session: config.windowSession } : {}), ...(config.elsewhere !== undefined ? { elsewhere: config.elsewhere } : {}), ...(config.bell !== undefined ? { waiting: config.bell.map((w) => ({ id: w.id, open: w.id, title: w.title, since: Date.now() - w.minutes * 60_000, ...(w.side ? { side: true } : {}) })) } : {}), ...(config.floating !== undefined ? { floating: config.floating, onWindow: () => {} } : {}) }} />
       </TestLayer>
     </div>
   );
@@ -403,7 +418,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   code: ".cl-session__section:first-child", "agent-ends": ".cl-session__section:last-child", tasks: ".cl-tasks", "session-menu": ".cl-sidebar__scroll", "session-environment": ".cl-composer", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
   settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
   "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "cards-three": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
-  "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-answer": ".cl-conv-bot", "look-edits": ".cl-conv-edits", "look-edits-many": ".cl-conv-edits", "look-edits-panel": ".cl-conv-edits", "look-edits-turn": ".cl-conv-edits", "look-short": ".cl-conv-tools", "look-new-running": ".cl-conv", "look-new-done": ".cl-conv", "look-new-line": ".cl-conv-new", "look-next": ".cl-composer__next", "look-pins": ".cl-session__pin", "look-every-step": ".cl-conv-tools__calls", "look-nested": ".cl-sidebar__scroll", "look-account": ".cl-sidebar__scroll", "look-changes-files": ".cl-diff", "look-changes-menu": ".cl-diff", "look-panel-start": "[data-panel-option=diff]", "look-bell-card": ".cl-bell__button", "look-ring": ".cl-tab[data-selected]", "look-level": ".cl-composer__level[data-own]", "side-chat": ".cl-side .cl-conv-send-on", "side-chat-marked": ".cl-side .cl-conv-md", "side-chat-new": ".cl-conv__viewport", "side-chat-answer": ".cl-conv-bot", "side-chat-options": "[data-panel-option=side-chat]", "branch-place": ".cl-conv-bot", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]",
+  "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-answer": ".cl-conv-bot", "look-edits": ".cl-conv-edits", "look-edits-many": ".cl-conv-edits", "look-edits-panel": ".cl-conv-edits", "look-edits-turn": ".cl-conv-edits", "look-short": ".cl-conv-tools", "look-new-running": ".cl-conv", "look-new-done": ".cl-conv", "look-new-line": ".cl-conv-new", "look-pins": ".cl-session__pin", "look-next": ".cl-composer__next", "look-question-menu": ".cl-conv-ask", "look-every-step": ".cl-conv-tools__calls", "look-nested": ".cl-sidebar__scroll", "look-account": ".cl-sidebar__scroll", "look-changes-files": ".cl-diff", "look-changes-menu": ".cl-diff", "look-panel-start": "[data-panel-option=diff]", "look-bell-card": ".cl-bell__button", "look-ring": ".cl-tab[data-selected]", "look-level": ".cl-composer__level[data-own]", "side-chat": ".cl-side .cl-conv-send-on", "side-chat-marked": ".cl-side .cl-conv-md", "side-chat-new": ".cl-conv__viewport", "side-chat-answer": ".cl-conv-bot", "side-chat-options": "[data-panel-option=side-chat]", "branch-place": ".cl-conv-bot", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]", "look-float": "[data-panel-float]:not(:disabled)", "look-float-empty": "[data-panel-float]:disabled",
   "settings-plugins": ".cl-settings", "settings-keys": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-device-away": ".cl-settings__card", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
   "plugins-installed": ".cl-plugin-index", "plugins-detail": ".cl-plugin-index", "plugin-index": ".cl-plugin-index", "plugin-index-for-panel": ".cl-plugin-index",
   archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
@@ -534,6 +549,8 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "owner-session", title: "Like the first reference shot: a session with its column", notes: "1512 × 950, the reference shots' window. The code side, a long session scrolled to its end under the title bar, and the session column.", config: code(["session"], LONG_ITEMS) },
   { id: "owner-files", title: "Like the annotated shot: the files panel open", notes: "1512 × 950. The conversation beside the files panel, no file open; the sidebar's material and the title bar's blur are what the annotations point at.", config: code(["files"], LONG_ITEMS) },
   { id: "look-tabs", title: "Three session tabs and a panel of three", notes: "1512 × 950. The open tab alone has a ground, a rim and its cross, among the sessions as in the panel's row; the others are an icon and a name.", config: { start: { route: { route: "agent", params: { session: "session-hub" } }, tabs: ["session-panels", "session-hub", "session-docs"], panels: ["browser", "files", "diff"] }, world: { transcripts: { "session-hub": { items: CODE_ITEMS } } } } },
+  { id: "look-float", title: "A page in the panel that can float", notes: "1512 × 950. The first sign at the end of the panel's row puts the page in a small window above the other apps; beside it the one that fills the area.", config: { start: { route: CODE_TAB, panels: ["diff", "browser"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, browserTabs: [{ url: "http://localhost:5173/", title: "Lantern Shop" }], extra: [REAL_BROWSER_PLUGIN] }, floating: {} } },
+  { id: "look-float-empty", title: "A panel's tab with nothing to float", notes: "1512 × 950. A browser tab with no page yet: the first sign is dim.", config: { start: { route: CODE_TAB, panels: ["diff", "browser"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, browserTabs: [], extra: [REAL_BROWSER_PLUGIN] }, floating: {} } },
   { id: "look-shard-own", title: "A shard the person made in the creator", notes: "1512 × 950. Shuffled, then its shape and pieces chosen, no ready colour picked: the running marks and the send button wear the colour that came with it.", config: shardScreen({ seed: "2f9d61c4-8b07-4e5a-b3d2-9c1e70a54f83", shape: "pebble", pieces: 5 }) },
   { id: "look-shard-gold", title: "A shard in the creator's gold", notes: "1512 × 950. The same window with one of the creator's ready colours: the arrow on the light colour is dark, so it reads.", config: shardScreen({ seed: "2f9d61c4-8b07-4e5a-b3d2-9c1e70a54f83", shape: "egg", pieces: 3, seam: "#E5A72E" }) },
   { id: "look-answer", title: "The pointer on an answer", notes: "1512 × 950. Under the answer the pointer rests on: copy, read aloud and the time. They are there with the pointer or the keyboard's focus only.", config: { ...code([]), act: { kind: "hover", target: ".cl-conv-bot:has(.cl-conv-bot__actions) .cl-conv-bot__actions" } } },
@@ -546,6 +563,7 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "look-new-done", title: "A new answer below, the agent done", notes: "1512 × 950. The same once the work is done: the arrow, and no rim of its own.", config: fresh(false) },
   { id: "look-new-line", title: "Where what is new begins", notes: "1512 × 950. The session was seen up to its first answer: the line stands before what came after, and the button has only its arrow.", config: { ...fresh(false), readBack: "Before the panels", world: { transcripts: { "session-view": { items: FRESH_ITEMS } }, extraSessions: showing(undefined).world!.extraSessions!.map((s) => ({ ...s, seen: 6 })) } } },
   { id: "look-next", title: "Messages to write next", notes: "1512 × 950. After the answer: up to three short messages over the empty box, by the light model. A press puts one into the box and sends nothing.", config: { ...showing(undefined), world: { ...showing(undefined).world, nextMessages: ["Add a test for two lines", "Show me both boxes", "Commit and push it"] } } },
+  { id: "look-question-menu", title: "The commands while a question waits", notes: "1512 × 950. The agent asked and waits; a / in the box opens the commands over the conversation, and the question stays to be answered.", config: { draft: "/", start: { route: CODE_TAB, panels: [] }, world: { transcripts: { "session-panels": { items: [...CODE_ITEMS, QUESTION_SINGLE], running: true } } } } },
   { id: "look-short", title: "The short view", notes: "1512 × 950. Per turn one line for all its work, then the answer. A press on the line opens the turn as it is usually shown.", config: showing("short") },
   { id: "look-every-step", title: "Every step open", notes: "1512 × 950. Runs, their steps and thoughts stand open, each to be folded.", config: showing("all") },
   { id: "look-nested", title: "Sessions under sessions", notes: "1512 × 950. A session's own stand under it, each step further in: those its agent started and those that go on from it. Its arrow folds them; one mark a row, at its end.", config: { start: { route: CODE_TAB, panels: [] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extraSessions: NESTED } } },
@@ -846,6 +864,64 @@ const TAB_TITLES: { id: string; title: string; notes: string; width: number; hei
 }));
 
 const project = { id: "store", name: "Storefront" };
+// The search window (lane ctl-code-search): over the coding session, with sessions here and on an environment that is off, words said in two of
+// them, settings, and actions.
+const FOUND_ANSWERS: NonNullable<WorldOptions["answers"]> = {
+  "session.search": ({ query }: { query: string }) => ({
+    hits: [
+      { session: "session-icons", at: NOW - 86_400_000, by: "person", text: "the panel cuts the icons off when the window is small" },
+      { session: "session-docs", at: NOW - 3 * 86_400_000, by: "agent", text: "The README now has a paragraph on adding a panel of your own" },
+    ].filter((hit) => hit.text.toLowerCase().includes(query.toLowerCase())),
+    old: [], reading: false, cut: false,
+  }),
+  "settings.list": () => ({ computers: [{ computer: "Studio", self: true, entries: [
+    { id: "coding.toolType", title: "Tool type", change: "yes", value: "normal", choices: [{ value: "normal", title: "Normal" }] },
+    { id: "computer.level", title: "Studio's level", change: "confirm", value: "ask-risky", choices: [{ value: "ask-risky", title: "Ask before risky actions" }] },
+  ] }] }),
+};
+// Two invented pictures as the library's previews are (a small JPEG), and a text's first lines.
+const HARBOUR = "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";
+const BARS = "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";
+const FOUND_FILES = ["harbour-drawing.png", "visitors.xlsx", "opening-notes.md", "harbour-at-dusk.png", "visitors-by-week.png", "tide-tables.csv", "poster.svg"].map((name, i) => ({
+  id: `file-${i}`, name, kind: "file", at: NOW - i * 5 * 3_600_000 - 1_000, session: "session-docs", title: "Plugin index README", computer: "Studio",
+}));
+const WITH_FILES: WorldOptions = {
+  answers: {
+    ...FOUND_ANSWERS,
+    "library.list": () => ({ items: FOUND_FILES, more: false, asking: false }),
+    "library.preview": ({ id }: { id: string }) => { const n = Number(id.slice(5)); return n === 2 || n === 5 ? { text: "# The opening\n\nDoors at six. The harbour drawing hangs left of the door, the tide tables beside it.\n\n- lamps\n- chairs for forty\n- the long table" } : n === 6 ? {} : { picture: n === 1 || n === 4 ? BARS : HARBOUR }; },
+  },
+  extra: [{ pluginId: "library-sample", entries: [{ id: "library", spot: "main", key: "library", component: "Page" }], components: { Page: () => null } }],
+};
+const ComposeSample: EntryComponent = ({ props }) => <NewSessionSample compose={props.compose as { words: string; onWords: (words: string) => void }} />;
+/** The page a new session is started from: with it the search offers Compose. */
+const WITH_NEW: NonNullable<WorldOptions["extra"]>[number] = { pluginId: "compose-sample", entries: [{ id: "new", spot: "main", key: "new", component: "Compose" }], components: { Compose: ComposeSample } };
+const FOUND_SESSIONS: SessionView[] = ["Panel tabs in one row", "Lantern colours", "Old panel notes"].map((title, i): SessionView => ({
+  id: `found-${i}`, kind: "coding", computer: "Studio", backend: "Codex", root: "home/Studio/code/lantern", title, status: "idle", startedAt: NOW - (i + 2) * 86_400_000, updatedAt: NOW - (i * 4 + 1) * 86_400_000,
+  ...(i === 2 ? { archived: true } : {}),
+}));
+const searchOver = (start: Partial<ShellStart>, world: WorldOptions = {}): ScreenConfig => ({
+  start: { route: CODE_TAB, panels: [], places: [{ route: "start", params: {} }, CODE_TAB], search: true, ...start },
+  world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extraSessions: FOUND_SESSIONS, answers: FOUND_ANSWERS, ...world, extra: [WITH_NEW, ...(world.extra ?? [])] },
+});
+const LAPTOP_OFF = [
+  computerView("Studio", { device: "dev_studio", level: "ask-risky", link: "self", isMain: true, agents: ["codex"] }),
+  computerView("Laptop", { device: "dev_laptop", level: "ask", link: "lan", state: "offline", agents: ["opencode"] } as never),
+];
+const SEARCH: { id: string; title: string; notes: string; width?: number; height?: number; config: ScreenConfig }[] = [
+  { id: "search", title: "Search, nothing typed", notes: "The latest sessions and what is done most. Back and forward stand after the sidebar's button; forward is grey, there is nowhere to go.", config: searchOver({}) },
+  { id: "search-found", title: "Search: panel", notes: "Sessions by their titles and by what was said in them, an archived one, settings, actions: one list, the kind with the best find first.", config: { ...searchOver({}), find: "panel" } },
+  { id: "search-off", title: "Search: sessions of an environment that is off", notes: "They are found like the others, and their rows say it.", config: { ...searchOver({ search: "session" }, { computers: LAPTOP_OFF }), find: "laptop" } },
+  { id: "search-none", title: "Search: nothing in one kind", notes: "One press searches everything.", config: { ...searchOver({ search: "project" }), find: "panel" } },
+  { id: "search-card", title: "Search while a card waits", notes: "The search stands in the free part above or below the card and lies over none of it, which stays as clear as it was and can be answered; the session's row says it needs you.", config: searchOver({}, { transcripts: { "session-panels": { items: APPROVAL_PENDING.map((i) => (i.kind === "approval" ? { ...i, cardId: SEARCH_CARD } : i)), running: true } }, cards: [waitingCard(SEARCH_CARD, "session-panels")] }) },
+  { id: "search-row", title: "Search: a row's own actions", notes: "Its dots, or their keys.", config: { ...searchOver({}), act: { kind: "press", target: ".cl-search__dots" } } },
+  { id: "search-filters", title: "Search: what to narrow by", notes: "A slash in the empty field: what waits, runs or was put away, the environments, the projects.", config: { ...searchOver({}), find: "/" } },
+  { id: "search-beside", title: "Search: the marked file's picture", notes: "Files stand among the latest sessions; the marked one's picture beside the window, level with its row.", width: 1512, height: 950, config: searchOver({}, WITH_FILES) },
+  { id: "search-files", title: "Search: files", notes: "Pictures side by side, from the library's own previews; a text shows its first lines.", config: searchOver({ search: "file" }, WITH_FILES) },
+  { id: "search-compose", title: "Search: a message instead", notes: "Tab turns the window into the box a new session starts from; it says where it starts, and Tab goes back.", config: searchOver({ composing: true }) },
+  { id: "search-narrow", title: "Search in a narrow window", notes: "The window's width less a margin; the words fade at their row's end.", width: 640, height: 640, config: { ...searchOver({ sidebarHidden: true }), find: "panel" } },
+  { id: "places-hidden", title: "Back and forward with the sidebar hidden", notes: "The two buttons stand in the bar, after the one that shows the sidebar.", width: 900, height: 600, config: { ...searchOver({ sidebarHidden: true }), start: { route: CODE_TAB, panels: [], sidebarHidden: true, places: [{ route: "start", params: {} }, CODE_TAB] } } },
+];
 const projectSessions = ["Storefront", "Checkout", "Inventory", "Design"].map((title, i): SessionView => ({
   id: i ? `store-${i}` : project.id, project, title, kind: "coding", backend: i === 1 ? "Claude Code" : "Codex",
   computer: "Studio", root: "home/Studio/code/store", startedAt: NOW - 60000 + i, updatedAt: NOW,
@@ -942,6 +1018,7 @@ export const screenStories: Story[] = [
   ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: s.id.startsWith("own-panels") ? subjectOf(s.id) : s.id.startsWith("panel-options") ? ".cl-window__panel [data-panel-options] [data-panel-option]" : s.id.startsWith("files-long") ? ".cl-window__panel .cl-files-title" : ".cl-window__panel .cl-panel-tabs [role=tab]", render: () => <Screen config={s.config} /> })),
   ...NEW_SESSION.map((s) => ({ id: `screen/${s.id}-1440`, title: s.title, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
   ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> }))),
+  ...SEARCH.map((s) => ({ id: `screen/${s.id}`, title: s.title, notes: s.notes, width: s.width ?? 1280, height: s.height ?? 800, desktop: true, subject: s.id === "places-hidden" ? ".cl-window__places" : s.id === "search-none" ? ".cl-search__none" : s.id === "search-row" ? ".cl-search__dots" : s.id === "search-beside" ? ".cl-search__beside img" : s.id === "search-files" ? ".cl-search__tile img" : s.id === "search-compose" ? ".cl-search .cv-start__box" : ".cl-search__row", render: () => <Screen config={s.config} /> })),
   ...M2.map((s) => ({ id: `screen/${s.id}-1440`, title: `${s.title} (1440 × 900)`, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
 ];
 
