@@ -18,6 +18,7 @@
 
 uniffi::setup_scaffolding!();
 
+pub mod belong;
 pub mod bytes;
 pub mod cards;
 pub mod cbor;
