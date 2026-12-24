@@ -437,7 +437,7 @@ export interface ActionOutcome {
 }
 
 /** A command of a reply the person ran, in the terminal it has (`SessionView.terminals`). */
-export interface RanLine { id: string; running: boolean; line: { seq: number; at: number }; code?: number | null }
+export interface RanLine { id: string; running: boolean; line: { seq: number; at: number }; code?: number | null; /** Its environment can't be reached now. */ away?: true }
 
 export interface ConversationActions {
   /** May return a promise: if it rejects, the card takes answers again. */

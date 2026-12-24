@@ -3508,7 +3508,8 @@
               "agent.begin",
               "session.offer",
               "session.cards",
-              "list.changed"
+              "list.changed",
+              "session.terminals"
             ]
           },
           "params": {

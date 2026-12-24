@@ -150,6 +150,7 @@ export interface ConversationViewProps extends ConversationActions {
   terminals?: readonly string[];
   /** The commands of replies the person ran (`MessageContext.ran`). */
   ran?: readonly RanLine[];
+  windowsThere?: boolean;
   /** The connectors' own pictures (`MessageContext.connectors`). */
   connectors?: Readonly<Record<string, string>>;
   /** It is only listed here: its conversation is with that environment, which couldn't be reached. */
@@ -455,8 +456,8 @@ export function ConversationView(props: ConversationViewProps) {
   const askedKey = onAgain === undefined && onEditMessage === undefined && onVersion === undefined ? undefined : JSON.stringify(askedOf(items, running, props.hasEarlier === true, props.versions));
   const asked = useMemo(() => (askedKey === undefined ? undefined : (JSON.parse(askedKey) as NonNullable<MessageContext["asked"]>)), [askedKey]);
   const ctx = useMemo<MessageContext>(
-    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(agents.length > 0 ? { agents } : {}), ...(props.members === undefined ? {} : { members: props.members }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.terminals === undefined ? {} : { terminals: props.terminals }), ...(props.ran === undefined ? {} : { ran: props.ran }), ...(props.connectors === undefined ? {} : { connectors: props.connectors }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
-    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.terminals, props.ran, props.connectors, props.pinned, actions, agents, messageActions, mic, keyCard, branchable, props.members, asked],
+    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(agents.length > 0 ? { agents } : {}), ...(props.members === undefined ? {} : { members: props.members }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.terminals === undefined ? {} : { terminals: props.terminals }), ...(props.ran === undefined ? {} : { ran: props.ran }), ...(props.windowsThere === true ? { windowsThere: true } : {}), ...(props.connectors === undefined ? {} : { connectors: props.connectors }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
+    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.terminals, props.ran, props.windowsThere, props.connectors, props.pinned, actions, agents, messageActions, mic, keyCard, branchable, props.members, asked],
   );
 
   // A finished reply's add-ons go in its actions row when the theme asks: only where that row shows (its last word in a

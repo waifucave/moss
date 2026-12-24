@@ -29,7 +29,7 @@ export function BotMessage({ item, ctx, final, extra }: { item: BotItem; ctx: Me
   const { onBranch, onPin, onSideChat, onSendOn } = ctx.actions;
   // The commands in it that the person can run, and those they ran.
   const { onRunLine } = ctx.actions;
-  const lines = useMemo(() => (onRunLine === undefined || item.seq === undefined ? undefined : { seq: item.seq, ran: ctx.ran, actions: ctx.actions }), [onRunLine === undefined, item.seq, ctx.ran, ctx.actions]); // eslint-disable-line react-hooks/exhaustive-deps
+  const lines = useMemo(() => (onRunLine === undefined || item.seq === undefined ? undefined : { seq: item.seq, ran: ctx.ran, windows: ctx.windowsThere === true, ...(ctx.environment === undefined ? {} : { environment: ctx.environment }), actions: ctx.actions }), [onRunLine === undefined, item.seq, ctx.ran, ctx.windowsThere, ctx.environment, ctx.actions]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <article
       className="cl-conv-bot"

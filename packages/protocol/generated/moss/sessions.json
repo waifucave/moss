@@ -2114,6 +2114,10 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "away": {
+                        "type": "boolean",
+                        "const": true
                       }
                     },
                     "required": [
@@ -3079,6 +3083,10 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "away": {
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [
@@ -12914,6 +12922,10 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "away": {
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [

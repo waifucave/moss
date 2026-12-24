@@ -50,7 +50,7 @@ function world(b: Pick<WorldOptions, "script" | "quirks"> & { older?: true } = {
     const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
     const methods: Record<string, MethodHandler> = {};
     const place: AnyPlace = new AnyPlace({
-      kept: { offered: () => ({ ok: true }), cards: () => ({ ok: true }), changed: () => ({ ok: true }), told: () => ({ ok: true }), file: async () => ({}), made: async () => ({}), remove: async () => ({}),
+      kept: { offered: () => ({ ok: true }), cards: () => ({ ok: true }), changed: () => ({ ok: true }), terminals: () => ({ ok: true }), told: () => ({ ok: true }), file: async () => ({}), made: async () => ({}), remove: async () => ({}),
         act: (raw, from) => actHere({ host, method: (name) => methods[name], self: () => ({ name: w.computer, level: w.level }) }, raw, from), begin: (raw) => over.begin(raw), beginAgent: (raw) => over.beginAgent(raw) },
       self: () => w.computer, files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => ({ projects: w.mossHome, temp: w.mossHome }), over }),

@@ -70,8 +70,8 @@ export interface ConversationEntryProps {
   /** The terminals the agent opened that are still there, and what brings one to the front. */
   terminals?: readonly string[];
   onOpenTerminal?: (tab: string, type?: true) => void;
-  /** The session is on this environment: a command of a reply can be run in a terminal beside it. */
-  runsLines?: boolean;
+  /** The session's environment is a Windows one: its own shells' marks count too on a command of a reply. */
+  windowsThere?: boolean;
   /** A file a reply listed, by its entry: the host's own door when given; otherwise the part calls the engine's
    *  (`session.replyFileOpen`), which checks the entry again and opens or reveals it on this computer. */
   onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<{ exists?: boolean; size?: number } | void>;
@@ -182,7 +182,7 @@ export function sendOnRefusal(err: unknown): string {
 }
 
 /** The commands of replies the person ran, whose terminals are there. */
-const ranOf = (s: Pick<SessionView, "terminals">): RanLine[] => (s.terminals ?? []).flatMap(({ id, running, line, code }) => (line === undefined ? [] : [{ id, running, line, ...(code === undefined ? {} : { code }) }]));
+const ranOf = (s: Pick<SessionView, "terminals">): RanLine[] => (s.terminals ?? []).flatMap(({ id, running, line, code, away }) => (line === undefined ? [] : [{ id, running, line, ...(code === undefined ? {} : { code }), ...(away === undefined ? {} : { away }) }]));
 
 /** Why an answer wasn't pinned, or a command not run: the engine's own sentence. */
 function pinRefusal(err: unknown): string {
@@ -675,8 +675,9 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         {...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {})}
         {...(props.onOpenTerminal !== undefined ? { terminals: props.terminals ?? [], onOpenTerminal: props.onOpenTerminal } : {})}
         // A command of a reply runs in a terminal beside the session, so only where there is one.
-        {...(props.onOpenTerminal === undefined || props.runsLines !== true || archived || !core || follow === undefined || shownKind !== "coding" || isChat || props.sendOnTo !== undefined ? {} : {
+        {...(props.onOpenTerminal === undefined || archived || !core || follow === undefined || shownKind !== "coding" || isChat || props.sendOnTo !== undefined ? {} : {
           ...(ran?.session === props.session ? { ran: ran.lines } : {}),
+          ...(props.windowsThere === true ? { windowsThere: true } : {}),
           followTerminal: follow,
           onRunLine: (at: { seq: number; at: number }, line: string) => core.call("terminal.runLine", { session: props.session, ...at, line }).catch((err: unknown) => { throw new Error(pinRefusal(err)); }),
         })}

@@ -134,6 +134,7 @@ export type SessionView = {
       at: number;
     };
     code?: number | null;
+    away?: true;
   }[];
   branchOf?: string;
 };

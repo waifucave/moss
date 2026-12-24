@@ -28,6 +28,7 @@ export const S = {
   lineEnded: "Finished",
   lineFailed: (code: number) => `Failed with code ${code}`,
   lineStopped: "Stopped",
+  lineAway: (environment: string | undefined) => `${environment ?? "Its environment"} can't be reached now.`,
   lineRefused: "It wasn't run. Press again.",
   openTerminal: "Open the terminal",
   typeInTerminal: "Type in terminal",

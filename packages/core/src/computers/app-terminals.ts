@@ -16,6 +16,7 @@ import { ContractError } from "../contracts/common";
 import { hostOs } from "../tree/names";
 import type { TerminalRouter } from "../tree/terminals";
 import type { AgentTerminals } from "./agent-terminals";
+import type { SharedTerminals } from "./shared-terminals";
 import type { TerminalTabs } from "./terminal-tabs";
 
 const M = COMPUTERS_METHODS;
@@ -29,6 +30,10 @@ export interface AppTerminalsOptions {
   /** The tabs the sessions' agents opened, which any window of the person may join; undefined until the agents are up. */
   agent?: () => AgentTerminals | undefined;
   /** For a command of a reply the person runs: the reply's text, and the folder its session works in, as the tree names it. */
+  /** The terminals of the person's sessions on their other environments; undefined until those are up. */
+  shared?: () => SharedTerminals | undefined;
+  /** The environment a device is. */
+  computerOf?: (device: string) => string | undefined;
   reply?: { text(session: string, seq: number): string | undefined; folder(session: string): string | undefined };
   log?: (line: string) => void;
 }
@@ -51,7 +56,26 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
   const joined = new Map<string, Set<MossConn>>();
   let offAgent: (() => void) | undefined;
   const joinKey = (id: string) => `terminal-join:${id}`;
-  const leave = (id: string, conn: MossConn) => { const set = joined.get(id); set?.delete(conn); if (set?.size === 0) joined.delete(id); };
+  /** The session of a terminal on another environment that a window here looks at. */
+  const far = new Map<string, string>();
+  let offFar: (() => void) | undefined;
+  const leave = (id: string, conn: MossConn) => {
+    const set = joined.get(id);
+    set?.delete(conn);
+    if (set?.size !== 0) return;
+    joined.delete(id);
+    if (far.delete(id)) o.shared?.()?.leave(id);
+  };
+  const look = (id: string, conn: MossConn) => {
+    joined.set(id, (joined.get(id) ?? new Set()).add(conn));
+    conn.follows.set(joinKey(id), () => leave(id, conn));
+  };
+  const tellJoined = (out: { terminalId: string }) => {
+    const to = joined.get(out.terminalId);
+    if (to !== undefined) o.coreEvent({ type: "terminal_output", ...out } as CoreEventInput, { to: (c) => to.has(c) });
+  };
+  /** The terminal of a session here that the person works in from another environment (`conn` is none of a window's then). */
+  const fromThere = (conn: MossConn, p: { session?: string; terminalId: string }): AgentTerminals | undefined => (conn.connId < 0 && p.session !== undefined && o.tabs?.kept(p.session, p.terminalId) !== undefined ? o.agent?.() : undefined);
   const agentTab = (conn: MossConn, id: string): AgentTerminals | undefined => (joined.get(id)?.has(conn) === true ? o.agent?.() : undefined);
   const followKey = (id: string) => `terminal:${id}`;
   const tabKey = (id: string) => `terminal-tab:${id}`;
@@ -95,18 +119,25 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
     }),
     [M.terminalJoin.name]: wrap(async (conn, raw) => {
       const p = parse(M.terminalJoin, raw);
+      const shared = o.shared?.();
+      if (conn.connId >= 0 && shared?.elsewhere(p.session) === true) {
+        offFar ??= shared.onOutput(tellJoined);
+        // (Before it is asked for: what it says meanwhile reaches the window.)
+        look(p.terminalId, conn);
+        far.set(p.terminalId, p.session);
+        try { return await shared.join(p.session, p.terminalId); } catch (err) { leave(p.terminalId, conn); conn.follows.delete(joinKey(p.terminalId)); throw err; }
+      }
       const agent = o.agent?.();
       const kept = agent?.has(p.terminalId) === true ? o.tabs?.kept(p.session, p.terminalId) : undefined;
       if (agent === undefined || kept === undefined) throw new MethodError(ERR.NOT_FOUND, `no terminal ${p.terminalId}`);
-      // Asked from another environment (links/one-door.ts): no window here to tell what comes, so it reads what stands there now.
-      if (conn.connId < 0) return kept;
-      offAgent ??= agent.onOutput((out) => {
-        const to = joined.get(out.terminalId);
-        if (to !== undefined) o.coreEvent({ type: "terminal_output", ...out }, { to: (c) => to.has(c) });
-      });
-      const set = joined.get(p.terminalId) ?? new Set();
-      joined.set(p.terminalId, set.add(conn));
-      conn.follows.set(joinKey(p.terminalId), () => leave(p.terminalId, conn));
+      // Asked from another environment (sessions/kept-there.ts): there is its window, and what comes is told there.
+      if (conn.connId < 0) {
+        const device = (conn as { from?: { device: string } }).from?.device, computer = device === undefined ? undefined : o.computerOf?.(device);
+        if (computer !== undefined) shared?.looked(computer, p.session, p.terminalId);
+        return kept;
+      }
+      offAgent ??= agent.onOutput(tellJoined);
+      look(p.terminalId, conn);
       return kept;
     }),
     // The person's own press on a command an agent wrote (the app proves the press, as for all of theirs). It runs as what they type in a terminal does.
@@ -114,15 +145,16 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
       const p = parse(M.terminalRunLine, raw);
       if (conn.caller.kind !== "user") throw new ContractError("refused", "a command in a reply is run by the person's own press alone");
       const agent = o.agent?.(), text = o.reply?.text(p.session, p.seq), folder = o.reply?.folder(p.session);
-      // (A session another environment keeps: its folder isn't on this disk, and its agent reads no terminal here.)
-      if (agent === undefined || folder === undefined) throw new ContractError("refused", "This session isn't on this environment. Copy the command and run it there.");
+      if (agent === undefined || folder === undefined) throw new ContractError("refused", "No terminal can be opened for this session here.");
       if (text === undefined || shellLineAt(text, p.at, hostOs() === "windows") !== p.line) throw new ContractError("refused", "That command doesn't stand in the reply as one line that can be run. Copy it instead.");
       const cwd = await o.terminals.folderHere(folder, conn.caller);
       return { terminalId: await agent.run({ session: p.session, command: p.line, cwd, folder, line: { seq: p.seq, at: p.at } }) };
     }),
     [M.terminalWrite.name]: wrap(async (conn, raw) => {
       const p = parse(M.terminalWrite, raw);
-      const agent = agentTab(conn, p.terminalId);
+      const there = joined.get(p.terminalId)?.has(conn) === true ? far.get(p.terminalId) : undefined;
+      if (there !== undefined) { await o.shared!()!.write(there, p.terminalId, p.data, p.paste === true); return { ok: true }; }
+      const agent = agentTab(conn, p.terminalId) ?? fromThere(conn, p);
       if (agent !== undefined) {
         // The person's own keys: a session writes into no terminal, its own included.
         if (conn.caller.kind === "session") throw new ContractError("refused", "a session writes into no terminal; it takes the person's own key presses and pastes");
@@ -142,7 +174,9 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
     }),
     [M.terminalClose.name]: wrap(async (conn, raw) => {
       const p = parse(M.terminalClose, raw);
-      const agent = agentTab(conn, p.terminalId);
+      const there = joined.get(p.terminalId)?.has(conn) === true ? far.get(p.terminalId) : undefined;
+      if (there !== undefined) { await o.shared!()!.close(there, p.terminalId); joined.delete(p.terminalId); far.delete(p.terminalId); return { ok: true }; }
+      const agent = agentTab(conn, p.terminalId) ?? fromThere(conn, p);
       if (agent !== undefined) { agent.close(p.terminalId); joined.delete(p.terminalId); return { ok: true }; }
       conn.follows.get(tabKey(p.terminalId))?.();
       conn.follows.delete(tabKey(p.terminalId));
@@ -156,6 +190,7 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
     close: async () => {
       offOutput();
       offAgent?.();
+      offFar?.();
       await Promise.all([...owners.keys()].map(closeOne));
     },
   };

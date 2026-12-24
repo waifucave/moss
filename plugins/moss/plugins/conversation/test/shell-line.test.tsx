@@ -11,10 +11,10 @@ const INSTALL = "Then:\n\n```sh\nbun install && bun dev\n```\n";
 const AT = INSTALL.indexOf("```");
 const button = (name: string) => screen.queryByRole("button", { name });
 
-function show(text: string, o: { more?: Partial<BotItem>; run?: (at: { seq: number; at: number }, line: string) => Promise<unknown>; ran?: RanLine[] } = {}) {
+function show(text: string, o: { windows?: true; more?: Partial<BotItem>; run?: (at: { seq: number; at: number }, line: string) => Promise<unknown>; ran?: RanLine[] } = {}) {
   const run = mock(o.run ?? (async () => undefined)), opened = mock((_tab: string, _type?: true) => undefined);
   let say: ((raw: string) => void) | undefined;
-  const view = (ran?: RanLine[], item = reply(text, o.more)) => <ConversationView bot={{ id: "a", name: "MOSS Code" }} session="s" items={[item]} now={T} onRunLine={run} onOpenTerminal={opened} followTerminal={(_tab, on) => { say = on; return () => { say = undefined; }; }} {...(ran === undefined ? {} : { ran })} />;
+  const view = (ran?: RanLine[], item = reply(text, o.more)) => <ConversationView bot={{ id: "a", name: "MOSS Code" }} session="s" items={[item]} now={T} onRunLine={run} onOpenTerminal={opened} followTerminal={(_tab, on) => { say = on; return () => { say = undefined; }; }} environment="Studio" {...(o.windows ? { windowsThere: true } : {})} {...(ran === undefined ? {} : { ran })} />;
   const { rerender, container } = render(view(o.ran));
   return { run, opened, container, now: (ran: RanLine[], item?: BotItem) => rerender(view(ran, item)), say: (raw: string) => act(() => say!(raw)) };
 }
@@ -74,4 +74,24 @@ test("ended, it says how; closed, the block is as before; a press that wasn't ta
   fireEvent.click(button("Run in the terminal")!);
   await screen.findByText("No terminal can be opened for this session here.");
   expect(button("Run in the terminal")).not.toBeNull();
+});
+
+test("its environment out of reach: what stood there stays, and says so; Run is there and brings the reason", async () => {
+  const w = show(INSTALL, { ran: [{ id: "t1", running: true, line: { seq: 7, at: AT }, away: true }], run: async () => { throw new Error("Studio can't be reached now, and this session is there. Try again when it is back."); } });
+  w.say("$ bun install && bun dev\r\nGo on? ");
+  await waitFor(() => expect(screen.queryByText("Studio can't be reached now.") !== null).toBe(true));
+  await new Promise((r) => setTimeout(r, 1_500));
+  expect(button("Type in terminal") === null).toBe(true);
+  fireEvent.click(button("Run in the terminal")!);
+  await screen.findByText(/^Studio can't be reached now, and this session is there/);
+  expect(button("Run in the terminal") === null).toBe(false);
+});
+
+test("a block for Windows' own shells has Run where the session's environment is a Windows one", () => {
+  const text = "```powershell\nGet-ChildItem\n```\n";
+  show(text);
+  expect([button("Copy code") === null, button("Run in the terminal") === null]).toEqual([false, true]);
+  cleanup();
+  show(text, { windows: true });
+  expect(button("Run in the terminal") === null).toBe(false);
 });

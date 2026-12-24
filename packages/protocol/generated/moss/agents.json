@@ -2021,6 +2021,10 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "away": {
+                        "type": "boolean",
+                        "const": true
                       }
                     },
                     "required": [

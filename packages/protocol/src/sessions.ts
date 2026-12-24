@@ -350,6 +350,7 @@ export const SessionView = z.object({
   terminals: z.array(z.object({
     id: utf16(128, 1), title: utf16(120, 1), running: z.boolean(),
     line: z.object({ seq: z.number().int().nonnegative(), at: z.number().int().nonnegative() }).optional(), code: z.number().int().nullable().optional(),
+    /** Its environment, another one than this, can't be reached now: this is how it stood then. */ away: z.literal(true).optional(),
   })).max(32).optional(),
   /** The session it goes on from (`session.branch`): a session of its own, which a list draws under that one. Absent: from none, or it was
    *  made before this was kept. */

@@ -79,8 +79,6 @@ export interface MarkdownProps {
   onAction?: (text: string) => void;
 }
 
-const WINDOWS = /^Win/i.test(globalThis.navigator?.platform ?? "");
-
 /** A fence line that closes a block: three or more backticks or tildes, alone on its line. */
 const CLOSING_FENCE = /\n[ \t]*(?:`{3,}|~{3,})[ \t]*$/;
 
@@ -114,7 +112,7 @@ function components(text: string, { onOpenLink, onOpenFile, onCopy, streaming, r
       const shown = <pre className="cl-conv-code__pre">{language !== undefined && streaming !== true ? <Coloured code={hastText(code)} language={language}>{children as ReactNode}</Coloured> : (children as ReactNode)}</pre>;
       // A finished reply's command that can be run where the conversation runs them: exactly the line that shows.
       const at = streaming === true || bare === true ? undefined : (node as Parameters<typeof closedAt>[1])?.position?.start?.offset;
-      const line = at === undefined ? undefined : shellLineAt(text, at, WINDOWS);
+      const line = at === undefined ? undefined : shellLineAt(text, at, true);
       if (at !== undefined && line !== undefined && line === hastText(code).replace(/\n$/, "")) return <ShellLine at={at} line={line} language={language!} onCopy={onCopy}>{shown}</ShellLine>;
       const plain = (
         <div className="cl-conv-code" data-language={language}>
