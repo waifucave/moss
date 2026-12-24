@@ -20,7 +20,8 @@ const { createElement: h } = await import("react");
 afterEach(() => cleanup());
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-const PLUGIN = "moss/sidebar";
+// An id no other row uses: the UI kit remembers for the life of the process which areas a plugin follows.
+const PLUGIN = "moss/sidebar-while-starting";
 const wait = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
 const session = (id: string, title: string): SessionView => ({ id, kind: "coding", computer: "Studio", root: "home/Studio/moss", title, status: "idle", startedAt: 0, updatedAt: 0 }) as SessionView;
 
