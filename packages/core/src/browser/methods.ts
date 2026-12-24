@@ -85,7 +85,7 @@ export function browserMethodHandlers(o: BrowserMethodOptions): Record<string, M
   add(M.browserWatchable.name, handler(M.browserWatchable, async (_p, ctx) => ({ tabs: service.tabs(viewer(ctx)) })));
   add(M.browserStream.name, handler(M.browserStream, async (p, ctx) => {
     const c = ctx.caller as Caller;
-    const device = o.deviceOf?.(ctx) ?? (c.kind === "peer" ? c.device : c.kind === "user" ? c.device : undefined);
+    const device = o.deviceOf?.(ctx) ?? ctx.from?.device ?? (c.kind === "peer" ? c.device : c.kind === "user" ? c.device : undefined);
     if (device === undefined) throw new MethodError(MOSS_ERR.ROLE_REFUSED, "a stream goes to a device: this call didn't come on a device's link");
     return run(() => service.stream(viewer(ctx), p.id, { on: p.on, ...(p.maxKbps !== undefined ? { maxKbps: p.maxKbps } : {}), ...(p.codecs !== undefined ? { codecs: p.codecs } : {}), ...(p.window !== undefined ? { window: p.window } : {}) }, device));
   }));
@@ -118,7 +118,7 @@ export function browserTakeHandlers(o: { take: RemoteTake; deviceOf?: BrowserMet
     const c = ctx.caller as Caller;
     const own = c.kind === "user" || (c.kind === "peer" && c.asKind === "user" && c.sessionId === undefined);
     if (!own) throw new MethodError(MOSS_ERR.NOT_THE_USER, "taking over a tab is the person's own");
-    const device = o.deviceOf?.(ctx) ?? (c.kind === "peer" ? c.device : c.kind === "user" ? c.device : undefined);
+    const device = o.deviceOf?.(ctx) ?? ctx.from?.device ?? (c.kind === "peer" ? c.device : c.kind === "user" ? c.device : undefined);
     if (device === undefined) throw new MethodError(MOSS_ERR.ROLE_REFUSED, "a take comes from a device: this call didn't come on a device's link");
     return device;
   };
