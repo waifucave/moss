@@ -6,6 +6,7 @@ export { SessionColumn, SessionTasks, type ColumnProps } from "./entry";
 export { Library } from "./library/Library";
 export { LibraryEntry, type LibraryEntryProps } from "./library/entry";
 export { SessionView } from "./SessionView";
+export { ProjectContext, ProjectSessions, type ProjectPanelProps } from "./ProjectPanels";
 export { TasksPanel } from "./TasksPanel";
 export { TOKENS } from "./tokens";
 export type * from "./types";

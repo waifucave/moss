@@ -27,12 +27,14 @@ describe("moss.json (spec §5.9, format 1)", () => {
     for (const c of manifest.capabilities) expect([c, CAPABILITIES.has(c)]).toEqual([c, true]);
   });
 
-  test("the canvas contributes the start page with its bar, and the page a session is started from", async () => {
+  test("the canvas contributes the start page with its bar, the page a session is started from, the Projects page and the Routines page", async () => {
     const entry = await import(join(root, manifest.client.entry));
     expect(manifest.contributes.ui).toEqual([
       { spot: "main", id: "start", key: "start", component: "CanvasStart" },
       // It draws the voice plugin's microphone, the composer's own spot.
       { spot: "main", id: "new", key: "new", component: "NewSessionStart", declares: { "composer.action": expect.objectContaining({ shape: "keyed" }) } },
+      { spot: "main", id: "projects", key: "projects", component: "ProjectsStart" },
+      { spot: "main", id: "routines", key: "routines", component: "RoutinesStart" },
       { spot: "page.bar", key: "start", component: "CanvasBar", title: "Sessions" },
     ]);
     for (const ui of manifest.contributes.ui) expect([ui.component, typeof entry[ui.component]]).toEqual([ui.component, "function"]);
@@ -47,7 +49,7 @@ describe("moss.json (spec §5.9, format 1)", () => {
 
   test("the client bundle carries no protocol code (the protocol is the tests' and the gallery's only)", () => {
     expect(pkg.dependencies["@waifucave/moss-protocol"]).toBeUndefined();
-    for (const f of ["Canvas.tsx", "Block.tsx", "NewSessionPanel.tsx", "message.ts", "entry.tsx", "index.tsx", "layout.ts", "links.ts", "look.ts", "model.ts", "preselect.ts", "source.ts", "strings.ts", "tokens.ts"]) {
+    for (const f of ["RoutinesPage.tsx", "RoutineDialog.tsx", "routine-source.ts", "starting.tsx", "ProjectsPage.tsx", "ProjectDialog.tsx", "FolderPick.tsx", "project-source.ts", "Canvas.tsx", "Block.tsx", "NewSessionPanel.tsx", "message.ts", "entry.tsx", "index.tsx", "layout.ts", "links.ts", "look.ts", "model.ts", "preselect.ts", "source.ts", "strings.ts", "tokens.ts"]) {
       expect([f, readFileSync(join(root, "client", f), "utf8").includes("moss-protocol")]).toEqual([f, false]);
     }
   });

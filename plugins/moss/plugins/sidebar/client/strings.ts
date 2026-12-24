@@ -60,6 +60,8 @@ export const S = {
   back: "Back",
   forward: "Forward",
   outputs: "Library",
+  projectsPage: "Projects",
+  routinesPage: "Routines",
   plugins: "Plugins",
   more: "More",
   projects: "Sessions",

@@ -223,6 +223,11 @@ import { filePluginSettings } from "./plugin-host/api/settings";
 import { startSettingsSync, type SettingsSync } from "./sync/settings";
 import { startIconSync, type IconSync } from "./sync/icons";
 import { SessionIcons, sessionIconsPath } from "./sessions/session-icons";
+import { projectMethods } from "./projects/rpc";
+import { codeRoutineMethods } from "./code-routines/rpc";
+import { projectsPath, ProjectStore } from "./projects/store";
+import { projectSuggester } from "./projects/suggest";
+import { startProjectSync, type ProjectSync } from "./projects/sync";
 import { personGh } from "./sessions/work/github";
 import { startBotSync, type BotSync } from "./sync/bots";
 import { PluginReviews } from "./registry/plugin-review";
@@ -4399,6 +4404,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const sessionIcons = new SessionIcons(sessionIconsPath(mossHome));
   /** The icons' own record stream (sync/icons.ts): it needs the links only, and never shares a cap with the settings'. */
   let iconSync: IconSync | undefined;
+  /** What the person says about their projects (`projects.edit`), and its own record stream (projects/sync.ts). */
+  const projectStore = new ProjectStore(projectsPath(mossHome));
+  let projectSync: ProjectSync | undefined;
+  let projectSyncStarting = false;
   let iconSyncStarting = false;
   let settingsSyncStarting = false;
   /** Stops the announcing of origin changes to the sign-in rows (below, where the plugin sign-ins are made). */
@@ -4568,9 +4577,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     followed: (made, computer) => { const f = daemonParts?.followed; if (f === undefined) throw new ContractError("refused", "MOSS isn't ready for this yet. Try again in a moment."); return f(made, computer); },
     keeper: (id) => { const host = daemonParts?.bots?.host, v = host?.get(id); return v?.kind === "coding" && host!.runsElsewhere(id) ? v.computer : undefined; },
     startThere: () => daemonParts?.startThere,
+    finishProject: (id) => { const p = daemonParts?.projects; return p === undefined ? Promise.reject(new ContractError("refused", "MOSS isn't ready for projects yet. Try again in a moment.")) : p.finish(id); },
     sendThere: (computer, session, m) => { const now = Date.now(); return daemonParts!.bots!.bots.sendUserToSession(computer, session, { ...m, sentAt: now }, { text: m.text, clientMessageId: m.clientMessageId, sentAt: now }); },
     session: (id) => daemonParts?.bots?.host.get(id),
   });
+  Object.assign(mossLaneHandlers, laneMethodHandlers(projectMethods(() => daemonParts?.projects)));
+  Object.assign(mossLaneHandlers, laneMethodHandlers(codeRoutineMethods(() => daemonParts?.codeRoutines)));
   Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps));
   Object.assign(mossLaneHandlers, cardMethods(() => daemonParts?.broker, (pluginId) => grantsInForce(partsRegistry?.registry.get(pluginId)), {
     log: (line) => console.error(`[approvals] ${line}`),
@@ -5007,8 +5019,24 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       (err: unknown) => { console.error(`[icons sync] not started (${err instanceof Error ? err.name : "error"})`); },
     ).finally(() => { iconSyncStarting = false; });
   };
+  const maybeStartProjectSync = (): void => {
+    const links = daemonLinks?.links ?? undefined;
+    if (projectSync !== undefined || projectSyncStarting || partsStopping || links === undefined) return;
+    projectSyncStarting = true;
+    void startProjectSync({
+      store: projectStore,
+      stream: { home: dirs.home, self: links.key.id, key: links.key, store: contractSecrets, transport: links.transport, registry: links.registry, now: () => links.clock.now(), scanEveryMs: 60_000, log: (line) => console.error(line) },
+    }).then(
+      (s) => {
+        if (partsStopping || (daemonLinks?.links ?? undefined) !== links) s.stop();
+        else projectSync = s;
+      },
+      (err: unknown) => { console.error(`[projects sync] not started (${err instanceof Error ? err.name : "error"})`); },
+    ).finally(() => { projectSyncStarting = false; });
+  };
   const maybeStartSettingsSync = (): void => {
     maybeStartIconSync();
+    maybeStartProjectSync();
     const links = daemonLinks?.links ?? undefined;
     const host = pluginHost;
     if (settingsSync !== undefined || settingsSyncStarting || partsStopping || links === undefined || host === undefined) return;
@@ -5742,6 +5770,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // family (the default's when its provider can't serve it), never when the person turned titles off.
       ...(internalRouter === null ? {} : { titles: mossSessionTitles(internalRouter, () => settings), lightWriter: mossLightWriter(internalRouter, () => settings) }),
       icons: sessionIcons,
+      projects: projectStore,
+      ...(internalRouter === null ? {} : { projectSuggest: projectSuggester(internalRouter, () => settings) }),
       // The drop: the folders bots made in the plugins folder that the registry hasn't recorded yet (the fence lets their
       // sessions go on writing inside them).
       drops: { pending: (bot: string) => partsRegistry?.folders.pendingDrops(bot) ?? [] },
@@ -6586,6 +6616,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     settingsSync = undefined;
     iconSync?.stop();
     iconSync = undefined;
+    projectSync?.stop();
+    projectSync = undefined;
     stopPresence?.();
     stopPresence = undefined;
     settingsListWire.linksDown();

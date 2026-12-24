@@ -1,5 +1,5 @@
-// A window over MOSS Code's window (the look reference of 2026-12-22, 115 and 147): its title large and in bold, a cross, no line under them, and
-// what it asks. Whoever opens it draws the dimmed ground and keeps the focus inside.
+// A window over MOSS Code's window (the look reference of 2026-12-22, 115 and 147): its title large and in medium, a cross, no line under them, and
+// what it asks. Whoever opens it draws the dimmed ground (`.cl-over-ground`) and keeps the focus inside.
 import { useId, type CSSProperties, type FormEvent, type ReactNode, type Ref } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 

@@ -459,6 +459,8 @@ cli-path/link.ts | renameSync | 1 | kept sync: touches only <MOSS home>/bin/moss
 cli-path/link.ts | rmSync | 2 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
 cli-path/link.ts | symlinkSync | 1 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
 cli-path/link.ts | writeFileSync | 1 | kept sync: touches only <MOSS home>/bin/moss and <MOSS home>/bin/daemon/moss-core (engine-owned files, never a live folder); exported sync helpers also called once at start by refreshLink
+code-routines/service.ts | mkdirSync | 1 | kept sync: once per press of Create, <MOSS home>/settings/code-routines (engine-owned, never a live folder)
+code-routines/service.ts | writeFileSync | 1 | kept sync: once per press of Create, one small file in <MOSS home>/settings/code-routines (engine-owned)
 computer-use/adapters/apps/finder.ts | accessSync | 1 | NOT YET JUDGED (LS)
 computer-use/adapters/apps/finder.ts | existsSync | 1 | NOT YET JUDGED (LS)
 computer-use/adapters/apps/finder.ts | lstatSync | 1 | NOT YET JUDGED (LS)
@@ -1441,6 +1443,9 @@ plugins/supervisor.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 plugins/supervisor.ts | unlinkSync | 1 | NOT YET JUDGED (LS)
 plugins/supervisor.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 project-settings.ts | lstatSync | 1 | NOT YET JUDGED (LS)
+projects/service.ts | existsSync | 1 | the suggestions file under MOSS's home, read once and kept; never a live folder
+projects/store.ts | existsSync | 1 | the projects file under MOSS's home, read once and kept; never a live folder
+projects/store.ts | readFileSync | 1 | the projects file under MOSS's home, read once and kept; never a live folder
 providers/manager.ts | statSync | 1 | NOT YET JUDGED (LS)
 providers/role-health.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 providers/role-health.ts | readFileSync | 1 | NOT YET JUDGED (LS)
@@ -1605,6 +1610,7 @@ routines/engine.ts | openSync | 1 | NOT YET JUDGED (LS)
 routines/engine.ts | readFileSync | 2 | NOT YET JUDGED (LS)
 routines/engine.ts | readdirSync | 3 | NOT YET JUDGED (LS)
 routines/engine.ts | renameSync | 1 | NOT YET JUDGED (LS)
+routines/engine.ts | rmSync | 2 | kept sync: once per press of Delete, the routine's file and its list of runs in the MOSS home
 routines/engine.ts | unlinkSync | 3 | NOT YET JUDGED (LS)
 routines/engine.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 routines/engine.ts | writeSync | 1 | NOT YET JUDGED (LS)

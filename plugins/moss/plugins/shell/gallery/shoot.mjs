@@ -508,17 +508,30 @@ async function checkBarBacking(page, id, keep) {
     }
     return last;
   };
+  // The photograph is of a place in the view, so the bar must still stand there once it is taken. A waiting card brings itself into view when its last
+  // frame is drawn, now and then only after the wait above, and moves the page with it: then the photograph shows what lay further down (12-24:
+  // the card's own words, a change of 255). That is no picture of the bar: it goes back to its place and is photographed there.
+  const placeOf = async () => { const b = await bar.boundingBox(); return b ? { x: b.x, y: b.y, width: b.width, height: b.height } : undefined; };
+  const photographed = async (not) => {
+    for (let i = 0; i < 5; i++) {
+      const place = await placeOf();
+      if (place === undefined) return undefined;
+      const shot = await settled(place, not);
+      if (JSON.stringify(await placeOf()) === JSON.stringify(place)) return { place, shot };
+      await bar.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }), undefined, { timeout: 5000 });
+    }
+    throw new Error("the page moved under each of five photographs of the bar");
+  };
   let clip;
   const pair = async () => {
     const shots = [];
     for (const colour of ["var(--moss-color-surface)", "var(--moss-color-text)"]) {
       await showWindow(page, id, colour);
-      const box = await bar.boundingBox();
-      if (!box) return undefined;
-      const place = { x: box.x, y: box.y, width: box.width, height: box.height };
-      if (shots.length > 0 && JSON.stringify(place) !== JSON.stringify(clip)) throw new Error(`the bar stood at ${JSON.stringify(clip)} and then at ${JSON.stringify(place)}`);
-      clip = place;
-      shots.push(await settled(clip, shots[0]));
+      const taken = await photographed(shots[0]);
+      if (taken === undefined) return undefined;
+      if (shots.length > 0 && JSON.stringify(taken.place) !== JSON.stringify(clip)) throw new Error(`the bar stood at ${JSON.stringify(clip)} and then at ${JSON.stringify(taken.place)}`);
+      clip = taken.place;
+      shots.push(taken.shot);
     }
     return shots;
   };
@@ -550,7 +563,7 @@ async function checkBarBacking(page, id, keep) {
       if (!plain(i)) continue;
       for (const [from, way] of [[i - width * 4, "down"], [i % (width * 4) ? i - 4 : i, "across"]]) {
         const by = plain(from) ? Math.abs(off(i) - off(from)) : 0;
-        if (by > step) { step = by; where = i / 4; at = `${way} at ${(i / 4) % width},${Math.floor(i / 4 / width)} of ${width}x${x.length / 4 / width}: ${off(from)} to ${off(i)}; around it ${Array.from({ length: 24 }, (_, k) => off(i + (k - 12) * (way === "across" ? 4 : width * 4))).join(" ")}`; }
+        if (by > step) { step = by; where = i / 4; at = `${way} at ${(i / 4) % width},${Math.floor(i / 4 / width)} of ${width}x${x.length / 4 / width}: ${off(from)} to ${off(i)}; around it ${Array.from({ length: 24 }, (_, k) => i + (k - 12) * (way === "across" ? 4 : width * 4)).filter((n) => n >= 0 && n < x.length).map(off).join(" ")}`; }
       }
     }
     let most = "";
@@ -1199,8 +1212,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       }
     }
     // Keep the measured sheets in the job log even if another story fails before artifact upload.
-    if (id.startsWith("materials/") || id === "screen/project" || id.startsWith("screen/chat-")) {
-      const label = id === "screen/project" ? "projects" : id.startsWith("screen/chat-") ? "chats" : "bot-materials";
+    if (id.startsWith("materials/") || /^screen\/(project|routines|chat-)/.test(id)) {
+      const label = id.startsWith("screen/chat-") ? "chats" : id.startsWith("screen/") ? "projects" : "bot-materials";
       const name = `${theme}_${id.replaceAll("/", "--")}.png`;
       console.log(`@@BEGIN ${label} ${name} ${shot.length} ${createHash("sha256").update(shot).digest("hex")}`);
       const data = shot.toString("base64");
