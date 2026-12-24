@@ -69,7 +69,7 @@ export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps
       requireUser(ctx, "look at the library");
       if (deps.kept === undefined) throw new ContractError("refused", "This environment keeps no files.");
       const [{ on, bytes, files, away }, waiting] = await Promise.all([deps.kept.list(), deps.kept.waiting()]);
-      return { on, bytes, files: files.length, ...(away === undefined ? {} : { away }), waiting, ...(deps.kept.noRoom === 0 ? {} : { noRoom: deps.kept.noRoom }) };
+      return { on, bytes, files: files.length, ...(away === undefined ? {} : { away }), waiting };
     }),
     [M.libraryRemove.name]: handler(M.libraryRemove, async ({ files }, ctx) => {
       requireUser(ctx, "delete files of the library");

@@ -78,7 +78,7 @@ export function replyFilesDepsFor(w: ReplyFilesWiring, caller: Caller, bot?: str
       } }, 1_200),
       attach: (path) => {
         const at = /^(home|disk|bots)\//.test(path) ? treeToLocal({ computer: w.self, userHome: w.userHome, mossHome: w.mossHome }, path) : isAbsolute(path) ? path : undefined;
-        return at === undefined ? undefined : kept.takeBehind({ from: { path: at }, name: basename(at), by: "person", ...who });
+        return at === undefined ? undefined : kept.takeBehind({ from: { path: at, refused: (real) => replyRefusal(w, caller, bot, real) }, name: basename(at), by: "person", ...who });
       },
     }),
     locateTree(tree) {

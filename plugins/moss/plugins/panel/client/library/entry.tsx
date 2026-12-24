@@ -228,7 +228,7 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
       {...(deleting === undefined || beside?.kept === undefined || deleting.id !== beside.id ? {} : { deleting: { onKeep: () => setDeleting(undefined), busy: deleting.busy === true, onDelete: () => {
         if (core === undefined) return;
         setDeleting({ id: beside.id, busy: true });
-        (core.call as (m: string, p: unknown) => Promise<unknown>)("library.remove", { files: beside.kept!.files }).then(() => { setDeleting(undefined); setSelected((was) => (was?.id === beside.id ? undefined : was)); setSaved((n) => n + 1); }, () => { setDeleting(undefined); setProblem(L.removeFailed); });
+        (core.call as (m: string, p: unknown) => Promise<unknown>)("library.remove", { files: beside.kept!.files }).then(() => { setDeleting(undefined); setSelected((was) => (was?.id === beside.id ? undefined : was)); setSaved((n) => n + 1); }, (err: unknown) => { setDeleting(undefined); setProblem(err instanceof Error && err.message !== "" ? err.message : L.removeFailed); });
       } } })}
       onPlugins={() => leave(() => props.navigate?.({ route: "plugins", params: { tab: "find" } }))}
       onStart={(i) => props.navigate?.({ route: "new", params: { library: i.name } })}

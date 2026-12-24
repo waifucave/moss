@@ -158,7 +158,23 @@ test("too large, or a disk that would be left too full: it isn't taken, and why 
   g.free.set("Studio", 0);
   const laptop = g.engines.get("Laptop")!, sent = id(await laptop.take({ from: { path: g.file("f.txt", "stays") }, name: "f.txt", by: "session" }));
   await until(() => laptop.noRoom === 1);
+  expect(await studio.waiting()).toMatchObject([{ computer: "Laptop", files: 1, noRoom: true }]);
   expect([g.contents("Laptop"), await text(studio, sent)]).toEqual([1, "stays"]);
+});
+
+test("the same file sent again and again while it goes over: every sending opens, and it lies there once", async () => {
+  const g = group(["Studio", "Laptop"]), laptop = g.engines.get("Laptop")!, studio = g.engines.get("Studio")!, path = g.file("again.txt", "the same");
+  const sent: string[] = [];
+  for (let n = 0; n < 25; n++) { sent.push(id(await laptop.take({ from: { path }, name: "again.txt", by: "session" }))); await Bun.sleep(n % 5); }
+  await until(async () => (await studio.list()).files.length === 25 && g.contents("Laptop") === 0);
+  for (const one of sent) expect(await text(studio, one)).toBe("the same");
+  expect(g.contents("Studio")).toBe(1);
+});
+
+test("a file the session may not read isn't kept", async () => {
+  const g = group(["Studio"]), studio = g.engines.get("Studio")!;
+  expect(await studio.take({ from: { path: g.file("private.txt", "p"), refused: async () => "one it may not read" }, name: "private.txt", by: "person" })).toEqual({ why: "missing" });
+  expect((await studio.list()).files).toEqual([]);
 });
 
 test("beside an older MOSS everything stays as it was: nothing is lost, nothing fails", async () => {

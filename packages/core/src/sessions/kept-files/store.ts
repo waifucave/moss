@@ -8,7 +8,7 @@
 // The main environment holds them for good; any other only until the main one has them (`index.ts`).
 import { randomBytes, createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { appendFile, chmod, copyFile, mkdir, open, readFile, readdir, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, open, readFile, readdir, realpath, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { KeptFileId } from "@waifucave/moss-protocol";
@@ -35,7 +35,7 @@ const Line = z.union([z.object({ kept: Kept }), z.object({ copying: Copying }), 
 export type NotKept = "large" | "full" | "missing";
 export interface Taking {
   /** A file here, or what writes one that lies on another environment into the place it is given. */
-  from: { path: string } | { size: number; fill(part: string): Promise<void> };
+  from: { path: string; /** Why this session may not read it, judged at its real place. */ refused?(real: string): Promise<string | undefined> } | { size: number; fill(part: string): Promise<void> };
   name: string; by: Kept["by"]; session?: string; bot?: string;
 }
 export const newKeptId = (): string => `file_${randomBytes(16).toString("hex")}`;
@@ -48,6 +48,8 @@ export class KeptStore {
   /** Being taken, by the id that was given for it. */
   readonly #begun = new Map<string, Promise<void>>();
   #writing: Promise<void> = Promise.resolve();
+  /** One at a time: a content coming in with its record, and one leaving with its last. */
+  #turn: Promise<unknown> = Promise.resolve();
   readonly #dir: string;
   constructor(private readonly o: { home: string; self(): string; now(): number; /** Tests: what is free on the disk. */ free?(): Promise<number>; /** What is held changed; `more`: there is something new. */ changed?(more: boolean): void; log?(line: string): void }) {
     this.#dir = join(o.home, "library");
@@ -64,8 +66,9 @@ export class KeptStore {
 
   async #take(t: Taking, waitMs: number, id: string): Promise<{ id: string } | { why: NotKept }> {
     await this.ready;
-    const real = "path" in t.from ? await stat(t.from.path).catch(() => undefined) : undefined;
-    if ("path" in t.from && !real?.isFile()) return { why: "missing" };
+    const path = "path" in t.from ? await realpath(t.from.path).catch(() => undefined) : undefined;
+    const real = path === undefined ? undefined : await stat(path).catch(() => undefined);
+    if ("path" in t.from && (!real?.isFile() || await t.from.refused?.(path!) !== undefined)) return { why: "missing" };
     const st = { size: "size" in t.from ? t.from.size : real!.size };
     if (st.size > KEPT_FILE_MAX) return { why: "large" };
     if (!(await this.room(st.size))) return { why: "full" };
@@ -109,11 +112,7 @@ export class KeptStore {
   /** One another environment kept whose content is here already. */
   async add(k: Kept): Promise<boolean> {
     await this.ready;
-    if (this.#gone.has(k.id) || !this.has(k.sha)) return false;
-    if (!(await this.#write({ kept: k }))) return false;
-    this.#kept.set(k.id, k);
-    this.o.changed?.(true);
-    return true;
+    return this.#inTurn(async () => !this.#gone.has(k.id) && this.has(k.sha) && await this.#keep(k));
   }
 
   /** Where a content coming from another environment is put together, and how much of it is there from before. */
@@ -127,8 +126,7 @@ export class KeptStore {
   async receive(k: Kept, part: string): Promise<boolean> {
     await this.ready;
     if (this.#gone.has(k.id) || (await stat(part)).size !== k.size || (await shaOf(part)) !== k.sha) { await rm(part, { force: true }); return false; }
-    await this.#place(k, part);
-    return this.#keep(k);
+    return this.#place(k, part);
   }
 
   /** The person deleted these. The content goes with the last id that has it. */
@@ -154,12 +152,20 @@ export class KeptStore {
     try { const buf = Buffer.alloc(Math.max(0, Math.min(max, k.size - offset))); return buf.subarray(0, (await h.read(buf, 0, buf.length, offset)).bytesRead); } finally { await h.close(); }
   }
 
-  async close(): Promise<void> { await this.#writing; }
+  async close(): Promise<void> { await this.#turn; await this.#writing; }
 
-  async #let(id: string): Promise<void> {
-    const k = this.#kept.get(id);
-    this.#kept.delete(id);
-    if (k !== undefined && !this.has(k.sha)) await rm(this.pathOf(k), { force: true }).catch(() => {});
+  #inTurn<T>(fn: () => Promise<T>): Promise<T> {
+    const done = this.#turn.then(fn);
+    this.#turn = done.catch(() => {});
+    return done;
+  }
+
+  #let(id: string): Promise<void> {
+    return this.#inTurn(async () => {
+      const k = this.#kept.get(id);
+      this.#kept.delete(id);
+      if (k !== undefined && !this.has(k.sha)) await rm(this.pathOf(k), { force: true }).catch(() => {});
+    });
   }
 
   #copy(c: Copying, fill?: (part: string) => Promise<void>): Promise<Kept | undefined> {
@@ -173,8 +179,7 @@ export class KeptStore {
         const { of: _of, ...rest } = c;
         const k: Kept = { ...rest, size: (await stat(part)).size, sha: await shaOf(part) };
         if (this.#gone.has(c.id)) { await rm(part, { force: true }); return undefined; }
-        await this.#place(k, part);
-        return (await this.#keep(k)) ? k : undefined;
+        return (await this.#place(k, part)) ? k : undefined;
       } catch (err) {
         this.#log(`a file wasn't kept: ${said(err)}`);
         await rm(part, { force: true }).catch(() => {});
@@ -186,13 +191,16 @@ export class KeptStore {
     return done;
   }
 
-  async #place(k: Kept, part: string): Promise<void> {
-    const at = this.pathOf(k);
-    if ((await stat(at).catch(() => undefined))?.size === k.size) { await rm(part, { force: true }); return; }
-    await mkdir(join(at, ".."), { recursive: true, mode: 0o700 });
+  /** A content into its place, with its record. */
+  async #place(k: Kept, part: string): Promise<boolean> {
     const h = await open(part, "r+");
     try { await h.sync(); } finally { await h.close(); }
-    await rename(part, at);
+    return this.#inTurn(async () => {
+      const at = this.pathOf(k);
+      if ((await stat(at).catch(() => undefined))?.size === k.size) await rm(part, { force: true });
+      else { await mkdir(join(at, ".."), { recursive: true, mode: 0o700 }); await rename(part, at); }
+      return this.#keep(k);
+    });
   }
 
   async #keep(k: Kept): Promise<boolean> {
@@ -205,7 +213,9 @@ export class KeptStore {
   #write(line: z.input<typeof Line>): Promise<boolean> {
     const wrote = this.#writing.then(async () => {
       await mkdir(this.#dir, { recursive: true, mode: 0o700 });
-      await appendFile(join(this.#dir, "kept.jsonl"), `${JSON.stringify(line)}\n`, { mode: 0o600 });
+      const h = await open(join(this.#dir, "kept.jsonl"), "a", 0o600);
+      // (On the disk before another environment lets go of its copy.)
+      try { await h.appendFile(`${JSON.stringify(line)}\n`); await h.sync(); } finally { await h.close(); }
     });
     this.#writing = wrote.catch(() => {});
     return wrote.then(() => true, (err: unknown) => { this.#log(`the record wasn't written: ${said(err)}`); return false; });

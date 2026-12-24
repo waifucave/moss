@@ -24,7 +24,7 @@ const Read = z.object({ id: KeptFileId, offset: z.number().int().nonnegative(), 
 const Piece = z.object({ bytes: z.instanceof(Uint8Array) });
 const Page = z.object({ after: z.string().max(100).optional() });
 const Listed = z.object({ files: z.array(Kept).max(AT_ONCE), more: z.boolean(), bytes: z.number(), count: z.number() });
-const Waiting = z.object({ files: z.number().int().nonnegative(), bytes: z.number().nonnegative() });
+const Waiting = z.object({ files: z.number().int().nonnegative(), bytes: z.number().nonnegative(), /** The main environment has no room for all of them. */ noRoom: z.literal(true).optional() });
 
 /** Where a file is: here; on another environment; deleted by the person; on one that can't be reached; or nowhere that is known. */
 export type Where = { here: string; file: Kept } | { on: string; file: Kept } | { gone: true } | { away: string } | { none: true };
@@ -157,7 +157,7 @@ export class KeptFiles {
   }
 
   /** The files that lie only on an environment that isn't the main one, by environment: those that can be asked. */
-  async waiting(): Promise<{ computer: string; files: number; bytes: number }[]> {
+  async waiting(): Promise<{ computer: string; files: number; bytes: number; noRoom?: true }[]> {
     const main = this.o.main();
     const asked = await Promise.all([this.o.self(), ...this.o.others()].filter((c) => !same(c, main)).map(async (computer) => {
       if (same(computer, this.o.self())) return { computer, ...this.#waitingHere() };
@@ -166,7 +166,7 @@ export class KeptFiles {
     }));
     return asked.filter((w) => w !== undefined).filter((w) => w.files > 0);
   }
-  #waitingHere(): z.infer<typeof Waiting> { return this.isMain() ? { files: 0, bytes: 0 } : { files: this.#store.list().length + this.#store.copying(), bytes: this.#store.bytes() }; }
+  #waitingHere(): z.infer<typeof Waiting> { return this.isMain() ? { files: 0, bytes: 0 } : { files: this.#store.list().length + this.#store.copying(), bytes: this.#store.bytes(), ...(this.#full === 0 ? {} : { noRoom: true }) }; }
   /** The main environment has no room for this many of the files that wait here. */
   get noRoom(): number { return this.#full; }
 

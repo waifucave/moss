@@ -649,6 +649,10 @@
                 "bytes": {
                   "type": "number",
                   "minimum": 0
+                },
+                "noRoom": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -658,11 +662,6 @@
               ],
               "additionalProperties": false
             }
-          },
-          "noRoom": {
-            "type": "integer",
-            "exclusiveMinimum": 0,
-            "maximum": 9007199254740991
           }
         },
         "required": [
