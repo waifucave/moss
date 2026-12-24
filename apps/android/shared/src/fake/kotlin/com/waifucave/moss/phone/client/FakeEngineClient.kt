@@ -1267,6 +1267,8 @@ class FakeEngineClient(
     /** What was asked of which environment, and the words another one refuses a start in. */
     val asked = mutableListOf<String?>()
     var startRefusal: String? = null
+    /** Starts happen on an environment that can't be reached: what is said, and nothing in the list yet. */
+    var startAway: String? = null
     override suspend fun backends(computer: String?): List<AgentBackend> { maybeFail(); asked.add(computer); return SampleData.backends }
     override suspend fun startOptions(backend: String, computer: String?): BackendOptions { maybeFail(); return SampleData.options(backend) }
     private var recent = SampleData.recentStart
@@ -1279,6 +1281,7 @@ class FakeEngineClient(
         if (if (request.chat) request.root.isNotEmpty() || request.backend != NewSessionModel.MOSS_CODE else root.isEmpty() || root.contains("..") || root.startsWith("home/.moss") || root == ".moss") throw StartException(StartError.folderRefused)
         started.add(request)
         val id = "c${100 + started.size}"
+        startAway?.let { throw StartedElsewhere(id, it) }
         val project = request.projectName?.let { CodingProject(id, it) }
         val row = SessionRow(id, computer = request.computer, title = if (request.chat) null else project?.name ?: "New session",
             status = if (project == null) SessionStatus.starting else SessionStatus.ready, startedAt = clock(), updatedAt = clock(),

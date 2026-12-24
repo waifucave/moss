@@ -1923,11 +1923,11 @@ impl Connection {
         typed!(self, |i| crate::engine::recent_start(&*i))
     }
     /// `agent.start`: the new session's id.
-    pub async fn start_session(&self, request: crate::engine::StartRequest) -> Result<String, CoreError> {
+    pub async fn start_session(&self, request: crate::engine::StartRequest) -> Result<crate::engine::StartedSession, CoreError> {
         typed!(self, |i| crate::engine::start_session(&*i, request))
     }
 
-    pub async fn start_project(&self, request: crate::engine::StartRequest, name: String) -> Result<String, CoreError> {
+    pub async fn start_project(&self, request: crate::engine::StartRequest, name: String) -> Result<crate::engine::StartedSession, CoreError> {
         typed!(self, |i| crate::engine::start_project(&*i, request, &name))
     }
 

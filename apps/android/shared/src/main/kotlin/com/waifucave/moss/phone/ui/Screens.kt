@@ -187,9 +187,9 @@ fun NewProjectScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
                 title = { Text("New project", style = MossType.title) },
-                navigationIcon = { RoundButton(MossIcon.Close.vector, "Cancel", onClick = onCancel) },
+                navigationIcon = { RoundButton(MossIcon.Close.vector, if (model.note == null) "Cancel" else "Close", onClick = onCancel) },
                 actions = {
-                    TextButton(onClick = { scope.launch { model.start()?.let(onStarted) } }, enabled = model.canStart) {
+                    if (model.note == null) TextButton(onClick = { scope.launch { model.start()?.let(onStarted) } }, enabled = model.canStart) {
                         Text("Create", fontWeight = FontWeight.SemiBold, color = if (model.canStart) c.text else c.secondary)
                     }
                 },
@@ -198,7 +198,9 @@ fun NewProjectScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
         },
     ) { pad ->
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad).imePadding().padding(bottom = 24.dp)) {
+            val note = model.note
             when {
+                note != null -> Text(note, style = MossType.body, color = c.text, modifier = Modifier.padding(horizontal = 32.dp, vertical = 24.dp).testTag("start-note"))
                 model.loadFailed -> Group { UnreachableNotice(null, null, { scope.launch { model.load() } }, Modifier.padding(16.dp)) }
                 model.loading -> Loading(Modifier.padding(top = 48.dp)) { model.load() }
                 else -> {

@@ -661,12 +661,13 @@ fun MossCodeApp(
                     starting = true
                     scope.launch {
                         try {
-                            val id = awaitingRow ?: newSession.start() ?: return@launch
+                            val id = awaitingRow ?: newSession.start() ?: run { awaitingRow = newSession.made; return@launch }
                             awaitingRow = id
                             sessions.load()
                             val row = sessions.sessions.firstOrNull { it.id == id } ?: return@launch
                             if (unsent) newSession.letGo() else if (!newSession.applyLevel(id)) return@launch
                             awaitingRow = null
+                            newSession.noted()
                             val text = if (unsent) "" else newSession.prompt.trim()
                             newSession.prompt = ""
                             if (stack.last() == CodeDest.Home || stack.last() is CodeDest.Session) {
@@ -752,7 +753,7 @@ fun MossCodeApp(
                                                         onBrowser = { stack.add(CodeDest.Browser(it)) })
                                                 } else if (page == PhoneTab.Home) {
                                                     CodeHome(newSession, sessions, client, open, { startHomeSession() }, { startHomeSession(unsent = true) },
-                                                        pending = awaitingRow != null, starting = starting, newProject = ::createProject)
+                                                        pending = awaitingRow != null, starting = starting, newProject = ::createProject, noted = { newSession.noted(); awaitingRow = null })
                                                 } else CodeBrowser(page, browserState, sessions, client, open, ::startBeside) { selectOnBar(stack, it) }
                                             }
                                         }

@@ -1391,6 +1391,9 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var asked: [String?] = []
     private var refusal: String?
     func refuseStarts(_ words: String?) { refusal = words }
+    /// Starts happen on an environment that can't be reached: what is said, and nothing in the list yet.
+    private var away: String?
+    func startAway(_ words: String?) { away = words }
     public func backends(on computer: String?) async throws -> [AgentBackend] {
         try await maybeFail()
         asked.append(computer)
@@ -1410,6 +1413,7 @@ public actor FakeEngineClient: EngineClient {
         if request.chat ? !request.root.isEmpty || request.backend != AgentLook.mossCode : root.isEmpty || root.contains("..") || root.hasPrefix("home/.moss") || root == ".moss" { throw StartError.folderRefused }
         started.append(request)
         let id = "c\(100 + started.count)"
+        if let away { throw StartedElsewhere(session: id, words: away) }
         let row = SessionRow(id: id, computer: request.computer, title: request.chat ? nil : request.projectName ?? "New session",
                              status: request.projectName == nil ? .starting : .ready, startedAt: clock(), updatedAt: clock(),
                              backend: request.backend, model: request.model, root: root,

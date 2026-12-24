@@ -588,11 +588,13 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
     }
     func startSession(_ r: MossPhoneKit.StartRequest) async throws -> String {
-        try await mapped {
+        let made = try await mapped {
             let start = MossPhoneCore.StartRequest(backend: r.backend, computer: r.computer, root: r.root, model: r.model, effort: r.effort, prompt: nil, chat: r.chat)
             if let name = r.projectName { return try await c.startProject(request: start, name: name) }
             return try await c.startSession(request: start)
         }
+        if let words = made.note { throw StartedElsewhere(session: made.session, words: words) }
+        return made.session
     }
     func finishProject(session: String) async throws {
         try await mapped { try await c.finishProject(session: session) }

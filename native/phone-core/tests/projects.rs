@@ -19,13 +19,28 @@ async fn projects_add_only_the_name_to_a_start_and_finish_by_lead_id() {
     let start = StartRequest { backend: "codex".into(), computer: "Studio".into(), root: "home/Studio/store".into(),
         model: Some("example".into()), effort: None, prompt: None, chat: false };
     assert!(engine::start_project(&calls, start.clone(), " ").await.is_err());
-    assert_eq!(engine::start_project(&calls, start.clone(), " Store ").await.unwrap(), "lead");
+    assert_eq!(engine::start_project(&calls, start.clone(), " Store ").await.unwrap().session, "lead");
     engine::finish_project(&calls, "lead").await.unwrap();
     engine::start_session(&calls, start).await.unwrap();
     let normal = json!({"backend":"codex","computer":"Studio","root":"home/Studio/store","model":"example"});
     let mut project = normal.clone();
     project["projectName"] = json!("Store");
     assert_eq!(*calls.0.lock().unwrap(), vec![("agent.start", project), ("agent.finishProject", json!({"session":"lead"})), ("agent.start", normal)]);
+}
+
+/// An environment that answers a start with a note.
+struct Away;
+impl Caller for Away {
+    async fn call_json(&self, _method: &'static str, _params: Value) -> Result<Value, CoreError> {
+        Ok(json!({ "session": "lead", "note": "Laptop can't be reached now, and your session was started there." }))
+    }
+}
+
+#[tokio::test]
+async fn a_start_on_an_environment_that_is_away_says_so() {
+    let start = StartRequest { backend: "moss-code".into(), computer: "Laptop".into(), root: String::new(), model: None, effort: None, prompt: None, chat: true };
+    let made = engine::start_session(&Away, start).await.unwrap();
+    assert_eq!((made.session.as_str(), made.note.as_deref()), ("lead", Some("Laptop can't be reached now, and your session was started there.")));
 }
 
 #[tokio::test]
