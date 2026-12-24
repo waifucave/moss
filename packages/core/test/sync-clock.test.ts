@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createLoopWatch, pathKind, setSyncPathKinds } from "../src/loop-watch";
+import { createLoopWatch, mossFile, pathKind, setSyncPathKinds } from "../src/loop-watch";
 import { FRAMES_SAMPLED, NOTE_SINK, OS_CALLS, callerFrames, clearFrameSamples, clockConstructor, clockFfi, clockFunction, clockSqlite, databaseKind, frameFile, inFlight, coreFileOf, packageOf, sayClockNote, syncClockLine, syncClockState } from "../src/sync-clock";
 
 const clock = () => {
@@ -190,6 +190,21 @@ describe("the path kind a block line names", () => {
     expect(pathKind("/Users/a/.moss/run/core.sock")).toBe("MOSS home");
     expect(pathKind("/Users/a/.moss/scratch/bot/home/memory/a.md")).toBe("MOSS home");
     expect(pathKind("/Users/a/.moss/scratch/bot/home")).toBe("MOSS home");
+  });
+  test("MOSS's own files by their name in the home; a bot's, a session's and the person's own names are stars", () => {
+    roots();
+    const named = (p: string) => mossFile(`/Users/a/.moss/${p}`);
+    expect([
+      "lease/main.json", "settings/projects.json", "run/core.lock", "sessions/index.db-wal", "devices/registry.json.4711-ab.tmp", "devices/.registry.json.x.tmp",
+      "transcripts/luna/b_1234567.ndjson", "transcripts/luna/b_1234567.meta.json", "bots/luna/memory/a birthday.md", "scratch/luna/home/memory/letter to mum.txt",
+      "plugins/tarot/host/index.js", "settings/x/y/z/v/w/u.json",
+    ].map(named)).toEqual([
+      "lease/main.json", "settings/projects.json", "run/core.lock", "sessions/index.db.*", "devices/registry.json.*", "devices/registry.json.*",
+      "transcripts/*/*.ndjson", "transcripts/*/*.meta.json", "bots/*/memory/*.md", "scratch/*/home/memory/*",
+      "plugins/*/host/*.js", "settings/*/*/*/*/…/*.json",
+    ]);
+    // Nothing of a path that isn't MOSS's: the person's home, another environment's folder, the home itself, no path.
+    for (const p of ["/Users/a/Documents/taxes.json", "/Users/a/.moss/scratch/bot/home/Studio/x.json", "/Users/a/.moss", 7, undefined]) expect(mossFile(p)).toBeUndefined();
   });
   test("home: under the person's home, outside MOSS's", () => {
     roots();

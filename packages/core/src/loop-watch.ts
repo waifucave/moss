@@ -160,6 +160,37 @@ export function pathKind(arg: unknown): "live folder" | "home" | "MOSS home" | "
   return "other";
 }
 
+/** The names MOSS itself gives folders and files in its home. */
+const OWN_NAMES: ReadonlySet<string> = new Set(`agents app-icons.json approved audit.jsonl background backups bin bots browser builtin-skills.json bundled-plugins cache catalog.json
+  children cleaner.jsonl cloud.json computer-use computer-use.sock computer.json computers connector-icons connector-tasks.json core.lock core.sock cowork daemon deleted.json
+  devices diffs downloads earlier embedded-process-groups.json engine.json engine-records exclusions.json files grants.json history.jsonl home home.marker host host.json index.db
+  install.json instructions.md keys keys-left.json last-opened.json lease leases levels library link-port local-model login logs made-in-home.jsonl main.json mcp-servers.json
+  memory memory-keys.json memory-peers.json meta.json migration models moss-core moss.db moss.json moss.md notices.json notifications.json official-agent-spool opened-last.json
+  outbox outputs package.json panels peer-files peer-roots.json permissions plugin-builds plugin-data plugin-downloads plugin-host plugin-install plugin-secrets
+  plugin-settings-pending.json plugin-stores plugin-tmp plugins plugins-state points projects projects.json quarantine quirks registry.json addresses.json program-keys.json
+  role-health.json routines routines-audit.jsonl routines-there.json routines.db rules run runs runtime-state.db runtimes sandbox sandbox-grants.json sandbox-setup.log
+  saved-rules.json scratch screen sdk seen-changes.json session-models.json sessions sessions-runtime settings settings-lists.json settings.json shims skills socket-disks sockets
+  state.json stdio-mcp stores sync terminal-changes.json transcripts trust trust.json agent-oks.json ui.json update uploads usage usage.db used-answers.json used-cards.json
+  user-layers wakes.json recent-apps.json win-roots.json work workflows-runs worktrees worktrees-begun.json daemon.log daemon-beta.log daemon-dev.log`.split(/\s+/));
+const OWN_KINDS = /\.(?:meta\.json|ndjson|jsonl|json|sqlite|db|db-wal|db-shm|log|lock|sock|tmp|md|bak|old|new|exe|dll|node|m?js|ts)$/;
+/** Which of MOSS's own files a sync call was given, by its name in the home: a name MOSS gave is said, any other (a bot's, a session's, a file of the
+ *  person's) is a star with its kind. Nothing for a path outside the home. */
+export function mossFile(arg: unknown): string | undefined {
+  const m = pathKinds.mossHome;
+  if (m === undefined || pathKind(arg) !== "MOSS home") return undefined;
+  const raw = arg instanceof URL ? decodeURIComponent(arg.pathname) : arg instanceof Uint8Array ? Buffer.from(arg).toString("utf8") : arg;
+  if (typeof raw !== "string") return undefined;
+  const parts = foldPath(raw, pathKinds.os).slice(m.length + 1).split("/").filter((x) => x !== "");
+  if (parts.length === 0) return undefined;
+  const named = parts.map((x) => {
+    if (OWN_NAMES.has(x)) return x;
+    // Written beside itself first (`main.json.<number>.tmp`, `.main.json-…`): which one it is, is known all the same.
+    const of = /^\.?([a-z0-9_-]+\.(?:jsonl?|md|db|log))[.-]/.exec(x)?.[1];
+    return of !== undefined && OWN_NAMES.has(of) ? `${of}.*` : `*${OWN_KINDS.exec(x)?.[0] ?? ""}`;
+  });
+  return named.length > 6 ? `${named.slice(0, 5).join("/")}/…/${named.at(-1)}` : named.join("/");
+}
+
 export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
   const now = o.now ?? (() => Date.now());
   const cpu = o.cpu ?? (() => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; });
@@ -300,7 +331,8 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
     const inIt = syncCalls.filter((c) => c.to > from && c.from < to).sort((a, b) => (b.to - b.from) - (a.to - a.from));
     if (inIt.length === 0) return mode === "all" ? `no sync call${shortOnes()}` : undefined;
     const c = inIt[0]!;
-    return `a sync call was under way in it: ${c.name}${c.arg === undefined ? "" : ` ${pathKind(c.arg)}`} ${seconds(c.to - c.from)}${c.where === undefined ? "" : ` at ${c.where}`}${inIt.length > 1 ? ` (and ${inIt.length - 1} more)` : ""}`;
+    const own = mossFile(c.arg);
+    return `a sync call was under way in it: ${c.name}${c.arg === undefined ? "" : ` ${pathKind(c.arg)}${own === undefined ? "" : ` (${own})`}`} ${seconds(c.to - c.from)}${c.where === undefined ? "" : ` at ${c.where}`}${inIt.length > 1 ? ` (and ${inIt.length - 1} more)` : ""}`;
   };
   // The newest module resolutions, a ring: the package and the time of each.
   const modPkg: string[] = new Array<string>(MODULES_KEPT);
