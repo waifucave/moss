@@ -78,6 +78,7 @@ class RulesTest {
         assertEquals(SessionMotion.running, sessionMotion(SessionStatus.prompting, SessionWaiting(2, 0)))
         assertEquals(SessionMotion.waiting, sessionMotion(SessionStatus.idle, SessionWaiting(1, 0)))
         assertEquals(SessionMotion.still, sessionMotion(SessionStatus.ready, SessionWaiting(0, 0)))
+        assertEquals(SessionMotion.waiting, sessionMotion(SessionStatus.idle, SessionWaiting(0, 0, "Chrome")))
         assertEquals(SessionMotion.ended, sessionMotion(SessionStatus.failed, null))
         assertEquals(SessionMotion.ended, sessionMotion(SessionStatus.stopped, SessionWaiting(3, 3)))
     }

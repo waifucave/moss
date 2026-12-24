@@ -3,7 +3,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "reac
 import { S } from "./strings";
 import type { Unit } from "./timeline";
 
-type Turn = { key: string; prompt: string; answer: string };
+type Turn = { key: string; prompt: string; answer: string; /** Its answers' numbers, the last one its answer. */ said: number[] };
 
 export function collectTurns(units: readonly Unit[]): Turn[] {
   const turns: Turn[] = [];
@@ -11,28 +11,74 @@ export function collectTurns(units: readonly Unit[]): Turn[] {
     if (unit.type !== "message") continue;
     const item = unit.item;
     if (item.kind === "user") {
-      turns.push({ key: unit.key, prompt: item.text.trim().split("\n", 1)[0] || item.attachments?.[0]?.name || S.attachmentTurn, answer: "" });
+      turns.push({ key: unit.key, prompt: item.text.trim().split("\n", 1)[0] || item.attachments?.[0]?.name || S.attachmentTurn, answer: "", said: [] });
     } else if (item.kind === "bot") {
       const turn = turns.at(-1);
       if (turn && !turn.answer) turn.answer = item.text.slice(0, 512).trim();
+      if (turn && item.seq !== undefined && !item.streaming) turn.said.push(item.seq);
     }
   }
   return turns;
 }
 
-// Only row ids live beyond a tab switch, for the lifetime of this window.
-const marks = new Map<string, Set<string>>();
+/** How near to the left edge the pointer wakes the marks, how long they stay after the person last scrolled, and how long a scroll counts as theirs after
+ *  their hand was on it (an answer that grows scrolls too). */
+const NEAR_EDGE = 48, STAYS_MS = 1_200, THEIRS_MS = 400;
 
-export function TurnNavigator({ session, units, viewport, onJump }: {
-  session: string;
+/** Whether the marks show: the pointer is near the edge they stand at, or the person scrolls. */
+function useAwake(viewport: RefObject<HTMLDivElement | null>): boolean {
+  const [near, setNear] = useState(false);
+  const [scrolls, setScrolls] = useState(false);
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    const box = el?.closest<HTMLElement>(".cl-conv");
+    if (!el || !box) return;
+    let hand = -Infinity, held = false;
+    let rest: ReturnType<typeof setTimeout> | undefined;
+    const touched = () => { hand = performance.now(); };
+    const down = () => { held = true; touched(); }, up = () => { held = false; touched(); };
+    const move = (e: PointerEvent) => setNear(e.clientX - box.getBoundingClientRect().left < NEAR_EDGE);
+    const leave = () => setNear(false);
+    const scroll = () => {
+      if (!held && performance.now() - hand > THEIRS_MS) return;
+      if (!held) touched();
+      setScrolls(true);
+      clearTimeout(rest);
+      rest = setTimeout(() => setScrolls(false), STAYS_MS);
+    };
+    const hands = ["wheel", "touchmove", "keydown"] as const;
+    for (const name of hands) el.addEventListener(name, touched, { passive: true });
+    el.addEventListener("pointerdown", down);
+    window.addEventListener("pointerup", up);
+    el.addEventListener("scroll", scroll);
+    box.addEventListener("pointermove", move);
+    box.addEventListener("pointerleave", leave);
+    return () => {
+      clearTimeout(rest);
+      for (const name of hands) el.removeEventListener(name, touched);
+      el.removeEventListener("pointerdown", down);
+      window.removeEventListener("pointerup", up);
+      el.removeEventListener("scroll", scroll);
+      box.removeEventListener("pointermove", move);
+      box.removeEventListener("pointerleave", leave);
+    };
+  }, [viewport]);
+  return near || scrolls;
+}
+
+export function TurnNavigator({ units, viewport, onJump, pinned, onPin }: {
+  /** The session's pinned answers, and pinning one: a turn's mark is its answer's pin. */
+  pinned?: ReadonlySet<number>;
+  onPin?: (seq: number, on: boolean) => Promise<unknown>;
   units: readonly Unit[];
   viewport: RefObject<HTMLDivElement | null>;
   onJump: () => void;
 }) {
   const turns = useMemo(() => collectTurns(units), [units]);
-  const [saved, setSaved] = useState(() => marks.get(session) ?? new Set<string>());
+  const pinsOf = (t: Turn) => t.said.filter((seq) => pinned?.has(seq));
   const [current, setCurrent] = useState(-1);
   const [preview, setPreview] = useState<{ key: string; y: number }>();
+  const awake = useAwake(viewport);
   const nav = useRef<HTMLElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLElement[]>([]);
@@ -93,7 +139,7 @@ export function TurnNavigator({ session, units, viewport, onJump }: {
     viewport.current?.focus({ preventScroll: true });
   }
   return (
-    <nav ref={nav} className="cl-turns" aria-label={S.turns}
+    <nav ref={nav} className="cl-turns" aria-label={S.turns} data-awake={awake || turn !== undefined || undefined}
       onMouseLeave={() => setPreview(undefined)}
       onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setPreview(undefined); }}
       onKeyDown={e => {
@@ -113,7 +159,7 @@ export function TurnNavigator({ session, units, viewport, onJump }: {
         {turns.map((t, i) => {
           const distance = turn ? Math.abs(i - index) : Infinity;
           return <button key={t.key} type="button" className="cl-turns__tick"
-            aria-label={S.turn(i + 1, t.prompt, saved.has(t.key))}
+            aria-label={S.turn(i + 1, t.prompt, pinsOf(t).length > 0)}
             aria-current={i === current ? "location" : undefined}
             tabIndex={i === (turn ? index : current) ? 0 : -1}
             data-preview={i === index || undefined}
@@ -128,7 +174,7 @@ export function TurnNavigator({ session, units, viewport, onJump }: {
               target?.focus({ preventScroll: true });
             }}
             onClick={() => jump(i)}>
-            <span style={{ width: Math.max(saved.has(t.key) ? 14 : 6, 26 - distance * 5) }} />
+            <span style={{ width: Math.max(pinsOf(t).length > 0 ? 14 : 6, 26 - distance * 5) }} />
           </button>;
         })}
       </div>
@@ -138,16 +184,13 @@ export function TurnNavigator({ session, units, viewport, onJump }: {
             <strong className="cl-turns__prompt">{turn.prompt}</strong>
             <span className="cl-turns__answer">{turn.answer}</span>
           </button>
-          <button type="button" className="cl-turns__mark" aria-label={S.bookmark} aria-pressed={saved.has(turn.key)}
+{onPin !== undefined && turn.said.length > 0 && <button type="button" className="cl-turns__mark" aria-label={pinsOf(turn).length > 0 ? S.unpin : S.pin} aria-pressed={pinsOf(turn).length > 0}
             onClick={() => {
-              const next = new Set(saved);
-              if (!next.delete(turn.key)) next.add(turn.key);
-              if (next.size) marks.set(session, next);
-              else marks.delete(session);
-              setSaved(next);
+              const on = pinsOf(turn);
+              for (const seq of on.length > 0 ? on : turn.said.slice(-1)) void onPin(seq, on.length === 0).catch(() => undefined);
             }}>
-            <MossIcon name="bookmark" size={15} selected={saved.has(turn.key)} />
-          </button>
+            <MossIcon name="pin" size={15} selected={pinsOf(turn).length > 0} />
+          </button>}
         </div>
       </div>}
     </nav>

@@ -15,6 +15,7 @@ import { ContractError } from "../contracts/common";
 import type { ApiRouter } from "../contracts/plugin-host";
 import { handler, type MethodHandler } from "../rpc/handler";
 import { fetchChannel, type FetchChannelOptions } from "./fetch-daemon";
+import { socketChannel } from "./socket-daemon";
 import type { InvocationTable } from "./invocations";
 
 /** The placeholder a host sends where a listener goes. */
@@ -30,7 +31,7 @@ export interface ApiChannelOptions {
   /** Sends `pluginHost.deliver` on this connection. */
   deliver(pluginId: string, subscription: string, value: unknown): void;
   /** Sends a notification on this connection: with it, the connection also carries the plugins' `net.fetch`
-   *  (`fetchChannel`, fetch-daemon.ts). */
+   *  (`fetchChannel`, fetch-daemon.ts) and `net.socket` (`socketChannel`, socket-daemon.ts). */
   send?(method: string, params: unknown): void;
   /** Tests only: smaller fetch limits (fetch-daemon.ts). */
   fetchLimits?: FetchChannelOptions["limits"];
@@ -46,6 +47,8 @@ export interface ApiChannel {
   readonly watches: number;
   /** Open fetches, for tests and status. */
   readonly fetches: number;
+  /** Open sockets, likewise. */
+  readonly sockets: number;
 }
 
 export function apiChannel(o: ApiChannelOptions): ApiChannel {
@@ -55,6 +58,8 @@ export function apiChannel(o: ApiChannelOptions): ApiChannel {
   const opening = new Set<string>();
   const methods: Record<string, MethodHandler> = {
     [M.pluginHostApi.name]: handler(M.pluginHostApi, async (p) => {
+      // Its own messages carry it, with its limits: as a call's answer an open socket would go nowhere.
+      if (p.call === "net.socket") throw new ContractError("refused", "net.socket opens with pluginHost.socketOpen");
       const caller = o.invocations.callerFor(p.pluginId, p.invocation);
       const raw = Array.isArray(p.args) ? p.args : p.args === undefined ? [] : [p.args];
       let subscription: string | undefined;
@@ -93,6 +98,8 @@ export function apiChannel(o: ApiChannelOptions): ApiChannel {
   const send = o.send;
   const fetches = send === undefined ? undefined : fetchChannel({ process: o.process, router: o.router, invocations: o.invocations, send, ...(o.fetchLimits !== undefined ? { limits: o.fetchLimits } : {}), ...(o.owns !== undefined ? { owns: o.owns } : {}) });
   if (fetches !== undefined) Object.assign(methods, fetches.methods);
+  const sockets = send === undefined ? undefined : socketChannel({ process: o.process, router: o.router, invocations: o.invocations, send, ...(o.owns !== undefined ? { owns: o.owns } : {}) });
+  if (sockets !== undefined) Object.assign(methods, sockets.methods);
   return {
     methods,
     closeAll() {
@@ -101,12 +108,16 @@ export function apiChannel(o: ApiChannelOptions): ApiChannel {
         sub.stop();
       }
       fetches?.closeAll();
+      sockets?.closeAll();
     },
     get watches() {
       return subs.size;
     },
     get fetches() {
       return fetches?.open ?? 0;
+    },
+    get sockets() {
+      return sockets?.open ?? 0;
     },
   };
 }

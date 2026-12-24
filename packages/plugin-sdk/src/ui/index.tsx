@@ -898,11 +898,14 @@ const asking = new Map<string, AreaAsk>();
 /** Asks the core to send this plugin's connection the events of `area`. `onLate` is called when the answer comes only after
  *  a failed ask (what the area carries may have been missed meanwhile); the returned function takes it back. */
 function subscribe(mount: string, pluginId: string, area: string, onLate?: () => void): () => void {
-  const areas = subscribed.get(pluginId) ?? new Set<string>();
-  subscribed.set(pluginId, areas);
+  // The browser's events are kept for the parts that asked, one by one, and end with the last of them (`BrowserAreaFrames` in the
+  // app): each part asks for itself, or one that joined another's would hear nothing once that one is gone.
+  const own = area === "browser", whose = own ? `${pluginId}\n${mount}` : pluginId;
+  const areas = subscribed.get(whose) ?? new Set<string>();
+  subscribed.set(whose, areas);
   const nothing = (): void => undefined;
   if (areas.has(area)) return nothing;
-  const key = `${pluginId}\n${area}`;
+  const key = `${whose}\n${area}`;
   const joined = asking.get(key);
   if (joined !== undefined) {
     if (onLate === undefined) return nothing;
@@ -932,7 +935,7 @@ function subscribe(mount: string, pluginId: string, area: string, onLate?: () =>
         // Through the mount that asked while it is still there (an area may be judged per mount: `browser` is refused from a
         // background part); another mount of the plugin only when the asker's is gone.
         const mounts = mountedParts.get(pluginId);
-        const via = mounts?.has(ask.mount) ? ask.mount : mounts?.values().next().value;
+        const via = mounts?.has(ask.mount) ? ask.mount : own ? undefined : mounts?.values().next().value;
         if (via === undefined) asking.delete(key);
         else send(via);
       }, retryWaitMs(ask.retries++));
@@ -1705,21 +1708,27 @@ export function useShellReport(): (report: { state: ShellState; apps: readonly S
   return useCallback((report) => rt().bridge.shellReport(part.mount, report), [part.mount]);
 }
 
+/** What floats of the side panel, as the app last said (`floating`). */
+export type FloatingNow = Omit<Extract<LayerMessage, { type: "floating" }>, "type">;
+
 /** The window's shell only (the part in `app.root`): sessions in windows of their own. `ask` sends one ask to the app
  *  (`SessionWindowAsk`); `elsewhere` is the sessions in windows of their own now, as the app last said (`session-windows`);
+ *  `floating`: what of a session's panel floats in a small window now, and whether this system can;
  *  `notices`: the engine has notices for the person, whose bell the app draws in the window's first row (`notices`); `waiting`: there while
  *  the shell draws that bell itself, with what it lists. */
-export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; waiting?: readonly WaitingSession[] } {
+export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; floating: FloatingNow; waiting?: readonly WaitingSession[] } {
   const part = usePart();
   const [elsewhere, setElsewhere] = useState<readonly string[]>([]);
   const [notices, setNotices] = useState(false);
   const [waiting, setWaiting] = useState<readonly WaitingSession[] | undefined>(undefined);
+  const [floating, setFloating] = useState<FloatingNow>({});
   useLayerMessage((m) => {
+    if (m.type === "floating") { const { type: _type, ...now } = m; setFloating((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now)); }
     if (m.type === "notices") { setNotices(m.any); setWaiting(m.waiting); }
     if (m.type === "session-windows") setElsewhere((was) => (was.length === m.sessions.length && was.every((s, i) => s === m.sessions[i]) ? was : [...m.sessions]));
   });
   const ask = useCallback((a: SessionWindowAsk) => rt().bridge.sessionWindow?.(part.mount, a), [part.mount]);
-  return { ask, elsewhere, notices, ...(waiting !== undefined ? { waiting } : {}) };
+  return { ask, elsewhere, notices, floating, ...(waiting !== undefined ? { waiting } : {}) };
 }
 
 /** The user's own words, sent from inside the key press or click that sends them (lane B's `useUserSend`; the

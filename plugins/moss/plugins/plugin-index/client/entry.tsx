@@ -9,13 +9,14 @@ import type { IndexEntryView, IndexView, PluginDetail, PluginSummary } from "@wa
 import { plain } from "./local";
 import { useCallback, useEffect, useState } from "react";
 import { Add } from "./Add";
-import { IconBack } from "./icons";
-import { Page } from "@waifucave/moss-plugin-sdk/page";
-import { Detail, Installed } from "./Installed";
+import { WithMenu } from "./controls";
+import { IconBack, IconMore } from "./icons";
+import { Page, PageIconButton } from "@waifucave/moss-plugin-sdk/page";
+import { AddMenu, Detail, Installed } from "./Installed";
 import { Indexes, Updates } from "./Manage";
 import { PluginIndex } from "./PluginIndex";
 import { S } from "./strings";
-import type { AddedSignIn, AddSource, DetailSetting, DevRow, GrantRow, DetailStatus, IndexResult, IndexRow, InstalledPlugin, InstallState, PickKind, PluginDetailView, PluginsTab, SettingControl, UpdateRow } from "./types";
+import type { AddedSignIn, AddPart, AddSource, AddWay, DetailSetting, DevRow, GrantRow, DetailStatus, IndexResult, IndexRow, InstalledPlugin, InstallState, PickKind, PluginDetailView, PluginsTab, SettingControl, UpdateRow } from "./types";
 
 export interface PluginIndexEntryProps {
   route?: string;
@@ -127,7 +128,8 @@ export function toInstalled(plugins: readonly PluginSummary[], lang = "en", icon
     ...(p.id === "moss" && p.source === "bundled" ? { icon: "moss" as const }
       : url !== undefined ? { icon: { url } }
       : typeof (p as { icon?: unknown }).icon === "string" ? { icon: { url: `/_icon/${encodeURIComponent(p.id)}${p.treeHash !== undefined ? `?v=${encodeURIComponent(p.treeHash)}` : ""}`, mayFail: true as const } } : {}),
-    source: SOURCES[p.source] ?? p.source, ...(p.source === "bundled" ? { bundled: true } : {}),
+    source: SOURCES[p.source] ?? p.source,
+    ...(p.source === "bundled" ? { bundled: true as const } : {}),
     state: p.state,
     ...(p.reason ? { reason: p.reason } : {}),
     enabled: p.enabled,
@@ -285,6 +287,19 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   // tab or plugin starts there, and the same route after a reload is where the user left it.
   const place = JSON.stringify(props.params ?? {});
   const [tab, setTab] = useKept<PluginsTab>(`plugins.tab:${place}`, () => (props.params?.spot ? "find" : TABS.find((t) => t === props.params?.tab) ?? "installed"));
+  const [addWay, setAddWay] = useKept<AddWay>(`plugins.add.way:${place}`, "folder");
+  // A view the menus lead to, or the front page again: each reads what it shows when it is opened.
+  const view = (to: PluginsTab) => {
+    setTab(to);
+    setStatus(undefined);
+    setRevision((n) => n + 1);
+  };
+  const addFrom = (part: AddPart) => {
+    if (part === "index") return view("find");
+    setAddWay(part);
+    setAddStatus(undefined);
+    view("add");
+  };
   const [updates, setUpdates] = useState<UpdateRow[]>([]);
   const [checking, setChecking] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<DetailStatus | undefined>(undefined);
@@ -623,14 +638,30 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
       {...(looking ? { looking } : {})}
       installs={installs}
       onInstall={install}
-      onOpenInstalled={() => setTab("installed")}
+      onOpenInstalled={() => view("installed")}
       now={props.now ?? Date.now()}
     />
   );
 
   const id = open;
   return (
-    <Page className="cl-plugin-index" {...(id === undefined || !core ? { title: S.title } : {})}>
+    <Page
+      className="cl-plugin-index"
+      {...(id !== undefined && core ? {} : {
+        title: tab === "add" ? S.addFrom[addWay] : S.tabs[tab],
+        ...(tab === "installed" ? {
+          actions: (
+            <WithMenu label={S.moreViews} sections={[{ items: (["updates", "find", "indexes"] as const).map((t) => ({ id: t, label: S.tabs[t], action: true, onPick: () => view(t) })) }]}>
+              {(opener) => <PageIconButton {...opener} label={S.moreViews} icon={<IconMore />} />}
+            </WithMenu>
+          ),
+        } : {
+          mark: <PageIconButton label={S.back} icon={<IconBack />} onClick={() => view("installed")} />,
+          // The other ways stay a press away.
+          ...(tab === "add" ? { actions: <AddMenu onAdd={addFrom} /> } : {}),
+        }),
+      })}
+    >
       {id !== undefined && detail === undefined && core ? (
         // The plugin the user pressed Open on: the page shows that the press took (it is opening, or why it could not),
         // never the list as if nothing was pressed.
@@ -676,30 +707,30 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
           {...(status ? { status } : {})}
         />
       ) : (
-        <>
-          <div className="cl-plugin-index__tabs" role="tablist" aria-label={S.tabsLabel}>
-            {TABS.map((t) => (
-              <button key={t} type="button" role="tab" className="cl-plugin-index__tab" aria-selected={tab === t} onClick={() => {
-                setTab(t);
-                // Each tab reads what it shows again when it is opened.
-                setRevision((n) => n + 1);
-              }}>
-                {S.tabs[t]}
-              </button>
-            ))}
-          </div>
+        <div className="cl-plugin-index__view" data-plugins-view={tab === "add" && addWay !== "folder" ? `add:${addWay}` : tab}>
           {tab === "installed" ? (
-            <Installed plugins={installed ?? []} {...(installed === undefined ? { loading: true } : {})} query={mine} onQuery={setMine} onOpen={(p) => setOpen(p)} onAppParts={(pid, on) => void act(() => core!.call("plugin.setEnabled", { id: pid, enabled: on, part: "app" }))} />
+            <Installed
+              plugins={installed ?? []}
+              {...(installed === undefined ? { loading: true } : {})}
+              query={mine}
+              onQuery={setMine}
+              onOpen={(p) => { setStatus(undefined); setOpen(p); }}
+              onSwitch={(pid, on) => act(() => core!.call("plugin.setEnabled", { id: pid, enabled: on }))}
+              onAppParts={(pid, on) => act(() => core!.call("plugin.setEnabled", { id: pid, enabled: on, part: "app" }))}
+              onRemove={(pid) => act(() => core!.call("plugin.remove", { id: pid }), S.removeAsked)}
+              onAdd={addFrom}
+              {...(status ? { status } : {})}
+            />
           ) : tab === "updates" ? (
             <Updates updates={updates} checking={checking} onCheck={check} onApply={apply} onPin={pin} {...(updateStatus ? { status: updateStatus } : {})} />
           ) : tab === "indexes" ? (
             <Indexes indexes={indexRows} health={health} onAdd={(url) => indexChange(() => core!.call("plugin.index.add", { url }))} onRemove={(url) => indexChange(() => core!.call("plugin.index.remove", { url }))} {...(indexStatus ? { status: indexStatus } : {})} />
           ) : tab === "add" ? (
-            <Add signIns={addedSignIns.map((s) => ({ ...s, name: installed?.find((i) => i.id === s.id)?.name ?? s.name }))} onSignIn={(s) => void signIn(s.id, s.index).then(() => setRevision((n) => n + 1), (err: unknown) => setAddStatus({ tone: "danger", text: S.failed(why(err)) }))} {...(picked ? { picked } : {})} onPick={pick} onInstall={add} onFind={() => setTab("find")} busy={adding} {...(addStatus ? { status: addStatus } : {})} {...(devFolders ? { devFolders } : {})} {...(devPicked ? { devPicked } : {})} onDevPick={devPick} onDevAdd={devAdd} onDevRemove={(path) => devChange(() => core!.call("plugin.dev.remove", { path }), "", "")} onDevRenew={(path) => devChange(() => core!.call("plugin.dev.renew", { path }), S.devRenewAsked)} now={props.now ?? Date.now()} />
+            <Add way={addWay} signIns={addedSignIns.map((s) => ({ ...s, name: installed?.find((i) => i.id === s.id)?.name ?? s.name }))} onSignIn={(s) => void signIn(s.id, s.index).then(() => setRevision((n) => n + 1), (err: unknown) => setAddStatus({ tone: "danger", text: S.failed(why(err)) }))} {...(picked ? { picked } : {})} onPick={pick} onInstall={add} busy={adding} {...(addStatus ? { status: addStatus } : {})} {...(devFolders ? { devFolders } : {})} {...(devPicked ? { devPicked } : {})} onDevPick={devPick} onDevAdd={devAdd} onDevRemove={(path) => devChange(() => core!.call("plugin.dev.remove", { path }), "", "")} onDevRenew={(path) => devChange(() => core!.call("plugin.dev.renew", { path }), S.devRenewAsked)} now={props.now ?? Date.now()} />
           ) : (
             find
           )}
-        </>
+        </div>
       )}
     </Page>
   );

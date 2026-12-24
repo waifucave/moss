@@ -162,7 +162,7 @@ import { streamsClause } from "./streams-step";
 import { ASKS_ALL_PAGE, asksAllWrong, ONCE_MOSS_OWN, writeAsksAll, AGENTS_ONLY_REAL, AGENTS_ONLY_SHORT, BOT_COMMAND, BOT_PARTS_BOT, BOT_PARTS_CHECKBOX, BOT_PARTS_LINES, BOT_SIDEBAR_REFUSAL, botPartsWrong, CLAUDE_SKILL, oldSidebarTaken, OWN_BOT_ITEMS, OWN_BOT_MARK, ownBotWrong, writeOldSidebarTheme, writeRefusals, HELPER_REFUSAL, MANIFEST_FIELDS_STEP, NODE_REFUSAL, offerWrong, writeBotOnSidebar, writeBotParts, writeClaudePlugin, writeElsewhere, writeFields, writeReach, writeRefused } from "./manifest-fields-step";
 import { pluginOnce } from "./plugin-once";
 import { APP_ACCESS_STEP, appAccessStep } from "./app-access-step";
-import { BROWSER_STEP, DEVICE_STEP, OPENsky_BROWSER_STEP, browserDeviceStep, browserStep, openskyBrowserStep, type PanelLink, startBrowserFixture, type BrowserFixture } from "./browser-step";
+import { BROWSER_STEP, DEVICE_STEP, OPENsky_BROWSER_STEP, browserDeviceStep, browserStep, floatingPictureStep, openskyBrowserStep, type PanelLink, startBrowserFixture, type BrowserFixture } from "./browser-step";
 import { parseOnlyUi, UI_FIRST_ROW, uiRowNumbers } from "./steps";
 import { bundleCode, downloadVerdict, FEED_DOWNLOAD_STEP, FEED_FIND_STEP, FEED_INSTALL_STEP, FEED_NOT_PROVEN, FEED_STEPS, foundVerdict, installVerdict, serveFeed, updateFailure } from "./feed-update-step";
 import { shipItRefusal } from "../try/ship-it";
@@ -201,6 +201,7 @@ import { startFakeOpenAi, type FakeOpenAi } from "./fake-openai";
 import { holdMachine } from "./exclusive";
 import { listProcesses, nameLeftovers, reap, rootForms, runProcesses, type ReapResult } from "./reaper";
 import { ownTurnEvents } from "./turn-end";
+import { firstTurn } from "./own-jobs";
 import { oldLayoutMarkers } from "../../packages/core/src/migration/migrate-c";
 import { AgentTranscript } from "../../packages/core/src/agents/transcript";
 import { APP_NEWER, APP_OLDER, ENGINE_NEWER, ENGINE_OLDER, RELEASE_AHEAD_STEP, RELEASE_BEHIND_STEP, RELEASE_INSTALL_STEP, WORDS as RELEASE_WORDS } from "./release-step";
@@ -1687,7 +1688,8 @@ async function bundledMcpStep(n = stepNo("each boot lists the bundled web tools"
       // A routine the old build left fires on its own on the upgrade's boot (upgrade-kept-step.ts): its side thread's turn is
       // not the person's first turn, so it isn't the one judged.
       const keptTag = upgrade ? kept?.routine?.tag : undefined;
-      const firstAt = (fake?.requests ?? []).findIndex((r, i) => i >= judgedFrom && r.path.endsWith("/messages") && r.keyMatched && (keptTag === undefined || !r.lastUserText.includes(keptTag)));
+      // A turn, not one of MOSS's own small jobs: a coding session on screen asks for its next messages as soon as the app is back.
+      const firstAt = firstTurn(fake?.requests ?? [], judgedFrom, (r) => keptTag === undefined || !r.lastUserText.includes(keptTag));
       const first = firstAt < 0 ? undefined : fake!.requests[firstAt];
       // A worker that went under a listing is forgiven when that server listed again before the judged turn, or its plugin was removed or
       // switched off before it (bundled-failed.ts); a forgiven line falls through to the web listing and "Tools still loading" checks below.
@@ -7954,7 +7956,7 @@ async function browserOnlyRun(app: { exe: string; args: string[] }, o: { withHos
       history: (s2) => history(rpc, s2),
       setMainFront: (front: boolean) => writeFileSync(frontFile, front ? "front" : "back"),
     };
-    record(n, "PASS", `${o.row === "surface-copy" ? await surfaceCopyStep(ctx, alphaConversation ?? session) : await browserStep(ctx, session, browserFixture, panelOpener(rpc))}${o.withHost === true ? `; with the host running: ${hostPresses} card(s) pressed on the host's island, ${windowPresses} in the window, the pages in the host` : ""}`);
+    record(n, "PASS", `${o.row === "surface-copy" ? await surfaceCopyStep(ctx, alphaConversation ?? session) : await browserStep(ctx, session, browserFixture, panelOpener(rpc))}${o.withHost === true ? `; ${await floatingPictureStep(ctx, session, browserFixture)}` : ""}${o.withHost === true ? `; with the host running: ${hostPresses} card(s) pressed on the host's island, ${windowPresses} in the window, the pages in the host` : ""}`);
   } catch (err) {
     record(n, statusOf(err), why(err));
   } finally {

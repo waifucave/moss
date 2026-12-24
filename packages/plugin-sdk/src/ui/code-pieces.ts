@@ -17,7 +17,6 @@ const KEYWORDS: Record<string, string> = {
   kotlin: `${C_LIKE} companion data fun is object sealed suspend val when`,
   python: "and as assert async await break class continue def del elif else except False finally for from global if import in is lambda None nonlocal not or pass raise return self True try while with yield",
   ruby: "and begin break case class def do else elsif end ensure false for if in module next nil not or redo rescue retry return self super then true undef unless until when while yield",
-  shell: "case do done elif else esac export fi for function if in local return select then until while",
   sql: "ADD ALTER AND AS ASC BY CASE CREATE DELETE DESC DISTINCT DROP ELSE END EXISTS FROM GROUP HAVING IN INDEX INNER INSERT INTO IS JOIN KEY LEFT LIKE LIMIT NOT NULL ON OR ORDER OUTER PRIMARY RIGHT SELECT SET TABLE THEN UNION UPDATE VALUES WHEN WHERE WITH",
   data: "true false null yes no",
 };
@@ -27,7 +26,7 @@ const FAMILY: Record<string, string> = {
   kotlin: "kotlin", kt: "kotlin", python: "python", py: "python", ruby: "ruby", rb: "ruby", bash: "shell", sh: "shell", shell: "shell", zsh: "shell", fish: "shell",
   sql: "sql", json: "data", jsonc: "data", yaml: "data", yml: "data", toml: "data",
 };
-const HASH_COMMENTS = new Set(["python", "ruby", "shell", "data"]);
+const HASH_COMMENTS = new Set(["python", "ruby", "data"]);
 
 const built = new Map<string, RegExp>();
 function expression(family: string): RegExp {
@@ -38,13 +37,10 @@ function expression(family: string): RegExp {
   const source = [
     `(?<comment>${comment})`,
     `(?<string>${string})`,
-    ...(family === "shell" ? [String.raw`(?<type>\$\{[^}\n]*\}|\$\w+)`] : []),
     String.raw`(?<number>\b(?:0[xXbBoO][\da-fA-F_]+|\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?)\b)`,
     String.raw`(?<keyword>(?<![\w$.-])(?:${words(KEYWORDS[family]!)})(?![\w$-]))`,
-    ...(family === "shell"
-      // A command's own word: the first of a line, or after what starts another command.
-      ? [String.raw`(?<call>(?<=^[ \t]*|(?:[;|&(]|\b(?:do|then|else))[ \t]*)[A-Za-z_.\/~][\w.\/~+-]*(?![\w=]))`]
-      : [String.raw`(?<type>(?<![\w$])[A-Z][A-Za-z\d]*[a-z][A-Za-z\d]*(?![\w$]))`, String.raw`(?<call>(?<![\w$])[a-z_$][\w$]*(?=\())`]),
+    String.raw`(?<type>(?<![\w$])[A-Z][A-Za-z\d]*[a-z][A-Za-z\d]*(?![\w$]))`,
+    String.raw`(?<call>(?<![\w$])[a-z_$][\w$]*(?=\())`,
   ].join("|");
   const made = new RegExp(source, family === "sql" ? "gi" : "gm");
   built.set(family, made);
@@ -55,6 +51,7 @@ function expression(family: string): RegExp {
 export function pieces(code: string, language: string | undefined): { text: string; is?: Piece }[] | undefined {
   const family = language === undefined ? undefined : FAMILY[language.toLowerCase()];
   if (family === undefined || code.length > MAX_COLOURED) return undefined;
+  if (family === "shell") return shellPieces(code);
   const out: { text: string; is?: Piece }[] = [];
   let last = 0;
   for (const m of code.matchAll(expression(family))) {
@@ -65,5 +62,143 @@ export function pieces(code: string, language: string | undefined): { text: stri
     last = m.index + m[0].length;
   }
   if (last < code.length) out.push({ text: code.slice(last) });
+  return out;
+}
+
+/** The pieces of each line, for what draws a line at a time: a string over several lines keeps its colour in every one. */
+export function byLine(cut: readonly { text: string; is?: Piece }[]): { text: string; is?: Piece }[][] {
+  const lines: { text: string; is?: Piece }[][] = [[]];
+  for (const p of cut) p.text.split("\n").forEach((text, i) => {
+    if (i > 0) lines.push([]);
+    if (text !== "") lines.at(-1)!.push(p.is === undefined ? { text } : { text, is: p.is });
+  });
+  return lines;
+}
+
+/** Keywords by what may follow: a command again, the name of a loop or a function, names to set, or nothing of a command's. */
+const GO_ON = new Set(words("if then elif else while until do time !").split("|"));
+const NAMING = new Set(words("for select case function").split("|"));
+const SETTING = new Set(words("export local readonly declare typeset").split("|"));
+const ENDING = new Set(words("done fi esac return").split("|"));
+
+/** A number a command is given on its own (`exit 1`); one in an option or a name is part of that word. */
+const NUMBER = /^\d+(?:\.\d+)?$/;
+
+/** Where the cut stands: inside double quotes, or among commands (up to `close`, in a `$( )`, a subshell or backticks). */
+type ShellPlace = { quoted: true } | {
+  quoted?: undefined; close?: string;
+  /** The next word is a command's own. */ command: boolean;
+  /** Inside a word now, and what it is. */ word: boolean; is?: Piece | undefined;
+  /** After `for x` or `case x`: `in` is the language's. */ loop: 0 | 1 | 2;
+  /** After `export`: `NAME=` names a variable. */ setting: boolean;
+  /** After `>` or `<`: a file, wherever it stands. */ file: boolean;
+  /** Between the brackets of `NAME=( )`. */ list: boolean;
+  /** Brackets of their own: a subshell, or a function's. */ apart?: true;
+};
+
+/** A shell command cut into pieces: each command's own word (`call`), what it is given (`string`: words, options, paths, quoted text; a `number` on its own), variables (`type`), the
+ *  language's words (`keyword`) and comments; operators, brackets and a name being set stay plain. One pass from start to end, so quotes and `$( )` inside each
+ *  other, over several lines, are told apart. It only colours: what it reads wrong still says every letter. */
+function shellPieces(code: string): { text: string; is?: Piece }[] {
+  const out: { text: string; is?: Piece }[] = [];
+  const say = (text: string, is?: Piece) => {
+    const last = out.at(-1);
+    if (last !== undefined && last.is === is) last.text += text;
+    else if (text !== "") out.push(is === undefined ? { text } : { text, is });
+  };
+  const open = (close?: string, list = false): Exclude<ShellPlace, { quoted: true }> => ({ ...(close === undefined ? {} : { close }), command: !list, word: false, loop: 0, setting: false, file: false, list });
+  const places: ShellPlace[] = [open()];
+  const heredocs: { tag: string; tabs: boolean }[] = [];
+  let i = 0;
+  const at = (re: RegExp): string | undefined => { re.lastIndex = i; return re.exec(code)?.[0]; };
+  const VARIABLE = /\$(?:\{[^}\n]*\}|\w+|[?$!#@*-])/y, SPACE = /(?:[ \t\r]|\\\n)+/y, REDIRECT = /\d*(?:&>>?|[<>]&(?:\d+|-)?|>>|>\||<<<|<<-?|[<>])/y, OPERATOR = /[;&|]+/y,
+    TAG = /[ \t]*(['"]?)([\w.-]+)\1/y, PLAIN = /(?:\\[\s\S]|[^\s;&|()<>'"`$\\])+/y, QUOTED = /(?:\\[\s\S]|[^"\\$`])+/y;
+  while (i < code.length) {
+    const here = places.at(-1)!;
+    const c = code[i]!;
+    const inner = c === "`" ? "`" : c === "$" && code[i + 1] === "(" ? "$(" : undefined;
+    if (here.quoted === true) {
+      if (c === '"') { say(c, "string"); places.pop(); i += 1; continue; }
+      const text = inner === undefined ? at(VARIABLE) : undefined;
+      if (inner !== undefined) { say(inner); places.push(open(inner === "`" ? "`" : ")")); i += inner.length; continue; }
+      if (text !== undefined) { say(text, "type"); i += text.length; continue; }
+      const run = at(QUOTED) ?? c;
+      say(run, "string"); i += run.length;
+      continue;
+    }
+    const next = () => { here.word = false; here.command = !here.list; here.loop = 0; here.setting = false; here.file = false; };
+    /** A word begins that isn't plain letters (a quote, a variable): it is what a command is given, or stands for the command itself. */
+    const begin = () => {
+      if (here.word) return;
+      here.word = true;
+      here.is = "string";
+      if (here.file) here.file = false;
+      else here.command = false;
+      if (here.loop === 1) here.loop = 2;
+    };
+    if (c === here.close) {
+      say(c); places.pop(); i += 1;
+      // After a subshell, or a function's own brackets, a command begins anew.
+      const outer = places.at(-1)!;
+      if (here.apart && outer.quoted === undefined) Object.assign(outer, { word: false, command: !outer.list, loop: 0, setting: false, file: false });
+      continue;
+    }
+    if (c === "\n") {
+      say(c); i += 1; next();
+      for (const { tag, tabs } of heredocs.splice(0)) {
+        let end = i;
+        while (end < code.length) {
+          const stop = code.indexOf("\n", end), line = code.slice(end, stop < 0 ? code.length : stop);
+          end = stop < 0 ? code.length : stop + 1;
+          if ((tabs ? line.replace(/^\t+/, "") : line) === tag) { if (stop >= 0) end = stop; break; }
+        }
+        say(code.slice(i, end), "string"); i = end;
+      }
+      continue;
+    }
+    const space = at(SPACE);
+    if (space !== undefined) { say(space); here.word = false; i += space.length; continue; }
+    if (c === "#" && !here.word) { const stop = code.indexOf("\n", i); const text = code.slice(i, stop < 0 ? code.length : stop); say(text, "comment"); i += text.length; continue; }
+    const into = here.word ? undefined : at(REDIRECT);
+    if (into !== undefined || c === "<" || c === ">") {
+      const text = into ?? c;
+      say(text); i += text.length; here.word = false; here.file = !/&[\d-]+$/.test(text);
+      if (/<<-?$/.test(text)) {
+        TAG.lastIndex = i;
+        const tag = TAG.exec(code);
+        if (tag !== null) { say(tag[0], "string"); i += tag[0].length; heredocs.push({ tag: tag[2]!, tabs: text.endsWith("-") }); here.file = false; }
+      }
+      continue;
+    }
+    const operator = at(OPERATOR);
+    if (operator !== undefined) { say(operator); i += operator.length; next(); continue; }
+    if (c === "(") { say(c); i += 1; const list = code[i - 2] === "="; if (list) here.word = false; places.push(list ? open(")", true) : { ...open(")"), apart: true }); continue; }
+    if (c === ")") { say(c); i += 1; next(); continue; }
+    if (c === "'") { begin(); const stop = code.indexOf("'", i + 1); const text = code.slice(i, stop < 0 ? code.length : stop + 1); say(text, "string"); i += text.length; continue; }
+    if (c === '"') { begin(); say(c, "string"); places.push({ quoted: true }); i += 1; continue; }
+    if (inner !== undefined) { begin(); say(inner); places.push(open(inner === "`" ? "`" : ")")); i += inner.length; continue; }
+    const variable = at(VARIABLE);
+    if (variable !== undefined) { begin(); say(variable, "type"); i += variable.length; continue; }
+    const run = at(PLAIN) ?? c;
+    i += run.length;
+    if (here.word) { say(run, here.is); continue; }
+    here.word = true;
+    here.is = "string";
+    const ends = i >= code.length || /[\s;&|()<>]/.test(code[i]!);
+    if (here.file) { here.file = false; say(run, "string"); continue; }
+    const named = here.command || here.setting ? /^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/.exec(run)?.[0] : undefined;
+    if (named !== undefined) { say(named); say(run.slice(named.length), "string"); continue; }
+    if (here.loop === 1) { here.loop = 2; here.is = undefined; say(run); continue; }
+    if (here.loop === 2 && ends && run === "in") { here.loop = 0; here.command = false; say(run, "keyword"); continue; }
+    if (!here.command) { say(run, ends && NUMBER.test(run) ? "number" : "string"); continue; }
+    if (ends && (run === "{" || run === "}")) { say(run); continue; }
+    // A pattern of a `case`.
+    if (code[i] === ")" && here.close !== ")") { say(run, "string"); continue; }
+    here.command = ends && GO_ON.has(run);
+    if (ends && NAMING.has(run)) here.loop = 1;
+    if (ends && SETTING.has(run)) here.setting = true;
+    here.is = here.command || (ends && (NAMING.has(run) || SETTING.has(run) || ENDING.has(run))) ? "keyword" : "call";
+    say(run, here.is);
+  }
   return out;
 }

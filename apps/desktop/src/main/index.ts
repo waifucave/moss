@@ -90,6 +90,10 @@ import { drawerExempt, overlayStandsDown, surfacesReport } from "./host-stacking
 import { giveKeyBack, handBack as islandKeyHandBack, shrank as boundsShrank } from "./island-key";
 import { FocusHandBack } from "./focus-handback";
 import { RemoteViews } from "./browser/remote-view";
+import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
+import { FloatingPicture } from "./float/controller";
+import { canFloat, type Floating } from "./float/model";
+import { electronFloatWindow } from "./float/window";
 import { streamCommandOf } from "./browser/stream-command";
 import { electronRemoteViewport } from "./browser/remote-viewport";
 import { TabFrameSender, tabStreamData } from "./browser/frame-sender";
@@ -647,6 +651,7 @@ async function ready(): Promise<void> {
       // Each shell hears which sessions are in windows of their own (one place at a time), whenever it says where it is.
       tellSessionWindows(id);
       tellNotices(id);
+      tellFloating(id);
       // What the main window shows is its presence too (lane RT): a new tab is reported at once.
       if (mainWindow !== undefined && !mainWindow.isDestroyed() && id === mainWindow.id && presence.showingChanged(showingOf(state))) void reportPresence();
     },
@@ -686,6 +691,12 @@ async function ready(): Promise<void> {
       else browserAreaFrames.gone(mount);
     },
     noteBrowserWatch: (watch) => { browserWatches.add(watch); },
+    watchAgain: (params) => {
+      const b = screenBack, p = (params ?? {}) as { computer?: unknown; display?: unknown };
+      if (b === undefined || Date.now() > b.until || p.computer !== b.computer || p.display !== b.display) return false;
+      screenBack = undefined;
+      return true;
+    },
     showsTab: (_windowId, mount, tab) => viewBindings.bound(mount) === tab,
     noteBrowserResult: (mount, method, params, result) => viewBindings.note(mount, method, params, result),
     treeRequest: async (method, params) => {
@@ -1402,7 +1413,8 @@ const botNames = new Map<string, string>();
 /** Coding sessions may have no title yet when their first command needs approval. */
 const sessionNames = new Map<string, string>();
 /** The sessions that wait for the person: the first rows of the bell's list in MOSS Code's windows, which read it again as they change. */
-const waiting = new WaitingSessions();
+/** Who waits, once for all of this app: the bell's rows, and the small window's mark (`waits`, told when a session's answer to that turns). */
+const waiting = new WaitingSessions((id) => floatNow?.sessionChanged(id));
 function tellBell(): void {
   if (program !== "code") return;
   for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
@@ -2175,7 +2187,8 @@ function makePair(): Pair {
   // Every message from the daemon is checked against lane B's schemas before it changes anything.
   p.onNotification((method, params) => {
     // lane HS: a view's picture of a host's tab (`browser.view.open`'s stream), drawn in the panel that opened it.
-    if (method === "picture.frame" && program === "code" && params !== null && typeof params === "object") { remoteViewsNow?.frame(params as never); return; }
+    if (method === "picture.frame" && program === "code" && params !== null && typeof params === "object") { remoteViewsNow?.frame(params as never); floatNow?.frame(params as never); return; }
+    if (program === "code") floatScreensNow?.notification(method, params);
     if (method !== CORE_EVENT_NOTIFICATION || params === null || typeof params !== "object") return;
     const type = (params as { type?: unknown }).type;
     if (type === "lease_changed" && program === "code") {
@@ -2247,7 +2260,13 @@ function makePair(): Pair {
         if (waiting.hear(row)) tellBell();
       }
     }
-    if (type === "session_removed" && waiting.gone(String((params as { id?: unknown }).id))) tellBell();
+    if (type === "session_removed") {
+      const id = (params as { id?: unknown }).id;
+      if (typeof id === "string") {
+        if (waiting.gone(id)) tellBell();
+        floatNow?.sessionRemoved(id);
+      }
+    }
     if (type === "card_requested") {
       const parsed = CardRequestedEvent.safeParse(params);
       if (parsed.success) cardArrivedNow(parsed.data.card);
@@ -2257,7 +2276,7 @@ function makePair(): Pair {
     if (type === "host_changed") hostStatusHeard(params);
     // lane HS: the host's tabs, for the panel that shows them while the window runs no pages.
     if (type === "tab_changed" && program === "code") { const t = TabChangedEvent.safeParse(params); if (t.success) remoteViews().tabChanged(t.data.tab); }
-    if (type === "tab_closed" && program === "code") { const t = TabClosedEvent.safeParse(params); if (t.success) remoteViews().tabClosed(t.data.id); }
+    if (type === "tab_closed" && program === "code") { const t = TabClosedEvent.safeParse(params); if (t.success) { remoteViews().tabClosed(t.data.id); floatNow?.tabClosed(t.data.id); } }
     if (type === "card_placed") {
       const parsed = CardPlacedEvent.safeParse(params);
       if (parsed.success) {
@@ -2340,17 +2359,21 @@ async function refreshMenuShard(client: DaemonClient) {
   } catch { /* Keep the last known design while settings are unavailable. */ }
 }
 
-type MenuDestination = { session: string } | { newSession: true };
+type MenuDestination = { session: string; panel?: Floating["of"] } | { newSession: true };
 const menuDestinations = new Map<number, MenuDestination>();
 function sendMenuDestination(id: number, target: MenuDestination) {
-  if ("session" in target) runtime.command(id, "open-session", { session: target.session });
+  if ("session" in target) runtime.command(id, "open-session", {
+    session: target.session,
+    ...(target.panel?.kind === "page" ? { panel: "browser", page: target.panel.tab } : {}),
+    ...(target.panel?.kind === "screen" ? { panel: "screen", computer: target.panel.computer, display: JSON.stringify(target.panel.display) } : {}),
+  });
   else runtime.command(id, "open-new-session");
 }
 
 async function openMenuDestination(target: MenuDestination) {
   if ("session" in target) {
     const own = sessionWindows.windowOf(target.session);
-    if (liveWin(own)) { bringSessionWindow(own); return; }
+    if (liveWin(own)) { bringSessionWindow(own); if (target.panel !== undefined) sendMenuDestination(own.id, target); return; }
   }
   const win = await openMainWindow();
   if (!win) throw new Error("MOSS Code is not ready");
@@ -2437,6 +2460,7 @@ async function mounted(client: DaemonClient, hello: { mount?: MountList }): Prom
 let remoteViewsNow: RemoteViews | undefined;
 function remoteViews(): RemoteViews {
   remoteViewsNow ??= new RemoteViews({
+    clipboardText: async () => clipboard.readText(),
     request: (method, params) => (pair?.client === undefined ? Promise.reject(new Error("no daemon")) : pair.client.request(method, params, 10_000)),
     makeViewport: () => {
       return electronRemoteViewport({ preload: join(here, "..", "..", BROWSER_ASSETS.preload.out), html: join(here, "..", "..", BROWSER_ASSETS.html.out) }, { log, testPress: viewportPressSeam });
@@ -2446,11 +2470,58 @@ function remoteViews(): RemoteViews {
   return remoteViewsNow;
 }
 
+// What the side panel shows live, in a small window above the other apps (float/): one at a time, asked for by a window's shell.
+let floatNow: FloatingPicture | undefined;
+let floatScreensNow: RemoteScreens | undefined;
+/** The screen the person just brought back from the small window: that press is the panel's to watch it again, once. */
+let screenBack: { computer: string; display: number; until: number } | undefined;
+const floats = canFloat({ platform: process.platform, wayland: session_ === "wayland" });
+function floating(): FloatingPicture {
+  if (floatNow !== undefined) return floatNow;
+  const ask = <T = unknown>(method: string, params: unknown, timeoutMs = 10_000): Promise<T> => (pair?.client === undefined ? Promise.reject(new Error("MOSS Code isn't connected.")) : pair.client.request<T>(method, params, timeoutMs));
+  const screens = floatScreensNow = new RemoteScreens({ request: ask });
+  const live = floatNow = new FloatingPicture({
+    request: ask, screens, log,
+    tab: (id) => remoteViews().tab(id),
+    waits: (session) => waiting.waits(session),
+    makeWindow: (f, name, hooks) => electronFloatWindow(f, name, hooks, {
+      webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: false, offscreen: false }),
+      watch: (win) => { floatWindows.add(win); win.on("closed", () => floatWindows.delete(win)); watchWindow(win); },
+      headless,
+      near: () => workAreaAt(undefined),
+    }),
+    back: (f, to) => {
+      if (to === "panel" && f.of.kind === "screen") screenBack = { computer: f.of.computer, display: f.of.display.id, until: Date.now() + 15_000 };
+      void openMenuDestination({ session: f.session, ...(to === "panel" ? { panel: f.of } : {}) }).catch((err: unknown) => log(`float: MOSS Code didn't come forward: ${why(err)}`));
+    },
+    told: (_now, problem) => tellFloating(undefined, problem),
+  });
+  screens.onData((session, bytes) => live.data(session, bytes));
+  screens.onEnd((session, reason) => live.screenOver(session, reason));
+  return live;
+}
+const floatWindows = new Set<BrowserWindow>();
+/** The floating window's page, and it alone, watches the screen it was opened for. */
+const fromFloat = (e: { sender: Electron.WebContents; senderFrame: Electron.WebFrameMain | null }): boolean => [...floatWindows].some((w) => !w.isDestroyed() && w.webContents === e.sender && e.senderFrame === w.webContents.mainFrame);
+ipcMain.handle("moss:float-watch", (e) => (fromFloat(e) && floatNow !== undefined ? floatNow.watch() : { ok: false, why: "There is no screen to show." }));
+ipcMain.handle("moss:float-write", (e, session: unknown, bytes: unknown) => { if (fromFloat(e) && floatNow?.holds(session) === true && bytes instanceof Uint8Array) return floatScreensNow?.write(session, bytes); });
+ipcMain.on("moss:float-consumed", (e, session: unknown, bytes: unknown) => { if (fromFloat(e) && floatNow?.holds(session) === true && typeof bytes === "number") floatScreensNow?.consumed(session, bytes); });
+/** Each shell hears whether its panel's picture can float here, what floats now, and why the last press came to nothing. */
+function tellFloating(only?: number, problem?: string): void {
+  const now: Floating | undefined = floatNow?.now;
+  for (const w of appWindows()) if (only === undefined || w.id === only) runtime.rootPartMessage(w.id, { type: "floating", ...(floats.can ? {} : { cannot: floats.why }), ...(now === undefined ? {} : { now }), ...(problem === undefined ? {} : { problem }) });
+}
+/** With no window of MOSS Code's left, nothing is there to lead back to. */
+function floatWithoutWindow(): void {
+  if (floatNow?.now !== undefined && appWindows().length === 0) floatNow.close();
+}
+
 /** `host_changed`, or `host.status`'s answer: the window's mount follows; a host the engine gave up on is said once. */
 function hostStatusHeard(params: unknown): void {
   const p = (params ?? {}) as { state?: unknown; gaveUp?: unknown };
   if (typeof p.state !== "string") return;
   hostStateNow = p.state as HostState;
+  if (hostStateNow !== "running" && hostStateNow !== "safe-mode") floatNow?.lost("pages");
   hostGaveUp = p.state === "absent" && p.gaveUp === true;
   applyMount();
   // B2 (never nowhere): a fallback held off for a card on the island is this window's again once nothing draws the island.
@@ -2749,7 +2820,7 @@ function stateChanged(s: PairState): void {
   bringWatch.connection(s.kind === "connected" || s.kind === "ahead" || s.kind === "behind");
   // The layers' connections go with the pair's; each opens again on its plugin's next call.
   updateConsent.reset();
-  if (s.kind !== "connected") { layerLinks.closeAll(); unsavedReport.disconnected(); }
+  if (s.kind !== "connected") { layerLinks.closeAll(); unsavedReport.disconnected(); floatScreensNow?.connectionLost(); floatNow?.lost("engine"); }
   // A new connection asks the daemon afresh: the earlier run of empty answers and its waits don't carry over.
   else {
     emptyAnswers = 0;
@@ -2865,6 +2936,7 @@ function exitApp(): void {
 /** Everything of leaving but the exit itself (an update's install quits the app its own way). */
 function leaveApp(): void {
   leaving = true;
+  floatNow?.close();
   unsavedReport.stop();
   installs.stop();
   updater?.stop();
@@ -2933,7 +3005,7 @@ function syncAppearance(): void {
 /** macOS: a Dock icon only while a window shows (never in a headless run). */
 function syncActivation(): void {
   if (process.platform !== "darwin" || headless) return;
-  const floating = new Set([...surfaces.values()].map((s) => s.win));
+  const floating = new Set([...[...surfaces.values()].map((s) => s.win), ...floatWindows]);
   const regular = appIsRegular(BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed()).map((w) => ({ visible: w.isVisible(), surface: floating.has(w) })));
   app.setActivationPolicy(regular ? "regular" : "accessory");
 }
@@ -3053,6 +3125,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     shellStates.delete(id);
     if (mainWindow === win) mainWindow = undefined;
     syncActivation();
+    floatWithoutWindow();
   });
   win.on("hide", syncActivation);
   // The pill steps aside while this window is in front, and comes back when it isn't.
@@ -3208,6 +3281,7 @@ async function openSessionWindow(session: string, bounds: Rect | undefined, focu
       if (!leaving && !shuttingDown) { keepSessionWindows(true); tellSessionWindows(); }
     }
     syncActivation();
+    floatWithoutWindow();
     void reportPresence();
   });
   win.on("hide", syncActivation);
@@ -3268,6 +3342,9 @@ function sessionWindowAsk(windowId: number, raw: unknown): void {
   if (from === null || from.isDestroyed()) return;
   const isMain = liveWin(mainWindow) && mainWindow.id === windowId;
   const own = sessionWindows.sessionOf(from);
+  // The panel's sign (float/): only while this system keeps a window above the others; again on what floats, it ends.
+  if (ask.op === "float") { if (floats.can && (own === undefined || own === ask.session)) floating().open({ session: ask.session, of: ask.of }); return; }
+  if (ask.op === "unfloat") { floatNow?.close(); return; }
   if (ask.op === "title") {
     if (own !== undefined) from.setTitle(sessionWindowTitle(ask.title, identity.productName));
     return;
@@ -3353,7 +3430,7 @@ interface Surface {
  *  by MOSS_TEST_MAIN_FRONT_FILE holds `front` or `back`, read every 100 ms. Compiled out of a release (the marker gate's TEST_ONLY_APP_STRINGS checks it). */
 let frontSeam: boolean | undefined;
 /** lane HS: a test-marked headless build's press into the panel's viewport (the run's DevTools can't reach that view: the
- *  browser's contents are closed to debugging): the file named by MOSS_TEST_VIEWPORT_PRESS_FILE holds `x,y`, read every
+ *  browser's contents are closed to debugging): the file named by MOSS_TEST_VIEWPORT_PRESS_FILE holds `x,y` (or `x,y,letters`, typed after the press), read every
  *  100 ms, pressed once and removed. Compiled out of a release (TEST_ONLY_APP_STRINGS). */
 let viewportPressSeam = false;
 function startViewportPressSeam(): void {
@@ -3363,9 +3440,10 @@ function startViewportPressSeam(): void {
     setInterval(() => {
       let word = "";
       try { word = readFileSync(file, "utf8").trim(); rmSync(file, { force: true }); } catch { return; }
-      const [x, y] = word.split(",").map(Number);
+      const [, ax, ay, typed] = /^([\d.]+),([\d.]+)(?:,(\w{1,40}))?$/.exec(word) ?? [];
+      const x = Number(ax), y = Number(ay);
       if (!Number.isFinite(x) || !Number.isFinite(y)) return;
-      log(`browser: the test seam pressed the panel at ${x},${y} (${remoteViewsNow?.testPress(x!, y!) ?? 0} view(s))`);
+      log(`browser: the test seam pressed the panel at ${x},${y} (${remoteViewsNow?.testPress(x, y, typed) ?? 0} view(s))`);
     }, 100).unref?.();
   }
 }

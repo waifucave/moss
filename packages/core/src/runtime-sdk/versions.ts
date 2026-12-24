@@ -5,7 +5,9 @@ declare const __MOSS_TEST_BUILD__: boolean | string | undefined;
 
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.130";
+/** Bumped to 0.0.135 (2026-12-23; 0.0.133 and 0.0.134 were not taken here): what a session's context holds (`Query.contextUsage`, `compactionRoom`), `compact()` that says
+ *  when there is nothing to compact, and a live spoken conversation (`openConversation`, the list `CONVERSATION_MODELS`), which nothing here uses yet. */
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.135";
 /** The first agent runtime whose Linux sandbox CAN run a session's commands in one network namespace the host holds (`launcher.networkNamespace: "joined"`,
  *  0.0.104). The real-sandbox rows that drive the feature need only this: they build the session's namespace themselves, so they run on the pin. */
 export const NETWORK_NAMESPACE_RUNTIME_MIN = "0.0.104";
@@ -47,6 +49,9 @@ export function runtimeAtLeast(version: string, min: string): boolean {
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
+/** Bumped to 0.0.132 (2026-12-23; 0.0.131 was not taken here): a text is said while it is still being written (`openSpeech`, `speechVoices`, `speechSpeakerHandlers`, the
+ *  list `VOICE_MODELS` with prices and the days they change), over Fish Audio, xAI, Google and ElevenLabs, whose key goes in `xi-api-key`; the keyed socket carries
+ *  bytes where asked for, which `net.socket` stands on (its host half is `HostKeyedSocket`); the SDK is built with Bun 1.4.4 as MOSS is. */
 /** Bumped to 0.0.130 (2026-12-23): an answer that is being written says how many tokens it has so far (`message_delta` carries `usage.output_tokens`), and xAI is
  *  called at the address its own documents give. */
 /** Bumped to 0.0.129 (2026-12-23; 0.0.128 was never published): a tool that was withdrawn in a conversation and is loaded again is offered to Claude again; an ended

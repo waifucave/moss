@@ -87,9 +87,9 @@ export interface MossApprovalRequest extends ApprovalRequest {
   headlineByBot?: string;
   /** A question whether the asker may use an app, or the person's mouse and keyboard (`app-access.ts`): the card's mark, the
    *  app's row in Settings, and its one question, which the broker words with the bot's name as the user sees it ("Allow Alpha
-   *  to use TextEdit?"). `who`: the asker's name where it is no bot; `on`: the app's environment, when it isn't the conversation's. Never from a
+   *  to use TextEdit?"). `who`: the asker's name where it is no bot; `title`: the whole question, where the card asks something else about that app (browser-choice.ts); `on`: the app's environment, when it isn't the conversation's. Never from a
    *  requester outside the core. */
-  access?: { kind: AccessKind; row: string; name: string; who?: string; on?: string };
+  access?: { kind: AccessKind; row: string; name: string; who?: string; on?: string; title?: string };
 }
 
 /** A bot's name as the user sees it: in the app's language when the name has one, else its English, the usual
@@ -446,6 +446,7 @@ export class MossApprovalBroker implements ApprovalBroker {
 
   /** "Allow Alpha to use TextEdit?", or "… on Laptop?" for an app on another environment: the whole question of a card about an app. */
   #accessQuestion(req: ApprovalRequest, access: NonNullable<MossApprovalRequest["access"]>): string {
+    if (access.title !== undefined) return plainOf(access.title.toWellFormed());
     const who = access.who ?? (req.bot === undefined ? "MOSS Code" : this.#botName(req.bot));
     return plainOf(`Allow ${who.toWellFormed()} to use ${access.name.toWellFormed()}${access.on === undefined ? "" : ` on ${access.on.toWellFormed()}`}?`);
   }

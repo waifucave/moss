@@ -42,6 +42,8 @@ export interface SessionGraph {
   /** One of its background tasks that will wake it began, or ended. */
   taskStarted(session: string, task: string): void;
   taskEnded(session: string, task: string): void;
+  /** It waits for the person to stop using this app, or no longer. */
+  waitsForApp(session: string, app: string | undefined): void;
   /** A subagent its agent reported (added, or replaced by id). */
   subagent(parent: string, row: SessionSubagent): void;
   /** A delivery from `from` (a session, or the person when undefined) to `to`. Refused (`invalid`) for a session it doesn't

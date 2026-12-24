@@ -104,11 +104,12 @@ function ReadBack() {
     return [{ ...items.find((i) => i.kind === "user")!, id: "first", text: "The first message." } as ConversationItem, ...items];
   });
   const [from, setFrom] = useState(all.length - 20);
-  const asked = useRef(false);
+  // Each page once, as the app's own reading does: what has come and isn't drawn yet isn't asked for again.
+  const asked = useRef<number | undefined>(undefined);
   const earlier = () => {
-    if (asked.current) return;
-    asked.current = true;
-    setTimeout(() => { asked.current = false; setFrom((n) => Math.max(0, n - 15)); }, 300);
+    if (asked.current === from) return;
+    asked.current = from;
+    setTimeout(() => setFrom(Math.max(0, from - 15)), 300);
   };
   return <View items={all.slice(from)} hasEarlier={from > 0} onLoadEarlier={earlier} />;
 }
@@ -267,7 +268,7 @@ export const stories: Story[] = [
     id: "conversation/questions",
     title: "Questions waiting for an answer",
     notes: "One choice; several questions with chips and a multi-select; free text with a deadline.",
-    render: () => <View items={[QUESTION_SINGLE, QUESTION_MULTI, QUESTION_FREE]} turn={{ running: true, phase: "waiting" }} />,
+    render: () => <View items={[QUESTION_SINGLE, QUESTION_MULTI, QUESTION_FREE, EVENTS.find((e) => e.id === "ar-4")!]} turn={{ running: true, phase: "waiting" }} background={{ agents: 14, commands: 2 }} onOpenTasks={() => undefined} />,
   },
   {
     id: "conversation/questions-pages",

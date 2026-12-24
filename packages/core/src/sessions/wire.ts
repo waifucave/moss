@@ -312,7 +312,7 @@ function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope:
     case "task-notification":
       return {
         type: "agent_finished", ...envelope, agent: input.agent, backend: input.backend, stopReason: input.stopReason,
-        text: input.text, transcript: input.transcript, ...(input.usage === undefined ? {} : { usage: input.usage }),
+        text: input.text, transcript: input.transcript, ...(input.usage === undefined ? {} : { usage: input.usage }), ...(input.tookMs === undefined ? {} : { tookMs: input.tookMs }),
       };
     case "routine":
       if (opts.kind === "side-thread") {

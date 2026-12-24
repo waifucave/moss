@@ -73,7 +73,9 @@ export type SessionView = {
   archivedWhy?: string;
   pinned?: boolean;
   transcript?: "short" | "all";
+  pins?: number;
   unread?: true;
+  seen?: number;
   awake?: true;
   turnTokens?: number;
   startedBy?: {
@@ -93,6 +95,7 @@ export type SessionView = {
   waiting?: {
     tasks: number;
     children: number;
+    app?: string;
   };
   subagents?: {
     id: string;

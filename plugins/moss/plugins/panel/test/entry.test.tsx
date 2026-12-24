@@ -249,6 +249,25 @@ describe("the session column", () => {
     expect(screen.getByRole("alert").textContent).toBe("notes.md isn't there any more.");
   });
 
+  test("the answers pinned in the session: a press goes to one, the cross takes its pin off; read again when they change; none, no section", async () => {
+    let pins = [{ seq: 4, at: 1, text: "Oak, from the north." }, { seq: 9, at: 2, text: "Three legs." }];
+    const went: number[] = [];
+    const { of, say } = mount(() => <SessionColumn props={{ session: "code-1", sessionKind: "coding", onShowMessage: (seq) => went.push(seq) }} />, [{ ...SESSIONS[0]!, pins: 1 }], {
+      "session.pins": () => ({ pins }), "session.pin": ({ seq }) => { pins = pins.filter((p) => p.seq !== seq); return { ok: true }; },
+    });
+    await act(() => settle());
+    const shown = () => [...document.querySelectorAll(".cl-session__pin .cl-session__name")].map((e) => e.textContent);
+    expect(shown()).toEqual(["Oak, from the north.", "Three legs."]);
+    fireEvent.click(screen.getByRole("button", { name: "Three legs." }));
+    expect(went).toEqual([9]);
+    fireEvent.click(screen.getByRole("button", { name: "Unpin: Oak, from the north." }));
+    expect(of("session.pin")).toEqual([{ id: "code-1", seq: 4, on: false }]);
+    await say({ ...SESSIONS[0]!, pins: 2 });
+    expect(shown()).toEqual(["Three legs."]);
+    await say({ ...SESSIONS[0]! });
+    expect([shown(), screen.queryByText("Pinned")]).toEqual([[], null]);
+  });
+
   test("a connector is turned off for this session, and its environment is kept awake for it", async () => {
     const off = new Set<string>();
     const { of, say } = mount(() => <SessionColumn props={{ session: "code-1", sessionKind: "coding" }} />, SESSIONS, {

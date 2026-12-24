@@ -488,10 +488,12 @@ export interface IpcHooks {
   /** One key press or click of the user's the main process saw land IN THE CALLER'S OWN FRAME (`frameId`), spent (the
    *  SendGate's `takeIn`, F2): a press in another frame of the window is not the caller's, and is left unspent. */
   takeGesture(windowId: number, frameId: string, arrived?: number): boolean;
+  /** Whether this watch of a screen is the one the person's press in the floating picture just brought back (float/): once, and no other screen. */
+  watchAgain?(params: unknown): boolean;
   /** Waits (briefly) until the window's latest press knows which frame it landed in (a click asks the frames under the
    *  pointer a moment after it), so `takeGesture` can tell. */
   settleGesture?(windowId: number): Promise<void>;
-  /** A visible part subscribed to the `browser` area (on) or unsubscribed (off): the app unsubscribes its plugin's
+  /** A visible part asks for the `browser` area (on), or unsubscribed or was refused (off): the app unsubscribes its plugin's
    *  connection when the last such part goes (browser-calls.ts `BrowserAreaFrames`). */
   browserArea?(pluginId: string, mount: string, on: boolean): void;
   /** A watch opened on a `browser.*` call: its values go only to the plugin's visible documents. */
@@ -881,7 +883,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       ...(hooks.openLink ? { openLink: (url: string) => hooks.openLink!(pluginId, url) } : {}),
       // The key press or click must have come to THIS frame: its own transient activation (read in the preload) AND a press the
       // main process saw land in this frame (F2); a refused call spends nobody's gesture.
-      takeGesture: press,
+      takeGesture: (w: number) => press(w) || (method === "screen.remote.watch" && hooks.watchAgain?.(a.params) === true),
       request: hooks.treeRequest,
       // A session a part started (the person's own press) is shown: the window takes the session's tab (spec revision 20, §9.5).
       openSession: (windowId: number, session: string) => runtime.rootPartMessage(windowId, { type: "shell-act", act: { kind: "go", target: { session } } }),
@@ -891,7 +893,11 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
         // The `browser` area, by the visible part that asked for it (a background part's ask was refused above).
         const areas = (a.params as { areas?: unknown } | undefined)?.areas;
         if ((method === "events.subscribe" || method === "events.unsubscribe") && Array.isArray(areas) && areas.includes("browser")) {
-          void got.then(() => hooks.browserArea?.(pluginId, mount, method === "events.subscribe"), () => undefined);
+          // Counted from its ask on, and no longer when that was refused: a part leaving meanwhile doesn't end what this one asked for.
+          if (method === "events.subscribe") {
+            hooks.browserArea?.(pluginId, mount, true);
+            void got.catch(() => hooks.browserArea?.(pluginId, mount, false));
+          } else void got.then(() => hooks.browserArea?.(pluginId, mount, false), () => undefined);
         }
         if (reach.kind !== "none") void got.then((r) => hooks.noteBrowserResult?.(mount, method, a.params, r), () => undefined);
         const watched = (a.params as { call?: unknown } | undefined)?.call;

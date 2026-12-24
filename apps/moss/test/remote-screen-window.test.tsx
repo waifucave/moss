@@ -6,7 +6,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { RELAY_NOTICE } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { SCREEN_RELAY_NOTICE } from "@waifucave/moss-protocol";
-import type { RemoteDisplay, RemoteScreenPort, RemoteWatch } from "../src/shared/remote-screen";
+import type { RemoteDisplay, RemoteScreenPort, RemoteWatch } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import type { BotRow } from "../src/shared/view";
 import type { PanelTabs } from "../../../plugins/moss/plugins/shell/client/panel-tabs";
 
@@ -24,7 +24,7 @@ const { act, render, fireEvent, cleanup } = await import("@testing-library/react
 const { createElement: h, Fragment, useCallback, useState } = await import("react");
 const { EnvironmentScreen, HostSlot } = await import("../src/window/panel/EnvironmentScreen");
 const { SidePanel } = await import("../src/window/panel/SidePanel");
-const { remoteScreenPort, startRemoteView } = await import("../src/window/panel/remote-view");
+const { remoteScreenPort, startRemoteView } = await import("@waifucave/moss-plugin-sdk/screen-viewer");
 afterEach(() => cleanup());
 
 const DISPLAY: RemoteDisplay = { id: 1, x: 0, y: 0, width: 1440, height: 900, pixelWidth: 2880, pixelHeight: 1800, scale: 2, main: true };

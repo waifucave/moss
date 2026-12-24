@@ -2964,7 +2964,8 @@
               "session.servers",
               "session.points",
               "session.pointLook",
-              "session.goBack"
+              "session.goBack",
+              "session.openPage"
             ]
           },
           "params": {
