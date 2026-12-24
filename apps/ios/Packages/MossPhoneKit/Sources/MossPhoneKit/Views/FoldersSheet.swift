@@ -42,12 +42,14 @@ struct FoldersSheet: View {
                     }
                 } else { ProgressView().frame(maxWidth: .infinity) }
             }
-            .disabled(model.busy)
+            .scrollContentBackground(.hidden).disabled(model.busy)
             .navigationTitle("Folders").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .tint(.primary)
         .presentationDetents([.medium, .large])
+        // Its words stand over a conversation: a bright bubble doesn't shine through them.
+        .presentationBackground(Color(uiColor: .secondarySystemBackground))
         .task { await model.load() }
         .accessibilityIdentifier("folders-sheet")
     }
