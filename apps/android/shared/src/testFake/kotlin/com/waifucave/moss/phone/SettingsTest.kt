@@ -250,7 +250,7 @@ class SettingsUiTest {
         compose.waitForIdle()
         compose.onNodeWithText(m.olderMossLine).assertIsDisplayed()
         assertTrue(compose.onAllNodesWithText("This phone").fetchSemanticsNodes().isNotEmpty())
-        compose.onNodeWithText("This phone").performClick()
-        compose.onNodeWithText("About").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("About MOSS").performClick()
+        compose.onNodeWithText("Version").assertIsDisplayed()
     }
 }

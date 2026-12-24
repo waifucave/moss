@@ -258,7 +258,7 @@ val PICTURES = listOf(
     moss("59-settings-account", FakeLaunch.of(Screen.settings), press = "Account"),
     moss("13-settings", FakeLaunch.of(Screen.settings)),
     // Which app this is: the version, the build, when it was built and from which commit.
-    moss("61-settings-version", FakeLaunch.of(Screen.settings), press = "This phone").copy(path = listOf("settings-built")),
+    moss("61-settings-version", FakeLaunch.of(Screen.settings), press = "About MOSS").copy(path = listOf("settings-built")),
     moss("14-unpair-confirm", FakeLaunch.of(Screen.settings, confirmUnpair = true)),
     moss("15-new-bot", FakeLaunch.of(Screen.newBot, scenario = Scenario.quiet, newBotName = "Hazel")),
     moss("16-pair-scan", FakeLaunch.of(Screen.pairScan)),
@@ -312,8 +312,10 @@ val PICTURES = listOf(
     moss("48-colours-text", FakeLaunch.of(Screen.conversation, scenario = Scenario.cardColours, scrollTo = "x2")),
     moss("40-approvals", FakeLaunch.of(Screen.conversation, scenario = Scenario.approvals)),
     moss("41-delivery", FakeLaunch.of(Screen.conversation, scenario = Scenario.delivery)),
-    moss("42-notices-row", FakeLaunch.of(Screen.search, scenario = Scenario.notices), waitFor = "Notices"),
-    moss("43-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Dismiss all"),
+    moss("43-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Notifications"),
+    moss("notifications", FakeLaunch.of(Screen.notices), waitFor = "Notifications"),
+    moss("notifications-largest", FakeLaunch.of(Screen.notices), fontScale = 2f, waitFor = "Notifications"),
+    moss("settings-largest", FakeLaunch.of(Screen.settings), fontScale = 2f),
     // Scrolled under the conversation's top at the largest text (the bot's face and name; a session's title and agent).
     moss("44-visual-trip-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.visualReply, scrollTo = "v2"), fontScale = 2f),
     moss("45-conversation-largest", FakeLaunch.of(Screen.conversation), fontScale = 2f),
@@ -427,6 +429,7 @@ val PICTURES = listOf(
 } + listOf(
     moss("new-bot-task", FakeLaunch.of(Screen.newBot, scenario = Scenario.quiet, newBotName = "Cook")),
     moss("bot-instructions", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), press = "hold-face"),
+    moss("bot-memory", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), press = "hold-face"),
     moss("ink-rail", FakeLaunch.of(scenario = Scenario.multiHost), press = "Open the side panel"),
     moss("ink-chat", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper")),
 ) + SampleData.kindCards.keys.map { moss("kind-$it", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)) } + listOf("coral", "custom", "ink").flatMap { pin ->
@@ -701,7 +704,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.mainClock.advanceTimeBy(300)
                 }
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-                "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Routines", "Canvas", "Environments", "Chat", "Model, Kimi K3 Medium", "Approval level", "Agent, Claude Code" -> {
+                "About MOSS", "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Routines", "Canvas", "Environments", "Chat", "Model, Kimi K3 Medium", "Approval level", "Agent, Claude Code" -> {
                     // The page is there once the environment has answered, which idle doesn't wait for.
                     compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(it).fetchSemanticsNodes().isNotEmpty() }
                     compose.onNodeWithContentDescription(it).performClick()
@@ -712,6 +715,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         }
         if (picture.name == "moss-new-bot-task") compose.onNodeWithTag("new-bot-task").performTextInput("Plan our meals for the week and write the shopping list. We don't eat fish.")
         if (picture.name == "moss-bot-instructions") { compose.onNodeWithText("Instructions").performClick(); compose.waitForIdle() }
+        if (picture.name == "moss-bot-memory") { compose.onNodeWithText("Memory").performScrollTo().performClick(); compose.waitForIdle(); compose.onAllNodesWithTag("memory-file")[0].performClick(); compose.waitForIdle() }
         picture.path.forEach { tag ->
             if (tag == "hold-place") compose.onNodeWithTag("place-Library").performTouchInput { longClick() }
             else {

@@ -100,7 +100,7 @@ private fun BrowserMark(size: Dp) = Icon(MossIcon.Window.vector, null, tint = Mo
 @Composable
 internal fun AccessCard(
     card: Card, about: AccessAbout, icons: AppIcons?, busy: Boolean, note: CardNote?, onAnswer: (CardOption) -> Unit, onSettle: () -> Unit, modifier: Modifier,
-    wait: Long, waitKey: Any?, onScrolled: (Boolean, Boolean) -> Unit, refusal: String?, accent: String?, onOpened: () -> Unit, boxed: Boolean = false,
+    wait: Long, waitKey: Any?, onScrolled: (Boolean, Boolean) -> Unit, refusal: String?, accent: String?, onOpened: () -> Unit, boxed: Boolean = false, titled: Boolean = true,
 ) {
     val c = MossTheme.colors
     var more by remember(card.id, card.hash) { mutableStateOf(false) }
@@ -126,7 +126,7 @@ internal fun AccessCard(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             AppMark(icons?.icon(card.computer, card.accessRow), about.mark, about.letter)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(Sealed.visible(about.question), style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
+                if (titled) Text(Sealed.visible(about.question), style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
                 about.does?.let { Text(Sealed.visible(it), style = MossType.chat, color = c.text) }
                 for (line in if (about.does == null) about.lines else about.open) Text(Sealed.visible(line), style = MossType.footnote, color = c.quiet)
             }

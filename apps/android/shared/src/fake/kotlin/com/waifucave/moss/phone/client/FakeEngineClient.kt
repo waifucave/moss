@@ -605,6 +605,8 @@ class FakeEngineClient(
 
     // Bots
 
+    override suspend fun memory(bot: String): List<com.waifucave.moss.phone.model.BotMemoryFile> { maybeFail(); return SampleData.memory.map { it.first } }
+    override suspend fun memoryText(bot: String, path: String): String { maybeFail(); return SampleData.memory.first { it.first.path == path }.second }
     /** Environments that can't be asked for their routines now. */
     var routinesAway = emptyList<String>()
     override suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing {

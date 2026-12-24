@@ -139,6 +139,11 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null },
         )
     }
+    /** What a bot remembers, read only. */
+    suspend fun memory(bot: String): List<BotMemoryFile> = call("memory.list", p("bot" to bot))["entries"].arr().take(500).mapNotNull { e ->
+        BotMemoryFile(e["path"].str() ?: return@mapNotNull null, e["modifiedAt"].long() ?: 0)
+    }
+    suspend fun memoryText(bot: String, path: String): String = clean(call("memory.read", p("bot" to bot, "path" to path))["text"].str().orEmpty().take(100_000))
     suspend fun act(id: String, act: BoxAct): String? = when (act) {
         is BoxAct.TakeBack -> call("session.takeBack", p("id" to id, "seq" to act.seq))["text"].str()
         is BoxAct.SendNow -> { call("session.sendWaiting", p("id" to id, "seq" to act.seq)); null }

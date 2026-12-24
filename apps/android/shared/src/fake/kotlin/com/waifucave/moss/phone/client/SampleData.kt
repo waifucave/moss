@@ -438,6 +438,12 @@ object SampleData {
                 "source" to SealedValue.Text("From the folder you picked"), wantedByLuna),
             options = approveOrDeny, say = CardSay("Turn on this plugin?", mapOf("title" to "Request", "what" to "What it asks", "source" to "From", "reason" to "Why"), said = setOf("title"))),
     )
+    /** What a bot remembers, with the words. */
+    val memory = listOf(
+        com.waifucave.moss.phone.model.BotMemoryFile("about-you.md", ago(3_600)) to "Prefers short answers. Up at seven, no messages after ten in the evening.",
+        com.waifucave.moss.phone.model.BotMemoryFile("people.md", ago(260_000)) to "Jo likes window seats. Kim is vegetarian. The book club meets every other Thursday.",
+        com.waifucave.moss.phone.model.BotMemoryFile("release-checklist.md", ago(7_200)) to "Run the checks first. Write the notes before the build. Never on a Friday evening.",
+    )
     /** Agents that bots started: the iPhone's own sample. */
     val botAgents: List<SessionRow> = listOf(
         SessionRow("a1", bot = "luna", computer = computerName, title = "Read the receipts into one table", status = SessionStatus.prompting, startedAt = ago(1800), updatedAt = ago(20), backend = "claude-code"),

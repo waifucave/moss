@@ -268,8 +268,10 @@ fun CardView(
     onOpened: () -> Unit = {},
     /** It stands in the message box ([PermissionBox]), whose ground it wears. */
     boxed: Boolean = false,
+    /** False: its title stands whole in the line right over it ([NotificationsPage]). */
+    titled: Boolean = true,
 ) {
-    card.about()?.let { return AccessCard(card, it, icons, busy, note, onAnswer, onSettle, modifier, wait, waitKey, onScrolled, refusal, accent, onOpened, boxed) }
+    card.about()?.let { return AccessCard(card, it, icons, busy, note, onAnswer, onSettle, modifier, wait, waitKey, onScrolled, refusal, accent, onOpened, boxed, titled) }
     val c = MossTheme.colors
     var everything by remember(card.id, card.hash) { mutableStateOf(false) }
     val behind = remember(card) { card.behind() }
@@ -327,7 +329,7 @@ fun CardView(
     }
     Column(if (boxed) modifier.fillMaxWidth() else modifier.fillMaxWidth().cardSurface(c).padding(14.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(Sealed.visible(card.heading()), style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
+            if (titled) Text(Sealed.visible(card.heading()), style = MossType.title, color = c.text, modifier = Modifier.semantics { heading() })
             card.say?.line?.let { Text(Sealed.visible(it), style = MossType.chat, color = c.text) }
             for (name in card.headLines()) Text(Sealed.visible((card.fields[name] as SealedValue.Text).text), style = MossType.chat, color = c.text)
         }

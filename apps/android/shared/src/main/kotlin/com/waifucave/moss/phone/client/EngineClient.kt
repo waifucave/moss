@@ -58,6 +58,9 @@ interface EngineClient {
         return page.messages to if (page.hasMore) page.messages.firstOrNull()?.at else null
     }
     suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing
+    /** What a bot remembers, read only: its files, and the words of one. */
+    suspend fun memory(bot: String): List<com.waifucave.moss.phone.model.BotMemoryFile> = emptyList()
+    suspend fun memoryText(bot: String, path: String): String = ""
     suspend fun botActivity(): List<BotActivity> = emptyList()
     suspend fun bots(): List<Bot>
     suspend fun botSummaries(): List<BotSummary>

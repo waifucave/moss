@@ -165,7 +165,7 @@ private fun panelColor() = MossTheme.colors.background
 
 /** MOSS's side panel: a touch greyer than the page it lies over. */
 @Composable
-private fun drawerColor() = MossTheme.colors.text.copy(alpha = 0.035f).compositeOver(MossTheme.colors.background)
+internal fun drawerColor() = MossTheme.colors.text.copy(alpha = 0.035f).compositeOver(MossTheme.colors.background)
 
 /** A bot in the person's hand: the list as it stood, the finger, and where the bot would land. Pixels down the panel's list. */
 private data class HeldBot(val id: String, val from: Int, val places: RailPlaces, val ids: List<String>, val grip: Float, val start: Float,

@@ -1,0 +1,111 @@
+package com.waifucave.moss.phone.ui
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.dp
+import com.waifucave.moss.phone.model.Bot
+import com.waifucave.moss.phone.model.Card
+import com.waifucave.moss.phone.model.NoticeWords
+import com.waifucave.moss.phone.model.Sealed
+import com.waifucave.moss.phone.vm.CardNote
+import com.waifucave.moss.phone.vm.CardsModel
+import com.waifucave.moss.phone.vm.NoticesModel
+import kotlinx.coroutines.launch
+
+/**
+ * Behind MOSS's bell: what waits for the person, then what MOSS has to say, a line each. A press opens a line in place: the whole of its title,
+ * what it is about, and its answers. One is open at a time.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (Card) -> Bot?, who: (Card) -> String, accent: (Card) -> String?, opens: Boolean = false, onDone: () -> Unit) {
+    val c = MossTheme.colors
+    val scope = rememberCoroutineScope()
+    val still = LocalStill.current || animationsOff()
+    var open by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(cards) { cards.run() }
+    // Opening the list marks what MOSS says as seen, also what comes while it is open.
+    LaunchedEffect(notices, notices.notices.size) { notices.openedList() }
+    if (opens) LaunchedEffect(cards.loaded) { if (open == null) open = cards.cards.firstOrNull()?.let { "card-" + it.id } }
+    val ground = drawerColor()
+    Scaffold(containerColor = ground, topBar = {
+        CenterAlignedTopAppBar(modifier = Modifier.softTop(ground), title = { Text("Notifications", style = MossType.title, color = c.text) },
+            navigationIcon = { Box(Modifier.padding(start = 8.dp)) { RoundButton(MossIcon.Close.vector, "Close", onClick = onDone) } },
+            colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent))
+    }) { pad ->
+        if (!cards.loaded) { Loading { cards.load() }; return@Scaffold }
+        if (cards.cards.isEmpty() && notices.notices.isEmpty() && !cards.loadFailed) { EmptyPage("When a bot needs your answer, it shows up here."); return@Scaffold }
+        LazyColumn(Modifier.fillMaxSize().testTag("notifications"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 8.dp, bottom = pad.calculateBottomPadding() + 24.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (cards.loadFailed) item { UnreachableNotice(null, null, { scope.launch { cards.load() } }, Modifier.notificationGround().padding(14.dp)) }
+            // In the order they came: a new one never moves the list under the person's finger.
+            items(cards.cards, key = { "card-" + it.id }) { card ->
+                val id = "card-" + card.id; val whose = bot(card)
+                NotificationLine(id, Sealed.visible(card.about()?.question ?: card.heading()), whose?.name ?: who(card), open == id, still, { open = if (open == id) null else id },
+                    sign = { if (whose != null) BotFace(whose.name, whose.face, size = 30.dp) else NotificationSign(MossIcon.Hand) }) {
+                    CardView(card, card.id in cards.answering, cards.note(card),
+                        onAnswer = { o -> scope.launch { cards.answer(card, o) } },
+                        onSettle = { if (cards.note(card) == CardNote.failed) cards.clearFailure(card) else cards.dismiss(card) },
+                        changed = card.id in cards.changed, wait = cards.waitLeft(card), waitKey = cards.armedAt[card.id], onOpen = { f -> cards.open(card, f) },
+                        onScrolled = { o, e -> cards.scrolled(card, o, e) }, refusal = cards.refusals[card.id],
+                        ticked = { cards.isTicked(it, card) }, onTick = { cards.toggle(it, card) },
+                        boxesSeen = cards.boxesSeen[card.id + "#" + card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, card) }, accent = accent(card), icons = cards.icons, boxed = true, titled = false)
+                }
+            }
+            items(notices.notices, key = { "notice-" + it.id }) { n ->
+                val id = "notice-" + n.id
+                NotificationLine(id, n.text, "MOSS", open == id, still, { open = if (open == id) null else id }, sign = { NotificationSign(MossIcon.Info) }) {
+                    n.detail?.let { Text(it, style = MossType.line, color = c.quiet, modifier = Modifier.padding(bottom = 12.dp)) }
+                    FilledTonalButton({ scope.launch { notices.dismiss(n.id) } }, Modifier.fillMaxWidth(), colors = answerColours(null, true)) { Text(NoticeWords.dismiss, style = MossType.chat) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Modifier.notificationGround(): Modifier = fillMaxWidth().clip(BUBBLE_SHAPE).background(MossTheme.colors.cardGround).bubbleRim()
+
+/** One line: whose it is, what it is, and an arrow. Open, the whole of its title, and the rest under it. */
+@Composable
+private fun NotificationLine(id: String, title: String, whose: String, open: Boolean, still: Boolean, press: () -> Unit, sign: @Composable () -> Unit, more: @Composable ColumnScope.() -> Unit) {
+    val c = MossTheme.colors
+    val turn by animateFloatAsState(if (open) 180f else 0f, if (still) snap() else tween(300), label = "notification")
+    Column(Modifier.notificationGround().then(if (still) Modifier else Modifier.animateContentSize(tween(300)))) {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = press).semantics(mergeDescendants = true) { contentDescription = "$whose: $title"; stateDescription = if (open) "Open" else "Closed" }
+            .heightIn(min = 56.dp).padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp).testTag(id), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { sign() }
+            Spacer(Modifier.width(12.dp))
+            if (open) Text(title, Modifier.weight(1f), style = MossType.chat, color = c.text) else FadingText(title, MossType.chat, c.text, Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
+            Icon(MossIcon.ChevronDown.vector, null, Modifier.size(18.dp).rotate(turn), tint = c.quiet)
+        }
+        if (open) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), content = more)
+    }
+}
+
+@Composable
+private fun NotificationSign(icon: MossIcon) {
+    val c = MossTheme.colors
+    Box(Modifier.size(32.dp).background(c.softButton, CircleShape), contentAlignment = Alignment.Center) { Icon(icon.vector, null, Modifier.size(20.dp), tint = c.quiet) }
+}

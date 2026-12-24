@@ -132,14 +132,14 @@ private fun Chip(name: String, off: () -> Unit) {
 
 /** The search where the message box stands in a chat. */
 @Composable
-internal fun FootSearch(query: String, prompt: String, modifier: Modifier = Modifier, focus: androidx.compose.ui.focus.FocusRequester? = null, change: (String) -> Unit) {
+internal fun FootSearch(query: String, prompt: String, modifier: Modifier = Modifier, focus: androidx.compose.ui.focus.FocusRequester? = null, tag: String = "panel-search", change: (String) -> Unit) {
     val c = MossTheme.colors
     Row(modifier.heightIn(min = 48.dp).shadowed().clip(CircleShape).background(c.messageBox).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(MossIcon.Search.vector, null, Modifier.size(22.dp), tint = c.text)
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) FadingText(prompt, MossType.chat, c.quiet)
-            BasicTextField(query, change, Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).testTag("panel-search").semantics { contentDescription = prompt }, singleLine = true, textStyle = MossType.chat.copy(color = c.text), cursorBrush = SolidColor(c.text))
+            BasicTextField(query, change, Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).testTag(tag).semantics { contentDescription = prompt }, singleLine = true, textStyle = MossType.chat.copy(color = c.text), cursorBrush = SolidColor(c.text))
         }
         if (query.isNotEmpty()) IconButton({ change("") }) { Icon(MossIcon.Close.vector, "Clear search", Modifier.size(18.dp), tint = c.quiet) } else Spacer(Modifier.width(10.dp))
     }

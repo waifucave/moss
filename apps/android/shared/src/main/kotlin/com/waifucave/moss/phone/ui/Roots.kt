@@ -174,7 +174,6 @@ sealed class MossDest {
     data object Settings : MossDest()
     data class Browser(val model: TabWatchModel) : MossDest()
     data object Screen : MossDest()
-    data object Notices : MossDest()
 }
 
 /**
@@ -302,7 +301,7 @@ fun MossApp(
                             when (launch.screen) {
                                 AppLaunch.Screen.conversation -> sample?.bots?.firstOrNull { it.id == (launch.openID ?: "alpha") }?.let { s.add(MossDest.Conversation(it)) }
                                 AppLaunch.Screen.cards -> s.add(MossDest.NeedsYou)
-                                AppLaunch.Screen.notices -> s.add(MossDest.Notices)
+                                AppLaunch.Screen.notices -> s.add(MossDest.NeedsYou)
                                 AppLaunch.Screen.settings -> s.add(MossDest.Settings)
                                 AppLaunch.Screen.screenDisplays, AppLaunch.Screen.screenWatch -> { s.add(MossDest.Settings); s.add(MossDest.Screen) }
                                 AppLaunch.Screen.browser -> {
@@ -369,9 +368,8 @@ fun MossApp(
                                 botSettings = { stack.add(MossDest.Preferences(it)) },
                                 onSettings = { reopenSettings = true; stack.add(MossDest.Settings) }, onBell = { stack.add(MossDest.NeedsYou) },
                                 onNew = { showNewBot = true }, onOpen = { pick(it, null) }, onMatch = ::pick,
-                                notices = notices, onNotices = { stack.add(MossDest.Notices) })
+                                notices = notices, onNotices = { stack.add(MossDest.NeedsYou) })
                             }
-                            MossDest.Notices -> NoticesScreen(notices) { stack.removeAt(stack.lastIndex) }
                             is MossDest.Conversation -> {
                                 val model = remember(dest) {
                                     ConversationModel(ConversationModel.Source.OfBot(dest.bot), client, autoSend = sample?.sendsOnOpen, hostID = hostID, draftStore = draftStore)
@@ -407,7 +405,7 @@ fun MossApp(
                                                     privateClient = client,
                                                     botRow = bots.rows.firstOrNull { it.id == dest.bot.id },
                                                     onBotSettings = { stack.add(MossDest.Preferences(it)) },
-                                                    onBell = { stack.add(if (cards.waitingCount > 0) MossDest.NeedsYou else MossDest.Notices) },
+                                                    onBell = { stack.add(MossDest.NeedsYou) },
                                                     onBrowser = { stack.add(MossDest.Browser(it)) })
                                             }
                                         }
@@ -415,9 +413,8 @@ fun MossApp(
                                 }
                             }
                             is MossDest.Browser -> TabWatchScreen(dest.model) { stack.removeAt(stack.lastIndex) }
-                            MossDest.NeedsYou -> NeedsYouScreen(cards, owners::of, accent = owners::accent) {
-                                stack.removeAt(stack.lastIndex)
-                            }
+                            MossDest.NeedsYou -> NotificationsPage(cards, notices, { card -> card.bot?.let { id -> bots.rows.firstOrNull { it.id == id }?.bot } }, owners::of, owners::accent,
+                                opens = launch.screen == AppLaunch.Screen.cards) { stack.removeAt(stack.lastIndex) }
                             is MossDest.Preferences -> SettingsScreen(
                                 model = remember(dest.bot.id) { SettingsModel(client, appVersion(context), PhoneApp.moss, dest.bot, bots::savedLook) },
                                 appName = "MOSS", bot = bots.rows.firstOrNull { it.id == dest.bot.id }?.bot ?: dest.bot,
