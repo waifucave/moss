@@ -32,6 +32,10 @@ import type { NextLevel } from "../card-extras";
 const onceOf = (label: string, look: SealedLook | undefined, option: { kind: string; remember?: string }): string =>
   label === "Approve" && option.kind === "approve" && option.remember === undefined && (look === "compact" || look === "split" || look === "key") ? "Allow once" : label;
 
+/** The cards with a plugin's files to read: a new plugin's OK and an update's. A connector's OK names no plugin: it is an address, with no files. */
+const reviewable = (card: Pick<SealedCard, "kind" | "pluginId" | "change">): boolean =>
+  (card.kind === "plugin-ok" && card.pluginId !== undefined) || (card.kind === "change" && card.change === "plugin-update");
+
 const isLook = (look: string | undefined): look is SealedLook => (SEALED_LOOKS as readonly (string | undefined)[]).includes(look);
 import { homedir } from "node:os";
 import { sealHeaders } from "./documents";
@@ -1561,7 +1565,7 @@ export class UiRuntime {
     const card = this.sealed?.get(cardId);
     if (card === undefined) return false;
     if (!this.#mayPlace(part.plugin, card)) throw new LayerError("opening a card's page takes a card of this plugin's own tools, or the approvals.all capability");
-    if (card.kind !== "plugin-ok" && !(card.kind === "change" && card.change === "plugin-update")) return false;
+    if (!reviewable(card)) return false;
     return (await this.onCardPage?.(cardId)) ?? false;
   }
 
@@ -1767,7 +1771,7 @@ export class UiRuntime {
     if (element === "own") {
       const summary = this.summaryOf(card);
       const always = this.alwaysOf(card);
-      return ownCardPage({ cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(card.kind === "plugin-ok" || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
+      return ownCardPage({ cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(reviewable(card) ? { reviewable: true } : {}), ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}) });
     }
     return undefined;
   }
