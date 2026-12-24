@@ -76,6 +76,12 @@ describe("the canvas stylesheet", () => {
     expect([of(".cv-projects__open", "font-size"), of(".cv-projects__state", "font-size")]).toEqual(["var(--moss-font-size-control)", "var(--moss-font-size-label)"]);
   });
 
+  test("a new project's window: its labels 14, what is optional 13, its box's names 15, its buttons 10 beside their words", () => {
+    const of = (prelude: string, property: string) => rules.filter((r) => r.context.length === 0 && r.prelude === prelude).flatMap((r) => r.declarations).filter((d) => d.property === property).pop()?.value;
+    expect([of(".cv-project__label", "font-size"), of(".cv-project__label small,\n.cv-project__suggested", "font-size"), of(".cv-project__context :is(.cv-start__pill, .cv-project__offer, .cv-project__folder)", "font-size")]).toEqual(["var(--moss-font-size-control)", "var(--moss-font-size-label)", "var(--moss-font-size-body)"]);
+    expect([of(".cv-project__button", "padding"), of(".cv-project__button", "height"), of(".cv-project__context", "border-radius")]).toEqual(["0 10px", "28px", "11px"]);
+  });
+
   test("the room a block feels the cursor in lies under every block's card, so a press on a block close to another is that block's own", () => {
     const of = (prelude: string, property: string) => rules.find((r) => r.context.length === 0 && r.prelude === prelude)?.declarations.find((d) => d.property === property)?.value;
     // A block is no layer of its own: its card is one, above the "near" area of any other.

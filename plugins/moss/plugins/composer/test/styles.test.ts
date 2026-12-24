@@ -61,6 +61,15 @@ describe("the box, as measured in the look reference (points)", () => {
     expect(px(decl(".cl-composer__under", "padding"))).toEqual([2, 7, 6, 6]);
   });
 
+  test("the context card: 14 for its name and what is used, 13 under them, its lists 6 apart, a corner of 12", () => {
+    expect([decl(".cl-composer__context", "font-size"), decl(".cl-composer__context", "border-radius"), decl(".cl-composer__context-scroll", "gap"), decl(".cl-composer__context-scroll", "padding")]).toEqual(["var(--moss-font-size-label)", "var(--moss-radius-large)", "6px", "9px 16px 4px"]);
+    expect([decl(".cl-composer__context-part", "grid-template-columns"), decl(".cl-composer__context-compact", "height"), decl(".cl-composer__context-sizes", "width")]).toEqual(["10px 1fr auto 47px", "24px", "207px"]);
+  });
+
+  test("the slash menu: what a row is set to in 12, its second menu as wide as its longest name, 240 to 430", () => {
+    expect([decl(".cl-slash__value", "font-size"), decl(".cl-menu.cl-slash__second", "width"), decl(".cl-menu.cl-slash__second", "min-width")]).toEqual(["var(--moss-font-size-caption)", "max-content", "240px"]);
+  });
+
   test("a small button and the level's box have the small corner", () => {
     for (const s of [".cl-composer__level[data-own]", ".cl-composer__context-compact"]) expect([s, decl(s, "border-radius")]).toEqual([s, "var(--cl-small-button-radius, var(--moss-radius-small))"]);
   });

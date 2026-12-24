@@ -558,8 +558,9 @@
 
 .cl-languages__search {
   height: 30px;
+  padding: 0 13px;
   /* A step lighter than the window in the dark, darker in the light. */
-  background: color-mix(in srgb, var(--moss-color-text) 5%, transparent);
+  background: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
 }
 
 .cl-languages__grid {
@@ -575,13 +576,17 @@
 .cl-languages__option {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
   align-items: center;
+  row-gap: 2px;
   min-height: 53px;
   padding: 6px 8px 6px var(--moss-space-m);
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
   color: var(--moss-color-text);
+  font-size: var(--moss-font-size-control);
+  line-height: var(--moss-font-line-tight);
   text-align: left;
   cursor: pointer;
 }
@@ -606,7 +611,7 @@
 
 .cl-languages__name {
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-control);
+  font-size: var(--moss-font-size-label);
 }
 
 .cl-languages__check {

@@ -271,12 +271,10 @@
   background: var(--moss-color-surface);
 }
 
-.cl-page.cv-projects {
-  font-size: var(--moss-font-size-body);
-}
-
 .cv-project .cl-over__body {
   gap: 8px;
+  padding-top: 21px;
+  padding-bottom: 28px;
 }
 
 .cv-project .cl-over__foot {
@@ -293,11 +291,15 @@
   font: inherit;
 }
 
+.cv-project__text {
+  font-size: var(--moss-font-size-control);
+}
+
 .cv-project__name {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   height: 40px;
   padding: 0 10px 0 5px;
 }
@@ -340,25 +342,27 @@
 }
 
 .cv-project__label {
+  margin-bottom: 2px;
   color: var(--moss-color-text);
+  font-size: var(--moss-font-size-control);
 }
 
 .cv-project .cl-over__body > .cv-project__label:not(:first-child),
 .cv-project .cl-over__body > .cv-project__context {
-  margin-top: 16px;
+  margin-top: 20px;
 }
 
 .cv-project__label small,
 .cv-project__suggested {
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-control);
+  font-size: var(--moss-font-size-label);
 }
 
 /* What the project may use: a box of rows, thin lines between them, and what could join them under it. */
 .cv-project__context {
-  padding: 10px 14px;
+  padding: 4px 14px 13px;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: 12px;
+  border-radius: 11px;
 }
 
 .cv-project__context > .cv-project__label {
@@ -366,12 +370,13 @@
   align-items: center;
   justify-content: space-between;
   min-height: 32px;
+  margin: 0;
 }
 
 .cv-project__suggested {
-  margin: 4px 0 0;
-  padding-top: 12px;
-  border-top: 1px solid var(--moss-color-hairline);
+  margin: 9px 0 0;
+  padding-top: 15px;
+  border-top: 1px solid light-dark(var(--moss-color-hairline), color-mix(in srgb, var(--moss-color-text) 10%, transparent));
 }
 
 .cv-project__looks {
@@ -426,8 +431,22 @@
   min-height: 41px;
 }
 
+.cv-project__context > .cv-project__label + .cv-project__folders {
+  margin-top: 2px;
+}
+
+.cv-project__context :is(.cv-start__pill, .cv-project__offer, .cv-project__folder) {
+  gap: 6px;
+  font-size: var(--moss-font-size-body);
+}
+
+/* The names stand 27 in. */
+.cv-project__context :is(.cv-start__pill, .cv-project__offer, .cv-project__folder) > svg:first-child {
+  margin-right: 5px;
+}
+
 .cv-project__context .cv-project__folders > li + li {
-  border-top: 1px solid var(--moss-color-hairline);
+  border-top: 1px solid light-dark(var(--moss-color-hairline), color-mix(in srgb, var(--moss-color-text) 10%, transparent));
 }
 
 .cv-project__folders .cv-start__pill {
@@ -480,10 +499,10 @@
   align-items: center;
   gap: 6px;
   height: 28px;
-  padding: 0 12px;
+  padding: 0 10px;
   border: none;
   border-radius: var(--cl-button-radius, var(--moss-radius-medium));
-  background: color-mix(in srgb, var(--moss-color-text) 12%, transparent);
+  background: color-mix(in srgb, var(--moss-color-text) 16%, transparent);
   color: var(--moss-color-text);
   font: inherit;
   font-size: var(--moss-font-size-control);

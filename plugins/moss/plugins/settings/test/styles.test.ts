@@ -60,6 +60,11 @@ describe("the settings stylesheet", () => {
     expect([of("[data-code-settings] .cl-settings__segmented", "padding"), of("[data-code-settings] .cl-settings__segment", "min-height"), of("[data-code-settings] .cl-settings__button", "padding"), of("[data-code-settings] .cl-settings__section > svg[data-moss-icon]", "width")]).toEqual(["0 1px", "28px", "0 9px", "20px"]);
   });
 
+  test("a language: its own name 14, the other under it 13, in a row of 53", () => {
+    const of = (selector: string, property: string) => parseCss(css).filter((r) => r.prelude === selector).flatMap((r) => r.declarations).filter((d) => d.property === property).pop()?.value;
+    expect([of(".cl-languages__option", "font-size"), of(".cl-languages__name", "font-size"), of(".cl-languages__option", "min-height"), of(".cl-languages__option", "row-gap")]).toEqual(["var(--moss-font-size-control)", "var(--moss-font-size-label)", "53px", "2px"]);
+  });
+
   test("animations stop for reduced motion", () => {
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
   });

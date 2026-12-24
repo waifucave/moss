@@ -994,7 +994,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         const scale = bar.offsetHeight > 0 ? b.height / bar.offsetHeight : 1;
         const line = b.bottom - scale;
         const f = story?.querySelector(".g-frame")?.getBoundingClientRect() ?? b;
-        const out = { has: true, top: p.top - b.top, bottom: line - p.bottom, scale, x: p.left - f.left + 4, y: (p.top + p.bottom) / 2 - f.top };
+        const out = { has: true, top: p.top - b.top, bottom: line - p.bottom, scale, x: p.left - f.left + 9, y: (p.top + p.bottom) / 2 - f.top };
         const title = pill.querySelector(".cl-tab__title");
         if (title) {
           const t = title.getBoundingClientRect();
@@ -1293,7 +1293,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     }
     if (tabsAt !== undefined) {
       // From the picture itself (device pixels): the rows of the window above the selected tab's shape, and the rows between its bottom and the bar's line,
-      // read down a column just inside the shape's left edge. They must be equal within one device pixel.
+      // read down a column where its corner of 8 has ended (in the corner the two ends are smoothed differently). They must be equal within one device pixel.
       const px = await page.evaluate(async ([b64, x, y, dpr]) => {
         const img = new Image();
         await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });

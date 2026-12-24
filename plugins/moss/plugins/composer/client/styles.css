@@ -341,21 +341,22 @@
   max-width: 100%;
   max-height: min(var(--cl-context-height, 760px), var(--cl-menu-room, 100vh - 170px));
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
+  border-radius: var(--moss-radius-large);
   outline: none;
   background: var(--moss-composer-background);
   color: var(--moss-color-text);
-  font-size: var(--moss-font-size-control);
+  /* Its name and how much is used are 14, everything under them 13; lists 6 apart. */
+  font-size: var(--moss-font-size-label);
 }
 
 .cl-composer__context-scroll {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   min-height: 0;
   overflow-y: auto;
-  padding: 10px 16px 6px;
+  padding: 9px 16px 4px;
 }
 
 .cl-composer__context-scroll > * {
@@ -371,7 +372,12 @@
 }
 
 .cl-composer__context-title {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
+}
+
+.cl-composer__context-title,
+.cl-composer__context-line {
+  font-size: var(--moss-font-size-control);
 }
 
 .cl-composer__context-line,
@@ -388,8 +394,8 @@
 
 .cl-composer__context-foot {
   flex: none;
-  min-height: 28px;
-  padding: 8px 16px 14px;
+  min-height: 24px;
+  padding: 8px 16px 16px;
 }
 
 .cl-composer__context-line > :last-child,
@@ -397,10 +403,19 @@
   color: var(--moss-color-text-muted);
 }
 
+.cl-composer__context-note {
+  line-height: 17px;
+}
+
+.cl-composer__context-at + .cl-composer__context-note {
+  margin-top: -2px;
+}
+
 .cl-composer__context-bar {
   display: flex;
   gap: 1px;
   height: 4px;
+  margin-top: -2px;
   overflow: hidden;
   border-radius: 2px;
   background: color-mix(in srgb, var(--moss-composer-text) 9%, transparent);
@@ -421,20 +436,20 @@
 }
 
 .cl-composer__context-parts[data-apart] {
-  margin-top: 20px;
+  margin-top: 18px;
 }
 
 /* A square of its colour in the bar, its name, its tokens, and its part of the whole. */
 .cl-composer__context-part {
   display: grid;
-  grid-template-columns: 10px 1fr auto 44px;
+  grid-template-columns: 10px 1fr auto 47px;
   gap: 0 8px;
   align-items: center;
   min-height: 24px;
 }
 
 .cl-composer__context-part > :nth-child(2) {
-  padding-left: 6px;
+  padding-left: 4px;
 }
 
 .cl-composer__context-part > :nth-child(n + 3) {
@@ -506,17 +521,26 @@
 
 .cl-composer__context-value {
   display: inline-flex;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
-  height: 25px;
-  margin-right: 2px;
-  padding: 0 7px;
+  height: 24px;
+  padding: 0 8px 0 6px;
   border: none;
-  border-radius: var(--moss-radius-medium);
+  border-radius: var(--moss-radius-small);
   background: transparent;
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+
+.cl-composer__context-value > svg[data-moss-icon] {
+  width: 16px;
+  height: 16px;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-composer__context .cl-composer__context-value > svg[data-moss-icon][width] path {
+  stroke-width: 1.8;
 }
 
 .cl-composer__context-value:hover,
@@ -528,11 +552,11 @@
   position: absolute;
   z-index: 1;
   right: 16px;
-  width: 219px;
+  width: 207px;
 }
 
 .cl-composer__context-sizes > .cl-menu__item {
-  min-height: 30px;
+  min-height: 28px;
 }
 
 .cl-composer__context-sizes > .cl-menu__item[aria-checked="true"] {
@@ -548,7 +572,7 @@
 .cl-composer__context-list {
   display: grid;
   grid-template-columns: 14px 1fr auto;
-  gap: 0 11px;
+  gap: 0 9px;
   align-items: center;
   min-height: 24px;
   padding: 0;
@@ -560,11 +584,21 @@
   cursor: pointer;
 }
 
+.cl-composer__context-list > svg[data-moss-icon] {
+  width: 12px;
+  height: 12px;
+  margin: 0 1px;
+}
+
+.cl-composer__context .cl-composer__context-list > svg[data-moss-icon][width] path {
+  stroke-width: 2.4;
+}
+
 .cl-composer__context-names {
   display: flex;
   flex-direction: column;
   margin: 0;
-  padding: 0 0 4px 25px;
+  padding: 0 0 4px 23px;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
   list-style: none;
@@ -580,7 +614,7 @@
 
 .cl-composer__context-compact {
   flex: none;
-  height: 25px;
+  height: 24px;
   padding: 0 8px;
   border: none;
   border-radius: var(--cl-small-button-radius, var(--moss-radius-small));
@@ -595,6 +629,7 @@
 }
 
 .cl-composer__context-compact[aria-disabled] {
+  background: color-mix(in srgb, var(--moss-composer-text) 7%, transparent);
   color: var(--moss-color-text-muted);
   cursor: default;
 }
@@ -839,7 +874,10 @@
 .cl-menu.cl-slash__second {
   bottom: calc(100% + var(--moss-space-xs));
   left: max(0px, min(262px, var(--cl-slash-room, 100vw) - 248px));
-  width: 240px;
+  /* As wide as its longest name, as long as the marked row's sentence keeps its 180 beside it. */
+  width: max-content;
+  min-width: 240px;
+  max-width: max(240px, min(430px, var(--cl-slash-room, 100vw) - 446px));
 }
 
 .cl-slash__scroll {
@@ -873,7 +911,7 @@
 }
 
 .cl-slash__value {
-  font-size: var(--moss-font-size-control);
+  font-size: var(--moss-font-size-caption);
 }
 
 /* More that way: the list goes soft under the menu's own ground. */
@@ -905,6 +943,9 @@
 }
 
 .cl-menu__note.cl-slash__foot {
+  box-sizing: border-box;
+  width: 0;
+  min-width: calc(100% - 12px);
   margin: 0 6px;
   padding-bottom: 8px;
 }

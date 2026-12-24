@@ -1,5 +1,5 @@
 /* A window over MOSS Code's window (WindowOver.tsx), measured from the owner's reference of 2026-12-22 (115, 147): the ground of the menus, a title of
-   19 in medium, what stands in it 24 from every side, and no line under the head. */
+   20 in medium, what stands in it 24 from every side, and no line under the head. */
 /* The dimmed ground it stands on, over the whole window and its sidebar, the search window's (search.css). Whoever opens the window draws it in .cl-window. */
 .cl-over-ground {
   position: absolute;
@@ -55,7 +55,7 @@
 .cl-over__title {
   min-width: 0;
   margin: 0;
-  font-size: 19px;
+  font-size: 20px;
   font-weight: var(--moss-font-weight-medium);
   overflow-wrap: anywhere;
 }
