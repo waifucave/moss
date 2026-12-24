@@ -4,10 +4,10 @@ import { IconCross, IconGauge } from "./icons";
 import { S } from "./strings";
 import type { ComposerPlanNote } from "./types";
 
-/** The hour alone on the same day; the day with it otherwise. */
+/** "at 11:00 PM" on the same day; the day with it otherwise. */
 export function resetsWhen(at: number, now: number): string {
   const d = new Date(at), hour = d.toLocaleString("en-US", { hour: "numeric", minute: "2-digit" });
-  return d.toDateString() === new Date(now).toDateString() ? hour : `${d.toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric" })}, ${hour}`;
+  return d.toDateString() === new Date(now).toDateString() ? `at ${hour}` : `${d.toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric" })}, ${hour}`;
 }
 
 export function PlanNote({ note, onOpen, onAway }: ComposerPlanNote) {

@@ -221,7 +221,7 @@ describe("following the bottom", () => {
 describe("summary lines and days (review items 10 and the run summary)", () => {
   test("past three kinds, the rest count as calls: \"…, and N more\"", () => {
     const calls = [call("Bash"), call("Edit"), call("Edit"), call("Read"), call("Grep"), call("Bash")];
-    expect(toolSentence(calls)).toBe("Ran 2 commands, made 2 edits, 2 more");
+    expect(toolSentence(calls)).toBe("Ran 2 commands, made 2 edits, and 2 more");
     expect(toolSentence([call("Bash"), call("Edit"), call("Read")])).toBe("Ran a command, made an edit, read a file");
     expect(toolSentence([call("Bash"), call("Edit"), call("Read"), call("Bash")])).toBe("Ran 2 commands, made an edit, read a file");
     expect(toolSentence([call("Bash")])).toBe("Ran a command");

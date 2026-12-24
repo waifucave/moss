@@ -36,6 +36,6 @@ test("put away, it stays away for its period unless it gets worse", () => {
 
 test("it says the hour when the plan begins anew today, and the day with it otherwise", () => {
   const at = (day: number, hour: number) => new Date(2026, 11, day, hour).getTime();
-  expect(resetsWhen(at(24, 23), at(24, 9)).replace(/\s/g, " ")).toBe("11:00 PM");
+  expect(resetsWhen(at(24, 23), at(24, 9)).replace(/\s/g, " ")).toBe("at 11:00 PM");
   expect(resetsWhen(at(29, 18), at(24, 9)).replace(/\s/g, " ")).toBe("Tue, Dec 29, 6:00 PM");
 });

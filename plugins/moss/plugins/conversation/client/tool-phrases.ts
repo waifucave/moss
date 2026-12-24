@@ -257,7 +257,7 @@ export function scriptAction({ name, status, callId, edits, does }: ToolCall): T
 export const sendsAgent = (call: Pick<ToolCall, "name" | "tool">): boolean => ["Agent", "Task"].includes(call.tool ?? call.name);
 
 /** The whole run as one summary line, first letter capitalized: "Ran 2 commands (1 stopped), edited 2 files,
- *  read a file"; past three kinds, the rest count as calls ("…, 3 more"). */
+ *  read a file"; past three kinds, the rest count as calls ("…, and 3 more"). */
 export function toolSentence(calls: readonly ToolCall[], full = false): string {
   const children = calls.length === 1 && !sendsAgent(calls[0]!) ? calls[0]?.children : undefined;
   if (children?.length) {
@@ -271,7 +271,7 @@ export function toolSentence(calls: readonly ToolCall[], full = false): string {
   const named = all.length > SUMMARY_FRAGMENTS ? all.slice(0, SUMMARY_FRAGMENTS - 1) : all;
   const parts = named.map((s) => (s.name === EDITED ? editsFragment(s.calls) : toolFragment(s.name, s.calls.length, s.form, full)) + (s.stopped > 0 ? ` (${s.stopped} stopped)` : ""));
   const rest = all.slice(named.length).reduce((n, s) => n + s.calls.length, 0);
-  if (rest > 0) parts.push(`${rest} more`);
+  if (rest > 0) parts.push(`and ${rest} more`);
   const sentence = parts.join(", ");
   return sentence.charAt(0).toUpperCase() + sentence.slice(1);
 }
