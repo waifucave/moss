@@ -64,7 +64,7 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
       // The desktop's own name for it is on the card (Mousepad's can be "Text Editor"); the row's id says which app it is.
       one(name, refusedOnce.asked, refusedOnce.text, row, /^Allow .+ to use .+\?$/);
       if (!(windows ? /notepad/i : /^opensky:org\.xfce\.mousepad$/).test(row)) fail(`${name}: the card is about ${row}`);
-      if (!/does not allow OpenSky/.test(refusedOnce.text)) fail(`${name} refused, js said: ${refusedOnce.text.slice(0, 300)}`);
+      if (!/does not allow you to use/.test(refusedOnce.text)) fail(`${name} refused, js said: ${refusedOnce.text.slice(0, 300)}`);
       const computer = (await rows()).computer;
       await ctx.rpc.request("settings.set", { computer, id: row, value: "ask" });
       const once = await answer(open, "once");
