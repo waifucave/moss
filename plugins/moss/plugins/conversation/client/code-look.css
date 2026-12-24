@@ -163,7 +163,85 @@
   display: none;
 }
 
-.cl-conv__column .cl-conv-user:not(:hover, :focus-within) .cl-conv-user__meta:not([data-always]) :is(time, .cl-conv-copy, .cl-conv-action),
+/* Which version of a message is shown: always there, since what followed another one is behind it. */
+.cl-conv-user__versions {
+  display: inline-flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.cl-conv__column .cl-conv-user__versions > .cl-conv-action:disabled {
+  color: color-mix(in srgb, var(--moss-color-text) 20%, transparent);
+}
+
+/* A message being written anew: as wide as the answers, on its own ground, with its two buttons under the words. */
+.cl-conv-user__edit {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 11.5px 12px 10px 16px;
+  border-radius: var(--moss-radius-large);
+  background: light-dark(var(--moss-color-control), var(--moss-color-raised));
+}
+
+.cl-conv-user__field {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 320px;
+  padding: 0;
+  overflow-y: auto;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  resize: none;
+}
+
+.cl-conv-user__edit-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.cl-conv-user__why {
+  margin-right: auto;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-plugin-moss-size-meta);
+}
+
+.cl-conv-user__cancel,
+.cl-conv-user__send {
+  height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+  cursor: pointer;
+}
+
+.cl-conv-user__cancel:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-conv-user__send {
+  background: var(--moss-color-text);
+  color: var(--moss-color-surface);
+}
+
+.cl-conv-user__send:disabled {
+  background: color-mix(in srgb, var(--moss-color-text) 35%, transparent);
+  cursor: default;
+}
+
+.cl-conv__column .cl-conv-user:not(:hover, :focus-within) .cl-conv-user__meta:not([data-always]) :is(time, .cl-conv-copy, .cl-conv-user__actions > .cl-conv-action),
 .cl-conv__column .cl-conv-bot:not(:hover, :focus-within) .cl-conv-bot__actions :is(time, .cl-conv-copy, .cl-conv-action:not([data-pin][aria-pressed="true"], .cl-conv-send-on)) {
   color: transparent;
 }

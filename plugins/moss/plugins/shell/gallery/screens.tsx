@@ -426,7 +426,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "tabs-one": ".cl-tabs__scroll", "tabs-five": ".cl-tabs__scroll", "tabs-many": ".cl-tabs__scroll", "tabs-many-rest": ".cl-tabs__scroll", "tabs-many-middle": ".cl-tabs__scroll", "tabs-many-end": ".cl-tabs__scroll",
   "tabs-canvas": ".cl-new-session",
   "new-session": ".cv-start__box", "new-session-waiting": ".cl-waiting__card", "new-session-folder": ".cv-start__menu", "new-session-where": ".cv-start__menu", "new-session-environment": ".cv-start__menu", "new-session-model": ".cv-start__menu",
-  "chat-folder": ".cv-start__menu", "chat-start": ".cv-start__box", "chat-start-windows": ".cv-start__line", "chat-empty": ".cl-composer", "chat-file": ".cl-conv__viewport", "chat-code": ".cl-conv__viewport", "chat-read-only": ".cl-conv__viewport",
+  "chat-folder": ".cv-start__menu", "chat-start": ".cv-start__box", "chat-start-windows": ".cv-start__line", "chat-empty": ".cl-composer", "chat-file": ".cl-conv__viewport", "chat-code": ".cl-conv__viewport", "chat-edit": ".cl-conv__viewport", "chat-read-only": ".cl-conv__viewport",
   "session-window": ".cl-tabs", "session-window-main": ".cl-sidebar",
   "panel-edge-rest": ".cl-files", "panel-edge-focused": ".cl-files", "panel-edge-kept": ".cl-files", "panel-edge-narrow-680": ".cl-files",
 };
@@ -765,14 +765,17 @@ const CHAT_CODE: ConversationItem[] = [
   bot(at(0, 16, 1), "Then a few lines of Python do it. They read the file and add up what stands under one heading:\n\n```python\nimport csv\n\n\ndef total(path, column):\n    with open(path) as file:\n        return sum(float(row[column]) for row in csv.DictReader(file))\n\n\nprint(total(\"trip.csv\", \"amount\"))\n```\n\nPut the name of your file and of the column in the last line."),
 ];
 const inChat = (id: string, items: readonly ConversationItem[], chats = CHATS): ScreenConfig => ({ start: { route: { route: "agent", params: { session: id } }, tabs: [id] }, world: { transcripts: { [id]: { items } }, extraSessions: chats } });
-const chatCode: ScreenConfig = (() => { const c = inChat("chat-trip", CHAT_CODE, MANY_CHATS); return { ...c, world: { ...c.world, beside: { id: "MOSS's coding agent", branches: "answer" } } }; })();
+// The last message was written anew: this is the second of its two versions.
+const CHAT_VERSIONS: SessionView[] = [...MANY_CHATS.map((s) => (s.id === "chat-trip" ? { ...s, chat: { version: { root: "chat-trip-first", from: "chat-trip-first", at: CHAT_CODE[2]!.seq! } } } : s)), chatSession("chat-trip-first", "Costs of the trip", { startedAt: NOW - 3_600_000, updatedAt: NOW - 3_000_000 })];
+const chatCode: ScreenConfig = (() => { const c = inChat("chat-trip", CHAT_CODE, CHAT_VERSIONS); return { ...c, world: { ...c.world, beside: { id: "MOSS's coding agent", branches: "answer" } } }; })();
 const CHAT_SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "chat-folder", title: "A folder for a chat", notes: "Under a chat's box stands Folder: one of the person's, added to the chat's own. No repositories here, and no worktree.", config: chatStart("folder", { chat: true, menu: "folder" }) },
   { id: "chat-start", title: "A chat chosen", notes: "No worktree, environment or agent to choose: a chat is with MOSS's own agent, on this environment.", config: chatStart("start", { chat: true }) },
   { id: "chat-start-windows", title: "A chat chosen on Windows", notes: "One line says that chats can't run commands there yet.", config: chatStart("windows", { chat: true, windows: true }) },
   { id: "chat-empty", title: "An empty chat", notes: "Nothing said yet. The sidebar is on the chats' side: they stand under Recent, and no coding session among them.", config: inChat("chat-new", []) },
   { id: "chat-file", title: "A chat with a sent file and a command", notes: "The file lies in the chat's folder; the command ran there without a question.", config: inChat("chat-trip", CHAT_ITEMS) },
-  { id: "chat-code", title: "Code in an answer, and many chats", notes: "The block names its language. Recent shows the newest eight, the others behind Show all. The pointer rests on the last message: try again, edit in a new chat, copy.", config: { ...chatCode, act: { kind: "hover", target: ".cl-conv-user__actions:has([data-asked=again])" } } },
+  { id: "chat-code", title: "Code in an answer, and many chats", notes: "The block names its language. Recent shows the newest eight, the others behind Show all. The pointer rests on the last message: try again, edit, copy, and the second of its two versions.", config: { ...chatCode, act: { kind: "hover", target: ".cl-conv-user__actions:has([data-asked=again])" } } },
+  { id: "chat-edit", title: "A message written anew", notes: "In its place, with Cancel and Send: the chat goes on from there, and what followed stays with the version before.", config: { ...chatCode, act: { kind: "press", target: "[data-asked=edit]" } } },
   { id: "chat-read-only", title: "A chat at read-only", notes: "Its own level, in the row under the box.", config: inChat("chat-reader", CHAT_READ_ONLY) },
 ];
 const TAB_SIZES = [

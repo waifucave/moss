@@ -37,7 +37,7 @@ export interface MessageContext {
   stepsOpen?: boolean;
   /** Which replies a new session can go on from: any that is finished (`before`: the message the running turn answers), or the last alone (`only`). */
   branchable?: { before?: number; only?: number };
-  /** In a chat: which of the person's messages can be asked again, and what each is gone back to from. */
+  /** In a chat: which of the person's messages can be asked again or written anew, and which have versions. */
   asked?: import("./messages/asked").Asked;
   /** Plugins' small buttons for a message's row of actions (`conversation.message.action`). */
   messageActions?: readonly MessageAction[];

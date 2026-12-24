@@ -459,6 +459,16 @@ describe("the sidebar entry", () => {
       expect(to).toEqual(["code"]);
     });
 
+    test("a chat's versions are one row: the one shown, else the one last spoken in", async () => {
+      const versions = [chat(1, { title: "Words" }), chat(2, { title: "Words", chat: { version: { root: "c1", from: "c1", at: 4 } } }), chat(3, { title: "Other" })];
+      await on("chat", "c1", { list: async () => versions });
+      expect(rows()).toEqual(["Other", "Words"]);
+      expect(document.querySelector('[data-session="c1"]')?.getAttribute("aria-current")).toBe("page");
+      cleanup();
+      await on("chat", "c3", { list: async () => versions });
+      expect([...document.querySelectorAll("[data-session]")].map((e) => e.getAttribute("data-session"))).toEqual(["c3", "c2"]);
+    });
+
     test("on the coding side: the folders as they were, and no chat", async () => {
       const { routes, to } = await on("code");
       expect(rows()).toEqual(expect.arrayContaining(["The panels", "The docs", "Spreads", "Fix the dates"]));

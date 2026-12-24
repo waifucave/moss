@@ -4,6 +4,7 @@ export const S = {
   /** A session with no title yet (the canvas's wording, as the sidebar shows it). */
   untitled: "Untitled session",
   untitledChat: "New chat",
+  notSent: "It could not be sent. Try again.",
   bell: "Notices",
   bellWaiting: (n: number) => `Needs you (${n})`,
   needsYou: "Needs you",

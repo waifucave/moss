@@ -20,6 +20,7 @@
 import { S } from "./strings";
 import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { failureEndWhenIdle } from "@waifucave/moss-plugin-sdk/session-words";
 import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
@@ -52,7 +53,9 @@ export interface ConversationEntryProps {
   onBranch?: (seq: number) => void;
   branchFrom?: "answer" | "end";
   /** Goes back to before a message of a chat, with its words in the box of a chat of its own (the shell's). */
-  onEditMessage?: (at: { text: string; after?: number }) => void;
+  onEditMessage?: (at: { seq: number; text: string }) => Promise<unknown>;
+  versions?: readonly MessageVersions[];
+  onVersion?: (session: string, at: number) => void;
   /** This is a side chat: the session it stands beside, which the person may send words of it to. */
   sendOnTo?: string;
   onOpenFile?: (path: string) => void;
@@ -65,7 +68,7 @@ export interface ConversationEntryProps {
   now?: SharedTime;
   /** Open at a message: its event's `seq`, read back to when it lies further back. `ask` is a new number each time it is asked for, so the same message can be gone
    *  to again. A message that isn't found leaves the conversation where it opened. */
-  at?: { seq: number; ask: number };
+  at?: { seq: number; ask: number; later?: true };
   /** An old session from the archive: read from `archive.history`, page by page from its start, read only. */
   archived?: boolean;
 }
@@ -596,6 +599,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
           onEditMessage: props.onEditMessage,
           onAgain: (text: string, failed: boolean) => (failed ? core.call("session.resend", { session: props.session }) : send({ session: props.session }, { text })),
         })}
+        {...(archived || props.onVersion === undefined || props.versions === undefined ? {} : { versions: props.versions, onVersion: props.onVersion })}
         {...(archived || props.sendOnTo === undefined || send === undefined ? {} : {
           // The person's own words now: their press, through the one door for them.
           onSendOn: (text: string) => send({ session: props.sendOnTo! }, { text }).catch((err: unknown) => { throw new Error(sendOnRefusal(err)); }),

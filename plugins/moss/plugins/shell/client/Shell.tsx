@@ -12,6 +12,7 @@
 import { fieldText } from "./local";
 import { panelIconUrl } from "./own-bar";
 import { OwnGlyph } from "./OwnPanelToggles";
+import { oneOfEach, versionsIn } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { turnRunning } from "@waifucave/moss-plugin-sdk/session-words";
 import { PanelOptions, type PanelOption } from "./PanelOptions";
 import { onMac, panelOfKey, windowKeyOf, writtenKey, writtenWindowKey, type WindowKey } from "./panel-keys";
@@ -36,7 +37,7 @@ import { PanelEmpty, PanelHost } from "./PanelHost";
 import { belongsIn, PanelToggles, VIEWS_BY_KIND, VIEW_ICONS } from "./PanelToggles";
 import type { PanelViewId } from "./panel-types";
 import type { OwnPanel, PanelView } from "./panel-types";
-import { newRoute, placeOn, sideOf, type Sides } from "./side";
+import { newRoute, placeOn, sideOf, withTab, type Sides } from "./side";
 import { S, titleOfSession } from "./strings";
 import { PANEL_WIDTH_KEY, keptWidthOf } from "./PanelResize";
 import { SIDEBAR_WIDTH_KEY, keptSidebarWidthOf } from "./SidebarResize";
@@ -340,9 +341,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const viewIds = [...(column ? ["session"] : []), ...(model.shown ? [...new Set(model.tabs.map((t) => (SHARED_VIEW_KINDS.includes(t.kind) ? t.kind : t.id)))] : [])];
   // Opening a session opens its tab (or selects the one it has): every way in (the sidebar, a canvas block, New session, a card's open, a plugin's go) is a route change.
   const shownId = shown?.route === "agent" ? shown.params.session : undefined;
-  const tabIds = shownId !== undefined && !tabs.includes(shownId) && !elsewhere.has(shownId) ? [...tabs, shownId] : tabs;
+  const tabIds = shownId !== undefined && !elsewhere.has(shownId) ? withTab(tabs, shownId, sessions) : tabs;
   useEffect(() => {
-    if (pinned === undefined && tabIds !== tabs) setTabs(tabIds);
+    if (pinned === undefined && tabIds !== tabs) setTabs([...tabIds]);
   }, [tabIds !== tabs, shownId]);
   const [note, setNote] = useState<Omit<ShellTrail, "kind">>({ n: 0 });
   // What stands beside a coding session: its side chats (sessions of their own, which only this tab's panel shows), and what its agent can do.
@@ -443,7 +444,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const closeSearch = useCallback(() => setSearching(undefined), []);
   // The message to go to, a search's find or a pinned answer, for the conversation to open at; `ask` is new with each press, so the same one is shown again. It goes with the
   // person's next place: coming back to the session shows its end, as ever.
-  const [found, setFound] = useState<{ session: string; seq: number; ask: number } | undefined>(undefined);
+  const [found, setFound] = useState<{ session: string; seq: number; ask: number; later?: true } | undefined>(undefined);
   const foundAsk = useRef(0);
   useEffect(() => { if (route !== undefined && route.route !== "settings") setFound((f) => (f !== undefined && (route.route !== "agent" || f.session !== route.params.session) ? undefined : f)); }, [routeKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const setColumn = (on: boolean) => setPanels((p) => ({ ...p, [key]: on ? ["session"] : [] }));
@@ -844,14 +845,14 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
   // A new session from an answer: the folder is the person's to choose where there is a choice.
   const branchPlaces: BranchPlace[] = session?.branch !== undefined && besideAgent?.branches === "answer" ? ["folder", "worktree"] : ["folder"];
-  // Words put into a box the person hasn't written in: of the session they go to, or of the page that starts one.
+  // Words put into the box of a session the person hasn't written in.
   const [fill, setFill] = useState<{ of: string; text: string; n: number } | undefined>(undefined);
   const fillFor = (of: string) => (fill?.of === of ? { fill: { text: fill.text, n: fill.n } } : {});
   const putInBox = (of: string, text: string) => setFill((was) => ({ of, text, n: Math.max(Date.now(), (was?.n ?? 0) + 1) }));
-  const goOnFrom = (at: { of: string; seq?: number; text?: string }, place: BranchPlace) => {
+  const goOnFrom = (at: { of: string; seq?: number }, place: BranchPlace) => {
     setBranching({ ...at, going: place });
     core?.call("session.branch", { id: at.of, place, ...(at.seq === undefined ? {} : { seq: at.seq }) }).then(
-      (r: { id: string }) => { setBranching(undefined); if (at.text !== undefined) putInBox(r.id, at.text); navigate({ route: "agent", params: { session: r.id } }); },
+      (r: { id: string }) => { setBranching(undefined); navigate({ route: "agent", params: { session: r.id } }); },
       (err: unknown) => setBranching({ ...at, note: reasonOf(err) }),
     );
   };
@@ -861,16 +862,26 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (branchPlaces.length > 1) setBranching(at);
     else goOnFrom(at, "folder");
   };
-  // Back to before a message of a chat: a chat of its own up to the answer before it, or a new one for the first message.
-  const editMessage = ({ text, after }: { text: string; after?: number }) => {
+  // Another version of a chat stands where this one stood: in its tab, with its column beside it.
+  const showVersion = (id: string) => {
     if (session === undefined) return;
-    if (after !== undefined) return goOnFrom({ of: session.id, seq: after, text }, "folder");
-    putInBox("new", text);
-    navigate(newRoute("chat"));
+    const from = session.id;
+    const [was, now] = [tabKey({ route: "agent", params: { session: from } }), tabKey({ route: "agent", params: { session: id } })];
+    if (pinned === undefined) setTabs((t) => (t.includes(id) ? t.filter((x) => x !== from) : t.map((x) => (x === from ? id : x))));
+    setPanels((p) => (p[was] === undefined ? p : { ...p, [now]: p[was]! }));
+    navigate({ route: "agent", params: { session: id } });
   };
+  /** A message of a chat written anew: the chat goes on from there. Words that didn't go stand in its box. */
+  const editMessage = async ({ seq, text }: { seq: number; text: string }) => {
+    if (session === undefined || core === undefined) throw new Error(S.notSent);
+    const r = await (core.call as (m: string, p: unknown) => Promise<{ id: string; unsent?: string }>)("session.branch", { id: session.id, place: "folder", instead: seq, text }).catch((err: unknown) => { throw new Error(reasonOf(err)); });
+    if (r.unsent !== undefined) putInBox(r.id, text);
+    showVersion(r.id);
+  };
+  const versions = useMemo(() => (session?.chat === undefined ? [] : versionsIn(session.id, sessions ?? [])), [session?.id, session?.chat, sessions]);
   const beside = session?.kind !== "coding" || besideAgent === undefined ? {} : {
     ...(besideAgent.sideChats === true ? { onSideChat: openBeside } : { sideChatOff: S.sideChatOff(besideAgent.name) }),
-    ...(besideAgent.branches !== undefined ? { onBranch: branchFrom, branchFrom: besideAgent.branches, ...(session.chat !== undefined && besideAgent.branches === "answer" ? { onEditMessage: editMessage } : {}) } : { forkOff: S.forkOff(besideAgent.name) }),
+    ...(besideAgent.branches !== undefined ? { onBranch: branchFrom, branchFrom: besideAgent.branches, ...(session.chat !== undefined && besideAgent.branches === "answer" ? { onEditMessage: editMessage } : {}), ...(versions.length > 0 ? { versions, onVersion: (id: string, at: number) => { setFound({ session: id, seq: at, ask: ++foundAsk.current, later: true }); showVersion(id); } } : {}) } : { forkOff: S.forkOff(besideAgent.name) }),
   };
   // Branching off from the session's menu: the same as from its last answer, once the session and its agent are known.
   const wishes = wish !== undefined && wish.of === session?.id ? wish : undefined;
@@ -1030,13 +1041,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     <>
     <Spot
       key="new" name="main" spotKey="new"
-      props={{ route: "new", params: shown.params, navigate, belowRef: setBelow, ...(personName !== undefined ? { personName } : {}), ...fillFor("new"), ...underBar, ...(props.firstChoice ? { firstChoice: props.firstChoice, clearFirstChoice: props.clearFirstChoice } : {}) }}
+      props={{ route: "new", params: shown.params, navigate, belowRef: setBelow, ...(personName !== undefined ? { personName } : {}), ...underBar, ...(props.firstChoice ? { firstChoice: props.firstChoice, clearFirstChoice: props.clearFirstChoice } : {}) }}
       fallback={ownPage} stopped={ownPage}
     />
     {below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
     </>
   ) : (
-    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
+    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask, ...(found.later ? { later: true as const } : {}) } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(shown.params.session !== undefined ? fillFor(shown.params.session) : {}), ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
 
   const tokens = useTokens();
@@ -1209,7 +1220,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       {...(pinned === undefined ? { places: walkable } : {})}
       {...(searching !== undefined && !asksOverAll ? { search: { cards: cardPending, onClose: closeSearch, content: (beside: boolean) => (
         <SearchWindow beside={beside}
-          sessions={sessions ?? []} waits={cardSessions} off={offlineComputers} {...(here !== undefined ? { here } : {})}
+          sessions={sessions ?? []} {...(shownId !== undefined ? { shown: shownId } : {})} waits={cardSessions} off={offlineComputers} {...(here !== undefined ? { here } : {})}
           actions={searched()}
           {...(core ? { ask: (method: string, params: unknown) => (core.call as (m: string, p: unknown) => Promise<unknown>)(method, params) } : {})}
           {...(searching.kind !== undefined ? { kind: searching.kind } : {})}

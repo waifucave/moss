@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { BotRef } from "./local";
 import type { EntryProps, SessionView } from "@waifucave/moss-plugin-sdk";
+import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { failureEndWhenIdle, END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 import { Spot, useApprovals, useBackendNames, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
@@ -41,8 +42,10 @@ export interface BesideProps {
   sideChatOff?: string;
   /** From the answer at `seq`, else from the last one. */
   onBranch?: (seq?: number) => void;
-  /** In a chat: back to before a message, its words in the box of a chat of its own; and the words such a chat begins with. */
-  onEditMessage?: (at: { text: string; after?: number }) => void;
+  /** In a chat: a message written anew, its versions, and the way to another one; and words that didn't go, for the box. */
+  onEditMessage?: (at: { seq: number; text: string }) => Promise<unknown>;
+  versions?: readonly MessageVersions[];
+  onVersion?: (session: string, at: number) => void;
   fill?: { text: string; n: number };
   forkOff?: string;
   branchFrom?: "answer" | "end";
@@ -76,7 +79,7 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
       {!inPanel && <div className="cl-agent-tab__corner"><Spot name="session.corner" props={{ session: id, kind: session.kind, sessionKind: session.kind, ...(props.navigate !== undefined ? { navigate: props.navigate } : {}) }} /></div>}
       <BotTab
         header={!inPanel && session.project && <ProjectHeader session={session} open={(session) => props.navigate?.({ route: "agent", params: { session } })} />}
-        conversation={<Spot name="conversation" props={{ ...at, ...(props.sendOnTo === undefined ? { waitingStatus: true } : { sendOnTo: props.sendOnTo }), ...(props.found !== undefined ? { at: props.found } : {}), ...(props.onSideChat !== undefined ? { onSideChat: (about: string) => props.onSideChat!({ about }) } : {}), ...(props.onBranch !== undefined ? { onBranch: props.onBranch, branchFrom: props.branchFrom } : {}), ...(props.onEditMessage !== undefined ? { onEditMessage: props.onEditMessage } : {}), ...(props.onOpenPanel !== undefined && props.tasksPanel === true ? { onOpenTasks: () => props.onOpenPanel!("tasks") } : {}), ...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {}), ...(props.navigate !== undefined ? { onOpenAgent: (agent: string) => props.navigate?.({ route: "agent", params: { session: agent } }) } : {}) }} />}
+        conversation={<Spot name="conversation" props={{ ...at, ...(props.sendOnTo === undefined ? { waitingStatus: true } : { sendOnTo: props.sendOnTo }), ...(props.found !== undefined ? { at: props.found } : {}), ...(props.onSideChat !== undefined ? { onSideChat: (about: string) => props.onSideChat!({ about }) } : {}), ...(props.onBranch !== undefined ? { onBranch: props.onBranch, branchFrom: props.branchFrom } : {}), ...(props.onEditMessage !== undefined ? { onEditMessage: props.onEditMessage } : {}), ...(props.versions !== undefined ? { versions: props.versions, onVersion: props.onVersion } : {}), ...(props.onOpenPanel !== undefined && props.tasksPanel === true ? { onOpenTasks: () => props.onOpenPanel!("tasks") } : {}), ...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {}), ...(props.navigate !== undefined ? { onOpenAgent: (agent: string) => props.navigate?.({ route: "agent", params: { session: agent } }) } : {}) }} />}
         composer={
           <>
             {status}
