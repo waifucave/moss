@@ -385,3 +385,11 @@ test("an environment tool card expands in place and its own sealed buttons recei
     view.unmount();
   }
 });
+
+test("a card that asks a question of its own (a plugin's or a connector's) shows who wants it and why above its answers", () => {
+  const card = { ...APPROVAL, titled: true as const };
+  const k = mockSealedKit({ [card.id]: { title: "Connect Linear?", what: "Linear's own service.", reason: "Wanted by the session Fix the login" } });
+  const { container } = render(withKit(<SealedCardContent card={card} />, k));
+  const at = [...container.querySelectorAll("[data-sealed]")].map((el) => el.getAttribute("data-field") ?? el.getAttribute("data-sealed"));
+  expect(at.filter((x) => x !== "field")).toEqual(["title", "what", "reason", "deny", "approve"]);
+});

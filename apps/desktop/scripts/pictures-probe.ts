@@ -461,8 +461,8 @@ async function shootReadme(cdp: Cdp, scene: string, ensure?: () => Promise<void>
 
 /** A surface the window's process draws in a window of its own (the island, the pill): its page at its own size, on an opaque
  *  ground of the scheme's (the window itself is see-through, which a JPEG would flatten to black). */
-async function shootSurface(cdp: Cdp, nn: string, scene: string, surface: "island" | "pill"): Promise<boolean> {
-  const page = (await cdp.documents()).find((d) => new RegExp(`[?&]surface=${surface}(&|$)`).test(d.url));
+async function shootSurface(cdp: Cdp, nn: string, scene: string, surface: "island" | "pill" | "own card", card = ""): Promise<boolean> {
+  const page = (await cdp.documents()).find((d) => surface === "own card" ? d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card)}/own`) : new RegExp(`[?&]surface=${surface}(&|$)`).test(d.url));
   if (page === undefined) { say(`SKIPPED ${nn}-${scene}: no ${surface} surface page in MOSS Code's process (documents: ${(await cdp.documents()).map((d) => d.url.slice(0, 50)).join(" | ")})`); return false; }
   const ground = { light: { r: 0xe8, g: 0xe8, b: 0xe8, a: 1 }, dark: { r: 0x30, g: 0x30, b: 0x30, a: 1 } } as const;
   try {
@@ -1357,6 +1357,8 @@ export async function run(ctx: Ctx): Promise<void> {
     const pictured = async (name: string, card: CardRow) => {
       await sleep(2_500);
       await shoot(cdp, "05", name);
+      // The window's own card is a page of its own over the window, so it is pictured as itself.
+      await shootSurface(cdp, "05", `window-${name}`, "own card", card.id);
       await islandWith("06", `island-${name}`, card.id);
       await answerCard(rpc, cdp, card, "Deny").catch((e: unknown) => say(`05: ${name} was not answered: ${why(e)}`));
     };
@@ -1380,6 +1382,7 @@ export async function run(ctx: Ctx): Promise<void> {
     const frames = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
     say(`05: the OK card's sealed frames: ${frames.length}; in: ${(await Promise.all(frames.map(async (f) => (await cdp.ancestry(f.session)).slice(-1)[0] ?? "?"))).join(" | ")}`);
     await shoot(cdp, "05", "plugin-ok-card");
+    await shootSurface(cdp, "05", "window-plugin-ok-card", "own card", card.id);
     await islandWith("06", "island-plugin-ok-card", card.id);
     await answerCard(rpc, cdp, card).catch((e: unknown) => say(`05: the OK card was not answered: ${why(e)}`));
   });
