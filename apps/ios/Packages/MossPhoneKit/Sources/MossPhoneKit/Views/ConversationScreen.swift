@@ -483,8 +483,15 @@ public struct ConversationScreen: View {
                                 EmptyView()
                             } else if let q = drawn.question {
                                 // A bot's question can always be skipped; an agent's where its environment takes a skip.
-                                QuestionComposerView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
-                                                     onSkip: model.canSkipQuestion ? { drawn in await model.skipQuestion(drawn) } : nil)
+                                Group {
+                                    if let plan = q.questions.first?.plan {
+                                        PlanComposerView(question: q, plan: plan, then: PermissionLevel.then(level: model.level), onThen: { await model.setPlanThen($0, confirmed: $1) },
+                                                         onAnswer: { drawn, answers in await model.answerQuestion(answers, to: drawn) })
+                                    } else {
+                                        QuestionComposerView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
+                                                             onSkip: model.canSkipQuestion ? { drawn in await model.skipQuestion(drawn) } : nil)
+                                    }
+                                }
                                     // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
                                     .id(q.callId)
                             } else {
@@ -1276,6 +1283,7 @@ struct AnsweredQuestionRow: View {
     /// Why there is none: at each question left out of an answer, or once under the last.
     private func none(_ i: Int) -> String? {
         if !rows(parts[i]).isEmpty { return nil }
+        if parts[i].plan != nil { return "Not started" }
         if parts.contains(where: { !rows($0).isEmpty }) { return "Skipped" }
         return i == parts.count - 1 ? ended : nil
     }
@@ -1288,8 +1296,13 @@ struct AnsweredQuestionRow: View {
             if parts.isEmpty { row(ended, given: false) }
             ForEach(parts.indices, id: \.self) { i in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: parts[i].text).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 10).padding(.bottom, 3)
+                    Group {
+                        // A plan that is over: its first part, and the rest at a press.
+                        if let plan = parts[i].plan { MarkdownText(plan).frame(maxHeight: whole ? nil : 140, alignment: .top).clipped() } else {
+                            Text(verbatim: parts[i].text).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.horizontal, 10).padding(.bottom, 3)
                     let answers = rows(parts[i])
                     ForEach(answers.indices, id: \.self) { row(answers[$0], given: true) }
                     if let why = none(i) { row(why, given: false) }

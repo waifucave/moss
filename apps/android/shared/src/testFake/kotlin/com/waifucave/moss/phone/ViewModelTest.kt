@@ -516,6 +516,13 @@ class ViewModelTest {
         assertEquals("own words that begin as a choice does", listOf("Studio and Laptop"), where.rows("Studio and Laptop"))
     }
 
+    /** A finished plan is answered as any question is, and says in a word what came of it. */
+    @Test fun aPlanSaysWhatCameOfIt() {
+        val part = requireNotNull(foldQuestions(SampleData.codePlan).mapNotNull { it.question }.single().parts.single())
+        assertTrue(requireNotNull(part.plan).startsWith("## Dark mode"))
+        assertEquals(listOf("Started", "Kept planning", "Look at the charts too."), listOf("Start", "Keep planning", "Look at the charts too.").flatMap(part::rows))
+    }
+
     @Test fun listenerSeesTheSnapshotOfARunningTurn() = runTest {
         // A screen that opens mid-turn shows the status line the engine already has (the fake's first events).
         val c = fake(Scenario.midTurn)

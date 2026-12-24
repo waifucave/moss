@@ -115,6 +115,8 @@ public actor FakeEngineClient: EngineClient {
         case newReplies, newRepliesDone
         /// Paired; the coding session c1 has questions that are over: one choice, several with own words, one of two skipped, skipped, a long answer.
         case codeQuestionsOver
+        /// A coding session that plans: its finished plan waits, an earlier one is over.
+        case codePlan
         /// Paired; two chats among the sessions, one still without a title.
         case chats
         /// The same, the first chat with two versions.
@@ -517,6 +519,11 @@ public actor FakeEngineClient: EngineClient {
             sessionList = SampleData.chatVersions + SampleData.sessions.map { var r = $0; r.needsYou = nil; return r }
             conversations["chat1"] = SampleData.chatMore
             conversations["chat1b"] = SampleData.chatAnew
+        case .codePlan:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.sessions.map { var r = $0; if r.id == "c1" { r.level = "plan:ask-risky" }; return r }
+            conversations["c1"] = SampleData.codePlan
         case .codeQuestionsOver:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -1374,6 +1381,7 @@ public actor FakeEngineClient: EngineClient {
         // The project sample uses c5 for its lead. The tall standalone question belongs to the ordinary c5 sample.
         if scenario == .projects && session == "c5" { return nil }
         try await maybeFail()
+        if scenario == .codePlan, session == "c1" { return answeredQuestions.contains(SampleData.plan.callId) ? nil : SampleData.plan }
         if scenario == .questionSwitch, session == SampleData.bots[0].mainSession {
             if !switchArmed {
                 switchArmed = true
@@ -1574,13 +1582,13 @@ public actor FakeEngineClient: EngineClient {
     public func setSessionLevel(session: String, level: String, confirmed: Bool) async throws -> LevelChange {
         try await maybeFail()
         if olderEngine { throw LevelNotOffered() }
-        if level == "automatic" && !confirmed { throw FakeRefusal() }   // the engine refuses fully automatic without the phone's confirmation
+        if level.hasSuffix("automatic") && !confirmed { throw FakeRefusal() }   // the engine refuses fully automatic without the phone's confirmation
         levelCalls.append((session, level, confirmed))
         guard let i = sessionList.firstIndex(where: { $0.id == session }) else { return LevelChange() }
         // Lowering applies at once; raising, while a turn runs, at the turn's end (the engine's `applies`).
         let order = PermissionLevel.allCases.map(\.level)
         let raised = (order.firstIndex(of: level) ?? 0) > (order.firstIndex(of: sessionList[i].level ?? "") ?? 0)
-        sessionList[i].level = level
+        sessionList[i].level = level == PermissionLevel.plan.level ? "plan:\(sessionList[i].level ?? "ask-risky")" : level
         emit(.sessionChanged(sessionList[i]))
         return LevelChange(appliesWhenTurnEnds: raised && statusLines[session] != nil)
     }

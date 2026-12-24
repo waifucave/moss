@@ -1,5 +1,7 @@
 package com.waifucave.moss.phone.ui
 
+import com.waifucave.moss.phone.model.PermissionLevel
+import androidx.compose.ui.draw.clipToBounds
 import com.waifucave.moss.phone.vm.RECONNECTING_TEXT
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -588,7 +590,9 @@ fun ConversationScreen(
                     } else if (q != null) key(q.callId) {
                         // A bot's question doesn't hold the bot: it stays open until answered or skipped, so it can be skipped here.
                         // Answers and a skip carry the call the composer drew: the model refuses them for another one.
-                        QuestionComposer(q, onSubmit = { callId, answers -> model.answerQuestion(callId, answers) },
+                        val plan = q.questions.firstOrNull()?.plan
+                        if (plan != null) PlanComposer(q, plan, PermissionLevel.then(model.level), onThen = { model.setPlanThen(it, confirmed = it.needsConfirmation) }, onAnswer = { callId, answers -> model.answerQuestion(callId, answers) })
+                        else QuestionComposer(q, onSubmit = { callId, answers -> model.answerQuestion(callId, answers) },
                             onSkip = if (model.canSkipQuestion) ({ callId -> model.skipQuestion(callId) }) else null)
                     } else {
                         Box(if (room == null) Modifier else Modifier.onGloballyPositioned { room.field = it.boundsInRoot() }) { Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, closeRequest = closeRequest, onControls = { controlsOpen = it }) }
@@ -1068,7 +1072,7 @@ internal fun AnsweredQuestionRow(question: AskedQuestion, asker: String, modifie
     val answered = rows.any { it.isNotEmpty() }
     val ended = question.state.status?.title ?: "Closed"
     // Why there is none: at each question left out of an answer, or once under the last.
-    fun none(i: Int) = when { rows.getOrNull(i)?.isNotEmpty() == true -> null; answered -> "Skipped"; i >= parts.lastIndex -> ended; else -> null }
+    fun none(i: Int) = when { parts.getOrNull(i)?.plan != null && rows[i].isEmpty() -> "Not started"; rows.getOrNull(i)?.isNotEmpty() == true -> null; answered -> "Skipped"; i >= parts.lastIndex -> ended; else -> null }
     // A long answer is kept short in the conversation; a press shows the rest of it.
     var whole by rememberSaveable(question.callId) { mutableStateOf(false) }
     val said = if (parts.isEmpty()) ended else parts.indices.joinToString(" ") { i -> parts[i].text + " " + (rows[i].joinToString(", ").ifEmpty { none(i) ?: "" }) }
@@ -1083,7 +1087,9 @@ internal fun AnsweredQuestionRow(question: AskedQuestion, asker: String, modifie
         if (parts.isEmpty()) AnswerRow(ended, given = false, whole)
         parts.forEachIndexed { i, part ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(part.text, style = MossType.body, color = c.secondary, modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp))
+                // A plan that is over: its first part, and the rest at a press.
+                if (part.plan != null) Box(Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp).then(if (whole) Modifier else Modifier.heightIn(max = 140.dp)).clipToBounds()) { MarkdownText(part.plan) }
+                else Text(part.text, style = MossType.body, color = c.secondary, modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp))
                 rows[i].forEach { AnswerRow(it, given = true, whole) }
                 none(i)?.let { AnswerRow(it, given = false, whole) }
             }

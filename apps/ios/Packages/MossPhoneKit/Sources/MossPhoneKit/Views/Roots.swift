@@ -84,6 +84,7 @@ public struct AppLaunch {
             case "newReplies": l.scenario = .newReplies
             case "newRepliesDone": l.scenario = .newRepliesDone
             case "codeQuestionsOver": l.scenario = .codeQuestionsOver
+            case "codePlan": l.scenario = .codePlan
             case "messageBox": l.scenario = .messageBox
             case "longNames": l.scenario = .longNames
             case "composerControls": l.scenario = .composerControls

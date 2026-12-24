@@ -7,11 +7,13 @@ import SwiftUI
 
 /// MOSS's approval levels, most careful first (the Mac's own words: plugins/moss/plugins/composer/client/levels.ts and strings.ts).
 enum PermissionLevel: String, CaseIterable, Identifiable {
-    case readOnly = "read-only", ask, askRisky = "ask-risky", acceptEdits = "accept-edits", automatic
+    /// The session reads and writes a plan, and changes nothing until the person starts it. Its level is then `plan:` and the one it goes on with.
+    case plan, readOnly = "read-only", ask, askRisky = "ask-risky", acceptEdits = "accept-edits", automatic
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .plan: "Plan"
         case .readOnly: "Read only"
         case .ask: "Ask before every action"
         case .askRisky: "Ask before risky actions"
@@ -21,6 +23,7 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
     }
     var detail: String {
         switch self {
+        case .plan: "Looks around and writes a plan; nothing changes until you start it"
         case .readOnly: "Looks around, never changes anything"
         case .ask: "Asks before it does anything"
         case .askRisky: "Asks only before actions that could do harm"
@@ -33,7 +36,7 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
     func title(chat: Bool) -> String {
         guard chat else { return title }
         switch self {
-        case .readOnly, .automatic: return title
+        case .plan, .readOnly, .automatic: return title
         case .ask: return "Ask before every tool"
         case .askRisky, .acceptEdits: return "Ask when needed"
         }
@@ -44,15 +47,17 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
         case .readOnly: return "Reads what you send, never changes anything"
         case .ask: return "Connectors, plugins and other apps ask each time"
         case .askRisky, .acceptEdits: return "Connectors, plugins and other apps ask before anything risky"
-        case .automatic: return detail
+        case .plan, .automatic: return detail
         }
     }
     /// The levels to choose from. "Edits allowed" is nothing of its own in a chat: it stands there only where it is the level.
-    static func choices(chat: Bool, current: PermissionLevel?) -> [PermissionLevel] {
-        chat ? allCases.filter { $0 != (current == .acceptEdits ? .askRisky : .acceptEdits) } : allCases
+    /// `plans`: the session's agent has a plan mode.
+    static func choices(chat: Bool, current: PermissionLevel?, plans: Bool = false) -> [PermissionLevel] {
+        allCases.filter { ($0 != .plan || !chat && (plans || current == .plan)) && !(chat && $0 == (current == .acceptEdits ? .askRisky : .acceptEdits)) }
     }
     var symbol: MossIcon {
         switch self {
+        case .plan: .route
         case .readOnly: .eye
         case .ask: .hand
         case .askRisky: .shield
@@ -63,6 +68,7 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
     /// The level id `session.setLevel` takes and `SessionView.level` carries for this level (the desktop's own ids).
     var level: String {
         switch self {
+        case .plan: "plan"
         case .readOnly: "read-only"
         case .ask: "ask"
         case .askRisky: "ask-risky"
@@ -77,7 +83,12 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
 
     /// The level a session's `level` names; `nil` when it is absent or a value this phone does not know (a newer engine's): the
     /// session then follows its computer's level, shown read only.
-    static func of(level: String?) -> PermissionLevel? { allCases.first { $0.level == level } }
+    static func of(level: String?) -> PermissionLevel? { let own = level?.prefix { $0 != ":" }; return allCases.first { $0.level == own.map(String.init) } }
+    /// The level a session that plans goes on with once its plan is started; `nil` when it doesn't plan.
+    static func then(level: String?) -> PermissionLevel? {
+        guard of(level: level) == .plan, let colon = level?.firstIndex(of: ":"), let level else { return nil }
+        return of(level: String(level[level.index(after: colon)...])).flatMap { $0 == .plan ? nil : $0 }
+    }
 }
 
 enum ComposerControls {
@@ -429,6 +440,8 @@ struct ModelEffortSheet: View {
 struct PermissionSheet: View {
     let current: PermissionLevel?
     var chat = false
+    /// The session's agent has a plan mode.
+    var plans = false
     /// The level picked; `confirmed` is true only for fully automatic, after its confirmation.
     var onPick: (PermissionLevel, _ confirmed: Bool) -> Void = { _, _ in }
     /// The computer that runs the session, named where the session follows its level.
@@ -461,7 +474,7 @@ struct PermissionSheet: View {
                 }
                 .padding(.top, 22).padding(.horizontal, 12).padding(.bottom, 6)
                 VStack(spacing: 0) {
-                    let levels = PermissionLevel.choices(chat: chat, current: current)
+                    let levels = PermissionLevel.choices(chat: chat, current: current, plans: plans)
                     ForEach(Array(levels.enumerated()), id: \.element.id) { i, level in
                         Button { pick(level) } label: { row(level) }
                             .buttonStyle(.plain)

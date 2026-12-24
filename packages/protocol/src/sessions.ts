@@ -1466,6 +1466,8 @@ export const SESSIONS_METHODS = {
         variantOf: z.object({ model: utf16(200, 1), label: utf16(32, 1) }).optional(),
       })).max(300),
       modes: z.array(z.object({ option: utf16(128, 1), id: utf16(200, 1), name: Text, selected: z.boolean() })).max(200).optional(),
+      /** Its agent has a plan mode: `session.setLevel` takes `planning`. */
+      plans: z.literal(true).optional(),
       /** The session's model now, always given with `models` (`session.setModel` needs it). */
       model: utf16(200, 1).optional(),
       /** The effort levels of that model and the one set now; empty for a bot. */

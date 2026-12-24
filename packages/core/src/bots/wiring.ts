@@ -635,6 +635,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         heldHere: (v) => "target" in stageTargetOf(v, bots, o.computer),
         botModel: (bot) => bots.get(bot)?.model,
         models: deps.composer.models, commands: deps.composer.commands,
+        ...(hooks?.agentOffers === undefined ? {} : { plans: async (id: string) => (await hooks.agentOffers!(id)).plans === true }),
         filesOpen: true, ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }),
       })),
       // Lane G's `user.send`: the Dispatch pill's words go through the same session.send as the composer's, and to a

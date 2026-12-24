@@ -20,5 +20,26 @@ extension SampleData {
             over(6, [time], .answered, [(time, "Not at a fixed hour. " + String(repeating: "First the photos, then the documents, and the rest only when both are done and nothing else runs. ", count: 6))]),
         ]
     }()
+
+    private static let planText = """
+    ## Dark mode for the settings page
+
+    1. Move the colours of `settings.css` onto the theme's tokens. Today eleven of them are written out.
+    2. Follow the system's choice, with a switch for **Light**, **Dark** and **System**.
+    3. Test both, and take pictures of every tab.
+    4. Read every tab once with a screen reader, and mend what it says of the switch.
+
+    The page's layout stays as it is. What I am least sure of: the charts keep colours of their own, and two of them can't be read on a dark ground. I would give them a light panel for now.
+    """
+    /// A coding session's finished plan, waiting; and one the person sent back with words.
+    static let plan = AskQuestion(callId: "ask_plan", questions: [.init(header: "Plan", text: "Start with this plan?", options: [.init(label: "Start"), .init(label: "Keep planning")], plan: planText)])
+    static let codePlan: [ChatMessage] = {
+        let part = AskedQuestion.Part(header: "Plan", text: "Start with this plan?", options: ["Start", "Keep planning"], plan: planText)
+        return [
+            ChatMessage(id: "p1", role: .user, text: "Give the settings page a dark mode", at: ago(900)),
+            ChatMessage(id: "p2", role: .question, text: part.text, at: ago(700), question: AskedQuestion(callId: "call_plan", parts: [part], state: .answered, given: [.init(question: part.text, answer: "Look at the charts too.")])),
+            ChatMessage(id: "p3", role: .agent, text: "I looked at the charts as well. Here is the plan again, with them in it.", at: ago(600)),
+        ]
+    }()
 }
 #endif

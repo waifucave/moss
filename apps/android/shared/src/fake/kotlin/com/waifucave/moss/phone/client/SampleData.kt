@@ -91,6 +91,26 @@ object SampleData {
         )
     }
 
+    private const val PLAN_TEXT = """## Dark mode for the settings page
+
+1. Move the colours of `settings.css` onto the theme's tokens. Today eleven of them are written out.
+2. Follow the system's choice, with a switch for **Light**, **Dark** and **System**.
+3. Test both, and take pictures of every tab.
+4. Read every tab once with a screen reader, and mend what it says of the switch.
+
+The page's layout stays as it is. What I am least sure of: the charts keep colours of their own, and two of them can't be read on a dark ground. I would give them a light panel for now."""
+    /** A coding session's finished plan, waiting; and one the person sent back with words. */
+    val plan = AskQuestion("ask_plan", listOf(AskQuestion.Part("Plan", "Start with this plan?", listOf(AskQuestion.Option("Start"), AskQuestion.Option("Keep planning")), plan = PLAN_TEXT)))
+    val codePlan: List<ChatMessage> = run {
+        val part = AskedQuestion.Part("Plan", "Start with this plan?", listOf("Start", "Keep planning"), plan = PLAN_TEXT)
+        listOf(
+            ChatMessage("p1", MessageRole.user, "Give the settings page a dark mode", ago(900)),
+            ChatMessage("p2", MessageRole.question, part.text, ago(700), question = AskedQuestion("call_plan", text = part.text, parts = listOf(part))),
+            ChatMessage("p3", MessageRole.question, "", ago(640), question = AskedQuestion("call_plan", text = "", state = QuestionState.Answered, closing = true, given = listOf(QuestionAnswer(part.text, "Look at the charts too.")))),
+            ChatMessage("p4", MessageRole.agent, "I looked at the charts as well. Here is the plan again, with them in it.", ago(600)),
+        )
+    }
+
     /** Questions of a coding session that are over, each way the phone draws them. */
     val codeQuestionsOver: List<ChatMessage> = run {
         val where = AskedQuestion.Part("Computers", "Which environments should run the nightly backup?", listOf("Studio", "Laptop", "Cloud environment"), multi = true)

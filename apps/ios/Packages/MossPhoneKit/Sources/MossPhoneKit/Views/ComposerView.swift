@@ -271,7 +271,7 @@ struct ComposerView: View {
         }
         .sheet(isPresented: $showModelSheet) { ModelEffortSheet(model: model) }
         .sheet(isPresented: $showPermissionSheet) {
-            PermissionSheet(current: permission, chat: model.isChat,
+            PermissionSheet(current: permission, chat: model.isChat, plans: model.offers?.plans == true,
                             onPick: { level, confirmed in
                                 Task {
                                     await model.setPermission(level, confirmed: confirmed)
@@ -675,6 +675,84 @@ struct CameraPicker: UIViewControllerRepresentable {
             done((info[.originalImage] as? UIImage)?.jpegData(compressionQuality: 0.85)); picker.dismiss(animated: true)
         }
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { done(nil); picker.dismiss(animated: true) }
+    }
+}
+
+/// A coding session's finished plan, in the composer's place: the plan scrolls inside the box, and at its foot stay a line for the person's
+/// words, the level it goes on with, and the two answers. Words go along with Keep planning; while some stand there Start waits, so none are lost.
+struct PlanComposerView: View {
+    let question: AskQuestion
+    let plan: String
+    /// The level it goes on with; `nil` when the environment doesn't say: no row.
+    let then: PermissionLevel?
+    let onThen: (PermissionLevel, _ confirmed: Bool) async -> Void
+    let onAnswer: (AskQuestion, [String: String]) async -> Bool
+    @State private var words = ""
+    @State private var busy = false
+    @State private var choosing = false
+    @State private var planHeight: CGFloat?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var own: Bool { !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private func answer(_ said: String) {
+        busy = true
+        let drawn = question
+        Task { _ = await onAnswer(drawn, [drawn.text: said]); busy = false }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Plan").font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    MarkdownText(plan).frame(maxWidth: .infinity, alignment: .leading)
+                    // At the largest text sizes the answers come after the plan: pinned under it they took its room.
+                    if typeSize.isAccessibilitySize { foot }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { planHeight = $0 }
+            }
+            .frame(maxHeight: min(planHeight ?? 400, typeSize.isAccessibilitySize ? 640 : 400)).scrollBounceBehavior(.basedOnSize)
+            .accessibilityIdentifier("plan-text")
+            if !typeSize.isAccessibilitySize { foot }
+        }
+        .padding(16)
+        .background(Color(uiColor: .systemBackground).opacity(0.92), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .modifier(ComposerChrome(horizontal: 12, bottom: 12, radius: 28))
+        .sheet(isPresented: $choosing) {
+            PermissionSheet(current: then, onPick: { level, confirmed in Task { await onThen(level, confirmed) }; choosing = false }, onDone: { choosing = false })
+        }
+    }
+
+    private var foot: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Divider()
+            TextField("What should change?", text: $words, prompt: Text("What should change?").foregroundStyle(Theme.subtle), axis: .vertical)
+                .lineLimit(1...5).padding(.vertical, 8).accessibilityIdentifier("plan-words")
+            if let then {
+                Button { choosing = true } label: {
+                    HStack(spacing: 8) {
+                        Text("Goes on with").foregroundStyle(Theme.subtle)
+                        Spacer(minLength: 8)
+                        Text(then.title).multilineTextAlignment(.trailing)
+                        MossGlyph(.chevronRight, size: 14).foregroundStyle(Theme.subtle)
+                    }
+                    .font(.footnote).frame(minHeight: 44).contentShape(.rect)
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("plan-then")
+            }
+            HStack {
+                Button(AskQuestion.keepPlanning) { answer(own ? words.trimmingCharacters(in: .whitespacesAndNewlines) : AskQuestion.keepPlanning) }
+                    .buttonStyle(.plain).frame(minHeight: 44).disabled(busy).accessibilityIdentifier("plan-keep")
+                Spacer()
+                Button { answer(AskQuestion.start) } label: {
+                    Text(AskQuestion.start).font(.body.weight(.semibold))
+                        .foregroundStyle(own ? Theme.subtle : Color(uiColor: .systemBackground))
+                        .padding(.horizontal, 20).padding(.vertical, 8).frame(minHeight: 44)
+                        .background(own ? Color.primary.opacity(0.08) : Color.primary, in: Capsule())
+                }
+                .buttonStyle(UndimmedButtonStyle()).disabled(own || busy).accessibilityIdentifier("plan-start")
+            }
+        }
     }
 }
 

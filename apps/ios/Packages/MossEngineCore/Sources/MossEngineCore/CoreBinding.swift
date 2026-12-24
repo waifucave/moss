@@ -214,7 +214,7 @@ enum Records {
             // (Only drawn, never sent back: a hidden character reads as its escape. The answer's own key stays as it came, `question(_:)`.)
             return .message(ChatMessage(id: i.id, role: .question, text: Sealed.visible(first.question), at: i.at,
                                         question: AskedQuestion(callId: q.callId, parts: q.questions.map {
-                                            AskedQuestion.Part(header: $0.header, text: Sealed.visible($0.question), options: $0.options.map(\.label), multi: $0.multiSelect)
+                                            AskedQuestion.Part(header: $0.header, text: Sealed.visible($0.question), options: $0.options.map(\.label), multi: $0.multiSelect, plan: $0.plan)
                                         })))
         case .questionResolved(let callId, _, _, _, _, let end, let answers):
             // How it closed is the core's decision (`QuestionEnd`), the same for every app.
@@ -338,10 +338,12 @@ enum Records {
     static func variant(_ v: MossPhoneCore.VariantOf?) -> ModelVariant? { v.map { ModelVariant(model: $0.model, label: $0.label) } }
     static func choice(_ m: MossPhoneCore.ModelOption) -> ModelChoice { ModelChoice(id: m.id, name: m.name, efforts: m.efforts, variantOf: variant(m.variantOf), shortName: m.shortName, usual: m.usual, endsOn: m.endsOn) }
     static func offers(_ o: MossPhoneCore.ComposerOffers) -> MossPhoneKit.ComposerOffers {
-        MossPhoneKit.ComposerOffers(pictures: o.pictures, commands: o.commands.map { MossPhoneKit.PluginCommand(id: $0.name, title: $0.description) },
+        var offers = MossPhoneKit.ComposerOffers(pictures: o.pictures, commands: o.commands.map { MossPhoneKit.PluginCommand(id: $0.name, title: $0.description) },
                                     efforts: o.efforts, effort: o.effort, models: o.models.map(choice), model: o.model,
                                     files: o.files != nil, fileLimit: o.files?.maxBytes, maxFiles: o.files.map { Int($0.perMessage) },
                                     modes: o.modes.map { MossPhoneKit.ComposerMode(option: $0.option, id: $0.id, name: $0.name, selected: $0.selected) })
+        offers.plans = o.plans
+        return offers
     }
     /// A card as the screens draw it, read from its JSON exactly as the core checked it (`CardView.card_json`), every string through
     /// the core's visible-text rule: a field of any shape, an answer of any kind (`Card.read`). Whose it is, as the core read it.
@@ -355,7 +357,7 @@ enum Records {
         guard !q.questions.isEmpty else { return nil }
         return MossPhoneKit.AskQuestion(callId: q.callId, questions: q.questions.map { part in
             .init(header: part.header, text: part.question,
-                  options: part.options.map { .init(label: $0.label, detail: $0.description, preview: $0.preview) }, multiSelect: part.multiSelect)
+                  options: part.options.map { .init(label: $0.label, detail: $0.description, preview: $0.preview) }, multiSelect: part.multiSelect, plan: part.plan)
         }, canSkip: q.canSkip)
     }
 }

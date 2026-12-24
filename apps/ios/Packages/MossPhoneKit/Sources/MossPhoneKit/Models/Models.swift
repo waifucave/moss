@@ -92,11 +92,14 @@ public struct AskedQuestion: Hashable, Sendable {
         public var options: [String]
         /// Several choices may be taken.
         public var multi: Bool
-        public init(header: String? = nil, text: String, options: [String], multi: Bool = false) { self.header = header; self.text = text; self.options = options; self.multi = multi }
+        /// The finished plan it asked about.
+        public var plan: String?
+        public init(header: String? = nil, text: String, options: [String], multi: Bool = false, plan: String? = nil) { self.header = header; self.text = text; self.options = options; self.multi = multi; self.plan = plan }
 
         /// What was given, one entry a row: several choices come as one text, joined with ", " and the person's own words last. A
         /// choice's "(Recommended)" is the agent's mark while it asks, and no part of the answer.
         public func rows(_ answer: String) -> [String] {
+            if plan != nil { return [answer == AskQuestion.start ? "Started" : answer == AskQuestion.keepPlanning ? "Kept planning" : answer] }
             func shown(_ label: String) -> String { label.replacingOccurrences(of: #"\s*\(recommended\)\s*$"#, with: "", options: [.regularExpression, .caseInsensitive]) }
             guard multi else { return [options.contains(answer) ? shown(answer) : answer] }
             var left = options.filter { !$0.isEmpty }.sorted { $0.count > $1.count }
@@ -784,6 +787,8 @@ public struct ComposerOffers: Equatable, Sendable {
     public var maxFiles: Int?
     /// A coding session keeps the files it received this many days.
     public var fileKeptDays: Int?
+    /// The session's agent has a plan mode: `PermissionLevel.plan` can be chosen.
+    public var plans = false
     public var isEmpty: Bool { !pictures && !files && commands.isEmpty && efforts.isEmpty && models.isEmpty && modes.isEmpty }
 }
 
@@ -813,10 +818,14 @@ public struct AskQuestion: Identifiable, Hashable, Sendable {
         public var text: String
         public var options: [Option]
         public var multiSelect: Bool
-        public init(header: String? = nil, text: String, options: [Option], multiSelect: Bool = false) {
-            self.header = header; self.text = text; self.options = options; self.multiSelect = multiSelect
+        /// The finished plan it asks about (markdown): drawn with its two answers (`PlanComposerView`).
+        public var plan: String?
+        public init(header: String? = nil, text: String, options: [Option], multiSelect: Bool = false, plan: String? = nil) {
+            self.header = header; self.text = text; self.options = options; self.multiSelect = multiSelect; self.plan = plan
         }
     }
+    /// The two answers to a finished plan; words of the person's own mean the second.
+    public static let start = "Start", keepPlanning = "Keep planning"
     public var callId: String
     public var questions: [Part]
     /// The environment takes a skip of an agent's question: the agent goes on without an answer. An older one doesn't say so.

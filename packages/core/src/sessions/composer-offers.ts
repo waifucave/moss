@@ -17,6 +17,8 @@ export interface ComposerOffersDeps {
   botModel(bot: string): string | undefined;
   /** The models the session may run, as `models.list {session}` lists them, and the user's default. */
   models(session: string): Promise<{ models: readonly ModelListing[]; default?: string; options?: readonly SessionOption[] }>;
+  /** Whether the session's agent has a plan mode (`session.offers`' `plans`). */
+  plans?(session: string): Promise<boolean>;
   /** The plugins' commands, as `command.list` lists them. */
   commands(): readonly { name: string; description: Text }[];
   /** Whether this engine takes a phone's files at all (it knows the user's home). */
@@ -66,6 +68,7 @@ export function composerOffersMethods(deps: ComposerOffersDeps): Record<string, 
         kind: bot ? "bot" as const : "coding" as const,
         pictures,
         ...(modes.length ? { modes } : {}),
+        ...(!bot && here && v.sideOf === undefined && await deps.plans?.(id).catch(() => false) === true ? { plans: true as const } : {}),
         ...(mayStage && pictures ? { pictureChunks: { maxBytes: STAGE_IMAGE_MAX_BYTES, chunkBytes: STAGE_FILE_CHUNK_BYTES } } : {}),
         ...(mayStage ? { files: { maxBytes: STAGE_FILE_MAX_BYTES, perMessage: STAGE_FILES_PER_MESSAGE_MAX, chunkBytes: STAGE_FILE_CHUNK_BYTES } } : {}),
         commands: deps.commands().slice(0, MAX_COMMANDS).map((c) => ({ name: c.name, description: c.description })),
