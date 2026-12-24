@@ -75,7 +75,16 @@ public struct Card: Identifiable, Hashable, Sendable {
         public var always: String?
         /// The fields those sentences already say in full: kept behind "Show everything".
         public var said: Set<String>
-        public init(ask: String, labels: [String: String] = [:], always: String? = nil, said: Set<String> = []) { self.ask = ask; self.labels = labels; self.always = always; self.said = said }
+        /// The same in two lines: a short question ("Run a command?"), and who wants what in one sentence. An older engine sends neither.
+        public var title: String?
+        public var line: String?
+        /// The fields that always stand open under them: what runs, is written or is sent.
+        public var acts: [String]?
+        /// That the sentence is the asker's own words about its call.
+        public var words: String?
+        public init(ask: String, labels: [String: String] = [:], always: String? = nil, said: Set<String> = [], title: String? = nil, line: String? = nil, acts: [String]? = nil, words: String? = nil) {
+            self.ask = ask; self.labels = labels; self.always = always; self.said = said; self.title = title; self.line = line; self.acts = acts; self.words = words
+        }
     }
 
     public struct Child: Hashable, Sendable {
@@ -141,7 +150,9 @@ public struct Card: Identifiable, Hashable, Sendable {
         if let s = o["say"], let ask = CardReadable.words(s["ask"]) {
             var labels: [String: String] = [:]
             if case .object(let l)? = s["labels"] { for (k, v) in l { if let t = CardReadable.words(v) { labels[k] = clean(t) } } }
-            card.say = Say(ask: clean(ask), labels: labels, always: CardReadable.words(s["always"]).map(clean), said: Set((s["said"]?.array ?? []).compactMap(\.string)))
+            card.say = Say(ask: clean(ask), labels: labels, always: CardReadable.words(s["always"]).map(clean), said: Set((s["said"]?.array ?? []).compactMap(\.string)),
+                           title: CardReadable.words(s["title"]).map(clean), line: CardReadable.words(s["line"]).map(clean),
+                           acts: s["acts"]?.array.map { $0.compactMap(\.string) }, words: CardReadable.words(s["words"]).map(clean))
         }
         card.access = o["access"]?.string; card.accessRow = o["accessRow"]?.string
         card.away = o["away"]?.string.map(clean)
@@ -169,15 +180,16 @@ public struct Card: Identifiable, Hashable, Sendable {
     /// A field's value as it is drawn (a tool call's input as rows, never as JSON).
     func shown(_ name: String) -> SealedValue? { fields[name].map(CardReadable.input) }
 
-    /// The sentence at the top: the engine's, else the card's title.
-    public var heading: String { say?.ask ?? title }
+    /// The words at the top: the engine's short question, else its sentence, else the card's title.
+    public var heading: String { say?.title ?? say?.ask ?? title }
     public var title: String { text("title") ?? "Needs your answer" }
     public var what: String? { text("what") }
     private func text(_ name: String) -> String? { if case .text(let t)? = fields[name] { return t } else { return nil } }
 
     /// The lines right under the heading, in ordinary words: a title that says more than the sentence, and what the card asks.
     var lines: [String] {
-        ["title", "what"].filter { name in
+        guard say?.line == nil else { return [] }
+        return ["title", "what"].filter { name in
             guard let t = text(name), say?.said.contains(name) != true else { return false }
             return name == "title" ? say != nil && t != heading : true
         }
@@ -208,6 +220,18 @@ public struct Card: Identifiable, Hashable, Sendable {
             if name == "rule" { return always != nil }
             if say != nil { return say!.said.contains(name) }
             return name == "computer" && footerComputer != nil
+        }
+    }
+    /// What stands open on the card: the engine's own list, else the command to run or the one file or folder to change, without which the
+    /// sentence says too little to answer. (Without the list only on a card for a tool: elsewhere a field of that name is something longer, a bot's instructions.)
+    var acts: [String] {
+        if let acts = say?.acts { return acts.filter { fields[$0] != nil } }
+        guard kind == "tool" || kind == "agent-permission" else { return [] }
+        return bodyFields.filter { name in
+            if name == "command" { return true }
+            guard name == "paths" else { return false }
+            if case .list(let all)? = shown(name) { return all.count == 1 }
+            return true
         }
     }
     /// The fields drawn under the heading, each with its own.
@@ -266,7 +290,7 @@ public struct Card: Identifiable, Hashable, Sendable {
     }
     /// The fields shown cut, which the person must open once before the card can be answered: what is approved is what was on screen.
     public var cutFields: Set<String> {
-        var out = Set((lines + bodyFields).filter { shown($0).map(Card.isCut) ?? false })
+        var out = Set((lines + bodyFields + acts).filter { shown($0).map(Card.isCut) ?? false })
         // A plugin OK's checkboxes are cut like a list: more than eight, and the rest is opened and read before Allow.
         if (children?.count ?? 0) > Cut.items { out.insert(Card.childrenField) }
         return out

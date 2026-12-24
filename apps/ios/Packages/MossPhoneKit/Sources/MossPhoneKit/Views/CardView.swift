@@ -131,13 +131,14 @@ public struct CardView: View {
                     Text(Sealed.visible(card.heading)).font(.headline).fixedSize(horizontal: false, vertical: true)
                         .overlay(alignment: .top) { Color.clear.frame(height: 12).whenSeen(onSighted).id(card.hash) }
                 }
+                if let line = card.say?.line { Text(Sealed.visible(line)).font(.body).foregroundStyle(Color.primary).fixedSize(horizontal: false, vertical: true) }
                 ForEach(card.lines, id: \.self) { name in
                     if case .text(let t)? = card.fields[name] { cutText(t, name: name, limit: Card.Cut.text).font(.body).foregroundStyle(Color.primary) }
                 }
             }
             // What it is done to stands on the card, everything else behind Details.
-            ForEach(actedOn, id: \.self) { name in
-                if let value = card.shown(name) { field(name, value, open: opened.contains(name), labelled: false) }
+            ForEach(card.acts, id: \.self) { name in
+                if let value = card.shown(name) { field(name, value, open: opened.contains(name), labelled: card.acts.count > 1) }
             }
             if hasDetails { details }
             if let kids = card.children, !kids.isEmpty { checkboxes(kids) }
@@ -163,21 +164,10 @@ public struct CardView: View {
         }
     }
 
-    private var rest: [String] { card.bodyFields.filter { !actedOn.contains($0) && card.shown($0) != nil } }
-    /// The command to run, or the one file or folder to change: without it the sentence says too little to answer. Only on a card for a tool:
-    /// elsewhere a field of that name is something longer (a bot's instructions).
-    private var actedOn: [String] {
-        guard card.kind == "tool" || card.kind == "agent-permission" else { return [] }
-        return card.bodyFields.filter { name in
-            if name == "command" { return true }
-            guard name == "paths" else { return false }
-            if case .list(let all)? = card.shown(name) { return all.count == 1 }
-            return true
-        }
-    }
-    private var hasDetails: Bool { !rest.isEmpty || !behind.isEmpty || card.always != nil || card.footerComputer != nil || expiryLine != nil }
+    private var rest: [String] { card.bodyFields.filter { !card.acts.contains($0) && card.shown($0) != nil } }
+    private var hasDetails: Bool { !rest.isEmpty || !behind.isEmpty || card.always != nil || card.say?.words != nil || card.footerComputer != nil || expiryLine != nil }
     /// Something is cut short and has to be opened before the card can be allowed: then the details stand open from the start.
-    private var detailsShown: Bool { pressedDetails ?? !card.cutFields.subtracting([Card.childrenField] + actedOn).isEmpty }
+    private var detailsShown: Bool { pressedDetails ?? !card.cutFields.subtracting([Card.childrenField] + card.acts).isEmpty }
     /// A pill that opens what the card knows beside its question: its fields, where it runs, how long it stands.
     @ViewBuilder private var details: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -200,6 +190,7 @@ public struct CardView: View {
                             if let value = card.shown(name) { field(name, value, open: true) }
                         }
                     }
+                    if let words = card.say?.words { Text(Sealed.visible(words)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
                     // What "Always" would keep.
                     if let always = card.always { Text(Sealed.visible(always)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
                     footer
@@ -212,7 +203,7 @@ public struct CardView: View {
     /// What "Show everything" adds: the fields the sentence says already, and the title it stands for.
     private var behind: [String] {
         guard let say = card.say else { return card.saidNames.filter { $0 != "computer" } }
-        return card.saidNames.filter { $0 != "title" || card.title != say.ask }
+        return card.saidNames.filter { !card.acts.contains($0) && ($0 != "title" || card.title != say.ask) }
     }
 
     /// The card's answers, each a button under its own label. A broken card keeps its refusals alone, or a "Not now" that puts it away.

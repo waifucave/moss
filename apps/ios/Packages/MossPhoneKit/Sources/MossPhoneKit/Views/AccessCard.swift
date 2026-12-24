@@ -31,8 +31,8 @@ public extension Card {
         // No letter where the question asks something else about the person's browser ("Use MOSS's browser instead?"): the tile has its mark.
         let name = title.range(of: " to use ", options: .backwards).map { String(title[$0.upperBound...]) }
         var does: String?
-        if case .text(let t)? = fields["what"], !t.isEmpty { does = t }
-        return AccessAbout(question: title, lines: lines, does: does, mark: AccessAbout.mark(row: accessRow, kind: access), letter: name.map { AccessAbout.letter(of: $0) } ?? "")
+        if let line = say?.line { does = line } else if case .text(let t)? = fields["what"], !t.isEmpty { does = t }
+        return AccessAbout(question: say?.title ?? title, lines: lines, does: does, mark: AccessAbout.mark(row: accessRow, kind: access), letter: name.map { AccessAbout.letter(of: $0) } ?? "")
     }
 }
 
