@@ -319,6 +319,7 @@ describe("the line and the handle (docs/brand.md)", () => {
     // A narrow row: the mark's own width (20) and right margin (4) are given back by its left margin, whether it shows or not.
     const TIGHT = ".cl-tabs__scroll[data-tight] > .cl-tab";
     expect([of(".cl-tab__close", "width"), of(".cl-tab__close", "margin"), of(`${TIGHT} .cl-tab__close`, "margin-left")]).toEqual(["20px", "0 4px 0 2px", "-24px"]);
+    expect(of(`${TIGHT} .cl-tab__close`, "z-index")).toBe("1"); // over the name, whose fade makes it a layer of its own
     expect(of(`${TIGHT} .cl-tab__main`, "padding-right")).toBe("6px");
     expect(of(`${TIGHT}:not(:hover, :focus-within) .cl-tab__close`, "visibility")).toBe("hidden");
     expect(rules.filter((r) => r.prelude.startsWith(TIGHT) && /:hover|:focus/.test(r.prelude)).flatMap((r) => r.declarations.map((d) => d.property)).sort()).toEqual(["-webkit-mask-image", "mask-image", "visibility"]);

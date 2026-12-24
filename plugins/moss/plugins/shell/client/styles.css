@@ -488,12 +488,13 @@ button.cl-tab--start[data-selected] {
 /* All of them fit where each gives up a little more (SessionTabs.tsx measures it): narrower together, down to a width that still shows how a name
    begins, and none is cut at the row's end. The name has the cross's room too: when the pointer or the keyboard is on the tab, the cross comes over
    the name's end at its usual place, and the name fades out before it. The cross takes no width of its own (its margin gives it back), so neither
-   the tab nor its name moves. */
+   the tab nor its name moves. A faded name is a layer of its own, so the cross says it is above: a press there is the cross's. */
 .cl-tabs__scroll[data-tight] > .cl-tab {
   min-width: 88px;
 }
 
 .cl-tabs__scroll[data-tight] > .cl-tab .cl-tab__close {
+  z-index: 1;
   margin-left: -24px;
 }
 
