@@ -9,8 +9,8 @@
 //
 // card.answer's origin is the connection's, never the answer's: its role (a sealed frame's proof counts only through the
 // app) and, for a device link, the device the link authenticated. A user's own device link answers with its own key
-// only: a device proof naming another device is refused there. A paired computer (a `peer` caller, which reaches this
-// through `peer.call` as `remote`) may relay another device's signed answer, which holds end to end (the broker's
+// only: a device proof naming another device is refused there. A paired computer (its call by the one door, `MossConn.from`; from an older one a
+// `peer` caller, which reaches this through `peer.call` as `remote`) may relay another device's signed answer, which holds end to end (the broker's
 // `deviceProofVerifier`).
 import { APPROVALS_METHODS, MOSS_ERR, ERR, type Card, type CardAnswerProof, type MossRole } from "@waifucave/moss-protocol";
 import { isTheUsersOwn } from "../auth/moss-caller";
@@ -42,8 +42,10 @@ function notRunning(): MossRpcError {
   return new MossRpcError(ERR.RETRY, "MOSS's approval broker isn't running on this environment yet: try again in a moment", { code: "not_yet" });
 }
 
-/** The device a device link (`remote`, `peer`) authenticated; none for a connection on this computer. */
-function linkDevice(role: MossRole, caller: { kind: string; device?: string }): string | undefined {
+/** The device a device link (`remote`, `peer`) authenticated; none for a connection on this computer. A call another of the person's environments carried
+ *  here (`from`) is that environment's: it never counts as this computer's own app, though it is the person's. */
+function linkDevice({ role, caller, from }: Pick<MossConn, "role" | "from"> & { caller: { kind: string; device?: string } }): string | undefined {
+  if (from !== undefined) return from.device;
   if (role !== "remote" && role !== "peer") return undefined;
   return caller.kind === "user" || caller.kind === "peer" ? caller.device : undefined;
 }
@@ -73,7 +75,7 @@ export function cardMethods(broker: () => CardBroker | undefined, capabilitiesOf
       usersOwn(conn, APPROVALS_METHODS.cardList.name);
       // A card a device may not answer (a revoke that names it, or one only a computer answers) is not listed to it.
       const b = up();
-      const asking = linkDevice(conn.role, conn.caller);
+      const asking = linkDevice(conn);
       return { cards: b.cards().filter((c) => b.answerableBy(c.id, asking)) };
     },
     [APPROVALS_METHODS.cardGet.name]: async (conn, params) => {
@@ -81,7 +83,7 @@ export function cardMethods(broker: () => CardBroker | undefined, capabilitiesOf
       const { id } = params as { id: string };
       const b = up();
       const r = b.get(id);
-      const asking = linkDevice(conn.role, conn.caller);
+      const asking = linkDevice(conn);
       if (!r || !b.answerableBy(id, asking)) throw new MossRpcError(ERR.NOT_FOUND, `no card ${id}`);
       return {
         card: r.card,
@@ -112,23 +114,23 @@ export function cardMethods(broker: () => CardBroker | undefined, capabilitiesOf
         gates.log?.(`card ${up().get(p.id)?.card.id ?? "unknown"} answer refused: ${gateReason ?? why}`);
         return { accepted: false, reason: gateReason ?? REASONS[why] };
       };
-      const device = linkDevice(conn.role, conn.caller);
+      const device = linkDevice(conn), role = conn.from === undefined ? conn.role : "remote";
       // A test-marked build: the harness's own `cli` connection (the user's, outside any session) is marked, so the
       // broker may take its sealed-frame answer as the app's; a real build compiles this out.
       const from: AnswerOrigin = {
-        role: conn.role, ...(device === undefined ? {} : { device }),
-        ...(typeof __MOSS_TEST_BUILD__ === "string" && conn.role === "cli" && conn.caller.kind === "user" ? { testHarness: true as const } : {}),
+        role, ...(device === undefined ? {} : { device }),
+        ...(typeof __MOSS_TEST_BUILD__ === "string" && role === "cli" && conn.caller.kind === "user" ? { testHarness: true as const } : {}),
       };
       // A card this device may not answer (it is about it, or a computer's alone) is refused here; the broker refuses it too, by the
       // proof's device (a relayed answer).
       if (device !== undefined && !up().answerableBy(p.id, device)) return refuse("bad-origin");
       // A user's own device link answers for itself: its device must be the one whose key signed. A paired computer
       // (a `peer` caller, through `peer.call`) may relay another device's signed answer, which binds that device end to end.
-      if (conn.caller.kind === "user" && conn.role === "remote" && p.proof.via === "device" && p.proof.device !== device) {
+      if (conn.from === undefined && conn.caller.kind === "user" && role === "remote" && p.proof.via === "device" && p.proof.device !== device) {
         up();
         return refuse("bad-origin");
       }
-      if (conn.role === "app") {
+      if (role === "app") {
         up();
         // A click counts only while no computer-use action runs on this computer (§5.5).
         if (gates.acting?.() === true) return refuse("bad-origin", "computer use is acting right now");

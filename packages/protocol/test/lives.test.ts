@@ -29,8 +29,8 @@ describe("where a call's thing lives", () => {
     expect(Object.keys(n).sort()).toEqual(Object.keys(OTHER_WAYS).sort());
     expect(n).toMatchInlineSnapshot(`
       {
-        "cards": 5,
-        "copy": 11,
+        "cards": 3,
+        "copy": 12,
         "end": 1,
         "files": 6,
         "library": 9,
@@ -46,6 +46,6 @@ describe("where a call's thing lives", () => {
         "work": 18,
       }
     `);
-    expect([...LIVES.keys()].filter((m) => carried(m) !== undefined).length).toBe(70);
+    expect([...LIVES.keys()].filter((m) => carried(m) !== undefined).length).toBe(73);
   });
 });

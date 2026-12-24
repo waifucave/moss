@@ -11,7 +11,6 @@ export const PHONE_LACKS = {
   screen: { why: "It opens something on the screen of the environment it is pressed at.", calls: "session.folderOpen session.outputOpen library.open session.replyFileOpen session.connectorSignIn" },
   disk: { why: "It takes a file by its place on the disk of the environment it is pressed at. A phone sends the bytes (session.stageFile).", calls: "session.putFile library.place library.own" },
   picture: { why: "It moves a view in a window of that environment's own app. A phone watches and takes over the same page or screen as a live picture (browser.stream, screen.watch).", calls: "browser.tabs browser.open browser.close browser.navigate browser.show browser.hide browser.hold browser.screenshot browser.cdp screen.remote.displays screen.remote.watch screen.remote.stop computer.acting" },
-  sealed: { why: "It draws a card in the app's own sealed frame. A phone draws the card itself and signs the answer.", calls: "card.frame" },
   key: { why: "It shows a key, once, to paste at that computer. No key is ever sent to a phone.", calls: "routine.webhookKey" },
   program: { why: "It is a program's own word, not a press of the person's.", calls: "user.send hold.list plugin.logs" },
   /** Nothing about a phone stands against these. This list only gets shorter. */

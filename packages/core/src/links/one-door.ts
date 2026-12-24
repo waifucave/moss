@@ -109,7 +109,8 @@ export class OneDoor {
     const { paired } = LIVES.get(method) ?? {};
     if (paired !== undefined && caller.kind === "user") { try { requirePairedPhone(caller, this.o.phoneMay, paired); } catch (err) { throw toMethodError(err); } }
     const lives = caller.kind === "user" ? carried(method) : undefined, there = this.o.there();
-    if (caller.kind !== "user" || lives === undefined || there === undefined) return here();
+    // (`first`: that handler comes to the door itself, `KeptThere.act`.)
+    if (caller.kind !== "user" || lives === undefined || lives.first !== undefined || there === undefined) return here();
     if (lives.all === true) return this.#all(there, method, params, caller, here);
     const id = (params as Record<string, unknown> | undefined)?.[lives.key];
     const keeper = typeof id !== "string" ? undefined : lives.of === "environment" ? there.others().find((c) => c.toLowerCase() === id.toLowerCase())

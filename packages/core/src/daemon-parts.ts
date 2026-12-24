@@ -81,7 +81,7 @@ import { codingRoutineRun, deviceProofVerifier, type ProgramAnswerVerifier } fro
 import { ContractError, Listeners } from "./contracts/common";
 import type { MethodContext } from "./rpc/handler";
 import { MossFence } from "./fence/fence";
-import { CardsEverywhere } from "./approvals/cards-there";
+import { CardsChanged, CardsEverywhere } from "./approvals/cards-there";
 import { approvalCoreEvents, cardReachEvents } from "./approvals/core-events";
 import type { CoreEventInput, CoreEventOptions } from "./ipc/core-events";
 import { MossRpcError, type BridgeGate, type CodeAgentDoor, type MossConn } from "./ipc/moss";
@@ -124,6 +124,7 @@ import { sessionSearch, type OldSession } from "./sessions/search-rpc";
 import type { GhRunner } from "./sessions/work/github";
 import { SeenChanges } from "./sessions/work/seen";
 import { type SessionWorkDeps, wireSessionWork } from "./sessions/work/rpc";
+import { OlderPlace } from "./agents/older-place";
 import { AnyPlace, StartPlaces, worktreesBegun } from "./agents/places";
 import { SentFiles } from "./agents/sent-files";
 import { HandOver, type StartThere } from "./agents/hand-over";
@@ -1426,7 +1427,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         kept: {
           act: (raw, computer) => actHere({ host: side!.host, method: personMethods(input.handlers), moves: () => moves, besides: () => besides, self: () => ({ name: self(), level: computers.self().level }), record: (id) => links.registry.get(id) }, raw, deviceOfComputer(links.registry, computer)),
-          told: (from, raw): unknown => told.hear(from, raw), offered: (from, raw): unknown => lists.hear(from, raw), cards: (from, raw) => everywhere?.heard(from, raw) ?? { ok: true }, changed: (raw) => { input.coreEvent?.({ ...ListChanged.parse(raw), ts: Date.now() }); return { ok: true }; }, begin: (raw) => arriving.begin(raw),
+          told: (from, raw): unknown => told.hear(from, raw), offered: (from, raw): unknown => lists.hear(from, raw), cards: (from, raw) => everywhere?.heard(from, raw) ?? { ok: true }, changed: (from, raw) => { if (CardsChanged.safeParse(raw).success) return everywhere?.heard(from, raw) ?? { ok: true }; input.coreEvent?.({ ...ListChanged.parse(raw), ts: Date.now() }); return { ok: true }; }, begin: (raw) => arriving.begin(raw),
           file: (raw) => answerFile(namedFilesDeps({ ...fileDoor(), own: ownFolder(input).dir }, side!.host), raw),
           made: (raw) => answerMade({ home: input.mossHome, own: ownFolder(input).dir, keeps: (id) => side!.host.get(id)?.kind === "coding" && !side!.host.runsElsewhere(id) }, raw),
           remove: (id) => side!.deleteKept(id),
@@ -1459,14 +1460,17 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       });
       everywhere?.join({
         host: side!.host, device: links.key.id, up: () => links.transport.links().flatMap((l) => (l.up ? [named(l.peer) ?? []].flat() : [])), log: (line) => log(line),
-        paired: (computer) => deviceOfComputer(links.registry, computer) !== undefined, bot: (id) => side!.bots.has(id), tell: (computer, what) => p.ask(computer, "session.cards", what),
+        paired: (computer) => deviceOfComputer(links.registry, computer) !== undefined, bot: (id) => side!.bots.has(id), 
+        // (`session.cards`: one whose MOSS knows no such change of a list yet.)
+        tell: (computer, what) => p.ask(computer, "list.changed", { type: "cards_changed", ...what }).catch((err: unknown) => { if (err instanceof ContractError && err.code === "computer_offline") throw err; return p.ask(computer, "session.cards", what); }),
         phones: () => links.registry.list().filter((d) => d.kind === "phone" && mayAnswerCards(d)).map((d) => d.id), ...(input.phonesAnswer === undefined ? {} : { phonesAnswer: input.phonesAnswer }),
-        call: async (computer, method, params) => {
+        call: (computer, method, params) => there!.act(computer, { method, params }, "card").catch(async (err: unknown) => {
+          if (!(err instanceof OlderPlace)) throw err;
           const device = deviceOfComputer(links.registry, computer);
           if (device === undefined) throw new ContractError("computer_offline", `${computer} isn't one of your environments now.`);
           const peer = await links.transport.connect(device);
           return (await peer.request<{ result?: unknown } | undefined>("peer.call", { method, params, as: { kind: "user", client: "app" }, role: "remote" }, { timeoutMs: 10_000 }))?.result;
-        },
+        }),
       });
       const offPaired = links.registry.watch((c) => {
         everywhere?.refresh();

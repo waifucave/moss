@@ -20,7 +20,7 @@ export const OTHER_WAYS = {
   library: "The library's own index of what sessions made, session.made. Step 2.",
   start: "What a start needs from an environment and the start itself, step by step, link.agent.place: only to a MOSS that is older.",
   move: "A session's move and what is made beside it, between two engines. Step 3.",
-  cards: "Cards of the other environments (approvals/cards-there.ts). Step 6.",
+  cards: "Cards of the other environments, session.cards and peer.call: only to a MOSS that is older.",
   settings: "The settings list, settings.* over the link, and an environment's level. Step 7.",
   tree: "Files and terminals by their place in the tree, home/<Environment>/…: a stream of its own.",
   live: "A browser's page or a screen, live: a stream of its own; the press that starts it follows in step 7.",
@@ -46,6 +46,9 @@ export interface Lives {
   paired?: string;
   /** A read that is answered from what is known here while that environment is away or its MOSS too old. */
   elseHere?: true;
+  /** Its handler here comes first, and goes through the door by itself. `copy`: it shows what that environment listed last, which the engine reads there as it
+   *  changes. `press`: a press is held here to the window and the program it was made in, and what they signed goes there as it is. */
+  first?: "copy" | "press";
 }
 
 type Lines = readonly (readonly [Lives, string])[];
@@ -113,8 +116,13 @@ const LINES: Lines = [
   [{ of: "bot", key: "id", by: "main" }, "bot.conversation"],
   [{ of: "bot", by: "main" }, "bots.pause"],
   // ---- cards ----
-  [{ of: "card", key: "id", by: "cards" }, "card.get card.frame card.answer"],
-  [{ of: "card", by: "cards" }, "card.list card.pending"],
+  // (Judged where it was raised; shown on the others too, by approvals/cards-there.ts.)
+  [{ of: "card", key: "id", first: "press", older: "cards" }, "card.answer"],
+  [{ of: "card", key: "id", first: "copy", older: "cards" }, "card.get"],
+  [{ of: "card", all: true, first: "copy", older: "cards" }, "card.list"],
+  // (A plugin's own part asks what waits of its plugin's calls; and the frame is this app's, which a card of another environment has none of.)
+  [{ of: "card", by: "copy" }, "card.pending"],
+  [{ of: "here" }, "card.frame"],
   // ---- an environment ----
   [{ of: "environment", key: "computer", by: "settings" }, "settings.list settings.choices settings.icon settings.set"],
   [{ of: "environment", by: "settings" }, "computer.list computer.get computer.setLevel computer.rename hold.list tool.permissions"],
