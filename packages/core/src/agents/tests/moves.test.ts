@@ -36,6 +36,7 @@ import { actHere, KeptThere, KeptTold, SessionLists } from "../../sessions/kept-
 import { toMethodError } from "../../rpc/handler";
 import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
 import { MOSS_CODE_ID } from "../moss-code/backend";
+import { composerOffersMethods } from "../../sessions/composer-offers";
 import { closePair, LAPTOP, make, STUDIO, type Pair } from "./pair";
 import { waitFor, type World, type WorldOptions } from "./world";
 
@@ -111,9 +112,16 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
       there, replyRefusal: (id, real) => refusal(id, real), openPath: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); }, userHome: w.userHome,
     });
     Object.assign(methods, libraryMethods({ library, files: filesOf, own, localDevice: self }), sessionDeletionMethods(deletion), sessionPanelMethods({
-      view: (id) => host.get(id), history: (id, o) => host.history(id, o), length: (id) => host.length(id), localFolder: () => ({ reason: "not here" }), home: w.mossHome, open: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); },
+      view: (id) => host.get(id), history: (id, o) => host.history(id, o), length: (id) => host.length(id), localFolder: () => ({ reason: "not here" }), home: w.mossHome, connectorsOf: async () => ({ total: w.computer === "Laptop" ? 2 : 0, needSignIn: 0 }),
+      connectorsThere: (v) => { const keeper = there.acts(v.id); return keeper === undefined ? undefined : there.act(keeper, { method: "session.connectors", params: { id: v.id } }); }, open: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); },
       keptAway: { is: (v) => there.acts(v.id) !== undefined, outputs: (v) => library.outputsOf(v), open: (id, output, action) => openNamed(filesOf(), id, { output }, action) },
     }, { handlers: {} }));
+    // (As bots/wiring.ts has it.)
+    Object.assign(methods, composerOffersMethods({
+      view: (id) => host.get(id), heldHere: (v) => host.keptHere(v.id), botModel: () => undefined, commands: () => [], filesOpen: true, phoneMay: () => true,
+      models: async () => ({ models: [{ id: `${w.computer}/model`, name: `${w.computer}'s model`, efforts: [], signedIn: true }] as never, default: `${w.computer}/model` }),
+      there: (v, phone) => { const keeper = there.acts(v.id); return keeper === undefined ? undefined : there.act(keeper, { method: "session.composerOffers", params: { id: v.id }, ...(phone ? { phone: true as const } : {}) }); },
+    }));
     /** This computer's read rules: nothing in `Diary`. */
     const refusal = async (_id: string, real: string) => (real.includes("Diary") ? "that file is one the person's read rules keep this session from reading" : undefined);
     const told: KeptTold = new KeptTold({ host, up: () => (transport.links().some((l) => l.peer === peer && l.up) ? [named(peer).computer] : []), tell: (c, sessions) => place.ask(c, "session.told", { sessions }) });
@@ -290,8 +298,8 @@ describe("a session with a side chat, moved", () => {
   });
 });
 
-/** The person's acts on a session, each with what it answers from anywhere. (The models, the composer's offers and the connectors have
- *  their own ways to where a session runs, wired in the daemon: they get their rows as those become this one.) */
+/** The person's acts on a session, each with what it answers from anywhere. (What the message box offers and the connectors answer
+ *  with that environment's own: they have a row of their own below.) */
 const ACTS = (id: string): [string, Record<string, unknown>, unknown][] => [
   ["session.setModel", { id, model: "fake-model-b" }, { ok: true }],
   ["session.setLevel", { id, level: "read-only" }, { ok: true, applies: "now" }],
@@ -1346,6 +1354,17 @@ describe("every coding session on every environment", () => {
     await back(w);
     await waitFor(() => w.host.get(old) === undefined, "the deleted one gone");
     expect(w.host.get(id)?.listed).toBe(true);
+  });
+
+  test("what the message box offers and the connectors are those of where it runs, for the other one's app and phone too", async () => {
+    const w = world({ b: [[{ say: "Begun." }]] });
+    await link(w);
+    const id = await laptops(w);
+    await waitFor(() => w.host.get(id)?.listed === true && w.host.get(id)?.status === "idle", "listed");
+    for (const press of [w.there.press, w.press]) for (const from of ["app", "phone"] as const) {
+      expect(((await press("session.composerOffers", { id }, from)) as { models: { id: string }[] }).models.map((m) => m.id)).toEqual(["Laptop/model"]);
+      expect(await press("session.connectors", { id }, from)).toEqual({ total: 2, needSignIn: 0 });
+    }
   });
 
   for (const from of ["app", "phone"] as const) {
