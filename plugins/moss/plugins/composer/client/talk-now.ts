@@ -19,11 +19,12 @@ export interface TalkHere {
 }
 
 /** The line over the box, of what the engine and the voice plugin say. */
-export function talkLine(o: { session: string; open?: OpenTalk; told?: TalkTold; name?: string; movedFrom?: string; onEnd: () => void; onGo?: () => void }): ComposerTalkNow | undefined {
+export function talkLine(o: { session: string; open?: OpenTalk; /** Why one ended by itself, as the engine says. */ ended?: { id: string; why: string; onAway: () => void }; told?: TalkTold; name?: string; movedFrom?: string; onEnd: () => void; onGo?: () => void }): ComposerTalkNow | undefined {
   const { open, told } = o;
   const away = told?.onAway !== undefined ? { onAway: told.onAway } : {};
   if (open === undefined) {
     if (told?.refused !== undefined) return { since: 0, phase: "over", why: told.refused, ...away };
+    if (o.ended !== undefined) return { since: 0, phase: "over", why: o.ended.why, ...(told?.talk === o.ended.id && told.costUsd !== undefined ? { costUsd: told.costUsd } : {}), onAway: o.ended.onAway };
     if (told?.phase !== "over" || told.session !== o.session || (told.why === undefined && told.costUsd === undefined)) return undefined;
     return { since: 0, phase: "over", ...(told.why !== undefined ? { why: told.why } : {}), ...(told.costUsd !== undefined ? { costUsd: told.costUsd } : {}), ...(told.onSettings !== undefined ? { onSettings: told.onSettings } : {}), ...away };
   }
@@ -44,6 +45,7 @@ export function useTalkHere(o: { core: CoreClient | undefined; session: string; 
   const { core, session, can, titleOf, onOpenSession } = o;
   const [engine, setEngine] = useState<{ open?: OpenTalk; on: boolean }>({ on: false });
   const [told, setTold] = useState<TalkTold | undefined>(undefined);
+  const [ended, setEnded] = useState<{ id: string; why: string } | undefined>(undefined);
   const [names, setNames] = useState<Readonly<Record<string, string>>>({});
   /** The talk that a press moved here, and the session it was with. */
   const [moved, setMoved] = useState<{ talk: string; from: string } | undefined>(undefined);
@@ -51,8 +53,10 @@ export function useTalkHere(o: { core: CoreClient | undefined; session: string; 
   useEffect(() => {
     if (core === undefined) return;
     let live = true, heard = false;
-    const take = (e: { talks?: unknown; on?: unknown }): void => {
+    const take = (e: { talks?: unknown; on?: unknown; ended?: unknown }): void => {
       if (!live) return;
+      const why = e.ended as { id: string; why: string } | undefined;
+      if (why !== undefined || (Array.isArray(e.talks) && e.talks.length > 0)) setEnded(why);
       const open = (Array.isArray(e.talks) ? (e.talks as OpenTalk[]) : []).at(-1);
       if (open !== undefined && last.current !== undefined && last.current.id !== open.id && last.current.session !== open.session) setMoved({ talk: open.id, from: last.current.session });
       last.current = open;
@@ -73,7 +77,7 @@ export function useTalkHere(o: { core: CoreClient | undefined; session: string; 
   }, [wanted, names, titleOf]);
   const end = useCallback(() => { if (open !== undefined) void core?.call("talk.end", { id: open.id }).catch(() => undefined); }, [core, open]);
   const now = talkLine({
-    session, onEnd: end, ...(open !== undefined ? { open } : {}), ...(told !== undefined ? { told } : {}),
+    session, onEnd: end, ...(open !== undefined ? { open } : {}), ...(ended !== undefined ? { ended: { ...ended, onAway: () => setEnded(undefined) } } : {}), ...(told !== undefined ? { told } : {}),
     ...(open !== undefined && names[open.session] !== undefined ? { name: names[open.session]! } : {}), ...(from !== undefined && names[from] !== undefined ? { movedFrom: names[from]! } : {}),
     ...(open !== undefined && onOpenSession !== undefined ? { onGo: () => onOpenSession(open.session) } : {}),
   });

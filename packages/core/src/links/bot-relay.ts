@@ -39,7 +39,7 @@ import type { LinkTransport } from "../contracts/link-transport";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import type { FileDeviceRegistry } from "../devices/registry";
 import { type CallFence, fenceOf } from "./peer-call";
-import { failureOf, mayHaveLanded, notDeliveredOff, OUTBOX_USER_ANSWER_MS, type DeliverySender, type LinkOutbox } from "./outbox";
+import { failureOf, mayHaveLanded, notDeliveredOff, OUTBOX_USER_ANSWER_MS, type DeliverySender, type LinkOutbox, type UserRelayParams } from "./outbox";
 import type { RelayParams } from "./relay";
 import { fromPeer } from "../sessions/exchange-depth";
 
@@ -57,11 +57,11 @@ const DELIVERY_TIMEOUT_MS = 30_000;
 
 /** D's `BotRelay` (bots/service.ts), structurally. */
 export interface LinkBotRelay {
-  sendUser(computer: string, session: string, p: { message: RelayParams["message"]; device: string; sentAt: number }): Promise<{ seq: number }>;
+  sendUser(computer: string, session: string, p: UserRelayParams): Promise<{ seq: number }>;
   deliver(computer: string, session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number }>;
   /** The person's message to a session other than a bot's conversation that runs on `computer` (an agent, a coding session):
    *  tried through the offline window and then refused "Not delivered: <computer> is off" (outbox.ts `sendUser`); never held. */
-  sendUserToSession?(computer: string, session: string, p: { message: RelayParams["message"]; device: string; sentAt: number }): Promise<{ seq: number }>;
+  sendUserToSession?(computer: string, session: string, p: UserRelayParams): Promise<{ seq: number }>;
 }
 
 /** The device a computer's tree name names, among the paired computers. */
@@ -138,8 +138,8 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
 }
 
 /** The params of one relay of the person's message (the same on every try; checked as `relayUserMessage` checks them). */
-function relayParams(session: string, p: { message: RelayParams["message"]; device: string; sentAt: number }): RelayParams {
-  const parsed = DEVICES_METHODS.peerSessionDeliver.params.safeParse({ id: session, message: p.message, device: p.device, sentAt: p.sentAt });
+function relayParams(session: string, p: UserRelayParams): RelayParams {
+  const parsed = DEVICES_METHODS.peerSessionDeliver.params.safeParse({ id: session, message: p.message, device: p.device, sentAt: p.sentAt, ...(p.spoken !== undefined ? { spoken: p.spoken } : {}) });
   if (!parsed.success) throw new ContractError("invalid", "peer.session.send: bad params");
   return parsed.data;
 }

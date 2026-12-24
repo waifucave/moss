@@ -200,7 +200,7 @@ import { beforePluginsOpen, completePendingRemovals, PLUGIN_METHOD_NAMES, plugin
 import { refuseWhileUpdating } from "./bots/update-gate";
 import { TakeOver, takeOverMethods } from "./take-over/service";
 import { talkApi, talkMethods } from "./talks/doors";
-import { runsElsewhere, Talks } from "./talks/service";
+import { placeOf, Talks } from "./talks/service";
 import { pluginsInstallApi } from "./plugin-host/api/install";
 import { modelApi } from "./plugin-host/api/model";
 import type { MethodContext, MethodHandler } from "./rpc/handler";
@@ -4372,20 +4372,27 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     on: () => settings?.talks?.enabled === true,
     computer: () => daemonParts?.node?.registry.self().name ?? "",
     session: (id) => daemonParts?.bots?.host.get(id),
-    elsewhere: (id) => {
-      const side = daemonParts?.bots;
-      return side !== undefined && runsElsewhere(side.host.get(id), { runsElsewhere: (s) => side.host.runsElsewhere(s), botsRunHere: () => side.bots.botsRunHere() });
+    place: (view) => {
+      const side = daemonParts?.bots, here = daemonParts?.node?.registry.self().name ?? "";
+      return side === undefined ? here : placeOf(view, { here, runsElsewhere: (s) => side.host.runsElsewhere(s), botsRunHere: () => side.bots.botsRunHere(), botRunsOn: (bot) => side.bots.computerFor(bot) });
     },
+    reachable: (computer) => daemonParts?.there?.linked(computer) === true,
     mayTalk: (id) => grantsInForce(pluginHost?.registry.get(id)).includes("user.send"),
-    send: (id, input) => {
-      const side = daemonParts?.bots;
+    // Where the session runs, as a typed message of the person's gets there (`session.send`).
+    send: async (id, said) => {
+      const side = daemonParts?.bots, there = daemonParts?.there;
       if (side === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment.");
       refuseWhileUpdating(updateGate);
-      return side.host.sendUser(id, { ...input, device: input.device ?? liveDeviceId ?? "local", sentAt: Date.now() });
+      await there?.settled(id);
+      const input = { ...said, device: said.device ?? liveDeviceId ?? "local", sentAt: Date.now() }, message = { text: said.text, clientMessageId: said.clientMessageId };
+      const bot = side.host.get(id)?.kind === "bot" ? side.host.get(id)?.bot : undefined;
+      if (bot !== undefined) return side.bots.sendUserTo(bot, input, message);
+      const keeper = there?.keeper(id);
+      return keeper === undefined ? side.host.sendUser(id, input) : there!.send(keeper, id, input, message);
     },
     log: (line) => console.error(line),
   });
-  talks.watch((open) => void mossServer?.coreEvent({ type: "talks_changed", ts: Date.now(), talks: open, on: talks.on }));
+  talks.watch((open, ended) => void mossServer?.coreEvent({ type: "talks_changed", ts: Date.now(), talks: open, on: talks.on, ...(ended !== undefined ? { ended } : {}) }));
   settingsChangeListeners.add(() => talks.look());
   Object.assign(mossLaneHandlers, talkMethods(() => talks, setTalks));
   // The engine's notices for the person (`notices.*`, the person's window alone) and the door the engine's own sources call.
@@ -6917,7 +6924,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return void (await pluginsStarted);
     }
     const links = started.links;
-    stopPresence = phoneAlerts.share(links.transport);
+    const offPresence = phoneAlerts.share(links.transport);
+    const offTalks = links.transport.watch((link) => { const at = links.registry.get(link.peer)?.computer; if (at !== undefined) talks.linkChanged(at); });
+    stopPresence = () => { offPresence(); offTalks(); };
     if (opts.cloudJoin !== undefined) startCloudJoin(links, opts.cloudJoin.dir);
     // The sign-ins: to the same computers, one of them renewing each (lead L12, sync/refresher.ts); never fatal.
     try {

@@ -3,7 +3,7 @@
   "owner": "D (with A)",
   "methods": {
     "talk.open": {
-      "doc": "Opens a talk to one session: while it is open, this plugin sends that session what it hears the person say, as their messages. It ends the talk that was open.",
+      "doc": "Opens a talk to one session, on whichever of the person's environments it runs: while it is open, this plugin sends that session what it hears the person say, as their messages. It ends the talk that was open.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -11056,7 +11056,7 @@
   },
   "events": {
     "talks_changed": {
-      "doc": "A talk began or ended, or the switch was turned: all that are open now, and whether one can be opened. The window shows on the session that it listens, and a press there ends it.",
+      "doc": "A talk began or ended, or the switch was turned: all that are open now, and whether one can be opened. `ended`: one ended by itself just now, and why, in a sentence for the person. The window shows on the session that it listens, and a press there ends it.",
       "owner": "D",
       "scope": "core",
       "roles": [
@@ -11129,6 +11129,32 @@
           },
           "on": {
             "type": "boolean"
+          },
+          "ended": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "session": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              },
+              "why": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "id",
+              "session",
+              "why"
+            ]
           }
         },
         "required": [

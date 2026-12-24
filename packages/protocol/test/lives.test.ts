@@ -23,7 +23,6 @@ describe("where a call's thing lives", () => {
   });
 
   // The ways beside the door, by how many calls each still has: a number here goes down, and a way goes with its last one.
-  // (`nothing` has 8 since `talk.open` came: a talk with a session on another environment is owed.)
   test("no call takes a way beside the door that isn't counted here", () => {
     const n: Record<string, number> = {};
     for (const l of LIVES.values()) { const way = l.by ?? l.older; if (way !== undefined) n[way] = (n[way] ?? 0) + 1; }
@@ -39,7 +38,7 @@ describe("where a call's thing lives", () => {
         "main": 2,
         "message": 2,
         "move": 7,
-        "nothing": 8,
+        "nothing": 7,
         "project": 6,
         "settings": 10,
         "start": 8,

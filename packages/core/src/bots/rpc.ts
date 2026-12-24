@@ -906,7 +906,7 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
         throw toMethodError(err);
       }
     },
-    [P.name]: handler(P, async ({ id, message, device, sentAt }, ctx) => {
+    [P.name]: handler(P, async ({ id, message, device, sentAt, spoken }, ctx) => {
       if (ctx.caller.kind !== "peer") throw new MethodError(MOSS_ERR.ROLE_REFUSED, "peer.session.send comes only from another environment over the link");
       refuseWhileUpdating(deps.updateGate);
       const relayedBy = ctx.caller.device;
@@ -935,6 +935,7 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
         ...(images === undefined ? {} : { images }),
         ...(message.files === undefined ? {} : { files: message.files }),
         relayed: { by: relayedBy, signed },
+        ...(spoken === undefined ? {} : { spoken }),
         ...(message.wait === true && v.kind !== "bot" ? { wait: true as const } : {}),
       });
       return { seq };

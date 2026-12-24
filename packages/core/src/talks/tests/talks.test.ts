@@ -6,24 +6,24 @@ import { promptOf } from "../../agents/manager";
 import type { ApiCallContext } from "../../plugin-host/api/router";
 import type { MossConn } from "../../ipc/moss";
 import { talkApi, talkMethods } from "../doors";
-import { runsElsewhere, Talks } from "../service";
+import { placeOf, Talks } from "../service";
 import { spokenLine } from "../spoken-line";
 
 const VOICE = "moss/voice";
 const session = (id: string, more: Partial<SessionView> = {}): SessionView => ({ id, kind: "coding", computer: "Studio", root: "home/Studio/moss", title: "Moss", status: "idle", startedAt: 0, updatedAt: 0, ...more }) as SessionView;
 
-function world(o: { on?: boolean; maxMs?: number } = {}) {
+function world(o: { on?: boolean; maxMs?: number; awayMs?: number } = {}) {
   const sessions = new Map<string, SessionView>([["s1", session("s1")], ["chat", session("chat", { chat: {} } as never)], ["b1", session("b1", { kind: "bot", bot: "alpha" })], ["far", session("far", { computer: "Laptop" })], ["t1", session("t1", { kind: "side-thread" })]]);
   const w = {
-    on: o.on ?? true, botsHere: ["alpha"], may: new Set([VOICE]), now: 1_000, sessions,
+    on: o.on ?? true, botsHere: ["alpha"], up: new Set(["Laptop"]), ended: [] as (string | undefined)[], may: new Set([VOICE]), now: 1_000, sessions,
     sent: [] as { session: string; text: string; spoken: SpokenWords; device?: string }[], told: [] as string[][],
   };
   const talks = new Talks({
-    on: () => w.on, computer: () => "Studio", session: (id) => sessions.get(id), elsewhere: (id) => runsElsewhere(sessions.get(id), { runsElsewhere: (s) => sessions.get(s)?.computer !== "Studio", botsRunHere: () => w.botsHere }), mayTalk: (p) => w.may.has(p), now: () => w.now,
+    on: () => w.on, computer: () => "Studio", session: (id) => sessions.get(id), place: (v) => placeOf(v, { here: "Studio", runsElsewhere: (s) => sessions.get(s)?.computer !== "Studio", botsRunHere: () => w.botsHere, botRunsOn: () => (w.botsHere.length > 0 ? "Studio" : "Laptop") }), reachable: (c) => w.up.has(c), mayTalk: (p) => w.may.has(p), now: () => w.now,
     send: async (s, { clientMessageId, ...input }) => { expect(clientMessageId).toStartWith("spoken-"); w.sent.push({ session: s, ...input }); return { seq: w.sent.length }; },
-    ...(o.maxMs !== undefined ? { maxMs: o.maxMs } : {}),
+    ...(o.maxMs !== undefined ? { maxMs: o.maxMs } : {}), ...(o.awayMs !== undefined ? { awayMs: o.awayMs } : {}),
   });
-  talks.watch((open) => w.told.push(open.map((t) => t.session)));
+  talks.watch((open, ended) => { w.told.push(open.map((t) => t.session)); w.ended.push(ended?.why); });
   const open = (s: string, more: { environment?: string; window?: string; conn?: number; plugin?: string } = {}) => talks.open({ session: s, plugin: VOICE, window: "7", conn: 1, device: "dev-1", ...more });
   return Object.assign(w, { talks, open });
 }
@@ -39,27 +39,60 @@ describe("a talk", () => {
     }
   });
 
-  test("refused: switched off, a session elsewhere, one nobody talks with, one that isn't there, a plugin without the right", () => {
+  test("one with a session, or a bot, that runs on another environment opens here as well, and says where that is", async () => {
     const w = world();
-    expect(() => w.open("far")).toThrow("This session runs on Laptop. For now you can talk with it there only.");
-    expect(() => w.open("s1", { environment: "Laptop" })).toThrow("For now you can talk with it there only.");
+    const far = w.open("far", { environment: "Laptop" });
+    expect(far).toMatchObject({ session: "far", environment: "Laptop" });
+    await w.talks.say(VOICE, far.id, { text: "Hi" });
+    w.botsHere = [];
+    const bot = w.open("b1");
+    expect(bot.environment).toBe("Laptop");
+    await w.talks.say(VOICE, bot.id, { text: "And you" });
+    expect(w.sent.map((m) => [m.session, m.text])).toEqual([["far", "Hi"], ["b1", "And you"]]);
+  });
+
+  test("refused: switched off, an environment out of reach, one nobody talks with, one that isn't there, a plugin without the right", () => {
+    const w = world();
+    w.up.clear();
+    expect(() => w.open("far")).toThrow("Laptop can't be reached now, and this session is there. Try again when it is back.");
     expect(() => w.open("t1")).toThrow("You can talk with a bot, a chat or a coding session.");
     expect(() => w.open("nobody")).toThrow("no session nobody");
+    expect(() => w.open("nobody", { environment: "Laptop" })).toThrow("That session isn't listed here yet.");
     expect(() => w.open("s1", { plugin: "other/voice" })).toThrow("may not send messages as you");
     w.on = false;
     expect(() => w.open("s1")).toThrow("is switched off");
     expect(w.told).toEqual([]);
   });
 
-  test("a bot that runs on another environment now is refused as a session there is, and a talk with it ends when it goes there", async () => {
+  test("the other environment gone in the middle: the talk ends and says so; back within a moment, it goes on", async () => {
+    const w = world({ awayMs: 30 });
+    w.open("far");
+    w.up.clear();
+    w.talks.linkChanged("laptop");
+    w.up.add("Laptop");
+    w.talks.linkChanged("Laptop");
+    await Bun.sleep(60);
+    expect(w.talks.list()).toHaveLength(1);
+    w.up.clear();
+    w.talks.linkChanged("Mini");
+    await Bun.sleep(60);
+    expect(w.talks.list()).toHaveLength(1);
+    w.talks.linkChanged("Laptop");
+    await Bun.sleep(60);
+    expect([w.talks.list(), w.ended.at(-1)]).toEqual([[], "Laptop can't be reached any more, so the talk ended."]);
+    // One with a session here has nothing to do with it.
+    w.open("s1");
+    w.talks.linkChanged("Laptop");
+    await Bun.sleep(60);
+    expect(w.talks.list()).toHaveLength(1);
+  });
+
+  test("a session or a bot that goes to another environment ends the talk, and it says where to; there it can be opened anew", async () => {
     const w = world(), talk = w.open("b1");
     w.botsHere = [];
     await expect(w.talks.say(VOICE, talk.id, { text: "Hi" })).rejects.toThrow("This talk is over.");
-    expect(w.sent).toEqual([]);
-    expect(w.talks.list()).toEqual([]);
-    expect(() => w.open("b1")).toThrow("For now you can talk with it there only.");
-    w.open("s1");
-    expect(w.talks.list()).toHaveLength(1);
+    expect([w.sent, w.talks.list(), w.ended.at(-1)]).toEqual([[], [], "The session moved to Laptop, so the talk ended."]);
+    expect(w.open("b1").environment).toBe("Laptop");
   });
 
   test("every window hears when the switch is turned, and a talk that is open then is over", () => {
