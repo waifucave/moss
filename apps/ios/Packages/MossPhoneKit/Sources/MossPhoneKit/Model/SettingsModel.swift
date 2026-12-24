@@ -52,7 +52,7 @@ public final class SettingsModel {
     /// When this app was built and from which commit; nil for a build that wasn't stamped.
     public let built: String?
     @ObservationIgnored public private(set) var reloadTask: Task<Void, Never>?
-    @ObservationIgnored private let client: EngineClient
+    @ObservationIgnored let client: EngineClient
     /// The paired environment's own pages beside the list; `hostRevision` moves when they are to be read again.
     public let host: HostSettingsModel
     public private(set) var hostRevision = 0

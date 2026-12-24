@@ -51,7 +51,7 @@ export function App() {
   const [replyFiles, setReplyFiles] = useState<{ bot: string; files: Attachment[] }>();
   const [panel, setPanel] = useState(false);
   /** The strip on the right, and what it shows. */
-  const [side, setSide] = useState<{ open: boolean; at?: SideEntry; file?: Attachment; wide?: boolean }>({ open: false });
+  const [side, setSide] = useState<{ open: boolean; at?: SideEntry; file?: Attachment; owner?: string; wide?: boolean }>({ open: false });
   /** A Mac has room in its bar: a file opens as a tab there. Elsewhere it shows in the strip. */
   const tabs = useFileTabs();
   // A bot or a page that is chosen comes to the front, before the files.
@@ -351,7 +351,7 @@ export function App() {
           <HostSlot host={environmentHost.current} />
         </aside>
       ) : null}
-      {bot !== undefined ? <SideStrip bots={view.bots} open={side.open} readAgain={panelCloses + (view.routinesRev ?? 0)} files={replyFiles?.bot === bot.id ? replyFiles.files : []} {...(side.file !== undefined ? { file: side.file } : {})} wide={side.wide === true} onFile={(file) => { if (file !== undefined && MAC) openFile(file); else setSide((s) => ({ ...s, file })); }} {...(MAC ? { onHomeFile: (path: string) => tabs.open(homeFile(bot.id, path)) } : {})} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
+      {bot !== undefined ? <SideStrip bots={view.bots} open={side.open} readAgain={panelCloses + (view.routinesRev ?? 0)} {...(side.file !== undefined ? { file: side.file } : {})} {...(side.owner !== undefined ? { owner: side.owner } : {})} wide={side.wide === true} onFile={(file, owner) => { if (file !== undefined && MAC) tabs.open(sentFile(owner ?? bot.id, file)); else setSide((s) => ({ ...s, file, owner })); }} {...(MAC ? { onHomeFile: (path: string) => tabs.open(homeFile(bot.id, path)) } : {})} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
         environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }}
         onAt={(at) => { setSide((s) => ({ open: true, ...(at !== undefined ? { at, wide: s.wide } : {}) })); setEnvironment((e) => at === "environment" ? { ...e, open: true, front: true } : { open: false, front: false, asked: e.asked }); }} /> : null}
       {/* Settings and a bot's panel are dialogs over the window, as in MOSS Code. A card waiting in the window comes first: they step

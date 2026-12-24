@@ -1525,8 +1525,8 @@ export const SESSIONS_METHODS = {
     chat: "reads",
     params: z.object({
       bot: BotId,
-      /** A file a reply listed, by its event's `seq` and its entry's `n`, or one in the bot's own folder, by its path there. */
-      file: z.union([z.object({ seq: z.number().int().nonnegative(), n: z.number().int().min(1).max(20) }), z.object({ path: utf16(1024, 1) })]),
+      /** A file a reply listed, by its event's `seq` and its entry's `n`, one in the bot's own folder, by its path there (`reveal` shows the folder itself, and any in it), or one of the library, by its id in `library.list`. */
+      file: z.union([z.object({ seq: z.number().int().nonnegative(), n: z.number().int().min(1).max(20) }), z.object({ path: utf16(1024) }), z.object({ library: utf16(700, 1) })]),
       /** `place`: where it is here (one on another environment is got from there first); `near`: the same, only when no other environment has to be asked;
        *  `open` and `reveal`: in its usual app, or in its folder. */
       action: z.enum(["place", "near", "open", "reveal"]),

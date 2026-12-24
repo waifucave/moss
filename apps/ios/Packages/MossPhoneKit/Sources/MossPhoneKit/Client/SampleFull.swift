@@ -1,0 +1,73 @@
+#if DEBUG
+import UIKit
+
+/// Something in every tab, for looking at the whole app (`-scenario everything`).
+extension SampleData {
+    static func libraryKind(_ file: ChatReplyFile) -> String {
+        if file.picture { return "picture" }
+        return switch (file.name as NSString).pathExtension.lowercased() {
+        case "pdf", "md", "txt", "docx": "document"
+        case "csv", "xlsx": "sheet"
+        case "pptx", "key": "slides"
+        default: "file"
+        }
+    }
+    static func routines(for bot: String) -> [PhoneRoutine] {
+        func r(_ id: String, _ name: String, _ when: String, _ state: String = "active") -> PhoneRoutine {
+            PhoneRoutine(id: "\(bot)-\(id)", bot: bot, name: name, state: state, triggers: [.init(summary: when)])
+        }
+        switch bot {
+        case "luna": return [r("receipts", "Sort the week's receipts", "0 18 * * 5"), r("bank", "Check the bank statement", "0 8 * * 1"), r("scans", "Name new scans", "0 20 * * *", "paused")]
+        case "juniper": return [r("prices", "Watch train prices", "0 7 * * *"), r("weather", "Weather for the weekend", "0 17 * * 4")]
+        case "tansy": return [r("dinner", "Plan next week's dinners", "0 10 * * 6")]
+        case "ember": return [r("calendar", "Tomorrow's calendar", "0 21 * * *"), r("birthdays", "Remind me of birthdays", "0 9 * * 1")]
+        case "pip": return [r("invites", "Answer new invitations", "0 12 * * 1-5")]
+        case "wren": return [r("links", "Look for broken links", "0 6 * * 1"), r("numbers", "Weekly numbers", "0 9 * * 1")]
+        default: return [r("tidy", "Tidy the downloads folder", "0 19 * * 5")]
+        }
+    }
+    static func memory(for bot: String) -> [(name: String, text: String, at: Int64)] {
+        let more: [(name: String, text: String, at: Int64)] = switch bot {
+        case "alpha": [(name: "Release checklist", text: "Run the checks first. Write the notes before the build. Never on a Friday evening.", at: ago(7_200))]
+        case "luna": [(name: "Receipts", text: "One table a month, a total for each week. Hotels count as travel. Keep the paper ones as scans.", at: ago(90_000))]
+        case "juniper": [(name: "Trips", text: "The coast in January, by train, window seats. A cabin rather than a hotel.", at: ago(180_000))]
+        default: []
+        }
+        return [(name: "About you", text: "Prefers short answers. Up at seven, no messages after ten in the evening.", at: ago(3_600)),
+                (name: "People", text: "Jo likes window seats. Kim is vegetarian. The book club meets every other Thursday.", at: ago(260_000))] + more
+    }
+    /// A drawn page with a timetable.
+    static let screen: BotScreenNow = {
+        let size = CGSize(width: 800, height: 540), format = UIGraphicsImageRendererFormat(); format.scale = 1
+        let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { c in
+            UIColor.white.setFill(); c.fill(CGRect(origin: .zero, size: size))
+            UIColor(red: 0.1, green: 0.42, blue: 0.5, alpha: 1).setFill(); c.fill(CGRect(x: 0, y: 0, width: 800, height: 92))
+            func say(_ s: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ weight: UIFont.Weight, _ colour: UIColor) { (s as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [.font: UIFont.systemFont(ofSize: size, weight: weight), .foregroundColor: colour]) }
+            say("Coast Railway", 40, 28, 30, .bold, .white); say("Friday 15 January, one way, 2 people", 40, 122, 24, .semibold, .black)
+            for (i, row) in [("9:40", "11:32", "2 changes", "24.00"), ("10:10", "11:58", "direct", "31.50"), ("12:40", "14:31", "1 change", "22.00"), ("15:10", "16:57", "direct", "35.00")].enumerated() {
+                let y = 176 + CGFloat(i) * 84
+                (i == 1 ? UIColor(red: 0.88, green: 0.95, blue: 0.96, alpha: 1) : UIColor(white: 0.96, alpha: 1)).setFill(); UIBezierPath(roundedRect: CGRect(x: 40, y: y, width: 720, height: 70), cornerRadius: 12).fill()
+                say(row.0, 64, y + 20, 25, .bold, .black); say(row.1, 170, y + 20, 25, .regular, .darkGray); say(row.2, 320, y + 22, 21, .regular, .darkGray); say(row.3, 660, y + 20, 25, .semibold, .black)
+            }
+        }
+        return BotScreenNow(picture: data.base64EncodedString(), title: "Coast Railway: trains on Friday", address: "example.org/timetable")
+    }()
+    /// More files, so that every bot sent some.
+    static func more(for bot: String) -> [ChatMessage] {
+        func doc(_ n: Int, _ name: String, _ size: Int64) -> ChatReplyFile { ChatReplyFile(n: n, name: name, picture: false, state: "ok", size: size) }
+        let day: Int64 = 86_400
+        switch bot {
+        case "juniper": return [ChatMessage(id: "s_juniper#5", role: .bot, text: "The cabin's owner sent this one this morning.", at: ago(16_000), files: [ChatReplyFile(n: 0, name: "View from the porch.jpg", picture: true, state: "ok", size: 620_000, preview: picture(0.56))]),
+                                ChatMessage(id: "s_juniper#6", role: .user, text: "Is this the walk you meant? https://www.youtube.com/watch?v=aqz-KE-bpKQ", at: ago(900)),
+                                ChatMessage(id: "s_juniper#7", role: .bot, text: "Yes, that one: https://youtu.be/aqz-KE-bpKQ\n\nThe map I made for it is in https://github.com/example/coast-walks and the question about the ferry is https://github.com/example/coast-walks/issues/42\n\nThe ferry's own page is https://example.org/ferry", at: ago(840))]
+        case "tansy": return [ChatMessage(id: "s_tansy#3", role: .bot, text: "The first page of the album.", at: ago(30_000), files: [ChatReplyFile(n: 0, name: "Album page.png", picture: true, state: "ok", size: 540_000, preview: picture(0.96))])]
+        case "wren": return [ChatMessage(id: "s_wren#1", role: .bot, text: "The numbers for December.", at: ago(3 * day - 900), files: [doc(0, "Weekly numbers.xlsx", 88_000)]),
+                             ChatMessage(id: "s_wren#2", role: .bot, text: "The broken links, with what I put in their place.", at: ago(day + 4_000), files: [doc(0, "Broken links.md", 6_200)])]
+        case "ember": return [ChatMessage(id: "s_ember#1", role: .bot, text: "The dentist's form, filled in as far as I could.", at: ago(4 * day), files: [doc(0, "Dentist form.pdf", 190_000)])]
+        case "fig": return [ChatMessage(id: "s_fig#1", role: .bot, text: "The floor plan with the new shelves.", at: ago(8 * day), files: [ChatReplyFile(n: 0, name: "Shelf plan.png", picture: true, state: "ok", size: 410_000, preview: picture(0.14))]),
+                            ChatMessage(id: "s_fig#2", role: .bot, text: "And the parts to buy.", at: ago(8 * day - 60), files: [doc(0, "Parts to buy.csv", 3_100)])]
+        default: return []
+        }
+    }
+}
+#endif

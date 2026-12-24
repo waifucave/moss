@@ -26,9 +26,9 @@ export interface HomeReads {
 }
 
 export function botHome(home: string, bot: string, path: string, sessionId: string, access: HomeReads): Promise<{ text: string } | { entries: { name: string; folder: boolean }[] }>;
-/** Where one file of it is, once it passed the same checks: any kind, any size. */
-export function botHome(home: string, bot: string, path: string, sessionId: string, access: HomeReads, only: "place"): Promise<{ place: string }>;
-export async function botHome(home: string, bot: string, path: string, sessionId: string, access: HomeReads, only?: "place"): Promise<{ text: string } | { entries: { name: string; folder: boolean }[] } | { place: string }> {
+/** Where one file of it is, once it passed the same checks: any kind, any size (`folder`: or a folder). */
+export function botHome(home: string, bot: string, path: string, sessionId: string, access: HomeReads, only: "place" | "folder"): Promise<{ place: string }>;
+export async function botHome(home: string, bot: string, path: string, sessionId: string, access: HomeReads, only?: "place" | "folder"): Promise<{ text: string } | { entries: { name: string; folder: boolean }[] } | { place: string }> {
   const caller = access.fence.forCaller({ kind: "session", sessionKind: "bot", sessionId, bot });
   // The session's operation judge knows which files belong to this bot.
   // Read the person's rules again after asynchronous filesystem work.
@@ -57,8 +57,8 @@ export async function botHome(home: string, bot: string, path: string, sessionId
     }
     const file = (await inspect(at)).isFile();
     if (!allowed(at, file ? "read" : "list")) throw unavailable();
-    if (only === "place") {
-      if (!file) throw unavailable();
+    if (only !== undefined) {
+      if (!file && only !== "folder") throw unavailable();
       return { place: at };
     }
     if (file) {

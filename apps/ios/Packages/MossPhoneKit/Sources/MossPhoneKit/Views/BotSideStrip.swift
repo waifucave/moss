@@ -1,8 +1,8 @@
 import QuickLook
 import SwiftUI
 
-/// The strip at the page's other side in a wide window, as on the desktop: what belongs to the open bot (its screen, the files it
-/// sent, its agents, its routines, another computer's screen, its settings). Wide enough for each entry's
+/// The strip at the page's other side in a wide window, as on the desktop: what belongs to the open bot (its screen, its
+/// routines, its settings) and to all of MOSS (the library, the agents, the computers, the plugins). Wide enough for each entry's
 /// name beside its icon to begin with; an entry that shows something widens it and leaves the icons.
 /// What it shows can take the whole window (`full`), and comes back.
 struct BotSideStrip: View {
@@ -16,11 +16,14 @@ struct BotSideStrip: View {
     static let named: CGFloat = 236
     static func width(_ entry: Entry?) -> CGFloat { entry == nil ? named : HostRail.width + page }
 
-    /// A file and the message it came in.
-    struct File: Identifiable, Equatable {
-        let file: ChatReplyFile
-        let message: ChatMessage
-        var id: String { "\(message.id)#\(file.n)" }
+    /// A file that is looked at: one of a message in the open chat, or one of the library.
+    enum File: Identifiable, Equatable {
+        case sent(ChatReplyFile, ChatMessage), library(LibraryItem)
+        var id: String { switch self { case .sent(let f, let m): "\(m.id)#\(f.n)"; case .library(let i): i.id } }
+        var name: String { switch self { case .sent(let f, _): f.name; case .library(let i): i.name } }
+        /// What it is told by while it is got.
+        @MainActor var key: String { switch self { case .sent(let f, let m): KeptFiles.key(f, m); case .library(let i): LibraryModel.key(i) } }
+        static func == (a: File, b: File) -> Bool { a.id == b.id }
     }
 
     let bot: Bot
@@ -45,7 +48,7 @@ struct BotSideStrip: View {
                             Button { file = nil } label: { MossGlyph(.chevronLeft, size: 20).frame(width: 36, height: 44).contentShape(.rect) }
                                 .sideRow("All files", id: "side-all-files", selected: false).padding(.leading, -12)
                         }
-                        Text(shownFile?.file.name ?? entry.rawValue).font(.headline).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
+                        Text(shownFile?.name ?? entry.rawValue).font(.headline).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
                         Spacer(minLength: 8)
                         Button { full.toggle() } label: { MossGlyph(full ? .collapse : .expand, size: 22).frame(width: 44, height: 44).contentShape(.circle) }
                             .sideRow(full ? "Back beside the chat" : "Fill the window", id: "side-full", selected: false)
@@ -99,9 +102,9 @@ struct BotSideStrip: View {
     @ViewBuilder private func words(_ entry: Entry) -> some View {
         switch entry {
         case .screen:
-            SideNone(more: "When \(bot.name) uses a tool that shows its work, like the browser, you can watch it here.")
+            BotScreenPage(bot: bot, client: client, strip: true)
         case .files:
-            if let file { SideFile(file: file, bot: bot, client: client, onEscape: { if full { full = false } else { self.file = nil } }).id(file.id) } else { SideFiles(bot: bot, client: client) { file = $0 } }
+            if let file { SideFile(file: file, bot: bot, client: client, onEscape: { if full { full = false } else { self.file = nil } }).id(file.id) } else { LibraryView(client: client, strip: true, onFile: { file = .library($0) }) }
         case .agents:
             SideAgents(client: client, cards: cards, hostID: hostID, strip: true).padding(.leading, -8)
         case .routines:
@@ -210,51 +213,6 @@ struct SideNone: View {
     var body: some View { EmptyLine(more).padding(.horizontal, -12).padding(.top, 40) }
 }
 
-/// What the bot sent in its replies, the newest first.
-private struct SideFiles: View {
-    let bot: Bot
-    let client: any EngineClient
-    let onFile: (BotSideStrip.File) -> Void
-    @State private var files: [BotSideStrip.File]?
-    @State private var failed = false
-    /// How many pages of the conversation are read for it.
-    private static let pages = 6
-
-    var body: some View {
-        ScrollView {
-            if let files, !files.isEmpty {
-                LazyVStack(spacing: 0) {
-                    ForEach(files) { f in
-                        Button { onFile(f) } label: {
-                            SideListRow(name: FileSign.short(f.file.name), line: (f.file.name as NSString).pathExtension.uppercased()) {
-                                if let data = f.file.preview.flatMap({ Data(base64Encoded: $0) }), let image = UIImage(data: data) {
-                                    Image(uiImage: image).resizable().scaledToFill().frame(width: 40, height: 40).clipShape(.rect(cornerRadius: 10))
-                                } else {
-                                    MossGlyph(.file, size: 20).frame(width: 40, height: 40).background(Color(uiColor: .secondarySystemFill), in: .rect(cornerRadius: 10))
-                                }
-                            }
-                        }
-                        .buttonStyle(.plain).accessibilityIdentifier("side-file")
-                    }
-                }
-                .padding(.leading, -8)
-            } else if failed { SideNone(more: "Your environment can’t be reached right now.") }
-            else if files != nil { SideNone(more: "What \(bot.name) sends you shows up here.") }
-        }
-        .scrollBounceBehavior(.basedOnSize)
-        .task(id: bot.id) {
-            var found: [BotSideStrip.File] = [], cursor: Int64?
-            for _ in 0..<Self.pages {
-                guard let page = try? await client.searchPage(bot: bot.id, cursor: cursor) else { failed = found.isEmpty; break }
-                found += page.messages.flatMap { m in m.files.map { BotSideStrip.File(file: $0, message: m) } }
-                cursor = page.next
-                if cursor == nil { break }
-            }
-            files = found.sorted { $0.message.at > $1.message.at }
-        }
-    }
-}
-
 /// One file, drawn by the system's own preview, with Share under it.
 private struct SideFile: View {
     let file: BotSideStrip.File
@@ -265,19 +223,26 @@ private struct SideFile: View {
     @State private var kept: KeptFiles?
     @State private var failed = false
     /// How far it has come, or why it isn't here.
-    private var line: String? { kept.flatMap { $0.line(file.file, in: file.message) } }
+    private var line: String? {
+        guard let kept else { return nil }
+        return switch file { case .sent(let f, let m): kept.line(f, in: m); case .library(let i): kept.line(file.key, kept: !i.kept.isEmpty, size: i.size) }
+    }
+    private var why: String? {
+        if case .sent(let f, _) = file, let word = kept?.word(f) { return word }
+        return kept?.refused[file.key]
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let url {
                 FilePage(url: url, onEscape: onEscape).clipShape(.rect(cornerRadius: 14))
                 ShareLink(item: url) { Text("Share or open in…").padding(.horizontal, 16).frame(height: 36).background(Color(uiColor: .secondarySystemFill), in: .capsule) }
                     .buttonStyle(.plain).accessibilityIdentifier("side-share")
-            } else if failed { SideNone(more: kept.flatMap { $0.word(file.file) ?? $0.refused[KeptFiles.key(file.file, file.message)] } ?? "It couldn’t be opened. It may have been moved, or your environment can’t be reached.") }
+            } else if failed { SideNone(more: why ?? "It couldn’t be opened. It may have been moved, or your environment can’t be reached.") }
             else {
                 VStack(spacing: 10) {
-                    if let kept, let coming = kept.coming[KeptFiles.key(file.file, file.message)] {
-                        Button { kept.stop(KeptFiles.key(file.file, file.message)) } label: { FetchRing(coming: coming).frame(width: 44, height: 44).contentShape(.circle) }
-                            .buttonStyle(.plain).accessibilityLabel("Stop getting \(file.file.name)")
+                    if let kept, let coming = kept.coming[file.key] {
+                        Button { kept.stop(file.key) } label: { FetchRing(coming: coming).frame(width: 44, height: 44).contentShape(.circle) }
+                            .buttonStyle(.plain).accessibilityLabel("Stop getting \(file.name)")
                         if let line { Text(line).font(.footnote).foregroundStyle(Theme.subtle) }
                     } else { ProgressView() }
                 }
@@ -288,7 +253,10 @@ private struct SideFile: View {
         .task {
             let files = kept ?? KeptFiles(client: client)
             kept = files
-            url = await ConversationModel.fetch(file.file, in: file.message, session: bot.mainSession, kept: files)
+            url = switch file {
+            case .sent(let f, let m): await ConversationModel.fetch(f, in: m, session: bot.mainSession, kept: files)
+            case .library(let i): await files.fetch(file.key, kept: !i.kept.isEmpty, name: i.name, at: .library(id: i.id))
+            }
             failed = url == nil
         }
         .modifier(AsksBeforeLargeHere(kept: kept))

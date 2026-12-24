@@ -143,7 +143,7 @@
  "MOSSUITests/BotTopUITests/testTheFaceOpensTheLookWhichChangesTheHeaderAndDrawerWithoutRelaunch": 25,
  "MOSSUITests/BotTopUITests/testPairingWaitsForTheComputer": 10,
  "MOSSUITests/BotTopUITests/testScrollingUpShowsJumpAndReturningHidesIt": 36,
- "MOSSUITests/BotTopUITests/testSwipeRepliesAndMenuSelectsText": 24,
+ "MOSSUITests/BotTopUITests/testSwipeRepliesAndAHoldOffersReplyAndCopy": 24,
  "MOSSUITests/BotTopUITests/testTheTopShowsTheBotsFaceAndItsName": 10,
  "MOSSUITests/BotTopUITests/testTheTurnsLineIsSpokenWhole": 42,
  "MOSSUITests/BotTopUITests/testTranscriptFadesUnderTheHeaderWithoutASlab": 37,

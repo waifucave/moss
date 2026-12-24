@@ -524,6 +524,8 @@ describe("the sessions area's methods", () => {
     expect(await place("../beta/notes.md")).toEqual({ why: "This file or folder is unavailable." });
     expect((await fails(M.botFile, { bot: "alpha", file: { path: "notes/trip.md" }, action: "place" }, aPlugin)).code).toBe(MOSS_ERR.NOT_THE_USER);
     expect([M.botFile.roles, M.botFile.windowOnly]).toEqual([["app"], true]);
+    // An id of the library that names nothing here.
+    expect(await call(M.botFile, { bot: "alpha", file: { library: "nothing" }, action: "place" })).toEqual({ why: "no such file" });
     rmSync(join(root, "notes/map.png"));
     blocked = true;
     expect(await place("notes/trip.md")).toEqual({ why: "This file or folder is unavailable." });
