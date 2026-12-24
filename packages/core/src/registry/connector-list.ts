@@ -12,6 +12,11 @@ interface Entry extends Omit<KnownConnector, "plugin"> { heldBack?: string }
 const signIn = (id: string, name: string, address: string, about: string, docs: string, more: Pick<Entry, "limit" | "heldBack"> = {}): Entry => ({ id, name, address, about, access: "sign-in", docs, read: "2026-12-23", ...more });
 const open = (id: string, name: string, address: string, about: string, docs: string): Entry => ({ id, name, address, about, access: "none", docs, read: "2026-12-23" });
 
+/** The everyday ones (the owner, 2026-12-24). Each maker's page says any app may sign in, and its server takes one in by itself; nobody has begun that sign-in from
+ *  MOSS yet, which the list says until somebody has. */
+const everyday = (id: string, name: string, address: string, about: string, docs: string, limit?: string): Entry =>
+  ({ ...signIn(id, name, address, about, docs, { limit: `${limit === undefined ? "" : `${limit} `}Its sign-in hasn't been tried from MOSS yet.` }), read: "2026-12-24" });
+
 export const CONNECTORS: readonly Entry[] = [
   signIn("notion", "Notion", "https://mcp.notion.com/mcp", "Reads and changes the pages of your Notion workspace.", "https://developers.notion.com/docs/get-started-with-mcp"),
   signIn("linear", "Linear", "https://mcp.linear.app/mcp", "Finds, writes and updates your Linear issues, projects and comments.", "https://linear.app/docs/mcp"),
@@ -35,6 +40,17 @@ export const CONNECTORS: readonly Entry[] = [
     { limit: "An owner of your group on GitLab has to allow it first." }),
   signIn("neon", "Neon", "https://mcp.neon.tech/mcp", "Manages your Neon databases and runs queries in them.", "https://neon.com/docs/ai/neon-mcp-server"),
   signIn("clickup", "ClickUp", "https://mcp.clickup.com/mcp", "Finds, adds and updates tasks and documents in ClickUp.", "https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server"),
+  everyday("fastmail", "Fastmail", "https://api.fastmail.com/mcp", "Finds, reads and writes your mail in Fastmail, with its calendars and contacts.", "https://www.fastmail.com/help/articles/15869557281295"),
+  everyday("calendly", "Calendly", "https://mcp.calendly.com", "Looks up and books the meetings in your Calendly.", "https://developer.calendly.com/calendly-mcp-server"),
+  everyday("cal-com", "Cal.com", "https://mcp.cal.com/mcp", "Looks up, books and moves the meetings in your Cal.com account.", "https://cal.com/docs/mcp-server"),
+  everyday("ticktick", "TickTick", "https://mcp.ticktick.com", "Reads, adds and finishes your TickTick tasks.", "https://help.ticktick.com/articles/7438129581631995904"),
+  everyday("any-do", "Any.do", "https://mcp.any.do/mcp", "Reads, adds and finishes your tasks and lists in Any.do.", "https://www.any.do/developers"),
+  everyday("evernote", "Evernote", "https://mcp.evernote.com/mcp", "Searches, reads and writes your notes in Evernote.", "https://evernote.com/mcp", "It needs a paid Evernote plan or its trial."),
+  everyday("granola", "Granola", "https://mcp.granola.ai/mcp", "Looks up the notes of your meetings in Granola.", "https://docs.granola.ai/help-center/sharing/integrations/mcp"),
+  everyday("readwise", "Readwise", "https://mcp2.readwise.io/mcp", "Searches your highlights in Readwise and what you saved in Reader.", "https://docs.readwise.io/tools/mcp"),
+  everyday("raindrop", "Raindrop", "https://api.raindrop.io/rest/v2/ai/mcp", "Finds and keeps your bookmarks in Raindrop.", "https://developer.raindrop.io/mcp/mcp", "It needs Raindrop's Pro plan."),
+  signIn("zapier", "Zapier", "https://mcp.zapier.com/api/v1/connect", "Reaches Gmail, Slack and many other apps through your Zapier account.", "https://docs.zapier.com/mcp/overview/how-connections-work",
+    { heldBack: "Zapier lets only the apps it names sign in; any other needs a token made on its page. What is asked and answered passes through Zapier." }),
   signIn("dropbox", "Dropbox", "https://mcp.dropbox.com/mcp", "Finds and reads the files in your Dropbox.", "https://help.dropbox.com/integrations/connect-dropbox-mcp-server",
     { heldBack: "Dropbox lets only the apps it names sign in by themselves; any other needs an app registered with Dropbox." }),
   open("microsoft-learn", "Microsoft Learn", "https://learn.microsoft.com/api/mcp", "Searches Microsoft's documentation and its code samples.", "https://learn.microsoft.com/en-us/training/support/mcp"),

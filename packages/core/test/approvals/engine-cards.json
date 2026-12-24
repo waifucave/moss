@@ -6,7 +6,7 @@
     "id": "card_engine0000",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_jUH7fNYS37vb",
+    "session": "agent_KsFjlnq0roc9",
     "bot": "alpha",
     "ownedBy": [
      "alpha"
@@ -54,7 +54,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-4MqYtr/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-MoYRsl/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -161,7 +161,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-4MqYtr/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-MoYRsl/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -199,7 +199,7 @@
     "id": "card_engine0001",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_swBIjfFK16C6",
+    "session": "agent_rV6CXoCvaJj-",
     "origin": "user",
     "issuedAt": 1000,
     "expiresAt": null,
@@ -419,7 +419,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.answerKey.rotate",
-     "params": "2183f5cef70514e465ab90a3552329040cb2105cfbacdf12edff28a1c6d740e4"
+     "params": "971227d1abf3e0c7f9cccd511c981c383e1222b7ec153bcb6a63db758513d487"
     },
     "fields": {
      "title": {
@@ -435,11 +435,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "d74f ab32 c7c6 ea5a 8b42 eee9 1af6 4932"
+        "value": "9b15 b09f 8b9d b5da 0232 a78c f8c2 1227"
        },
        {
         "label": "New key",
-        "value": "68e6 0867 ae11 c673 7063 d36d dcb4 7572"
+        "value": "f7dc 0822 f4be c78c de8f 60e1 f26e 9527"
        },
        {
         "label": "Kept in",
@@ -487,11 +487,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "d74f ab32 c7c6 ea5a 8b42 eee9 1af6 4932"
+        "value": "9b15 b09f 8b9d b5da 0232 a78c f8c2 1227"
        },
        {
         "label": "New key",
-        "value": "68e6 0867 ae11 c673 7063 d36d dcb4 7572"
+        "value": "f7dc 0822 f4be c78c de8f 60e1 f26e 9527"
        },
        {
         "label": "Kept in",
@@ -854,7 +854,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-zwcvFH"
+        "value": "/tmp/run/lane-c-escape-0Sn7zC"
        }
       ]
      },
@@ -977,7 +977,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-zwcvFH"
+        "value": "/tmp/run/lane-c-escape-0Sn7zC"
        }
       ]
      }
@@ -3053,7 +3053,7 @@
      },
      "paths": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-d8o5Cm/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-fWbZbY/x/y.txt"
      },
      "computer": {
       "type": "code",
@@ -3061,7 +3061,7 @@
      },
      "reason": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-d8o5Cm/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-fWbZbY/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     "options": [
@@ -3073,7 +3073,7 @@
      {
       "id": "folder",
       "kind": "approve",
-      "label": "Let its file tools change files in …/accept-edits-elsewhere-d8o5Cm/x"
+      "label": "Let its file tools change files in …/accept-edits-elsewhere-fWbZbY/x"
      },
      {
       "id": "deny",
@@ -3128,7 +3128,7 @@
      "label": "Why",
      "value": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-d8o5Cm/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-fWbZbY/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     {
@@ -3136,7 +3136,7 @@
      "label": "Files",
      "value": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-d8o5Cm/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-fWbZbY/x/y.txt"
      }
     }
    ]
@@ -3971,7 +3971,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-jFsi9q/scratch/alpha"
+        "value": "/tmp/run/moss-d-6TXFmg/scratch/alpha"
        }
       ]
      },
@@ -4086,7 +4086,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-jFsi9q/scratch/alpha"
+        "value": "/tmp/run/moss-d-6TXFmg/scratch/alpha"
        }
       ]
      }
@@ -5773,7 +5773,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-CqoonK/luna"
+        "value": "/tmp/run/moss-b2-dev-A3mHQq/luna"
        }
       ]
      },
@@ -5826,7 +5826,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-CqoonK/luna"
+        "value": "/tmp/run/moss-b2-dev-A3mHQq/luna"
        }
       ]
      }
@@ -5861,7 +5861,7 @@
      "detail": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-5rcw5N/luna",
+       "/tmp/run/moss-b2-dev-PaVM0z/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -5905,7 +5905,7 @@
      "value": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-5rcw5N/luna",
+       "/tmp/run/moss-b2-dev-PaVM0z/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -6351,7 +6351,7 @@
        },
        {
         "label": "Key",
-        "value": "bleak trait cushy cot",
+        "value": "ivory lend aide crumb",
         "name": true
        }
       ]
@@ -6412,7 +6412,7 @@
        },
        {
         "label": "Key",
-        "value": "bleak trait cushy cot",
+        "value": "ivory lend aide crumb",
         "name": true
        }
       ]
@@ -7266,6 +7266,151 @@
     "id": "card_engine0063",
     "kind": "plugin-ok",
     "computer": null,
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Connect this service?"
+     },
+     "what": {
+      "type": "list",
+      "items": [
+       "Its address: mcp.tracker.example",
+       "MOSS hasn't checked this one. The official MCP registry lists it, published by the domain tracker.example.",
+       "If you say yes, all your bots and sessions can use its tools. If it needs a sign-in, that comes next.",
+       "Its tools talk to mcp.tracker.example and to no other address. Nothing of it runs on your environments."
+      ]
+     },
+     "source": {
+      "type": "text",
+      "text": "The session Fix the login asked for it."
+     },
+     "reason": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Wanted by",
+        "value": "The session Fix the login",
+        "name": true
+       },
+       {
+        "label": "What for",
+        "value": "To read the issue you named",
+        "name": true
+       }
+      ]
+     },
+     "detail": {
+      "type": "list",
+      "items": [
+       "mcp-tracker-example is data only: files, no code.",
+       "It adds: mcpServers.",
+       "Its components reach only mcp.tracker.example.",
+       "MOSS made this plugin around an MCP server's address; you can open and edit it in the plugins folder."
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Connect"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Not now"
+     }
+    ],
+    "say": {
+     "ask": "Connect this service?",
+     "labels": {
+      "title": "Request",
+      "what": "What it is",
+      "source": "From",
+      "reason": "Why",
+      "detail": "In technical words"
+     },
+     "said": [
+      "detail",
+      "source",
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Connect this service?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it is",
+     "value": {
+      "type": "list",
+      "items": [
+       "Its address: mcp.tracker.example",
+       "MOSS hasn't checked this one. The official MCP registry lists it, published by the domain tracker.example.",
+       "If you say yes, all your bots and sessions can use its tools. If it needs a sign-in, that comes next.",
+       "Its tools talk to mcp.tracker.example and to no other address. Nothing of it runs on your environments."
+      ]
+     }
+    },
+    {
+     "name": "reason",
+     "label": "Why",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Wanted by",
+        "value": "The session Fix the login",
+        "name": true
+       },
+       {
+        "label": "What for",
+        "value": "To read the issue you named",
+        "name": true
+       }
+      ]
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "text",
+      "text": "The session Fix the login asked for it."
+     }
+    },
+    {
+     "name": "detail",
+     "label": "In technical words",
+     "value": {
+      "type": "list",
+      "items": [
+       "mcp-tracker-example is data only: files, no code.",
+       "It adds: mcpServers.",
+       "Its components reach only mcp.tracker.example.",
+       "MOSS made this plugin around an MCP server's address; you can open and edit it in the plugins folder."
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "registry/ok-cards.ts",
+   "card": {
+    "id": "card_engine0064",
+    "kind": "plugin-ok",
+    "computer": null,
     "pluginId": "deck",
     "origin": "user",
     "issuedAt": 1000,
@@ -7366,7 +7511,7 @@
   {
    "site": "registry/ok-cards.ts",
    "card": {
-    "id": "card_engine0064",
+    "id": "card_engine0065",
     "kind": "plugin-ok",
     "computer": null,
     "origin": "user",
@@ -7430,7 +7575,7 @@
   {
    "site": "registry/ok-cards.ts",
    "card": {
-    "id": "card_engine0065",
+    "id": "card_engine0066",
     "kind": "plugin-ok",
     "computer": null,
     "pluginId": "pack",
@@ -7522,7 +7667,7 @@
   {
    "site": "routines/engine.ts",
    "card": {
-    "id": "card_engine0066",
+    "id": "card_engine0067",
     "kind": "change",
     "computer": "Beta",
     "bot": "cook",
@@ -7642,7 +7787,7 @@
   {
    "site": "runtime-sdk/plugin-auth.ts",
    "card": {
-    "id": "card_engine0067",
+    "id": "card_engine0068",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -7734,7 +7879,7 @@
   {
    "site": "runtime-sdk/turn-loop/connector-tasks.ts",
    "card": {
-    "id": "card_engine0068",
+    "id": "card_engine0069",
     "kind": "elicitation",
     "computer": null,
     "session": "s_cook",
@@ -7847,7 +7992,7 @@
   {
    "site": "settings-list/bot-tools.ts",
    "card": {
-    "id": "card_engine0069",
+    "id": "card_engine0070",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -7982,7 +8127,7 @@
   {
    "site": "settings-list/bot-tools.ts",
    "card": {
-    "id": "card_engine0070",
+    "id": "card_engine0071",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -8072,7 +8217,7 @@
   {
    "site": "settings-list/secrets-tool.ts",
    "card": {
-    "id": "card_engine0071",
+    "id": "card_engine0072",
     "kind": "tool",
     "computer": "Beta",
     "session": "s_cook",
@@ -8162,7 +8307,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0072",
+    "id": "card_engine0073",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -8172,7 +8317,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.lost",
-     "params": "fce853a18d8c902d509eb0dd8fb33e4191ce6ac79509859f00e9630114db42d0"
+     "params": "f419bbac019d41811af2cb6a7727778d15c665441eafc295ad13a551be36235a"
     },
     "fields": {
      "title": {
@@ -8193,7 +8338,7 @@
        },
        {
         "label": "New key",
-        "value": "trace spot rally baked"
+        "value": "size banjo duo chest"
        }
       ]
      }
@@ -8242,7 +8387,7 @@
        },
        {
         "label": "New key",
-        "value": "trace spot rally baked"
+        "value": "size banjo duo chest"
        }
       ]
      }
@@ -8252,7 +8397,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0073",
+    "id": "card_engine0074",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -8278,7 +8423,7 @@
        },
        {
         "label": "New key",
-        "value": "slab talon carve angle"
+        "value": "tiara swing lake clad"
        }
       ]
      }
@@ -8333,7 +8478,7 @@
        },
        {
         "label": "New key",
-        "value": "slab talon carve angle"
+        "value": "tiara swing lake clad"
        }
       ]
      }
@@ -8343,7 +8488,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0074",
+    "id": "card_engine0075",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -8353,7 +8498,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.rotate",
-     "params": "448ed108ed2a4d83504b28ddc17f83228e633d0c632f7a8b7a9857cec4e7df8e"
+     "params": "2340f8ebfd45ba4250ef1b1a72b917e07ef66c8f3f7d1599b745d97bd88428e5"
     },
     "fields": {
      "title": {
@@ -8369,11 +8514,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "e63b ebac 8317 1cb8 4398 e06d 0b2a 13c7"
+        "value": "6f07 6da7 6363 f167 0ee4 8a0d f0d3 20da"
        },
        {
         "label": "New key",
-        "value": "e9bd 01ea 0e02 e636 825b a327 c267 1c57"
+        "value": "16c7 4a3d fbc4 9a45 391f 99af 01e4 8279"
        },
        {
         "label": "Kept in",
@@ -8421,11 +8566,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "e63b ebac 8317 1cb8 4398 e06d 0b2a 13c7"
+        "value": "6f07 6da7 6363 f167 0ee4 8a0d f0d3 20da"
        },
        {
         "label": "New key",
-        "value": "e9bd 01ea 0e02 e636 825b a327 c267 1c57"
+        "value": "16c7 4a3d fbc4 9a45 391f 99af 01e4 8279"
        },
        {
         "label": "Kept in",

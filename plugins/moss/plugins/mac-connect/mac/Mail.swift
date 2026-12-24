@@ -45,15 +45,15 @@ on findMail(acc, box, q, days, most, unreadOnly)
   tell application "Mail"
     with timeout of 100 seconds
       set b to my theBox(acc, box)
-      set since to (current date) - (days * 86400)
+      set earliest to (current date) - (days * 86400)
       if q is "" and unreadOnly then
-        set found to (messages of b whose date received > since and read status is false)
+        set found to (messages of b whose date received > earliest and read status is false)
       else if q is "" then
-        set found to (messages of b whose date received > since)
+        set found to (messages of b whose date received > earliest)
       else if unreadOnly then
-        set found to (messages of b whose date received > since and read status is false and (subject contains q or sender contains q))
+        set found to (messages of b whose date received > earliest and read status is false and (subject contains q or sender contains q))
       else
-        set found to (messages of b whose date received > since and (subject contains q or sender contains q))
+        set found to (messages of b whose date received > earliest and (subject contains q or sender contains q))
       end if
       set out to {}
       repeat with m in found

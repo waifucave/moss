@@ -730,6 +730,10 @@ export const SCENES: readonly Scene[] = [
   { name: "lease-running", lease: "running", go: { bot: "juniper", panel: false, strip: false } },
   { name: "lease-paused", lease: "paused", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); document.querySelector("[data-person]").click(); await new Promise((r) => setTimeout(r, 200)); const m = document.querySelector("[data-bots-run] [data-help-mark] button"); if (!m) throw new Error("no question mark on the paused line"); m.focus(); })()` },
   // Whether a bot may use an app: the small card, its other answers open, one that can run commands, the mouse and keyboard, and the list in Settings.
+  // Connecting the person's own apps on a Mac, and a service with a sign-in: the engine's own cards, where a bot proposed them.
+  { name: "connect-calendar", cards: "connect", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "connect-messages", cards: "connect", go: { bot: "kite", panel: false, strip: false } },
+  { name: "connect-linear", cards: "connect", go: { bot: "cobalt", panel: false, strip: false } },
   { name: "app-access", cards: "app", go: { bot: "juniper", panel: false, strip: false } },
   { name: "app-access-more", cards: "app", go: { bot: "juniper", panel: false, strip: false }, card: `document.querySelector(".access-more").open = true` },
   { name: "app-access-commands", cards: "app", go: { bot: "kite", panel: false, strip: false } },

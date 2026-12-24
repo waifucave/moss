@@ -138,7 +138,7 @@ export class Suggestions {
       ...parts.map(({ p }) => `- id ${JSON.stringify(p.id)} · ${p.name} · ${p.about}${p.on ? ` · connected already as ${p.plugin}` : ""}`)].join("\n"));
     const own = connectorList(plugins).map((c) => ({ c, n: has(`${c.id} ${c.name} ${c.about}`) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
     for (const { c } of own) shown.set(c.id, { source: { from: "wrap", kind: "mcp-url", value: c.address }, key: c.address, name: c.name });
-    said.push(own.length === 0 ? "MOSS's own list of connectors: nothing for these words." : ["MOSS's own list of connectors, each checked with its maker:",
+    said.push(own.length === 0 ? "MOSS's own list of connectors: nothing for these words." : ["MOSS's own list of connectors, each checked with its maker. Propose one only when the user named that service or plainly uses it:",
       ...own.map(({ c }) => `- id ${JSON.stringify(c.id)} · ${c.name} · ${c.about}${c.limit === undefined ? "" : ` ${c.limit}`}${c.plugin === undefined ? "" : ` · already added as ${c.plugin}`}`)].join("\n"));
 
     const seen = new Set<string>();

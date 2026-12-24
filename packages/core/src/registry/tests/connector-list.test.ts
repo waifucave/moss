@@ -2,28 +2,39 @@
 import { PLUGINS_METHODS } from "@waifucave/moss-protocol";
 import { describe, expect, test } from "bun:test";
 import { beforePluginsOpen } from "../../plugin-host/registry-methods";
-import { CONNECTORS, connectorAt, connectorList } from "../connector-list";
+import { byBrowser, CONNECTORS, connectorAt, connectorList, MAC_PARTS, partList } from "../connector-list";
 
 describe("the connectors MOSS knows", () => {
   test("each has the maker's https address and page, one sentence of what it is for, and the day the page was read; no two are the same", () => {
     for (const c of CONNECTORS) {
       expect([c.id, new URL(c.address).protocol, new URL(c.docs).protocol]).toEqual([c.id, "https:", "https:"]);
-      expect([c.id, /^[A-Z][^.]*(\.com)?[^.]*\.$/.test(c.about)]).toEqual([c.id, true]);
+      expect([c.id, /^[A-Z][^.]*(\.(com|do))?[^.]*\.$/.test(c.about)]).toEqual([c.id, true]);
       expect([c.id, /^\d{4}-\d{2}-\d{2}$/.test(c.read)]).toEqual([c.id, true]);
     }
     for (const of of [(c: typeof CONNECTORS[number]) => c.id, (c: typeof CONNECTORS[number]) => c.address, (c: typeof CONNECTORS[number]) => c.name]) expect(new Set(CONNECTORS.map(of)).size).toBe(CONNECTORS.length);
   });
 
-  test("the owner's nineteen are in it; one whose maker doesn't let MOSS in yet isn't offered", () => {
-    expect(CONNECTORS).toHaveLength(19);
+  test("the makers' own are in it; one whose maker doesn't let MOSS in yet isn't offered, and one nobody signed in to from MOSS yet says so", () => {
+    expect(CONNECTORS).toHaveLength(29);
     const offered = connectorList([]).map((c) => c.id);
-    expect(CONNECTORS.filter((c) => !offered.includes(c.id)).map((c) => c.id)).toEqual(["dropbox"]);
+    expect(CONNECTORS.filter((c) => !offered.includes(c.id)).map((c) => c.id)).toEqual(["zapier", "dropbox"]);
+    expect(connectorList([]).filter((c) => c.limit?.includes("hasn't been tried") === true).map((c) => c.id)).toEqual(["fastmail", "calendly", "cal-com", "ticktick", "any-do", "evernote", "granola", "readwise", "raindrop"]);
     expect(JSON.stringify(connectorList([]))).not.toContain("heldBack");
   });
 
   test("it is served as the protocol says, before the plugins are read too", () => {
     const { connectors } = PLUGINS_METHODS.pluginConnectorList.result.parse(beforePluginsOpen("plugin.connector.list"));
     expect(connectors).toEqual(connectorList([]));
+  });
+
+  test("the person's own apps are there on a Mac alone, and only the ones this copy has", () => {
+    const has = MAC_PARTS.slice(0, 3).map((p, i) => ({ id: p.plugin, state: i === 0 ? "running" : "off", enabled: i === 0 }) as never);
+    expect(partList(has, "darwin").map((p) => [p.name, p.on])).toEqual([["Apple Calendar", true], ["Apple Mail", false], ["iMessage", false]]);
+    expect([partList(has, "linux"), partList([], "darwin")]).toEqual([[], []]);
+  });
+
+  test("a service with no way in is named, for the person's own browser", () => {
+    expect([byBrowser(["whatsapp", "gmail"]), byBrowser(["linear"])]).toEqual([["WhatsApp", "Gmail"], []]);
   });
 
   test("an address is known with or without its last slash, and another path of the same maker isn't", () => {

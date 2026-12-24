@@ -1,0 +1,61 @@
+# Connecting everyday services
+
+What was read about each service, and what is still open. The list itself is `packages/core/src/registry/connector-list.ts`; how it works is in
+`docs/moss-spec.md` ("The connectors MOSS knows by itself"). Everything here was read on the makers' own pages on 2026-12-24. Who changes an entry
+reads its page again.
+
+## The person's own apps on a Mac
+
+Calendar, Mail, Messages (sending), message history, Reminders, Contacts and Notes are parts of MOSS's own tree (`plugins/moss/plugins/mac-*`), each off until
+the person connects it. MOSS Connect, a small app with no window (`plugins/moss/plugins/mac-connect`), does the work and holds macOS's permissions. The
+accounts the person added in macOS are in these apps already, Google's and Outlook's too, so on a Mac this is the way to Gmail and Google Calendar
+that needs no registration with anybody.
+
+| Part | What macOS asks | Its page in System Settings › Privacy & Security |
+| :- | :- | :- |
+| Calendar | "MOSS Connect" would like full access to your Calendar | Calendars |
+| Reminders | the same for Reminders | Reminders |
+| Contacts | access to your contacts | Contacts |
+| Mail, Notes, Messages (sending) | to control that app | Automation, under MOSS Connect |
+| Message history | nothing: the person turns the switch themselves | Full Disk Access |
+
+macOS keeps a yes with the app's identifier and MOSS's team (its designated requirement), not with one build, so an update keeps it. A build signed any other
+way (ad hoc, on a developer's machine) loses it each time.
+
+### The first real yes
+
+Nothing but a person can answer macOS's question, so this is pressed once on an installed copy:
+
+1. Plugins, Apple Calendar, **Connect**, then **Connect** on the card. macOS asks for MOSS Connect: **Allow Full Access**. The row then says Open.
+2. Ask a bot "What do I have tomorrow?". It answers from the calendar with no further card.
+3. Ask a bot "What is new in my mail?" without connecting Mail. It offers Apple Mail in a sentence, with the card; after Connect and **Allow** it goes on with the answer by itself.
+4. Ask it to send you an iMessage. The same for iMessage; the message arrives.
+5. Ask "What did (somebody) write me last?". After Connect, System Settings opens at Full Disk Access: switch on MOSS Connect. MOSS notices within some seconds. If macOS offers to quit and reopen MOSS Connect, either answer is right.
+6. After the next update of MOSS, ask step 2 again: no question comes.
+
+## Services MOSS signs in to by itself
+
+Fastmail, Calendly, Cal.com, TickTick, Any.do, Evernote, Granola, Readwise and Raindrop: the maker's page says any app may connect, and the server's sign-in
+service registers an app by itself. Nobody has begun such a sign-in from MOSS yet, and the list says so at each (`everyday`). Whoever has, takes that
+sentence out.
+
+## Held back
+
+* **Gmail, Google Calendar, Google Drive** (and Docs, Sheets, Tasks, Contacts, Chat): Google's own servers, https://developers.google.com/workspace/guides/configure-mcp-servers. They take only an app registered with Google; a desktop app counts as public and its secret is optional (https://developers.google.com/identity/protocols/oauth2/native-app).
+* **Slack**: https://docs.slack.dev/ai/slack-mcp-server/. Only apps in Slack's Marketplace and apps internal to one workspace may use the server.
+* **GitHub**: https://github.com/github/github-mcp-server/blob/main/docs/host-integration.md. It takes a registered app; its device sign-in needs the public id alone.
+* **Zapier**: only the apps Zapier names sign in; any other needs a token from its page (https://docs.zapier.com/mcp/overview/how-connections-work). What is asked and answered passes through Zapier.
+* **Canva**: needs an app of its own with a secret and Canva's check (https://www.canva.dev/docs/apps/mcp/access/). **Dropbox**: only the apps it names.
+
+### Open questions about Google's review, before anybody registers MOSS for everyone
+
+* Reading mail and reading all of Drive are "restricted" scopes: a review that "can potentially take several weeks to complete" and a yearly assessment by an outside company. Google's pages differ on who needs that assessment: an app that can "access data from or through a third-party server" (https://developers.google.com/identity/protocols/oauth2/production-readiness/restricted-scope-verification), or every app that asks for such scopes (https://support.google.com/cloud/answer/13465431). **Neither says what it costs.**
+* **Whether a mail sent to the maker of a language model counts as going through a third party's server** isn't said. The policy lets the data go to others only with the person's consent, for a feature they see (https://developers.google.com/terms/api-services-user-data-policy).
+* Until the review is through, at most 100 people can ever sign in, behind a warning. An app a person makes for their own account only ("Personal") needs no review (https://support.google.com/cloud/answer/15549945).
+
+## No connector
+
+A bot offers these in the person's own signed-in browser instead, and looks for no stranger's server:
+
+* **WhatsApp**: Meta's server is for businesses. **Outlook** with a personal account: Microsoft's server signs in work and school accounts. **Discord**: a server answers at mcp.discord.com, but no page of Discord's says who may use it.
+* **Telegram** (https://telegram.org/tos/content-licensing) and **Spotify** forbid giving what comes through their interfaces to language models.
