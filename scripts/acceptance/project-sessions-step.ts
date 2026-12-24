@@ -42,7 +42,8 @@ export async function projectSessionsStep(d: MoveSessionDeps): Promise<string> {
   const into = (who: MoveWho, session: string, to: string | null) => d.request(who, "projects.moveSession", { session, project: to }, 60_000);
   await into("Alpha", near, project);
   await into("Beta", far, project);
-  const kept = (v: View | undefined) => JSON.stringify({ computer: v?.computer, root: v?.root, model: v?.model, level: v?.level, title: v?.title });
+  // (A session that has no name yet is given one by itself, at any moment.)
+  const kept = (v: View | undefined) => JSON.stringify({ computer: v?.computer, root: v?.root, model: v?.model, level: v?.level, ...(was?.title === undefined ? {} : { title: v?.title }) });
   const now = await view("Beta", far);
   if (now?.project?.id !== project) d.fail(`on Beta the session is in ${now?.project?.id ?? "no project"}`);
   if (kept(now) !== kept(was)) d.fail(`it was ${kept(was)} and is ${kept(now)}`);
