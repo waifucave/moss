@@ -181,6 +181,7 @@ import { OUTSIDE_SPAWNS_STEP, outsideSpawnsStep } from "./outside-spawns-step";
 import { CODE_VOICE_STEP, codeVoiceStep } from "./code-voice-step";
 import { SESSION_FILES_STEP, sessionFilesStep } from "./session-files-step";
 import { AGENT_TERMINAL_STEP, agentTerminalStep } from "./agent-terminal-step";
+import { CARD_WHILE_HELD_STEP, cardWhileHeldStep } from "./card-while-held-step";
 import { CHAT_STEP, chatStep } from "./chat-step";
 import { CODE_SETTINGS_STEP, codeSettingsStep } from "./code-settings-step";
 import { CARD_ANSWERS_STEP, cardAnswersStep } from "./card-answers-step";
@@ -7300,6 +7301,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     // A talk with a session, aloud (the fixture voice and a generated clip, never the microphone).
     [TALK_STEP, () => talkStep(ctx)],
     [AGENT_TERMINAL_STEP, () => agentTerminalStep(ctx)],
+    [CARD_WHILE_HELD_STEP, () => cardWhileHeldStep(ctx)],
   ] as const;
 }
 
