@@ -130,7 +130,7 @@ async function engine(root: string, name: string, port = 0, contractSecrets?: Mo
       userHome: user,
       node: { terminals: { launch: () => ({ cmd: ["/bin/cat"], env: {} }) } },
       bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: bot === undefined ? [] : (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs }), drivers: () => (bot ?? new Drivers()).factory, defaultModel: () => ({ model: "winter-test/calls" }) },
-      agents: false,
+      ...(more.agents === true ? {} : { agents: false as const }),
     },
   });
   running.push(daemon);
@@ -170,6 +170,8 @@ async function pairEngines(a: Engine, b: Engine): Promise<void> {
 }
 
 interface EngineMore {
+  /** With the part that places sessions, which carries a person's call to another environment too. */
+  agents?: true;
   timings?: MainComputerOptions["timings"];
   handshakeClient?: HandshakeClient;
   account?: { account: AccountClient; rendezvous: MemoryRendezvous };
@@ -767,7 +769,7 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
   const secs = (since: number) => `${((Date.now() - since) / 1000).toFixed(1)} s`;
 
   /** Two engines, paired into a group over the service, the bot on exactly one of them. */
-  async function rig(tag: string, o: { service?: boolean; separateStarts?: boolean; newerLowerId?: boolean; newShowsCode?: boolean; freshBeta?: boolean } = {}) {
+  async function rig(tag: string, o: { service?: boolean; separateStarts?: boolean; newerLowerId?: boolean; newShowsCode?: boolean; freshBeta?: boolean; agents?: true } = {}) {
     const withService = o.service !== false;
     const root = realpathSync(mkdtempSync(join(tmpdir(), `moss-svc-${tag}-`)));
     let service: HandshakeHarness | undefined = await startHandshake();
@@ -792,7 +794,7 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
     const start = async (n: Name) => {
       // A fresh computer (`freshBeta`) has no bots of its own: it has run nothing.
       const e = await withPluginBots(() => engine(root, n, ports[n], keys[n], o.freshBeta === true && n === "Beta" ? undefined : drivers[n], undefined, {
-        timings: LEASE_TIMINGS, ...(withService ? { handshakeClient: new HandshakeClient({ baseUrl: service!.url, clock: { now: () => Date.now() } }) } : {}),
+        timings: LEASE_TIMINGS, ...(o.agents === undefined ? {} : { agents: o.agents }), ...(withService ? { handshakeClient: new HandshakeClient({ baseUrl: service!.url, clock: { now: () => Date.now() } }) } : {}),
       }));
       engines.set(n, e);
       ports[n] = linkPortOf(e);
@@ -874,7 +876,7 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
   }, 400_000);
 
   test("the library: a file sent on one environment lies on the main one, opens with the other off, waits while the main is off, follows another main, and is deleted for both", async () => {
-    const w = await rig("lib");
+    const w = await rig("lib", { agents: true });
     const main = (n: "Alpha" | "Beta") => w.engines.get(n)!.daemon.mossParts.links()!.main!;
     type Space = { on: string; files: number; bytes: number; waiting: { computer: string; files: number }[] };
     type State = { id: string; state: string; on?: string };
