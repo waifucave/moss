@@ -2,10 +2,10 @@
 // "inside" runs on pipes as the sandboxed runner gives it; "outside" on a real terminal.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { mkdtempSync, realpathSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AGENT_TABS_MAX, AgentTerminals, PipeKeys, type AgentTab } from "../../computers/agent-terminals";
+import { AGENT_TABS_MAX, AgentTerminals, loginLine, PipeKeys, type AgentTab } from "../../computers/agent-terminals";
 import { TerminalTabs } from "../../computers/terminal-tabs";
 import type { LocalStarter } from "../../exec-tools/local";
 import type { CommandEnd } from "../../exec-tools/table";
@@ -143,6 +143,19 @@ test.skipIf(!posix)("a command the person runs from a reply: in a tab of its own
   await w.t.write(id, "\u0003");
   await waitFor(() => (w.t.of("s1")[0]!.running ? undefined : true), "its end");
   expect(w.t.of("s1")[0]!.code).not.toBe(0);
+});
+
+test.skipIf(!existsSync("/bin/bash"))("a line that ends the shell itself says only its own words: bash's \"logout\" stands nowhere, and what the person's shell sets up is there", async () => {
+  const book = new TerminalTabs(), home = realpathSync(mkdtempSync(join(tmpdir(), "moss-bash-")));
+  writeFileSync(join(home, ".bash_profile"), "alias hi='echo the alias'\n");
+  const t = made = new AgentTerminals({ book, inside: pipes, changed: () => {}, shell: (_cwd, command) => ({ cmd: loginLine("/bin/bash", command), env: { HOME: home, PATH: "/usr/bin:/bin", TERM: "xterm-256color" } }) });
+  const line = 'hi; trap "echo cleared up" EXIT; exit 3';
+  const id = await t.run({ session: "s1", command: line, cwd: home, line: { seq: 7, at: 0 } });
+  await waitFor(() => (t.of("s1")[0]!.running ? undefined : true), "its end");
+  expect(t.of("s1")[0]!.code).toBe(3);
+  expect((await book.read("s1", id)).text).toBe(`$ ${line}\nthe alias\ncleared up`);
+  // Any other shell gets the line as it is.
+  expect(loginLine("/bin/zsh", line)).toEqual(["/bin/zsh", "-l", "-i", "-c", line]);
 });
 
 test("a line typed to a program on pipes: echoed, corrected, sent at Enter; Ctrl+D ends its input, an arrow key does nothing", () => {

@@ -815,11 +815,11 @@ button.cl-conv-working__beside:hover {
   color: var(--moss-color-danger);
 }
 
-/* A code block: hardly lifted from the page, its language in grey, no line under it. */
+/* A code block: hardly lifted from the page, a fine rim around it, its language in grey, no line under it. */
 .cl-conv__column .cl-conv-code {
   max-width: calc(100% + 2 * var(--cl-text-inset));
   margin: 0 calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
-  border: none;
+  border: 0.5px solid var(--moss-color-hairline);
   border-radius: var(--moss-radius-medium);
   background: color-mix(in srgb, var(--moss-color-text) 2%, var(--moss-color-surface));
 }
@@ -836,11 +836,12 @@ button.cl-conv-working__beside:hover {
   line-height: 1.68;
 }
 
-.cl-conv__column .cl-conv-code:not(:hover, :focus-within, [data-runs]) .cl-conv-copy:not([data-copied]) {
+.cl-conv__column .cl-conv-code:not(:hover, :focus-within, [data-line]) .cl-conv-copy:not([data-copied]) {
   color: transparent;
 }
 
-/* A command the person can run: the full width, the line whole (it wraps, so nothing of what a press runs is out of sight), Run and Copy always there. */
+/* A command of one line: no name over it. The full width, the line whole (it wraps before the buttons, so nothing of what a press runs is out of sight), Run
+   and Copy always there, on its first line. */
 .cl-conv-code__acts {
   display: inline-flex;
   align-items: center;
@@ -848,26 +849,50 @@ button.cl-conv-working__beside:hover {
   margin-left: auto;
 }
 
-.cl-conv__column .cl-conv-shell > .cl-conv-code[data-runs] {
+.cl-conv__column .cl-conv-code[data-line] {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: flex-start;
   width: auto;
 }
 
-.cl-conv__column .cl-conv-shell .cl-conv-code__pre {
+.cl-conv__column .cl-conv-code[data-line] .cl-conv-code__bar {
+  flex: none;
+  min-height: 0;
+  padding: 9px 7.5px 0 8px;
+}
+
+.cl-conv__column .cl-conv-code[data-line] :is(.cl-conv-code__lang, .cl-conv-copy__label) {
+  display: none;
+}
+
+.cl-conv__column .cl-conv-code[data-line] .cl-conv-code__pre {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 11.5px 0 11.5px 16.5px;
+  font-size: var(--moss-font-size-code);
+  line-height: 19px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.cl-conv__column .cl-conv-code[data-runs] :is(.cl-conv-copy, .cl-conv-action),
+.cl-conv__column .cl-conv-code[data-line] :is(.cl-conv-copy, .cl-conv-action),
 .cl-conv-shell__said > .cl-conv-action {
   justify-content: center;
-  width: 24px;
-  height: 22px;
+  width: 26px;
+  height: 24px;
   padding: 0;
   color: var(--moss-color-text-secondary);
 }
 
-.cl-conv__column .cl-conv-code[data-runs] .cl-conv-copy__label {
-  display: none;
+.cl-conv__column .cl-conv-code[data-line] .cl-conv-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.cl-conv-shell__said > .cl-conv-action {
+  flex: none;
+  margin: -2.5px 0;
 }
 
 .cl-conv-code__acts .cl-conv-action[data-run="running"] {
@@ -890,13 +915,14 @@ button.cl-conv-working__beside:hover {
   to { transform: rotate(1turn); }
 }
 
-/* What its terminal says last, under the block on the same ground, with the way there at its corner. */
+/* What its terminal says last, close under the block, as wide and with the same rim, with the way there at its corner. */
 .cl-conv-shell__said {
   display: flex;
   align-items: flex-start;
-  gap: 16px;
-  margin: calc(var(--moss-space-s) - var(--moss-space-m)) calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
-  padding: 8px 8px 10px 15px;
+  gap: 8px;
+  margin: calc(5px - var(--moss-space-m)) calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
+  padding: 3.5px 7.5px 3.5px 16.5px;
+  border: 0.5px solid var(--moss-color-hairline);
   border-radius: var(--moss-radius-medium);
   background: color-mix(in srgb, var(--moss-color-text) 2%, var(--moss-color-surface));
 }
@@ -910,13 +936,13 @@ button.cl-conv-working__beside:hover {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  max-height: calc(8 * 1.68em);
+  max-height: calc(8 * 19px);
   margin: 0;
   overflow: hidden;
   color: var(--moss-color-text-secondary);
   font-family: var(--moss-font-mono);
-  font-size: calc(var(--moss-font-size-code) + 1px);
-  line-height: 1.68;
+  font-size: var(--moss-font-size-code);
+  line-height: 19px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -935,8 +961,8 @@ button.cl-conv-working__beside:hover {
 
 .cl-conv-shell__end {
   color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-control);
-  line-height: 22px;
+  font-size: var(--moss-font-size-label);
+  line-height: 19px;
 }
 
 .cl-conv-shell__said[data-state="failed"] .cl-conv-shell__end {
@@ -944,15 +970,15 @@ button.cl-conv-working__beside:hover {
 }
 
 .cl-conv-shell__type {
-  margin: calc(var(--moss-space-s) - var(--moss-space-m)) calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
-  padding: 0 10px;
+  margin: calc(5px - var(--moss-space-m)) calc(-1 * var(--cl-text-inset)) var(--moss-space-m);
+  padding: 0 9px;
   min-height: 28px;
   border: none;
   border-radius: var(--moss-radius-medium);
   background: var(--moss-color-control);
   color: var(--moss-color-text);
   font: inherit;
-  font-size: var(--moss-font-size-control);
+  font-size: var(--moss-font-size-label);
   cursor: pointer;
 }
 

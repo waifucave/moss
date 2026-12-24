@@ -71,7 +71,7 @@ export function ShellLine({ at, line, language, onCopy, children }: { at: number
   const end = tab === undefined || running ? undefined : away && tab.running ? S.lineAway(reply?.environment) : tab.code === 0 ? S.lineEnded : tab.code == null ? S.lineStopped : S.lineFailed(tab.code);
   return (
     <div className="cl-conv-shell">
-      <div className="cl-conv-code" data-language={language} data-runs={reply !== undefined || undefined}>
+      <div className="cl-conv-code" data-language={language} data-line data-runs={reply !== undefined || undefined}>
         <div className="cl-conv-code__bar">
           <span className="cl-conv-code__lang"><bdi>{language}</bdi></span>
           <span className="cl-conv-code__acts">

@@ -63,10 +63,13 @@ export interface AgentTerminalsOptions {
   shell?: (cwd: string, command: string) => { cmd: string[]; env: Record<string, string> };
 }
 
-/** The person's own login shell, running this one line. */
+/** The person's own login shell, running this one line. bash says "logout" when a line ends the shell itself (`exit`), which is no word of the command's: there
+ *  the line runs in a subshell, with all the shell has set up. */
+export const loginLine = (shell: string, command: string): string[] => [shell, "-l", "-i", "-c", ...(/(^|\/)(ba)?sh$/.test(shell) ? ['(eval "$1")', "bash", command] : [command])];
+
 function shellLine(cwd: string, command: string): { cmd: string[]; env: Record<string, string> } {
   const own = userShell(cwd);
-  if (hostOs() !== "windows") return { env: own.env, cmd: [own.cmd[0]!, "-l", "-i", "-c", command] };
+  if (hostOs() !== "windows") return { env: own.env, cmd: loginLine(own.cmd[0]!, command) };
   return { env: own.env, cmd: [...own.cmd, ...(/cmd\.exe$/i.test(own.cmd[0]!) ? ["/d", "/c"] : ["-Command"]), command] };
 }
 
