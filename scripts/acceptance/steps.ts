@@ -227,6 +227,7 @@ export const FULL_STEPS = [
   CONTEXT_CARD_STEP,
   // A chat (chat-step.ts; the `plugin-app` unit): likewise.
   CHAT_STEP,
+  // A terminal its agent opened (agent-terminal-step.ts; the `plugin-app` unit): likewise.
   AGENT_TERMINAL_STEP,
   // The upgrade pair's old half leaves a bot's memory note, a routine on a schedule and a pairing (upgrade-kept-step.ts; the
   // chain's, recorded "not run" in any run but --keep-state): just before the idle row, which stays last.

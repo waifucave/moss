@@ -1118,6 +1118,9 @@ pub struct StartRequest {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub prompt: Option<String>,
+    /// A chat, in a folder of its own: `root` is left out of the call.
+    #[uniffi(default = false)]
+    pub chat: bool,
 }
 
 /// A model of `models.list`.
@@ -1645,7 +1648,8 @@ pub async fn finish_project(c: &impl Caller, session: &str) -> Result<(), CoreEr
 }
 
 async fn start(c: &impl Caller, s: StartRequest, name: Option<&str>) -> Result<String, CoreError> {
-    let mut p = json!({ "backend": s.backend, "computer": s.computer, "root": s.root });
+    let mut p = json!({ "backend": s.backend, "computer": s.computer });
+    if s.chat { p["chat"] = json!(true); } else { p["root"] = json!(s.root); }
     if let Some(name) = name {
         p["projectName"] = json!(name);
     }

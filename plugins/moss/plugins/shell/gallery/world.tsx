@@ -625,7 +625,11 @@ export function world(options: WorldOptions = {}): UiRuntime {
                 return later({ terminalId: id });
               },
               // A tab the session's agent opened, whose program asks the person something.
-              join: () => later({ data: "$ bunx wrangler login\r\n\u001b[1mSign in to deploy the shop\u001b[0m\r\n\r\n  1  In the browser\r\n  2  With a token\r\n\r\nWhich one? " }),
+              join: () => later({ data: [
+                "$ bunx wrangler login", "Resolving dependencies", "Resolved, downloaded and extracted [34]", "Saved lockfile", "",
+                "\u001b[1mSign in to deploy the shop\u001b[0m", "The shop is put online under your own account. Nothing is uploaded", "before you are signed in, and you can sign out at any time.", "",
+                "  1  In the browser", "  2  With a token", "", "Which one? ",
+              ].join("\r\n") }),
               input: () => later(undefined),
               onData: (_id: string, fn: (data: string) => void) => {
                 if (_id.startsWith("tab_")) return () => undefined;

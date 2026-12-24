@@ -20,6 +20,8 @@ export const S = {
   startingSession: "Starting a session",
   needsYou: "Needs you",
   empty: (bot: string) => `This is the start of your conversation with ${bot}.`,
+  /** A session of another environment that is only listed here: that one can't be reached now. */
+  notHere: (environment: string) => `This conversation is on ${environment}, which can't be reached now. It shows here once ${environment} is back.`,
   showEarlier: "Show earlier messages",
   earlierFailed: "Earlier messages couldn't be loaded.",
   showLater: "Show later messages",
@@ -124,6 +126,8 @@ export const S = {
   approvalMoreOptions: "More options",
   /** A card folded to its title and buttons (the room is short): opens it, so what it asks can be read before pressing a button. */
   approvalOpen: "Show what it asks",
+  /** The card is of a session on another environment, which can't be reached now. */
+  approvalAway: (environment: string) => `${environment} can't be reached now. You can answer once it is back.`,
   approvalApproved: "Approved",
   approvalDenied: "Denied",
   approvalExpired: "Denied: no answer in time",

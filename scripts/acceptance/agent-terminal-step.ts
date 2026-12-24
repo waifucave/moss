@@ -69,20 +69,23 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
     await until("the program's question on the tab", 30_000, async () => ((await screen()).includes("Which colour?") ? true : undefined), screen);
     if ((await seen("document.querySelector('[data-panel-button][data-news]') !== null")).length > 0) fail("the sign stayed after the tab was opened");
     await picture(ctx, "agent-terminal-asks");
-    const doc = await press("the terminal", ".cl-term__screen");
+    await press("the terminal", ".cl-term__screen");
+    // A terminal takes only keys the app saw pressed in its window: the run's own key press, one at a time, each seen echoed.
+    if (ctx.pressKey === undefined) fail("this run can't press a key in the window (no MOSS_TEST_KEY_FILE)");
+    let typed = "";
     for (const c of "green") {
-      const key = { key: c, code: `Key${c.toUpperCase()}`, windowsVirtualKeyCode: c.toUpperCase().charCodeAt(0) };
-      await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", text: c, ...key }, doc);
-      await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...key }, doc);
+      ctx.pressKey!(c, []);
+      typed += c;
+      await until(`"${typed}" on the tab`, 10_000, async () => ((await screen()).replace(/\s+/g, " ").includes(`Which colour? ${typed}`) ? true : undefined), screen);
     }
-    for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, doc);
+    ctx.pressKey!("Return", []);
     await until("the program's answer on the tab", 30_000, async () => ((await screen()).includes("painted it green") ? true : undefined), screen);
     await picture(ctx, "agent-terminal-answered");
     done.push("its line led to the tab, and the person's answer typed there reached the program");
 
     const from = ctx.requests().length;
     await say(`ACCEPTANCE-CALL Terminal ${JSON.stringify({ do: "read", tab: tab.id })}`);
-    await until("the agent's read of the tab", 90_000, () => ctx.requests().slice(from).find((r) => r.toolResult?.text.includes("painted it green")) !== undefined ? true : undefined, () => ctx.requests().slice(from).map((r) => r.toolResult?.text.slice(0, 200) ?? "no result").join(" | "));
+    await until("the agent's read of the tab", 90_000, () => ctx.requests().slice(from).find((r) => r.toolResult?.text.includes("painted it green")) !== undefined ? true : undefined, async () => ctx.requests().slice(from).map((r) => r.toolResult?.text.slice(0, 200) ?? "no result").join(" | "));
     await idle();
     if ((await view()).terminals?.[0]?.running !== true) fail("the terminal ended with the agent's turn");
     done.push("the agent read the result, and the program goes on after its turn");

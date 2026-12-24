@@ -231,13 +231,16 @@ test.skipIf(process.platform === "win32")("a coding session's agent opens a term
   w.api.answer("make-it-ask", { call: tool, input: { do: "open", title: "Colour", command: line } });
   await w.ask(id, "make-it-ask");
   await w.until("the answer to open", () => said("make-it-ask").length === 2);
-  expect(said("make-it-ask")[1]).toContain("Which colour?");
+  // Below the line that runs: what the program itself said, and that it waits.
+  const below = (text: string) => text.slice(text.indexOf("$ ")).split("\n").slice(1).join("\n").trim();
+  const opened = said("make-it-ask")[1]!;
+  expect([opened.split("\n")[0]!.split(", ").at(-1), below(opened)]).toEqual(["running.", "Which colour?"]);
   await turnOver(id);
   const [tab] = (await view(id)).terminals;
-  expect(tab).toMatchObject({ title: "Colour", running: true });
+  const kept = (await app!.request("terminal.join", { session: id, terminalId: tab.id })).data as string;
+  expect([tab.title, tab.running, below(kept)]).toEqual(["Colour", true, "Which colour?"]);
   expect((await view(id)).shows).toMatchObject({ what: "terminal", tab: tab.id });
   // The person's window joins it and types; the agent's own words never reach it.
-  expect((await app!.request("terminal.join", { session: id, terminalId: tab.id })).data).toContain("Which colour?");
   await app!.request("terminal.write", { terminalId: tab.id, data: "green\r" });
   w.api.answer("what-did-i-say", { call: tool, input: { do: "read", tab: tab.id, wait_ms: 3_000 } });
   await w.until("its end", async () => (await view(id)).terminals[0].running === false);

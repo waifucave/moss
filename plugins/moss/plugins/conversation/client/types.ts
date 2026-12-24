@@ -234,6 +234,8 @@ export interface ApprovalItem extends ItemBase {
   /** A plugin's card (`confirm`, `plugin-ok`): whose. The sealed `source` field names it too. */
   pluginId?: string;
   computer?: string;
+  /** The environment that takes its answer, while it can't be reached from here. */
+  away?: string;
   /** The tool call it holds, when it holds one. */
   callId?: string;
   state: ApprovalState;

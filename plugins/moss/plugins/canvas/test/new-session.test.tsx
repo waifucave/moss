@@ -174,6 +174,16 @@ describe("the new session page", () => {
     expect((await pill(/^Agent:/)).getAttribute("aria-label")).toBe(agent);
   });
 
+  test("a chat's page says the level it begins with, this environment's, in a chat's words; a session's page and an engine that names none say nothing", async () => {
+    const at = (level?: string) => door({ "computer.list": () => ({ computers: [{ name: "Studio", link: "self", ...(level !== undefined ? { level } : {}) }, { name: "Laptop", state: "online", level: "read-only" }] }) });
+    for (const [level, chat, words] of [["ask-risky", true, "Ask when needed"], ["automatic", true, "Automatic"], ["ask-risky", false, undefined], [undefined, true, undefined]] as const) {
+      show(at(level), { initialChat: chat });
+      await pill(/^Model:/);
+      expect(screen.queryByLabelText(/^Permission mode:/)?.textContent).toBe(words);
+      cleanup();
+    }
+  });
+
   test("a chat's greeting without a name, over the day", () => {
     expect([4, 8, 13, 20, 23].map((h) => S.chatGreeting(h))).toEqual(["Still awake?", "Good morning", "Good afternoon", "Good evening", "Still awake?"]);
   });

@@ -124,8 +124,7 @@ export class AgentTerminals {
     });
     const stop = () => { gone.abort(); handle.stop(); };
     void handle.done.then((end) => this.#ended(t, n, end.code, end.why === "exited" || end.why === "stopped" ? undefined : end.note));
-    const enc = new TextEncoder();
-    const send = (text: string, eof: boolean) => void handle.input(enc.encode(text), eof).catch(() => { /* it has ended, or takes no input */ });
+    const send = (text: string, eof: boolean) => void handle.input(text, eof).catch(() => { /* it has ended, or takes no input */ });
     const keys = new PipeKeys({ echo: (x) => this.#say(t, n, x), send: (x) => send(x, false), end: () => send("", true), interrupt: stop });
     return {
       stop,

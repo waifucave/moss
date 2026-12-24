@@ -766,7 +766,11 @@ describe("MOSS's window", () => {
     expect(r.container.querySelector(".messages [data-card=card_a1b2c3]")).not.toBeNull();
     expect(r.container.querySelector(".strip [data-card=card_d4e5f6]")).not.toBeNull();
     expect(r.container.querySelector(".strip")?.textContent).toContain("Kite needs you");
+    expect(r.container.querySelector("[data-card-away]")).toBeNull();
     r.unmount();
+    const away = await draw(view({ cards: [{ id: "card_a1b2c3", kind: "agent-permission", place: "strip", away: "Laptop" }] }), { bot: "juniper", hasMore: false, messages: [] });
+    expect(away.container.querySelector("[data-card-away]")?.textContent).toBe("Laptop can't be reached now. You can answer once it is back.");
+    away.unmount();
   });
 
   test("the hidden dock edge contributes no negative margins to the card strip", async () => {
