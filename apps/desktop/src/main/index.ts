@@ -1055,8 +1055,7 @@ async function ready(): Promise<void> {
     sealedSize: (token: string, height: number) => {
       for (const [cardId, own] of fallbacks.entries()) {
         if (own.token !== token || own.win === undefined || own.win.isDestroyed()) continue;
-        const [width] = own.win.getContentSize();
-        own.win.setContentSize(width ?? FALLBACK_WIDTH, Math.min(FALLBACK_MAX_HEIGHT, Math.max(fallbackFloor(cardId), height)));
+        fitFallback(cardId, own.win, height);
       }
     },
     userSend: async (windowId, to, message, active, frameId) => {
@@ -1972,10 +1971,15 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   } catch { /* best effort */ }
   // Bind the fallback's channel to its window's main frame once the page loads (B3): a plugin can't guess the
   // window's frame ids, and a frame from another window can't answer with this token.
-  win.loadURL(url).then(() => {
+  win.loadURL(url).then(async () => {
     if (win.isDestroyed()) return;
     const main = win.webContents.mainFrame;
     sealed.bindChannel(mint.token, `m:${main.processId}:${main.routingId}`);
+    // What the page said of its height while it loaded came before its channel was bound and wasn't taken: read once now, before it shows,
+    // so a card taller than the window's first size isn't cut.
+    const tall: unknown = await win.webContents.executeJavaScript("document.documentElement.scrollHeight").catch(() => undefined);
+    if (win.isDestroyed()) return;
+    if (typeof tall === "number" && Number.isFinite(tall) && tall > 0) fitFallback(cardId, win, Math.ceil(tall));
     if (!win.isDestroyed() && offscreenPress) {
       log(`card: ${strip ? "the window's strip" : "the fallback card"} for ${cardId} (${card.kind}) is drawn offscreen for the test's press (not shown)`);
       return;
@@ -1996,6 +2000,12 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   }).catch(() => win.close());
   held.win = win;
   held.token = mint.token;
+}
+
+/** A card's own window as tall as its page says, within the range. */
+function fitFallback(cardId: string, win: BrowserWindow, height: number): void {
+  const [width] = win.getContentSize();
+  win.setContentSize(width ?? FALLBACK_WIDTH, Math.min(FALLBACK_MAX_HEIGHT, Math.max(fallbackFloor(cardId), height)));
 }
 
 /** A window a test run shows so Chromium composites it (CDP input needs a compositing window), made invisible to the
