@@ -43,6 +43,12 @@ struct QuoteStrip: View {
     }
 }
 
+/// The middle of a message's own bubbles: without the line over them, the word or a reaction under them.
+extension VerticalAlignment {
+    private enum BubbleMiddle: AlignmentID { static func defaultValue(in d: ViewDimensions) -> CGFloat { d[VerticalAlignment.center] } }
+    static let bubbleMiddle = VerticalAlignment(BubbleMiddle.self)
+}
+
 struct MessageActions: ViewModifier {
     let message: ChatMessage
     let model: ConversationModel
@@ -60,7 +66,7 @@ struct MessageActions: ViewModifier {
         if model.kind == .bot, [.user, .bot, .agent].contains(message.role), !words.isEmpty {
             content
                 .offset(x: reduceMotion ? 0 : offset)
-                .background(alignment: .trailing) {
+                .background(alignment: .init(horizontal: .trailing, vertical: .bubbleMiddle)) {
                     MossGlyph(.reply, size: 20)
                         .foregroundStyle(crossed ? Color.primary : Theme.subtle)
                         .opacity(min(1, -offset / 48)).accessibilityHidden(true)

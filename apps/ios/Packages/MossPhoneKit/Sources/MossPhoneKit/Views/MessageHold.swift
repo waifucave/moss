@@ -42,6 +42,7 @@ struct Holds<Content: View>: View {
                 .opacity(held == nil ? 1 : 0)
                 // The finger that held it presses nothing in it as it lets go.
                 .disabled(held != nil)
+                .alignmentGuide(.bubbleMiddle) { $0[VerticalAlignment.center] }
                 .background { PlaceReader(place: place) }
                 .gesture(HoldPress { press() })
                 .overlay(alignment: piece.outgoing ? .bottomLeading : .bottomTrailing) {

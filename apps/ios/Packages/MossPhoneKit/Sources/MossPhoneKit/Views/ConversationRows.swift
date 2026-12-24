@@ -288,6 +288,7 @@ struct ConversationRows: View, Equatable {
                                    answered: block.answered, replied: block.replies[m.id], onOpenReplyFile: { share($0, m) })
                             .equatable()
                             .modifier(SeatOf(id: m.id, flight: chat ? model.flight : nil))
+                            .alignmentGuide(.bubbleMiddle) { $0[explicit: .bubbleMiddle] ?? $0[VerticalAlignment.center] }
                         if m.edited { EditedMark().padding(.top, -1).modifier(LeavesForThread(id: m.id, flight: model.flight)) }
                         }
                     }
