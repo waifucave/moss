@@ -150,7 +150,7 @@ struct CodeHome: View {
                 }
             }
             .modifier(ComposerChrome(horizontal: compact || !browsing ? ComposerMetrics.chatSide : ComposerMetrics.side,
-                                     bottom: browsing ? ComposerMetrics.lift : ComposerMetrics.tabGap,
+                                     bottom: browsing && focused ? ComposerMetrics.lift : ComposerMetrics.tabGap,
                                      radius: focused ? 24 : spoken ? ComposerMetrics.spokenRadius : ComposerMetrics.restingRadius))
             .simultaneousGesture(DragGesture().onEnded { if $0.translation.height > 36 { focused = false } })
         }

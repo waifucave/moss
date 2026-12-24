@@ -127,7 +127,7 @@ struct ModelEffortLabel: View {
                 .fadesWhenLong(wrapLines: 1, alwaysFade: true)
                 .lineLimit(1)
                 .dynamicTypeSize(...ComposerMetrics.fieldCap)
-                .padding(.horizontal, 6).frame(minHeight: 44)
+                .padding(.leading, 2).padding(.trailing, 6).frame(minHeight: 44)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)

@@ -17,12 +17,12 @@ struct CodeAttachmentMenu: View {
         Menu {
             Group {
                 if offers.pictures {
-                    if cameraAvailable { Button("Camera", moss: .camera, action: camera) }
-                    Button("Photos", moss: .image, action: photos)
+                    if cameraAvailable { Button("Camera", menu: .camera, action: camera) }
+                    Button("Photos", menu: .image, action: photos)
                 }
                 if offers.files {
                     Button(action: files) {
-                        Label("Files", moss: .paperclip)
+                        Label("Files", moss: .paperclip, size: CodeMark.menuSide)
                         if let days = offers.fileKeptDays { Text("Kept \(days) days") }
                     }
                 }
@@ -53,10 +53,13 @@ struct CodeAttachmentMenu: View {
     }
 }
 
-/// The same rows on a card of our own, drawn as the system's menu is: what opens while the keyboard is up, over its keys.
+/// The same rows on a card of our own, each with its icon on a disc: what opens while the keyboard is up, over its keys.
 struct CodeAttachmentCard: View {
-    static let width: CGFloat = 250
-    static let radius: CGFloat = 34
+    static let width: CGFloat = 320
+    static let radius: CGFloat = 48
+    /// From one row to the next, and the disc its icon stands on.
+    static let rowHeight: CGFloat = 68
+    static let disc: CGFloat = 44
     let offers: ComposerOffers
     let cameraAvailable: Bool
     @Binding var showsPlugins: Bool
@@ -71,7 +74,7 @@ struct CodeAttachmentCard: View {
             rows
             ScrollView(.vertical) { rows }.scrollBounceBehavior(.basedOnSize)
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
         .glassEffect(.regular, in: .rect(cornerRadius: Self.radius, style: .continuous))
         .accessibilityElement(children: .contain)
     }
@@ -80,7 +83,6 @@ struct CodeAttachmentCard: View {
         VStack(spacing: 0) {
             if showsPlugins {
                 row("Plugins", .chevronLeft, label: "Back from Plugins") { withAnimation(.snappy(duration: 0.2)) { showsPlugins = false } }
-                separator
                 ForEach(offers.commands) { item in row(item.title, .plugin) { command(item) } }
             } else {
                 if offers.pictures {
@@ -89,36 +91,30 @@ struct CodeAttachmentCard: View {
                 }
                 if offers.files { row("Files", .paperclip, detail: offers.fileKeptDays.map { "Kept \($0) days" }, action: files) }
                 if !offers.commands.isEmpty { row("Plugins", .plugin, opens: true) { withAnimation(.snappy(duration: 0.2)) { showsPlugins = true } } }
-                if !offers.modes.isEmpty {
-                    separator
-                    ForEach(offers.modes, id: \.self) { mode in
-                        // The mode in use wears a check, as in the system's menu, and is read out as selected.
-                        row(mode.name, mode.selected ? .check : nil) { choose(mode) }
-                            .accessibilityAddTraits(mode.selected ? .isSelected : [])
-                    }
+                ForEach(offers.modes, id: \.self) { mode in
+                    // The mode in use wears a check at its end, and is read out as selected.
+                    row(mode.name, mode.id.lowercased().contains("plan") ? .checklist : .controls, end: mode.selected ? .check : nil) { choose(mode) }
+                        .accessibilityAddTraits(mode.selected ? .isSelected : [])
                 }
             }
         }
     }
 
-    private var separator: some View {
-        Divider().padding(.horizontal, 24).padding(.vertical, 10)
-    }
-
-    private func row(_ title: String, _ icon: MossIcon?, detail: String? = nil, opens: Bool = false, label: String? = nil, action: @escaping () -> Void) -> some View {
+    private func row(_ title: String, _ icon: MossIcon, detail: String? = nil, opens: Bool = false, end: MossIcon? = nil, label: String? = nil, action: @escaping () -> Void) -> some View {
         CardRow(action: action) {
-            HStack(spacing: 14) {
-                // With no icon its room stays, at every text size: the names stand in one column.
-                MossGlyph(icon ?? .check, size: 20).opacity(icon == nil ? 0 : 1).accessibilityHidden(true)
+            HStack(spacing: 17) {
+                // The discs are one size at every text size: the names stand in one column and have the room.
+                Circle().fill(.primary.opacity(0.10)).frame(width: Self.disc, height: Self.disc)
+                    .overlay { MossGlyph(icon, size: 24).dynamicTypeSize(...ComposerMetrics.iconCap) }.accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(title).font(.body).fadesWhenLong()
+                    Text(title).font(.title3).fadesWhenLong()
                     if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
                 }
                 Spacer(minLength: 8)
-                if opens { MossGlyph(.chevronRight, size: 15) }
+                if let end = end ?? (opens ? .chevronRight : nil) { MossGlyph(end, size: end == .check ? 20 : 15).accessibilityHidden(true) }
             }
-            .padding(.leading, 30).padding(.trailing, 24)
-            .frame(maxWidth: .infinity, minHeight: detail == nil ? 42 : 60, alignment: .leading)
+            .padding(.leading, 28).padding(.trailing, 24)
+            .frame(maxWidth: .infinity, minHeight: Self.rowHeight, alignment: .leading)
             .contentShape(.rect)
         }
         .accessibilityLabel(label ?? [title, detail].compactMap { $0 }.joined(separator: ", "))

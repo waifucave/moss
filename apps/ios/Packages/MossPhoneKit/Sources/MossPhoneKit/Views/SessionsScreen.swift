@@ -15,7 +15,9 @@ struct SessionListRow: View {
             Group {
                 switch state {
                 case .needsYou:
-                    MossGlyph(.alert, size: 20).foregroundStyle(.red)
+                    // A whole red disc, its mark in the page's own colour.
+                    Circle().fill(.red).frame(width: 18, height: 18)
+                        .overlay { Text(verbatim: "!").font(.system(size: 13, weight: .heavy)).foregroundStyle(Color(uiColor: .systemBackground)) }
                 case .running, .waiting:
                     Circle().fill(ShardLibrary.shared.accent(for: design))
                         .frame(width: 10, height: 10)

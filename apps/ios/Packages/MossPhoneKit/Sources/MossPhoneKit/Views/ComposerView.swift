@@ -96,6 +96,7 @@ struct ComposerView: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.personalShard) private var design
 
     private var twoRow: Bool { model.kind == .codingSession }
     /// A restored draft or attachment is content, never a request to expand the field.
@@ -311,7 +312,7 @@ struct ComposerView: View {
                     if !model.isSideChat { PermissionButton(level: permission, computerName: model.computerName, chat: model.isChat) { letGoOfKeyboard(); showPermissionSheet = true } }
                     codingTrailing
                 }
-                .padding(.leading, hasRows ? 4 : 10)
+                .padding(.leading, hasRows ? 2 : 10)
                 .padding(.trailing, 4)
                 .padding(.bottom, 4)
             }
@@ -346,6 +347,8 @@ struct ComposerView: View {
                 .font(.body)
                 .lineLimit(1...(tall || spoken ? 5 : 1))
                 .focused($focused)
+                // The cursor wears the person's colour in a coding session.
+                .tint(twoRow ? PersonColour.line(for: design) : Theme.accent)
                 // The bots' keyboard names its key Send; a coding session's keeps the plain return key (a new line).
                 .submitLabel(twoRow ? .return : .send)
                 .accessibilityLabel(hint)
