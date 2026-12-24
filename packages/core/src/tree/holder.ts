@@ -40,7 +40,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { constants as FS, promises as fsp, realpathSync, type Dirent, type Stats } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 import {
-  DEFAULT_LEVEL, pluginIdFromSegment, pluginIdToSegment, TREE_WALK_INLINE_MAX, TREE_WALK_INLINE_TOTAL, TREE_WALK_MAX,
+  canonicalJson, DEFAULT_LEVEL, pluginIdFromSegment, pluginIdToSegment, TREE_TRANSFER, TREE_WALK_INLINE_MAX, TREE_WALK_INLINE_TOTAL, TREE_WALK_MAX,
   type Caller, type FileStat, type Level, type Os, type SignedCardAnswer, type TreeWalkEntry, type TurnOrigin,
 } from "@waifucave/moss-protocol";
 import { strictestLevel, type AnswerDevices, type AnswerLedger, type CallCardRenderer } from "../contracts/approval-broker";
@@ -57,7 +57,7 @@ import { holdersOf, holdersText, type FileHolder } from "./holders-of";
 import { fdRealPath, isReparsePoint } from "./nofollow";
 import { FolderWatches, type TreeWatchEvent } from "./watch";
 import { MountGrants } from "./mount-grants";
-import { judgePeer } from "./judge";
+import { judgePeer, SIGNED_ANSWER_MAX_AGE_MS } from "./judge";
 import { isHereJudge, type HereJudge } from "./here-judge";
 import { peerReadRefusal, peerWriteRefusal } from "../fence/peer-floor";
 import { personReadDeniedMoving, personReadDenied, type PersonReadRules, type RuleIdentMemo } from "../fence/person-reads";
@@ -128,6 +128,9 @@ export interface HolderCall {
   afterAnswer?: () => Promise<void>;
   /** In-process only, never sent: told when the card for this call goes up and comes down on this computer (`tree/judge.ts` `CardNotice`). */
   cardNotice?: (n: { state: "up" | "down"; computer: string }) => void;
+  /** In-process only, never from the link: the transfer is only asked about yet (`tree.judge`: does it need the person's answer?); the same call
+   *  follows to be carried out, and what the reviewer passed is not put to it again (`#reviewed`). */
+  ahead?: boolean;
   /** In-process only, never sent: this computer's own bot check for a session's call (`here-judge.ts`). A session's call
    *  without one is refused at every operation (lane XC's C). */
   here?: HereJudge;
@@ -457,6 +460,9 @@ export class LocalHolder implements Holder {
   /** Measured only (the mount trace seam or a test's `phases`): for a key whose kept verdict was ended by a clear, what
    *  ended it (`#keptEnded`), so the next call's miss says why; never read to decide anything. */
   readonly #endedBy = new Map<string, { why: string; paths?: readonly string[]; by?: { op: string; kind: string; device?: unknown; session?: unknown } }>();
+
+  /** The transfers this computer's reviewer passed when they were asked about ahead (`HolderCall.ahead`), each by its whole call, and when. */
+  readonly #passedAhead = new Map<string, number>();
 
   /** This computer's name in the tree. */
   /** The home folder `home/<name>/` is. */
@@ -2139,8 +2145,21 @@ export class LocalHolder implements Holder {
       computer: this.#o.name(), ownLevel: this.#o.level?.(), callLevel: call.level, effect: judged,
       method: change.method, params: change.params, as: call.as, now: this.#o.clock.now(), answers: this.#answers,
       ...(call.answer ? { answer: call.answer } : {}),
-      ...(this.#o.reviewer ? { reviewer: (c: { computer: string; as: Caller }) => this.#o.reviewer!({ ...change, computer: c.computer, as: c.as }) } : {}),
+      ...(this.#o.reviewer ? { reviewer: (c: { computer: string; as: Caller }) => this.#reviewed(call, change, () => this.#o.reviewer!({ ...change, computer: c.computer, as: c.as })) } : {}),
     });
+  }
+
+  /** The reviewer's word on a peer's change, once for a transfer: it is asked about first and then carried out, and the reviewer would be asked the
+   *  same words both times. A pass given ahead is taken by the next call that is the same in everything the reviewer was shown (who asks, for which
+   *  session, both paths, copy or move), one time, for as long as a person's answer to it would be. The level is read anew at each. */
+  async #reviewed<V extends string>(call: HolderCall, change: TreeChange, ask: () => Promise<V>): Promise<V | "safe"> {
+    if (change.method !== TREE_TRANSFER || call.as.kind !== "peer") return ask();
+    const key = canonicalJson([call.as.device, call.as.sessionId ?? null, change.params]), now = this.#o.clock.now();
+    for (const [k, at] of this.#passedAhead) if (now - at > SIGNED_ANSWER_MAX_AGE_MS) this.#passedAhead.delete(k);
+    if (call.ahead !== true && this.#passedAhead.delete(key)) return "safe";
+    const verdict = await ask();
+    if (call.ahead === true && verdict === "safe") this.#passedAhead.set(key, now);
+    return verdict;
   }
 
   /** The file-id key from the store, asked at most every 30 s while it gives none (a locked store). */
