@@ -196,13 +196,6 @@ export const CLOVER_ALLOWLIST: readonly AllowlistEntry[] = [
     why: "the season, in a computer-use example's search text",
   },
   {
-    id: "live-winter-notes",
-    // Exact phrases from C0's own notes, so no older text is ever protected by this entry.
-    regex: /and never Winter's: `Winter\.app`, with\s+its `~\/\.winter` home and `com\.winter\.core` Keychain|\(and plain `winter` is Winter's\)|or Winter's `~\/\.winter`|is Winter's production key, which its live update/g,
-    files: ["CONTRIBUTING.md"],
-    why: "CONTRIBUTING names the live Winter install that developers must never touch",
-  },
-  {
     id: "release-notes-history",
     regex: /(?<=<h1>)Winter(?= \$\{i\.version\}<\/h1>`)|(?<=`# )Winter(?= <version>`)/g,
     files: ["scripts/release-lib.ts"],
@@ -413,7 +406,6 @@ export const CLOVER_NEVER_PERMITTED: readonly NeverPermitted[] = [
     // Exactly `com.winter.core` or `com.winter.core.dev` (plain, or escaped in a regex), not a longer test-only id.
     regex: /\bcom\.winter\.core(?:\.dev)?(?![\w-]|\.\w)|\bcom\\\.winter\\\.core(?:\\\.dev)?(?![\w-]|\\\.\w)/g,
     files: [
-      "CONTRIBUTING.md", // the rule never to touch it
       "packages/core/src/other-installs.ts", // the one place that names it, so the guards refuse it
       "packages/core/test/other-installs.test.ts", // pins that list
       "scripts/computer-helper-lib.ts", // the daemon identities the kept Winter Computer Use helper accepts
@@ -425,7 +417,6 @@ export const CLOVER_NEVER_PERMITTED: readonly NeverPermitted[] = [
     id: "winter-home",
     regex: /(?:~|\$HOME|\$\{HOME\})\/\.winter|homedir\(\)\s*,\s*["'`]\.winter/g,
     files: [
-      "CONTRIBUTING.md", // the rule never to touch it
       "packages/core/src/runtime-sdk/brand.ts", // why every Clover session carries Clover's brand
       "packages/core/src/runtime-sdk/sessions.ts", // what an SDK session function reads with no brand
       "packages/core/test/runtime-sdk/brand.test.ts", // proves the runtime's default home is never under it
