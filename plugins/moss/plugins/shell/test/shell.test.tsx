@@ -897,7 +897,7 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(document.querySelector('.cl-agent-tab[data-place="main"]')).not.toBeNull();
   });
 
-  test("what the session's agent shows: a closed panel stays closed and wears a sign; opened, it is there; an open one takes it at once, the focus where it was", async () => {
+  test("what the session's agent shows: a closed panel stays closed and wears a sign; opened, it is there; in an open one it stands beside the tab they look at, with a sign, the focus where it was", async () => {
     let tell: ((v: SessionView) => void) | undefined;
     const files = entry("moss/panel-files", "panel", "Files", { key: "files", when: { session: "coding" }, enabledAt: 5, source: "installed" });
     const diff = entry("moss/panel-diff", "panel", "ChangesAsked", { key: "diff", when: { session: "coding" }, enabledAt: 5, source: "installed" });
@@ -913,27 +913,35 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(frontView()).toBe("files");
     expect(stubText("panel:files")).toContain(`"openFile":{"path":"${mine.root}/src/a.ts"`);
     expect(sign()).toBeNull();
-    // Open now, and the person writes elsewhere: it changes at once, and their focus doesn't move.
+    // Open now, and the person writes elsewhere: it comes beside what they look at, and their focus doesn't move.
     const box = document.body.appendChild(document.createElement("textarea"));
     box.focus();
+    const tabs = () => [...document.querySelectorAll<HTMLElement>("[data-panel-tab]")].map((t) => `${t.dataset.panelTab}${t.querySelector(".cl-panel-tabs__news") === null ? "" : " (sign)"}`);
+    const press = async (id: string) => { fireEvent.click(document.querySelector(`[data-panel-tab="${id}"] [role=tab]`)!); await act(() => settle(20)); };
     await shows(2, "changes");
-    expect(frontView()).toBe("diff");
-    expect(document.activeElement).toBe(box);
-    // The same view told again shows nothing twice.
-    fireEvent.click([...document.querySelectorAll<HTMLElement>(".cl-panel-tabs [role=tab]")][0]!);
-    await shows(2, "changes");
-    expect(frontView()).toBe("files");
-    // The person works in the panel: it waits until they leave it.
+    expect([frontView(), tabs(), document.activeElement]).toEqual(["files", ["files", "diff (sign)"], box]);
+    // Another file while they read in the file tab: that file stays, the tab wears the sign, and a press on it opens the other.
+    await shows(3, "file", `${mine.root}/src/b.ts`);
+    expect([frontView(), tabs()]).toEqual(["files", ["files (sign)", "diff (sign)"]]);
+    expect(stubText("panel:files")).toContain(`"path":"${mine.root}/src/a.ts"`);
+    await press("files");
+    expect(stubText("panel:files")).toContain(`"path":"${mine.root}/src/b.ts"`);
+    expect(tabs()).toEqual(["files", "diff (sign)"]);
+    // The same ask told again shows nothing twice, and a tab looked at wears no sign.
+    await press("diff");
+    await shows(3, "file", `${mine.root}/src/b.ts`);
+    expect([frontView(), tabs()]).toEqual(["diff", ["files", "diff"]]);
+    // They work in the panel: still beside.
     const inside = document.querySelector(".cl-panel")!.appendChild(document.createElement("input"));
     inside.focus();
-    await shows(3, "changes");
-    expect(frontView()).toBe("files");
+    await shows(4, "file", `${mine.root}/src/a.ts`);
+    expect([frontView(), tabs(), document.activeElement]).toEqual(["diff", ["files (sign)", "diff"], inside]);
     box.focus();
-    await act(() => settle(20));
-    expect(frontView()).toBe("diff");
-    // Taken back: the tab it made goes, the person's others stay.
-    await shows(4, "nothing");
-    expect(tabRow()).toEqual(["Files"]);
+    // Taken back: what waited in a tab that was there goes with its sign; a tab made for it would go.
+    await shows(5, "nothing");
+    expect(tabs()).toEqual(["files", "diff"]);
+    await press("files");
+    expect(stubText("panel:files")).toContain(`"path":"${mine.root}/src/b.ts"`);
     box.remove();
   });
 
@@ -995,6 +1003,9 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     await now({ terminals: [tab, watch], shows: { n: 1, what: "terminal", tab: tab.id } });
     expect(tabRow()).toHaveLength(2);
     expect(document.querySelectorAll(".cl-panel-tabs [role=tab]")[0]!.getAttribute("aria-selected")).toBe("true");
+    // Asked for: a sign on its tab, the front as it was.
+    await now({ terminals: [tab, watch], shows: { n: 2, what: "terminal", tab: watch.id } });
+    expect([...document.querySelectorAll<HTMLElement>("[data-panel-tab]")].map((t) => [t.querySelector("[role=tab]")!.getAttribute("aria-selected"), t.querySelector(".cl-panel-tabs__news") !== null])).toEqual([["true", false], ["false", true]]);
     await now({ terminals: [watch] });
     expect(tabRow()).toHaveLength(1);
     await now({});
@@ -1011,6 +1022,7 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     await act(() => settle(20));
     expect(frontView()).toBe("terminal");
     expect(tabRow().sort()).toEqual(["Files", "Terminal"]);
+    expect(document.querySelector('[data-panel-tab="files"] .cl-panel-tabs__news')).not.toBeNull();
   });
 
   test("the files the steps changed open in the changes panel, all of them or the one pressed", async () => {

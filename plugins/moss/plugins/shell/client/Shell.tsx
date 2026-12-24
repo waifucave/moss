@@ -931,8 +931,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     setModel((m) => T.openTab(m, id, o));
   };
   // What the session's agent asked to have shown beside it (`SessionView.shows`): each ask once. A closed panel stays closed, its button wearing a
-  // sign until the person opens it; one they are working in changes once they have left it. The focus stays where it is.
-  const [shownAsks, setShownAsks] = useKept<Record<string, { n: number; tab?: string }>>("shell.agentShows", {});
+  // sign until the person opens it; in an open one it stands beside the tab they look at, wearing the same sign. The focus stays where it is.
+  const [shownAsks, setShownAsks] = useKept<Record<string, { n: number; tab?: string; on?: string }>>("shell.agentShows", {});
   const agentTabs = session?.kind === "coding" ? (session.terminals ?? []).map((t) => t.id) : [];
   const agentTabsKey = agentTabs.join(" ");
   useEffect(() => {
@@ -950,48 +950,49 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   /** The ask that came while the panel was closed: opening the panel is to see it. */
   const askedShut = useRef<number | undefined>(undefined);
   if (agentAsk !== undefined && !model.shown) askedShut.current = agentAsk.n;
-  /** Shows it now. The tab it made, if it made one, is the one it may take back. `person`: they are bringing a tab of their own to the front. */
+  /** Shows it now, by the one rule for all of them (`agentShows`). The tab it made, if it made one, is the one it may take back. `person`: they are
+   *  bringing a tab of their own to the front. */
   const showAsk = (person = false) => {
     if (agentAsk === undefined || session === undefined) return;
-    const was = shownAsks[session.id]?.tab;
+    const { tab: was, on } = shownAsks[session.id] ?? {};
     const { view, path, url, n } = agentAsk;
-    if (view === "terminal") {
-      // Its tab is in the row with the session's terminals already, or is put there now.
-      setShownAsks((all) => ({ ...all, [session.id]: { n } }));
-      if (agentAsk.tab !== undefined) frontTerminal(agentAsk.tab);
-      return;
-    }
-    if (view === "browser" && url !== undefined) {
-      // The tab that shows this very page comes forward; else a new one opens it, and is the one it may take back.
-      const page = Object.keys(pages.info).find((id) => pages.info[id]!.url === url && model.tabs.some((t) => t.page === id));
-      // Beside the tab they look at, which stays; in front only where none is, or where they open the panel to see it.
-      const beside = person || (model.shown && model.front !== null && askedShut.current !== n);
-      const next = beside ? T.besideFront(model, { ...(page === undefined ? {} : { page }), address: url }) : ((tabs) => ({ tabs, tab: tabs.front! }))(T.openTab(model, "browser", page !== undefined ? { page } : { fresh: true, address: url }));
-      setShownAsks((all) => ({ ...all, [session.id]: { n, ...(page === undefined || next.tab === was ? { tab: next.tab } : {}) } }));
-      setModel(() => next.tabs);
-      return;
-    }
-    setShownAsks((all) => ({ ...all, [session.id]: { n, ...(view !== undefined && (was === view || !model.tabs.some((t) => t.id === view)) ? { tab: view } : {}) } }));
     if (view === undefined) {
+      setShownAsks((all) => ({ ...all, [session.id]: { n } }));
       const page = model.tabs.find((t) => t.id === was)?.page;
       if (page !== undefined) pages.closePage(page);
       if (was !== undefined && model.tabs.some((t) => t.id === was)) { const left = T.closeTab(model, was); setModel(() => (left.tabs.length === 0 ? T.setShown(left, false) : left)); }
+      else if (on !== undefined) setModel((m) => T.takenBack(m, on));
       return;
     }
-    if (view === "files" && path !== undefined) setFileAsk((a) => ({ session: session.id, path, n: (a?.n ?? 0) + 1 }));
-    if (view === "diff" && path !== undefined) setChangesAsk((a) => ({ session: session.id, files: [path], file: path, n: (a?.n ?? 0) + 1 }));
-    openPanelTab(view);
+    const page = view !== "browser" ? undefined : Object.keys(pages.info).find((id) => pages.info[id]!.url === url && model.tabs.some((t) => t.page === id));
+    const what: T.AgentShow = {
+      kind: view, ...(page === undefined ? {} : { page }), ...(view === "browser" && url !== undefined ? { address: url } : {}),
+      ...(view === "terminal" && agentAsk.tab !== undefined ? { terminal: agentAsk.tab } : {}), ...((view === "files" || view === "diff") && path !== undefined ? { content: path } : {}),
+    };
+    const next = T.agentShows(model, what, !person && (model.front === null || askedShut.current === n));
+    // (A terminal goes with its command, not with an ask.)
+    setShownAsks((all) => ({ ...all, [session.id]: { n, ...(view !== "terminal" && (next.made || next.tab === was) ? { tab: next.tab } : { on: next.tab }) } }));
+    setModel(() => next.tabs);
   };
   showAskNow.current = showAsk;
   useEffect(() => {
     if (agentAsk === undefined || (!model.shown && agentAsk.view !== undefined)) return;
     const busy = () => (document.activeElement?.closest(".cl-panel") ?? null) !== null;
-    // (A page comes beside what they work in, and changes nothing there.)
-    if (!busy() || (agentAsk.what === "page" && model.front !== null)) { showAskNow.current(); return; }
+    // (What comes beside the tab they work in changes nothing there. What takes a tab back, or the place of the options page, waits until they leave.)
+    if (!busy() || (agentAsk.view !== undefined && model.front !== null)) { showAskNow.current(); return; }
     const left = () => setTimeout(() => { if (!busy()) showAskNow.current(); }, 0);
     document.addEventListener("focusout", left);
     return () => document.removeEventListener("focusout", left);
   }, [agentAsk?.n, session?.id, model.shown, agentAsk?.view]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What an agent wanted shown in a tab, once the person has that tab in front.
+  const inFront = model.shown ? T.frontTab(model) : undefined;
+  const toShow = inFront?.news === true ? undefined : inFront?.wants;
+  useEffect(() => {
+    if (toShow === undefined || inFront === undefined || session === undefined) return;
+    if (inFront.kind === "files") setFileAsk((a) => ({ session: session.id, path: toShow, n: (a?.n ?? 0) + 1 }));
+    if (inFront.kind === "diff") setChangesAsk((a) => ({ session: session.id, files: [toShow], file: toShow, n: (a?.n ?? 0) + 1 }));
+    setModel((m) => T.taken(m, inFront.id));
+  }, [toShow, inFront?.id, session?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const openChanges = (files: readonly string[], file?: string, made?: readonly { call: string; path: string }[]) => {
     if (session === undefined) return;
     setChangesAsk((a) => ({ session: session.id, files: [...files], ...(file !== undefined ? { file } : {}), ...(made !== undefined ? { made } : {}), n: (a?.n ?? 0) + 1 }));

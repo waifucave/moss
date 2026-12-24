@@ -24,6 +24,7 @@ import { markMoving, readAgentRecord } from "../records";
 import { SentFiles } from "../sent-files";
 import { sessionMetaPath } from "../../sessions/ids";
 import { peerSessionMethods, sessionsMethods, stagePictureHere } from "../../bots/rpc";
+import { sessionsCall } from "../bridge/sessions";
 import { botQuestions } from "../../bots/questions";
 import { deleteKeptHere, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../../deletion/session-rpc";
 import { homeTreePath } from "../../bots/paths";
@@ -680,6 +681,31 @@ describe("a session on another environment", () => {
     await idle(w, id, 3, w.there.host);
     await same(w, id);
     expect(talk(w.host, id)).toEqual(["user", "end_turn", "user", "end_turn", "user", "end_turn"]);
+  });
+
+  test("an agent on Studio reads one Laptop keeps, renames, archives and gives it another model: it is so on both; Laptop away, the model is refused in a sentence", async () => {
+    const w = world({ b: [[{ say: "Two fields now." }]] });
+    const { session: id } = await w.call("agent.start", { ...LAPTOPS, prompt: "Make the login shorter" });
+    await idle(w, id, 1, w.there.host);
+    await same(w, id);
+    // `Sessions` as Studio's engine hands it on: the person's own call, through the one door.
+    const agent = (input: object) => sessionsCall(input, { self: "s_studios", readOnly: false, ask: async (call, params) => { const r = await w.press(call, params); if (typeof r === "string") throw new Error(r); return r; } });
+    expect((await agent({ do: "list" })).text).toContain(`${id} · coding · idle`);
+    const read = await agent({ do: "read", session: id });
+    expect(read.text).toContain("The user:\nMake the login shorter");
+    expect(read.text).toContain("The agent:\nTwo fields now.");
+    expect(await agent({ do: "rename", session: id, title: "Shorter login" })).toMatchObject({ isError: false });
+    await waitFor(() => w.there.host.get(id)?.title === "Shorter login", "the name on Laptop");
+    expect(w.host.get(id)!.title).toBe("Shorter login");
+    expect(await agent({ do: "model", session: id, model: "fake-model-b" })).toMatchObject({ isError: false });
+    expect(w.there.host.get(id)!.model).toBe("fake-model-b");
+    await cut(w);
+    expect(await agent({ do: "model", session: id, model: "fake-model-a" })).toEqual({ isError: true, text: away });
+    expect(w.there.host.get(id)!.model).toBe("fake-model-b");
+    // Its place in the list is the person's own on every environment: changed here now, there when it is back.
+    expect(await agent({ do: "archive", session: id })).toMatchObject({ isError: false });
+    await back(w);
+    await waitFor(() => w.there.host.get(id)?.archived === true, "archived on Laptop too");
   });
 
   test("a file from the phone on Studio, in the running conversation: Laptop's agent opens it there", async () => {

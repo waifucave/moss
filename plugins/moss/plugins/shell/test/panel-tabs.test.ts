@@ -1,22 +1,39 @@
 // The side panel's tab model: opening, fronting, closing, reordering and what a kept value may be.
 import { describe, expect, test } from "bun:test";
-import { EMPTY_TABS, adoptPages, besideFront, clearAsk, closeOptions, closeTab, cycle, dropPages, front, frontTab, fromKinds, keepKinds, kindInFront, kindsOpen, openTab, reorder, sanitize, setFull, setPage, setShown, showOptions, tabToClose, type PanelTabs } from "../client/panel-tabs";
+import { EMPTY_TABS, adoptPages, agentShows, clearAsk, closeOptions, closeTab, cycle, dropPages, front, frontTab, fromKinds, keepKinds, kindInFront, kindsOpen, openTab, reorder, sanitize, taken, setFull, setPage, setShown, showOptions, tabToClose, type PanelTabs } from "../client/panel-tabs";
 
 const ids = (s: PanelTabs) => s.tabs.map((t) => t.id);
 
-describe("a page the agent shows beside the tab in front", () => {
-  test("a new tab right of it, with a sign and the front as it was; the page a tab has already only gets the sign; in front, none", () => {
-    const s = openTab(openTab(EMPTY_TABS, "files"), "diff");
-    const a = besideFront(front(s, "files"), { address: "https://example.com/" });
-    expect([ids(a.tabs), a.tabs.front, a.tabs.tabs[1]]).toEqual([["files", a.tab, "diff"], "files", { id: a.tab, kind: "browser", address: "https://example.com/", news: true }]);
-    const seen = front(a.tabs, a.tab);
-    expect(seen.tabs[1]!.news).toBeUndefined();
-    const paged = front(setPage(seen, a.tab, "p1"), "files");
-    const again = besideFront(paged, { page: "p1", address: "https://example.com/" });
-    expect([again.tab, ids(again.tabs), again.tabs.front, again.tabs.tabs[1]!.news]).toEqual([a.tab, ids(paged), "files", true]);
-    expect(besideFront(front(paged, a.tab), { page: "p1", address: "https://example.com/" }).tabs.tabs[1]!.news).toBeUndefined();
+describe("what the session's agent shows", () => {
+  const rest = openTab(openTab(EMPTY_TABS, "files"), "diff");
+
+  test("one rule for every kind: beside the tab in front, with a sign, that one as it was; to the front only when told to", () => {
+    for (const what of [{ kind: "browser", address: "https://example.com/" }, { kind: "terminal", terminal: "tab_1" }, { kind: "tasks" }, { kind: "files", content: "home/Studio/a.ts" }, { kind: "a-later-kind" }]) {
+      const s = front(what.kind === "files" ? openTab(EMPTY_TABS, "diff") : rest, what.kind === "files" ? "diff" : "files");
+      const a = agentShows(s, what, false);
+      const { kind, content, ...own } = what as { kind: string; content?: string };
+      expect([a.made, a.tabs.front, a.tabs.tabs.findIndex((t) => t.id === a.tab)]).toEqual([true, s.front, 1]);
+      expect(a.tabs.tabs[1]).toEqual({ id: a.tab, kind, ...own, ...(content === undefined ? {} : { wants: content }), news: true });
+      const seen = front(a.tabs, a.tab);
+      expect(seen.tabs[1]!.news).toBeUndefined();
+      const straight = agentShows(s, what, true);
+      expect([straight.tabs.front, straight.tabs.tabs[1]!.news]).toEqual([straight.tab, undefined]);
+    }
+  });
+
+  test("a tab it has already gets the sign alone; in front already there is none, but for something new to show in it", () => {
+    const paged = setPage(openTab(rest, "browser", { fresh: true, address: "https://example.com/" }), "browser:1", "p1");
+    const again = agentShows(front(paged, "files"), { kind: "browser", page: "p1", address: "https://example.com/" }, false);
+    expect([again.made, ids(again.tabs), again.tabs.tabs.find((t) => t.page === "p1")!.news]).toEqual([false, ids(paged), true]);
+    expect(agentShows(paged, { kind: "browser", page: "p1", address: "https://example.com/" }, false).tabs.tabs.some((t) => t.news === true)).toBe(false);
+    // The person reads in the file tab: the other file waits on it.
+    const reading = agentShows(front(rest, "files"), { kind: "files", content: "home/Studio/b.ts" }, false);
+    expect(reading.tabs.tabs[0]).toEqual({ id: "files", kind: "files", wants: "home/Studio/b.ts", news: true });
+    const pressed = front(reading.tabs, "files");
+    expect(pressed.tabs[0]).toEqual({ id: "files", kind: "files", wants: "home/Studio/b.ts" });
+    expect(taken(pressed, "files").tabs[0]).toEqual({ id: "files", kind: "files" });
     // Kept over a reload.
-    expect(sanitize(JSON.parse(JSON.stringify(a.tabs))).tabs[1]!.news).toBe(true);
+    expect(sanitize(JSON.parse(JSON.stringify(reading.tabs))).tabs[0]).toEqual({ id: "files", kind: "files", wants: "home/Studio/b.ts", news: true });
   });
 });
 
