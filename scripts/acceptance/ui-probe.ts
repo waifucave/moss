@@ -37,7 +37,8 @@ const service = `com.waifucave.moss.core.test.probe-${randomBytes(4).toString("h
 const dummyKey = `sk-ant-probe-dummy-${randomBytes(12).toString("hex")}`;
 writeFileSync(stubBin, "#!/bin/sh\nexit 1\n", { mode: 0o700 });
 const env = (): Record<string, string> => ({
-  PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: userHome, TMPDIR: join(root, "tmp"), LANG: "en_US.UTF-8",
+  // PROBE_PATH_FIRST: a folder of stand-in programs (the walk's `gh`) the engine finds before the runner's own.
+  PATH: [process.env.PROBE_PATH_FIRST, process.env.PATH ?? "/usr/bin:/bin"].filter(Boolean).join(":"), HOME: userHome, TMPDIR: join(root, "tmp"), LANG: "en_US.UTF-8",
   MOSS_HOME: home, MOSS_PROFILE: "dev", MOSS_KEYCHAIN_SERVICE: service, MOSS_TEST_KEYCHAIN: keychain,
 });
 const children: ChildProcess[] = [];
@@ -75,25 +76,44 @@ async function main(): Promise<void> {
     await buildDevBundledPlugins({ sources, ids, mossHome: ${JSON.stringify(home)} });
   `], { cwd: REPO, env: env(), encoding: "utf8", timeout: 600_000 });
   if (built.status !== 0) throw new Error(`bundled build failed: ${built.stderr.slice(-300)}`);
-  const daemon = start("daemon", process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env(), ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: userHome });
+  const startEngine = () => start("daemon", process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env(), ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: userHome });
+  let daemon = startEngine();
   for (let i = 0; i < 240 && !existsSync(join(home, "run", "app.token")); i++) await sleep(500);
   const req = createRequire(join(DESKTOP, "package.json"));
   const pkgDir = dirname(req.resolve("electron/package.json"));
   const exe = join(pkgDir, "dist", readFileSync(join(pkgDir, "path.txt"), "utf8").trim());
-  const port = 9300 + Math.floor(Math.random() * 500);
-  start("app", exe, [DESKTOP, ...(REAL_WINDOW ? [`--user-data-dir=${join(root, "user-data")}`] : ["--moss-headless", ...(process.env.PROBE_NO_CAPTURE === "1" ? [] : [`--moss-capture=${join(root, "cap.png")}`])]), "--use-mock-keychain", `--remote-debugging-port=${port}`], {
-    ...env(), MOSS_DAEMON_BIN: stubBin, MOSS_DEV_DEBUG: "1", ...(JSON.parse(process.env.PROBE_APP_ENV ?? "{}") as Record<string, string>),
-  });
-  let cdp: Cdp | undefined;
-  for (let i = 0; i < 120 && cdp === undefined; i++) {
-    await sleep(500);
-    try { cdp = await Cdp.connect(port); } catch { /* not yet */ }
-  }
-  if (cdp === undefined) throw new Error("no devtools endpoint");
-  const rpc = (await hello(resolveEndpoint(join(home, "run")).path, "app", readFileSync(join(home, "run", "app.token"), "utf8").trim(), "moss-ui-probe", MOSS_PROTOCOL_VERSION)).client;
+  // One start of the app with its own debugging port, and the client on it. PROBE_APP_ENV may name the run's folder as @ROOT@.
+  let app: ChildProcess;
+  const startApp = async (): Promise<Cdp> => {
+    const port = 9300 + Math.floor(Math.random() * 500);
+    app = start("app", exe, [DESKTOP, ...(REAL_WINDOW ? [`--user-data-dir=${join(root, "user-data")}`] : ["--moss-headless", ...(process.env.PROBE_NO_CAPTURE === "1" ? [] : [`--moss-capture=${join(root, "cap.png")}`])]), "--use-mock-keychain", `--remote-debugging-port=${port}`], {
+      ...env(), MOSS_DAEMON_BIN: stubBin, MOSS_DEV_DEBUG: "1", ...(JSON.parse((process.env.PROBE_APP_ENV ?? "{}").replaceAll("@ROOT@", root)) as Record<string, string>),
+    });
+    for (let i = 0; i < 120; i++) {
+      await sleep(500);
+      try { return await Cdp.connect(port); } catch { /* not yet */ }
+    }
+    throw new Error("no devtools endpoint");
+  };
+  let cdp = await startApp();
+  const connect = async () => (await hello(resolveEndpoint(join(home, "run")).path, "app", readFileSync(join(home, "run", "app.token"), "utf8").trim(), "moss-ui-probe", MOSS_PROTOCOL_VERSION)).client;
+  const rpc = await connect();
+  const over = async (p: ChildProcess, ms: number) => { for (let t = 0; t < ms && p.exitCode === null && p.signalCode === null; t += 200) await sleep(200); return p.exitCode !== null || p.signalCode !== null; };
+  /** What a script that walks a whole day needs beside the window: the engine gone and back, the app quit and opened again. */
+  const again = {
+    async stopEngine(): Promise<void> { try { process.kill(-daemon.pid!, "SIGTERM"); } catch { /* gone */ } if (!(await over(daemon, 20_000))) { try { process.kill(-daemon.pid!, "SIGKILL"); } catch { /* gone */ } await over(daemon, 5_000); } },
+    /** The engine on the same home, and a client on it. */
+    async startEngine(): Promise<MossClient> {
+      daemon = startEngine();
+      for (let i = 0; ; i++) { await sleep(500); try { return await connect(); } catch (e) { if (i > 240) throw e; } }
+    },
+    /** Ends the app as `quit` asks it to (a file the app watches, a signal), and says whether it went by itself. */
+    async closeApp(quit: (p: ChildProcess) => void): Promise<boolean> { quit(app); const went = await over(app, 20_000); if (!went) { try { process.kill(-app.pid!, "SIGKILL"); } catch { /* gone */ } } cdp.close(); return went; },
+    async openApp(): Promise<Cdp> { cdp = await startApp(); return cdp; },
+  };
   const script = process.argv[2]!;
-  const mod = await import(resolve(script)) as { run(ctx: { cdp: Cdp; rpc: MossClient; home: string; fake: typeof fake; root: string; logs: string; dummyKey: string; daemon: ChildProcess }): Promise<void> };
-  try { await mod.run({ cdp, rpc, home, fake, root, logs, dummyKey, daemon }); } finally { cdp.close(); }
+  const mod = await import(resolve(script)) as { run(ctx: { cdp: Cdp; rpc: MossClient; home: string; fake: typeof fake; root: string; logs: string; dummyKey: string; daemon: ChildProcess; again: typeof again }): Promise<void> };
+  try { await mod.run({ cdp, rpc, home, fake, root, logs, dummyKey, daemon, again }); } finally { cdp.close(); }
   void before;
 }
 main().catch((e) => { console.error(`probe: ${e instanceof Error ? e.stack : e}`); process.exitCode = 1; }).finally(() => void cleanup().then(() => process.exit(process.exitCode ?? 0)));

@@ -15,6 +15,10 @@ name: pictures-code
 # is the same path the engine resolves and the window shortens a project's folder to `~/work/<name>`. With the dispatch input readme_only
 # only the readme mode runs.
 #
+# `walk_only`: a day with MOSS Code walked as a person walks it (apps/desktop/scripts/walk-probe.ts), in three parts at once. Its log holds a
+# line for every step (how long the window took to answer, what moved by itself), every `FINDING`, and the pictures around each step. No gate:
+# started by hand before a release and read by a person.
+#
 # Mode `glass` (apps/desktop/scripts/glass-probe.ts) opens MOSS Code in a REAL window on the runner's screen, over two desktop pictures it
 # sets, and photographs the screen: the Mac's own material behind the sidebar can't be drawn offscreen. A GitHub-hosted runner only.
 on:
@@ -38,12 +42,17 @@ on:
         type: boolean
         default: false
 
+      walk_only:
+        description: "Only the walk: a whole day with MOSS Code, measured and pictured at every step (before a release)"
+        type: boolean
+        default: false
+
 permissions:
   contents: read
   packages: read
 
 concurrency:
-  group: pictures-code-${{ github.ref }}-${{ inputs.floating_only && 'floating' || inputs.glass_windows && 'windows' || 'mac' }}
+  group: pictures-code-${{ github.ref }}-${{ inputs.floating_only && 'floating' || inputs.glass_windows && 'windows' || inputs.walk_only && 'walk' || 'mac' }}
   cancel-in-progress: true
 
 env:
@@ -76,7 +85,7 @@ env:
 jobs:
   moss-code:
     name: pictures · moss-code (${{ matrix.mode }})
-    if: ${{ !inputs.glass_windows && !inputs.floating_only }}
+    if: ${{ !inputs.glass_windows && !inputs.floating_only && !inputs.walk_only }}
     runs-on: macos-latest
     timeout-minutes: 80
     strategy:
@@ -223,6 +232,78 @@ jobs:
           [ "$GLASS" != failure ] || { echo "::error::the step 'Photograph the glass (MOSS Code in a real window)' failed"; bad=1; }
           [ "$PICTURES" != failure ] || { echo "::error::the step 'Take the pictures (MOSS Code offscreen over a real engine on a throwaway home)' failed"; bad=1; }
           exit "$bad"
+
+  walk:
+    name: walk · ${{ matrix.part }}
+    if: ${{ inputs.walk_only }}
+    runs-on: macos-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [morning, several, breaks]
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      WALK_PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Name the runner "Studio"
+        run: |
+          [ "$GITHUB_ACTIONS" = true ] && [ "$RUNNER_ENVIRONMENT" = github-hosted ] || { echo "not a GitHub-hosted runner: refusing"; exit 1; }
+          sudo scutil --set HostName Studio && sudo scutil --set LocalHostName Studio && sudo scutil --set ComputerName Studio
+      - name: The runner's own start-up work (Spotlight off)
+        run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "0"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build MOSS Code (the acceptance build) and Electron's binary
+        working-directory: apps/desktop
+        run: |
+          set -e
+          bun run build --acceptance
+          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
+          [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js" || node "$pkg/install.js"
+          test -f "$pkg/path.txt"
+      - name: The day
+        id: day
+        timeout-minutes: 50
+        run: |
+          mkdir -p "$RUNNER_TEMP/seams" "$RUNNER_TEMP/walk-logs" "$RUNNER_TEMP/walk-out" "$RUNNER_TEMP/walk-bin"
+          printf 'light' > "$RUNNER_TEMP/seams/appearance"; printf 'front' > "$RUNNER_TEMP/seams/front"; : > "$RUNNER_TEMP/seams/size"; : > "$RUNNER_TEMP/seams/quit"
+          s="$RUNNER_TEMP/seams"
+          export PROBE_APP_ENV="{\"MOSS_TEST_APPEARANCE_FILE\":\"$s/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$s/front\",\"MOSS_TEST_WINDOW_SIZE_FILE\":\"$s/size\",\"MOSS_TEST_QUIT_FILE\":\"$s/quit\",\"MOSS_TEST_PICK\":\"@ROOT@/folder.pick\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
+          export PROBE_LOGS="$RUNNER_TEMP/walk-logs" PICTURES_OUT="$RUNNER_TEMP/walk-out" PROBE_PATH_FIRST="$RUNNER_TEMP/walk-bin"
+          printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$(command -v bun)" "$GITHUB_WORKSPACE/apps/desktop/scripts/walk-gh.mjs" > "$PROBE_PATH_FIRST/gh"; chmod +x "$PROBE_PATH_FIRST/gh"
+          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
+          mkdir -p "$TMPDIR"
+          bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/walk-probe.ts
+      - name: The engine's and the app's last log lines
+        if: ${{ !cancelled() }}
+        run: |
+          for f in "$RUNNER_TEMP/walk-logs/daemon.log" "$RUNNER_TEMP/walk-logs/app.log"; do echo "=== $f"; [ -f "$f" ] && tail -n 200 "$f" | cut -c1-400 || echo "(none)"; done
+      - name: The pictures, printed
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/walk-out"
+          for f in *.jpg; do
+            [ -f "$f" ] || continue
+            echo "@@BEGIN walk $f $(wc -c < "$f" | tr -d ' ') $(shasum -a 256 "$f" | cut -d' ' -f1)"
+            base64 < "$f" | tr -d '\n' | fold -w 3000 | sed 's/^/@@D /'
+            echo; echo "@@END walk $f"
+          done
 
   # The same photographs on Windows, whose own material is acrylic. The image is Windows Server on Windows 11's build: whether it draws
   # acrylic at all is what the pictures say.
