@@ -17,7 +17,7 @@ import { join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { CLIENT_BARE_IMPORTS, capabilityOkText } from "../../packages/plugin-sdk/src/index";
 import { fail, layerDocs, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
-import { TYPED_ON, watchWindow } from "./window-watch";
+import { watchWindow } from "./window-watch";
 
 export const CONVERSATION_COPY_STEP = "a folder-installed copy of the conversation, under another id and behind its OK card (reads your conversations, sends as you), takes the bundled one's place in MOSS's tab: it draws her turn, shows Try again on a failed turn, a click the page makes itself sends nothing, and one real click sends the user's message again through the app's door by its user.send, never its id";
 
@@ -78,7 +78,6 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
   let installed = false;
   let switchedOff = false;
   let watch: Awaited<ReturnType<typeof watchWindow>> | undefined;
-  let stopTyping: () => Promise<void> = async () => undefined;
   const refusals = () => ctx.appLog().split("\n").filter((l) => l.includes(`tree: ${COPY_ID}:`) && l.includes("refused"));
   try {
     // The code session its turns run in (the newest), and the window put on THAT one: the sidebar's first row can be another session's
@@ -109,15 +108,15 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     // From here on the person has half a sentence in the box and looks on. The window loads anew for the copy, and once more where the bundled one goes
     // only after that: what they see stays as it is until the new window stands there with all of it. (The session's tab is up since the row began: asking for
     // it again would answer the waiting card no.)
-    const HALF = "Half a sentence with 42 in it that isn't sent";
+    const HALF = "Half a sentence that isn't sent";
     const box = await until("the session's message box", 30_000, async () => {
       for (const d of await treeDocs(cdp)) { const c = await cdp.centerOf(d.session, ".cl-composer textarea").catch(() => undefined); if (c !== undefined) return { session: d.session, c }; }
       return undefined;
     });
     await cdp.click(box.session, box.c.x, box.c.y);
     await cdp.send("Input.insertText", { text: HALF }, box.session);
-    // Some of it selected, in the middle: it is selected again in each window that loads anew. (A number: the watch leaves digits out.) A file is attached too.
-    const FROM = HALF.indexOf("42"), TO = FROM + "42".length;
+    // Some of it selected, in the middle: it is selected again in each window that loads anew. A file is attached too.
+    const FROM = HALF.indexOf("sentence"), TO = FROM + "sentence".length;
     await cdp.evaluate(box.session, `document.activeElement.setSelectionRange(${FROM}, ${TO})`);
     await cdp.evaluate(box.session, `(() => { const files = new DataTransfer(); files.items.add(new File(["notes"], "acceptance-notes.txt", { type: "text/plain" })); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: files, bubbles: true, cancelable: true })); return true; })()`);
     const inBox = async (): Promise<{ value: string; at: [number, number]; focused: boolean; files: string[] } | undefined> => {
@@ -131,68 +130,30 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     await until("the file attached to the message box", 10_000, async () => ((await inBox())?.files.join() === FILES ? true : undefined), async () => JSON.stringify(await inBox()));
     await sleep(1_500);
     watch = await watchWindow(cdp);
-    if (watch.first.box !== HALF.replace(TYPED_ON, "")) fail(`the box holds ${JSON.stringify(watch.first.box)}, not what was typed`);
+    if (watch.first.box !== HALF) fail(`the box holds ${JSON.stringify(watch.first.box)}, not what was typed`);
     await ctx.pressCard("the conversation copy's OK card", (c) => c.id === card.id);
     await until("the conversation copy running", 60_000, async () => ((await rpc.request<{ plugin: { state: string } }>("plugin.get", { id: COPY_ID }).catch(() => undefined))?.plugin.state === "running" ? true : undefined),
       async () => JSON.stringify(await rpc.request("plugin.get", { id: COPY_ID }).catch(() => null)).slice(0, 300));
     said.push("the copy installed behind an OK card that says it reads your conversations and sends as you, and runs after the press");
 
-    // The card had the keyboard for its press; since then nobody has pressed the box.
-    const anew = await until("the selection in the box after the first window that loaded anew", 30_000, async () => {
-      const b = await inBox();
-      return b?.focused === true && b.at.join() === `${FROM},${TO}` ? b : undefined;
-    }, async () => JSON.stringify(await inBox()));
-    if (anew.files.join() !== FILES) fail(`the box has the files ${JSON.stringify(anew.files)} after the window loaded anew, not the one attached`);
-    if (anew.value !== HALF) fail(`the box holds ${JSON.stringify(anew.value)} after the window loaded anew, not what was typed`);
-    // Now the person types on, something about every 90 ms, to whatever has the window's keyboard, while the bundled one is switched off: digits, now and then a
-    // face, and a letter put together from an accent and its key.
-    const page = cdp.mainPage()!;
-    let typedOn = "";
-    let types = true;
-    const typing = (async () => {
-      for (let n = 0; types; n++) {
-        const key = String(n % 10);
-        await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key, code: `Digit${key}`, text: key, unmodifiedText: key, windowsVirtualKeyCode: 48 + (n % 10) }, page);
-        await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: `Digit${key}`, windowsVirtualKeyCode: 48 + (n % 10) }, page);
-        typedOn += key;
-        await sleep(80);
-        if (n % 5 === 4) {
-          await cdp.send("Input.insertText", { text: "🙂" }, page);
-          typedOn += "🙂";
-          await sleep(80);
-        }
-        if (n % 10 === 9) {
-          await cdp.send("Input.imeSetComposition", { text: "´", selectionStart: 1, selectionEnd: 1 }, page);
-          await sleep(120);
-          await cdp.send("Input.insertText", { text: "é" }, page);
-          typedOn += "é";
-          await sleep(80);
-        }
-      }
-    })();
-    typing.catch(() => undefined);
-    stopTyping = async () => { types = false; await typing; };
+    // Nobody has pressed the box since: the words, the selection in them, the focus and the file are there again. (Typing on through a load is the canvas unit's
+    // row: it needs a window that has the focus, and this one is hidden.)
+    const kept = async (when: string) => {
+      const wanted = JSON.stringify({ value: HALF, at: [FROM, TO], focused: true, files: [FILES] });
+      await until(`the words, their selection, the focus and the file in the box ${when}`, 30_000, async () => (JSON.stringify(await inBox()) === wanted ? true : undefined), async () => `${JSON.stringify(await inBox())}, not ${wanted}`);
+    };
+    await kept("after the window loaded anew for the copy");
 
     // 2. It takes the bundled one's place in the code session's tab (the bundled one switched off, as a user would in the Plugins page).
     await rpc.request("plugin.setEnabled", { id: BUNDLED, enabled: false }, 30_000);
     switchedOff = true;
     await until("the copy in a window that loaded anew", 60_000, async () => ((await layerDocs(cdp, COPY_ID)).length > 0 ? true : undefined));
     await sleep(3_000);
-    await stopTyping();
-    await sleep(300);
+    await kept("after the bundled one was switched off");
     const watched = await watch.stop();
     if (watched.changes.length > 0) fail(`while the window loaded anew the person saw it change (${watched.looks} looks at ${watched.documents} document(s); at first ${JSON.stringify(watch.first)}): ${watched.changes.join(" | ")}`);
     if (watched.documents < 2) fail(`the window never loaded anew while it was watched (${watched.looks} looks)`);
-    // The first of it took the selection's place; the rest came behind it.
-    const wanted = `${HALF.slice(0, FROM)}${typedOn}${HALF.slice(TO)}`;
-    const typed = await inBox();
-    if (typed === undefined) return fail("no message box stands in the window after it loaded anew");
-    if (typed.value !== wanted) fail(`of ${typedOn.length} characters typed while the window loaded anew the box has ${JSON.stringify(typed.value)}, not ${JSON.stringify(wanted)}`);
-    if (!/🙂/u.test(typedOn) || !/é/u.test(typedOn)) fail(`too little was typed to have a face and a composed letter in it: ${typedOn}`);
-    if (typed.files.join() !== FILES) fail(`the box has the files ${JSON.stringify(typed.files)} after the second window that loaded anew, not the one attached`);
-    if (!typed.focused || typed.at.some((n) => n !== FROM + typedOn.length)) fail(`the cursor isn't behind the last of it: ${JSON.stringify(typed)}`);
-    said.push(`the number selected in the box was selected again in the new window, and ${typedOn.length} characters typed over it while the next one loaded (digits, faces, composed letters) are all there, in their order, with the cursor behind the last; the file attached stayed through both`);
-    said.push(`the window loaded anew under half a typed sentence, and in ${watched.looks} looks the person saw the same sidebar, bar, conversation and message box`);
+    said.push(`the window loaded anew under half a typed sentence, and in ${watched.looks} looks the person saw the same sidebar, bar, conversation and message box; the word selected in it was selected in each new window, and the file attached stayed`);
     // The box is left empty for the rows after.
     for (const d of await treeDocs(cdp)) {
       if ((await cdp.evaluate(d.session, "(() => { const b = document.querySelector('.cl-composer textarea'); document.querySelector('.cl-composer [aria-label=\"Remove acceptance-notes.txt\"]')?.click(); b?.focus(); b?.select(); return b !== null; })()").catch(() => false)) !== true) continue;
@@ -278,7 +239,6 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     said.push("the door refused the copy only the page's own click (no press of the user's), and nothing for want of a capability");
     return said.join("; ");
   } finally {
-    await stopTyping().catch(() => undefined);
     await watch?.stop();
     if (switchedOff) await rpc.request("plugin.setEnabled", { id: BUNDLED, enabled: true }, 30_000).catch(() => undefined);
     if (installed) {

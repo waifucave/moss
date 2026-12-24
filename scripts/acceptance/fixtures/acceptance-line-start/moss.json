@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "acceptance-line-start",
   "name": "Acceptance line on the start page",
-  "description": "The acceptance run's plugin with one line in the window's status bar, drawn by its own layer: put in, it makes the window load anew, as acceptance-line does for a later row: a window loads anew only for a layer it doesn't know yet.",
+  "description": "As acceptance-line: a window loads anew only for a layer it doesn't know yet, so each row that needs a load has a plugin of its own. Put in while words, a selection and a file stand on the start page.",
   "version": "0.0.1",
   "engines": {
     "moss": "^1.0.0"
