@@ -119,6 +119,8 @@ val PICTURES = listOf(
     Picture("code-project-finish", true, FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5").still(), press = "finish-project"),
     moss("tab-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Routines"),
     code("card-held", FakeLaunch.of(Screen.session, Scenario.heldCard, openID = "c1")),
+    code("questions-over", FakeLaunch.of(Screen.session, Scenario.codeQuestionsOver, openID = "c1", scrollTop = true)),
+    code("questions-over-end", FakeLaunch.of(Screen.session, Scenario.codeQuestionsOver, openID = "c1")),
     code("card-away", FakeLaunch.of(Screen.session, Scenario.cardAway, openID = "c1")),
     code("card-there", FakeLaunch.of(Screen.session, Scenario.answerThere, openID = "c1")),
     code("chats-list", FakeLaunch.of(Screen.search, Scenario.chats)),

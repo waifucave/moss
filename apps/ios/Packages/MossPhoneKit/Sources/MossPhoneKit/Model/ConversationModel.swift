@@ -259,7 +259,7 @@ public final class ConversationModel {
             pace.come(event, letters: rest.isEmpty ? 0 : parts.last?.count ?? 0, at: now)
         case .statusLine(let subject, _) where subject == sessionID, .turnStep(let subject, _) where subject == sessionID,
              .toolActivity(let subject, _, _) where subject == sessionID, .delivered(let subject, _, _) where subject == sessionID,
-             .questionChanged(let subject) where subject == sessionID, .questionResolved(let subject, _, _) where subject == sessionID:
+             .questionChanged(let subject) where subject == sessionID, .questionResolved(let subject, _, _, _) where subject == sessionID:
             if pace.isEmpty { apply(event); return }
             pace.come(event, letters: 0, at: now)
         default:
@@ -365,8 +365,8 @@ public final class ConversationModel {
             }
         case .questionChanged(let subject) where subject == sessionID:
             Task { await self.refreshQuestion() }
-        case .questionResolved(let subject, let callId, let state) where subject == sessionID:
-            if let i = held.firstIndex(where: { $0.question?.callId == callId }) { held[i].question?.state = state }
+        case .questionResolved(let subject, let callId, let state, let given) where subject == sessionID:
+            if let i = held.firstIndex(where: { $0.question?.callId == callId }) { held[i].question?.state = state; held[i].question?.given = given }
         case .sessionChanged(let row) where row.id == sessionID:
             // The computer's own answer for this session: the Mac and the phone show the same values.
             level = row.level; computerName = row.computer

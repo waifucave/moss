@@ -82,6 +82,8 @@ class FakeEngineClient(
         tallCard,
         /** Paired; Luna's conversation has a question closed each way the phone draws, and her open one waits below. */
         questionEnds,
+        /** Paired; the coding session c1 has questions that are over: one choice, several with own words, one of two skipped, skipped, a long answer. */
+        codeQuestionsOver,
         /** Paired; Luna asks a call of two questions, answered together. */
         severalQuestions,
         /** Paired; the one card waiting is a plugin's OK card with a checkbox per child plugin. */
@@ -303,6 +305,7 @@ class FakeEngineClient(
             Scenario.browserPermissions -> cardList = mutableListOf(SampleData.browserCards[2])
             Scenario.tallCard -> cardList = mutableListOf(SampleData.tallCard)
             Scenario.pluginOk -> cardList = mutableListOf(SampleData.pluginOkCard)
+            Scenario.codeQuestionsOver -> { cardList = mutableListOf(); conversations["c1"] = SampleData.codeQuestionsOver.toMutableList() }
             Scenario.questionEnds -> { cardList = mutableListOf(); conversations["s_luna"] = SampleData.questionEnds.toMutableList() }
             Scenario.visualReply -> {
                 conversations["s_alpha"] = SampleData.visualConversation(MessageRole.bot).toMutableList()

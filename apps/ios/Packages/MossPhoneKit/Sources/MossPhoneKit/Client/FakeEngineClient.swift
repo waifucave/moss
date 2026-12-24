@@ -111,6 +111,8 @@ public actor FakeEngineClient: EngineClient {
         case sideChats
         /// Paired; the coding session c1 went on while the person was away: two answers came since they saw it. At work still, or done.
         case newReplies, newRepliesDone
+        /// Paired; the coding session c1 has questions that are over: one choice, several with own words, one of two skipped, skipped, a long answer.
+        case codeQuestionsOver
         /// Paired; two chats among the sessions, one still without a title.
         case chats
         /// The same, the first chat with two versions.
@@ -500,6 +502,10 @@ public actor FakeEngineClient: EngineClient {
             sessionList = SampleData.chatVersions + SampleData.sessions.map { var r = $0; r.needsYou = nil; return r }
             conversations["chat1"] = SampleData.chatMore
             conversations["chat1b"] = SampleData.chatAnew
+        case .codeQuestionsOver:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["c1"] = SampleData.codeQuestionsOver
         case .newReplies, .newRepliesDone:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []

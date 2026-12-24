@@ -1025,7 +1025,9 @@ struct MessageRow: View, Equatable {
                     .frame(maxWidth: .infinity, alignment: .center)
             }
         case .question:
-            if let q = message.question { AskedQuestionRow(question: q, asker: botName) }
+            if let q = message.question {
+                if let given = q.given { AnsweredQuestionRow(question: q, given: given, asker: botName) } else { AskedQuestionRow(question: q, asker: botName) }
+            }
         case .thinking:
             if let t = message.thinking { ThinkingRow(block: t, turnRunning: visual?.running ?? false) }
         }
@@ -1230,6 +1232,66 @@ struct AskedQuestionRow: View {
         .contentShape(.rect).onTapGesture { whole.toggle() }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(asker) asked: \(question.parts.map(\.text).joined(separator: " ")). \(question.state.status.map { s in s.detail.map { "\(s.title): \($0)" } ?? s.title } ?? "Waiting for your answer")")
+    }
+}
+
+
+/// A coding session's question that is over, where it was asked: a thin frame, the question in grey, and what the person gave in a filled
+/// row of its own under it, with a tick. Several choices are a row each, own words one more; without an answer the row says why in grey.
+struct AnsweredQuestionRow: View {
+    let question: AskedQuestion
+    let given: [QuestionAnswer]
+    let asker: String
+    /// A long answer is kept short in the conversation; a press shows the rest of it.
+    @State private var whole = false
+
+    private var parts: [AskedQuestion.Part] { question.parts.isEmpty ? given.map { .init(text: $0.question, options: []) } : question.parts }
+    private var ended: String { question.state.status?.title ?? "Closed" }
+    private func rows(_ part: AskedQuestion.Part) -> [String] {
+        given.first { $0.question == part.text && !$0.answer.isEmpty }.map { part.rows($0.answer) } ?? []
+    }
+    /// Why there is none: at each question left out of an answer, or once under the last.
+    private func none(_ i: Int) -> String? {
+        if !rows(parts[i]).isEmpty { return nil }
+        if parts.contains(where: { !rows($0).isEmpty }) { return "Skipped" }
+        return i == parts.count - 1 ? ended : nil
+    }
+    private var spoken: String {
+        parts.isEmpty ? ended : parts.indices.map { i in ([parts[i].text] + rows(parts[i]) + [none(i)].compactMap { $0 }).joined(separator: " ") }.joined(separator: " ")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if parts.isEmpty { row(ended, given: false) }
+            ForEach(parts.indices, id: \.self) { i in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: parts[i].text).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 10).padding(.bottom, 3)
+                    let answers = rows(parts[i])
+                    ForEach(answers.indices, id: \.self) { row(answers[$0], given: true) }
+                    if let why = none(i) { row(why, given: false) }
+                }
+            }
+        }
+        .font(.subheadline)
+        .padding(EdgeInsets(top: 12, leading: 6, bottom: 6, trailing: 6))
+        .frame(maxWidth: 480, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 1))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect).onTapGesture { whole.toggle() }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(asker) asked: \(spoken)")
+        .accessibilityIdentifier("answered-question")
+    }
+
+    private func row(_ text: String, given: Bool) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(verbatim: text).foregroundStyle(given ? Color.primary : Theme.subtle).modifier(Folded(open: whole, lines: 8))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if given { MossGlyph(.check, size: 17).foregroundStyle(Theme.subtle).padding(.top, 1).accessibilityHidden(true) }
+        }
+        .padding(EdgeInsets(top: 12, leading: 10, bottom: 12, trailing: 14))
+        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 

@@ -140,14 +140,17 @@ object Typed {
             is ItemKind.QuestionAsked -> k.question.questions.firstOrNull()?.let { q ->
                 // Only drawn, never sent back: a hidden character reads as its escape. (The answer's own key stays as it came: [question].)
                 val shown = com.waifucave.moss.phone.ui.Sealed::visible
-                val parts = k.question.questions.map { p -> AskedQuestion.Part(p.header, shown(p.question), p.options.map { it.label }) }
+                val parts = k.question.questions.map { p -> AskedQuestion.Part(p.header, shown(p.question), p.options.map { it.label }, p.multiSelect) }
                 ChatMessage(
                     i.id, MessageRole.question, shown(q.question), i.at,
                     question = AskedQuestion(k.question.callId, q.header, shown(q.question), q.options.map { it.label }, parts = parts),
                 )
             }
             is ItemKind.QuestionResolved -> ChatMessage(i.id, MessageRole.question, "", i.at,
-                question = AskedQuestion(k.callId, text = "", state = questionState(k.end), closing = true))
+                question = AskedQuestion(k.callId, text = "", state = questionState(k.end), closing = true,
+                    // A coding session's answer is told nowhere else: it stands under its question, found by its words as they are shown.
+                    given = if (bot || k.toBot) null else k.answers.map { a ->
+                        QuestionAnswer(com.waifucave.moss.phone.ui.Sealed.visible(a.question), listOfNotNull(a.answer, a.note).joinToString("\n")) }))
             // A reasoning block: one row by its block id, live and closed alike (a live event's seq is not its own place). A
             // bot's conversation has none.
             is ItemKind.Thinking -> if (bot) null else ChatMessage(ThinkingBlock.messageId(i.session, k.blockId), MessageRole.thinking, "", i.at,

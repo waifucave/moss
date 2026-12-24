@@ -91,6 +91,21 @@ object SampleData {
         )
     }
 
+    /** Questions of a coding session that are over, each way the phone draws them. */
+    val codeQuestionsOver: List<ChatMessage> = run {
+        val where = AskedQuestion.Part("Computers", "Which environments should run the nightly backup?", listOf("Studio", "Laptop", "Cloud environment"), multi = true)
+        val time = AskedQuestion.Part("Time", "The nightly backup takes about an hour and the photos are copied before it. When should it start, so that both are done before you sit down to work?", listOf("At two (Recommended)", "At four", "Only at weekends"))
+        fun over(n: Int, parts: List<AskedQuestion.Part>, state: QuestionState, vararg answers: Pair<AskedQuestion.Part, String>) = listOf(
+            ChatMessage("ca$n", MessageRole.question, parts[0].text, ago(3000L - n * 300), question = AskedQuestion("call_c$n", text = parts[0].text, parts = parts)),
+            ChatMessage("cc$n", MessageRole.question, "", ago(2990L - n * 300), question = AskedQuestion("call_c$n", text = "", state = state, closing = true, given = answers.map { QuestionAnswer(it.first.text, it.second) })))
+        over(1, listOf(time), QuestionState.Answered, time to "At two (Recommended)") +
+            over(2, listOf(where, time), QuestionState.Answered, where to "Studio, Laptop, the old one in the attic", time to "After the photos, and only when the laptop is at home") +
+            over(3, listOf(where, time), QuestionState.Answered, time to "At four") +
+            over(4, listOf(where), QuestionState.Skipped) +
+            over(5, listOf(where), QuestionState.Withdrawn) +
+            over(6, listOf(time), QuestionState.Answered, time to "Not at a fixed hour. " + "First the photos, then the documents, and the rest only when both are done and nothing else runs. ".repeat(6).trim())
+    }
+
     /** A reply with every Markdown block the phone draws, for the screen pictures. */
     const val MARKDOWN_REPLY = "## Deploy summary\n\nThe **docs fix** is out, and *nothing* needed a retry. Details at [the notes](https://example.com/notes), or `moss status`.\n\n" +
         "- Checks passed\n  - lint\n  - tests\n- Build folder cleared\n\n1. Review the notes\n2. Tell me if it looks wrong\n\n" +

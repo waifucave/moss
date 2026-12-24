@@ -945,7 +945,7 @@ internal fun MessageRow(
             } else Text(message.text, style = MossType.footnote, color = c.secondary,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = modifier.fillMaxWidth().padding(vertical = 4.dp))
         }
-        MessageRole.question -> message.question?.let { AskedQuestionRow(it, speaker, modifier) }
+        MessageRole.question -> message.question?.let { if (it.given != null) AnsweredQuestionRow(it, speaker, modifier) else AskedQuestionRow(it, speaker, modifier) }
         MessageRole.thinking -> message.thinking?.let { ThinkingRow(it, LocalReplyInterface.current?.running ?: false, modifier) }
     }
 }
@@ -1052,6 +1052,55 @@ internal fun AskedQuestionRow(question: AskedQuestion, asker: String, modifier: 
             // The plugin's id, small and as plain text.
             status?.detail?.let { FadingText(it, MossType.small, c.secondary, maxLines = 1, softWrap = false) }
         }
+    }
+}
+
+/**
+ * A coding session's question that is over, where it was asked: a thin frame, the question in grey, and what the person gave in a filled
+ * row of its own under it, with a tick. Several choices are a row each, own words one more; without an answer the row says why in grey.
+ */
+@Composable
+internal fun AnsweredQuestionRow(question: AskedQuestion, asker: String, modifier: Modifier = Modifier) {
+    val c = MossTheme.colors
+    val given = question.given.orEmpty()
+    val parts = question.parts.ifEmpty { given.map { AskedQuestion.Part(text = it.question) } }
+    val rows = parts.map { p -> given.firstOrNull { it.question == p.text }?.answer?.takeIf { it.isNotEmpty() }?.let(p::rows).orEmpty() }
+    val answered = rows.any { it.isNotEmpty() }
+    val ended = question.state.status?.title ?: "Closed"
+    // Why there is none: at each question left out of an answer, or once under the last.
+    fun none(i: Int) = when { rows.getOrNull(i)?.isNotEmpty() == true -> null; answered -> "Skipped"; i >= parts.lastIndex -> ended; else -> null }
+    // A long answer is kept short in the conversation; a press shows the rest of it.
+    var whole by rememberSaveable(question.callId) { mutableStateOf(false) }
+    val said = if (parts.isEmpty()) ended else parts.indices.joinToString(" ") { i -> parts[i].text + " " + (rows[i].joinToString(", ").ifEmpty { none(i) ?: "" }) }
+    Column(
+        modifier.widthIn(max = 480.dp).fillMaxWidth().border(1.dp, c.text.copy(alpha = if (c.dark) .12f else .1f), RoundedCornerShape(18.dp))
+            .testTag("answered-question")
+            .clickable(interactionSource = null, indication = null, onClickLabel = if (whole) "Show less" else "Show all of it") { whole = !whole }
+            .semantics(mergeDescendants = true) { contentDescription = "$asker asked: $said" }
+            .padding(start = 6.dp, top = 12.dp, end = 6.dp, bottom = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (parts.isEmpty()) AnswerRow(ended, given = false, whole)
+        parts.forEachIndexed { i, part ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(part.text, style = MossType.body, color = c.secondary, modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 3.dp))
+                rows[i].forEach { AnswerRow(it, given = true, whole) }
+                none(i)?.let { AnswerRow(it, given = false, whole) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnswerRow(text: String, given: Boolean, whole: Boolean) {
+    val c = MossTheme.colors
+    Row(
+        Modifier.fillMaxWidth().background(c.text.copy(alpha = if (c.dark) .1f else .06f), RoundedCornerShape(12.dp)).padding(start = 10.dp, top = 12.dp, end = 14.dp, bottom = 12.dp)
+            .testTag(if (given) "answer-given" else "answer-none"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        FadingText(text, MossType.body, if (given) c.text else c.secondary, Modifier.weight(1f), maxLines = if (whole) Int.MAX_VALUE else 8)
+        if (given) Icon(MossIcon.Check.vector, null, tint = c.secondary, modifier = Modifier.padding(top = 2.dp).size(17.dp))
     }
 }
 

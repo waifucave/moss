@@ -214,9 +214,9 @@ enum Records {
             // (Only drawn, never sent back: a hidden character reads as its escape. The answer's own key stays as it came, `question(_:)`.)
             return .message(ChatMessage(id: i.id, role: .question, text: Sealed.visible(first.question), at: i.at,
                                         question: AskedQuestion(callId: q.callId, parts: q.questions.map {
-                                            AskedQuestion.Part(header: $0.header, text: Sealed.visible($0.question), options: $0.options.map(\.label))
+                                            AskedQuestion.Part(header: $0.header, text: Sealed.visible($0.question), options: $0.options.map(\.label), multi: $0.multiSelect)
                                         })))
-        case .questionResolved(let callId, _, _, let toBot, _, let end, let answers):
+        case .questionResolved(let callId, _, _, _, _, let end, let answers):
             // How it closed is the core's decision (`QuestionEnd`), the same for every app.
             let state: AskedQuestion.State
             switch end {
@@ -228,7 +228,7 @@ enum Records {
             case .closed: state = .closed
             }
             // Its question reads as where it was asked (above), so its answer is found under it.
-            return .questionResolved(callId: callId, state: state, answers: toBot ? answers.map { a in .init(question: Sealed.visible(a.question), answer: [a.answer, a.note].compactMap { $0 }.joined(separator: "\n")) } : nil)
+            return .questionResolved(callId: callId, state: state, answers: answers.map { a in .init(question: Sealed.visible(a.question), answer: [a.answer, a.note].compactMap { $0 }.joined(separator: "\n")) })
         // A reasoning block: one row by its block id, live and closed alike (a live event's seq is not its own place).
         case .thinking(let blockId, let live, let title, let text, let hidden, let truncated, let durationMs):
             return .message(ChatMessage(id: ThinkingBlock.messageID(session: i.session, block: blockId), role: .thinking, text: "", at: i.at,
