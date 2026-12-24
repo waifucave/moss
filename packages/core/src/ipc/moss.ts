@@ -83,6 +83,8 @@ export interface MossConn {
   send(method: string, params: unknown): string;
   /** Send the client a notification (`event` for a session's events, `core.event`). */
   notify(method: string, params: unknown): void;
+  /** No connection of this computer's: the person's call another of their environments carried here (`MethodContext.from`). */
+  readonly from?: { device: string; phone?: true };
   /** The sessions this connection follows live (`session.attach`), each with its unsubscribe; ended at close. */
   readonly follows: Map<string, () => void>;
   /** K-M3b: bound to a coding session (`codeAgent.open`): it is sent `codeAgent.line` and nothing else, no session
@@ -108,7 +110,7 @@ export type LaneMethodHandler = (params: unknown, ctx: {
  *  to it as the inherited `event` notification. Their errors (`MethodError`: code, message, data) pass as they are. */
 export function laneMethodHandlers(handlers: Readonly<Record<string, LaneMethodHandler>>): Record<string, MossHandler> {
   return Object.fromEntries(Object.entries(handlers).map(([name, h]) => [name, (conn: MossConn, params: unknown) =>
-    h(params, { caller: conn.caller, features: conn.features, stream: { send: (event) => conn.notify("event", event), follows: conn.follows } })]));
+    h(params, { caller: conn.caller, features: conn.features, ...(conn.from === undefined ? {} : { from: conn.from }), stream: { send: (event) => conn.notify("event", event), follows: conn.follows } })]));
 }
 
 /** The same methods for the person's call that came from another of their environments (sessions/kept-there.ts): the handler this server runs for
@@ -116,7 +118,7 @@ export function laneMethodHandlers(handlers: Readonly<Record<string, LaneMethodH
 export function personMethods(handlers: Readonly<Record<string, MossHandler>>): (method: string) => LaneMethodHandler | undefined {
   return (method) => {
     const h = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
-    return h === undefined ? undefined : async (params, ctx) => h({ connId: -1, role: "app", caller: ctx.caller, features: [], clientName: "another environment", notify: () => {}, follows: new Map() } as unknown as MossConn, params);
+    return h === undefined ? undefined : async (params, ctx) => h({ connId: -1, role: "app", caller: ctx.caller, features: [], clientName: "another environment", notify: () => {}, follows: new Map(), ...(ctx.from === undefined ? {} : { from: ctx.from }) } as unknown as MossConn, params);
   };
 }
 

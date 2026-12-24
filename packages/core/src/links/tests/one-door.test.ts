@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { carried, LIVES, MOSS_METHODS, type Caller } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import { MethodError } from "../../rpc/handler";
+import { OlderPlace } from "../../agents/older-place";
 import { OneDoor } from "../one-door";
 
 const APP: Caller = { kind: "user", client: "app" };
@@ -25,7 +26,7 @@ describe("the one door", () => {
   const all = [...LIVES.keys()].flatMap((m) => { const l = carried(m); return l?.key === undefined || l.of !== "session" ? [] : [[m, l.key] as const]; });
 
   test("every call it carries runs where the session is kept, as it was made; the same call for one kept here runs here", async () => {
-    const { press, went } = setup(() => { throw new ContractError("refused", "said there"); });
+    const { press, went } = setup(() => { throw new ContractError("computer_offline", "said there"); });
     for (const [method, key] of all) {
       const there = press(method, { [key]: FAR, more: 1 });
       // A read has what is known here to fall back on; a press says what that environment said.
@@ -34,6 +35,16 @@ describe("the one door", () => {
       expect(await press(method, { [key]: "agent_here" })).toBe("here");
     }
     expect(went).toEqual([]);
+  });
+
+  test("a refusal there is the answer, also of a read", async () => {
+    const { press } = setup(() => { throw new ContractError("refused", "not this one"); });
+    for (const [method, key] of all) await expect(press(method, { [key]: FAR })).rejects.toThrow("not this one");
+  });
+
+  test("one whose MOSS is older: the calls it still answers in its own way go on here, the others say so", async () => {
+    const { press } = setup(() => { throw new OlderPlace("refused", "Laptop's MOSS is older"); });
+    for (const [method, key] of all) { const l = carried(method)!, there = press(method, { [key]: FAR }); if (l.older !== undefined || l.elseHere === true) expect(await there).toBe("here"); else await expect(there).rejects.toThrow("older"); }
   });
 
   test("a call with a way of its own, one about this device and one that names nothing run here", async () => {

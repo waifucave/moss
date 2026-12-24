@@ -345,6 +345,9 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
   await signIn(beta);
   const work = join(beta.user, "work", "app");
   mkdirSync(work, { recursive: true });
+  // (A repository, for what the session changes in it.)
+  writeFileSync(join(work, "tide.txt"), "low\n");
+  for (const a of [["init", "-q", "-b", "main"], ["add", "tide.txt"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "first"]]) if (spawnSync("git", a, { cwd: work, env: { PATH: process.env.PATH ?? "", HOME: beta.user } }).status !== 0) throw new Error(`git ${a[0]} failed in the session's folder`);
   // Begun on Beta itself: nobody on Alpha asked for it.
   const session = (await beta.app.request<{ session: string }>("agent.start", { backend: "moss-code", computer: "Beta", root: "home/Beta/work/app", model: "anthropic/claude-opus-5-5", prompt: "ACCEPTANCE-TAG-BEGUNONBETA" }, 60_000)).session;
   await beta.app.request("session.setLevel", { id: session, level: "ask" });
@@ -437,6 +440,12 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     check("stop_pressed_here_ends_it_on_beta", await rests().then(() => true, () => false));
     await sleep(50_000);
     check("and_nothing_after_it_ran", !existsSync(join(work, "after-stop.txt")));
+
+    // What changed in its folder there, in the panel here.
+    writeFileSync(join(work, "tide.txt"), "high\n");
+    if ((await docWith("button.cl-panel-toggle[aria-label=Changes]")) === undefined) await press("the panel button", "button.cl-panel-toggle[aria-label=Panel][aria-pressed=true]").catch(() => undefined);
+    await press("Changes", "button.cl-panel-toggle[aria-label=Changes]");
+    check("its_folders_changes_on_beta_are_shown_here", await until("the changed file in the panel", 30_000, async () => { for (const d of await cdp.documents()) if ((await cdp.evaluate(d.session, `[...document.querySelectorAll("[class^='cl-diff-file']")].some((n) => n.textContent.includes("tide.txt"))`).catch(() => false)) === true) return true; return undefined; }).then(() => true, async () => { row("diff_says", J(await alpha.app.request("session.diff", { id: session })).slice(0, 1500)); return false; }));
 
     // Beta away: the card stays, and says so before anyone presses.
     const third = await ask("third.txt");
@@ -693,7 +702,8 @@ async function cleanup(): Promise<void> {
     mkdirSync(kept, { recursive: true });
     for (const f of readdirSync(logs)) if (f.endsWith(".log")) writeFileSync(join(kept, f), [dummyKey, ...secrets].reduce((t, s) => t.replaceAll(s, "<secret>"), readFileSync(join(logs, f), "utf8")));
   }
-  rmSync(root, { recursive: true, force: true });
+  // (An engine that was just ended may still hold its mounted folder. The runner is thrown away with it: said, and no row's result.)
+  try { rmSync(root, { recursive: true, force: true }); } catch (e) { row("left_behind", e instanceof Error ? e.message.slice(0, 200) : String(e)); }
 }
 
 main().catch((e) => {

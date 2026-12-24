@@ -15,7 +15,7 @@ import { Card, CardId, CardOutcome, DeviceId } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import type { AnswerOrigin, AnswerResult, ApprovalBroker, ApprovalEvent, CardAnswer, CardRecord } from "../contracts/approval-broker";
 import { ContractError, type Unsubscribe } from "../contracts/common";
-import { OlderPlace } from "../agents/places";
+import { OlderPlace } from "../agents/older-place";
 import type { DurableSessionHost } from "../sessions/durable-host";
 
 /** Cards of one environment shown here at a time, and answered ones remembered. */

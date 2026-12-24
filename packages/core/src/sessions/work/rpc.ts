@@ -23,6 +23,7 @@ import { couldCreatePr, createPr } from "./create-pr";
 import { switchBranch } from "./branches";
 import { AwayWork, keptOf } from "./away";
 import { WorkFeed, type WorkHost } from "./feed";
+import { OlderPlace } from "../../agents/older-place";
 import { GuestSessions, type KeptSession } from "./guests";
 import type { GhRunner } from "./github";
 import { PullRequests } from "./pulls";
@@ -84,6 +85,8 @@ export interface SessionWorkDeps {
   grantsOf?(pluginId: string): readonly string[];
   /** This computer's name; absent, every session is taken to run here. */
   self?(): string;
+  /** This computer's level: a folder isn't changed here from another computer while it is read only, as with terminals. */
+  level?(): string;
   /** Asks the computer that runs a session (`askComputer`). */
   elsewhere?(computer: string, id: string, call: SessionWorkCall, params: Record<string, unknown>, phone: boolean, kept?: KeptSession): Promise<unknown>;
   /** What this computer says of a session it keeps itself while its agent runs on another computer; undefined for a copy of
@@ -109,6 +112,9 @@ export interface SessionWorkDeps {
 interface For { phone?: { device?: string; client: "ios" | "android" }; /** The person's other computer it came from. */ device?: string }
 
 const PULL_WORDS = "Pull requests aren't available here.";
+/** What changes something in the folder or opens something here. */
+const CHANGES: ReadonlySet<SessionWorkCall> = new Set(["session.switchBranch", "session.createPr", "session.goBack", "session.openPage"]);
+const readOnly = (self: string | undefined): ContractError => new ContractError("refused", `${self ?? "This environment"} is set to read only, so nothing is changed there from another environment.`);
 const RUNS = new Set(["starting", "prompting", "cancelling"]);
 
 /** The running ones first, as they began; then the ended, the latest first. */
@@ -124,6 +130,10 @@ const NOT_A_CALL = "not a call about a session's folder";
 /** That computer's MOSS doesn't answer this: it has no such door, its door doesn't know this call yet, or it looks for a session of its own and has none. */
 const olderThere = (err: unknown): boolean =>
   servesNo(err, DEVICES_METHODS.linkSessionWork.name) || (err instanceof ContractError && ((err.code === "not_found" && err.message.startsWith(NO_SESSION)) || (err.code === "invalid" && err.message === NOT_A_CALL)));
+
+/** An answer that goes over a link. */
+const capped = (call: SessionWorkCall, out: unknown): unknown =>
+  call === "session.diff" ? phoneDiff(out as SessionDiff, "Some changes are too large to show from another environment.", 8 * 1024 * 1024) : out;
 
 export interface SessionWorkService {
   handlers: Record<string, MethodHandler>;
@@ -416,6 +426,12 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       return unreachable(call, "It", undefined);
     }
     const v = viewOf(p.id);
+    // Carried here from another of the person's environments: answered here, as that one's own reads were always answered.
+    if (ctx.from !== undefined) {
+      if (CHANGES.has(call) && deps.level?.() === "read-only") throw readOnly(deps.self?.());
+      const { device, phone } = ctx.from;
+      return capped(call, await here[call](v, p as never, phone === true ? { phone: { client: "ios", device }, device } : { device }));
+    }
     const who: For = caller.kind === "user" && (caller.client === "ios" || caller.client === "android") ? { phone: { client: caller.client, ...(caller.device === undefined ? {} : { device: caller.device }) } } : {};
     const self = deps.self?.();
     // A person's read of a session on another computer goes there; anything that came over the link already is answered here.
@@ -442,8 +458,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     async serve(id, call, params, who) {
       const parsed = specs[call].params.safeParse({ ...(params as Record<string, unknown>), id });
       if (!parsed.success) throw new ContractError("invalid", `${call}: bad params`);
-      const out = await here[call](viewOf(id), parsed.data as never, who);
-      return call === "session.diff" ? phoneDiff(out as SessionDiff, "Some changes are too large to show from another environment.", 8 * 1024 * 1024) : out;
+      return capped(call, await here[call](viewOf(id), parsed.data as never, who));
     },
   };
 }
@@ -505,7 +520,7 @@ export function mountSessionWork(o: {
     }
     if (v === undefined || (v.kind !== "coding" && v.kind !== "agent")) throw new ContractError("not_found", `${NO_SESSION} ${id} here`);
     if (!same(v.computer, o.self())) throw new ContractError("refused", `${id} runs on ${v.computer}, not ${o.self()}`);
-    if ((call === "session.switchBranch" || call === "session.createPr" || call === "session.goBack" || call === "session.openPage") && o.level() === "read-only") throw new ContractError("refused", `${o.self()} is set to read only, so nothing is changed there from another environment.`);
+    if (CHANGES.has(call) && o.level() === "read-only") throw readOnly(o.self());
     const result = await o.service.serve(id, call, params, phone === true ? { phone: { client: "ios", device: from }, device: from } : { device: from });
     const keeper = o.guests?.sessions.keeper(id);
     return { result, ...(keeper === undefined ? {} : { branches: [...keeper.branches] }) };
@@ -595,6 +610,9 @@ export function wireSessionWork(o: {
   github?: GhRunner;
   seen?: SeenChanges;
   more?: Partial<SessionWorkDeps>;
+  /** Asks the environment that keeps a session (`KeptThere.act`), the one way there: `link.session.work` is for one whose MOSS is older, and for an agent
+   *  that runs there for a session kept here. */
+  act?(computer: string, call: SessionWorkCall, params: Record<string, unknown>, phone: boolean): Promise<unknown>;
   link?: Pick<Parameters<typeof mountSessionWork>[0], "transport" | "registry" | "level" | "isStale" | "gatherMs"> & { checkRoot(root: string): Promise<void> };
   /** Tests shorten the waits. */
   waits?: { firstLookMs?: number; gapMs?: number; settleMs?: number };
@@ -612,9 +630,13 @@ export function wireSessionWork(o: {
   });
   const kept = (v: SessionView): KeptSession | undefined =>
     v.computer.toLowerCase() === o.self().toLowerCase() || o.host.runsElsewhere(v.id) ? undefined : keptOf(v, o.host.workBranches(v.id));
-  const elsewhere = o.link === undefined ? undefined : askComputer({ transport: o.link.transport, registry: o.link.registry, self: o.self, branches: (id, b) => o.host.setWorkBranches(id, b) });
+  const older = o.link === undefined ? undefined : askComputer({ transport: o.link.transport, registry: o.link.registry, self: o.self, branches: (id, b) => o.host.setWorkBranches(id, b) });
+  const elsewhere: typeof older = older === undefined ? undefined : async (computer, id, call, params, phone, k) => {
+    if (k !== undefined || o.act === undefined) return older(computer, id, call, params, phone, k);
+    try { return await o.act(computer, call, { ...params, id }, phone); } catch (err) { if (err instanceof OlderPlace) return older(computer, id, call, params, phone); throw err; }
+  };
   const deps: SessionWorkDeps = {
-    ...o.more, view: (id) => o.host.get(id) ?? guests.view(id), localFolder: o.localFolder, self: o.self, feed, host: o.host, kept,
+    ...o.more, view: (id) => o.host.get(id) ?? guests.view(id), localFolder: o.localFolder, self: o.self, feed, host: o.host, kept, ...(o.link === undefined ? {} : { level: o.link.level }),
     ...(o.seen === undefined ? {} : { seen: o.seen }), ...(o.github === undefined ? {} : { pulls, gh: o.github }), ...(elsewhere === undefined ? {} : { elsewhere }),
   };
   const service = sessionWork(deps);
