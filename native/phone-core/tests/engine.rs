@@ -396,6 +396,10 @@ async fn two_apps_have_independent_links_and_one_removal_on_each_computer() {
             assert_eq!(phones.len(), 1);
             assert_eq!(phones[0]["apps"], json!(["moss", "code"]));
             assert_eq!(phones[0]["online"], true);
+            // The one environment there is, by its own word and the statements it hands over.
+            let group = link.read_environments().await.expect("the environments");
+            assert_eq!(group.environments.iter().map(|e| e.id.clone()).collect::<Vec<_>>(), [host.id.clone()]);
+            assert!(group.added.is_empty() && group.gone.is_empty() && !group.self_out);
         }
         engine.ok(json!({ "cmd": "revoke", "device": moss.identity().device_id })).await;
         for link in [&a, &b] {
@@ -532,6 +536,9 @@ async fn unpaired_the_phone_pairs_the_same_computer_again_as_a_new_device() {
     let conn = core.clone().connect(again.id.clone(), ConnectOptions { client_name: "re-paired".into(), areas: vec![], call_timeout_ms: 30_000 }).await.unwrap();
     until_event(&conn, "up", |e| matches!(e, ConnEvent::Up)).await;
     conn.call("bot.list".into(), "{}".into()).await.expect("bot.list after re-pairing");
+    let group = conn.read_environments().await.expect("the environments after re-pairing");
+    assert!(group.gone.is_empty() && !group.self_out, "{group:?}");
+    assert_eq!(core.paired_computers().unwrap().len(), 1);
     conn.disconnect();
     engine.stop().await;
 }
