@@ -57,6 +57,7 @@ export type SessionView = {
     };
     added?: number;
     removed?: number;
+    linked?: true;
   }[];
   routine?: string;
   shellMode?: string;

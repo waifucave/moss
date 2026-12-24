@@ -1,4 +1,4 @@
-// Winter for Chrome — which tabs are Winter's ("agent tabs") and which Winter session each belongs to.
+// OpenSky for Chrome — which tabs are Winter's ("agent tabs") and which Winter session each belongs to.
 //
 //  - Every tab `tabs.create` opens is an agent tab of its session, by TAB ID — whatever the user does to it: Chrome's
 //    own pin (which takes a tab out of its group) and dragging it elsewhere do not make it the user's. Only `keep()`
@@ -119,8 +119,8 @@ export class AgentBook {
   }
 }
 
-/** "<prefix> · <title>" ("Winter · …", or a second client's own name), the title cut to keep the group's chip readable. */
-export function groupTitle(sessionTitle: string, prefix = "Winter"): string {
+/** "<prefix> · <title>" ("OpenSky · …"), the title cut to keep the group's chip readable. */
+export function groupTitle(sessionTitle: string, prefix = "Agent"): string {
   const t = sessionTitle.trim().replace(/\s+/g, " ");
   const cut = t.length > 40 ? `${t.slice(0, 39)}…` : t;
   return cut === "" ? prefix : `${prefix} · ${cut}`;

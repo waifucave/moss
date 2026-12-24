@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from "react";
 import { MossMark } from "../client/icons";
 import { Sidebar } from "../client/Sidebar";
-import { MovePage, type MoveStand } from "@waifucave/moss-plugin-sdk/move";
+import { MoveHere, MovePage, type MoveStand } from "@waifucave/moss-plugin-sdk/move";
 import type { SidebarProject, SidebarProps, SidebarRoute } from "../client/types";
 import { ACCOUNT, APPS, BUNDLED_APPS, PROJECTS } from "./fixtures";
 import type { Story } from "./story";
@@ -17,7 +17,7 @@ export function SidebarDemo(props: Partial<SidebarProps> & { start?: SidebarRout
       projects={PROJECTS}
       apps={BUNDLED_APPS}
       account={ACCOUNT}
-      accountLinks={{ onLanguage: noop, onHelp: noop, onFeedback: noop }}
+      accountLinks={{ onLanguage: noop, onHelp: noop, onFeedback: noop, onApps: noop }}
       onNew={noop}
       onSearch={noop}
       onOutputs={noop}
@@ -81,6 +81,7 @@ const MOVE_STANDS: [string, string, MoveStand | null][] = [
   ["start", "Before anything is asked", null],
   ["ready", "The list to choose from", { state: "ready", computer: "Studio", agent: "answered", note: "The page reads its pictures from that folder.", place: "home/Studio/projects/garden", worktree: true, size: 1_240_000_000, free: 382_000_000_000, things: MOVE_THINGS }],
   ["chat", "A session with no folder", { state: "ready", computer: "Studio", agent: "unasked", size: 2_400_000, free: 382_000_000_000, things: MOVE_THINGS.slice(1, 3) }],
+  ["whole-chat", "A chat, with folders added to it", { state: "ready", computer: "Studio", agent: "unasked", place: "home/Studio/chats/1", worktree: false, size: 2_400_000, free: 382_000_000_000, things: [] }],
   ["moving", "On its way", { state: "moving", computer: "Studio", step: "copying", percent: 62 }],
   ["waiting", "The other environment can't be reached", { state: "waiting", computer: "Studio" }],
   ["done", "It is there", { state: "done", computer: "Studio", root: "home/Studio/projects/garden" }],
@@ -93,8 +94,15 @@ export const stories: Story[] = [
     title: `Moving a session: ${title}`,
     width: 720,
     height: 480,
-    render: () => <div className="story-move"><MovePage title="Garden calendar" to="Studio" stand={stand} onPrepare={noop} onGo={noop} onStop={noop} onCopy={noop} onOpen={noop} onClose={noop} /></div>,
+    render: () => <div className="story-move"><MovePage title="Garden calendar" to="Studio" stand={stand} {...(id === "whole-chat" ? { chat: { stays: ["home/Laptop/Recipes", "home/Laptop/Documents/Letters"] } } : {})} onPrepare={noop} onGo={noop} onStop={noop} onCopy={noop} onOpen={noop} onClose={noop} /></div>,
   })),
+  {
+    id: "sidebar/move-here",
+    title: "Over a chat's box: another environment runs it, it is off, and it is off with nothing of the chat here",
+    width: 760,
+    height: 160,
+    render: () => <div>{[{}, { off: true, onCopy: noop }, { off: true }].map((o, i) => <MoveHere key={i} from="Laptop" to="Studio" onPress={noop} {...o} />)}</div>,
+  },
   {
     id: "sidebar/code",
     title: "The code sessions",

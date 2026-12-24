@@ -1386,6 +1386,26 @@ describe("the shell", () => {
     expect(screen.getByRole("button", { name: "unfolded 1" })).toBeTruthy();
   });
 
+  test("what the session made has a tab of its own: the panel's page says how many files, and the library's page shows them for this session; without the library there is none", async () => {
+    const route = { route: { route: "agent", params: { session: "code-1" } } };
+    COMPONENTS.MadeStub = ({ props }) => <div data-stub="made">{JSON.stringify(props)}</div>;
+    const { core } = await mount(route, [entry("library", "main", "MadeStub", { id: "library", key: "library" })], SESSIONS, undefined, {}, { "library.list": () => ({ items: Array.from({ length: 8 }, (_, n) => ({ id: `o.code-1.${n}` })), more: false, asking: false }) });
+    const asked = () => core.calls.filter((c) => c.method === "library.list").map((c) => c.params);
+    expect(asked()).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle());
+    const row = document.querySelector<HTMLElement>('[data-panel-option="outputs"]')!;
+    expect([row.textContent, asked()]).toEqual(["Outputs8", [{ session: "code-1", limit: 100 }]]);
+    fireEvent.click(row);
+    await act(() => settle());
+    expect(JSON.parse(document.querySelector("[data-stub=made]")!.textContent!)).toMatchObject({ session: "code-1" });
+    cleanup();
+    await mount(route);
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle());
+    expect(document.querySelector('[data-panel-option="outputs"]')).toBeNull();
+  });
+
   test("a card in a session this window doesn't show holds nothing", async () => {
     const { approvals } = await mount({ route: { route: "settings", params: {} }, under: { route: "agent", params: { session: "code-1" } } });
     act(() => approvals.set([card("c-other", { session: "code-0" })]));
@@ -1985,7 +2005,7 @@ test("the first project offers installed agents and starts only with a picked fo
 });
 
 const STORE = { id: "store", name: "Store" };
-const projectView = (more: object = {}) => ({ id: "store", name: "Storefront", icon: "leaf", colour: "teal", computer: "Studio", root: "home/Studio/store", backend: "moss-code", createdAt: 1, updatedAt: 1, here: true, ...more });
+const projectView = (more: object = {}) => ({ id: "store", name: "Storefront", icon: "leaf", colour: "teal", computer: "Studio", root: "home/Studio/store", backend: "moss-code", createdAt: 1, updatedAt: 1, ...more });
 
 test("a project's main conversation: its mark and name on the tab, its menu and tools in the bar, its sessions and context beside it", async () => {
   const lead = s("store", { kind: "coding", title: "Store", project: STORE, needsYou: { cards: 1, questions: 0 } });
@@ -2004,11 +2024,7 @@ test("a project's main conversation: its mark and name on the tab, its menu and 
   pick("Pin project");
   await act(() => settle(20));
   expect(core.calls.filter((c) => c.method === "projects.edit").map((c) => c.params)).toEqual([{ id: "store", patch: { pinned: true } }]);
-  fireEvent.click(screen.getByRole("button", { name: "Tell every session" }));
-  await act(() => settle(20));
-  expect(stubText("composer")).toContain('"text":"Tell every session of this project: "');
   expect(stubText("composer")).toContain('"lead":true');
-  expect(core.calls.some((c) => c.method === "user.send")).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Project settings" }));
   await act(() => settle(20));
   expect(stubText("sidebar")).toContain('"route":"projects","params":{"edit":"store"}');
@@ -2020,6 +2036,53 @@ test("a session of a project leads back to its main conversation", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Back to Storefront" }));
   await act(() => settle(20));
   expect(stubText("sidebar")).toContain('"session":"store"');
+});
+
+test("Tell every session sends the person's words once to all of them, closes when each got them, and names the one that didn't", async () => {
+  const answers: object[] = [{ refused: { about: "environment", why: "Studio can't be reached now." } }, { told: 1, missed: [{ session: "ui", title: "Design", environment: "Laptop", why: "off" }] }, { told: 2, missed: [] }];
+  const { core } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE })], undefined, {}, {
+    "projects.tell": () => answers.shift(), "projects.list": () => ({ projects: [projectView()] }),
+  });
+  const open = () => fireEvent.click(screen.getByRole("button", { name: "Tell every session" }));
+  const write = (text: string) => fireEvent.change(screen.getByRole("textbox", { name: "Message to every session of Storefront" }), { target: { value: text } });
+  const press = async (name: RegExp) => { fireEvent.click(screen.getByRole("button", { name })); await act(() => settle(20)); };
+  open();
+  expect(screen.getByRole("dialog", { name: "Tell every session" }).closest(".cl-over-ground")!.parentElement!.className).toContain("cl-window");
+  expect((screen.getByRole("button", { name: /^Send/ }) as HTMLButtonElement).disabled).toBe(true);
+  write("Use metres.");
+  await press(/^Send/);
+  expect(screen.getByRole("alert").textContent).toBe("Studio can't be reached now.");
+  await press(/^Send/);
+  expect(document.querySelector(".cl-tell__sum")!.textContent).toBe("1 session got it. This one may not have:");
+  expect(document.querySelector(".cl-tell__missed")!.textContent).toBe("DesignLaptop is off");
+  await press(/^Done/);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  open();
+  write("And grams.");
+  await press(/^Send/);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  const sent = core.calls.filter((c) => c.method === "projects.tell").map((c) => c.params as { id: string; text: string; clientMessageId: string });
+  expect(sent.map((p) => [p.id, p.text])).toEqual([["store", "Use metres."], ["store", "Use metres."], ["store", "And grams."]]);
+  // The same words after a slip are the same message.
+  expect(sent[0]!.clientMessageId).toBe(sent[1]!.clientMessageId);
+  expect(sent[2]!.clientMessageId).not.toBe(sent[0]!.clientMessageId);
+});
+
+test("Tell every session isn't drawn over a request that waits in the conversation", async () => {
+  await mount({ route: { route: "agent", params: { session: "store" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE, needsYou: { cards: 1, questions: 0 } })], undefined, {}, { "projects.list": () => ({ projects: [projectView()] }) });
+  fireEvent.click(screen.getByRole("button", { name: "Tell every session" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a session of a project can be taken out of it from the bar", async () => {
+  const { core } = await mount({ route: { route: "agent", params: { session: "ui" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE }), s("ui", { kind: "coding", title: "Design", project: STORE })], undefined, {}, {
+    "projects.list": () => ({ projects: [projectView()] }), "projects.moveSession": () => ({ refused: { about: "environment", why: "Laptop can't be reached now." } }),
+  });
+  fireEvent.click(screen.getByRole("button", { name: "More for Design" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Take out of the project" }));
+  await act(() => settle(20));
+  expect(core.calls.filter((c) => c.method === "projects.moveSession").map((c) => c.params)).toEqual([{ session: "ui", project: null }]);
+  expect(document.body.textContent).toContain("Laptop can't be reached now.");
 });
 
 test("finishing a project asks first, once, and keeps every session", async () => {

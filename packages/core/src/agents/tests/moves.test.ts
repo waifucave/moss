@@ -4,9 +4,9 @@
 import { projectRecords } from "../../sessions/wire";
 import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { keepEditLines, readEditLines, stretch } from "../../diffs/edit-lines";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { MOSS_METHODS, STAGE_FILE_CHUNK_BYTES, type AgentPlaceCall, type MoveState } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import { hostForSync } from "../../daemon-session-sync";
@@ -18,7 +18,7 @@ import { SessionMoves } from "../moves";
 import { Besides } from "../beside";
 import { OlderPlace } from "../older-place";
 import { AnyPlace, StartPlaces } from "../places";
-import { agentMethods } from "../rpc";
+import { agentMethods, lateAgentMethods } from "../rpc";
 import { Handed, HandOver } from "../hand-over";
 import { markMoving, readAgentRecord } from "../records";
 import { SentFiles } from "../sent-files";
@@ -61,8 +61,11 @@ const put = (dir: string, files: Record<string, string>) => { for (const [f, t] 
 type Break = (call: AgentPlaceCall, computer: string, params: Record<string, unknown>) => void;
 
 /** Studio keeps the session and runs it; Laptop is where it goes. Each has its own moves, and the sessions' real sync runs between them. */
-function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldOptions, "noPictures" | "extraOption" | "quirks" | "extraBackends"> = {}) {
-  const p = make({ a: { durableHost: true, namedHost: true, ...(more.quirks === undefined ? {} : { quirks: more.quirks }), script: (scripts.a ?? [[{ say: "Done." }]]) as never }, b: { durableHost: true, namedHost: true, ...more, script: (scripts.b ?? [[{ say: "All here." }]]) as never } });
+/** A paired phone, by an id as a device has one. */
+const PHONE = "phonepaired00000000";
+
+function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldOptions, "noPictures" | "extraOption" | "quirks" | "extraBackends" | "backendId"> = {}) {
+  const p = make({ a: { durableHost: true, namedHost: true, ...(more.quirks === undefined ? {} : { quirks: more.quirks }), ...(more.backendId === undefined ? {} : { backendId: more.backendId }), script: (scripts.a ?? [[{ say: "Done." }]]) as never }, b: { durableHost: true, namedHost: true, ...more, script: (scripts.b ?? [[{ say: "All here." }]]) as never } });
   const root = p.a.project;
   git(root, "init", "-q", "-b", "main");
   put(root, { "a.txt": "one\n", ".gitignore": ".env\nnode_modules/\n" });
@@ -70,7 +73,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
   git(root, "commit", "-q", "-m", "first");
   put(root, { "a.txt": "changed\n", "new.txt": "new\n", ".env": "KEY=dummy", "node_modules/x.js": "x" });
   put(p.a.userHome, { "Downloads/chair.obj": "the chair", "Downloads/wood.png": "wood", "Downloads/other.txt": "other" });
-  const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; unsent?: boolean; refused?: string; noLists?: boolean; unusedFor?: number; log: string[]; asked: string[]; opened: [string, string, string][]; cards: string[]; lostDelete?: boolean; older: string[]; answer?: (yes: boolean) => void } = { older: [], log: [], asked: [], opened: [], cards: [] };
+  const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; unsent?: boolean; noChats?: boolean; refused?: string; noLists?: boolean; unusedFor?: number; log: string[]; asked: string[]; opened: [string, string, string][]; cards: string[]; lostDelete?: boolean; older: string[]; answer?: (yes: boolean) => void } = { older: [], log: [], asked: [], opened: [], cards: [] };
   const doors = new Map<string, (id: string, device: string, message: { text: string; clientMessageId: string; images?: { n: number; path: string }[]; files?: { n: number; path: string }[] }) => Promise<{ seq: number }>>();
   const memory = new Map<World, { projects: string; temp: string }>();
   const side = (w: World, self: string, peer: string) => {
@@ -170,13 +173,15 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
       ask: async (computer, call, params) => {
         box.broken?.(call, computer, params);
         const r = await place.ask(computer, call, params);
+        if (call === "move.plan" && box.noChats === true) delete (r as { chat?: true }).chat;
         // Done there, and the answer never comes: the link broke.
         if (box.lost?.(call) === true) { p.net.partition(STUDIO, LAPTOP); throw new ContractError("computer_offline", `${computer} can't be reached now.`); }
         return r as never;
       },
-      agent: (id) => { const m = w.manager.movable(id); return m && { movable: true, name: m.name, ...(m.agentSession === undefined ? {} : { agentSession: m.agentSession }) }; },
+      agent: (id) => { const m = w.manager.movable(id); return m && { movable: true, name: m.name, ...(m.folders === undefined ? {} : { folders: m.folders }), ...(m.agentSession === undefined ? {} : { agentSession: m.agentSession }) }; },
     });
     const besides = new Besides({
+      chatFolder: (root, as, how) => w.manager.chatBeside(root, as, how),
       host, manager: w.manager, self: () => w.computer, backend: () => w.backend, folder: (r) => w.manager.startRoot(r), fork: async (s) => s,
       worktree: { make: (root) => place.ask(w.computer, "worktree.make", { root }), drop: async (t) => { await place.ask(w.computer, "worktree.drop", { ...t }); } },
     });
@@ -185,7 +190,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
       isStale: (epoch) => epoch < (self === STUDIO ? 1 : 0), scope: () => "account", ...(log === undefined ? {} : { log }) }); closers.push(() => x.close()); return x; };
     const sync = syncOf(host);
     const starts = agentMethods({
-      manager: w.manager, backends: () => [w.backend], computer: w.computer, localDevice: () => self, phoneMayStart: (device) => device === "paired", place: () => place, moves: () => moves, besides: () => besides, followed: (made, c) => over.followed(made, c), session: (id) => host.get(id),
+      manager: w.manager, backends: () => [w.backend], computer: w.computer, localDevice: () => self, phoneMayStart: (device) => device === "paired" || device === PHONE, place: () => place, moves: () => moves, besides: () => besides, followed: (made, c) => over.followed(made, c), session: (id) => host.get(id),
       there: () => there,
       startThere: () => over.startThere(async (c, params) => {
         box.broken?.("session.begin", c, params);
@@ -274,7 +279,7 @@ describe("beside a session another environment keeps", () => {
     expect([w.host.get(side)!.sideOf, w.host.get(side)!.level]).toEqual([id, "read-only"]);
     const before = w.host.list().length;
     expect(await Promise.resolve(w.starts["session.sideChat"]!({ id }, as("gone"))).then(() => "done", (e: Error) => e.message)).toContain("isn't paired with an answer key any more");
-    expect(await Promise.resolve(w.starts["session.branch"]!({ id, place: "folder" }, as("paired"))).then(() => "done", (e: Error) => e.message)).toContain("at one of their computers");
+    expect(await Promise.resolve(w.starts["session.branch"]!({ id, place: "folder" }, as("paired"))).then(() => "done", (e: Error) => e.message)).toContain("at one of your computers");
     expect(w.host.list().length).toBe(before);
   });
 
@@ -1584,4 +1589,207 @@ describe("every coding session on every environment", () => {
     await new Promise((r) => setTimeout(r, 200));
     expect(older.host.get(one)).toBeUndefined();
   });
+});
+
+describe("a chat goes to another environment", () => {
+  const where = (w: W, x: World, id: string) => join(dirname(x.mossHome), `${basename(x.mossHome)}-chats`, id);
+  /** A chat on Studio that has said something, with files of its own. */
+  async function chat(w: W, message = "c1"): Promise<string> {
+    const { sessionId: id } = await w.p.a.manager.startChat({ caller: { kind: "user", device: STUDIO, clientMessageId: message }, prompt: "Go" });
+    await idle(w, id, 1);
+    remembered(w, id);
+    const folder = where(w, w.p.a, id);
+    put(folder, { "list.txt": "eggs", ".env": "KEY=dummy", "node_modules/x.js": "x", "sub/.git/HEAD": "ref: refs/heads/main\n", "sent-1/trip.csv": "day,amount" });
+    mkdirSync(join(folder, "empty"));
+    chmodSync(join(folder, "list.txt"), 0o755);
+    if (process.platform !== "win32") symlinkSync("list.txt", join(folder, "same.txt"));
+    return id;
+  }
+  const linked = (w: W) => w.p.net.endpoint(LAPTOP).connect(STUDIO);
+  const all = (dir: string) => readdirSync(dir, { recursive: true }).map(String).sort();
+  const chats = (scripts: { a?: unknown[]; b?: unknown[] } = {}) => world(scripts, { backendId: "moss-code" });
+  /** The person's press, and the go once they saw how large it is. */
+  async function toLaptop(w: W, id: string): Promise<MoveState> {
+    await w.call("session.move", { id, computer: "Laptop" });
+    expect(await settled(w, id, "ready", "failed")).toMatchObject({ state: "ready", agent: "unasked", worktree: false, things: [], place: `home/Laptop/${basename(w.p.b.mossHome)}-chats/${id}` });
+    await w.call("session.moveGo", { id, take: [] });
+    return settled(w, id, "done", "failed", "waiting");
+  }
+
+  test("its folder goes whole, its agent isn't asked and hears of it with the next message, and it goes on there with Studio off", async () => {
+    const w = chats({ b: [[{ say: "Still here." }]] });
+    const id = await chat(w);
+    const turns = w.host.history(id).filter((r) => r.type === "turn_ended").length;
+    expect(await toLaptop(w, id)).toMatchObject({ state: "done", computer: "Laptop" });
+    oneKeeper(w, id, "Laptop");
+    const there = where(w, w.p.b, id);
+    expect(all(there)).toEqual(all(where(w, w.p.a, id)));
+    expect(readFileSync(join(there, "sub/.git/HEAD"), "utf8")).toBe("ref: refs/heads/main\n");
+    if (process.platform !== "win32") {
+      expect(statSync(join(there, "list.txt")).mode & 0o777).toBe(0o755);
+      expect(readlinkSync(join(there, "same.txt"))).toBe("list.txt");
+    }
+    // Nothing was said in it.
+    expect(w.there.host.history(id).filter((r) => r.type === "turn_ended").length).toBe(turns);
+    w.p.net.partition(STUDIO, LAPTOP);
+    await say(w, id, "Is the list there?", w.there.host);
+    await idle(w, id, turns + 1, w.there.host);
+    const asked = String(w.p.b.report("prompt").at(-1)!["text"]);
+    expect(asked).toContain("The user moved this chat from Studio to Laptop.");
+    expect(asked).toContain(realpathSync(there));
+    expect(asked).toContain("Is the list there?");
+  });
+
+  test("what lay in its place there from before steps aside, and comes back when the move breaks off; the chat goes on where it was, and goes when it is asked again", async () => {
+    const w = chats({ a: [[{ say: "Done." }], [{ say: "Here." }]] });
+    const id = await chat(w);
+    const there = where(w, w.p.b, id);
+    put(there, { "old.txt": "from before" });
+    w.box.broken = (call) => { if (call === "move.session") throw new ContractError("computer_offline", "Laptop can't be reached now."); };
+    expect(await toLaptop(w, id)).toMatchObject({ state: "failed" });
+    oneKeeper(w, id, "Studio");
+    expect(all(there)).toEqual(["old.txt"]);
+    await say(w, id, "Still there?");
+    await idle(w, id, 2);
+    w.box.broken = undefined;
+    expect(await toLaptop(w, id)).toMatchObject({ state: "done" });
+    expect(all(there)).toEqual(all(where(w, w.p.a, id)));
+    expect(readdirSync(dirname(there))).toEqual([id]);
+  });
+
+  test("all its versions go together, the shown one last; one that breaks off leaves both chats whole, and asked again the rest follow", async () => {
+    const w = chats();
+    const id = await chat(w);
+    const at = w.host.history(id).find((r) => r.type === "input")!.seq;
+    const as = "agent_second";
+    const own = await w.p.a.manager.chatBeside(w.host.get(id)!.root!, as, { since: 0 });
+    w.p.a.manager.copyRecord(id, as, readAgentRecord(w.p.a.mossHome, id)!.agentSessionId, { root: own.root!, first: own.first! });
+    w.host.duplicate(id, as, undefined, { upTo: at, root: own.root!, version: { root: id, from: id, at: 2 } });
+    remembered(w, as);
+    put(where(w, w.p.a, as), { "list.txt": "eggs and flour" });
+    const taken: string[] = [];
+    w.box.broken = (call, _c, p) => { if (call === "move.pack") { taken.push(String(p["session"])); if (taken.length === 2) throw new ContractError("computer_offline", "Studio can't be read now."); } };
+    expect(await toLaptop(w, as)).toMatchObject({ state: "failed" });
+    expect(taken).toEqual([id, as]);
+    oneKeeper(w, id, "Laptop");
+    oneKeeper(w, as, "Studio");
+    w.box.broken = undefined;
+    expect(await toLaptop(w, as)).toMatchObject({ state: "done" });
+    oneKeeper(w, id, "Laptop");
+    oneKeeper(w, as, "Laptop");
+    expect(["list.txt"].map((f) => [id, as].map((v) => readFileSync(join(where(w, w.p.b, v), f), "utf8")))).toEqual([["eggs", "eggs and flour"]]);
+    expect(w.there.host.get(as)!.chat).toEqual({ version: { root: id, from: id, at: 2 } });
+  });
+
+  test("the folders added to it stay, and its agent hears which", async () => {
+    const w = chats({ b: [[{ say: "I see." }]] });
+    const id = await chat(w);
+    mkdirSync(join(w.p.a.userHome, "Recipes"));
+    await w.p.a.manager.setFolder(id, "home/Studio/Recipes", true);
+    expect(await toLaptop(w, id)).toMatchObject({ state: "done" });
+    expect(existsSync(join(w.p.b.userHome, "Recipes"))).toBe(false);
+    expect(readAgentRecord(w.p.b.mossHome, id)!.folders).toBeUndefined();
+    await say(w, id, "And the recipes?", w.there.host);
+    expect(String((await waitFor(() => w.p.b.report("prompt")[0], "its message there"))["text"])).toContain("The folders the user had added stayed on Studio, and you can't reach them from here: home/Studio/Recipes.");
+  });
+
+  test("Laptop gone when it was handed over: a copy goes on on Studio, in a folder of its own", async () => {
+    const w = chats({ a: [[{ say: "Done." }], [{ say: "On the copy." }]] });
+    const id = await chat(w);
+    w.box.lost = (call) => call === "move.take";
+    expect(await toLaptop(w, id)).toMatchObject({ state: "waiting" });
+    const { id: as } = await w.call("session.moveCopy", { id }) as { id: string };
+    const folder = where(w, w.p.a, as);
+    expect(all(folder)).toEqual(all(where(w, w.p.a, id)));
+    await say(w, as, "Go on");
+    await idle(w, as, 2);
+    expect(String(w.p.a.report("prompt").at(-1)!["text"])).toContain(realpathSync(folder));
+    expect(w.host.get(as)!.root).toBe(`home/Studio/${basename(w.p.a.mossHome)}-chats/${as}`);
+  });
+
+  test("from a paired phone: a chat is moved, over the environment it is linked to and wherever the chat runs; its message is written anew; a phone nobody paired does neither", async () => {
+    const w = world({ a: [[{ say: "The list is ready." }]] }, { backendId: "moss-code", quirks: { ...WELL_BEHAVED_QUIRKS, sessions: { ...WELL_BEHAVED_QUIRKS.sessions, fork: { point: "air" } } } });
+    await linked(w);
+    const id = await chat(w);
+    const as = (device: string) => ({ caller: { kind: "user", client: "ios", device } }) as never;
+    const press = (on: typeof w | typeof w.there, method: string, p: object, device = PHONE) => Promise.resolve((on.starts as Record<string, (p: unknown, ctx: never) => unknown>)[method]!(p, as(device)));
+    await waitFor(() => w.there.host.get(id) !== undefined, "Laptop lists it");
+    for (const [method, p] of [["session.move", { id, computer: "Laptop", ask: false }], ["session.moveStatus", { id }], ["session.moveGo", { id, take: [] }], ["session.moveStop", { id }], ["session.moveCopy", { id }], ["session.branch", { id, place: "folder", instead: 0 }]] as const) {
+      expect([method, await press(w, method, p, "gone").then(() => "done", (e: Error) => e.message)]).toEqual([method, expect.stringContaining("isn't paired with an answer key any more")]);
+    }
+    expect(w.host.list().filter((v) => v.chat !== undefined)).toHaveLength(1);
+    // Its message anew, beside the first version.
+    const said = w.host.history(id).find((r) => r.type === "input")!.seq;
+    const { id: anew } = await press(w, "session.branch", { id, place: "folder", instead: said }) as { id: string };
+    expect(w.host.get(anew)!.chat!.version).toMatchObject({ root: id, from: id });
+    // And over the other environment, which hands it on; a new session from an answer isn't made that way either.
+    await waitFor(() => w.there.host.get(anew) !== undefined, "Laptop lists the version");
+    const { id: again } = await press(w.there, "session.branch", { id, place: "folder", instead: said }) as { id: string };
+    expect([w.host.keptHere(again), w.host.get(again)!.chat!.version!.root]).toEqual([true, id]);
+    await expect(actHere({} as never, { method: "session.branch", params: { id, place: "folder" }, phone: true })).rejects.toThrow("at one of your computers");
+    // Moved by a phone linked to the other environment.
+    await press(w.there, "session.move", { id, computer: "Laptop", ask: false });
+    const state = async (...of: string[]) => { let s: any; await waitFor(async () => { s = await press(w.there, "session.moveStatus", { id }); return of.includes(s?.state); }, of.join(" or "), 40_000); return s; };
+    expect(await state("ready", "failed")).toMatchObject({ state: "ready" });
+    await press(w.there, "session.moveGo", { id, take: [] });
+    expect(await state("done", "failed", "waiting")).toMatchObject({ state: "done", computer: "Laptop" });
+    oneKeeper(w, id, "Laptop");
+  });
+
+  test("Move here, pressed on the environment that wants it: the one that runs the chat hands it over", async () => {
+    const w = chats();
+    await linked(w);
+    const id = await chat(w);
+    await waitFor(() => w.there.host.get(id) !== undefined, "Laptop lists it");
+    await w.there.call("session.move", { id, computer: "Laptop" });
+    const state = async (...of: string[]) => { let s: any; await waitFor(async () => { s = await w.there.call("session.moveStatus", { id }); return of.includes(s?.state); }, of.join(" or "), 40_000); return s; };
+    expect(await state("ready", "failed")).toMatchObject({ state: "ready", agent: "unasked" });
+    await w.there.call("session.moveGo", { id, take: [] });
+    expect(await state("done", "failed", "waiting")).toMatchObject({ state: "done", computer: "Laptop" });
+    oneKeeper(w, id, "Laptop");
+    expect(all(where(w, w.p.b, id))).toEqual(all(where(w, w.p.a, id)));
+  });
+
+  test("Studio off: where the conversation is here a copy goes on with the words alone, and its agent is told where the files are; where it isn't, there is none", async () => {
+    const w = chats({ a: [[{ say: "The list is ready." }]], b: [[{ say: "I have only the words." }]] });
+    await linked(w);
+    const opened = await chat(w), closed = await chat(w, "c2");
+    await waitFor(() => w.there.host.get(opened) !== undefined && w.there.host.get(closed) !== undefined, "Laptop lists both");
+    await w.there.press("session.history", { id: opened, limit: 50 });
+    await waitFor(() => w.there.host.get(opened)?.listed !== true, "its conversation came");
+    w.p.net.partition(STUDIO, LAPTOP);
+    await expect(w.there.call("session.moveCopy", { id: closed })).rejects.toThrow("this chat's conversation isn't here");
+    const { id: as } = await w.there.call("session.moveCopy", { id: opened }) as { id: string };
+    expect(w.there.host.get(as)).toMatchObject({ computer: "Laptop", chat: {}, root: `home/Laptop/${basename(w.p.b.mossHome)}-chats/${as}` });
+    expect(readdirSync(where(w, w.p.b, as))).toEqual([]);
+    const turns = w.there.host.history(as).filter((r) => r.type === "turn_ended").length;
+    await say(w, as, "And now?", w.there.host);
+    await idle(w, as, turns + 1, w.there.host);
+    const asked = String(w.p.b.report("prompt").at(-1)!["text"]);
+    for (const words of ["User: Go", "You: The list is ready.", "its files are on Studio and stay there", "And now?"]) expect(asked).toContain(words);
+    // Studio's own is as it was.
+    oneKeeper(w, opened, "Studio");
+  });
+
+  test("a MOSS there that knows no chats is asked for an update, and one at work isn't moved", async () => {
+    const w = chats({ a: [[{ say: "Done." }], [{ exec: { seconds: 60 } }]] });
+    const id = await chat(w);
+    w.box.noChats = true;
+    await w.call("session.move", { id, computer: "Laptop" });
+    expect(await settled(w, id, "ready", "failed")).toMatchObject({ state: "failed", why: expect.stringContaining("MOSS on Laptop is too old to take a chat.") });
+    oneKeeper(w, id, "Studio");
+    w.box.noChats = false;
+    await say(w, id, "Work");
+    await waitFor(() => w.host.get(id)?.status === "prompting", "its turn");
+    await expect(w.call("session.move", { id, computer: "Laptop" })).rejects.toThrow("This session is working.");
+  });
+});
+
+test("the engine serves every call the agents' part answers", () => {
+  const part = { manager: {} as never, backends: () => [], computer: "Studio", localDevice: "d_1" };
+  const more = { moves: () => undefined, besides: () => undefined, place: () => undefined, startOptions: { recent: () => ({ roots: [] }) } } as never as object;
+  const served = Object.keys(lateAgentMethods(() => undefined, { localDevice: "d_1", ...more } as never));
+  const answered = Object.keys(agentMethods({ ...part, ...more } as never));
+  expect(answered.filter((name) => !served.includes(name))).toEqual([]);
+  expect(served).toContain("session.moveCopy");
 });

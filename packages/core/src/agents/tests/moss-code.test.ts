@@ -4,7 +4,7 @@
 // level, its bridge is in-process, and the pause holds its tool calls, read-only ones too.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { query as sdkQuery, type CanUseTool, type ContextUsage, type Options, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
@@ -266,6 +266,51 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const now = (await memoryOf(dirs, sid)).files.find((f) => f.rel === `store/${sid}.jsonl`)!;
     const said = readFileSync(now.path, "utf8");
     expect([now.path.includes(keys.transcriptProjectKey), said.includes("quince"), said.indexOf("Go on.") > said.indexOf("quince"), said.trimEnd().split("\n").at(-1)!.includes(root)]).toEqual([true, true, true, true]);
+  });
+
+  test("a session goes on in another folder with everything said before; its agent is told once, and works there", async () => {
+    const resumed: string[] = [], opened: string[] = [];
+    const w = make(spawn, { durableHost: true, query: (p) => { const o = p.options as { resume?: string; cwd?: string } | undefined; resumed.push(String(o?.resume ?? "new")); opened.push(String(o?.cwd)); return sdkQuery(p); } });
+    const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", model: MODEL, prompt: "Remember the word quince." });
+    const ends = () => w.host.history(sessionId).flatMap((r) => (r.type === "turn_ended" ? [r.end.reason] : []));
+    const say = async (text: string) => { const n = ends().length; await w.host.sendUser(sessionId, { text, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() }); await waitFor(() => ends().length > n && w.host.get(sessionId)?.status === "idle", "its turn"); };
+    await waitFor(() => ends().length === 1 && w.host.get(sessionId)?.status === "idle", "the first turn");
+    const sid = w.manager.movable(sessionId)!.agentSession!;
+    const root = join(w.userHome, "chair");
+    mkdirSync(root, { recursive: true });
+    expect((await w.manager.offers(sessionId)).changesFolder).toBe(true);
+    await w.manager.changeFolder(sessionId, "home/Studio/chair");
+    expect(w.host.get(sessionId)?.root).toBe("home/Studio/chair");
+    await say("Go on.");
+    await say(`CALL Bash ${JSON.stringify({ command: "pwd", description: "Where it is" })}`);
+    expect([ends(), resumed, opened]).toEqual([["end_turn", "end_turn", "end_turn"], ["new", sid], [realpathSync(join(w.userHome, "project1")), realpathSync(root)]]);
+    // One conversation, with the words from before; the note of the change stands in it once.
+    const said = [...new Bun.Glob(`projects/*/${sid}.jsonl`).scanSync(w.mossHome)].map((f) => readFileSync(join(w.mossHome, f), "utf8"));
+    expect(said.length).toBe(1);
+    expect([said[0]!.includes("quince"), said[0]!.split("The person changed the folder").length - 1, said[0]!.indexOf("Go on.") > said[0]!.indexOf("quince")]).toEqual([true, 1, true]);
+    await expect(w.manager.changeFolder(sessionId, "home/Studio/chair")).rejects.toThrow("in that folder already");
+  });
+
+  test("a folder it can't work in is refused as a new session's is, and the session stays where it was", async () => {
+    const w = make(spawn, { durableHost: true });
+    const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", model: MODEL, prompt: "Hello." });
+    await waitFor(() => w.host.get(sessionId)?.status === "idle", "the first turn");
+    writeFileSync(join(w.userHome, "note.txt"), "x");
+    const go = (f: string) => w.manager.changeFolder(sessionId, `home/Studio/${f}`);
+    await expect(go("note.txt")).rejects.toThrow("is a file");
+    await expect(go("nowhere")).rejects.toThrow("isn't there");
+    for (const f of [".moss", ".ssh"]) { mkdirSync(join(w.userHome, f), { recursive: true }); await expect(go(f)).rejects.toThrow(); }
+    expect([w.host.get(sessionId)?.root, w.host.get(sessionId)?.status, (await w.manager.offers(sessionId)).changesFolder]).toEqual(["home/Studio/project1", "idle", true]);
+  });
+
+  test("the folders given beside the old one stay, but for one that lies in the new", async () => {
+    const w = make(spawn, { durableHost: true });
+    const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", model: MODEL, prompt: "Hello." });
+    await waitFor(() => w.host.get(sessionId)?.status === "idle", "the first turn");
+    for (const f of ["docs", "site/pages"]) mkdirSync(join(w.userHome, f), { recursive: true });
+    for (const f of ["docs", "site/pages"]) await w.manager.setFolder(sessionId, `home/Studio/${f}`, true);
+    await w.manager.changeFolder(sessionId, "home/Studio/site");
+    expect((await w.manager.offers(sessionId)).folders).toEqual(["home/Studio/docs"]);
   });
 
   test("a picture the person sends reaches the agent: it is told where it lies", async () => {
@@ -551,6 +596,18 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect(existsSync(marker)).toBe(false);
     paused = false;
     for (const fn of listeners) fn();
+  }, 60_000);
+
+  darwinTest("its background command ends after its turn: it goes on in a turn of its session, and the bot is told of that one too", async () => {
+    const w = make(spawn);
+    const { sessionId } = await w.manager.start({
+      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "automatic" },
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Background",
+      prompt: `CALL Bash ${JSON.stringify({ command: "sleep 2; echo ready", run_in_background: true, description: "wait" })}`,
+      model: MODEL,
+    });
+    await waitFor(() => w.parentInputs("task-notification").length === 2, "both reports");
+    expect(w.host.history(sessionId).flatMap((r) => (r.type === "turn_ended" ? [r.end.reason] : []))).toEqual(["end_turn", "end_turn"]);
   }, 60_000);
 
   test("it lists as an ACP backend of this environment, sandboxed, at the SDK's version", async () => {

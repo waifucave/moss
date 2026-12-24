@@ -113,3 +113,11 @@ test("the answer style goes into the system prompt of an agent that takes words 
   expect(await say("as before")).toContain("usual way");
   await expect(w.manager.setStyle(id, "nowhere")).rejects.toThrow("no such answer style");
 });
+
+test("a session of another agent doesn't change its folder", async () => {
+  const { w, id } = await coding();
+  expect((await w.manager.offers(id)).changesFolder).toBeUndefined();
+  await expect(w.manager.changeFolder(id, "home/Studio/site")).rejects.toThrow("MOSS's own agent");
+  await expect(w.manager.changeFolder("s_nobody", "home/Studio/site")).rejects.toThrow("no session");
+  expect(w.host.get(id)?.root).toBe("home/Studio/project1");
+});

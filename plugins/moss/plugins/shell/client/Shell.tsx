@@ -19,6 +19,7 @@ import { onMac, panelOfKey, windowKeyOf, writtenKey, writtenWindowKey, type Wind
 import { PanelTabRow } from "./PanelTabRow";
 import { ProjectLead, ProjectTabMark, ProjectTools } from "./ProjectHeader";
 import { IconGlobe } from "./icons";
+import { useMadeCount } from "./made-count";
 import { handOver } from "./handed";
 import * as T from "./panel-tabs";
 import { SHARED_VIEW_KINDS, type PanelTabs } from "./panel-tabs";
@@ -27,7 +28,7 @@ import { SiteIcon } from "./SiteIcon";
 import { useTabTitles } from "./tab-titles";
 import type { ActivityView, ComputerView, EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 type ActivityState = ActivityView["state"];
-import { DEFAULT_SHARD, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { DEFAULT_SHARD, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens, type ProjectToldAll } from "@waifucave/moss-plugin-sdk/ui";
 import { personColour } from "./person-colour";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -91,6 +92,8 @@ export interface ShellStart {
   chat?: string;
   /** A coding agent open in the panel. */
   agent?: string;
+  /** The window that tells every session of the project shown, open, or with what came of it. */
+  telling?: true | ProjectToldAll;
   /** The search window is open, on one kind when it is named. */
   search?: FoundKind | true;
   /** It opens as the box for a new session's first message. */
@@ -742,6 +745,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     entriesOf("panel", "session", panelProps("session")),
     ...PANEL_KEYS.map((id) => entriesOf("panel", id, panelProps(id))),
   ];
+  // What the session made is the library's, shown for this one session.
+  const madeHere = entriesOf("main", "library", { route: "library" }).length > 0 && session?.kind === "coding" && session.chat === undefined;
   const filledList = entryLists.map((l) => l.length > 0);
   // The panels plugins add (a `panel` entry whose key isn't a stock panel's): the main process lists those that apply on this tab, and each
   // is named `<plugin id>#<key>` in the window's state so two plugins' keys never collide.
@@ -752,7 +757,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     return { id, title: fieldText(e.fields?.title)!, pluginId: e.pluginId, pluginName: e.pluginName, ...(icon !== undefined ? { icon } : {}) };
   });
   const holdsChats = session?.kind === "coding" && (besideAgent?.sideChats === true || sideChats.length > 0);
-  const filled = new Set<string>([...(filledList[0] ? ["session"] : []), ...(holdsChats ? ["side-chat"] : []), ...PANEL_KEYS.filter((id, i) => filledList[i + 1] && (session?.project !== undefined || !PROJECT_PANELS.includes(id))), ...ownById.keys()]);
+  const filled = new Set<string>([...(filledList[0] ? ["session"] : []), ...(holdsChats ? ["side-chat"] : []), ...(madeHere ? ["outputs"] : []), ...PANEL_KEYS.filter((id, i) => filledList[i + 1] && (session?.project !== undefined || !PROJECT_PANELS.includes(id))), ...ownById.keys()]);
   // Not before the tab's session is known: its kind decides which panels fit it (`when.session`), and until then it is a guess.
   const settled = (shown?.route !== "agent" || session !== undefined) && (agent === undefined || agentSession !== undefined);
   // Nor before every spot has answered once: a window document that loads again (a plugin's layer first served) starts with empty
@@ -825,7 +830,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
             id,
             title: (browser ? undefined : tabTitles.titleOf(id)) ?? nameOf(mine[0]!, base),
             ...(browser ? { covers: mine.map((t) => t.id), onlyFront: true } : {}),
-            content: (header: HTMLElement | null, usedLast: boolean) => tabKind === "tasks" ? (
+            content: (header: HTMLElement | null, usedLast: boolean) => tabKind === "outputs" ? (
+              <Spot key={tabSession} name="main" spotKey="library" props={{ route: "library", session: tabSession, navigate }} fallback={empty} />
+            ) : tabKind === "tasks" ? (
               <TasksView
                 {...(inTasks !== undefined && inTasks.of === tabSession ? { open: inTasks, ...(inTasks.stop !== undefined && sessions?.some((x) => x.id === inTasks.session && turnRunning(x.status)) ? { onStop: inTasks.stop } : {}) } : {})} onBack={() => setInTasks(undefined)}
                 navigate={(to) => (to.route === "agent" && to.params.session !== undefined ? setInTasks({ of: tabSession!, session: to.params.session, title: titleOfSession(sessions?.find((x) => x.id === to.params.session)) }) : navigate(to))}
@@ -1023,10 +1030,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     : undefined;
 
   // What a panel holds now, as the session's own row says it.
+  const madeCount = useMadeCount(core, kind && madeHere && model.shown && T.frontTab(model) === undefined ? tabSession : undefined);
   const noteOf = (id: string): Pick<PanelOption, "note"> => {
     const added = session?.added ?? 0, removed = session?.removed ?? 0;
     const on = (session?.waiting?.tasks ?? 0) + (session?.subagents ?? []).filter((a) => a.state === "running").length;
     if (id === "diff" && added + removed > 0) return { note: <>{added > 0 && <span className="cl-panel-options__added">+{added.toLocaleString("en-US")}</span>}{removed > 0 && <span className="cl-panel-options__removed">−{removed.toLocaleString("en-US")}</span>}</> };
+    if (id === "outputs" && madeCount !== undefined) return { note: madeCount };
     return id === "tasks" && on > 0 ? { note: S.tasksOn(on) } : {};
   };
   // What the options page lists: every panel this session can open, the stock ones and each plugin's, with their pictures.
@@ -1212,7 +1221,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const appPages = appsOut.filter((a) => a.id !== "projects" && a.id !== "routines" && a.id !== "library");
   const actions: WindowAction[] = [
     { id: "new-session", name: "new", title: onSide === "chat" ? S.untitledChat : S.newSession, about: S.newSessionAbout, words: ["start", "agent"], keys: onMac() ? "\u2318T" : "Ctrl+T", icon: <IconNewSession />, run: () => navigate(newRoute(onSide)) },
-    ...["terminal", "diff", "browser", "files", "tasks"].flatMap((id): WindowAction[] => {
+    ...["terminal", "diff", "browser", "files", "outputs", "tasks"].flatMap((id): WindowAction[] => {
       const o = stockOptions.find((x) => x.id === id);
       return o === undefined ? [] : [{ id: `panel-${id}`, name: id, title: S.openPanel(o.title), about: S.openPanelAbout(o.title), words: ["panel", "show"], icon: o.icon, ...(o.keys !== undefined ? { keys: o.keys } : {}), run: () => openPanelTab(id, { person: true }) }];
     }),
@@ -1355,7 +1364,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       onBarHeight={setBarMeasured}
       {...(kind === "coding" && session?.project !== undefined && shownId === session.id ? {
         afterTabs: <ProjectLead key={session.id} session={session} open={(id) => navigate({ route: "agent", params: { session: id } })} onEdit={editProject} />,
-        ...(leads ? { barTools: <ProjectTools onTellAll={() => putInBox(session.id, S.tellAllWords)} onEdit={editProject} />, wideConversation: true } : {}),
+        ...(leads ? { barTools: <ProjectTools key={`tools:${session.id}`} session={session} onEdit={editProject} {...(props.start?.telling !== undefined ? { telling: props.start.telling } : {})} />, wideConversation: true } : {}),
       } : {})}
       toggles={toggles}
       side={side}

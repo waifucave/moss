@@ -1,4 +1,4 @@
-// Winter for Chrome — which pages it never attaches to, and which URLs it opens.
+// OpenSky for Chrome — which pages it never attaches to, and which URLs it opens.
 import { PRODUCT_NAME } from "./product";
 
 /** Pages Winter never drives: the browser's own, extensions' and DevTools' pages, and local or opaque documents —

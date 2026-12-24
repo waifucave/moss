@@ -39,7 +39,7 @@ import type { LinkTransport } from "../contracts/link-transport";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import type { FileDeviceRegistry } from "../devices/registry";
 import { type CallFence, fenceOf } from "./peer-call";
-import { failureOf, mayHaveLanded, notDeliveredOff, OUTBOX_USER_ANSWER_MS, type DeliverySender, type LinkOutbox } from "./outbox";
+import { failureOf, mayHaveLanded, notDeliveredOff, OUTBOX_USER_ANSWER_MS, senderOfInput, type DeliverySender, type LinkOutbox } from "./outbox";
 import type { RelayParams } from "./relay";
 import { fromPeer } from "../sessions/exchange-depth";
 
@@ -390,7 +390,7 @@ export function mountSessionDelivery(
   transport: Pick<LinkTransport, "handle">,
   registry: Pick<FileDeviceRegistry, "get">,
   deliver: (session: string, input: DeliveredInput, from: string, meta: { deliveryId?: string }) => Promise<{ disposition: Disposition; seq: number }>,
-  opts: { isStale?(epoch: number, scope?: string): boolean; check?: DeliveryCheck } = {},
+  opts: { isStale?(epoch: number, scope?: string): boolean; /** Whether the lease has a say in this one (`ofTheBots`); without it, in each. */ leased?(session: string, input: DeliveredInput): boolean; check?: DeliveryCheck } = {},
 ): Unsubscribe {
   return transport.handle(SESSION_DELIVER, async (raw, from) => {
     if (!registry.get(from)?.runsCore) throw new ContractError("refused", "only a paired environment delivers a session's message");
@@ -398,8 +398,8 @@ export function mountSessionDelivery(
     // input is exactly one of the protocol's kinds (strict: no field it doesn't name).
     const p = DEVICES_METHODS.linkSessionDeliver.params.safeParse(raw);
     if (!p.success || !DELIVERED_FROM.has(p.data.input.from)) throw new ContractError("invalid", "not a session's message");
-    const computer = peerComputer(registry, from, p.data.computer, raw, opts.isStale);
     const input = fromPeer(p.data.input as DeliveredInput);
+    const computer = peerComputer(registry, from, p.data.computer, raw, opts.leased?.(p.data.id, input) === false ? undefined : opts.isStale);
     opts.check?.(p.data.id, input, { device: from, computer });
     return deliver(p.data.id, input, from, p.data.deliveryId === undefined ? {} : { deliveryId: p.data.deliveryId });
   });
@@ -432,13 +432,13 @@ export function mountSessionStop(
   transport: Pick<LinkTransport, "handle">,
   registry: Pick<FileDeviceRegistry, "get">,
   stop: (session: string, reason: string | undefined, from: string) => Promise<void>,
-  opts: { isStale?(epoch: number, scope?: string): boolean; check: StopCheck },
+  opts: { isStale?(epoch: number, scope?: string): boolean; leased?(session: string): boolean; check: StopCheck },
 ): Unsubscribe {
   return transport.handle(SESSION_STOP, async (raw, from) => {
     if (!registry.get(from)?.runsCore) throw new ContractError("refused", "only a paired environment stops a session here");
     const p = DEVICES_METHODS.linkSessionStop.params.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", "not a session's stop");
-    const computer = peerComputer(registry, from, p.data.computer, raw, opts.isStale);
+    const computer = peerComputer(registry, from, p.data.computer, raw, opts.leased?.(p.data.id) === false ? undefined : opts.isStale);
     opts.check(p.data.id, { device: from, computer }, p.data.seenSeq === undefined ? {} : { seenSeq: p.data.seenSeq });
     await stop(p.data.id, p.data.reason, from);
     return { stopped: true };
@@ -478,9 +478,15 @@ export function mountSessionDoors(o: {
   isStale?(epoch: number, scope?: string): boolean;
 }): Unsubscribe {
   const stale = o.isStale === undefined ? {} : { isStale: o.isStale };
+  // The lease is the bots': a coding session has one keeper whatever the lease does (as sync/session-records.ts has it), so what another coding
+  // session or the engine itself says to one, or a stop of one, is never from an earlier lease. Without an account each environment counts a
+  // lease of its own, and one that never ran the bots would be behind for good.
+  const coding = (id: string | undefined): boolean => id !== undefined && o.host.get(id)?.kind === "coding";
+  const ofTheBots = (session: string, input?: DeliveredInput): boolean =>
+    !(coding(session) && (input === undefined || input.from === "note" || input.from === "notice" || coding(senderOfInput(input))));
   // The sender's delivery id goes to the host with the input: a repeat answers the first answer and records nothing.
   const offDeliver = mountSessionDelivery(o.transport, o.registry, (session, input, _from, meta) => o.host.deliver(session, meta.deliveryId === undefined ? input : { ...input, deliveryId: meta.deliveryId }), {
-    ...stale,
+    ...stale, leased: ofTheBots,
     check: sessionDeliveryCheck({
       host: o.host, bots: o.bots, computer: o.computer, ...(o.routines ? { routines: o.routines } : {}),
       ...(o.outbox ? { wroteFrom: (id: string) => o.outbox!.wroteFrom(id) } : {}),
@@ -488,7 +494,7 @@ export function mountSessionDoors(o: {
     }),
   });
   const offStop = mountSessionStop(o.transport, o.registry, (session, reason) => o.host.stop(session, reason ?? "stopped"), {
-    ...stale, check: sessionStopCheck({ host: o.host, computer: o.computer, history: (id, h) => o.host.history(id, h) }),
+    ...stale, leased: (session) => ofTheBots(session), check: sessionStopCheck({ host: o.host, computer: o.computer, history: (id, h) => o.host.history(id, h) }),
   });
   return () => {
     offDeliver();

@@ -2204,6 +2204,56 @@ button.cl-tab--start[data-selected] {
   white-space: nowrap;
 }
 
+/* The window that tells every session of a project. */
+.cl-tell .cl-over__body {
+  gap: 8px;
+}
+
+.cl-tell__text {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
+  color: var(--moss-color-text);
+  line-height: 20px;
+  resize: vertical;
+}
+
+.cl-tell__text::placeholder {
+  color: var(--moss-color-text-placeholder);
+}
+
+.cl-tell__text:focus-visible {
+  border-color: var(--cl-field-edge, var(--moss-color-text-secondary));
+  outline: none;
+}
+
+.cl-tell__sum {
+  margin: 0 0 8px;
+}
+
+.cl-tell__missed {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-tell__missed > li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--moss-color-hairline);
+}
+
+.cl-tell__missed > li > span:last-child {
+  color: var(--moss-color-text-muted);
+  text-align: right;
+}
+
 .cl-project__note {
   min-width: 0;
   color: var(--moss-color-text-muted);
@@ -2272,6 +2322,8 @@ button.cl-tab--start[data-selected] {
 .cl-opening {
   display: grid;
   gap: 14px;
+  /* The day stands 22 px under the bar, nearer than a conversation's first words. */
+  margin-top: -11px;
   padding-inline: 4px;
   color: var(--moss-color-text);
 }
