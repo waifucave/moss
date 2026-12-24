@@ -119,7 +119,7 @@ describe("MOSS connections (C-M1)", () => {
   let stop: (() => void) | undefined;
   afterEach(() => { stop?.(); stop = undefined; });
 
-  async function boot(opts: { peer?: PeerFacts; realPeer?: boolean; bridge?: FakeBridgeTokens; heartbeat?: { intervalMs: number; timeoutMs: number; now?: () => number }; acceptUpdateExit?: () => boolean; appPeer?: AppPeerCheck | "default"; grants?: Record<string, string[]>; records?: Record<string, { enabled: boolean; state: PluginState; granted: string[] }> } = {}) {
+  async function boot(opts: { peer?: PeerFacts; realPeer?: boolean; bridge?: FakeBridgeTokens; heartbeat?: { intervalMs: number; timeoutMs?: number; now?: () => number }; acceptUpdateExit?: () => boolean; appPeer?: AppPeerCheck | "default"; grants?: Record<string, string[]>; records?: Record<string, { enabled: boolean; state: PluginState; granted: string[] }> } = {}) {
     // A plugin's record as the registry holds it (on and running unless a test says otherwise), read on every call.
     const records = opts.records ?? Object.fromEntries(Object.entries(opts.grants ?? {}).map(([id, granted]) => [id, { enabled: true, state: "running" as PluginState, granted }]));
     const home = mkdtempSync(join(tmpdir(), "moss-conns-"));
@@ -889,6 +889,25 @@ describe("MOSS connections (C-M1)", () => {
     // One line while the app can still be looked at (half of the way to the end), and one at the end; never twice for one silence.
     expect(b.logs.filter((l) => /has not answered app\.ping for \d+ ms/.test(l))).toHaveLength(1);
     expect(b.logs.filter((l) => /didn't answer app\.ping for 2500 ms/.test(l))).toHaveLength(1);
+  }, 20_000);
+
+  test("the heartbeat's own limit is 15 s: an app silent for 14 s stays, and past 15 s it is ended and restarts in safe mode", async () => {
+    // No limit given, so the one a real engine has. The clock is this row's alone: a slow runner moves nothing.
+    let clock = 1_000_000;
+    const b = await boot({ heartbeat: { intervalMs: 20, now: () => clock } });
+    const hung = await Client.connect(b.socketPath);
+    hung.answerPings = false;
+    await hung.hello("app", b.appToken);
+    const second = async () => { clock += 1_000; await Bun.sleep(60); };
+    for (let i = 0; i < 14; i++) await second();
+    expect(b.killed).toEqual([]);
+    // (A runner that held the ticks up for three seconds of this clock counts as a sleep, and the count begins again.)
+    for (let i = 0; i < 100 && b.killed.length === 0; i++) await second();
+    expect(b.killed).toEqual([PEER_PID]);
+    expect(b.logs.filter((l) => l.includes("didn't answer app.ping for 15000 ms"))).toHaveLength(1);
+    hung.close();
+    for (let i = 0; i < 100 && b.pair.status().appConnected; i++) await Bun.sleep(5);
+    expect(b.pair.status().safeMode).toBe(true);
   }, 20_000);
 
   test("the heartbeat: a stall of this process after the half-way line restarts the count but never writes the line again for the same silence", async () => {
