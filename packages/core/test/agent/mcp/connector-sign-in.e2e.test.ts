@@ -64,7 +64,7 @@ async function until<T>(what: string, fn: () => T | undefined | false | Promise<
 
 describeWithEmbeddedRuntime("a connector added by its address, on the engine", () => {
   let service: FixtureAs, front: ReturnType<typeof Bun.serve>, daemon: RunningDaemon, app: Awaited<ReturnType<typeof windowOf>>;
-  let root = "", session = "", id = "";
+  let root = "", session = "", id = "", goodbyes = 0;
   const path = process.env.PATH;
   const swap = (s: string, a: string, b: string) => s.replaceAll(a, b).replaceAll(encodeURIComponent(a), encodeURIComponent(b));
   const site = () => `http://localhost:${front.port}`;
@@ -78,6 +78,7 @@ describeWithEmbeddedRuntime("a connector added by its address, on the engine", (
       const headers = new Headers(req.headers);
       headers.delete("host"); headers.delete("content-length");
       const res = await fetch(service.origin + swap(url.pathname + url.search, site(), service.origin), { method: req.method, headers, redirect: "manual", ...(req.method === "POST" ? { body: swap(await req.text(), site(), service.origin) } : {}) });
+      if (req.method === "DELETE") goodbyes++;
       const out = new Headers([...res.headers].map(([k, v]) => [k, swap(v, service.origin, site())] as [string, string]));
       out.delete("content-length");
       const said = res.status === 202 ? null : swap(await res.text(), service.origin, site()).replace('"serverInfo":{', `"serverInfo":{"icons":[{"src":"${ICON}"}],`);
@@ -166,7 +167,10 @@ describeWithEmbeddedRuntime("a connector added by its address, on the engine", (
   }, 60_000);
 
   test("Connect on one of the list: nothing before the yes, and after it the sign-in's page opens by itself, once", async () => {
+    const were = goodbyes;
     await app.request("plugin.remove", { id });
+    // (Its open connection ends with one more request, which nobody waits for: before the count below.)
+    await until("its connection's end", () => goodbyes > were);
     await until("it is gone", async () => ((await app.request("plugin.list")) as { plugins: { id: string }[] }).plugins.every((p) => p.id !== id));
     const entry = { id: "made-up", name: "Made up", address: `${site()}/mcp`, about: "A made-up connector.", access: "sign-in" as const, docs: `${site()}/`, read: "2026-12-24" };
     (CONNECTORS as (typeof entry)[]).push(entry);
