@@ -9,7 +9,7 @@ import { botPaths } from "../../src/bots/paths";
 import type { TurnControl, TurnInput } from "../../src/contracts/session-host";
 import { NOT_OPENED_AGAIN } from "../../src/projector/errors";
 import { BotSessionDriver } from "../../src/runtime-sdk/turn-loop/driver";
-import { sessionKept } from "../../src/runtime-sdk/sessions";
+import { sessionKept } from "../../src/runtime-sdk/session-kept";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
 
 setDefaultTimeout(60_000);

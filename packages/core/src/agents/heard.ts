@@ -3,6 +3,7 @@
 // nothing to open (many agents save it only then), so it begins afresh.
 import { isContractError } from "../contracts/common";
 import type { SessionRecord } from "../contracts/session-host";
+import { earlierMessages } from "../local-model/profile";
 
 const SAID: ReadonlySet<string> = new Set(["agent_text", "agent_text_end", "agent_thought", "agent_tool_call"]);
 
@@ -25,6 +26,27 @@ export function heardInLog(records: readonly SessionRecord[], id: string): boole
 }
 
 export { NOT_OPENED_AGAIN } from "../projector/errors";
+
+const KEPT_CHARS = 60_000, MESSAGE_CHARS = 8_000;
+
+/** The conversation as MOSS keeps it, for an agent whose own saved session is gone: its last messages, as many as fit. Undefined: none. */
+export function keptConversation(records: readonly SessionRecord[]): string | undefined {
+  const all = earlierMessages(records as never);
+  const last: string[] = [];
+  let room = KEPT_CHARS;
+  for (const m of [...all].reverse()) {
+    const text = m.text.trim();
+    const line = `${m.from === "user" ? "User" : "You"}: ${text.length > MESSAGE_CHARS ? `${text.slice(0, MESSAGE_CHARS)} [cut]` : text}`;
+    if ((room -= line.length) < 0) break;
+    last.unshift(line);
+  }
+  if (last.length === 0) return undefined;
+  return [`You are going on with an earlier conversation. Your own record of it is gone; this is what was said in it${last.length < all.length ? `, its last ${last.length} messages` : ""}, without the tools you used:`, ...last, "The user's new message:"].join("\n\n");
+}
+
+/** What the person reads when the agent goes on without its own record of the conversation. */
+export const MEMORY_GONE = "The agent's own memory of this conversation is gone, so it goes on from what was said here.";
+export const MEMORY_GONE_EMPTY = "The agent's own memory of this conversation is gone, so it begins without it.";
 
 /** A start that failed at opening the saved session. What says itself what to do (signed out, a folder that isn't there, a model the agent
  *  doesn't take) keeps its own words. */

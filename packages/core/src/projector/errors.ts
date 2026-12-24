@@ -365,7 +365,7 @@ export function classifyResult(result: ResultFrame): ClassifiedError {
 }
 
 /** What the person reads when a saved conversation couldn't be opened again. It is kept, and tried again at their next message. */
-export const NOT_OPENED_AGAIN = "This conversation couldn't be opened again. It isn't lost: your next message tries once more.";
+export const NOT_OPENED_AGAIN = "This conversation couldn't be opened again; your next message tries once more.";
 
 /** A runtime that was to go on with a saved conversation and ended before its first word. */
 export class NotOpenedAgain extends Error {

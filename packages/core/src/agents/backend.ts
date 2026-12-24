@@ -103,6 +103,8 @@ type UsesResult = { ok: true; env: Record<string, string> } | { ok: false; found
 export interface AcpStartSpec extends AgentStartSpec {
   importHistory?: import("./acp/outside").OutsideHistory;
   background?: import("./background").AgentBackground;
+  /** The saved session to go on with (`reattach`) isn't there, so the agent begins anew under its id. */
+  begunAnew?: () => void;
   /** The session is a chat (`agents/chat.ts`): what it may reach. */
   chat?: import("./chat").ChatPlaces;
   coordinating?: boolean;

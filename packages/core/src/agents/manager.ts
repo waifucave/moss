@@ -100,7 +100,7 @@ import { redactDeep, AgentTranscript, type AgentRecordFile } from "./transcript"
 import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remote";
 import type { StallWatchdog } from "./watchdog";
 import { StepTimer } from "./start-timing";
-import { failedToOpen, heardInLog, NOT_OPENED_AGAIN } from "./heard";
+import { failedToOpen, heardInLog, keptConversation, MEMORY_GONE, MEMORY_GONE_EMPTY, NOT_OPENED_AGAIN } from "./heard";
 import { RESERVED_BACKEND_IDS } from "./plugin-backends";
 import { secretPlaceOf } from "../fence/secret-reads";
 import { homeTreePath, sessionScratchDir } from "../bots/paths";
@@ -382,6 +382,8 @@ interface Entry {
   /** The agent has produced something in this session (text, a thought, a tool call, usage): its history exists, so a new
    *  process can resume it. Before that there is nothing to resume, and a `session/resume` of it dies before init. */
   heard?: boolean;
+  /** What the person is told at the next turn: the agent goes on without its own record of the conversation (`#memoryGone`). */
+  memoryGone?: string | undefined;
   unwatch?: () => void;
   /** The bot's copy (`agent.json`) and the daemon's own (records.ts). */
   record: AgentRecordFile;
@@ -1795,7 +1797,11 @@ export class AgentManager {
         return opened;
       },
       // An agent that keeps its tool list for its next session says so to the person, once per change.
-      noticeBeforeTurn: () => this.#toolsNotice(entry),
+      noticeBeforeTurn: () => {
+        const gone = entry.memoryGone;
+        entry.memoryGone = undefined;
+        return gone ?? this.#toolsNotice(entry);
+      },
       // The agent answered on its own after its last turn (its background work finished): a turn of its session starts,
       // and its end carries that answer to the bot. An agent run here for another computer has no session here: the
       // answer goes with its next turn there.
@@ -2263,6 +2269,7 @@ export class AgentManager {
       // commands write its working folder and temp), only temp; its file tools ask at the bot's level, as the bot's do.
       fence: this.#fenceOf(e),
       ...(reattach ? { reattach } : fork ? { fork } : {}),
+      begunAnew: () => this.#memoryGone(e),
       ...(e.importHistory ? { importHistory: e.importHistory } : {}),
       ...(this.#levelOf(e) === "read-only" ? { readOnly: true } : {}),
       level: this.#levelOf(e),
@@ -3330,6 +3337,19 @@ export class AgentManager {
    *  running here yet has its history from before: its record says so (`heard`), or the session's own. */
   #reattachOf(e: Entry, agentSessionId: string): { agentSessionId: string } | undefined {
     return (e.heard ?? e.daemon.heard ?? this.#saidOn(e.id, agentSessionId)) ? { agentSessionId } : undefined;
+  }
+
+  /** The agent's saved session isn't there, and it has begun an empty one: where it had said something, the person is told, and it is given
+   *  the conversation as MOSS keeps it, ahead of their next message. */
+  #memoryGone(e: Entry): void {
+    if (e.daemon.agentSessionId === undefined || this.#reattachOf(e, e.daemon.agentSessionId) === undefined) return;
+    let kept: string | undefined;
+    try { kept = keptConversation(this.#o.host.history(e.id)); } catch { /* an agent run for another computer: that one keeps the conversation */ }
+    this.#o.log?.(`[agents] ${e.id}: ${e.backend.id}'s saved session isn't there; ${kept === undefined ? "it begins without it" : "it goes on from the conversation kept here"}`);
+    e.memoryGone = kept === undefined ? MEMORY_GONE_EMPTY : MEMORY_GONE;
+    if (kept === undefined) return;
+    e.daemon = { ...e.daemon, first: e.daemon.first === undefined ? kept : `${e.daemon.first}\n\n${kept}` };
+    if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
   }
 
   /** The session's own record: its agent said something on the saved session. One that can't be read counts as said: nothing is given up for it. */

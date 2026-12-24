@@ -895,7 +895,7 @@ export class MossCodeBackend implements AgentBackend {
           },
         });
       }
-      const q = run({ prompt: args.prompt, options: { ...opened(o), ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
+      const q = run({ prompt: args.prompt, options: { ...opened(o, spec.begunAnew), ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
       const watched = stoppingTasksWhilePaused(q, gate, abort.signal, deps.log);
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log);
       return onContext === undefined ? told : reportingContext(told, onContext, options.execTool === true ? scripts : undefined, onSpent);
@@ -906,13 +906,15 @@ export class MossCodeBackend implements AgentBackend {
 
 /** A session opened ahead of a first message that never came has an id and nothing written, which the runtime can't open again
  *  ("no session …"): it is begun under that id instead. One that was written, if only the person's words, is gone on from. */
-function opened(o: Options): Options {
+function opened(o: Options, begunAnew?: () => void): Options {
   const home = o.env?.["MOSS_HOME"];
   if (o.resume === undefined || home === undefined) return o;
   const projects = join(home, "projects");
   let kept: string[] = [];
-  try { kept = readdirSync(projects); } catch { /* none written yet */ }
+  // None written yet. A folder that can't be read just now says nothing: the start fails and is made again.
+  try { kept = readdirSync(projects); } catch (err) { if ((err as { code?: unknown }).code !== "ENOENT") throw err; }
   if (kept.some((key) => existsSync(join(projects, key, `${o.resume}.jsonl`)))) return o;
+  begunAnew?.();
   const { resume, ...fresh } = o;
   return { ...fresh, sessionId: resume };
 }

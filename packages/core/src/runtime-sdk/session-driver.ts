@@ -75,7 +75,7 @@ import { forgetSessionProjectKeys, projectKeysForStart, ProjectKeysRefusal, type
 import { buildMossOptions, bypassAllowedAtSpawn, childSandboxConfigFor, homeAllowsLeftOut, permissionModeFor, settingsAdditionalDirectories, shellLeftOutNote, workDirInHomeRefusal } from "./mode-options";
 import { providerFor, rowForTag, testProviderNameFor, toolsRefusedFor } from "./provider-selection";
 import { splitTag, UNSTATED_TAG, isModelTag, MOSS_TEST_PREFIX, type ModelTag } from "./model-tag";
-import { sessionKept } from "./sessions";
+import { sessionKept } from "./session-kept";
 import { canonicalCwd, storeProjectsDir, sdkHomeFor } from "../agent/paths";
 import { linkedRouterSupportsRunHome, disposeFailedRunHome } from "./run-home-support";
 import { isRetiredCatalogTag } from "../providers/catalog-role-problems";

@@ -40,7 +40,7 @@ import { inProcessSandboxReady, notAvailableHere } from "../../agents/sandbox/in
 import { TASK_NOTIFICATION_FRAME } from "./input";
 import { coreToolsServer, type CoreToolDef } from "./servers";
 import { createHostPromptQueue, type HostPromptQueue } from "../prompt-queue";
-import { sessionKept } from "../sessions";
+import { sessionKept } from "../session-kept";
 import { subagentOf } from "../../agents/subagents";
 
 export const IN_PROCESS_BACKEND_ID = "moss";

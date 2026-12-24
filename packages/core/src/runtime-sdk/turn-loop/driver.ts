@@ -64,7 +64,7 @@ import { clearQueuedInput, hostInputFoldedCount } from "../fold";
 import { createHostPromptQueue, type HostPromptQueue } from "../prompt-queue";
 import { rowForTag, testProviderNameFor, toolsRefusedFor } from "../provider-selection";
 import { modelProviderKey } from "../model-plugins";
-import { sessionKept } from "../sessions";
+import { sessionKept } from "../session-kept";
 import { earlyReason, NotOpenedAgain } from "../../projector/errors";
 import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hooks";
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
@@ -1124,8 +1124,11 @@ export class BotSessionDriver implements SessionDriver {
         const cut = keptTasks(raw.cut);
         return (this.#state = { backendSessionId: raw.backendSessionId, ...(tasks === undefined ? {} : { tasks }), ...(cut === undefined ? {} : { cut }), ...(Array.isArray(raw.texts) ? { texts: raw.texts.filter((t): t is string => typeof t === "string").slice(0, 500) } : {}) });
       }
-    } catch {
-      // none yet
+    } catch (err) {
+      // None yet, or nothing in it that can be read as one. A file that can't be read just now (too many open files) is not "none": a new
+      // conversation written over its id would leave the bot remembering nothing.
+      const code = (err as { code?: unknown } | null)?.code;
+      if (typeof code === "string" && code !== "ENOENT") throw err;
     }
     const state = { backendSessionId: backendIdFor() };
     mkdirSync(join(this.#d.home, "sessions-runtime"), { recursive: true, mode: 0o700 });

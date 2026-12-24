@@ -1,7 +1,7 @@
 // An agent whose conversation can't be opened again is never given an empty one in its place: the person is told, the saved session is
 // kept, and the next message opens it. One that never said a word begins afresh.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Options } from "@waifucave/clover-agent-sdk";
 import { ContractError } from "../../contracts/common";
@@ -12,7 +12,7 @@ import { buildCoreBrand } from "../../runtime-sdk/brand";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
 import { AcpAgentBackend } from "../backend";
 import { bridgeMossParts } from "../bridge/handlers";
-import { failedToOpen, heardInLog, NOT_OPENED_AGAIN } from "../heard";
+import { failedToOpen, heardInLog, keptConversation, MEMORY_GONE, NOT_OPENED_AGAIN } from "../heard";
 import { AgentManager, BridgeTokens, bridgeCommand, StallWatchdog } from "../index";
 import { MOSS_CODE_ID, MossCodeBackend } from "../moss-code/backend";
 import { agentRecordPath, readAgentRecord } from "../records";
@@ -123,6 +123,19 @@ describe("an agent's conversation that can't be opened again", () => {
   });
 });
 
+describe("the conversation as MOSS keeps it", () => {
+  const turn = (user: string, agent: string) => [{ type: "input", input: { from: "user", text: user } }, { type: "driver", event: { type: "agent_text", text: agent } }, { type: "turn_ended", end: { reason: "end_turn" } }] as unknown as SessionRecord[];
+  test("is given whole where it fits, else its last messages; none is none", () => {
+    expect(keptConversation([])).toBeUndefined();
+    const short = keptConversation([...turn("my project is Harbour", "noted"), ...turn("go on", "done")])!;
+    expect(short.split("\n\n").slice(1)).toEqual(["User: my project is Harbour", "You: noted", "User: go on", "You: done", "The user's new message:"]);
+    const long = keptConversation(Array.from({ length: 40 }, (_, n) => turn(`question ${n}`, "x".repeat(9_000))).flat())!;
+    expect(long.length).toBeLessThan(62_000);
+    expect(long).toContain("its last 14 messages");
+    expect([long.includes("question 39"), long.includes("question 2:"), long.includes("[cut]")]).toEqual([true, false, true]);
+  });
+});
+
 describe("whether the agent has spoken on a saved session, by the session's record", () => {
   const rec = (event: { type: string; [k: string]: unknown }) => ({ type: "driver", event } as unknown as SessionRecord);
   const up = (agentSessionId: string) => rec({ type: "agent_started", agentSessionId });
@@ -180,5 +193,26 @@ describeWithEmbeddedRuntime("MOSS's coding agent whose saved session another liv
     expect(kept()).toHaveLength(1);
     const transcript = readFileSync(kept()[0]!, "utf8");
     expect([transcript.includes("hello"), transcript.includes("and now?")]).toEqual([true, true]);
+  });
+
+  test("its saved session is gone: the person is told once, and it goes on from the conversation as MOSS keeps it", async () => {
+    const w: World = (world = new World({ bridgeServerName: "moss_testbridge", extraBackends: (wire) => [code(() => w)(wire as never)] }));
+    const id = await start(w, "my project is Harbour", MOSS_CODE_ID, MODEL);
+    await waitFor(() => ends(w.host, id).length === 1, "the first turn");
+    const kept = () => (readdirSync(w.mossHome, { recursive: true }) as string[]).filter((f) => /[\\/]projects[\\/].*[0-9a-f-]{36}\.jsonl$/.test(`/${f}`)).map((f) => join(w.mossHome, f));
+    const history = w.host.history(id);
+    const { host } = await restarted(w, id, code(() => w), history);
+    for (const f of kept()) rmSync(f);
+    const base = ends(host, id).length;
+    await send(host, id, "what is it called?");
+    await waitFor(() => ends(host, id).length === base + 1, "the next turn");
+    await send(host, id, "thanks");
+    await waitFor(() => ends(host, id).length === base + 2, "the turn after it");
+    expect(ends(host, id).slice(base).map((e) => e.reason)).toEqual(["end_turn", "end_turn"]);
+    const notices = host.history(id).flatMap((r) => (r.type === "driver" && r.event.type === "agent_notice" ? [(r.event as { text?: string }).text] : []));
+    expect(notices).toEqual([MEMORY_GONE]);
+    const transcript = readFileSync(kept()[0]!, "utf8");
+    expect(transcript.split("User: my project is Harbour")).toHaveLength(2);
+    expect(readAgentRecord(w.mossHome, id)!.first).toBeUndefined();
   });
 });
