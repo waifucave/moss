@@ -673,9 +673,9 @@ internal fun SettingEntryRow(
                                     current,
                                     MossType.body,
                                     c.secondary,
-                                    maxLines = 2,
+                                    maxLines = if (largeText) 8 else 2,
                                     textAlign = if (largeText) TextAlign.Start else TextAlign.End,
-                                    modifier = Modifier.widthIn(max = 200.dp),
+                                    modifier = if (largeText) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = 200.dp),
                                 )
                                 if (editable) {
                                     Icon(
@@ -1052,9 +1052,10 @@ internal fun FadingMenuTrigger(
             currentTitle,
             MossType.body,
             c.secondary,
-            maxLines = 2,
+            // Large text has the row to itself: a choice is read to its end.
+            maxLines = if (largeText) 8 else 2,
             textAlign = if (largeText) TextAlign.Start else TextAlign.End,
-            modifier = Modifier.widthIn(max = 200.dp),
+            modifier = if (largeText) Modifier.weight(1f, fill = false) else Modifier.widthIn(max = 200.dp),
         )
         Icon(
             MossIcon.ChevronsVertical.vector,

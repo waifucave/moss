@@ -261,7 +261,9 @@ internal fun SheetSection(title: String, content: @Composable ColumnScope.() -> 
 @Composable
 internal fun SheetRow(title: String, detail: String?, selected: Boolean, tag: String, icon: ImageVector? = null, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null,
                       /** The widest level is drawn as a risk. */
-                      risk: Boolean = false, onClick: () -> Unit) {
+                      risk: Boolean = false,
+                      /** A press gives this one to what the sheet is about. */
+                      adds: Boolean = false, onClick: () -> Unit) {
     val c = MossTheme.colors
     val ink = if (risk) c.waitingText else c.text
     Row(
@@ -278,6 +280,7 @@ internal fun SheetRow(title: String, detail: String?, selected: Boolean, tag: St
             if (detail != null) Text(detail, style = MossType.line, color = if (risk) ink else c.secondary)
         }
         if (selected) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.padding(start = 8.dp).size(22.dp))
+        if (adds) Icon(MossIcon.Plus.vector, null, tint = c.secondary, modifier = Modifier.padding(start = 8.dp).size(20.dp))
     }
 }
 

@@ -5,6 +5,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -41,13 +42,18 @@ internal fun FoldersSheet(folders: () -> FoldersModel, close: () -> Unit) {
                 quiet("The $kind reads and changes the files in them. Removing one leaves the folder as it is.")
             }
             title("Add a folder on ${model.row.computer}")
-            if (model.offered.isNotEmpty()) SheetGroup {
+            SheetGroup {
                 model.offered.forEach { path ->
-                    SheetRow(Sealed.visible(FoldersModel.words(path)), null, false, "folder-add", MossIcon.Folder.vector, enabled = !model.busy) { scope.launch { model.add(path) } }
+                    SheetRow(Sealed.visible(FoldersModel.words(path)), null, false, "folder-add", MossIcon.Folder.vector, enabled = !model.busy, adds = true) { scope.launch { model.add(path) } }
                 }
+                // One more quiet row, to type a folder that isn't offered.
+                TextField(model.typed, { model.typed = it }, Modifier.fillMaxWidth().testTag("folder-path"), placeholder = { Text("Folder path") }, singleLine = true,
+                    textStyle = MossType.body,
+                    trailingIcon = { if (model.typed.isNotBlank()) TextButton({ scope.launch { model.addTyped() } }, enabled = !model.busy) { Text("Add", color = c.text) } },
+                    colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                        focusedPlaceholderColor = c.secondary, unfocusedPlaceholderColor = c.secondary, focusedTextColor = c.text, unfocusedTextColor = c.text, cursorColor = c.text))
             }
-            OutlinedTextField(model.typed, { model.typed = it }, Modifier.fillMaxWidth().testTag("folder-path"), label = { Text("Folder path") }, singleLine = true,
-                trailingIcon = { if (model.typed.isNotBlank()) TextButton({ scope.launch { model.addTyped() } }, enabled = !model.busy) { Text("Add", color = c.text) } })
             model.refused?.let { quiet(it, "folder-refused") }
         }
     }
