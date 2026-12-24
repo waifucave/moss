@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.Bot
 import com.waifucave.moss.phone.model.BotState
 import com.waifucave.moss.phone.model.ConnectionState
+import com.waifucave.moss.phone.model.SessionNest
 import com.waifucave.moss.phone.model.SessionRow
 import com.waifucave.moss.phone.vm.*
 import kotlinx.coroutines.launch
@@ -651,7 +652,7 @@ fun SessionsScreen(
     if (library && client != null) androidx.compose.ui.window.Dialog({ library = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         LibraryScreen(client) { library = false }
     }
-    val rows = model.rows.filter { it.bot == null && it.parent == null && (it.archived == true) == archived }.filter { row ->
+    val rows = model.rows.filter { it.isListed && (it.archived == true) == archived }.filter { row ->
         (environment == null || row.computer == environment) && (q.isEmpty() || listOf(row.title.orEmpty(), row.project, row.branch.orEmpty(), row.codingProject?.name.orEmpty()).any { it.contains(q, true) })
     }.sortedWith(compareByDescending<SessionRow> { it.pinned }.thenBy {
         when {
@@ -664,7 +665,8 @@ fun SessionsScreen(
     }.thenBy { if (newest) -it.updatedAt else it.updatedAt }.thenBy { it.id })
     val byFolder = order == "By folder" && !archived
     val projects = if (archived) emptyList() else projectGroups(rows)
-    val rest = if (archived) rows else rows.filter { it.codingProject == null }
+    val nest = SessionNest(if (archived) emptyList() else rows.filter { it.codingProject == null })
+    val rest = if (archived) rows else nest.tops
     val pinned = if (byFolder) rest.filter { it.pinned } else emptyList()
     val chats = if (byFolder) rest.filter { it.chat && !it.pinned } else emptyList()
     val groups = if (byFolder) rest.filterNot { it.pinned || it.chat }.groupBy { it.computer to it.root }.values.toList() else listOf(rest)
@@ -735,7 +737,7 @@ fun SessionsScreen(
                             if (restoreFailed) item { Text("Couldn’t restore the session. Try again.", color = c.destructive, modifier = Modifier.padding(SIDE)) }
                             if (pinned.isNotEmpty()) {
                                 item { GroupHeading("Pinned", Modifier.padding(start = SIDE, top = 12.dp)) }
-                                items(pinned, key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession) { scope.launch { drawer.close() }; onOpen(s) } }
+                                items(nest.opened(pinned), key = { it.id }) { s -> SessionListRow(s, false, s.id in waiting, bar, s.id == selectedSession, nest.depth(s)) { scope.launch { drawer.close() }; onOpen(s) } }
                             }
                             if (byFolder && q.isEmpty() && client != null) item("library") {
                                 Row(Modifier.fillMaxWidth().clickable { library = true }.testTag("open-library").padding(horizontal = SIDE).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -787,8 +789,8 @@ fun SessionsScreen(
                                         }
                                     }
                                 }
-                                items(group, key = { it.id }) { s ->
-                                    SessionListRow(s, byFolder, s.id in waiting, if (archived) null else bar, s.id == selectedSession) {
+                                items(if (archived) group else nest.opened(group), key = { it.id }) { s ->
+                                    SessionListRow(s, byFolder, s.id in waiting, if (archived) null else bar, s.id == selectedSession, nest.depth(s)) {
                                         if (!archived) { scope.launch { drawer.close() }; onOpen(s) }
                                         else if (!restoring) scope.launch {
                                             restoring = true
@@ -839,7 +841,7 @@ internal fun SessionMark(badge: SessionBadge) {
 }
 
 @Composable
-private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, bar: TabBarModel?, current: Boolean, onOpen: () -> Unit) {
+private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, bar: TabBarModel?, current: Boolean, depth: Int = 0, onOpen: () -> Unit) {
     val c = MossTheme.colors
     var menu by remember { mutableStateOf(false) }
     val onBar = bar?.isOnBar(s.id) == true
@@ -859,7 +861,7 @@ private fun SessionListRow(s: SessionRow, grouped: Boolean, waiting: Boolean, ba
                 role = Role.Button
                 if (bar != null && (onBar || !bar.isFull)) customActions = listOf(CustomAccessibilityAction(barLabel) { barToggle(); true })
             }
-            .heightIn(min = 50.dp).padding(start = if (grouped) 56.dp else SIDE, end = SIDE, top = 10.dp, bottom = 10.dp),
+            .heightIn(min = 50.dp).padding(start = (if (grouped) 56.dp else SIDE) + 20.dp * depth.coerceAtMost(4), end = SIDE, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FadingText(title, MossType.body, c.text, maxLines = if (largeText()) 3 else 1, modifier = Modifier.weight(1f).testTag("name"))

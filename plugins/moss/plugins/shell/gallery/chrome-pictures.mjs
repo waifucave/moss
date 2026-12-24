@@ -78,11 +78,15 @@ async function checkPortrait(page, theme) {
     .messages > * { visibility: hidden }
     .messages { background: repeating-linear-gradient(90deg, black 0 3px, white 3px 6px) }
   ` });
+  // The stripes stand for messages that passed under the name. A runner draws without graphics, where a blur lets a share of the sharp page through:
+  // MOSS says so to its page there, and the name is drawn plain (window.css). So it is measured as the app draws it on such a machine.
+  await page.evaluate(() => document.documentElement.toggleAttribute("data-opaque", true));
   const shot = async () => Promise.all(clip.map(async (c) => (await page.screenshot({ clip: c, animations: "disabled", caret: "hide" })).toString("base64")));
   const firsts = await shot();
   await style.evaluate(el => { el.textContent += ".messages { background-position: 3px 0 }"; });
   const seconds = await shot();
   await style.evaluate(el => el.remove());
+  await page.evaluate(() => document.documentElement.removeAttribute("data-opaque"));
   let worst = 0;
   for (let k = 0; k < clip.length; k++) {
     const first = firsts[k], second = seconds[k];

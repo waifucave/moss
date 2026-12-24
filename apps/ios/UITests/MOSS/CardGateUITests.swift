@@ -185,6 +185,13 @@ final class CardGateUITests: XCTestCase {
 
     func testTheProviderConsentCardDrawsItsProvider() throws {
         let app = launch(["-screen", "cards", "-scenario", "providerConsent"])
+        // A line behind the bell opens in place, and what the card knows beside its question stands behind Details (the design of 2026-12-24).
+        let line = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Use your stored key for Alpha?'")).firstMatch
+        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        line.tap()
+        let details = app.buttons["Details"].firstMatch
+        XCTAssertTrue(details.waitForExistence(timeout: 10))
+        details.tap()
         XCTAssertTrue(app.staticTexts["Site"].waitForExistence(timeout: 10), "the host field is drawn with the desktop's label")
         XCTAssertTrue(app.staticTexts["fireworks"].exists, "the provider whose stored key is used is on screen")
         XCTAssertTrue(app.staticTexts["From"].exists)
@@ -325,6 +332,22 @@ final class CardGateUITests: XCTestCase {
         XCTAssertTrue(deny.waitForNonExistence(timeout: 10))
         sleep(1)
         XCTAssertTrue(bar.textViews.firstMatch.exists || bar.textFields.firstMatch.exists, "answered: the field is back")
+    }
+
+    /// The conversation opened to write in, with a draft, while a card waits: the card has the field's place, whole and ready to be answered, and the draft
+    /// is in the field once it was.
+    func testACardIsReadyWhenTheConversationOpensToWriteIn() throws {
+        let app = launch(["-screen", "conversation", "-open", "alpha", "-focus", "-draft", "Could you also write up what changed this week"])
+        let deny = app.buttons["Deny"].firstMatch, allow = app.buttons["Allow"].firstMatch, bar = app.descendants(matching: .any)["chrome-composer"].firstMatch
+        XCTAssertTrue(deny.waitForExistence(timeout: 30))
+        sleep(4)
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Scroll up to the top'")).firstMatch.exists, "it is in sight whole")
+        XCTAssertTrue(allow.isEnabled); XCTAssertTrue(deny.isHittable)
+        deny.tap()
+        XCTAssertTrue(deny.waitForNonExistence(timeout: 10))
+        sleep(1)
+        let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
+        XCTAssertTrue((field.value as? String ?? "").hasPrefix("Could you also write up"), "the draft is there: \(field.value ?? "")")
     }
 
     /// Reading further up: the keyboard takes nobody to the end. (In a chat no card waits in: a card has the field's place.)

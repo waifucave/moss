@@ -12,7 +12,7 @@ import type { AgentOffers } from "../agents/manager";
 import type { RoutineEngine } from "../routines/engine";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { realpath } from "node:fs/promises";
+import { open, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { z } from "zod";
 import { SIDE_CHATS_FEATURE, KEPT_FILE_MAX, REPLY_FILE_SEND_MAX, STAGE_FILE_CHUNK_BYTES,
@@ -33,15 +33,15 @@ import { isShownEarlierSeq } from "../sessions/earlier-shown";
 import { conversationPage } from "../sessions/conversation-page";
 import { TurnSteps } from "./turn-steps";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
-import { listedFile, fetchReplyChunk, openReplyFile, type ReplyFileDoorDeps } from "../sessions/reply-file-door";
+import { checkedLocal, listedFile, fetchReplyChunk, openReplyFile, osOpen, type ReplyFileDoorDeps } from "../sessions/reply-file-door";
 import type { KeptFiles } from "../sessions/kept-files";
-import { findAttached, findFile, namedFilesDeps, openNamed, pieceOf, type Found, type Named, type NamedFilesDeps } from "../sessions/named-files";
+import { fetchFile, findAttached, findFile, namedFilesDeps, openNamed, pieceOf, type Found, type Named, type NamedFilesDeps } from "../sessions/named-files";
 import { botHome, type HomeReads } from "./home-files";
 import { listMemory, readMemory } from "./memory";
 import { botPaths } from "./paths";
 import { StagedImages } from "./staged-images";
 import { join } from "node:path";
-import { FileStager, sentRootOf, stageTargetOf, type StageLimits, type StageTarget } from "./staged-files";
+import { FileStager, refusedKind, sentRootOf, stageTargetOf, type StageLimits, type StageTarget } from "./staged-files";
 import { refuseWhileUpdating, type UpdateGateLike } from "./update-gate";
 import type { BotService } from "./service";
 import { ANSWER_MESSAGE_ID_PREFIX, reservedMessageIdWords, type BotQuestions } from "./questions";
@@ -832,6 +832,49 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       const session = bots.mainSession(bot);
       if (host.get(session)?.bot !== bot) throw new ContractError("refused", "This bot's conversation is unavailable.");
       return botHome(deps.home, bot, path, session, check);
+    }),
+
+    // For MOSS's main process: where a file its window shows is on this disk, or open it. The checks are `bot.home`'s and the reply-file door's.
+    [M.botFile.name]: handler(M.botFile, async ({ bot, file, action }, ctx) => {
+      const caller = requireUser(ctx, "open a bot's file");
+      const check = deps.homeReads;
+      if (caller.client !== "app" || !isLocal(caller) || !check) throw new ContractError("refused", "Bot files are unavailable here.");
+      if (!bots.has(bot)) throw new ContractError("not_found", "No such bot.");
+      const session = bots.mainSession(bot);
+      if (host.get(session)?.bot !== bot) throw new ContractError("refused", "This bot's conversation is unavailable.");
+      const opens = action === "open" || action === "reveal";
+      try {
+        if ("path" in file) {
+          if (!bots.botsRunHere().includes(bot)) throw new ContractError("refused", "Open the file where this bot runs.");
+          const { place } = await botHome(deps.home, bot, file.path, session, check, "place");
+          if (!opens) return { path: place };
+          // One that would run when it is opened is shown in its folder, as a path in a tool's row is.
+          const head = Buffer.alloc(16), h = await open(place, "r");
+          try { await h.read(head, 0, 16, 0); } finally { await h.close(); }
+          await (replyDoorDeps().open ?? osOpen)(place, action === "reveal" || refusedKind(place, head) !== undefined);
+          return {};
+        }
+        const { seq, n } = file, kept = isKept(session, seq, n);
+        if (opens) {
+          const r: Awaited<ReturnType<typeof openNamed>> = kept ? await openNamed(namedDeps(true), session, { seq, n }, action) : await openReplyFile(replyDoorDeps(), session, seq, n, action);
+          return r.why !== undefined ? { why: r.why } : r.exists === false ? { why: `${r.name} isn't there any more.` } : {};
+        }
+        if (kept) {
+          const d = namedDeps(true), f = await findFile(d, session, { seq, n });
+          if (f === undefined) return { why: "The file isn't there any more." };
+          if ("path" in f) return { path: f.path };
+          if (action === "near" && ("computer" in f || "on" in f.kept)) return {};
+          return { path: await fetchFile(d, session, { seq, n }, f) };
+        }
+        const entry = listedFile(replyDoorDeps(), session, seq, n);
+        if (entry === undefined) throw new ContractError("not_found", "no file is listed there");
+        const path = await checkedLocal(replyDoorDeps(), session, entry);
+        return (await stat(path).catch(() => undefined))?.isFile() === true ? { path } : { why: `${entry.name} isn't there any more.` };
+      } catch (err) {
+        if (!(err instanceof ContractError)) throw new ContractError("refused", "The file couldn't be opened here.");
+        if (err.code !== "refused" && err.code !== "computer_offline" && err.code !== "not_found") throw err;
+        return { why: err.message.slice(0, 500) };
+      }
     }),
 
     [M.memoryList.name]: handler(M.memoryList, async ({ bot }): Promise<{ entries: MemoryEntry[] }> => {

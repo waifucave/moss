@@ -649,6 +649,10 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         say(bot, { type: "user_message", answersQuestion: params.callId, text: params.skipped === true ? `I skipped your question "${q}". Carry on without an answer.` : `My answer to your question "${q}": ${pick}` });
         return { ok: true };
       }
+      case "bot.file": {
+        const file = (params.file ?? {}) as { n?: number; path?: string };
+        return { ...(params.action === "place" || params.action === "near" ? { path: `/shown/${file.path ?? `file-${file.n}`}` } : {}), ...(file.n === undefined ? {} : files.get(file.n)) };
+      }
       case "session.replyFileOpen":
         return { name: "file", exists: true, ...files.get(Number(params.n)) };
       case "session.interrupt":

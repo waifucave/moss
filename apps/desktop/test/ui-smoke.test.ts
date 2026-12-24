@@ -23,7 +23,7 @@ const enabled = ci || (localElectron !== undefined && localElectron !== "");
 const version = (JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { version: string }).version;
 const exe = process.platform === "win32" ? ".exe" : "";
 
-interface Frame { origin: string; node: boolean; bridge: string; shell: boolean; sidebar: boolean; conversation: boolean; composer: boolean; frames: number; accent: string; insetTop: string; sheets: number; themed: string; text: string; url: string; osPid: number; sandboxed: boolean | null }
+interface Frame { origin: string; node: boolean; bridge: string; shell: boolean; sidebar: boolean; conversation: boolean; composer: boolean; frames: number; accent: string; insetTop: string; sheets: number; themed: string; bar?: { opaque: boolean; blur: string }; text: string; url: string; osPid: number; sandboxed: boolean | null }
 interface Smoke { ok: boolean; frames: Frame[]; [key: string]: unknown }
 
 let work: string;
@@ -344,6 +344,15 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     expect(r.facts!.mounts).toMatchObject({ root: 4, frame: 4 });
     expectBothStopped(r);
     expectQuiet(r);
+  }, 120_000);
+
+  test("drawn without graphics, the window's bar is opaque: a blur would let the sharp page through there", () => {
+    const r = smoke(electron(), [root, "--disable-gpu"], "default", { MOSS_SMOKE_WAIT_MOUNTS: "root:4,frame:4" });
+    const shell = expectShell(r);
+    console.log(`bar without graphics (${process.platform}): Chromium says ${String(r.facts!.drawing)}; ${JSON.stringify(shell.bar)}`);
+    expect(String(r.facts!.drawing)).not.toStartWith("enabled");
+    expect(shell.bar).toEqual({ opaque: true, blur: "none" });
+    expectBothStopped(r);
   }, 120_000);
 
   test("a third-party part renders in a layer of its own, in its own process, themed by its tab; surfaces and menus go through the core", () => {

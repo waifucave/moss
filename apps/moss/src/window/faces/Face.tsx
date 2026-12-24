@@ -12,7 +12,8 @@ export { faceMotion };
 export const ACTIVE_FPS = 24;
 faceMotion.activeFps = ACTIVE_FPS;
 // A bot that thinks or works moves slowly, for minutes, over the soft edge of its conversation: half the pictures, and nobody sees a difference.
-faceMotion.steadyFps = ACTIVE_FPS / 2;
+export const STEADY_FPS = ACTIVE_FPS / 2;
+faceMotion.steadyFps = STEADY_FPS;
 
 export function Face(props: { name: string; face?: BotFace; mood: Mood; size: number; /** Its longest side, for faces in one column. */ body?: number; surface?: "list" | "page" | "header" }) {
   return <FaceCanvas {...props} />;

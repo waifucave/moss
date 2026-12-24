@@ -73,7 +73,7 @@ import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
 import { ContractError, isContractError } from "../contracts/common";
 import { secretReadPlaces, type Fence, type SandboxPolicy } from "../contracts/fence";
-import { prepareMemberFiles, projectRootsOffLoop } from "../runtime-sdk/project-keys";
+import { prepareMemberFiles, ProjectKeysRefusal, projectRootsOffLoop } from "../runtime-sdk/project-keys";
 import { RESUMABLE_STOP_REASONS, type SessionSpec, type SessionDriver, type SessionHost, type TurnInput } from "../contracts/session-host";
 import type { Tree } from "../contracts/tree";
 import type { AcpStartSpec, AgentWire } from "./backend";
@@ -115,7 +115,7 @@ import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remot
 import type { StallWatchdog } from "./watchdog";
 import { StepTimer } from "./start-timing";
 import { sessionKept } from "../runtime-sdk/session-kept";
-import { failedToOpen, heardInLog, keptConversation, MEMORY_BACK, MEMORY_GONE, MEMORY_GONE_EMPTY, NOT_OPENED_AGAIN, NOT_STARTED, placeTaken } from "./heard";
+import { failedToOpen, heardInLog, keptConversation, MEMORY_BACK, MEMORY_GONE, MEMORY_GONE_EMPTY, NOT_OPENED_AGAIN, NOT_STARTED, goesAlone, placeTaken, unreadInputs } from "./heard";
 import { RESERVED_BACKEND_IDS } from "./plugin-backends";
 import { secretPlaceOf } from "../fence/secret-reads";
 import { homeTreePath, sessionScratchDir } from "../bots/paths";
@@ -393,7 +393,7 @@ type AtRest = Pick<Entry, "id" | "backend" | "daemon" | "bot" | "model" | "said"
 /** The turn a session is in: who started it, and with what. */
 export interface SessionTurn { origin(): TurnOrigin; started?: TurnInput }
 
-interface Entry {
+interface Entry extends ReadState {
   /** What started its turn. */
   began?: TurnInput;
   /** What fills its context, as its agent last said it. */
@@ -490,7 +490,10 @@ export interface PeerHostedAgent {
 }
 
 /** An agent this computer's bot placed on another computer (A's side of remote.ts): its session is in this host. */
-export interface RemoteAgentEntry {
+/** Whether an agent has read all that was sent to its session (`#withUnread`); not known until the session's record was looked through once. */
+interface ReadState { allRead?: boolean }
+
+export interface RemoteAgentEntry extends ReadState {
   id: string;
   computer: string;
   device: string;
@@ -833,6 +836,7 @@ export class AgentManager {
       else await mkdir(folder, { recursive: true, mode: 0o700 });
       return await realpath(folder);
     } catch (err) {
+      if (err instanceof ProjectKeysRefusal) throw err; // The start would only wait for the same again.
       this.#o.log?.(`[agents] ${e.id}: no memory folder: ${err instanceof Error ? err.message : String(err)}`);
       return undefined;
     }
@@ -985,10 +989,14 @@ export class AgentManager {
     return root;
   }
 
+  /** The agents that list the conversations they had outside MOSS. */
+  outsideBackends() {
+    return this.#o.backends().filter(b => b.userStartable !== false && b.quirks.placement === "local" && b.quirks.sessions.list && b.quirks.sessions.load.supported && b.listExternal !== undefined);
+  }
+
   async listOutside(backendId: string) {
-    const backend = this.#o.backends().find(b => b.id === backendId && b.userStartable !== false);
-    if (!backend || backend.quirks.placement !== "local" || !backend.quirks.sessions.list || !backend.quirks.sessions.load.supported ||
-        !backend.listExternal) {
+    const backend = this.outsideBackends().find(b => b.id === backendId);
+    if (!backend?.listExternal) {
       throw new ContractError("refused", "This agent cannot list saved sessions.");
     }
     const sessionId = "listing_" + randomUUID();
@@ -1346,7 +1354,7 @@ export class AgentManager {
       transcript: new AgentTranscript(this.#o.home, id, daemon.bot, undefined, { prepared: preparing }),
       record, daemon,
       driver: undefined as unknown as RemoteAgentEntry["driver"],
-      promptOf: (input) => promptOf(input, (id) => this.#o.host.get(id)?.title),
+      promptOf: (input) => this.#withUnread(id, r, input, (i) => promptOf(i, (s) => this.#o.host.get(s)?.title)),
       started: (agentSessionId) => {
         if (r.daemon.agentSessionId === agentSessionId) return;
         const { heard: _of, gaveUp: _older, ...before } = r.daemon;
@@ -1931,7 +1939,8 @@ export class AgentManager {
         if (root !== undefined) await this.points?.keep(id, root, this.#personText(entry, input) ?? "");
         const there = picturesHere(this.#o.home, id, this.#peerPrompt(input));
         const command = this.#isCommand(entry, input);
-        const asked = there ?? await promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), command ? undefined : deviceLineOf(this.#o, id, input));
+        const own = (i: TurnInput, line?: string) => promptOf(i, (s) => this.#o.host.get(s)?.title, (path) => this.#hostPathOf(path), line);
+        const asked = there ?? await this.#withUnread(id, entry, input, (i) => own(i, i !== input || command ? undefined : deviceLineOf(this.#o, id, i)));
         // Only for what the agent began on its own: what follows waits for the next message.
         if (input.from === "task" && input.task === LATE_RESULT_TASK) return asked;
         const prompt = entry.daemon.first === undefined ? asked : { ...asked, text: `${entry.daemon.first}\n\n${asked.text}` };
@@ -2377,6 +2386,9 @@ export class AgentManager {
     } catch (err) {
       this.#o.log?.(`[agents] ${e.id}: ${e.backend.id} ${reattach === undefined ? "didn't start" : "couldn't open its saved session"}: ${(err instanceof Error ? err.message : String(err)).replace(/\s+/g, " ").slice(0, 500)}`);
       const own = (e.backend as { inProcess?: boolean }).inProcess === true;
+      e.allRead = false;
+      // Its folder's roots, that no thread answered for in time (the reason is in the log): the saved session, if there is one, wasn't touched.
+      if (err instanceof ProjectKeysRefusal) throw new ContractError("failed", reattach === undefined ? NOT_STARTED : NOT_OPENED_AGAIN, { waited: true });
       if (!failedToOpen(err)) throw err;
       // MOSS's own agent: a plain sentence, the runtime's reason is in the log. Another maker's says itself what is wrong with it.
       if (reattach === undefined || this.#reattachOf(e, reattach.agentSessionId) === undefined) throw own && reattach === undefined ? new ContractError("failed", NOT_STARTED) : err;
@@ -3760,9 +3772,24 @@ export class AgentManager {
     if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
   }
 
-  /** The conversation as this computer keeps it (`keptConversation`). */
+  /** The conversation as this computer keeps it (`keptConversation`), without what no agent has read: that goes with the next prompt. */
   keptOf(id: string, after?: string): string | undefined {
-    try { return keptConversation(this.#o.host.history(id), after); } catch { return undefined; }
+    try {
+      const records = this.#o.host.history(id), unread = new Set<unknown>(unreadInputs(records));
+      return keptConversation(unread.size === 0 ? records : records.filter((r) => r.type !== "input" || !unread.has(r.input)), after);
+    } catch { return undefined; }
+  }
+
+  /** The prompt of `input`, and before it what was sent while the agent couldn't be started, with its pictures. The environment that keeps the
+   *  session makes the prompt, wherever the agent runs, so an agent on another one gets the same. */
+  async #withUnread(id: string, e: ReadState, input: TurnInput, promptFor: (input: TurnInput) => Promise<{ text: string; images?: PromptPicture[] }>): Promise<{ text: string; images?: PromptPicture[] }> {
+    const asked = await promptFor(input);
+    if (e.allRead === true || goesAlone(input)) return asked;
+    let missed: ReturnType<typeof unreadInputs>;
+    try { missed = unreadInputs(this.#o.host.history(id), input); } catch { return asked; }
+    // (Looked at again at the next prompt otherwise: this one may not reach the agent either.)
+    if (missed.length === 0) e.allRead = true;
+    return missed.length === 0 ? asked : withEarlier(asked, await Promise.all(missed.map(promptFor)));
   }
 
   /** What an agent run here for another computer is owed of the conversation, asked of that one before the next prompt. */
@@ -3944,6 +3971,34 @@ const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "imag
 
 /** What a session input says to the agent: a message from its bot is its next prompt as written (§9.3); another session's is
  *  framed as that session's (`titleOf` gives its title), never as the user's words (§9.5). */
+/** What goes along of messages the agent hasn't read, the newest first to have room: pictures and words. */
+const EARLIER_PICTURES = 20, EARLIER_PICTURE_CHARS = 16 * 1024 * 1024, EARLIER_CHARS = 60_000;
+
+/** `asked` with the messages before it that no agent read. Each message counts its pictures from 1, so the earlier ones' get numbers after this one's. */
+export function withEarlier(asked: { text: string; images?: PromptPicture[] }, earlier: readonly { text: string; images?: PromptPicture[] }[]): { text: string; images?: PromptPicture[] } {
+  let next = Math.max(0, ...(asked.images ?? []).map((i) => i.n ?? 0), ...[...asked.text.matchAll(/\[Image #(\d+)/g)].map((m) => Number(m[1])));
+  let room = EARLIER_CHARS, pictureRoom = EARLIER_PICTURE_CHARS, left = 0;
+  const said: string[] = [], pictures: PromptPicture[] = [];
+  for (const m of [...earlier].reverse()) {
+    if (left > 0 || (room -= m.text.length) < 0) { left++; continue; }
+    const as = new Map<string, number>();
+    const numbered = (n: string): number => as.get(n) ?? (as.set(n, ++next), next);
+    let text = m.text.replace(/\[Image #(\d+)/g, (_, n: string) => `[Image #${numbered(n)}`);
+    for (const picture of m.images ?? []) {
+      const n = numbered(String(picture.n ?? `at ${pictures.length}`));
+      if (pictures.length === EARLIER_PICTURES || picture.data.length > pictureRoom) text += `\n[Image #${n} is too much to send again with this message; ask for it if you need it.]`;
+      else {
+        pictureRoom -= picture.data.length;
+        pictures.push({ ...picture, n });
+      }
+    }
+    said.unshift(text);
+  }
+  const head = `You couldn't be started when ${earlier.length === 1 ? "this message came, so nobody has read it" : "these messages came, so nobody has read them"} yet:${left === 0 ? "" : ` (${left} before ${earlier.length - left === 1 ? "it" : "them"} left out for length; ask the person what ${left === 1 ? "it" : "they"} said if you need it)`}`;
+  const images = [...pictures, ...(asked.images ?? [])];
+  return { ...asked, text: [head, ...said, "And now:", asked.text].join("\n\n"), ...(images.length === 0 ? {} : { images }) };
+}
+
 export async function promptOf(input: TurnInput, titleOf?: (session: string) => string | undefined, filePath: (path: string) => string = (p) => p, deviceLine?: string): Promise<{ text: string; images?: PromptPicture[] }> {
   switch (input.from) {
     case "user": {

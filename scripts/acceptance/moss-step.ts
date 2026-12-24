@@ -993,6 +993,8 @@ async function archiveRow(s: UnitState): Promise<string> {
   const archived = (await s.c.request<{ bots: { id: string }[] }>("bot.archived", {})).bots;
   if (!archived.some((b) => b.id === id)) s.x.fail(`${id} isn't in bot.archived`);
   if ((await records(s.c)).some((b) => b.id === id)) s.x.fail(`${id} is still a record after the archive`);
+  // The strip on the right, whose last sign led to it, stands in the bots' place until it is closed.
+  await closeDialogs(s);
   // Settings' Archived bots, then Bring back.
   await s.w.click("[data-person]");
   await s.w.click(".list__bottom .nav-item.account");

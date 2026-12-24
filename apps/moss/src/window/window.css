@@ -791,7 +791,9 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .soft-edge > i:nth-child(2) { backdrop-filter: blur(16px); opacity: var(--wide); mask-image: linear-gradient(var(--in), transparent 8px, rgb(0 0 0 / 25%) 36px, rgb(0 0 0 / 58%) 60px, rgb(0 0 0 / 94%) 90px, black 110px); }
 .soft-edge::after { opacity: var(--pale); background: linear-gradient(var(--in), transparent, color-mix(in srgb, var(--bg) 8%, transparent) 10px, color-mix(in srgb, var(--bg) 38%, transparent) 36px, color-mix(in srgb, var(--bg) 70%, transparent) 60px, color-mix(in srgb, var(--bg) 95%, transparent) 90px, var(--bg) 110px); }
 .conversation:has(.card) > .soft-edge, .messages[data-at-start] ~ .soft-edge--top, .messages[data-at-end] ~ .soft-edge--foot { display: none; }
+/* Only its room is used here. A blur that is only hidden is still worked out with each picture of a face, so it has none. */
 .conversation[data-floating] > .cl-conversation-edge { visibility: hidden; }
+.conversation[data-floating] > .cl-conversation-edge::before, .conversation[data-floating] > .cl-conversation-edge::after { content: none; }
 .conversation[data-floating] > .composer { z-index: 2; }
 /* A tall permission card reaches the open notifications: they lie over it. */
 .conversation[data-floating] > .conversation__head:has(.bell__list) { z-index: 3; }
@@ -941,6 +943,8 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .side__files [data-bot-home] button:hover { background: var(--hover); }
 .side__files [data-bot-home] > p { margin: 0; padding: 4px 8px; color: var(--muted); font-size: 14px; }
 .side__files [data-bot-home] > pre { margin: 0; padding: 4px 8px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.side__files h3.side__bot { display: flex; align-items: center; gap: 8px; padding: 14px 8px 4px 18px; font-size: 15px; font-weight: 400; } .side__files > section:first-child > .side__bot { padding-top: 4px; }
+.side__files > section > .side__list { padding-bottom: 0; overflow: visible; }
 .side__list button:hover { background: var(--hover); }
 .side__list button > svg:last-child { flex: none; color: var(--muted); }
 .side__list .found__icon { overflow: hidden; }
@@ -1142,3 +1146,14 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
   .conversation[data-floating]:not(:has(.card)) .conversation__capsule, .round-button, .jump, .conversation[data-floating] .composer__box { background: var(--surface); backdrop-filter: none; box-shadow: none; outline: 1px solid var(--muted); }
   .composer__box[data-asking]::before { background: var(--surface); backdrop-filter: none; }
 }
+
+/* Drawn without graphics (the preload's `data-opaque`): a wide blur then lets a share of the sharp page through, so what lies under a bar could be read.
+   What is glass is the plain surface, and the soft edges only pale. */
+:root[data-opaque] :is(.conversation:not([data-floating]), .page):not(:has(.card)) > :is(.conversation__head, .page__head), :root[data-opaque] .panel__head {
+  background: var(--cl-solid, var(--surface));
+  backdrop-filter: none;
+  will-change: auto;
+}
+:root[data-opaque] :is(.conversation[data-floating]:not(:has(.card)) .conversation__capsule, .round-button, .jump, .conversation[data-floating] .composer__box) { background: var(--surface); backdrop-filter: none; will-change: auto; }
+:root[data-opaque] .composer__box[data-asking]::before { background: var(--surface); backdrop-filter: none; }
+:root[data-opaque] .soft-edge > i { backdrop-filter: none; }

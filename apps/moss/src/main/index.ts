@@ -20,7 +20,7 @@ import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/r
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
-import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { installGpuGuard, nodeGpuFiles, watchDrawing } from "@waifucave/moss-app-release/gpu-guard";
 import { visibleOnXvfb, xServerNow } from "@waifucave/moss-app-release/xvfb-visible";
 import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
@@ -39,7 +39,8 @@ import { MossEngine, routineEditOf } from "./engine";
 import { BotTabTakeOver } from "./take-over";
 import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
-import { PickedAttachments, STORE_FILES_MAX } from "./attachments";
+import { PickedAttachments, STORE_FILES_MAX, type Taken } from "./attachments";
+import { DragsOut, fileNameOf } from "./shown-files";
 import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import type { BotEdit, ShowWhat } from "../shared/view";
@@ -159,6 +160,8 @@ if ((typeof __MOSS_TEST_BUILD__ === "string")) {
 // A GPU that keeps dying must not end in Chromium's "GPU process isn't usable. Goodbye.": after two unexpected GPU exits in a run the next start
 // draws in software (before `ready`); the flag clears itself (packages/app-release/src/gpu-guard.ts). Nothing is shown.
 const gpuGuard = installGpuGuard(app, nodeGpuFiles, (l) => console.log(`moss: ${l}`));
+// Told to its page and to every open window: bars are opaque while there are no graphics to blur with.
+const drawnPlain = watchDrawing(app, (plain) => { for (const w of BrowserWindow.getAllWindows()) w.webContents.send("moss:opaque", plain); });
 if (headless) {
   // Nothing on the screen and no sound: no Dock icon, no window shown, every page muted.
   app.commandLine.appendSwitch("mute-audio");
@@ -666,7 +669,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
   });
   win.webContents.on("before-input-event", (event, input) => {
     if (panel && input.type === "keyDown" && input.key === "Escape") { event.preventDefault(); menuPanel?.close(); return; }
-    if (runAppShortcut(input, process.platform, { quit: () => app.quit(), closeWindow: () => win.close(), settings: showSettings })) { event.preventDefault(); return; }
+    if (runAppShortcut(input, process.platform, { quit: () => app.quit(), closeWindow: () => { if (!panel && fileInFront) win.webContents.send("moss:close-file"); else win.close(); }, settings: showSettings })) { event.preventDefault(); return; }
     if (isTalkKey(input) || (talk.holding && input.type === "keyUp" && input.code === "Space")) {
       // The talk key belongs to MOSS's main process: it reads the key here and never prevents it (Chromium would then drop
       // the key's release, and the hold would never end); the preload keeps it from every page (preload.ts).
@@ -826,6 +829,19 @@ function fromPage(event: IpcMainEvent | IpcMainInvokeEvent): BrowserWindow | und
 
 /** What the person picked or dropped for the composer, by id, until sent, removed or its composer goes (attachments.ts). */
 const attachments = new PickedAttachments();
+/** A file's tab is in front of the chat (the window says so): W closes it, not the window. */
+let fileInFront = false;
+const dragsOut = new DragsOut<Electron.NativeImage>({
+  place: async (bot, file) => (await engine.placeOf(bot, file, true)).path,
+  icon: (path) => app.getFileIcon(path, { size: "normal" }),
+  copies: process.platform === "darwin",
+  temp: () => app.getPath("temp"),
+});
+app.on?.("will-quit", () => dragsOut.end());
+/** Brings what main has for the message to a bot into its message box, unsent: the window opens that bot first. */
+function handTo(bot: string, items: readonly Taken[], why?: string): void {
+  mainWindow?.webContents.send("moss:handed", bot, items, why);
+}
 
 /** A table of at most four texts keyed by texts (an answer to a question, keyed by the question's own words), or null. */
 function textMap(v: unknown): Record<string, string> | null {
@@ -969,6 +985,7 @@ function wireBridge(): void {
   handle("moss:view", () => ({ ...engine.view(), localEnvironment, firstRun: guideProgress.current !== "finished", sharedSetup: guideProgress.shared, checkpoint: guideProgress.current }));
   handle("moss:guide-step", (_w, a) => { guideProgress.save(a.step); });
   // The page's start: what is behind it (sync, so its first paint is the right one). Only MOSS's own page is told.
+  ipcMain.on("moss:opaque", (event) => { event.returnValue = drawnPlain(); });
   ipcMain.on("moss:material", (event) => { event.returnValue = fromPage(event) !== undefined ? windowMaterial : "none"; });
   ipcMain.on(WINDOW_PAUSED_SYNC_CHANNEL, (event) => {
     const w = BrowserWindow.fromWebContents(event.sender);
@@ -995,6 +1012,15 @@ function wireBridge(): void {
     if (bot === undefined || (text === "" && images.length === 0 && files.length === 0)) return { ok: false, why: "Nothing to send." };
     const pressed = pressOf(w, "send");
     if (!pressed.ok) return { ok: false, why: writeRefusalWords(pressed) };
+    // The file in front goes along as an attached one does.
+    const about = fileNameOf(a.about);
+    if (about !== undefined) {
+      const at = await engine.placeOf(about.bot, about.file), along = at.path === undefined ? undefined : attachments.take(at.path);
+      if (along === undefined) return { ok: false, about: false, why: `“${about.name}” can’t go along now. Press Send again to send your words alone.` };
+      ids.push(along.id); fileIds.push(along.id);
+      const picture = attachments.images.get(along.id), paper = attachments.files.get(along.id);
+      if (picture !== undefined) images.push(picture); else if (paper !== undefined) files.push(paper);
+    }
     const r = await engine.send(bot, text === "" ? (files.length > 0 ? "(a file)" : "(a picture)") : text, randomUUID(), images.map((p) => ({ mediaType: p.mediaType, data: p.data })), files.map((f) => ({ path: f.path })));
     if (r.ok) {
       attachments.release([...ids, ...fileIds]);
@@ -1002,6 +1028,26 @@ function wireBridge(): void {
     }
     return r;
   });
+  // A file the window shows, for the message to a bot: got here if it lies elsewhere, then kept as a picked one is.
+  handle("moss:hand-file", async (_w, a) => {
+    const bot = str(a.bot, 64), f = fileNameOf(a.file);
+    if (bot === undefined || f === undefined) return;
+    const at = await engine.placeOf(f.bot, f.file), item = at.path === undefined ? undefined : attachments.take(at.path);
+    handTo(bot, item === undefined ? [] : [item], item === undefined ? `“${f.name}” can’t be attached now. ${at.why ?? ""}`.trim() : undefined);
+  });
+  handle("moss:open-shown", (w, a) => {
+    const f = fileNameOf(a.file), action = a.action === "open" || a.action === "reveal" ? a.action : undefined;
+    if (f === undefined || action === undefined || headless || !personPressed(w)) return { ok: false };
+    return engine.openShown(f.bot, f.file, action);
+  });
+  handle("moss:drag-out", (w, a) => {
+    if (headless) return false;
+    if (a.start !== true) return dragsOut.ready(a.file);
+    const out = dragsOut.start(a.file);
+    if (out !== undefined) w.webContents.startDrag(out);
+    return out !== undefined;
+  });
+  on("moss:file-in-front", (w, a) => { if (w === mainWindow) fileInFront = a.front === true; });
   handle("moss:pick-attachments", async (w) => {
     if (headless) return [];
     const panel = menuPanel?.window === w ? menuPanel : undefined;
@@ -1386,7 +1432,7 @@ function wireBridge(): void {
     if (!Array.isArray(a.ids) || a.ids.length > 64 || !a.ids.every(sessionKey)) return undefined;
     return engine.codingSessions(a.ids);
   });
-  handle("moss:bot-agents", (_w, a) => (typeof a.bot === "string" && a.bot.length <= 200 ? engine.botAgents(a.bot) : undefined));
+  handle("moss:bot-agents", (_w, a) => (a.bot === undefined || (typeof a.bot === "string" && a.bot.length <= 200) ? engine.botAgents(a.bot) : undefined));
   handle("moss:open-coding-session", (w, a) => {
     if (!sessionKey(a.id) || !personPressed(w) || headless) return false;
     return engine.openCodingSession(a.id);

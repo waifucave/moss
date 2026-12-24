@@ -514,7 +514,19 @@ describe("the sessions area's methods", () => {
     expect(await read("memory/MEMORY.md")).toEqual({ text: "Travel notes" });
     expect(await read("notes")).toEqual({ entries: [{ name: "trip.md", folder: false }] });
     expect(await read("notes/trip.md")).toEqual({ text: "Train at noon" });
+    // Where a file is, for MOSS's main process: the same files under the same rules, of any kind.
+    const place = (path: string) => call(M.botFile, { bot: "alpha", file: { path }, action: "place" });
+    writeFileSync(join(root, "notes/map.png"), Buffer.from([0x89, 0x50, 0, 1]));
+    expect((await fails(M.botHome, { bot: "alpha", path: "notes/map.png" })).code).toBeDefined();
+    expect(await place("notes/map.png")).toEqual({ path: join(realpathSync(root), "notes/map.png") });
+    expect(await place("notes/private.md")).toEqual({ why: "This file or folder is unavailable." });
+    expect(await place("notes")).toEqual({ why: "This file or folder is unavailable." });
+    expect(await place("../beta/notes.md")).toEqual({ why: "This file or folder is unavailable." });
+    expect((await fails(M.botFile, { bot: "alpha", file: { path: "notes/trip.md" }, action: "place" }, aPlugin)).code).toBe(MOSS_ERR.NOT_THE_USER);
+    expect([M.botFile.roles, M.botFile.windowOnly]).toEqual([["app"], true]);
+    rmSync(join(root, "notes/map.png"));
     blocked = true;
+    expect(await place("notes/trip.md")).toEqual({ why: "This file or folder is unavailable." });
     expect(await read("notes")).toEqual({ entries: [] });
     expect((await fails(M.botHome, { bot: "alpha", path: "notes/trip.md" })).code).toBe(ERR.NOT_FOUND);
     expect((await fails(M.botHome, { bot: "alpha", path: "" }, aPlugin)).code).toBe(MOSS_ERR.NOT_THE_USER);

@@ -65,8 +65,8 @@ export function App() {
     setPage({ bot: of });
   }, [tabs.front?.key]);
   /** Files on their way into a bot's message box: dropped on its face, or on the page. */
-  const [brought, setBrought] = useState<{ bot: string; items: Attached[] }>();
-  useEffect(() => bridge().onHanded?.((bot, items) => setBrought({ bot, items })), []);
+  const [brought, setBrought] = useState<{ bot: string; items: Attached[]; why?: string }>();
+  useEffect(() => bridge().onHanded?.((to, items, why) => { setPage({ bot: to }); setBrought({ bot: to, items, ...(why !== undefined ? { why } : {}) }); }), []);
   /** Another environment's screen, the side panel's Screen tab: one for the window, whichever bot is open. `computer`: the one asked for in Settings,
    *  `asked`: how often one was. */
   const [environment, setEnvironment] = useState<{ open: boolean; front: boolean; asked: number; computer?: string }>({ open: false, front: false, asked: 0 });
@@ -274,6 +274,7 @@ export function App() {
   });
   const openFile = useCallback((file: Attachment) => { if (MAC && botId !== undefined) tabs.open(sentFile(botId, file)); else setSide({ open: true, at: "files", file }); }, [botId, tabs.open]);
   const front = tabs.front;
+  useEffect(() => { bridge().fileInFront?.(front === undefined ? undefined : () => tabs.close(front.key)); }, [front, tabs.close]);
   // A bot that is opened is ready to be written to, unless the person is writing somewhere else.
   useEffect(() => {
     if (busy || botId === undefined || document.activeElement?.matches("input, textarea, select, iframe") === true) return;
@@ -310,7 +311,7 @@ export function App() {
         {front !== undefined ? <FilePage key={front.key} open={front} {...(bot !== undefined ? { corner } : {})} strip={strip} /> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? front !== undefined ? null : <PluginsPage strip={strip} />
           : bot !== undefined ? <>
-            <FilePreview.Provider value={openFile}><FilesOf.Provider value={bot.id}><Conversation onCustomize={() => setLook(bot.id)} away={front !== undefined} {...(front?.bot === bot.id ? { about: shownFile(front) } : {})} {...(brought?.bot === bot.id ? { brought: brought.items } : {})} onBrought={() => setBrought(undefined)} corner={corner}
+            <FilePreview.Provider value={openFile}><FilesOf.Provider value={bot.id}><Conversation onCustomize={() => setLook(bot.id)} away={front !== undefined} {...(front?.bot === bot.id ? { about: shownFile(front) } : {})} {...(brought?.bot === bot.id ? { brought } : {})} onBrought={() => setBrought(undefined)} corner={corner}
             pairing={pairing}
             {...(seek?.bot === bot.id ? { seek } : {})} onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
             () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} cards={inConversation} strip={strip} onVoiceSettings={() => setSettings({ section: "voice" })} panelOpen={side.open} onPanel={() => setSide((s) => ({ open: !s.open }))} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} /></FilesOf.Provider></FilePreview.Provider>
@@ -350,7 +351,7 @@ export function App() {
           <HostSlot host={environmentHost.current} />
         </aside>
       ) : null}
-      {bot !== undefined ? <SideStrip open={side.open} readAgain={panelCloses + (view.routinesRev ?? 0)} files={replyFiles?.bot === bot.id ? replyFiles.files : []} {...(side.file !== undefined ? { file: side.file } : {})} wide={side.wide === true} onFile={(file) => { if (file !== undefined && MAC) openFile(file); else setSide((s) => ({ ...s, file })); }} {...(MAC ? { onHomeFile: (path: string) => tabs.open(homeFile(bot.id, path)) } : {})} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
+      {bot !== undefined ? <SideStrip bots={view.bots} open={side.open} readAgain={panelCloses + (view.routinesRev ?? 0)} files={replyFiles?.bot === bot.id ? replyFiles.files : []} {...(side.file !== undefined ? { file: side.file } : {})} wide={side.wide === true} onFile={(file) => { if (file !== undefined && MAC) openFile(file); else setSide((s) => ({ ...s, file })); }} {...(MAC ? { onHomeFile: (path: string) => tabs.open(homeFile(bot.id, path)) } : {})} onWide={(wide) => setSide((s) => ({ ...s, wide }))} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onPlugin={(id) => setSettings({ section: "plugins", item: id })} onSettings={() => setBotPanel(bot.id)}
         environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }}
         onAt={(at) => { setSide((s) => ({ open: true, ...(at !== undefined ? { at, wide: s.wide } : {}) })); setEnvironment((e) => at === "environment" ? { ...e, open: true, front: true } : { open: false, front: false, asked: e.asked }); }} /> : null}
       {/* Settings and a bot's panel are dialogs over the window, as in MOSS Code. A card waiting in the window comes first: they step

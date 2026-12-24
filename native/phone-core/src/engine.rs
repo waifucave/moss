@@ -310,6 +310,12 @@ pub struct SessionRow {
     /// `SIDE_CHATS_FEATURE`.
     #[uniffi(default = None)]
     pub side_of: Option<String>,
+    /// The person put it somewhere in their list (`SessionView.under`): under the session `under` names, or at the top level with none. `false`: it stands
+    /// where it came from (`parent`).
+    #[uniffi(default = false)]
+    pub placed: bool,
+    #[uniffi(default = None)]
+    pub under: Option<String>,
     /// The last of its events (`seq`) the person has seen, on whichever device (`SessionView.seen`): what came after it is new.
     /// `None`: they never opened it, or an older engine, which doesn't keep it.
     #[uniffi(default = None)]
@@ -373,6 +379,8 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         project_id,
         project_name,
         side_of: raw_str(v, "sideOf").filter(|id| is_session_id(id)).map(str::to_string),
+        placed: v.get("under").is_some_and(|u| u.is_null() || u.as_str().is_some_and(is_session_id)),
+        under: raw_str(v, "under").filter(|id| is_session_id(id)).map(str::to_string),
         seen: int(v, "seen").filter(|n| *n >= 0),
         chat: get(v, "chat").is_some_and(Value::is_object),
         // A malformed one never hides the chat: it stands as a chat of its own.
@@ -2556,6 +2564,7 @@ impl SessionRow {
             + opt(&self.project_id)
             + opt(&self.project_name)
             + opt(&self.side_of)
+            + opt(&self.under)
             + 64
     }
 }
@@ -2594,6 +2603,7 @@ impl SessionItem {
                 answers.iter().map(|a| a.question.len() + a.answer.len() + opt(&a.note)).sum::<usize>() + call_id.len() + opt(by) + opt(cause) + 2 + if let QuestionEnd::AnsweredByPlugin { plugin } = end { plugin.len() } else { 0 },
             ItemKind::TurnStarted { messages } => messages.len() * 8,
             ItemKind::MessageDelivery { messages, why, .. } => messages.len() * 8 + opt(why),
+            ItemKind::AgentOpened { agent, backend, computer, title } => agent.len() + opt(backend) + opt(computer) + opt(title),
             ItemKind::AgentStartRefused { backend, reason } => backend.len() + reason.len(),
             ItemKind::Thinking { block_id, title, text, .. } => block_id.len() + opt(title) + text.len() + 16,
             ItemKind::TurnStep { text } => opt(text),

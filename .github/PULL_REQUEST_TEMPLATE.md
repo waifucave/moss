@@ -15,14 +15,13 @@ Closes #
 
 - [ ] `bun test` in the packages I touched
 - [ ] `pnpm protocol:generate` re-run and committed (only if I changed `packages/protocol/src`)
-- [ ] `swift test` in `apple/WinterProtocol` and `apple/WinterKit` (only if I touched Swift or the protocol)
-- [ ] The macOS app builds (only if I touched Swift or the protocol)
+- [ ] The phone apps' tests (only if I touched `apps/ios`, `apps/android` or what a phone sees of the protocol)
 - [ ] `bun run verify:workflow` (only if I touched the workflows runtime)
 
 ## Checklist
 
 - [ ] Scoped to one thing
-- [ ] Commit messages follow Conventional Commits with a scope (`feat(app):`, `fix(core):`, …)
+- [ ] Commit messages say what changed and why, in plain sentences
 - [ ] New behaviour is pinned by a test that fails if the behaviour goes away
 - [ ] No hand-edited version strings (releases own `VERSION`)
 - [ ] No secrets, tokens, or personal paths in the diff or fixtures

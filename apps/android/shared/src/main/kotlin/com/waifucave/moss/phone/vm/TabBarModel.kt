@@ -151,7 +151,7 @@ class TabBarModel(
     // What is on the bar
 
     /** The sessions the bar may hold: not archived, not a bot's thread, not a child. */
-    private val eligible: List<SessionRow> get() = sessions.rows.filter { it.archived != true && it.bot == null && it.parent == null }
+    private val eligible: List<SessionRow> get() = sessions.rows.filter { it.archived != true && it.isListed }
 
     private val barRows: List<SessionRow>
         get() {

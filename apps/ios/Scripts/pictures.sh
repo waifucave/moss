@@ -412,6 +412,15 @@ for AP in light dark; do
   shoot $AP moss $MOSS host-add-provider -screen settings -scenario quiet -settingsTab 'keys|provider'
   shoot $AP moss $MOSS host-secret-new -screen settings -scenario quiet -settingsTab 'keys|new'
   shoot $AP moss $MOSS host-secret -screen settings -scenario quiet -settingsTab 'keys|calendar'
+  # The README's three, and the card beside its words (assets/readme/).
+  if [ "$LABEL" = after ]; then
+    # Neither app runs before the next opens, so that no "back to the other app" stands under the clock.
+    both_closed() { for app in $MOSS $CODE; do xcrun simctl terminate "$SIM" "$app" 2>/dev/null || true; done; sleep 1; }
+    both_closed; shoot $AP moss $MOSS readme-bot -screen conversation -scenario readme -open juniper
+    both_closed; shoot $AP moss $MOSS readme-card -screen conversation -scenario readmeCard -open juniper
+    both_closed; shoot $AP moss $MOSS readme-library -screen conversation -scenario readme -open juniper -settingsTab library
+    both_closed; shoot $AP code $CODE readme-session -screen session -scenario readme -open c2
+  fi
   # The files the library keeps: one that opens, one on an environment that is off, one deleted.
   shoot $AP moss $MOSS files-kept -screen conversation -scenario keptFiles -open alpha
   # A file's card in each of its states, and every kind of permission card with bots of three colours (after only: the states are new to the fake).
@@ -728,7 +737,7 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *wide-* ]]; then
   xcrun simctl status_bar "$WIDE" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 || true
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$WIDE" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
-    -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures/testPictures > "$DD/wide.log" 2>&1 || echo "@@FAIL wide pictures"
+    -parallel-testing-enabled NO -only-testing:MOSSUITests/WidePictures/testPictures > "$DD/wide.log" 2>&1 || { echo "@@FAIL wide pictures"; tail -40 "$DD/wide.log" | cut -c1-400; }
   grep -E "Test Case|error:" "$DD/wide.log" | cut -c1-300 | tail -20
   container="$(xcrun simctl get_app_container "$WIDE" "$MOSS.uitests.xctrunner" data)" && cp "$container"/tmp/moss-wide-*.png "$OUT/" || echo "@@FAIL wide copy"
 fi

@@ -1,6 +1,6 @@
 ---
 title: MOSS Code and coding agents
-description: MOSS Code runs the coding agents you already use, each in a session of its own, side by side on one canvas. This page covers starting a session, the canvas, the cards, and adding an agent.
+description: MOSS Code runs the coding agents you already use, each in a session of its own, side by side on one canvas. This page covers starting a session, chats, side chats, commands, search, the library, routines, the canvas, the cards, and adding an agent.
 ---
 
 > **Not released yet.** This page describes MOSS Code as it is being built for the first release.
@@ -52,6 +52,32 @@ moss code ~/code/web-app --computer Studio --backend opencode -p "Fix the flaky 
 ```
 
 `--computer` is this environment's name in MOSS, the one Settings shows beside its approval level (here, *Studio*); with `MOSS_COMPUTER` set in your shell you can leave it out. The folder must be inside your home folder. `--backend` is the agent's id (`claude-code`, `codex`, `opencode` and so on); `--model` and `--effort` pick the rest.
+
+## Chats
+
+A chat is a conversation with MOSS's own coding agent that needs no folder of yours. The switch at the top of the sidebar goes between **Chats** and **Code**. A chat gets an empty folder of its own, and what you send is put there. It sees no other files of yours unless you add a folder under the box. Commands in a chat have no internet; the web tools do. On Windows a chat can't run commands yet.
+
+You can change an earlier message where it stands, and the chat goes on from there. The version before stays: arrows at the message go between them.
+
+## Side chats
+
+Ask something beside a session while its agent works on. A side chat knows the conversation so far and only reads the folder. Nothing in it reaches the session unless you send it on. Open one from the side panel's **+**, or type `/btw` and your question. It works with MOSS's own agent and with others that can copy their conversation; for the rest, MOSS Code says that it can't.
+
+## Commands
+
+Type `/` in the message box for the commands of MOSS, the session's agent and your plugins, and for the agent's skills. For example, `/compact` sums up the conversation to make room, and `/rewind` takes the files back to how they were before one of your messages, in a folder under git.
+
+## Search
+
+**⌘K**, or **Ctrl+K** on Windows and Linux, opens one search window over your sessions and what was said in them, your projects, files, routines and settings, and what the window can do. What was said on an environment that is off may be missing; the window says so.
+
+## The library
+
+**Library** in the sidebar lists what your agents made and showed you, and the files you and your bots sent, from all your environments. [Files and pictures in replies](/docs/reply-files/#the-library) says how long they stay.
+
+## Routines
+
+**Routines** in the sidebar is for coding work that comes back. Choose **New routine**, say what it should do, and pick a folder, an agent and a time. Every run starts a new session with your words and is told how the last run went. When a run needs an answer it waits for you, and no other run starts meanwhile. A bot's [routines](/docs/routines/) are its own, in MOSS.
 
 ## Tabs and windows
 

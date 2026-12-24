@@ -492,6 +492,8 @@ export interface CodingSessionNow {
   /** The environment it runs in, and what it is doing in a word; none when there is nothing to say. */
   computer: string;
   state?: string;
+  /** The bot that started it. */
+  bot?: string;
   /** The coding agent it runs on, as its mark is drawn. */
   agent?: AgentMarkProps["backend"];
 }
@@ -521,7 +523,7 @@ export interface MossBridge {
    *  ids, by kind); main takes it only right after their own key press or click. The engine's refusal of a file (too many,
    *  too big, a folder) comes back as its own plain sentence in `why`. */
   /** `about`: the file the person looks at while writing; it goes along as an attached one does. */
-  send(bot: string, text: string, images?: readonly string[], files?: readonly string[], about?: ShownFile, /** The message this answers. */ replyTo?: string): Promise<{ ok: true } | { ok: false; why: string }>;
+  send(bot: string, text: string, images?: readonly string[], files?: readonly string[], about?: ShownFile, /** The message this answers. */ replyTo?: string): Promise<{ ok: true } | { ok: false; why: string; /** It was `about` that couldn't go along. */ about?: false }>;
   /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 10 MB is a picture (at most
    *  4), anything else a file (at most 10); their names and the ids `send` takes. Never their bytes or paths in the window. */
   pickAttachments(): Promise<Attached[]>;
@@ -534,7 +536,14 @@ export interface MossBridge {
   react?(bot: string, message: string, emoji: string | null): Promise<{ ok: boolean }>;
   /** Attaches a file the window shows to the message being written to a bot; it comes back through `onHanded`. */
   handFile?(bot: string, file: ShownFile): Promise<void>;
-  onHanded?(fn: (bot: string, items: Attached[]) => void): () => void;
+  /** Main brings something for the message to a bot, whichever one is open: the window opens that bot, and its message box takes it, unsent. `why`:
+   *  what couldn't be brought. */
+  onHanded?(fn: (bot: string, items: Attached[], why?: string) => void): () => void;
+  /** A shown file is about to be dragged (the button went down on it: true once the system could take it), or is dragged now (`start`): the system's
+   *  own drag, out of the window too. */
+  dragOut?(file: ShownFile, start: boolean): Promise<boolean>;
+  /** A file's tab is in front, and how it is closed: W with Cmd or Ctrl closes it before the window. None: the chat is in front. */
+  fileInFront?(close: (() => void) | undefined): void;
   /** Opens a shown file in its own app, or shows it in its folder. */
   openShown?(file: ShownFile, action: "open" | "reveal"): Promise<{ ok: boolean }>;
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
@@ -659,8 +668,8 @@ export interface MossBridge {
   openCodingSession?(id: string): Promise<boolean>;
   /** Those of these coding sessions the engine knows, as they are now; undefined when it doesn't answer. */
   codingSessions?(ids: readonly string[]): Promise<CodingSessionNow[] | undefined>;
-  /** The coding agents a bot started, as they are now, the last to move first; undefined when the engine doesn't answer. */
-  botAgents?(bot: string): Promise<CodingSessionNow[] | undefined>;
+  /** The coding agents a bot started (of every bot without one), as they are now, the last to move first; undefined when the engine doesn't answer. */
+  botAgents?(bot?: string): Promise<CodingSessionNow[] | undefined>;
   showPlaces?(places: { title: string; lat: number; lon: number }[]): Promise<boolean>;
   streetTiles?(z: number, x: number, y: number): Promise<Record<string, string>>;
   /** A file a reply listed, by its entry (`seq` + `n` in this bot's conversation): open it, show it in its folder
@@ -724,6 +733,8 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   react: "none",
   handFile: "none",
   onHanded: "none",
+  dragOut: "none",
+  fileInFront: "none",
   openShown: "none",
   createBot: "call",
   markRead: "none",

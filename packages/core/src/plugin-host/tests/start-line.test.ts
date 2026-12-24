@@ -1,6 +1,6 @@
 // The line plugins start in by themselves: as many at once as there is room for, what matters first, and nothing that never starts.
 import { describe, expect, test } from "bun:test";
-import { HOLD_MS, roomOf, START_RANK, StartLine, WATCH_MS } from "../start-line";
+import { HOLD_MS, LIVE_EVERY_MS, roomOf, START_RANK, StartLine, WATCH_MS } from "../start-line";
 
 /** A computer by a clock of its own; `busy`: how full its processors are. */
 function world(processors: number, busy: () => number = () => 0.2, openedLast?: (id: string) => number | undefined) {
@@ -109,6 +109,46 @@ describe("the line plugins start in", () => {
     expect(await failed.catch((e: Error) => e.message)).toBe("no");
     await w.settle();
     expect(w.begun).toEqual(["a", "b", "c"]);
+  });
+
+  test("while a live screen is watched the next begins once the processors had time to spare, one at a time; the rest go on when the watching ends", async () => {
+    let busy = 0.97;
+    const w = world(8, () => busy);
+    w.line.live(true);
+    for (const id of ["a", "b", "c"]) void w.start(id);
+    await w.pass(WATCH_MS * 4);
+    expect(w.begun).toEqual([]);
+    busy = 0.3;
+    await w.pass(WATCH_MS * 2);
+    expect(w.begun).toEqual(["a"]);
+    // With room for four, still none beside it.
+    await w.pass(WATCH_MS * 4);
+    expect(w.begun).toEqual(["a"]);
+    busy = 0.97;
+    await w.pass(WATCH_MS * 2);
+    await w.end("a");
+    await w.pass(WATCH_MS * 2);
+    expect(w.begun).toEqual(["a"]);
+    w.line.live(false);
+    await w.settle();
+    expect(w.begun).toEqual(["a", "b"]);
+  });
+
+  test("on a computer that stays busy while a screen is watched each still goes, one in a while, and one somebody asks for goes at once", async () => {
+    const w = world(8, () => 0.97);
+    w.line.live(true);
+    for (const id of ["a", "b", "c", "d"]) void w.start(id);
+    await w.pass(LIVE_EVERY_MS - 1);
+    expect(w.begun).toEqual([]);
+    await w.pass(WATCH_MS + 1);
+    expect(w.begun).toEqual(["a"]);
+    await w.end("a");
+    w.line.ask((id) => id === "d");
+    await w.settle();
+    expect(w.begun).toEqual(["a", "d"]);
+    await w.end("d");
+    await w.pass(LIVE_EVERY_MS + WATCH_MS);
+    expect(w.begun).toEqual(["a", "d", "b"]);
   });
 
   test("one that is asked for starts at once, whatever runs; asked for without a name, all do", async () => {
