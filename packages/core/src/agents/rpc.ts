@@ -190,7 +190,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     if (p.root !== undefined || p.projectName !== undefined || p.worktree !== undefined || p.definition !== undefined) throw new ContractError("invalid", "A chat has a folder of its own.", { about: "folder" });
     const started = o.startThere?.(), there = o.there?.();
     if (elsewhere(p.computer) && started !== undefined && there !== undefined) {
-      const id = await started(p.computer, { backend: p.backend, chat: true, ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }), ...(ctx.caller.client === "app" || isPhoneCaller(ctx.caller) ? { visual: true as const } : {}) })
+      const id = await started(p.computer, { backend: p.backend, chat: true, ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }), ...(ctx.caller.client === "app" ? { visual: true as const } : {}) })
         // (An older MOSS starts only in a folder.)
         .catch((err: unknown) => { if (err instanceof ContractError && err.code === "invalid") return undefined; throw aboutStart(err) ?? err; });
       if (id === undefined) throw older(p.computer, "a chat");
@@ -209,15 +209,15 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
   const begin = async (p: z.output<typeof AGENTS_METHODS.agentStart.params>, ctx: { caller: Caller }, project?: AgentRequest["project"]): Promise<{ session: string }> => {
     if (ctx.caller.kind !== "user") throw new ContractError("refused", "only the user starts a coding session");
     // A phone's start (the owner's decision of 2026-11-24): the same call and the same checks below, with two more. The phone
-    // is still a paired phone with an answer key (read from the registry now, so a revocation ends it). One it names on another of
-    // the person's environments is handed on as the desktop's is: that environment starts it and keeps it, never this one for it.
+    // is still a paired phone with an answer key (read from the registry now, so a revocation ends it), and it names this
+    // computer, the one its link reaches: starting on another computer through this one is the desktop's door, not a phone's.
     const fromPhone = isPhoneCaller(ctx.caller);
     if (p.projectName !== undefined && ((!fromPhone && ctx.caller.client !== "app") || p.definition !== undefined || !p.projectName.trim() || /[\r\n]/.test(p.projectName))) {
       throw new ContractError("refused", "Start a named project in MOSS Code with a coding agent.");
     }
     if (fromPhone) {
       if (ctx.caller.device === undefined || o.phoneMayStart?.(ctx.caller.device) !== true) throw new ContractError("refused", "this phone isn't paired with an answer key any more, so it can't start a session here");
-      if (p.computer !== o.computer && (!elsewhere(p.computer) || o.startThere?.() === undefined || o.there?.() === undefined)) throw new ContractError("refused", `a phone starts a session on the environment it is linked to (${o.computer}), not on ${p.computer.slice(0, 80)}`);
+      if (p.computer !== o.computer) throw new ContractError("refused", `a phone starts a session on the environment it is linked to (${o.computer}), not on ${p.computer.slice(0, 80)}`);
     }
     if (o.backends().find((b) => b.id === p.backend)?.userStartable === false) throw new ContractError("refused", `${p.backend.slice(0, 64)} is not an agent a person opens a session with`);
     if (p.chat === true) return startChat(p, { caller: ctx.caller });
@@ -245,7 +245,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     if (elsewhere(p.computer) && started !== undefined && there !== undefined) {
       const id = await started(p.computer, {
         backend: p.backend, root: tree?.root ?? root, ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, title: def.name }),
-        ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }), ...(ctx.caller.client === "app" || fromPhone ? { visual: true as const } : {}),
+        ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }), ...(ctx.caller.client === "app" ? { visual: true as const } : {}),
         ...(p.projectName === undefined ? {} : { projectName: p.projectName.trim(), title: p.projectName.trim(), ...(project === undefined ? {} : { project }) }),
       }).catch(async (err: unknown) => {
         // Only a no that was heard: without one it may have started there, in that worktree.
@@ -256,7 +256,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
         remember();
         return saidThere(there, p.computer, id, prompt, ctx.caller);
       }
-      if (p.projectName !== undefined || fromPhone) throw older(p.computer, p.projectName !== undefined ? "a project" : "a session");
+      if (p.projectName !== undefined) throw older(p.computer, "a project");
     }
     const r = await o.manager.start({
       caller: { kind: "user", device: ctx.caller.device ?? o.localDevice(), clientMessageId: randomUUID() },
@@ -319,7 +319,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     [AGENTS_METHODS.agentBackends.name]: async (raw, ctx) => {
       const { computer } = parse(AGENTS_METHODS.agentBackends, raw);
       if (!isPhoneCaller(ctx.caller) && elsewhere(computer)) return place().ask(computer, "agent.backends", {});
-      if (isPhoneCaller(ctx.caller)) return phoneRead(ctx.caller, elsewhere(computer) ? `backends:${computer}` : "backends", async () => ({ backends: backendsForPhone((elsewhere(computer) ? await place().ask<{ backends: AgentBackendView[] }>(computer, "agent.backends", {}) : await desktopBackends()).backends) }));
+      if (isPhoneCaller(ctx.caller)) return phoneRead(ctx.caller, "backends", async () => ({ backends: backendsForPhone((await desktopBackends()).backends) }));
       return desktopBackends();
     },
     [AGENTS_METHODS.agentDefinitions.name]: async (raw) => {
@@ -355,7 +355,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     const start = o.startOptions;
     methods[AGENTS_METHODS.agentOptions.name] = async (raw, ctx) => {
       const p = parse(AGENTS_METHODS.agentOptions, raw);
-      if (isPhoneCaller(ctx.caller)) return phoneRead(ctx.caller, `options:${p.backend}${elsewhere(p.computer) ? `:${p.computer}` : ""}`, () => (elsewhere(p.computer) ? place().ask(p.computer, "agent.options", { backend: p.backend }) : start.options(p.backend, p.computer)));
+      if (isPhoneCaller(ctx.caller)) return phoneRead(ctx.caller, `options:${p.backend}`, () => start.options(p.backend, p.computer));
       if (elsewhere(p.computer)) return place().ask(p.computer, "agent.options", { backend: p.backend });
       return start.options(p.backend, p.computer);
     };

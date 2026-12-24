@@ -281,7 +281,7 @@ export const AGENTS_METHODS = {
       prompt: utf16(1_000_000).optional(),
     }),
     result: z.object({ session: SessionId }),
-    doc: "Starts a coding session the user drives directly, with no bot (`moss code`, §9.3). From a plugin part (`sessions.start`, the app's door) it takes the model, the effort and a first message too (§9.5). A projectName starts the project lead in this folder. With `chat` it starts a chat, which has a folder of its own and takes none. From a paired phone (`remote`, the owner's decision of 2026-11-24) it starts one on the computer the phone is linked to, or on another of the person's environments, which that computer hands it on to and which keeps it, in any folder of that environment's home the desktop's own start accepts, never in a worktree, by a phone that is still paired and holds an answer key; the cards the start raises are raised as for the desktop's, and answered on the phone.",
+    doc: "Starts a coding session the user drives directly, with no bot (`moss code`, §9.3). From a plugin part (`sessions.start`, the app's door) it takes the model, the effort and a first message too (§9.5). A projectName starts the project lead in this folder. With `chat` it starts a chat, which has a folder of its own and takes none. From a paired phone (`remote`, the owner's decision of 2026-11-24) it starts one on the computer the phone is linked to and no other, in any folder of that computer's home the desktop's own start accepts, by a phone that is still paired and holds an answer key; the cards the start raises are raised as for the desktop's, and answered on the phone.",
   }),
   agentFolders: defineMethod({
     name: "agent.folders", owner: "K", roles: ["app", "cli"], userOnly: true,

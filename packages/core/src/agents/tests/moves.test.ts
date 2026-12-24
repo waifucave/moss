@@ -161,8 +161,6 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
         return r;
       }),
     });
-    // (As the daemon answers for its own: what this computer's app would be told.)
-    place.answersFor({ backends: () => starts["agent.backends"]!({}, { caller: { kind: "user", client: "app" } } as never), options: async (backend: string) => ({ backend, known: false, models: [] }) } as never);
     const call = (method: string, params: unknown) => starts[method]!(params, { caller: { kind: "user", client: "app" } }) as Promise<any>;
     const offs = [place.mount(), transport.watch((v) => { if (v.up) { moves.up(named(peer).computer); there.up(named(peer).computer); void lists.up(named(peer).computer).then(() => told.up(named(peer).computer)); } }), () => lists.close(), () => told.close(), () => moves.close(), () => sync.close(), () => place.close()];
     closers.push(() => { for (const off of offs) off(); });
@@ -666,57 +664,19 @@ describe("a session on another environment", () => {
     expect(everything(join(`${w.p.a.mossHome}-received`, id))).toEqual([]);
   });
 
-  /** A call from the phone linked to Studio. */
-  const phone = (w: W, method: string, params: object, device = "paired") => w.starts[method]!(params, { caller: { kind: "user", client: "ios", device } } as never) as Promise<any>;
-  /** The sessions on both. */
-  const begun = (w: W) => [w.host, w.there.host].map((h) => h.list().filter((v) => v.kind === "coding").length);
-
-  test("started from the phone linked to Studio it is Laptop's as well: it runs there, and the phone writes to it through Studio", async () => {
-    const w = world({ b: [[{ say: "Begun." }], [{ say: "And on." }]] });
-    const { session: id } = await phone(w, "agent.start", { ...LAPTOPS, prompt: "Begin" });
-    await idle(w, id, 1, w.there.host);
-    oneKeeper(w, id, "Laptop");
-    expect(w.host.get(id)).toMatchObject({ computer: "Laptop", root: "home/Laptop/project1", kind: "coding" });
-    expect(w.host.get(id)!.bot).toBeUndefined();
-    expect(await w.press("session.send", { id, message: { text: "Go on", clientMessageId: "m1" } }, "phone")).toEqual({ seq: expect.any(Number) });
-    await idle(w, id, 2, w.there.host);
-    await same(w, id);
-    expect(talk(w.host, id)).toEqual(["user", "end_turn", "user", "end_turn"]);
-  });
-
-  test("what the phone picks from is Laptop's own: its agents without their version lines, and what they start with", async () => {
+  test("a phone linked to Studio starts nothing on Laptop, a chat neither", async () => {
     const w = world();
-    const here = await phone(w, "agent.backends", {}), there = await phone(w, "agent.backends", { computer: "Laptop" });
-    expect([here, there].map((r) => r.backends.map((b: { computers: { computer: string }[] }) => b.computers.map((c) => c.computer)))).toEqual([[["Studio"]], [["Laptop"]]]);
-    expect(JSON.stringify(there)).not.toContain("version");
+    for (const params of [LAPTOPS, { backend: MOSS_CODE_ID, computer: "Laptop", chat: true }]) await expect(w.starts["agent.start"]!(params, { caller: { kind: "user", client: "ios", device: "paired" } } as never)).rejects.toThrow("a phone starts a session on the environment it is linked to (Studio), not on Laptop");
+    expect([w.host, w.there.host].map((h) => h.list().filter((v) => v.kind === "coding").length)).toEqual([0, 0]);
   });
 
-  test("what a phone may not start at home it may not start there: no worktree, and none for a phone that isn't paired any more", async () => {
-    const w = world();
-    await expect(phone(w, "agent.start", { ...LAPTOPS, worktree: {} })).rejects.toThrow("Start a session in a worktree from MOSS Code.");
-    for (const [method, params] of [["agent.start", LAPTOPS], ["agent.backends", { computer: "Laptop" }]] as const) await expect(phone(w, method, params, "removed")).rejects.toThrow("this phone isn't paired with an answer key any more");
-    expect(begun(w)).toEqual([0, 0]);
-  });
-
-  test("from a phone, Laptop away or its MOSS older: said so, and nothing is started on either", async () => {
-    const w = world();
-    w.box.broken = (c) => { if (c === "session.begin") throw new OlderPlace("refused", "Laptop's MOSS is older"); };
-    await expect(phone(w, "agent.start", { ...LAPTOPS, prompt: "Begin" })).rejects.toThrow("Laptop's MOSS is older, so a session can't be started on it from here. Update MOSS there.");
-    delete w.box.broken;
-    await cut(w);
-    await expect(phone(w, "agent.start", { ...LAPTOPS, prompt: "Begin" })).rejects.toMatchObject({ code: "computer_offline", detail: { about: "environment" } });
-    expect(begun(w)).toEqual([0, 0]);
-  });
-
-  test("a chat started from Studio's app or its phone is Laptop's, in a folder of its own there", async () => {
+  test("a chat started from Studio's app is Laptop's, in a folder of its own there", async () => {
     const w = world({ b: [[{ say: "Hello." }]] }, { extraBackends: (_wire, x) => [Object.create(x.backend, { id: { value: MOSS_CODE_ID } })] });
     const CHAT = { backend: MOSS_CODE_ID, computer: "Laptop", chat: true, prompt: "Hi" };
-    for (const start of [() => w.call("agent.start", CHAT), () => phone(w, "agent.start", CHAT)]) {
-      const { session: id } = await start();
-      await idle(w, id, 1, w.there.host);
-      oneKeeper(w, id, "Laptop");
-      for (const h of [w.host, w.there.host]) expect(h.get(id)).toMatchObject({ computer: "Laptop", chat: {}, root: expect.stringMatching(/^home\/Laptop\/\.moss-chats\//) });
-    }
+    const { session: id } = await w.call("agent.start", CHAT);
+    await idle(w, id, 1, w.there.host);
+    oneKeeper(w, id, "Laptop");
+    for (const h of [w.host, w.there.host]) expect(h.get(id)).toMatchObject({ computer: "Laptop", chat: {}, root: expect.stringMatching(/^home\/Laptop\/\.moss-chats\//) });
     expect(existsSync(join(w.p.a.userHome, ".moss-chats"))).toBe(false);
     // An older MOSS there would look for a folder that isn't named.
     w.box.broken = (c) => { if (c === "session.begin") throw new ContractError("invalid", "root"); };
