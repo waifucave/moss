@@ -737,11 +737,12 @@ export async function browserDeviceStep(ctx: ExampleCtx, fixture: BrowserFixture
   const asked = ctx.requests().length;
   await press("the pointer button", ".cl-browser__button[aria-label='Point at a part of the page']");
   // (This branch looks why a picture didn't come, and is not to be merged: thirty presses, each with the app's own line.)
-  const told = () => ctx.appLog().split("\n").filter((l) => l.includes("browser: a tab's picture:"));
+  const told = () => ctx.appLog().split("\n").filter((l) => /browser: a (?:tab.s picture|picture asked|tab opens)/.test(l)).map((l) => l.replace(/^.*?(\d\d:\d\d:\d\d\.\d+)Z?/, "$1"));
   for (let i = 0; i < 30; i++) {
     const at = Date.now();
     const got = await until("the picture or the error", 30_000, () => inPanel<string>("(() => { const i = document.querySelector('.cl-browser__point img'); if (i && i.complete && i.naturalWidth > 0) return i.naturalWidth + 'x' + i.naturalHeight; const e = document.querySelector('.cl-browser__error')?.innerText; return e ? 'ERROR ' + e.slice(0, 160) : null; })()"));
-    console.log(`WHY ${i} ${Date.now() - at} ms ${got} | ${told().at(-1)?.slice(0, 700)}`);
+    console.log(`WHY ${i} ${Date.now() - at} ms ${got} `);
+    if (i < 4 || got.startsWith("ERROR")) for (const l of [...new Set(told())].sort().slice(-5)) console.log(`WHY   ${l.slice(0, 600)}`);
     if (!got.startsWith("ERROR")) { await press("the pointer button again", ".cl-browser__button[aria-label='Stop pointing']"); await until("the picture gone", 10_000, async () => ((await inPanel<boolean>("!!document.querySelector('.cl-browser__point')")) === true ? undefined : true)); }
     await sleep(i % 3 === 0 ? 100 : i % 3 === 1 ? 700 : 4_000);
     await press("the pointer button", ".cl-browser__button[aria-label='Point at a part of the page']");

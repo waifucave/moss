@@ -158,6 +158,7 @@ export class BrowserHost {
     // holds from `web-contents-created` on, and no page loads before its proxy is set.
     await prepareTabSession(partition, await this.network.proxyFor(this.policyOf(args.owner)));
     if (this.tabs.has(args.id)) throw new Error(`there's already a tab ${args.id}`);
+    this.env.log?.(`browser: a tab opens, a screen reader ${this.screenReader.on ? "on" : "off"}, Electron's accessibility ${app.isAccessibilitySupportEnabled() ? "on" : "off"}`);
     // The switch decides where a NEW tab starts, and never moves one (decision 93).
     const tab = this.screenReader.on
       ? HostTab.create(args.id, args.owner, this.hostWindow.get(), this.env)

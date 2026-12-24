@@ -225,6 +225,7 @@ export abstract class BrowserTab {
 
   async screenshot(format: ScreenshotFormat, quality?: number): Promise<Screenshot> {
     const takenAt = Date.now();
+    this.env.log?.(`browser: a picture asked of a ${this.constructor.name} that is ${this.place}`);
     if (format === "webp") {
       // Electron's images encode PNG and JPEG only: the page's compositor does WebP.
       const r = (await this.debugger.internal("Page.captureScreenshot", { format: "webp", ...(quality !== undefined ? { quality } : {}) })) as { data: string };
@@ -485,10 +486,14 @@ export class HostTab extends BrowserTab {
   }
 
   protected async picture(): Promise<{ image: NativeImage; contentAgeMs: number } | undefined> {
+    const from = Date.now(), b = this.webView.getBounds();
+    const say = (how: string): void => this.env.log?.(`browser: a tab's picture (a real view): ${how} after ${Date.now() - from} ms; ${this.place}, in ${this.parent === this.host ? "the host window" : "the app's window"}, which is ${this.parent.isVisible() ? "visible" : "not visible"}, wanted ${this.viewport.width}x${this.viewport.height}, the view ${b.width}x${b.height} at ${b.x},${b.y}, crashed ${this.contents.isCrashed()}, loading ${this.contents.isLoading()}`);
     try {
       const image = await withTimeout(this.contents.capturePage(undefined, { stayHidden: true }), STALL_MS);
+      say(image.isEmpty() ? "an empty copy" : `a copy ${image.getSize().width}x${image.getSize().height}`);
       return image.isEmpty() ? undefined : { image, contentAgeMs: 0 };
-    } catch {
+    } catch (e) {
+      say(`no copy (${e instanceof Error ? e.message : "?"})`);
       return undefined;
     }
   }
