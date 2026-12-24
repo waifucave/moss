@@ -449,7 +449,7 @@ describe("a session moved", () => {
       await both(1);
     });
 
-    test("what goes with a session is all there as it arrives, before anything is told: its pins and how far it was seen among it", async () => {
+    test("what goes with a session is all there as it arrives, before anything is told: its label, its pins and how far it was seen among it", async () => {
       expect(Object.keys(Handed.shape.meta.shape).sort()).toEqual([...HANDED_META].sort());
       const w = world();
       const id = await session(w);
@@ -457,14 +457,15 @@ describe("a session moved", () => {
       const answer = records.find((e) => e.type === "assistant_message")!;
       await w.press("session.pin", { id, seq: answer.seq, on: true });
       await w.press("session.read", { id, upTo: answer.seq });
+      await w.press("session.organize", { id, edit: { label: "Trip" } });
       const arrived: unknown[] = [];
-      w.there.host.watch((v) => { if (v.id === id && arrived.length === 0 && w.there.host.keptHere(id)) arrived.push({ seen: v.seen, pins: w.there.host.pins(id).map((p) => p.seq) }); });
+      w.there.host.watch((v) => { if (v.id === id && arrived.length === 0 && w.there.host.keptHere(id)) arrived.push({ label: v.label, seen: v.seen, pins: w.there.host.pins(id).map((p) => p.seq) }); });
       w.moves.start(id, "Laptop", false);
       await settled(w, id, "ready", "failed");
       const seen = w.host.get(id)!.seen;
       w.moves.go(id, []);
       await settled(w, id, "done", "failed", "waiting");
-      expect([arrived, seen! >= answer.seq!]).toEqual([[{ seen, pins: [answer.seq] }], true]);
+      expect([arrived, seen! >= answer.seq!]).toEqual([[{ label: "Trip", seen, pins: [answer.seq] }], true]);
     });
 
     test("how far the person has read goes along and is told to the other, from whichever environment read further", async () => {
