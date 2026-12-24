@@ -785,7 +785,7 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
               buttons: buttons.map(b => b.getAttribute('aria-label') || (b.hasAttribute('data-quiet-file') ? 'name' : b.textContent)).join(','),
               fits: t.scrollWidth <= t.clientWidth && new Set(buttons.map(b => Math.round(b.getBoundingClientRect().top))).size === 1,
               fills: Math.abs(c.getBoundingClientRect().height - p.getBoundingClientRect().height) < 1,
-              undo: buttons.some(b => b.title.endsWith('(' + mod + '+Z)')) });
+              undo: buttons.some(b => b.title.includes('(' + mod + '+Z)')) });
           })()`);
           return result || undefined;
         });
@@ -945,15 +945,13 @@ async function sampleStrip(ctx: ExampleCtx, panel: EditorSpec, inner: [number, n
   return { x: off.x + c.x + gl! + 4, y: off.y + c.y + gt!, width: 110, height: gh! - OVER_THE_GRID };
 }
 
-/** The Files tab closed (its tab's close mark), or open again in front of the side panel. */
+/** The Files tab closed, or open again in front of the side panel. Only the tab in front shows its close mark, so it is brought there first, as a
+ *  person does (`closeOwnPanel`). */
 async function setFiles(ctx: ExampleCtx, open: boolean): Promise<void> {
   if (open) await filesPanelOpen(ctx);
   else {
-    await until("the Files panel closed", 30_000, async () => {
-      if (!(await inTreeHas(ctx, "[data-panel-tab=files]"))) return true;
-      await pressInTree(ctx, "the Files tab's close mark", "[data-panel-tab=files] .cl-panel-tabs__close", undefined, 5_000).catch(() => undefined);
-      return undefined;
-    });
+    await closeOwnPanel(ctx.cdp, "Files", 30_000, "files");
+    await until("the Files panel closed", 30_000, async () => ((await inTreeHas(ctx, "[data-panel-tab=files]")) ? undefined : true));
   }
   await sleep(1_000);
 }
@@ -1078,6 +1076,7 @@ export async function craftPictures(ctx: ExampleCtx, seams: CraftSeams, o: Craft
       // The third layout: the panel alone, at the window's full height (the Files panel closed), in the full window.
       await sizeWindow(ctx, seams, WINDOW.width, WINDOW.height);
       await setFiles(ctx, false);
+      await openOwnPanel(ctx.cdp, e.title);
       try { await pictureWidth(ctx, o, e, e.key, "full", version, taken); } finally { await setFiles(ctx, true); }
     } catch (err) {
       const why = `${e.key}: ${(err as Error).message.slice(0, 500)}`;

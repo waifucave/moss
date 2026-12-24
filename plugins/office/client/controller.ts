@@ -11,6 +11,7 @@ import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, 
 import { glueLoaderOf, type Bundled, type EditorLike, type HeldFile } from "./editor";
 import { DIFFERENT_DOCUMENT } from "./identity";
 import { onSaveKey, savesInPage } from "../../../vendor/craft/save-key";
+import { renamedPath } from "../../creative/shared/rename";
 
 export interface PanelView {
   /** A file of the person's own, on its own page: no other file is opened in its place. */
@@ -41,6 +42,8 @@ export interface ControllerOptions {
   view?: true;
   /** A file of the person's own outside a session: no bot's call goes to it (`Frames`). */
   aside?: true;
+  /** The document's file has another name since Rename…: where it lies now. */
+  onRenamed?: (path: string) => void;
   api: Api;
   app: OfficeApp;
   session?: string;
@@ -491,6 +494,30 @@ export class PanelController {
     }
   }
 
+  /** Rename…: the document's own file gets another name, in its folder; what is open stays as it is, unsaved changes too. Only for a file opened from
+   *  MOSS's folders: one picked with Open… or Save as… is known here by its permission only. */
+  async rename(typed: string): Promise<boolean> {
+    return this.#whileChecking(() => this.#serial(async () => {
+      const t = this.view.target;
+      const ch = this.#channel;
+      if (t?.path === undefined) return false;
+      try {
+        const to = renamedPath(t.path, typed);
+        if (to === t.path) return true;
+        if (ch === undefined) throw new Error("the Office plugin isn't connected; try again in a moment");
+        await this.#ensureChecked();
+        await ch.request({ op: "rename", from: t.path, to }, undefined, { timeoutMs: 30_000 });
+        this.#o.editor.renamed(baseName(to));
+        this.#update({ target: t.kind === "path" ? { kind: "path", path: to } : { ...t, token: to, path: to, name: baseName(to) }, name: baseName(to), note: { text: `Renamed to ${baseName(to)}.` } });
+        this.#o.onRenamed?.(to);
+        return true;
+      } catch (e) {
+        this.#update({ note: { text: `Not renamed: ${message(e)}`, error: true } });
+        return false;
+      }
+    }));
+  }
+
   async #write(to: Target, bytes: Uint8Array): Promise<void> {
     const ch = this.#channel;
     if (ch === undefined) throw new Error("the Office plugin isn't connected; try again in a moment");
@@ -587,7 +614,8 @@ export class PanelController {
       const own = wasDirty && this.view.target !== undefined && extOf(this.view.name ?? "") === f.format;
       const r = own ? await this.#o.editor.save(f.format) : await this.#o.editor.copy(f.format, g.name, false, wasDirty);
       if (!looksLike(f.format, r.bytes)) throw new Error(`the editor's file isn't a .${f.format} file, so nothing was written`);
-      const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true };
+      const { path } = g as { path?: string };
+      const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true, ...(path !== undefined ? { path } : {}) };
       await this.#write(target, r.bytes);
       this.#unwritten = false;
       this.#blocked = undefined;

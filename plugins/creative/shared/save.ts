@@ -12,7 +12,8 @@ import { baseName, extOf, nameKey, withExt, type CreativeApp } from "./apps";
 
 export type Target =
   | { kind: "path"; path: string }
-  | { kind: "grant"; token: string; name: string; writable: boolean };
+  /** `path`: a file of the person's own whose place is known, though it is written by a permission (`vendor/craft/edit.ts`). */
+  | { kind: "grant"; token: string; name: string; writable: boolean; path?: string };
 
 export interface DocInfo { name: string; target?: Target }
 
