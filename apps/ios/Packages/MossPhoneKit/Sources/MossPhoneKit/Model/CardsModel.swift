@@ -52,8 +52,6 @@ public final class CardsModel {
     /// (a tall card opened at its bottom has not). An approve is refused until this report, by default: never before it.
     public private(set) var sighted: Set<String> = []
     private static func key(_ c: Card) -> String { c.id + "#" + c.hash }
-    /// A card that still asks for its top: open, and its heading has not been on screen as it is now.
-    public func waitsToBeSeen(_ card: Card) -> Bool { card.broken == nil && note(for: card) == nil && !sighted.contains(Self.key(card)) }
 
     public init(client: EngineClient, app: PhoneApp, now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
                 settleWait: Duration = .milliseconds(1200)) {

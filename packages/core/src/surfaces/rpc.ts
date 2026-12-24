@@ -67,6 +67,7 @@ export function programKeyMethods(deps: ProgramKeyMethodsDeps): Record<string, M
         what: { type: "text", text: `Your terminal let ${NAMES[program]} register a new answer key on this environment. If you didn't run moss device key reset here, remove this environment from your devices on another one.` },
         detail: { type: "rows", rows: [{ label: "Environment", value: asked.computer, name: true }, { label: "New key", value: answerKeyWords(input.publicKey).join(" ") }] },
       },
+      words: { title: "New key accepted", line: `Your terminal let ${NAMES[program]} use a new key on this environment.`, acts: ["what", "detail"] },
       options: [{ id: "ok", kind: "approve", label: "OK" }],
     } as Parameters<typeof asked.broker.request>[0]).catch(() => undefined);
   };

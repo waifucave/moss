@@ -207,9 +207,9 @@ describe("the sessions area's methods", () => {
     expect(b.drivers.for("b_alpha").turns.map((t) => [t.origin, t.input.from])).toEqual([["plugin", "plugin"]]);
     expect(b.drivers.for("b_alpha").turns[0]!.folded).toMatchObject([{ from: "note", label: "Forecast" }]);
     const { events } = await call(M.sessionHistory, { id: "b_alpha", limit: 10 });
+    // The note is the person's to read; the message is the bot's, who says what matters of it itself.
     expect(events.filter((e) => e.type === "note" || e.type === "plugin_message")).toMatchObject([
       { type: "note", from: { kind: "plugin", pluginId: "weather" }, label: "Forecast", text: "Rain after 4" },
-      { type: "plugin_message", from: { kind: "plugin", pluginId: "weather" }, text: "Storm alert" },
     ]);
     expect((await fails(M.sessionPost, { id: "b_alpha", kind: "note", text: "x" }, theUser)).code).toBe(ERR.INVALID_REQUEST);
     await b.shutdown();

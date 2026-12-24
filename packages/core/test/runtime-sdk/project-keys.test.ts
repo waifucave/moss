@@ -2,7 +2,7 @@
 // child's life, the same as the direct call for every repository layout; a live folder's from its path alone; a slow thread
 // waited for, a failed one tried once more, then a plain refusal; a build without the thread's entry still starts.
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,9 @@ import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
 import { _clearRepoRootCacheForTests, repoRootFor } from "../../src/agent/memory-dir";
 import { liveMounts } from "../../src/fence/live-mounts";
 import { codeSessionProjectKeys } from "../../src/runtime-sdk/mode-options";
-import { ProjectKeysRefusal, forgetProjectKeys, keptProjectKeys, projectKeysForStart, projectKeysOffLoop, projectRootsOffLoop, setProjectKeysWorkerEntryForTests, tempProjectKeyFor } from "../../src/runtime-sdk/project-keys";
+import type { MemberFiles } from "../../src/runtime-sdk/project-keys-worker";
+import { sessionMetaPath } from "../../src/sessions/ids";
+import { prepareMemberFiles, ProjectKeysRefusal, forgetProjectKeys, keptProjectKeys, projectKeysForStart, projectKeysOffLoop, projectRootsOffLoop, setProjectKeysWorkerEntryForTests, tempProjectKeyFor } from "../../src/runtime-sdk/project-keys";
 import { askGitTop } from "../../src/runtime-sdk/git-top";
 import { _clearGitRootCacheForTests, gitRootFor, projectScopeRootFor } from "../../src/runtime-sdk/run-home-input";
 
@@ -235,22 +237,26 @@ describe("a slow or failing thread", () => {
       const r = repo(join(root, "r"));
       const mark = join(root, "asked");
       const entry = fixture(root, `
-        import { existsSync, writeFileSync } from "node:fs";
-        if (existsSync(${JSON.stringify(mark)})) await import(${JSON.stringify(REAL_WORKER)});
-        else { writeFileSync(${JSON.stringify(mark)}, ""); (self as any).onmessage = () => {}; ${silent} }
+        import { writeFileSync } from "node:fs";
+        let first = true;
+        try { writeFileSync(${JSON.stringify(mark)}, "", { flag: "wx" }); } catch { first = false; }
+        if (first) { (self as any).onmessage = () => {}; ${silent} } else await import(${JSON.stringify(REAL_WORKER)});
       `);
       const wanted = direct(r);
       setProjectKeysWorkerEntryForTests(entry, 400);
       const lines: string[] = [];
-      expect(await projectKeysForStart(r, { log: (l) => lines.push(l) })).toEqual(wanted);
+      // Once a fresh one is asked it has all the time it takes: however slow the machine, only a second question would be another line.
+      const log = (l: string): void => { lines.push(l); if (l.includes("asking a fresh one beside it")) setProjectKeysWorkerEntryForTests(entry, 600_000); };
+      expect(await projectKeysForStart(r, { log })).toEqual(wanted);
       expect(lines.filter((l) => l.includes("asking a fresh one beside it")).length).toBe(1);
 
       rmSync(mark);
+      setProjectKeysWorkerEntryForTests(entry, 400);
       _clearRepoRootCacheForTests();
       _clearGitRootCacheForTests();
       await projectRootsOffLoop(r);
       expect(await gitRunIn(root, () => { repoRootFor(r); gitRootFor(r); })).toBe(false);
-    }, 20_000);
+    }, 60_000);
   }
 
   test("a slow thread is still heard after a fresh one was asked beside it", async () => {
@@ -267,6 +273,51 @@ describe("a slow or failing thread", () => {
     setProjectKeysWorkerEntryForTests(entry, 300);
     expect(await projectKeysForStart(root, { log: () => {} })).toEqual(keys);
   }, 20_000);
+
+  test("no thread answers: the start is refused in time with its one sentence, git isn't asked on the engine's thread, and the next start works", async () => {
+    const root = temp();
+    const r = repo(join(root, "r"));
+    setProjectKeysWorkerEntryForTests(fixture(root, "(self as any).onmessage = () => {}; self.postMessage({ ready: true });"), 100, 700);
+    const from = Date.now();
+    const err = await projectKeysForStart(r, { log: () => {} }).catch((e: unknown) => e as ProjectKeysRefusal) as ProjectKeysRefusal;
+    expect([err instanceof ProjectKeysRefusal, err.silent, Date.now() - from < 5_000]).toEqual([true, true, true]);
+    expect(err.message).toContain("starting it again tries again");
+    let roots: unknown;
+    expect(await gitRunIn(root, async () => { roots = await projectRootsOffLoop(r).catch((e: unknown) => e); })).toBe(false);
+    expect(roots).toBeInstanceOf(ProjectKeysRefusal);
+    setProjectKeysWorkerEntryForTests();
+    expect(await projectKeysForStart(r, { log: () => {} })).toEqual(direct(r));
+  }, 30_000);
+
+  describe("a project member's first files", () => {
+    const files = (home: string): MemberFiles => ({
+      home, daemon: { v: 1, sessionId: "agent_member01", backend: "moss-code", computer: "Studio", root: "home/Studio/r", startedAt: 1 } as never,
+      record: { v: 1, sessionId: "agent_member01", backend: "moss-code", computer: "Studio", root: "home/Studio/r", startedAt: 1 } as never, meta: { meta: 1, id: "agent_member01", kind: "coding" },
+    });
+    const written = (home: string) => JSON.parse(readFileSync(sessionMetaPath(home, undefined, "agent_member01"), "utf8")) as unknown;
+    test("a thread that writes nothing and one that never says it was done: a fresh one is asked, and the files are there once", async () => {
+      for (const first of ["(self as any).onmessage = () => {}; self.postMessage({ ready: true });", `
+        const say = (self as any).postMessage.bind(self); (self as any).postMessage = (m: any) => { if (m.ready) say(m); };
+        await import(${JSON.stringify(REAL_WORKER)});`]) {
+        const root = temp();
+        setProjectKeysWorkerEntryForTests(fixture(root, first), 700);
+        const lines: string[] = [];
+        // The one asked next is the real one, and has all the time it takes: only a third question would be another line.
+        await prepareMemberFiles(files(join(root, "home")), (l) => { lines.push(l); setProjectKeysWorkerEntryForTests(REAL_WORKER, 600_000); });
+        expect(written(join(root, "home"))).toEqual(files("").meta);
+        expect(lines.length).toBe(1);
+      }
+    }, 30_000);
+
+    test("no thread answers: it is refused in time; files of another member under that name still are", async () => {
+      const root = temp(), home = join(root, "home");
+      setProjectKeysWorkerEntryForTests(fixture(root, "(self as any).onmessage = () => {}; self.postMessage({ ready: true });"), 100);
+      await expect(prepareMemberFiles(files(home), () => {})).rejects.toThrow("Could not prepare the member's session files.");
+      setProjectKeysWorkerEntryForTests();
+      await prepareMemberFiles(files(home));
+      await expect(prepareMemberFiles(files(home))).rejects.toThrow();
+    }, 30_000);
+  });
 
   test("a thread that dies twice: one plain refusal, nothing kept under any key, and the next start works", async () => {
     const root = temp();

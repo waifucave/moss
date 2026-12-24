@@ -52,8 +52,10 @@ describe("projecting a session's log", () => {
     d.end({ text: "All set.", usage: { inputTokens: 40, outputTokens: 8 } });
     await flush();
     const records = host.history("b_alpha");
-    const events = projectRecords(records, { kind: "bot" });
+    const events = projectRecords(records, { kind: "bot", botsOwn: true });
     for (const e of events) parseWire(e);
+    // What the person's chat is given of it: not what is said to the bot alone.
+    expect(projectRecords(records, { kind: "bot" })).toEqual(events.filter((e) => !["bot_message", "agent_message", "agent_finished"].includes(e.type)));
     expect(events.map((e) => e.type)).toEqual([
       "user_message", "turn_started", "tool_call", "tool_result", "bot_message", "agent_message", "routine_result",
       "plugin_message", "note", "agent_finished", "assistant_message", "turn_completed",
@@ -119,7 +121,7 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
     await host.deliver("b_alpha", { from: "note", label: "Forecast", text: "Waiting note", by: { kind: "plugin", pluginId: "weather" } });
     await host.deliver("b_alpha", { from: "bot", bot: "pack/luna", session: "b_pack--luna", text: "Starts one" });
     await flush();
-    const events = projectRecords(host.history("b_alpha"), { kind: "bot" });
+    const events = projectRecords(host.history("b_alpha"), { kind: "bot", botsOwn: true });
     for (const e of events) parseWire(e);
     const of = (text: string) => events.find((e) => e.text === text)!.disposition;
     expect(["Start", "Joined", "Joined note", "Waiting note", "Starts one"].map(of)).toEqual(["turn", "folded", "folded", "note", "turn"]);
@@ -134,11 +136,11 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
     await host.sendUser("b_alpha", { text: "Start", device: "studio0000000000000", sentAt: clock.now(), clientMessageId: "c1" });
     await flush();
     await host.deliver("b_alpha", { from: "bot", bot: "pack/luna", session: "b_pack--luna", text: "Waits" });
-    const before = projectRecords(host.history("b_alpha"), { kind: "bot" });
+    const before = projectRecords(host.history("b_alpha"), { kind: "bot", botsOwn: true });
     expect(before.find((e) => e.text === "Waits")!.disposition).toBe("queued");
     d.end();
     await flush();
-    const events = projectRecords(host.history("b_alpha"), { kind: "bot" });
+    const events = projectRecords(host.history("b_alpha"), { kind: "bot", botsOwn: true });
     expect(events.filter((e) => e.type === "turn_started").at(-1)!.messages).toEqual([seqOf(events, "Waits")]);
   });
 
@@ -177,10 +179,25 @@ describe("how a message stands, as clients read it (lead L10, M6)", () => {
     expect(projectRecord(old, { kind: "bot" })).toMatchObject({ type: "turn_started", messages: [2] });
   });
 
-  test("a refused agent start in a bot's conversation reaches clients as agent_start_refused", () => {
-    const record: SessionRecord = { type: "driver", seq: 5, sessionId: "b_alpha", ts: 1, event: { type: "agent_start_refused", backend: "codex", reason: "The tool was refused: the person declined it." } };
-    const e = projectRecord(record, { kind: "bot" })!;
-    expect(e).toMatchObject({ type: "agent_start_refused", backend: "codex", reason: "The tool was refused: the person declined it.", seq: 5 });
-    expect(MossSessionEvent.safeParse(e).success).toBe(true);
+  test("what a bot alone is told isn't in its conversation: an agent's report and messages, another bot's, session's or plugin's words, a refused start", () => {
+    const told: unknown[] = [
+      { from: "task-notification", agent: "s_1", backend: "codex", stopReason: "end_turn", text: "Done", transcript: "t" },
+      { from: "agent", agent: "s_1", text: "Halfway" }, { from: "bot", bot: "luna", session: "b_luna", text: "Hello" },
+      { from: "session", session: "s_2", text: "Hello" }, { from: "plugin", pluginId: "weather", text: "Rain" },
+    ];
+    const record = (input: unknown) => ({ type: "input", disposition: "turn", seq: 5, sessionId: "b_alpha", ts: 1, input }) as unknown as SessionRecord;
+    for (const input of told) {
+      expect(projectRecord(record(input), { kind: "bot" })).toBeUndefined();
+      // Another kind of session shows it, and the engine's own look at a log still finds it.
+      expect(projectRecord(record(input), { kind: "coding" })).toMatchObject({ text: (input as { text: string }).text });
+      expect(projectRecord(record(input), { kind: "bot", botsOwn: true })).toMatchObject({ text: (input as { text: string }).text });
+    }
+    // The person's own words, a page's they used, a routine's result its bot couldn't write up and a note stay.
+    for (const input of [
+      { from: "user", text: "Hi", device: "d", sentAt: 1, clientMessageId: "c" }, { from: "plugin", pluginId: "weather", text: "Rain", app: { callId: "call_1" } },
+      { from: "routine", routine: "daily", name: "Daily", sideThread: "s1", text: "ok" }, { from: "note", label: "Forecast", text: "Rain", by: { kind: "plugin", pluginId: "weather" } },
+    ]) expect(projectRecord(record(input), { kind: "bot" })).toMatchObject({ text: input.text });
+    const refused: SessionRecord = { type: "driver", seq: 5, sessionId: "b_alpha", ts: 1, event: { type: "agent_start_refused", backend: "codex", reason: "The person declined it." } };
+    expect(projectRecord(refused, { kind: "bot" })).toBeUndefined();
   });
 });

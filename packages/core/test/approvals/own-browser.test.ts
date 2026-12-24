@@ -171,6 +171,8 @@ describe("the cards that lead there", () => {
     await w.press("connect");
     expect(w.seen()).toEqual(["Add OpenSky for Chrome", "Google Chrome shows its page now. Everything goes on by itself once it is added.", ["Show the page again", "Use MOSS's browser"], ["Not now"]]);
     await w.press("page");
+    // (The page is opened beside the answer to the press.)
+    for (let i = 0; i < 400 && w.opened.length < 2; i++) await Bun.sleep(5);
     expect(w.opened.length).toBe(2);
     w.choice.connected();
     expect(w.told).toEqual([expect.stringMatching(/^Google Chrome is connected now\..*cua\.browsers\.get\("extension"\)/)]);

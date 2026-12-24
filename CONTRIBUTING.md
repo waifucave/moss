@@ -91,14 +91,13 @@ MOSS keeps two separate installs that must never be confused:
 | Keychain service | `com.waifucave.moss.core` | `com.waifucave.moss.core.dev` |
 | Command | `moss` | `bun run dev:daemon <command>` |
 
-**Never launch a distribution install during development**, and never Winter's: `Winter.app`, with
-its `~/.winter` home and `com.winter.core` Keychain, is somebody's daily driver, updated by Sparkle. A
-locally launched copy under the same bundle id is indistinguishable from it in the menu bar and
-defeats the entire split. The same goes for local Release builds — build them, don't run them.
+**Never launch a distribution install during development.** An installed MOSS is somebody's daily
+driver. A locally launched copy under the same bundle id is indistinguishable from it in the menu bar
+and defeats the entire split. The same goes for local Release builds — build them, don't run them.
 
 Two rules worth stating outright:
 
-1. **Plain `moss` is the distribution CLI** (and plain `winter` is Winter's). With no engine
+1. **Plain `moss` is the distribution CLI.** With no engine
    answering, many of its commands *start the distribution engine* through its login item.
    Use `bun run dev:daemon` (the signed dev binary on `~/.moss-dev`), or an engine from the checkout
    on a throwaway home and a throwaway Keychain service:
@@ -174,7 +173,7 @@ never pass either one; a security test pins that.
 
 ## Rules that bite
 
-- **Tests must never touch `~/.moss`, or Winter's `~/.winter`.** Always point at a temp `MOSS_HOME`.
+- **Tests must never touch `~/.moss`.** Always point at a temp `MOSS_HOME`.
   Never kill or restart a user's live engine or app.
 - **No setting may ever require a daemon restart.** `~/.moss/settings.json` is watched and
   hot-swapped atomically; feature code reads live getters. New settings follow that pattern — this
@@ -192,8 +191,8 @@ never pass either one; a security test pins that.
 - **Codex's `originator` is `"moss"`.** That's a deliberate terms-of-service decision. Don't "fix" it
   to a first-party value. The value sent is `codexOriginator` in `packages/core/src/runtime-sdk/brand.ts`
   (every session's brand, and the process-wide identity `runtime-sdk/process-identity.ts` installs).
-- The Sparkle public key in `apple/Winter/project.yml` is Winter's production key, which its live update
-  feed depends on. Its private half exists only in one login Keychain and is committed nowhere.
+- The Sparkle public key in `apple/Winter/project.yml` belongs to the app that came before MOSS, whose
+  update feed still depends on it. Leave it as it is.
 
 ## Sending a pull request
 

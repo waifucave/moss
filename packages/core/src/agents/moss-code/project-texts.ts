@@ -62,7 +62,8 @@ export class ProjectTexts {
     for (const root of await this.o.roots()) {
       if (out.size === PROJECTS_MAX) break;
       if (out.has(root)) continue;
-      await projectRootsOffLoop(root);
+      // One nobody could say the project of just now is left out of the list, never asked for on the engine's own thread.
+      if (!await projectRootsOffLoop(root).then(() => true, () => false)) continue;
       const folder = gitRootFor(root) ?? root;
       if (out.has(folder)) continue;
       const file = await instructionsIn(folder);

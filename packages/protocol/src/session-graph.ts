@@ -64,6 +64,14 @@ export function sessionMotion(view: { status: string; waiting?: SessionWaiting |
   return w !== undefined && (w.tasks + w.children > 0 || w.app !== undefined) ? "waiting" : "still";
 }
 
+/** The session one stands under in the person's list, by id: where they put it (null: nowhere, the top level), else the one it goes on from or whose
+ *  agent started it. Whether that one is listed, and shown there, is the list's to say. */
+export function standsUnder(view: { under?: string | null | undefined; branchOf?: string | undefined; parent?: string | undefined; startedBy?: { kind: string; session?: string } | undefined } | undefined): string | undefined {
+  if (view === undefined) return undefined;
+  if (view.under !== undefined) return view.under ?? undefined;
+  return view.branchOf ?? view.parent ?? (view.startedBy?.kind === "session" ? view.startedBy.session : undefined);
+}
+
 // -------------------------------------------------------------------------------------------------
 // An agent's own subagents
 // -------------------------------------------------------------------------------------------------
