@@ -1,7 +1,7 @@
 // Windows Bash under the fence (lane C, C-M2 part 2): the sandbox command's pure half —
 // launcher args, status parsing, the per-launch allow/deny plan and the reset plan. No Windows needed.
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { launcherDigestLater, launcherProblemLater } from "../../src/fence/windows-launcher";
@@ -1257,4 +1257,31 @@ describe("setup's work on one account's profile (Repair beside bots' commands)",
     expect(answer).toEqual({ ok: false, reason: "a command, or the reset after one, still has the account" });
     expect([w.steps, w.clock]).toEqual([[], 180_000]);
   });
+});
+
+describe.skipIf(process.platform !== "win32")("an account's lock on Windows", () => {
+  for (const closeBeside of [true, false]) test(`it is free for the next at once when it is let go of, and its file's handles are closed (${closeBeside ? "beside the main thread" : "here"})`, async () => {
+    const { createWindowsLockStore } = await import("../../src/fence/win-sandbox");
+    const dir = mkdtempSync(join(tmpdir(), "moss-lease-"));
+    const file = join(dir, "1.lock");
+    const store = createWindowsLockStore(dir, { poolState: true, closeBeside });
+    for (let i = 0; i < 300; i++) {
+      const held = store.tryLock(file);
+      expect(held).not.toBeNull();
+      expect(store.tryLock(file)).toBeNull();
+      held!.release();
+      held!.release();
+    }
+    const later = await store.tryLockLater!(file);
+    expect(later).not.toBeNull();
+    later!.release();
+    store.tryLock(file)!.release();
+    // While a handle on it is open the file can't be deleted (it is shared for reading and writing alone).
+    const till = Date.now() + 10_000;
+    for (;;) {
+      try { rmSync(file); break; } catch (e) { if (Date.now() > till) throw e; await Bun.sleep(50); }
+    }
+    expect(existsSync(file)).toBe(false);
+    rmSync(dir, { recursive: true, force: true });
+  }, 30_000);
 });
