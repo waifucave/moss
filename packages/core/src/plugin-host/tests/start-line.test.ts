@@ -63,6 +63,32 @@ describe("the line plugins start in", () => {
     expect(w.line.waiting()).toEqual(["service", "new", "moss-1", "moss-2", "editor", "adapter"]);
   });
 
+  test("while something a person opened starts, nothing else in line begins; then the line goes on, also when that start takes long or fails", async () => {
+    const w = world(8);
+    let up = (): void => {};
+    const opened = w.line.first(() => new Promise<string>((r) => { up = () => r("shown"); }));
+    void w.start("a");
+    await w.pass(HOLD_MS / 2);
+    expect(w.begun).toEqual([]);
+    up();
+    expect(await opened).toBe("shown");
+    await w.settle();
+    expect(w.begun).toEqual(["a"]);
+    await w.end("a");
+
+    void w.line.first(() => new Promise(() => {}));
+    void w.start("b");
+    await w.pass(HOLD_MS);
+    expect(w.begun).toEqual(["a", "b"]);
+    await w.end("b");
+
+    const failed = w.line.first(() => Promise.reject(new Error("no")));
+    void w.start("c");
+    expect(await failed.catch((e: Error) => e.message)).toBe("no");
+    await w.settle();
+    expect(w.begun).toEqual(["a", "b", "c"]);
+  });
+
   test("one that is asked for starts at once, whatever runs; asked for without a name, all do", async () => {
     const w = world(1, () => 1);
     for (const id of ["a", "b", "c", "d"]) void w.start(id);

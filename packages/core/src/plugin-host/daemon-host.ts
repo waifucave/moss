@@ -270,7 +270,7 @@ export interface StartPluginHostOptions {
    *  `"later"`: not known yet, so such a host half waits for `setMain`. */
   main?: MainHere | "later";
   /** The line plugins start in by themselves (start-line.ts); without it a service starts at once. */
-  starts?: Pick<StartLine, "run">;
+  starts?: Pick<StartLine, "run" | "first">;
   /** Test seams: the launch (default: the plugin Bun with the guard) and the environment it starts from. */
   launch?: HostProcessLaunch | (() => Promise<HostProcessLaunch>);
   /** Test seams: how a plugin's helper is started (default: Launch Services) and how its process is looked at. */
@@ -742,6 +742,8 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     void downloads.dropUndeclared(id, names, running).catch((err) => log(`downloads: ${id}: ${(err as Error).message}`));
   };
   for (const r of o.registry.list()) sweepDownloads(r.id);
+  /** What a component asks of its plugin: when that isn't up yet its start comes before those in line, which wait until this is answered. */
+  const opened = <T>(id: string, ask: () => Promise<T>): Promise<T> => (o.starts === undefined || host.status(id).state === "running" ? ask() : o.starts.first(ask));
   const handlers: ApiHandlers[] = [
     pointsApi({ registry: o.registry, host, assetUrl: o.assetUrl ?? defaultAssetUrl, streams, ...(o.coreEntries === undefined ? {} : { coreEntries: o.coreEntries }) }),
     storageApi(syncedStores),
@@ -762,7 +764,14 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     ...(areas !== undefined ? [areas.handlers] : []),
     pointMessages.handlers(),
     turnsApi({ queues: turns, record: (id) => o.registry.get(id) }),
-    streamsApi({ hub: streams }),
+    streamsApi({
+      hub: streams,
+      startHost: async (id) => {
+        if (host.status(id).state === "running" || hostedRecordOf(o.registry, o.home, id, o.bundledDigests) === undefined) return false;
+        await opened(id, () => host.ensureStarted(id));
+        return true;
+      },
+    }),
     downloadsApi(downloads),
     ...(o.activity !== undefined ? [activityApi(o.activity)] : []),
     ...(o.pictures !== undefined && o.pictureSessions !== undefined ? [picturesApi({ pictures: o.pictures, hub: streams, sessions: o.pictureSessions, now: () => (o.clock ?? new SystemClock()).now() })] : []),
@@ -778,7 +787,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
         const timeoutMs = typeof opts?.timeoutMs === "number" ? opts.timeoutMs : undefined;
         // Only what the plugin put in its `ui` table (`HostModule.ui`): a component never reaches its tool, hook, command
         // or trigger handlers this way.
-        return host.invoke({ pluginId: ctx.pluginId, handler, ui: true, args: callArgs ?? null, caller: ctx.caller, ...(ctx.session !== undefined ? { session: ctx.session } : {}), ...(timeoutMs !== undefined ? { timeoutMs } : {}) });
+        return opened(ctx.pluginId, () => host.invoke({ pluginId: ctx.pluginId, handler, ui: true, args: callArgs ?? null, caller: ctx.caller, ...(ctx.session !== undefined ? { session: ctx.session } : {}), ...(timeoutMs !== undefined ? { timeoutMs } : {}) }));
       },
       // A host half's message to its components, relayed by the app to their `host.on`.
       // The value is capped at UI_SEND_MAX_BYTES serialized, and each plugin at UI_SEND_PER_SECOND (#333's review).

@@ -132,3 +132,50 @@ describe("a writer's end carries a detail", () => {
     expect(seen.find((e) => e.type === "end")).toMatchObject({ detail: { code: 3, signal: null } });
   });
 });
+
+describe("a component's stream to a host half that isn't up", () => {
+  const rig = (startHost?: (id: string) => Promise<boolean>) => {
+    const hub = new StreamHub();
+    const api = streamsApi({ hub, ...(startHost === undefined ? {} : { startHost }) });
+    const heard: StreamEvent[] = [];
+    const open = async (process: "ui" | "own" = "ui") => await (api["streams.open"]!(ctxOf({ pluginId: "p", process }), ["panel", { meta: { n: 1 } }, (e: StreamEvent) => heard.push(e)]) as Promise<() => void> | (() => void));
+    return { hub, heard, open };
+  };
+  const failure = async (p: Promise<unknown>) => { try { await p; return "ok"; } catch (e) { return (e as ContractError).code; } };
+
+  test("it starts the host half and reaches it, also when the half accepts a moment after its start", async () => {
+    for (const late of [false, true]) {
+      const got: StreamEvent[] = [];
+      const started: string[] = [];
+      const r = rig(async (id) => {
+        started.push(id);
+        const accept = () => void r.hub.accept({ pluginId: "p", side: "moss" }, "panel", (e) => got.push(e));
+        if (late) setTimeout(accept, 20); else accept();
+        return true;
+      });
+      expect(typeof (await r.open())).toBe("function");
+      expect(started).toEqual(["p"]);
+      expect(got[0]).toMatchObject({ type: "opened", meta: { n: 1 } });
+      expect(r.heard[0]?.type).toBe("open");
+    }
+  });
+
+  test("one that accepts already is reached with no start; one that runs and accepts nothing is refused at once; a failed start says its own reason", async () => {
+    let starts = 0;
+    const up = rig(async () => { starts++; return false; });
+    up.hub.accept({ pluginId: "p", side: "moss" }, "panel", () => {});
+    expect(typeof (await up.open())).toBe("function");
+    expect(starts).toBe(0);
+    const t0 = Date.now();
+    expect(await failure(rig(async () => false).open())).toBe("not_found");
+    expect(Date.now() - t0).toBeLessThan(1_000);
+    expect(await failure(rig(async () => { throw new ContractError("plugin_stopped", "it stopped"); }).open())).toBe("plugin_stopped");
+  });
+
+  test("a host half's own stream to a component starts nothing", async () => {
+    let starts = 0;
+    const r = rig(async () => { starts++; return true; });
+    expect(await failure(r.open("own"))).toBe("not_found");
+    expect(starts).toBe(0);
+  });
+});

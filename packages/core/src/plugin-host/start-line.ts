@@ -4,7 +4,8 @@
 //
 // Only a start nobody asked for waits. A call to a plugin (a press, a tool, a page of it) starts it at once in the plugin host, whatever
 // stands here, and a turn that needs the tools brings the rest of their listings forward (`ask`). Everything in line starts: with nothing else
-// running the first always goes, and one that takes long lets the next go after `HOLD_MS`.
+// running the first always goes, and one that takes long lets the next go after `HOLD_MS`. While something a person opened is starting (`first`)
+// no other start begins, so what they wait for has the processors.
 import { cpus } from "node:os";
 
 /** What wakes first: a service that is to run at once, something added just now, MOSS's own (all in one process), the ones with a process or a program
@@ -44,6 +45,8 @@ export class StartLine {
   readonly #after: (ms: number, fn: () => void) => () => void;
   readonly #waiting: Waiting[] = [];
   #running = 0;
+  /** Starts a person waits for. */
+  #pressed = 0;
   /** The processors' times when the last one started, and when that was. */
   #since: { at: number; busy: number; whole: number } | undefined;
   #look: (() => void) | undefined;
@@ -78,6 +81,20 @@ export class StartLine {
     }
   }
 
+  /** Runs what a person waits for, at once; until it is done (or `HOLD_MS` have passed) nothing in line begins. */
+  async first<T>(start: () => Promise<T>): Promise<T> {
+    this.#pressed++;
+    let held = true;
+    const leave = () => { if (held) { held = false; this.#pressed--; this.#next(); } };
+    const stop = this.#after(HOLD_MS, leave);
+    try {
+      return await start();
+    } finally {
+      stop();
+      leave();
+    }
+  }
+
   /** Somebody needs these now: each that `which` names starts at once, whatever runs. */
   ask(which: (id: string) => boolean = () => true): void {
     for (const w of this.#waiting.filter((x) => which(x.id))) this.#begin(w);
@@ -94,8 +111,9 @@ export class StartLine {
     try { return this.#times(); } catch { return { busy: 0, whole: 0 }; }
   }
 
-  /** Whether another may start beside those that run: there is a place, and since the last start the processors had time to spare. */
+  /** Whether another may start beside those that run: nobody waits for a start of their own, there is a place, and since the last start the processors had time to spare. */
   #hasRoom(): boolean {
+    if (this.#pressed > 0) return false;
     if (this.#running === 0) return true;
     if (this.#running >= this.#room || this.#since === undefined || this.#now() - this.#since.at < WATCH_MS) return false;
     const t = this.#read(), whole = t.whole - this.#since.whole;
@@ -107,6 +125,6 @@ export class StartLine {
     this.#look = undefined;
     while (this.#waiting.length > 0 && this.#hasRoom()) this.#begin(this.#waiting[0]!);
     // With a place free it is looked at again; with none, the next start to end does.
-    if (this.#waiting.length > 0 && this.#running < this.#room) this.#look = this.#after(WATCH_MS, () => { this.#look = undefined; this.#next(); });
+    if (this.#waiting.length > 0 && this.#pressed === 0 && this.#running < this.#room) this.#look = this.#after(WATCH_MS, () => { this.#look = undefined; this.#next(); });
   }
 }
