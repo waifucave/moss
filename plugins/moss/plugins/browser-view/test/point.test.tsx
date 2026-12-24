@@ -1,9 +1,9 @@
-// Pointing at a part of a page: what is read of the page, what is chosen in its picture, and what goes along to the message box.
+// Pointing at a part of a page: what is chosen in its picture, and what goes along to the message box. (What the engine reads of the page is in
+// apps/desktop/test/point-page.test.ts.)
 import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { BrowserPanel } from "../client/BrowserPanel";
-import { readPage } from "../../../../../packages/core/src/browser/point-page";
 import { areaOf, around, partAt, wordsFile, type PageReading, type PartWords, type PointedPart } from "../client/point";
 import { fakeBrowser, type FakeBrowser } from "../gallery/fake-api";
 import { tabView } from "../gallery/fixtures";
@@ -21,26 +21,7 @@ const SAID: PartWords = { words: "Sign up", place: "form > button" };
 const TAB = tabView("p", { title: "Prices", url: PAGE.url, owner: { kind: "session", session: "s1" } });
 const settle = (ms = 150) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
 
-describe("what is read of a page", () => {
-  const rect = (el: Element, x: number, y: number, width: number, height: number) => { el.getBoundingClientRect = () => ({ x, y, left: x, top: y, right: x + width, bottom: y + height, width, height, toJSON: () => ({}) }) as DOMRect; };
-  const real = document.elementFromPoint;
-  afterEach(() => { document.body.innerHTML = ""; document.elementFromPoint = real; });
-
-  test("its parts by kind and name, never a field's value, and nothing that is hidden or lies under something else", () => {
-    document.body.innerHTML = `<main id="top"><h1>Prices</h1><button>Sign up</button><input aria-label="Card number" value="4242 4242"><p style="visibility:hidden">Hidden</p><p id="under">Under</p><div id="over">A dialog</div></main>`;
-    const at = (s: string) => document.querySelector(s)!;
-    rect(at("main"), 0, 0, 600, 400); rect(at("h1"), 10, 10, 200, 40); rect(at("button"), 10, 60, 100, 30); rect(at("input"), 10, 100, 200, 30);
-    rect(at("p"), 10, 140, 100, 20); rect(at("#under"), 300, 200, 100, 40); rect(at("#over"), 280, 180, 200, 100);
-    document.elementFromPoint = (x: number, y: number) => (x >= 280 && y >= 180 ? at("#over") : at("main"));
-    const read = readPage(null, 100, 4_000, 60) as PageReading;
-    expect(read.parts.map((p) => [p.kind, p.name])).toEqual([["section", ""], ["heading", "Prices"], ["button", "Sign up"], ["field", "Card number"], ["part", "A dialog"]]);
-    expect(JSON.stringify(read)).not.toContain("4242");
-    expect(readPage(2, 100, 4_000, 60)).toEqual({ words: "Sign up", place: "main#top > button" });
-    // The field says nothing: what is typed in it is the person's.
-    expect((readPage(3, 100, 4_000, 60) as PartWords).words).toBe("");
-    expect(readPage({ x: 0, y: 0, width: 260, height: 150 }, 100, 4_000, 60)).toEqual({ words: "Prices\nSign up", place: "main#top > h1" });
-  });
-
+describe("what is chosen of a page", () => {
   test("a point is the smallest part there; an area stays on the page, a part's picture has a little around it", () => {
     expect([partAt(PAGE.parts, 150, 250), partAt(PAGE.parts, 110, 110), partAt(PAGE.parts, 700, 500), partAt([], 1, 1)]).toEqual([2, 1, 0, undefined]);
     expect(areaOf({ x: 700, y: 590 }, { x: 900, y: 100 }, PAGE)).toEqual({ x: 700, y: 100, width: 100, height: 490 });
