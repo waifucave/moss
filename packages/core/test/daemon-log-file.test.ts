@@ -66,6 +66,25 @@ describe("daemon log file (tee of stdout/stderr into <home>/logs/daemon.log)", (
     expect(lines.map((l) => l.slice(0, 24))).toEqual([...lines].map((l) => l.slice(0, 24)).sort());
   });
 
+  test("written later: lines the disk has just taken are there once after the end, though their write hasn't reported yet", async () => {
+    for (let round = 0; round < 10; round++) {
+      const h = home();
+      const path = daemonLogPathFor(h);
+      const handle = installDaemonLogFile(h, { later: true });
+      const kept = (): boolean => existsSync(path) && readFileSync(path, "utf8").includes("second é\n");
+      try {
+        process.stderr.write("first\n");
+        process.stderr.write("second é\n");
+        // The end comes in the moment the file has them: this thread looks without letting the write's answer in.
+        for (let n = 0; n < 1_000 && !kept(); n++) {
+          await new Promise((r) => setImmediate(r));
+          for (const until = performance.now() + 3; performance.now() < until && !kept(); );
+        }
+      } finally { handle.close(); }
+      expect(readFileSync(path, "utf8").trimEnd().split("\n").map((l) => l.slice(25))).toEqual(["first", "second é"]);
+    }
+  });
+
   test("written later: past maxBytes the file becomes daemon.log.1 and a fresh one continues", async () => {
     const h = home();
     const path = daemonLogPathFor(h);

@@ -1,4 +1,4 @@
-import { closeSync, existsSync, mkdirSync, openSync, renameSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, renameSync, statSync, writeSync } from "node:fs";
 import { open as openLater, rename as renameLater, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { format as formatArg } from "node:util";
@@ -114,12 +114,23 @@ export function installDaemonLogFile(home: string, opts: { maxBytes?: number; no
     dropped = 0;
     return note;
   };
-  /** At the end of the process or the tee: what the disk hasn't taken, in place (a batch under way is written whole again, so a
+  /** Whether the batch under way is in the file already, its write only not reported yet. */
+  const landed = (batch: Buffer): boolean => {
+    let at: number | undefined;
+    try {
+      at = openSync(path, "r");
+      const from = fstatSync(at).size - batch.length;
+      if (from < 0) return false;
+      const end = Buffer.alloc(batch.length);
+      return readSync(at, end, 0, end.length, from) === end.length && end.equals(batch);
+    } catch { return false; } finally { if (at !== undefined) closeSync(at); }
+  };
+  /** At the end of the process or the tee: what the disk hasn't taken, in place (a batch the disk is still taking is written whole again, so a
    *  line may be there twice, never missing). */
   const drain = (): void => {
     if (closed) return;
     closed = true;
-    const rest = [...going, ...queue, ...(dropped > 0 ? [lostNote()] : [])];
+    const rest = [...(going.length > 0 && landed(Buffer.from(going.join(""))) ? [] : going), ...queue, ...(dropped > 0 ? [lostNote()] : [])];
     queue = [];
     try { for (const line of rest) put(line); } catch { /* best effort, as every write here */ }
   };
