@@ -2,8 +2,12 @@ package com.waifucave.moss.phone
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
@@ -247,12 +251,12 @@ class HostSettingsTest {
 
     // The screens, pressed as a person does.
 
-    private fun show(app: PhoneApp = PhoneApp.moss): FakeEngineClient {
+    private fun show(app: PhoneApp = PhoneApp.moss, fontScale: Float = 1f): FakeEngineClient {
         val client = FakeEngineClient(Scenario.quiet)
         val model = SettingsModel(client, "1.0 (1)", app)
         val cards = CardsModel(client, app)
         compose.setContent {
-            CompositionLocalProvider(LocalNow provides SampleData.now) {
+            CompositionLocalProvider(LocalNow provides SampleData.now, LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 MossTheme(dark = false) {
                     androidx.compose.runtime.LaunchedEffect(cards) { cards.run() }
                     SettingsScreen(model, "MOSS", onUnpaired = {}, onBack = {}, cards = cards)
@@ -300,6 +304,20 @@ class HostSettingsTest {
         compose.onNodeWithTag("settings-device-name").performTextReplacement("Travel laptop")
         press("settings-device-save")
         compose.onAllNodesWithText("Travel laptop").onFirst().assertIsDisplayed()
+    }
+
+    /** Beside "This device" too, and at the largest text: what a device is and whether it is on, read to its end. */
+    @Test fun aDevicesLineSaysWhetherItIsOnAtTheLargestText() {
+        show(fontScale = 2f)
+        press("settings-tab-devices")
+        val lines = compose.onAllNodes(hasText(" · Online now", substring = true), useUnmergedTree = true)
+        assertTrue(lines.fetchSemanticsNodes().isNotEmpty())
+        for (i in lines.fetchSemanticsNodes().indices) {
+            val drawn = mutableListOf<TextLayoutResult>()
+            lines[i].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(drawn) }
+            assertFalse(drawn.first().layoutInput.text.text, drawn.first().hasVisualOverflow)
+        }
+        compose.onNodeWithText("Phone · Online now", useUnmergedTree = true).assertExists()
     }
 
     @Test fun aTypedKeyIsMaskedAndGoneOnceSent() {

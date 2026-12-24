@@ -234,4 +234,11 @@ final class HostSettingsTests: XCTestCase {
         XCTAssertEqual(m.note, "Update MOSS on this environment to change this here.")
         XCTAssertEqual(m.draft, "Something else", "the words stay")
     }
+
+    /// The list says what a device is and whether it is on, short enough beside "This device"; its own page names its apps too.
+    func testADevicesLineSaysWhetherItIsOn() {
+        let phone = HostDevice(id: "p", name: "My phone", kind: .phone, apps: [.moss, .code], online: true, isCaller: true)
+        XCTAssertEqual(DevicesTab.line(phone, now: 0, apps: false), "Phone · Online now")
+        XCTAssertEqual(DevicesTab.line(phone, now: 0), "Phone · MOSS · MOSS Code · Online now")
+    }
 }

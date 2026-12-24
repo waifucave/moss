@@ -68,13 +68,14 @@ private fun HelpHeader(title: String, help: String) {
 
 /** A row that opens a page: its name, one quiet line and the value at its end. */
 @Composable
-private fun PageRow(title: String, line: String = "", value: String = "", tag: String, open: () -> Unit) {
+private fun PageRow(title: String, line: String = "", value: String = "", tag: String, whole: Boolean = false, open: () -> Unit) {
     val c = MossTheme.colors
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag(tag).clickable(role = Role.Button, onClick = open).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
             FadingText(title, MossType.body, c.text, maxLines = 2)
-            if (line.isNotEmpty()) FadingText(line, MossType.line, c.secondary, maxLines = 2)
+            if (whole) Text(line, style = MossType.line, color = c.secondary)
+            else if (line.isNotEmpty()) FadingText(line, MossType.line, c.secondary, maxLines = 2)
         }
         if (value.isNotEmpty()) FadingText(value, MossType.body, c.secondary, maxLines = 2, modifier = Modifier.widthIn(max = 170.dp))
         Icon(MossIcon.ChevronRight.vector, null, tint = c.secondary, modifier = Modifier.size(18.dp))
@@ -240,12 +241,13 @@ private fun DevicesTab(model: SettingsModel, now: Long, open: (HostPage) -> Unit
     if (model.host.devices.any { it.isCaller }) HelpHeader("Your devices", "Your devices are one group: pair a new one with any of them and all have it. A device you remove, or that leaves, is out on all of them. The main environment runs your bots. Each change asks you on a card first.")
     else HelpHeader("Paired devices", "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first.")
     SettingsGroup {
-        model.host.devices.forEach { d -> PageRow(d.name, deviceLine(d, now), if (d.isMain) "Main" else if (d.isCaller) "This device" else "", "settings-device-${d.id}") { open(HostPage.Device(d.id)) } }
+        model.host.devices.forEach { d -> PageRow(d.name, deviceLine(d, now, apps = false), whole = true, value = if (d.isMain) "Main" else if (d.isCaller) "This device" else "", tag = "settings-device-${d.id}") { open(HostPage.Device(d.id)) } }
     }
 }
 
-private fun deviceLine(d: HostDevice, now: Long): String =
-    (listOf(d.kind.name) + d.apps.map { if (it == PhoneApp.moss) "MOSS" else "MOSS Code" } +
+/** What it is and whether it is on; its own page (`apps`) names the apps it has too. */
+private fun deviceLine(d: HostDevice, now: Long, apps: Boolean = true): String =
+    (listOf(d.kind.name) + (if (apps) d.apps else emptyList()).map { if (it == PhoneApp.moss) "MOSS" else "MOSS Code" } +
         if (d.online) "Online now" else d.lastSeen?.let { "Last seen " + TimeText.divider(it, now) } ?: "Not seen yet").joinToString(" · ")
 
 // The pages behind the rows

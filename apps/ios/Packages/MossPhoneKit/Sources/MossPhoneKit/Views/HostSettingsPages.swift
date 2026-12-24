@@ -39,6 +39,8 @@ private struct PageRow: View {
     let page: SettingsPage
     let title: String
     var line = ""
+    /// The line is always read to its end: it takes the lines it needs.
+    var whole = false
     var value = ""
     let id: String
     var body: some View {
@@ -46,7 +48,8 @@ private struct PageRow: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: 2)
-                    if !line.isEmpty { Text(line).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2) }
+                    if whole { Text(line).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
+                    else if !line.isEmpty { Text(line).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2) }
                 }
                 Spacer(minLength: 8)
                 if !value.isEmpty { Text(value).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2).multilineTextAlignment(.trailing) }
@@ -461,7 +464,7 @@ struct DevicesTab: View {
     var body: some View {
         Section {
             ForEach(model.host.devices) { d in
-                PageRow(page: .device(d.id), title: d.name, line: Self.line(d, now: now), value: d.isMain ? "Main" : d.isCaller ? "This device" : "", id: "settings-device-\(d.id)")
+                PageRow(page: .device(d.id), title: d.name, line: Self.line(d, now: now, apps: false), whole: true, value: d.isMain ? "Main" : d.isCaller ? "This device" : "", id: "settings-device-\(d.id)")
             }
         } header: {
             if model.host.devices.contains(where: \.isCaller) {
@@ -471,9 +474,10 @@ struct DevicesTab: View {
             }
         }
     }
-    static func line(_ d: HostDevice, now: Int64) -> String {
+    /// What it is and whether it is on; its own page (`apps`) names the apps it has too.
+    static func line(_ d: HostDevice, now: Int64, apps: Bool = true) -> String {
         let seen = d.online ? "Online now" : d.lastSeen.map { "Last seen " + TimeText.divider(at: $0, now: now) } ?? "Not seen yet"
-        return ([d.kind.rawValue] + d.apps.map { $0 == .moss ? "MOSS" : "MOSS Code" } + [seen]).joined(separator: " · ")
+        return ([d.kind.rawValue] + (apps ? d.apps : []).map { $0 == .moss ? "MOSS" : "MOSS Code" } + [seen]).joined(separator: " · ")
     }
 }
 
