@@ -205,7 +205,7 @@ describe("the install, failing closed", () => {
     expect(await code(installHeadlessShell({ dir, pin, platform: PLAT, fetch: async () => { throw new Error("offline"); } }))).toBe("download");
   });
 
-  test("a 429 or 503 is tried again, honouring Retry-After within a cap, then the same error; any other status is not", async () => {
+  test("a 429 or a 5xx is tried again, honouring Retry-After within a cap, then the same error; any other status is not", async () => {
     const pin = pinFor(ZIP);
     const answers = (statuses: number[], retryAfter?: string) => {
       const waits: number[] = [];
@@ -238,10 +238,13 @@ describe("the install, failing closed", () => {
     const d = answers([503, 503, 503, 503, 503]);
     expect(await code(installHeadlessShell({ dir: home(), pin, platform: PLAT, fetch: d.fetch, sleep: d.sleep }))).toBe("download");
     expect(d.calls()).toBe(4);
-    // Other statuses are not tried again.
-    const e = answers([500, 404]);
+    // A 502 is the same; a clear no ends it, also after one.
+    const g = answers([502]);
+    expect((await installHeadlessShell({ dir: home(), pin, platform: PLAT, fetch: g.fetch, sleep: g.sleep })).reused).toBe(false);
+    expect(g.waits).toEqual([2000]);
+    const e = answers([500, 404, 404]);
     expect(await code(installHeadlessShell({ dir: home(), pin, platform: PLAT, fetch: e.fetch, sleep: e.sleep }))).toBe("download");
-    expect(e.calls()).toBe(1);
+    expect(e.calls()).toBe(2);
     // A bad digest after a retried download is still refused.
     const bad = makeZip([{ name: `chrome-headless-shell-${PLAT}/${EXE}`, data: "#!/bin/sh\necho evil!!!\n", mode: 0o100755 }, { name: `chrome-headless-shell-${PLAT}/resources.pak`, data: "resources" }, { name: `chrome-headless-shell-${PLAT}/` }]);
     let first = true;
