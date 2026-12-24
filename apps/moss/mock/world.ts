@@ -131,6 +131,8 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
     coding("a3", "juniper", "Watch the timetable for changes", "opencode", "prompting", 60_000),
     coding("a4", "luna", "Tidy the scans folder", "opencode", "failed", 5 * day),
     coding("a5", "wren", "Fix the broken links in the docs", "codex", "idle", 7 * day),
+    coding("a6", "luna", "Rename the invoices by date", "claude-code", "idle", 24 * day),
+    coding("a7", "luna", "Find last year's tax folder", "codex", "idle", 50 * day),
   ];
   const mark = async (id: string, name: string, color?: string) => ({ id, name, ...(color !== undefined ? { color } : {}), icon: { mediaType: "image/svg+xml", at: Date.now(), data: Buffer.from(await Bun.file(`${import.meta.dir}/../../../plugins/moss/plugins/agent-${id}/${id}.svg`).arrayBuffer()).toString("base64") } });
   fake.coding.backends = await Promise.all([mark("claude-code", "Claude Code", "#D97757"), mark("codex", "Codex", "#484FF6"), mark("opencode", "OpenCode")]);

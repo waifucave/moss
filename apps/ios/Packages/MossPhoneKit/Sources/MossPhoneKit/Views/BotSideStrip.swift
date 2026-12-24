@@ -103,7 +103,7 @@ struct BotSideStrip: View {
         case .files:
             if let file { SideFile(file: file, bot: bot, client: client, onEscape: { if full { full = false } else { self.file = nil } }).id(file.id) } else { SideFiles(bot: bot, client: client) { file = $0 } }
         case .agents:
-            SideAgents(client: client, cards: cards, hostID: hostID)
+            SideAgents(client: client, cards: cards, hostID: hostID, strip: true).padding(.leading, -8)
         case .routines:
             BotRoutines(bot: bot, client: client, plain: true, onChat: { full = false }).id(bot.id).padding(.leading, -20)
         case .environment:
@@ -328,49 +328,38 @@ private struct FilePage: UIViewControllerRepresentable {
     func updateUIViewController(_ page: Page, context: Context) { page.onEscape = onEscape }
 }
 
-/// The coding agents every bot started, under the bot each belongs to, with what each is doing now; one opens over the page. The bot whose
-/// agent moved last stands first.
+/// The coding agents every bot started: a card for each bot, its face and name at the top and its agents under it, with what each is doing
+/// now; one opens over the page. What runs or waits for the person stands first, and so does the bot whose agent moved last.
 struct SideAgents: View {
     let client: any EngineClient
     let cards: CardsModel
     let hostID: String
+    /// On the strip's own ground a card is lighter than on a page.
+    var strip = false
     private struct Opened: Identifiable { let id: String; let model: ConversationModel }
     private struct Group: Identifiable { let bot: Bot; let agents: [SessionRow]; var id: String { bot.id } }
+    /// So many of a bot's agents stand there at once, and all that still do something; a press brings the others.
+    private static let first = 3
     @State private var groups: [Group]?
     @State private var failed = false
     @State private var opened: Opened?
+    @State private var whole: Set<String> = []
 
     var body: some View {
         ScrollView {
             if let groups, !groups.isEmpty {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(groups) { group in
-                        HStack(spacing: 8) {
-                            BotFaceView(name: group.bot.name, face: group.bot.face, mood: (group.bot.state ?? .idle).faceMood, size: 24)
-                            Text(group.bot.name).font(.subheadline).foregroundStyle(Theme.subtle).lineLimit(1)
-                        }
-                        .padding(.leading, 8).padding(.top, group.id == groups.first?.id ? 4 : 20).padding(.bottom, 4)
-                        .accessibilityElement(children: .ignore).accessibilityLabel(group.bot.name).accessibilityAddTraits(.isHeader)
-                        ForEach(group.agents) { row in
-                            Button { opened = Opened(id: row.id, model: ConversationModel(source: .session(row), client: client, hostID: hostID)) } label: {
-                                SideListRow(name: row.title ?? AgentLook.of(row.backend).name, line: [row.word ?? "", row.computer].filter { !$0.isEmpty }.joined(separator: " · ")) {
-                                    AgentMarkView(backend: row.backend, size: 28)
-                                }
-                            }
-                            .buttonStyle(.plain).accessibilityIdentifier("side-agent")
-                        }
-                    }
-                }
-                .padding(.leading, -8).padding(.bottom, 16)
+                LazyVStack(spacing: 14) { ForEach(groups) { card($0, places: Set(groups.flatMap(\.agents).map(\.computer)).count > 1) } }
+                    .padding(.top, 8).padding(.bottom, 24)
             } else if failed { SideNone(more: "Your environment can’t be reached right now.") }
             else if groups != nil { SideNone(more: "When a bot hands work to a coding agent, you can follow it here.") }
         }
+        .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .task {
             while !Task.isCancelled {
                 if let all = try? await client.sessions(), let bots = try? await client.bots() {
-                    let agents = Dictionary(grouping: all.filter { $0.bot != nil && $0.kind == "coding" && $0.archived != true }.sorted { $0.updatedAt > $1.updatedAt }) { $0.bot ?? "" }
-                    groups = bots.compactMap { bot in agents[bot.id].map { Group(bot: bot, agents: $0) } }.sorted { ($0.agents.first?.updatedAt ?? 0) > ($1.agents.first?.updatedAt ?? 0) }
+                    let agents = Dictionary(grouping: all.filter { $0.bot != nil && $0.kind == "coding" && $0.archived != true }.sorted { ($0.stillGoing ? 1 : 0, $0.updatedAt) > ($1.stillGoing ? 1 : 0, $1.updatedAt) }) { $0.bot ?? "" }
+                    groups = bots.compactMap { bot in agents[bot.id].map { Group(bot: bot, agents: $0) } }.sorted { ($0.agents.map(\.updatedAt).max() ?? 0) > ($1.agents.map(\.updatedAt).max() ?? 0) }
                     failed = false
                 } else { failed = groups == nil }
                 try? await Task.sleep(for: .seconds(5))
@@ -390,5 +379,75 @@ struct SideAgents: View {
                     }
             }
         }
+    }
+
+    private func card(_ group: Group, places: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        let all = whole.contains(group.id) || group.agents.count <= Self.first + 1
+        let shown = all ? group.agents : Array(group.agents.enumerated().filter { $0.offset < Self.first || $0.element.stillGoing }.map(\.element))
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                BotFaceView(name: group.bot.name, face: group.bot.face, mood: (group.bot.state ?? .idle).faceMood, size: 28).frame(width: 32)
+                Text(group.bot.name).font(.body.weight(.semibold)).lineLimit(1)
+            }
+            .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 6)
+            .accessibilityElement(children: .ignore).accessibilityLabel(group.bot.name).accessibilityAddTraits(.isHeader)
+            ForEach(shown) { row in
+                Button { opened = Opened(id: row.id, model: ConversationModel(source: .session(row), client: client, hostID: hostID)) } label: { agent(row, places: places) }
+                    .buttonStyle(.plain).accessibilityIdentifier("side-agent")
+                if row.id != shown.last?.id || !all { BubbleRim.colour.frame(height: 0.5).padding(.leading, 58) }
+            }
+            if !all {
+                Button { withAnimation(.smooth(duration: 0.3)) { _ = whole.insert(group.id) } } label: {
+                    Text("Show \(group.agents.count - shown.count) more").font(.subheadline).foregroundStyle(Theme.subtle)
+                        .padding(.leading, 58).frame(maxWidth: .infinity, minHeight: 46, alignment: .leading).contentShape(.rect)
+                }
+                .buttonStyle(.plain).accessibilityIdentifier("agents-more")
+            }
+        }
+        .padding(.bottom, all ? 6 : 2)
+        .background(strip ? Color(uiColor: .secondarySystemGroupedBackground) : Theme.botBubble, in: shape).clipShape(shape).cardRim(24)
+    }
+
+    private func agent(_ row: SessionRow, places: Bool) -> some View {
+        let look = AgentLook.of(row.backend)
+        return HStack(spacing: 12) {
+            AgentMarkView(backend: row.backend, size: 24).frame(width: 32)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: row.title ?? look.name).font(strip ? .subheadline : .body).fadesWhenLong(wrapLines: 2)
+                Text(verbatim: ([look.name] + (places ? [row.computer] : [])).joined(separator: " · ")).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let word = row.word, !word.isEmpty { AgentState(word: word) }
+        }
+        .multilineTextAlignment(.leading)
+        .padding(.horizontal, 14).padding(.vertical, 10).frame(minHeight: 60).contentShape(.rect)
+        .hoverEffect(.highlight)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private extension SessionRow {
+    /// It runs, waits on something, or waits for the person.
+    var stillGoing: Bool { motion == .running || motion == .waiting || word == "Needs you" }
+}
+
+/// What an agent does now, at its row's end: a dot that breathes while it runs, orange when it waits for the person, red when it failed;
+/// a finished one says so in grey alone.
+private struct AgentState: View {
+    let word: String
+    @State private var low = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    private var dot: Color? { switch word { case "Running": .green; case "Needs you": Theme.waiting; case "Failed": .red; default: nil } }
+    var body: some View {
+        HStack(spacing: 6) {
+            if let dot {
+                Circle().fill(dot).frame(width: 7, height: 7).opacity(low ? 0.35 : 1)
+                    .animation(word == "Running" && !still ? .easeInOut(duration: 0.9).repeatForever(autoreverses: true) : nil, value: low)
+                    .onAppear { low = word == "Running" && !still }
+            }
+            Text(word).font(.footnote).foregroundStyle(dot == nil ? Theme.subtle : Color.primary).lineLimit(1)
+        }
+        .fixedSize()
     }
 }

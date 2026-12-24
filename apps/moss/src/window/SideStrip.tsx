@@ -134,13 +134,16 @@ function Plugins({ onPlugin }: { onPlugin: (id: string) => void }) {
     </button></li>))}</ul>;
 }
 
+/** So many of a bot's agents stand there at once, and all that still do something; a press brings the others. */
+const FIRST = 3;
 /** How often the list is read again while it is looked at. */
 const AGAIN_MS = 5_000;
-/** The coding agents every bot started, under the bot each belongs to, with what each is doing now; one opens in MOSS Code. The bot whose
+/** The coding agents every bot started, a card for each bot, with what each is doing now; one opens in MOSS Code. The bot whose
  *  agent moved last stands first. */
 function Agents({ bots }: { bots: readonly BotRow[] }) {
   const [agents, setAgents] = useState<readonly CodingSessionNow[] | "unknown">();
   const [failed, setFailed] = useState<string>();
+  const [whole, setWhole] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     let live = true;
     const read = (): void => {
@@ -153,16 +156,28 @@ function Agents({ bots }: { bots: readonly BotRow[] }) {
   }, []);
   if (agents === undefined) return null;
   if (agents === "unknown") return <None>Your environment can’t be reached right now.</None>;
-  // The list has the last to move first, so the groups stand in that order too.
-  const by = Map.groupBy(agents, (a) => a.bot);
-  const groups = [...by].flatMap(([id, own]) => { const bot = bots.find((b) => b.id === id); return bot === undefined ? [] : [{ bot, own }]; });
+  // The list has the last to move first, so the cards stand in that order too; in one, what still goes on comes first.
+  const going = (a: CodingSessionNow): boolean => a.state === "Running" || a.state === "Waiting" || a.state === "Needs you";
+  const groups = [...Map.groupBy(agents, (a) => a.bot)].flatMap(([id, own]) => {
+    const bot = bots.find((b) => b.id === id);
+    return bot === undefined ? [] : [{ bot, own: [...own.filter(going), ...own.filter((a) => !going(a))] }];
+  });
   if (groups.length === 0) return <None>When a bot hands work to a coding agent, you can follow it here.</None>;
-  return <div className="side__files">{groups.map(({ bot, own }) => <section key={bot.id}><h3 className="side__bot"><Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={22} surface="page" />{bot.name}</h3><ul className="side__list">{own.map((a) => (
-    <li key={a.id}><button type="button" onClick={() => { setFailed(undefined); void (bridge().openCodingSession?.(a.id) ?? Promise.resolve(false)).then((ok) => { if (!ok) setFailed(a.id); }, () => setFailed(a.id)); }}>
-      {a.agent !== undefined ? <AgentMark backend={a.agent} size={28} /> : <span className="found__icon"><MossIcon name="terminal" size={20} /></span>}
-      <span className="side__words">{a.title ?? (typeof a.agent?.name === "string" ? a.agent.name : "Agent")}<small {...(failed === a.id ? { role: "alert" } : {})}>{failed === a.id ? "Couldn’t open MOSS Code." : [a.state, a.computer].filter(Boolean).join(" · ")}</small></span>
-      <MossIcon name="open" size={16} />
-    </button></li>))}</ul></section>)}</div>;
+  const places = new Set(groups.flatMap((g) => g.own.map((a) => a.computer))).size > 1;
+  return <div className="side__cards">{groups.map(({ bot, own }) => {
+    const all = whole.has(bot.id) || own.length <= FIRST + 1, shown = all ? own : own.filter((a, i) => i < FIRST || going(a));
+    return <section key={bot.id} className="agents">
+      <h3><Face name={bot.name} {...(bot.face !== undefined ? { face: bot.face } : {})} mood={bot.mood} size={26} surface="page" />{bot.name}</h3>
+      <ul>{shown.map((a) => {
+        const name = typeof a.agent?.name === "string" ? a.agent.name : "Agent", lost = failed === a.id;
+        return <li key={a.id}><button type="button" onClick={() => { setFailed(undefined); void (bridge().openCodingSession?.(a.id) ?? Promise.resolve(false)).then((ok) => { if (!ok) setFailed(a.id); }, () => setFailed(a.id)); }}>
+          <span className="agents__mark">{a.agent !== undefined ? <AgentMark backend={a.agent} size={22} /> : <MossIcon name="terminal" size={20} />}</span>
+          <span className="side__words"><span>{a.title ?? name}</span><small {...(lost ? { role: "alert" } : {})}>{lost ? "Couldn’t open MOSS Code." : [name, places ? a.computer : ""].filter(Boolean).join(" · ")}</small></span>
+          {a.state !== undefined ? <span className="agents__state" data-state={a.state}>{a.state}</span> : null}
+        </button></li>;
+      })}{all ? null : <li><button type="button" className="agents__more" onClick={() => setWhole((w) => new Set(w).add(bot.id))}>Show {own.length - shown.length} more</button></li>}</ul>
+    </section>;
+  })}</div>;
 }
 
 /** The button at the very corner that opens it. */

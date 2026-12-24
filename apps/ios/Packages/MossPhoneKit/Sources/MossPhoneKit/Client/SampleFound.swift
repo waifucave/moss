@@ -98,6 +98,8 @@ extension SampleData {
         SessionRow(id: "a3", bot: "juniper", computer: computerName, title: "Watch the timetable for changes", status: .prompting, startedAt: ago(5000), updatedAt: ago(60), backend: "opencode"),
         SessionRow(id: "a4", bot: "luna", computer: computerName, title: "Tidy the scans folder", status: .failed, startedAt: ago(30000), updatedAt: ago(18000), backend: "opencode"),
         SessionRow(id: "a5", bot: "wren", computer: computerName, title: "Fix the broken links in the docs", status: .idle, startedAt: ago(40000), updatedAt: ago(26000), backend: "codex"),
+        SessionRow(id: "a6", bot: "luna", computer: computerName, title: "Rename the invoices by date", status: .idle, startedAt: ago(90000), updatedAt: ago(86000), backend: "claude-code"),
+        SessionRow(id: "a7", bot: "luna", computer: computerName, title: "Find last year's tax folder", status: .idle, startedAt: ago(190000), updatedAt: ago(180000), backend: "codex"),
     ]
 
     /// What the face kit makes of the sample's names that store no look.
