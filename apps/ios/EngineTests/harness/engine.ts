@@ -56,7 +56,7 @@ const MEMORY = args.includes("--memory");
 // wrapper sets MOSS_LINK_TEST_NO_IP=1, the link's own switch for tests), every connection goes through a relay: the keep-alive
 // timing over a relay (KeepAliveTimingTests).
 const RELAY = opt("--relay") ?? "disabled";
-const log = (line: string) => process.stderr.write(`[iw-engine] ${line}\n`);
+const log = (line: string) => process.stderr.write(`[iw-engine] ${new Date().toISOString().slice(11, 19)} ${line}\n`);
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-iw-engine-")));
 // The home inside the user's home folder, as a real install keeps it (`~/.moss`): the folder tree names a phone's files there.
