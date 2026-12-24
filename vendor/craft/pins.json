@@ -15,7 +15,8 @@
       "0008-comment-card.patch": "bae0bad29d028b5cf5459daa6d678aeadd23ab7f0e240fe5f891d4e63147085d",
       "0009-toast-room.patch": "8155faab6b19322f5a9684ad3e43626fe449d7c0aaeb63454f92104d555b6782",
       "0010-page-grid.patch": "477e71340734a3a73779013a637b43cd6de39f81a7eadc10f246c0d05e0fb4d7",
-      "0011-progress-card.patch": "99d12c441aada64b3d47eb56836011b1065ae548cd75dc572cdd13cdab9d0f98"
+      "0011-progress-card.patch": "99d12c441aada64b3d47eb56836011b1065ae548cd75dc572cdd13cdab9d0f98",
+      "0012-signature-paper.patch": "bd224bab9d11db33f207ab9ef994192d9f1dab81a3eaa7f839257ac60ed6e5bb"
     },
     "apply": [
       "0001-web-host-theme-message.patch",
@@ -163,7 +164,8 @@
         "0006-moss-disclosures.patch",
         "0009-toast-room.patch",
         "0010-page-grid.patch",
-        "0011-progress-card.patch"
+        "0011-progress-card.patch",
+        "0012-signature-paper.patch"
       ],
       "patches": {
         "0001-page-palette.patch": "d55388bc6d07187de71a2628f722caa72988741ab641d3fe7000a8cacb978fc4",

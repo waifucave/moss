@@ -69,6 +69,9 @@ stands off its picture, a page being organized has the ordinary check box, and t
 ordinary card. On the inverse one the bar, its percentage and Cancel had the ordinary surfaces' colours: an empty bar looked full and
 Cancel could not be read.
 
+`libs/patches/0012-signature-paper.patch` (PDF only), in `crates/review/src/ui/signature.rs`: in the dark a signature that is a picture
+lies on paper in its preview, as its ink is black.
+
 ### FigCraft
 
 `figcraft/patches/0001-page-palette.patch` adds `crates/ui-egui/src/moss.rs`. It keeps the host's modifier,
