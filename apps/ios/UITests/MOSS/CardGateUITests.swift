@@ -312,6 +312,53 @@ final class CardGateUITests: XCTestCase {
         app.terminate()
     }
 
+    /// The keyboard opened, and the message field grown, while a card waits at the conversation's end: the card's answers stay over the field.
+    func testAWaitingCardStaysOverTheMessageFieldWhenTheKeyboardOpens() throws {
+        let app = launch(["-screen", "conversation", "-open", "alpha", "-measureKeyboard"])
+        let deny = app.buttons["Deny"].firstMatch, bar = app.descendants(matching: .any)["chrome-composer"].firstMatch
+        XCTAssertTrue(deny.waitForExistence(timeout: 30))
+        sleep(2)
+        func stands(_ when: String) {
+            print("IW card \(when): Deny \(deny.frame.minY)..\(deny.frame.maxY), the field from \(bar.frame.minY)")
+            XCTAssertLessThanOrEqual(deny.frame.maxY, bar.frame.minY + 1, "\(when): the card's last answer is behind the message field")
+            XCTAssertTrue(deny.isHittable, when)
+        }
+        stands("at rest")
+        let field = bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        sleep(2)
+        stands("with the keyboard")
+        app.typeText("Could you also write up what changed this week, with the numbers from the sheet, and send it to the whole team before Friday")
+        sleep(1)
+        stands("with a message of several lines")
+        // How the card's side went with the field on its way: every picture of it, once the keyboard has gone again.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.3)).press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.98)),
+                                                                                   withVelocity: .slow, thenHoldForDuration: 0.1)
+        if app.keyboards.firstMatch.waitForNonExistence(timeout: 10) {
+            let rows = app.staticTexts["keyboard-frames"].label.split(separator: "|").map { $0.split(separator: ",").compactMap { Double($0) } }.filter { $0.count == 4 }
+            for i in stride(from: 0, to: min(rows.count, 60), by: 6) {
+                print("IW card frame \(i) " + rows[i..<min(i + 6, rows.count)].map { String(format: "%.3f %.0f %.0f", $0[0] - rows[0][0], $0[1], $0[2]) }.joined(separator: " | "))
+            }
+        }
+    }
+
+    /// Reading further up while a card waits: the keyboard takes nobody to the end.
+    func testTheKeyboardLeavesWhoeverReadsFurtherUpWhereTheyAre() throws {
+        let app = launch(["-screen", "conversation", "-open", "alpha"])
+        XCTAssertTrue(app.buttons["Deny"].firstMatch.waitForExistence(timeout: 30))
+        sleep(2)
+        for _ in 0..<8 { nudge(app, towardsTop: true) }
+        let bar = app.descendants(matching: .any)["chrome-composer"].firstMatch, top = topBarFrame(app).maxY
+        let words = app.staticTexts.allElementsBoundByIndex.first { $0.frame.minY > top + 40 && $0.frame.maxY < app.frame.height * 0.45 && $0.isHittable }
+        let read = try XCTUnwrap(words, "a line in the upper half"), before = read.frame.minY
+        (bar.textViews.firstMatch.exists ? bar.textViews.firstMatch : bar.textFields.firstMatch).tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+        sleep(2)
+        print("IW read \(read.label.prefix(30)): \(before) then \(read.frame.minY)")
+        XCTAssertEqual(read.frame.minY, before, accuracy: 2)
+    }
+
     /// One question replaced by another while an option is picked: the new one shows nothing ticked, the app doesn't
     /// crash (the first had four options, the second two), and Submit has nothing to send until the person chooses again.
     func testAQuestionReplacedWhileAnOptionIsPickedStartsClean() throws {
