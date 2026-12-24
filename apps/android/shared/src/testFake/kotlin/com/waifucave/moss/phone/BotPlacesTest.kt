@@ -8,9 +8,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -105,6 +107,17 @@ class BotPlacesTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("match-m1").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithTag("match-m1").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("conversation-list").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun theBellsListLiesOverTheChatAsASheet() {
+        app()
+        compose.onNode(hasContentDescription("Notices") or hasContentDescription("Needs you")).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("notifications").fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithText("When a bot needs your answer, it shows up here.").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Notifications").assertIsDisplayed()
+        compose.onNodeWithTag("conversation-list").assertExists()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Notifications").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("conversation-list").assertIsDisplayed()
     }
 
     @Test fun agentsStandUnderTheirBotWhatRunsFirst() {

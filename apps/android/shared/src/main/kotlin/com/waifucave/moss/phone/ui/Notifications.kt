@@ -16,10 +16,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -32,13 +32,23 @@ import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.NoticesModel
 import kotlinx.coroutines.launch
 
+/** The list behind the bell as Android's own sheet over the page: half open at first, drawn up to the whole page, or by a line that opens. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun NotificationsSheet(cards: CardsModel, notices: NoticesModel, bot: (Card) -> Bot?, who: (Card) -> String, accent: (Card) -> String?, opens: Boolean = false, onDone: () -> Unit) {
+    val sheet = rememberModalBottomSheetState()
+    val scope = rememberCoroutineScope()
+    ModalBottomSheet(onDismissRequest = onDone, sheetState = sheet, containerColor = drawerColor()) {
+        NotificationsPage(cards, notices, bot, who, accent, opens, opened = { scope.launch { sheet.expand() } }) { scope.launch { sheet.hide() }.invokeOnCompletion { onDone() } }
+    }
+}
+
 /**
  * Behind MOSS's bell: what waits for the person, then what MOSS has to say, a line each. A press opens a line in place: the whole of its title,
  * what it is about, and its answers. One is open at a time.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (Card) -> Bot?, who: (Card) -> String, accent: (Card) -> String?, opens: Boolean = false, onDone: () -> Unit) {
+internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (Card) -> Bot?, who: (Card) -> String, accent: (Card) -> String?, opens: Boolean = false, opened: () -> Unit = {}, onDone: () -> Unit) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val still = LocalStill.current || animationsOff()
@@ -47,15 +57,15 @@ internal fun NotificationsPage(cards: CardsModel, notices: NoticesModel, bot: (C
     // Opening the list marks what MOSS says as seen, also what comes while it is open.
     LaunchedEffect(notices, notices.notices.size) { notices.openedList() }
     if (opens) LaunchedEffect(cards.loaded) { if (open == null) open = cards.cards.firstOrNull()?.let { "card-" + it.id } }
-    val ground = drawerColor()
-    Scaffold(containerColor = ground, topBar = {
-        CenterAlignedTopAppBar(modifier = Modifier.softTop(ground), title = { Text("Notifications", style = MossType.title, color = c.text) },
-            navigationIcon = { Box(Modifier.padding(start = 8.dp)) { RoundButton(MossIcon.Close.vector, "Close", onClick = onDone) } },
-            colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = Color.Transparent))
-    }) { pad ->
-        if (!cards.loaded) { Loading { cards.load() }; return@Scaffold }
-        if (cards.cards.isEmpty() && notices.notices.isEmpty() && !cards.loadFailed) { EmptyPage("When a bot needs your answer, it shows up here."); return@Scaffold }
-        LazyColumn(Modifier.fillMaxSize().testTag("notifications"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = pad.calculateTopPadding() + 8.dp, bottom = pad.calculateBottomPadding() + 24.dp),
+    LaunchedEffect(open) { if (open != null) opened() }
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
+            Text("Notifications", style = MossType.title, color = c.text, modifier = Modifier.padding(horizontal = 56.dp).semantics { heading() })
+            Box(Modifier.align(Alignment.CenterStart)) { RoundButton(MossIcon.Close.vector, "Close", onClick = onDone) }
+        }
+        if (!cards.loaded) { Loading { cards.load() }; return@Column }
+        if (cards.cards.isEmpty() && notices.notices.isEmpty() && !cards.loadFailed) { EmptyLine("When a bot needs your answer, it shows up here.", Modifier.padding(top = 80.dp)); return@Column }
+        LazyColumn(Modifier.fillMaxSize().testTag("notifications"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (cards.loadFailed) item { UnreachableNotice(null, null, { scope.launch { cards.load() } }, Modifier.notificationGround().padding(14.dp)) }
             // In the order they came: a new one never moves the list under the person's finger.
