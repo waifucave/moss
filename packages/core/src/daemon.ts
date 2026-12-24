@@ -137,6 +137,7 @@ import { FirstRunService, REPAIR_WAITING_KIND, REPAIR_WAITING_TEXT, promptStart,
 import { firstRunMethods } from "./fence/win-first-run-methods";
 import { cliPathHandler, passwdShell, powershellUserPath } from "./cli-path";
 import { cliPathMethods } from "./cli-path/methods";
+import { userRegistry } from "./platform/user-registry";
 import { currentUserSid } from "./platform/win-pipe";
 import { projectDenyRules } from "./fence/win-project-rules";
 import { cardMethods } from "./approvals/card-methods";
@@ -156,6 +157,7 @@ import { commandMethods } from "./registry/commands";
 import { grantsInForce, RUNNING_STATES } from "./contracts/plugin-registry";
 import { MossTokens } from "./auth/moss-tokens";
 import { SessionProcesses } from "./auth/moss-caller";
+import { runHelper } from "./fence/win-profile";
 import { startDaemonPairSide, type DaemonPairSide } from "./platform/pair/daemon-side";
 import { writeHarnessTokenFile } from "./platform/pair/run-files";
 import { bunRunner } from "./platform/login/live";
@@ -4218,8 +4220,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const folder = partsRegistry?.registry.get(openskyPlugin)?.folder;
       return folder === undefined ? undefined : { bun: pluginBun(mossHome), script: join(folder, "runtime", "src", "browser", "native-host.mjs"), socket: join(pluginDataFolder(mossHome, openskyPlugin), "browser.sock") };
     },
-    run: (argv) => Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true }).exited,
-    open: (argv) => { Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, detached: true }).unref(); },
+    registry: userRegistry(),
+    // On Windows by the helpers' own thread: a program's start holds the thread it is made on.
+    open: (argv) => { if (process.platform === "win32") void runHelper(argv, { timeoutMs: 60_000 }); else Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, detached: true }).unref(); },
     changed: () => settingsListWire.settingsChanged(), connected: (yes) => { if (yes) browserChoice.connected(); }, log: (line) => console.error(line),
   });
   /** What the person can do when their own browser can't be used here, and the word that they have stopped using an app

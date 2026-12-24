@@ -13,6 +13,7 @@
   "linuxSkips": {
     "src/agents/tests/bridge-proof.e2e.test.ts": "runs only with MOSS_BRIDGE_PROOF=1, in the bridge-proof job",
     "test/cli-path/handler.test.ts": "the Windows row (moss.cmd and the user's Path, written with Windows paths) runs in ci.yml | core · Use moss in the terminal on Windows; the zsh row on macOS runs in the macOS job (the darwin-only helper); zsh and fish rows on Linux run only where the runner has them",
+    "test/cli-path/user-registry.test.ts": "the registry rows (scratch keys under HKEY_CURRENT_USER\\Software) run in ci.yml | core · Use moss in the terminal on Windows",
     "test/cli-path/windows-path.test.ts": "the registry row (a scratch value of HKCU\\Environment through PowerShell) runs in ci.yml | core · Use moss in the terminal on Windows",
     "test/fence/local-ports.apparmor.test.ts": "the stock-Ubuntu-24.04 AppArmor rows run only with MOSS_APPARMOR_ROW=1, in .github/workflows/local-ports-apparmor.yml (the restriction on, only MOSS's own entry loaded); in the ordinary jobs every row skips",
     "test/mount/linux-launcher.e2e.test.ts": "the real-bubblewrap live-folder rows need lane FS's mount launcher installed (MOSS_TEST_MOUNT_LAUNCHER, core · linux's install step) and agent runtime 0.0.101 or later (the write rows 0.0.102 or later, the read-only row below it); the file prints one line naming which is missing and which half runs",
