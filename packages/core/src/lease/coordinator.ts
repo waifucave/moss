@@ -251,6 +251,8 @@ export class LeaseCoordinator {
     this.#offs.push(t.onNotify(LEASE_LINK.take, (_p, from) => {
       if (!this.#isComputer(from)) return;
       this.#log(`${from} asks this environment to take the lease`);
+      // The computer the bots were handed to runs none when it says this: the wait to hear that it runs them is over, or this one would never take them.
+      if (this.#handedTo?.peer === from) this.#handedTo = undefined;
       this.#takeNow = true;
       this.#takeFrom = from;
       this.#kick();
