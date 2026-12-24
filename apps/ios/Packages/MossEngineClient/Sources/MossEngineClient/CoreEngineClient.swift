@@ -1441,11 +1441,12 @@ public actor CoreEngineClient: EngineClient {
     }
     public func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws {
         let c = try await link()
-        try await notOfferedMapped("session.react") { try await c.react(session: session, message: message, piece: piece, emoji: emoji, words: words) }
+        do { try await c.react(session: session, message: message, piece: piece, emoji: emoji, words: words) } catch let e as LinkError where e.isNotOffered { throw RepliesNotOffered() }
     }
     public func thread(session: String, message: String) async throws -> MessagePage {
         let c = try await link()
-        let p = try await notOfferedMapped("session.thread") { try await c.thread(session: session, message: message) }
+        let p: LinkPage
+        do { p = try await c.thread(session: session, message: message) } catch let e as LinkError where e.isNotOffered { throw RepliesNotOffered() }
         return MessagePage(session: p.session, messages: messages(of: p, botSession: true), hasMore: p.hasMore)
     }
     public func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {

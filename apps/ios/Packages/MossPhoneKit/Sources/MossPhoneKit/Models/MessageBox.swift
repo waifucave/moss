@@ -75,6 +75,8 @@ public enum BoxAct: Equatable, Sendable {
 
 /// An environment whose MOSS doesn't offer the message box to a phone yet.
 public struct MessageBoxNotOffered: Error, Sendable { public init() {} }
+/// One whose MOSS keeps no reactions and no replies yet.
+public struct RepliesNotOffered: Error, Sendable { public init() {} }
 
 /// One line the box takes after a `/`.
 struct SlashCommand: Equatable, Identifiable, Sendable {

@@ -408,7 +408,7 @@ public final class ConversationModel {
         reacted(id, mine: true, piece, emoji)
         do { try await client.react(session: sessionID, message: message, piece: piece, emoji: emoji, words: words) } catch {
             if held.first(where: { $0.id == id })?.reactions[piece] == emoji { reacted(id, mine: true, piece, was) }
-            errorText = error is NotAvailableYet ? "Update MOSS on your environment to react to a message." : "Your reaction wasn't sent."
+            errorText = error is RepliesNotOffered ? "Update MOSS on your environment to react to a message." : "Your reaction wasn't sent."
         }
     }
     /// The whole thread of replies a message is in, oldest first, also what isn't loaded here; `nil`: it can't be read now.
@@ -556,7 +556,9 @@ public final class ConversationModel {
         do {
             let images = staged.map(\.path), files = stagedFiles.map(\.path)
             if waits { try await client.sendWaiting(session: sessionID, text: text, clientMessageId: id, images: images, files: files) }
-            else { try await client.send(session: sessionID, text: text, clientMessageId: id, images: images, files: files, replyTo: to.flatMap { id in held.first { $0.id == id }?.message }) }
+            else if let to, let answered = held.first(where: { $0.id == to })?.message {
+                try await client.send(session: sessionID, text: text, clientMessageId: id, images: images, files: files, replyTo: answered)
+            } else { try await client.send(session: sessionID, text: text, clientMessageId: id, images: images, files: files) }
             if reply == quoted { reply = nil }
             if answering == to { answering = nil }
             if draft.trimmingCharacters(in: .whitespacesAndNewlines) == body { draft = "" }

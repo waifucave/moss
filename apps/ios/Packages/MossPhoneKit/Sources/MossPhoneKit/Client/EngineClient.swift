@@ -262,8 +262,8 @@ public extension EngineClient {
     func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?) async throws {
         try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files)
     }
-    func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws { throw NotAvailableYet("session.react") }
-    func thread(session: String, message: String) async throws -> MessagePage { throw NotAvailableYet("session.thread") }
+    func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws { throw RepliesNotOffered() }
+    func thread(session: String, message: String) async throws -> MessagePage { throw RepliesNotOffered() }
     func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws { throw MessageBoxNotOffered() }
     func messageBox(session: String) async throws -> MessageBox { throw MessageBoxNotOffered() }
     @discardableResult

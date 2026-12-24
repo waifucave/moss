@@ -573,7 +573,9 @@ class ConversationModel(
             sending++
             val images = staged.map { it.path }
             val files = stagedFiles.map { it.path }
-            if (waits) client.sendWaiting(sessionID, text, id, images, files) else client.send(sessionID, text, id, images, files, to?.let { at -> kept.firstOrNull { it.id == at }?.message })
+            val answered = to?.let { at -> kept.firstOrNull { it.id == at }?.message }
+            if (waits) client.sendWaiting(sessionID, text, id, images, files)
+            else if (answered != null) client.send(sessionID, text, id, images, files, answered) else client.send(sessionID, text, id, images, files)
             if (answering == to) answering = null
             sentRevision++
             if (draft.trim() == body) draft = ""
