@@ -37,7 +37,7 @@ Open a session and tap **Session actions** at the top.
 - **Rename** changes the title. **Pin** keeps the session near the top. Choose **Unpin** to undo it.
 - **Archive** moves the session out of the active list. Choose **Archived** in the list menu to find it again.
 - **Changes** shows what changed. **Files** lets you browse the session’s folder.
-- **Move** takes the session to another of your environments.
+- **Move** takes the session [to another of your environments](/docs/sessions/#move-a-session-to-another-environment).
 - **Side chats** opens the [side chats](/docs/moss-code/#side-chats) of the session, if it has any.
 
 ## Phone notifications
