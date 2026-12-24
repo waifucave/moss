@@ -264,6 +264,9 @@ interface ScreenConfig {
   pressSend?: string;
   /** Words typed into the composer the same way and left there: the send button wears the colour of the person's shard. */
   draft?: string;
+  /** Buttons pressed one after the other once the screen has drawn, each there only after the one before: a menu and the one it opens. They stay open
+   *  whatever is pressed on the other screens of the page, and the keyboard stays where it was. */
+  opens?: readonly string[];
   /** The label of a button in a reply's interface that the picture-taker presses with a real click before the shot (shoot.mjs; a reply's
    *  button acts only on the person's own input, which the page itself can't make): the screen then shows what the real conversation
    *  does with the refusal the world gives. Named on the screen's holder as `data-press-choice`. */
@@ -370,6 +373,19 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
     attempt(50);
     return () => { if (timer !== undefined) clearTimeout(timer); if (press !== undefined) clearTimeout(press); };
   }, [words, send]);
+  const opens = config.opens;
+  useEffect(() => {
+    if (opens === undefined) return;
+    const timer = setInterval(() => {
+      // The furthest one that is there and hasn't opened what it opens.
+      const next = opens.map((at) => holder.current?.querySelector<HTMLElement>(at)).filter((el) => el != null).at(-1);
+      if (next === undefined || next.getAttribute("aria-expanded") === "true") return;
+      const had = document.activeElement;
+      next.click();
+      setTimeout(() => { if (had instanceof HTMLElement) had.focus({ preventScroll: true }); }, 50);
+    }, 200);
+    return () => clearInterval(timer);
+  }, [opens]);
   useEffect(() => {
     if (config.find === undefined) return;
     const timer = setInterval(() => {
@@ -991,6 +1007,7 @@ const inProject = (panels: string[] | undefined, more: Partial<NonNullable<Scree
   }, ...more },
 });
 const telling = (now: NonNullable<ShellStart["telling"]>): ScreenConfig => { const at = inProject(undefined); return { ...at, start: { ...at.start, telling: now } }; };
+const MOVE_MENU = ['[data-session-menu="session-docs"]', '[data-menu-item="move"]'] as const;
 const projectsPage = (is: ProjectsAt): ScreenConfig => ({
   start: { route: { route: "projects", params: {} }, tabs: ["session-panels", "session-docs"] },
   world: { projects: SAMPLE_PROJECTS, extra: [{ pluginId: `canvas-projects-${is}`, entries: [{ id: "projects", spot: "main", key: "projects", component: "ProjectsStart" }], components: { ProjectsStart: () => <ProjectsSample at={is} /> } }] },
@@ -1013,6 +1030,7 @@ const PROJECT: { id: string; title: string; notes: string; subject: string[]; co
       { title: "Write the missing tests", text: "Hand the payment form to a session that writes tests for what it does today, before anything changes." },
       { title: "Compare three layouts", text: "Start three sessions, each drawing one layout of the order summary, and tell me how they differ." },
     ] }) },
+  { id: "project-move", title: "A session on its way into a project", notes: "From the row's own menu: the other environments it can move to, and the projects it can go into.", subject: ['.cl-menu[data-second] [data-menu-item^="project:"]'], config: { ...code([]), world: { ...code([]).world, projects: SAMPLE_PROJECTS }, opens: MOVE_MENU } },
   { id: "project-tell", title: "A word to every session", notes: "One message for all of the project's sessions, over the whole window.", subject: [".cl-tell__text"], config: telling(true) },
   { id: "project-told", title: "A word that didn't reach one of them", notes: "How many got it, and the one whose environment is off.", subject: [".cl-tell__missed"], config: telling({ told: 2, missed: [{ session: "store-3", title: "Design", environment: "Laptop", why: "off" }] }) },
   { id: "projects", title: "The Projects page", notes: "Pinned ones first; each card says how the project stands, what needs the person, and where it runs.", subject: [".cv-projects__card[data-needs-you]", ".cv-projects__card[data-off]"], config: projectsPage("page") },

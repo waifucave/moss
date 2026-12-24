@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { SAMPLE_SESSION_SCENE, type SessionSceneStep } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { fakeCore, playSessionScene, runtimeWith, TestLayer, type FakeCore } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { CanvasBar, CanvasStart, type ShellRoute } from "../client/entry";
+import { overlaps } from "../client/layout";
 import { BACKENDS, FOLDERS, LAST_LINES, OPTIONS, RECENT } from "../gallery/fixtures";
 
 afterEach(() => cleanup());
@@ -363,6 +364,90 @@ describe("a block, pressed", () => {
     expect(within(list).getByRole("button", { name: "Docs pass, Codex · GPT 6 · medium, Waiting · 1 background job" })).toBeDefined();
     expect(within(list).getByRole("button", { name: "MOSS, bot, Waiting · 1 session" })).toBeDefined();
     for (const b of within(list).getAllByRole("button")) expect(b.tagName).toBe("BUTTON");
+  });
+
+  const box = (id: string, w: number, h: number) => ({ x: Number.parseFloat(block(id)!.style.left), y: Number.parseFloat(block(id)!.style.top), w, h });
+  const MAIN = [252, 86] as const;
+
+  test("a block dropped on another rests beside it: neither covers the other, and that is the place kept", async () => {
+    const h = mount({ playedTo: 1_000 });
+    await waitFor(() => expect(block("s_b")).not.toBeNull());
+    const a = box("s_a", ...MAIN);
+    const b = box("s_b", ...MAIN);
+    const vp = document.querySelector(".cv-viewport")!;
+    fireEvent.pointerDown(head("s_b"), { button: 0, pointerId: 7, clientX: 500, clientY: 500 });
+    fireEvent.pointerMove(vp, { pointerId: 7, clientX: 500 + a.x - b.x + 9, clientY: 500 + a.y - b.y + 4 });
+    // Under the pointer it goes where the pointer goes, over the other one too.
+    expect(box("s_b", ...MAIN)).toEqual({ ...a, x: a.x + 9, y: a.y + 4 });
+    fireEvent.pointerUp(vp, { pointerId: 7, clientX: 500 + a.x - b.x + 9, clientY: 500 + a.y - b.y + 4 });
+    const now = box("s_b", ...MAIN);
+    expect(box("s_a", ...MAIN)).toEqual(a);
+    expect(overlaps(now, a, 12)).toBe(false);
+    // Right beside it, not away somewhere: just past the nearest edge.
+    expect(Math.hypot(now.x - a.x, now.y - a.y)).toBeLessThan(120);
+    await waitFor(() => expect(h.settings.get("places")).toBeDefined());
+    expect((JSON.parse(h.settings.get("places") as string) as Record<string, unknown>).s_b).toEqual({ x: now.x, y: now.y });
+  });
+
+  test("a place kept from before that lies on another block's is shown beside it", async () => {
+    mount({ playedTo: 1_000 });
+    await waitFor(() => expect(block("s_b")).not.toBeNull());
+    const a = box("s_a", ...MAIN);
+    cleanup();
+    mount({ playedTo: 1_000, places: JSON.stringify({ s_b: { x: a.x + 5, y: a.y + 5 }, "bot:moss": { x: a.x + 40, y: a.y + 10 } }) });
+    await waitFor(() => expect(box("s_b", ...MAIN).x - a.x + box("s_b", ...MAIN).y - a.y).toBeLessThan(200));
+    const boxes = [box("s_a", ...MAIN), box("s_b", ...MAIN), box("bot:moss", 176, 64)];
+    for (const [i, r] of boxes.entries()) for (const o of boxes.slice(i + 1)) expect(overlaps(r, o)).toBe(false);
+  });
+
+  test("a block rests where the pointer let it go, also when its last step wasn't drawn yet", async () => {
+    mount({ playedTo: 1_000 });
+    await waitFor(() => expect(block("s_b")).not.toBeNull());
+    const b = box("s_b", ...MAIN);
+    const vp = document.querySelector(".cv-viewport")!;
+    fireEvent.pointerDown(head("s_b"), { button: 0, pointerId: 7, clientX: 500, clientY: 500 });
+    fireEvent.pointerMove(vp, { pointerId: 7, clientX: 700, clientY: 700 });
+    fireEvent.pointerUp(vp, { pointerId: 7, clientX: 1_500, clientY: 900 });
+    expect(box("s_b", ...MAIN)).toEqual({ ...b, x: b.x + 1_000, y: b.y + 400 });
+  });
+
+  test("a place where a folded, ended block has its slot is as good as any; with the ended shown it is beside that one", async () => {
+    mount({ playedTo: 20_000 });
+    await waitFor(() => expect(block("s_a")).not.toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "3 ended" }));
+    const old = box("s_c", ...MAIN);
+    fireEvent.click(screen.getByRole("button", { name: "Hide ended" }));
+    const b = box("s_b", ...MAIN);
+    const vp = document.querySelector(".cv-viewport")!;
+    const to = { clientX: 500 + old.x - b.x + 6, clientY: 500 + old.y - b.y + 6 };
+    fireEvent.pointerDown(head("s_b"), { button: 0, pointerId: 7, clientX: 500, clientY: 500 });
+    fireEvent.pointerMove(vp, { pointerId: 7, ...to });
+    fireEvent.pointerUp(vp, { pointerId: 7, ...to });
+    expect(box("s_b", ...MAIN)).toEqual({ ...old, x: old.x + 6, y: old.y + 6 });
+    fireEvent.click(screen.getByRole("button", { name: "3 ended" }));
+    expect(box("s_c", ...MAIN)).toEqual(old);
+    expect(overlaps(box("s_b", ...MAIN), old)).toBe(false);
+  });
+
+  test("an open card that rises over the free room above takes its whole box with it: nothing of it lies over the block below", async () => {
+    // What the card's content takes, which this test's page doesn't lay out.
+    const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get(this: HTMLElement) { return this.classList.contains("cv-card") ? 210 : 0; } });
+    try {
+      mount({ playedTo: 1_000, places: JSON.stringify({ s_a: { x: 2_000, y: 1_000 }, s_b: { x: 2_000, y: 1_100 } }) });
+      await waitFor(() => expect(block("s_b")!.style.top).toBe("1100px"));
+      fireEvent.click(head("s_a"));
+      const card = block("s_a")!.querySelector(".cv-card") as HTMLElement;
+      expect(card.dataset.fit).toBe("up");
+      const open = box("s_a", 322, Number.parseFloat(card.style.maxHeight));
+      expect(open.h).toBe(210);
+      expect(open.y + open.h).toBeLessThanOrEqual(1_100 - 12);
+      expect(card.style.top).toBe("");
+      // Its points stay where its lines meet it.
+      expect(block("s_a")!.style.getPropertyValue("--up")).toBe(`${1_000 - open.y}px`);
+    } finally {
+      if (own !== undefined) Object.defineProperty(HTMLElement.prototype, "offsetHeight", own);
+    }
   });
 
   test("dragging a block moves it and keeps where it went in the plugin's own setting; it comes back there next time", async () => {
