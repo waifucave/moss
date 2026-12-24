@@ -466,7 +466,9 @@ fun CardView(
                     colors = answerColours(accent, quiet = option.kind != CardOption.Kind.approve),
                 ) { Text(Sealed.visible(option.label), style = MossType.chat, color = if (option.kind == CardOption.Kind.other && ready(option)) c.text else Color.Unspecified) }
             }
-            if (options.size > 2 || always != null || large) Column {
+            if (options.size > 2 || always != null || large) Column(verticalArrangement = Arrangement.spacedBy(
+                // 8 dp between two answers: a button keeps 48 dp of touch, which already leaves that much until its words are larger.
+                (with(androidx.compose.ui.platform.LocalDensity.current) { MossType.chat.lineHeight.toDp() } + 16.dp - 40.dp).coerceIn(0.dp, 8.dp))) {
                 options.forEach { buttons(it, Modifier.fillMaxWidth()) }
             } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 options.forEach { buttons(it, Modifier.weight(1f)) }
