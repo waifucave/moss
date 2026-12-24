@@ -845,12 +845,16 @@ describe("a session on another environment", () => {
       const { w, id, child, told, rest, move, ask } = await asked(8);
       const [one, two] = first === "one an agent started" ? [child, id] : [id, child];
       const at = (x: string) => (w.host.keptHere(x) ? w.host : w.there.host);
+      // (What it watches goes with it.)
+      w.host.setWatchedPrs(id, [{ url: "https://github.com/acme/app/pull/7", n: 2, told: "failed" }]);
+      w.host.setWatchedSessions(id, ["s_other"]);
       await move(one);
       await ask(at(child));
       await waitFor(() => told(at(id)).length === 2, "its answer between the two");
       await rest(w.host, w.there.host);
       await move(two);
       expect(w.there.host.handedMeta(child)).toMatchObject({ reports: true, startedBy: { kind: "session", session: id } });
+      expect([w.there.host.watchedPrs(id), w.there.host.watchedSessions(id)]).toEqual([[{ url: "https://github.com/acme/app/pull/7", n: 2, told: "failed" }], ["s_other"]]);
       await ask(w.there.host);
       await waitFor(() => told(w.there.host).length === 3, "its answer where both are");
       expect(told(w.there.host)).toEqual([child, child, child]);
