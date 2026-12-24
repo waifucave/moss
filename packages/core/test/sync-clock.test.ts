@@ -45,6 +45,19 @@ describe("the sync-call clock", () => {
     expect(said.find((l) => l.includes("named step totals"))).toContain("sync readFileSync ×1 (3.00 s");
   });
 
+  test("a flush or a write of an open file is told by the file it was opened as, until it is closed", () => {
+    const got: [string, unknown][] = [];
+    let n = 6;
+    const owner: Record<string, unknown> = { openSync: () => ++n, fsyncSync: () => undefined, closeSync: () => undefined };
+    for (const f of Object.keys(owner)) clockFunction(owner, f, f, { sink: (_t, name, arg) => got.push([name, arg]), now: () => 0 });
+    const fs = owner as { openSync(p: string): number; fsyncSync(fd: number): void; closeSync(fd: number): void };
+    const fd = fs.openSync("/m/lease/main.json");
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fs.fsyncSync(fd);
+    expect(got).toEqual([["openSync", "/m/lease/main.json"], ["fsyncSync", "/m/lease/main.json"], ["closeSync", "/m/lease/main.json"], ["fsyncSync", fd]]);
+  });
+
   test("the totals line is followed by who made the sync calls: the first 20 of each name, by caller, the most time first", () => {
     clearFrameSamples();
     const { k, said, w, read } = watched(1);
