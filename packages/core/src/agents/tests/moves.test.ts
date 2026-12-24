@@ -7,7 +7,7 @@ import { keepEditLines, readEditLines, stretch } from "../../diffs/edit-lines";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { STAGE_FILE_CHUNK_BYTES, type AgentPlaceCall, type MoveState } from "@waifucave/moss-protocol";
+import { MOSS_METHODS, STAGE_FILE_CHUNK_BYTES, type AgentPlaceCall, type MoveState } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import { hostForSync } from "../../daemon-session-sync";
 import { DurableSessionHost, HANDED_META } from "../../sessions/durable-host";
@@ -37,6 +37,7 @@ import { toMethodError } from "../../rpc/handler";
 import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
 import { MOSS_CODE_ID } from "../moss-code/backend";
 import { composerOffersMethods } from "../../sessions/composer-offers";
+import { doored } from "../../links/tests/doored";
 import { closePair, LAPTOP, make, STUDIO, type Pair } from "./pair";
 import { waitFor, type World, type WorldOptions } from "./world";
 
@@ -113,26 +114,26 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     });
     Object.assign(methods, libraryMethods({ library, files: filesOf, own, localDevice: self }), sessionDeletionMethods(deletion), sessionPanelMethods({
       view: (id) => host.get(id), history: (id, o) => host.history(id, o), length: (id) => host.length(id), localFolder: () => ({ reason: "not here" }), home: w.mossHome, connectorsOf: async () => ({ total: w.computer === "Laptop" ? 2 : 0, needSignIn: 0 }),
-      connectorsThere: (v) => { const keeper = there.acts(v.id); return keeper === undefined ? undefined : there.act(keeper, { method: "session.connectors", params: { id: v.id } }); }, open: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); },
+      open: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); },
       keptAway: { is: (v) => there.acts(v.id) !== undefined, outputs: (v) => library.outputsOf(v), open: (id, output, action) => openNamed(filesOf(), id, { output }, action) },
     }, { handlers: {} }));
     // (As bots/wiring.ts has it.)
     Object.assign(methods, composerOffersMethods({
       view: (id) => host.get(id), heldHere: (v) => host.keptHere(v.id), botModel: () => undefined, commands: () => [], filesOpen: true, phoneMay: () => true,
       models: async () => ({ models: [{ id: `${w.computer}/model`, name: `${w.computer}'s model`, efforts: [], signedIn: true }] as never, default: `${w.computer}/model` }),
-      there: (v, phone) => { const keeper = there.acts(v.id); return keeper === undefined ? undefined : there.act(keeper, { method: "session.composerOffers", params: { id: v.id }, ...(phone ? { phone: true as const } : {}) }); },
     }));
     /** This computer's read rules: nothing in `Diary`. */
     const refusal = async (_id: string, real: string) => (real.includes("Diary") ? "that file is one the person's read rules keep this session from reading" : undefined);
     const told: KeptTold = new KeptTold({ host, up: () => (transport.links().some((l) => l.peer === peer && l.up) ? [named(peer).computer] : []), tell: (c, sessions) => place.ask(c, "session.told", { sessions }) });
     const lists: SessionLists = new SessionLists({ host, soonMs: 20, up: () => (transport.links().some((l) => l.peer === peer && l.up) ? [named(peer).computer] : []), offer: (c, offered) => { if (box.noLists === true) throw new OlderPlace("refused", `${c}'s MOSS is older`); return place.ask(c, "session.offer", offered); }, log: (l) => { box.log.push(l); } });
+    const throughDoor = doored(methods, () => there, () => true);
     /** One of the person's calls from this computer's app, or from the phone linked to it: what it answers, or the sentence. */
     const press = async (method: string, params: unknown, from: "app" | "phone" = "app"): Promise<unknown> => {
-      try { return await methods[method]!(params, { caller: { kind: "user", client: from === "app" ? "app" : "remote", ...(from === "app" ? {} : { device: "phone" }) } } as never); } catch (err) { return toMethodError(err).message; }
+      try { return await throughDoor[method]!(params, { caller: { kind: "user", client: from === "app" ? "app" : "remote", ...(from === "app" ? {} : { device: "phone" }) } } as never); } catch (err) { return toMethodError(err).message; }
     };
     const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
     const place: AnyPlace = new AnyPlace({
-      kept: { cards: () => ({ ok: true }), act: (raw) => actHere({ host, methods, models, moves: () => moves, besides: () => besides }, raw), told: (from, raw) => told.hear(from, raw), offered: (from, raw) => lists.hear(from, raw), begin: (raw) => over.begin(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal }, host), raw), made: (raw) => answerMade({ home: w.mossHome, own: own.dir, keeps: (id) => host.get(id)?.kind === "coding" && !host.runsElsewhere(id) }, raw), remove: (id) => deleteKeptHere(deletion, id) },
+      kept: { cards: () => ({ ok: true }), act: (raw) => actHere({ host, method: (name) => (name === "models.list" ? models : methods[name]), models, moves: () => moves, besides: () => besides }, raw), told: (from, raw) => told.hear(from, raw), offered: (from, raw) => lists.hear(from, raw), begin: (raw) => over.begin(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal }, host), raw), made: (raw) => answerMade({ home: w.mossHome, own: own.dir, keeps: (id) => host.get(id)?.kind === "coding" && !host.runsElsewhere(id) }, raw), remove: (id) => deleteKeptHere(deletion, id) },
       self: () => w.computer, picture: (x) => stagePictureHere({ home: w.mossHome, host }, x), files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => dirs, over }),
       here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (r) => w.manager.startRoot(r) }),
@@ -300,6 +301,8 @@ describe("a session with a side chat, moved", () => {
   });
 });
 
+/** Whether a phone has this call at all: one it doesn't have is not done for it on another environment either. */
+const takes = (from: string, method: string): boolean => from !== "phone" || MOSS_METHODS.get(method)!.roles.includes("remote");
 /** The person's acts on a session, each with what it answers from anywhere. (What the message box offers and the connectors answer
  *  with that environment's own: they have a row of their own below.) */
 const ACTS = (id: string): [string, Record<string, unknown>, unknown][] => [
@@ -462,7 +465,7 @@ describe("a session moved", () => {
         await idle(w, id, 2, w.there.host);
         await following(w, id);
         const press = (method: string, params: unknown) => (from === "where it runs" ? w.there.press(method, params) : w.press(method, params, from));
-        for (const [method, params, answer] of ACTS(id)) expect([method, await press(method, params)]).toEqual([method, answer]);
+        for (const [method, params, answer] of ACTS(id)) expect([method, await press(method, params)]).toEqual([method, takes(from, method) ? answer : "This is done on a computer."]);
         await waitFor(() => w.p.b.report("config").some((r) => r["option"] === "work-mode" && r["value"] === "plan"), "its agent has the mode where it runs");
         expect(w.there.host.handedMeta(id).pluginsOff).toEqual(["acme/tools"]);
         const shown = (h: DurableSessionHost) => { const v = h.get(id)!; return [v.computer, v.title, v.pinned, v.model, v.level, v.awake]; };
@@ -1413,7 +1416,7 @@ describe("every coding session on every environment", () => {
       await link(w);
       const id = await laptops(w);
       await waitFor(() => w.host.get(id)?.listed === true && w.host.get(id)?.status === "idle", "listed");
-      for (const [method, params, answer] of ACTS(id)) expect([method, await w.press(method, params, from)]).toEqual([method, answer]);
+      for (const [method, params, answer] of ACTS(id)) expect([method, await w.press(method, params, from)]).toEqual([method, takes(from, method) ? answer : "This is done on a computer."]);
       const shown = (h: DurableSessionHost) => { const v = h.get(id)!; return [v.computer, v.title, v.pinned, v.model, v.level, v.awake]; };
       const now = ["Laptop", "The chair", true, "fake-model-b", "read-only", true];
       await waitFor(() => Bun.deepEquals([shown(w.host), shown(w.there.host)], [now, now]), "both show it").catch(() => { throw new Error(JSON.stringify([shown(w.host), shown(w.there.host)])); });

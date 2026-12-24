@@ -3,12 +3,12 @@
 //
 // * **Here or there** (`KeptThere`): the one part that knows which of the person's environments keeps a session, and takes what the person does
 //   with it there: an act, a message, a picture, a file, a question about a file. Every door of theirs asks it, a phone's too.
-// * **Acts** (`KEPT_ACTS`): the person's own call, already checked here as theirs, runs on the keeper's own method, with that
+// * **Acts** (`carried`, the protocol's lives.ts, through links/one-door.ts): the person's own call, already checked here as theirs, runs on the keeper's own method, with that
 //   computer's checks. A plugin's or a bot's call never crosses. That computer away, the person is told so in a sentence.
 // * **Told**: the keeper's settings reach the others as they change and when a link comes up. Name, pin and archive are changed on
 //   whichever computer the person is at, reachable or not, and go both ways: each with its time, the last change wins.
 import { z } from "zod";
-import { SESSIONS_METHODS, SessionId, SessionView, type UserMessageInput } from "@waifucave/moss-protocol";
+import { carried, MOSS_METHODS, SESSIONS_METHODS, SessionId, SessionView, type UserMessageInput } from "@waifucave/moss-protocol";
 import { CONTRACT_ERROR_CODES, ContractError, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
 import { MethodError, type MethodHandler } from "../rpc/handler";
 import { composerModes, type ComposerOffersDeps } from "./composer-offers";
@@ -23,14 +23,6 @@ import type { FileAsk } from "./named-files";
 import { isMoveCall, moveCall, type SessionMoves } from "../agents/moves";
 
 const M = SESSIONS_METHODS;
-/** The calls that run where the session is kept, each with the name of its session's id. */
-export const KEPT_ACTS: Readonly<Record<string, "id" | "session">> = {
-  [M.sessionInterrupt.name]: "id", [M.sessionSetModel.name]: "id", [M.sessionSetLevel.name]: "id", [M.sessionSetConfig.name]: "id",
-  [M.sessionCompact.name]: "id", [M.sessionAnswer.name]: "id", [M.sessionResend.name]: "session", [M.sessionComposerOffers.name]: "id", [M.modelsList.name]: "session",
-  [M.sessionOffers.name]: "id", [M.sessionTakeBack.name]: "id", [M.sessionSendWaiting.name]: "id",
-  [M.sessionAddFolder.name]: "id", [M.sessionRemoveFolder.name]: "id", [M.sessionSetStyle.name]: "id", [M.sessionSetCompactAt.name]: "id",
-  [M.sessionKeepAwake.name]: "id", [M.sessionSetPlugin.name]: "id", [M.sessionConnectors.name]: "id", [M.sessionContext.name]: "id",
-};
 /** One act for the keeper. `phone`: it came from the person's phone, which may choose only what its composer offers. */
 export const KeptAct = z.object({ method: z.string().max(64), params: z.record(z.string(), z.unknown()), phone: z.literal(true).optional() });
 export type KeptAct = z.infer<typeof KeptAct>;
@@ -142,7 +134,7 @@ export class KeptThere {
 }
 
 /** The keeper's side: the act on this computer's own method. */
-export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; methods: Readonly<Record<string, MethodHandler>>; models?: ComposerOffersDeps["models"]; moves?: () => SessionMoves | undefined; besides?: () => Besides | undefined }, raw: unknown): Promise<unknown> {
+export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; method(name: string): MethodHandler | undefined; models?: ComposerOffersDeps["models"]; moves?: () => SessionMoves | undefined; besides?: () => Besides | undefined }, raw: unknown): Promise<unknown> {
   const { method, params, phone } = KeptAct.parse(raw);
   // Its move, on from here: asked about to its end, when another computer keeps it.
   if (isMoveCall(method) && phone === undefined) {
@@ -155,17 +147,14 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
     if (besides === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
     return besideCall(besides, method, params);
   }
-  const key = Object.hasOwn(KEPT_ACTS, method) ? KEPT_ACTS[method]! : undefined;
-  const id = key === undefined ? undefined : params[key];
+  const lives = carried(method), id = lives?.of === "session" ? params[lives.key] : undefined;
   if (typeof id !== "string") throw new ContractError("invalid", "not something done to a session kept elsewhere");
   if (o.host.get(id)?.kind !== "coding" || !o.host.keptHere(id)) throw new ContractError("not_found", "That session isn't here.");
-  if (method === M.modelsList.name) {
-    if (o.models === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
-    return o.models(id);
-  }
+  // What a phone can't press at the environment it is paired with, it can't press through it either.
+  if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", "This is done on a computer.");
   const modes = phone === true && o.models !== undefined ? composerModes((await o.models(id)).options) : [];
   if (phone === true && method === M.sessionSetConfig.name && !modes.some((m) => m.option === params["option"] && m.id === params["value"])) throw new ContractError("refused", "this mode isn't offered");
-  const run = o.methods[method];
+  const run = o.method(method);
   if (run === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
   try {
     const out = await run(params, { caller: { kind: "user", client: "app" } });

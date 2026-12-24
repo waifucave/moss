@@ -111,6 +111,15 @@ export function laneMethodHandlers(handlers: Readonly<Record<string, LaneMethodH
     h(params, { caller: conn.caller, features: conn.features, stream: { send: (event) => conn.notify("event", event), follows: conn.follows } })]));
 }
 
+/** The same methods for the person's call that came from another of their environments (sessions/kept-there.ts): the handler this server runs for
+ *  its own app, whichever part mounted it, with no window behind it to tell anything to. Read at each call, as parts mount theirs late. */
+export function personMethods(handlers: Readonly<Record<string, MossHandler>>): (method: string) => LaneMethodHandler | undefined {
+  return (method) => {
+    const h = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
+    return h === undefined ? undefined : async (params, ctx) => h({ connId: -1, role: "app", caller: ctx.caller, features: [], clientName: "another environment", notify: () => {}, follows: new Map() } as unknown as MossConn, params);
+  };
+}
+
 /** K-M3b: `moss-core code-agent`'s sessions (agents/code-agent/service.ts). `codeAgent.open` binds a `cli`
  *  connection that counts as the user to one coding session; after it the connection takes only `codeAgent.send`, and
  *  its close ends the session. */
@@ -192,6 +201,8 @@ export interface MossServerDeps {
   readonly appToken?: string;
   /** Other lanes' MOSS methods, by wire name. */
   readonly handlers?: Readonly<Record<string, MossHandler>>;
+  /** The one door between the person's environments (links/one-door.ts): it runs `here`, or carries the call to where its thing lives. */
+  readonly door?: (method: string, params: unknown, caller: Caller, here: () => unknown) => Promise<unknown>;
   /** Lane HS: whether a background host owns the screen and the pages now (the supervisor's state), so a `code` window
    *  mounts only its own points (`host/mounts.ts`'s `hostOwnsScreen`). Absent: none ever does. */
   hostOwnsScreen?(): boolean;
@@ -533,7 +544,8 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       handler = own[method] ?? deps.handlers?.[method];
     }
     if (handler === undefined) throw new MossRpcError(ERR.METHOD_NOT_FOUND, `${method} is not served yet`);
-    const result = await handler(conn, p.data);
+    const serve = handler;
+    const result = await (deps.door === undefined ? serve(conn, p.data) : deps.door(method, p.data, caller, () => serve(conn, p.data)));
     // A list of sessions is cut to the kinds the plugin reads (`conversation.*`, §3.6), as its watch is: the gate let the call
     // through for a plugin that reads either kind.
     if (method === "session.list" && caller.kind === "plugin" && PLUGIN_ROLES.includes(conn.role)) {
