@@ -1,11 +1,11 @@
 ---
 title: Panels
-description: Use the terminal, changes, files and browser panels in MOSS Code, or try an iOS Simulator on an Apple silicon Mac.
+description: The panels beside a session in MOSS Code. Terminal, changes, files and browser, side chats, outputs and background tasks, another environment's screen, editors, and an iOS Simulator on an Apple silicon Mac.
 ---
 
 > **Not released yet.** This page describes MOSS Code as it is being built for the first release.
 
-A session's tab in MOSS Code has a row of panels beside its conversation. Each panel works in the session's own folder, on the environment that holds it.
+A session's tab in MOSS Code can have panels beside its conversation, each a tab in one row. Press **+** in that row to open one. Panels that show files work in the session's own folder, on the environment that holds it.
 
 | Panel | What it shows |
 | :- | :- |
@@ -13,8 +13,16 @@ A session's tab in MOSS Code has a row of panels beside its conversation. Each p
 | **Changes** | What the session changed: each file against the version it started from, side by side or in one column. |
 | **Files** | The session's folder as a tree you can filter, and the file that's open. |
 | **Browser** | The MOSS Browser: tabs, back, forward and reload, an address bar, and the page itself, the same browser your bots use. |
+| **Side chat** | [A question beside the session](/docs/moss-code/#side-chats), while its agent works on. |
+| **Outputs** | The files the session made and showed you. |
+| **Background tasks** | Commands and agents that go on while you talk, each with a way to stop it. |
+| **Screen** | [Another of your environments' screens](/docs/side-panel/#another-environment-s-screen), to watch or work on. |
 
 **File previews.** Select a file in **Files** to see its preview where available. To edit a Word, Excel or PowerPoint file, see [Documents, Sheets and Slides](/docs/office/). Open several documents to keep each in its own tab, named after the file.
+
+**Editors.** MOSS brings more editors as panels: **MOSS Editor** for code, **Vector**, **PDF**, **Design** and **Photo library** for pictures and documents, **Video** and **Motion** for films, and **3D**. Video and Motion are downloaded when you first ask for them. Your agent can work in most of them with you, and you see each change.
+
+**Your agent opens panels too.** It can show you a file or a page, or a terminal with a command in it. A sign on the panel's button says that something new is there.
 
 ## Device preview on Mac
 
