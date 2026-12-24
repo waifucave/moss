@@ -16,7 +16,7 @@ services/<service>       Cloudflare Workers and the web companion
 services/shared          source the Workers share, a package (@waifucave/moss-service-shared) but not a Worker
 native/<area>            per-OS helpers in their own languages: sandbox, input, mounts, link-sidecar
 apple/                   ComputerUse, Cowork and what is left of the app before MOSS (apple/Winter): MOSS's apps don't ship them
-extensions/              Winter for Chrome, until opensky
+extensions/              OpenSky for Chrome, in a folder with its old name (winter-for-chrome)
 spikes/<spike>           the spike lanes' experiments, one folder each
 examples/<example>       example plugins for the plugin SDK
 scripts/                 repo tools, including scripts/heavy (the heavy-job limiter, plan §8)
