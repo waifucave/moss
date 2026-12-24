@@ -242,7 +242,7 @@ fun ConversationScreen(
     val firstNew = fresh?.shown?.line
     val linkedTo = LocalLinkedEnvironment.current
     val there = (model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session)
-        ?.let { current -> answerThere(sessions?.sessions?.firstOrNull { it.id == current.id } ?: current, linkedTo, cards.cards) }
+        ?.takeIf { cards.loaded }?.let { current -> answerThere(sessions?.sessions?.firstOrNull { it.id == current.id } ?: current, linkedTo, cards.cards) }
     val rows = buildList<Item> {
         visible.forEachIndexed { i, m ->
             val prev = visible.getOrNull(i - 1)

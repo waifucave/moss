@@ -2,7 +2,7 @@ package com.waifucave.moss.phone.client
 
 import com.waifucave.moss.phone.model.*
 
-/** A coding session that waits with a card about a folder: here, or on an environment this phone isn't paired with. */
+/** A coding session that waits with a card about a folder: here, or on an environment whose MOSS is too old to hand it on. */
 object SampleHeldCard {
     fun sessions(there: Boolean): List<SessionRow> = SampleData.sessions.map {
         if (it.id != "c1") it.copy(needsYou = null)

@@ -74,7 +74,7 @@ internal fun CardAway(card: Card) {
     card.away?.let { CardLine(MossIcon.Timeout, "$it can’t be reached now. You can answer once it is back.", "card-away") }
 }
 
-/** The environment to name for this session, if its card can only be answered there: this phone isn't paired with it. */
+/** The environment to name for this session, if its card can only be answered there: its MOSS is too old to hand the card on. */
 internal fun answerThere(row: SessionRow?, linked: String?, cards: List<Card>): String? =
     row?.computer?.takeIf { linked != null && it != linked && (row.needsYou?.cards ?: 0) > 0 && cards.none { c -> c.session == row.id } }
 

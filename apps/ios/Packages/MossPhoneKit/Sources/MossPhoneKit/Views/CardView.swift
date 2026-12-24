@@ -15,7 +15,7 @@ struct CardAway: View {
     }
 }
 
-/// Where a session waits for an answer this phone can't give: it isn't paired with the environment that runs it.
+/// Where a session waits for an answer this phone can't give: its environment's MOSS is too old to hand the card on.
 struct AnswerThere: View {
     let environment: String
     var body: some View {

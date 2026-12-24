@@ -1,7 +1,7 @@
 import Foundation
 
 #if DEBUG
-/// A coding session that waits with a card about a folder: here, or on an environment this phone isn't paired with.
+/// A coding session that waits with a card about a folder: here, or on an environment whose MOSS is too old to hand it on.
 extension SampleData {
     static func heldSessions(there: Bool) -> [SessionRow] {
         sessions.map { row in
