@@ -64,7 +64,7 @@ export function QuietBar({ app, view, act, canvas, appearance, children }: { app
         state={state}
         menu={[
           [
-            { id: "open", label: "Open…", run: () => act.open() },
+            ...(view.aside === true ? [] : [{ id: "open", label: "Open…", run: () => act.open() }]),
             { id: "save", label: "Save", run: () => act.save(), keys: shortcut("S"), data: { "data-office-save": "" } },
             { id: "copy", label: "Save as…", run: () => act.saveAs() },
           ],

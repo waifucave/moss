@@ -24,7 +24,14 @@ import { putThere, SentFiles } from "../sent-files";
 import { sessionMetaPath } from "../../sessions/ids";
 import { peerSessionMethods, sessionsMethods, stagePictureHere } from "../../bots/rpc";
 import { botQuestions } from "../../bots/questions";
-import { answerFile, namedFilesDeps } from "../../sessions/named-files";
+import { deleteKeptHere, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../../deletion/session-rpc";
+import { homeTreePath } from "../../bots/paths";
+import { answerMade, Library } from "../../sessions/library";
+import { ownFolder } from "../../sessions/library/own";
+import { libraryMethods } from "../../sessions/library/rpc";
+import { answerFile, namedFilesDeps, openNamed, type FileAsk } from "../../sessions/named-files";
+import { outdirPath } from "../../sessions/outdir";
+import { sessionPanelMethods } from "../../sessions/panel-reads";
 import { actHere, actThere, KeptTold } from "../../sessions/kept-there";
 import { toMethodError } from "../../rpc/handler";
 import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
@@ -56,7 +63,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
   git(root, "commit", "-q", "-m", "first");
   put(root, { "a.txt": "changed\n", "new.txt": "new\n", ".env": "KEY=dummy", "node_modules/x.js": "x" });
   put(p.a.userHome, { "Downloads/chair.obj": "the chair", "Downloads/wood.png": "wood", "Downloads/other.txt": "other" });
-  const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; unsent?: boolean; refused?: string; unusedFor?: number; log: string[]; asked: string[]; opened: [string, string, string][] } = { log: [], asked: [], opened: [] };
+  const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; unsent?: boolean; refused?: string; unusedFor?: number; log: string[]; asked: string[]; opened: [string, string, string][]; cards: string[]; lostDelete?: boolean; answer?: (yes: boolean) => void } = { log: [], asked: [], opened: [], cards: [] };
   const doors = new Map<string, (id: string, device: string, message: { text: string; clientMessageId: string; images?: { n: number; path: string }[]; files?: { n: number; path: string }[] }) => Promise<{ seq: number }>>();
   const memory = new Map<World, { projects: string; temp: string }>();
   const side = (w: World, self: string, peer: string) => {
@@ -80,11 +87,25 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const peerDoor = peerSessionMethods({ home: w.mossHome, bots: { has: () => false } as never, host, clock: w.clock })["peer.session.send"]!;
     doors.set(w.computer, (id, _device, message) => peerDoor({ id, device: "studio0000000000000", sentAt: w.clock.now(), message: { text: message.text, clientMessageId: message.clientMessageId, ...(message.images === undefined ? {} : { images: message.images }), ...(message.files === undefined ? {} : { files: message.files }) } }, { caller: { kind: "peer", device: peer } } as never) as Promise<{ seq: number }>);
     const models = async () => ({ models: [], default: `${w.computer}/model`, options: [{ id: "work-mode", name: "Mode", current: "agent", values: [{ value: "agent", name: "Agent" }, { value: "plan", name: "Plan" }] }] }) as never;
+    const askFile = (c: string, q: FileAsk) => { box.asked.push(`${c} ${q.preview === true ? "preview" : q.offset === undefined ? "look" : "read"}`); return place.ask(c, "session.file", q); };
+    const isUp = (c: string) => transport.links().some((l) => l.peer === peer && l.up) && named(peer).computer === c;
+    const own = { ...ownFolder(w), self: () => w.computer, pathOf: (name: string) => homeTreePath({ userHome: w.userHome, computer: w.computer, dir: join(ownFolder(w).dir, name) }) };
+    const library = new Library({ own, others: () => [named(peer).computer], home: w.mossHome, self: () => w.computer, host, up: isUp, ask: (c, q) => place.ask(c, "session.made", q), waits: { againMs: 150, askMs: 0, saveMs: 20 } });
+    closers.push(() => library.close());
+    const filesOf = () => namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal, open: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); } }, host, askFile);
+    const deletion: SessionDeletionMethodsDeps = {
+      home: w.mossHome, host, computer: () => w.computer, openCard: async (card) => { box.cards.push((card as any).fields.what.text); return { card: "card-1", allowed: !box.cards.at(-1)!.includes("Nothing was deleted") ? Promise.resolve(true) : new Promise<boolean>((r) => { box.answer = r; }) } as never; },
+      there: { up: isUp, delete: async (c, id) => { if (box.lostDelete === true) throw new ContractError("computer_offline", `${c} can't be reached now.`); await place.ask(c, "session.delete", { id }); } }, log: (l) => { box.log.push(l); }, gone: (ids) => { for (const id of ids) library.forget(id); },
+    };
     const methods = sessionsMethods({
       home: w.mossHome, computer: w.computer, bots, host, clock: w.clock, localDevice: self, questions, phoneMay: () => true, composerModels: models,
       setAgentModel: (id, m, e) => w.manager.setModel(id, m, e), setAgentLevel: (id, l) => w.manager.setLevel(id, l), followedLevel: (id) => w.manager.sessionHooks().followedLevel?.(id), setAgentOption: (id, o, v) => w.manager.setOption(id, o, v),
-      actThere: actThere((c, act) => place.ask(c, "session.act", act)), askFile: (c, q) => { box.asked.push(`${c} ${q.offset === undefined ? "look" : "read"}`); return place.ask(c, "session.file", q); }, replyRefusal: (id, real) => refusal(id, real), openPath: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); }, fileThere: (c, id, f) => putThere((p) => place.ask(c, "file.put", p), id, f), userHome: w.userHome, settled: (id) => moves.settled(id), opened: (id) => moves.opened(id),
+      actThere: actThere((c, act) => place.ask(c, "session.act", act)), askFile: (c, q) => { return askFile(c, q); }, replyRefusal: (id, real) => refusal(id, real), openPath: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); }, fileThere: (c, id, f) => putThere((p) => place.ask(c, "file.put", p), id, f), userHome: w.userHome, settled: (id) => moves.settled(id), opened: (id) => moves.opened(id),
     });
+    Object.assign(methods, libraryMethods({ library, files: filesOf, own, localDevice: self }), sessionDeletionMethods(deletion), sessionPanelMethods({
+      view: (id) => host.get(id), history: (id, o) => host.history(id, o), length: (id) => host.length(id), localFolder: () => ({ reason: "not here" }), home: w.mossHome, open: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); },
+      keptAway: { is: (v) => v.kind === "coding" && host.runsElsewhere(v.id), outputs: (v) => library.outputsOf(v), open: (id, output, action) => openNamed(filesOf(), id, { output }, action) },
+    }, { handlers: {} }));
     /** This computer's read rules: nothing in `Diary`. */
     const refusal = async (_id: string, real: string) => (real.includes("Diary") ? "that file is one the person's read rules keep this session from reading" : undefined);
     const told: KeptTold = new KeptTold({ host, up: () => (transport.links().some((l) => l.peer === peer && l.up) ? [named(peer).computer] : []), tell: (c, sessions) => place.ask(c, "session.told", { sessions }) });
@@ -94,7 +115,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     };
     const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
     const place: AnyPlace = new AnyPlace({
-      kept: { act: (raw) => actHere({ host, methods, models, moves: () => moves, besides: () => besides }, raw), told: (from, raw) => told.hear(from, raw), begin: (raw) => over.begin(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, refusal }, host), raw) },
+      kept: { act: (raw) => actHere({ host, methods, models, moves: () => moves, besides: () => besides }, raw), told: (from, raw) => told.hear(from, raw), begin: (raw) => over.begin(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, own: own.dir, refusal }, host), raw), made: (raw) => answerMade({ home: w.mossHome, own: own.dir, keeps: (id) => host.get(id)?.kind === "coding" && !host.runsElsewhere(id) }, raw), remove: (id) => deleteKeptHere(deletion, id) },
       self: () => w.computer, picture: (x) => stagePictureHere({ home: w.mossHome, host }, x), files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => dirs, over }),
       here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (r) => w.manager.startRoot(r) }),
@@ -269,6 +290,7 @@ describe("a session moved", () => {
     // What MOSS keeps with it: how the person set it up, what they sent it, what it made for them.
     w.host.organize(id, { title: "The chair" });
     w.host.organize(id, { pinned: true });
+    w.host.organize(id, { label: "Furniture" });
     w.host.organize(id, { transcript: "short" });
     keepEditLines(w.p.a.mossHome, id, "c1", 0, { path: "a.txt", patch: stretch("one\n", "two\n", undefined) }, 1);
     put(`${w.p.a.mossHome}-received/${id}`, { "images/image_1.png": "picture", "phone-1/plan.pdf": "plan" });
@@ -299,7 +321,7 @@ describe("a session moved", () => {
     for (const x of [w.p.a, w.p.b]) expect(readdirSync(join(x.mossHome, "run", "moves"))).toEqual([]);
     // Laptop keeps it now, under the same id, with all that was said; Studio's own is its copy.
     oneKeeper(w, id, "Laptop");
-    expect(w.there.host.get(id)).toMatchObject({ computer: "Laptop", root: "home/Laptop/MOSS/project1", title: "The chair", pinned: true, transcript: "short" });
+    expect(w.there.host.get(id)).toMatchObject({ computer: "Laptop", root: "home/Laptop/MOSS/project1", title: "The chair", pinned: true, label: "Furniture", transcript: "short" });
     expect([everything(`${w.p.b.mossHome}-received`), readFileSync(join(w.p.b.mossHome, "outputs", id, "report.txt"), "utf8")]).toEqual([[`${id}/images/image_1.png`, `${id}/phone-1/plan.pdf`], "report"]);
     expect(readEditLines(w.p.b.mossHome, id, ["c1"]).edits.map((e) => [e.path, e.hunks!.length])).toEqual([["a.txt", 1]]);
     expect(heard).toContain(`The files and pictures the user sent you are in ${w.p.b.mossHome}-received/${id} now`);
@@ -486,6 +508,12 @@ describe("a session moved", () => {
       await says(["Newer, on Laptop", false, true, undefined]);
       await at(w.p.b, { archived: false });
       await says(["Newer, on Laptop", false, false, undefined]);
+      const labels = (what: unknown[]) => waitFor(() => Bun.deepEquals([w.host, w.there.host].map((h) => h.get(id)!.label), what), `both labelled ${JSON.stringify(what)}`);
+      await at(w.p.b, { label: "  Waiting\non wood" });
+      await labels(["Waiting", "Waiting"]);
+      expect(await at(w.p.a, { label: "\u0007" })).toBe("Enter a label");
+      await at(w.p.a, { label: null });
+      await labels([undefined, undefined]);
     });
 
     test("a session that never moved is used here as before, and another's or a plugin's call never crosses", async () => {
@@ -895,6 +923,156 @@ describe("a file the conversation of a moved session names", () => {
     expect(w.box.opened.at(-1)).toEqual(["Studio", "opened", realpathSync(join(w.p.a.userHome, "Downloads/left.txt"))]);
     const phone = async (side: "Studio" | "Laptop", e: { seq: number; n: number }) => { const r = await (side === "Studio" ? w.press : w.there.press)("session.replyFile", { id, ...entry(e) }, "phone") as { dataBase64?: string; done?: boolean }; return typeof r === "string" ? r : [Buffer.from(r.dataBase64!, "base64").toString(), r.done]; };
     expect([await phone("Studio", made), await phone("Laptop", made), await phone("Laptop", before.left)]).toEqual([["made on Laptop", true], ["made on Laptop", true], ["left on Studio", true]]);
+  });
+});
+
+describe("what a moved session made", () => {
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const made = (w: World, id: string, files: Record<string, string | Buffer>) => { const dir = outdirPath(w.mossHome, id); mkdirSync(dir, { recursive: true }); for (const [n, x] of Object.entries(files)) writeFileSync(join(dir, n), x); return dir; };
+  /** Moved from Studio to Laptop, with a file delivered on each. */
+  async function set() {
+    const w = world();
+    const id = await session(w);
+    made(w.p.a, id, { "before.md": "# Before" });
+    w.moves.start(id, "Laptop", false);
+    await settled(w, id, "ready", "failed");
+    w.moves.go(id, []);
+    await settled(w, id, "done", "failed", "waiting");
+    await idle(w, id, 2, w.there.host);
+    await waitFor(() => w.host.length(id) === w.there.host.length(id), "Studio's copy");
+    const dir = made(w.p.b, id, { "after.png": PNG });
+    return { w, id, dir };
+  }
+  /** The library as it is once it is up to date. */
+  const list = async (press: W["press"], q: object = {}) => {
+    for (;;) { const r = await press("library.list", q) as { items: { id: string; name: string; kind: string; computer: string; off?: true }[]; asking: boolean; more: boolean; cursor?: string }; if (typeof r === "string") throw new Error(r); if (!r.asking) return r; await Bun.sleep(10); }
+  };
+  /** After what just happened: past the pause between two looks. */
+  const fresh = async (press: W["press"], q: object = {}) => { await list(press, q); await Bun.sleep(200); await press("library.list", q); return list(press, q); };
+  const away = async (w: W) => { w.p.net.partition(STUDIO, LAPTOP); await waitFor(() => !w.p.net.endpoint(LAPTOP).links().some((l) => l.up), "the link down"); };
+
+  test("the outputs and the library show what was made before and after, from either computer, and one opens there too", async () => {
+    const { w, id } = await set();
+    for (const press of [w.press, w.there.press]) {
+      expect((await press("session.outputs", { id }) as { items: { name: string }[] }).items.map((f) => f.name).sort()).toEqual(["after.png", "before.md"]);
+      const all = await fresh(press);
+      expect(all.items.map((f) => [f.name, f.kind, f.computer]).sort()).toEqual([["after.png", "picture", "Laptop"], ["before.md", "document", "Laptop"]]);
+      expect((await list(press, { query: "FTER .p" })).items.map((f) => f.name)).toEqual(["after.png"]);
+      expect((await list(press, { kinds: ["document"] })).items.map((f) => f.name)).toEqual(["before.md"]);
+    }
+    expect(w.box.asked).toEqual([]);
+    const [png, md] = ["after.png", "before.md"].map((n) => `o.${id}.${n}`);
+    expect(await w.press("library.preview", { id: md })).toEqual({ text: "# Before" });
+    expect(await w.press("library.read", { id: png })).toEqual({ name: "after.png", size: PNG.length, mediaType: "image/png", dataBase64: PNG.toString("base64") });
+    expect(await w.press("library.open", { id: png, action: "open" })).toMatchObject({ name: "after.png", exists: true });
+    expect(await w.press("session.outputOpen", { id, output: "after.png", action: "open" })).toEqual({ ok: true });
+    expect(w.box.opened.map(([c, how, at]) => [c, how, readFileSync(at).equals(PNG)])).toEqual([["Studio", "opened", true], ["Studio", "opened", true]]);
+  });
+
+  test("Laptop away: what is only there stays listed and says so, what Studio has opens, and back again all is as before", async () => {
+    const { w, id } = await set();
+    await fresh(w.press);
+    await away(w);
+    expect((await fresh(w.press)).items.map((f) => [f.name, f.off === true, f.computer]).sort()).toEqual([["after.png", true, "Laptop"], ["before.md", false, "Studio"]]);
+    expect(await w.press("session.outputs", { id })).toMatchObject({ away: "Laptop", items: [{ name: "after.png" }, { name: "before.md" }] });
+    expect(await w.press("library.open", { id: `o.${id}.after.png`, action: "open" })).toEqual({ name: "after.png", why: "after.png is on Laptop, which can't be reached now. Try again when it is back." });
+    expect(await w.press("library.open", { id: `o.${id}.before.md`, action: "open" })).toMatchObject({ exists: true });
+  });
+
+  test("deleted from Studio, it goes from both, after one card that says so; with Laptop away nothing is deleted", async () => {
+    const { w, id, dir } = await set();
+    await fresh(w.press);
+    await away(w);
+    expect(await w.press("session.delete", { id })).toBe("Laptop has this session and can't be reached now. Delete it when it is back.");
+    expect([w.host.get(id) !== undefined, w.there.host.get(id) !== undefined, w.box.cards]).toEqual([true, true, []]);
+    w.p.net.heal(STUDIO, LAPTOP);
+    await waitFor(() => w.p.net.endpoint(STUDIO).links().some((l) => l.up), "the link up");
+    await w.press("session.delete", { id });
+    await waitFor(() => w.host.get(id) === undefined && w.there.host.get(id) === undefined, "both gone");
+    expect(w.box.cards).toEqual(["This deletes it from Laptop, where it runs, and from this environment for good. It can't be undone."]);
+    await waitFor(() => !existsSync(dir), "its outputs gone");
+    expect([(await list(w.press)).items, (await fresh(w.there.press)).items, readFileSync(join(w.p.a.userHome, "project1/a.txt"), "utf8").length > 0]).toEqual([[], [], true]);
+  });
+
+  test("the person's own files, made with no session: a free name in a folder made at the first save, listed on every environment, and read from there", async () => {
+    const { w } = await set(), here = ownFolder(w.p.a);
+    expect(await w.press("library.own", {})).toEqual({ folder: here.said });
+    expect(existsSync(here.dir)).toBe(false);
+    const first = await w.press("library.place", { name: "Budget 2027", extension: "xlsx" }) as { id: string; name: string; path: string };
+    expect([first.name, existsSync(here.dir), first.path]).toEqual(["Budget 2027.xlsx", true, (await w.press("library.own", {}) as { root: string }).root + "/Budget 2027.xlsx"]);
+    writeFileSync(join(here.dir, first.name), "mine");
+    expect((await w.press("library.place", { name: "budget 2027.XLSX", extension: "xlsx" }) as { name: string }).name).toBe("budget 2027 2.xlsx");
+    const ask = { query: "budget" }, [mine] = (await fresh(w.press, ask)).items;
+    expect(mine).toMatchObject({ id: first.id, name: "Budget 2027.xlsx", kind: "sheet", computer: "Studio", own: { folder: here.said, path: first.path } });
+    expect(Object.keys(mine!)).not.toContain("session");
+    const [there] = (await fresh(w.there.press, ask)).items;
+    expect([there!.id, there!.computer, (there as { own?: object }).own]).toEqual([first.id, "Studio", { folder: ownFolder(w.p.b).said }]);
+    expect(await w.there.press("library.read", { id: first.id, whole: true })).toEqual({ name: "Budget 2027.xlsx", size: 4, dataBase64: Buffer.from("mine").toString("base64") });
+    expect(await w.there.press("library.read", { id: "p.Studio/../moss.db", whole: true })).toBe("no such file");
+    await away(w);
+    expect((await fresh(w.there.press, ask)).items[0]).toMatchObject({ name: "Budget 2027.xlsx", off: true });
+  });
+
+  test("a picture larger than one answer comes in pieces, whole", async () => {
+    const { w, id } = await set();
+    const big = Buffer.concat([PNG, Buffer.alloc(7 * 1024 * 1024, 7)]);
+    made(w.p.b, id, { "big.png": big });
+    const got: Buffer[] = [];
+    for (let offset: number | undefined = 0; offset !== undefined; ) {
+      const r = await w.press("library.read", { id: `o.${id}.big.png`, offset }) as { dataBase64: string; next?: number };
+      expect(JSON.stringify(r).length).toBeLessThan(5 * 1024 * 1024);
+      got.push(Buffer.from(r.dataBase64, "base64"));
+      offset = r.next;
+    }
+    expect([got.length, Buffer.concat(got).equals(big)]).toEqual([3, true]);
+    made(w.p.b, id, { "huge.png": Buffer.alloc(13 * 1024 * 1024, 7) });
+    expect(await w.press("library.read", { id: `o.${id}.huge.png` })).toEqual({ name: "huge.png", size: 13 * 1024 * 1024 });
+    // For a viewer that knows the kind: the bytes of a document too, up to its own limit.
+    made(w.p.b, id, { "plan.docx": Buffer.from("PK\u0003\u0004plan"), "film.docx": Buffer.alloc(65 * 1024 * 1024) });
+    expect(await w.press("library.read", { id: `o.${id}.plan.docx` })).toEqual({ name: "plan.docx", size: 8 });
+    expect(await w.press("library.read", { id: `o.${id}.plan.docx`, whole: true })).toEqual({ name: "plan.docx", size: 8, dataBase64: Buffer.from("PK\u0003\u0004plan").toString("base64") });
+    expect(await w.press("library.read", { id: `o.${id}.film.docx`, whole: true })).toEqual({ name: "film.docx", size: 65 * 1024 * 1024, why: "film.docx is too large to show here. Open it instead." });
+  });
+
+  test("another environment has a session deleted only where it is kept, and not where the level is read only; a path is no output's name", async () => {
+    const { w, id } = await set();
+    const ask = (from: World | W["there"], c: string, call: string, params: object) => (from as { place: { ask(c: string, call: string, p: object): Promise<unknown> } }).place.ask(c, call as never, params).then(() => "done", (e: Error) => e.message);
+    // Laptop keeps it: Studio's copy isn't deleted from there.
+    expect(await ask(w.there, "Studio", "session.delete", { id })).toBe("That session isn't kept here.");
+    w.p.b.level = "read-only";
+    expect(await ask(w as never, "Laptop", "session.delete", { id })).toBe("Laptop is set to read only, so nothing is made there from another environment.");
+    w.p.b.level = "automatic";
+    expect([w.host.get(id) !== undefined, w.there.host.get(id) !== undefined]).toEqual([true, true]);
+    expect(await ask(w as never, "Laptop", "session.delete", { id: "never_there" })).toBe("done");
+    for (const output of ["../before.md", ".hidden", "a/b"]) expect(await w.press("library.open", { id: `o.${id}.${output}`, action: "open" }).then((r) => (r as { exists?: boolean }).exists === true)).toBe(false);
+    // Only of sessions it keeps does an environment tell the outputs.
+    expect(await w.there.place.ask("Studio", "session.made", { sessions: [id] })).toEqual({ made: {} });
+  });
+
+  test("the link breaks after the person's yes: nothing is deleted on either, a card says why, and a yes there deletes it", async () => {
+    const { w, id } = await set();
+    w.box.lostDelete = true;
+    await w.press("session.delete", { id });
+    await waitFor(() => w.box.cards.length === 2, "asked again");
+    expect(w.box.cards[1]).toBe("Laptop couldn't be reached. Nothing was deleted on this environment. Deleting it removes it from Laptop, where it runs, and from here for good.");
+    expect([w.host.get(id) !== undefined, w.there.host.get(id) !== undefined]).toEqual([true, true]);
+    w.box.lostDelete = false;
+    w.p.b.level = "read-only";
+    w.box.answer!(true);
+    await waitFor(() => w.box.cards.length === 3, "asked once more");
+    expect(w.box.cards[2]).toContain("Laptop is set to read only, so nothing is made there from another environment. Nothing was deleted on this environment.");
+    w.p.b.level = "automatic";
+    w.box.answer!(true);
+    await waitFor(() => w.host.get(id) === undefined && w.there.host.get(id) === undefined, "both gone");
+  });
+
+  test("deleted on Laptop first, Studio's copy can be deleted too", async () => {
+    const { w, id } = await set();
+    await w.there.press("session.delete", { id });
+    await waitFor(() => w.there.host.get(id) === undefined, "gone on Laptop");
+    expect(w.host.get(id)).toBeDefined();
+    await w.press("session.delete", { id });
+    await waitFor(() => w.host.get(id) === undefined, "gone on Studio");
   });
 });
 

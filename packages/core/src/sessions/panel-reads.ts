@@ -54,6 +54,13 @@ export interface SessionPanelDeps {
   connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; off?: true }[] }>;
   /** The same read on the computer that keeps the session; none: it is kept here. */
   connectorsThere?(view: SessionView): Promise<unknown> | undefined;
+  /** A coding session another environment keeps: its outputs as that one has them, and one of them opened here as if it were
+   *  (sessions/library/, sessions/named-files.ts). */
+  keptAway?: {
+    is(v: SessionView): boolean;
+    outputs(v: SessionView): Promise<{ made: readonly { name: string }[]; away?: string }>;
+    open(id: string, output: string, action: "open" | "reveal"): Promise<{ exists?: boolean; why?: string }>;
+  };
   /** What the person might write next (`next-messages.ts`); absent, none. */
   nextMessages?: Pick<NextMessages, "of">;
   /** Opens a file of this computer in its usual app, or shows it in its folder (`osOpen` unless given). */
@@ -102,7 +109,11 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
 
     [M.sessionOutputs.name]: handler(M.sessionOutputs, async ({ id, limit }) => {
       if (waiting(id)) return { items: [], more: 0 };
-      viewOf(id);
+      const v = viewOf(id);
+      if (deps.keptAway?.is(v) === true) {
+        const { made, away } = await deps.keptAway.outputs(v), max = limit ?? 20;
+        return { items: made.slice(0, max).map((f) => ({ id: f.name, name: f.name, kind: kindOf(f.name) })), more: Math.max(0, made.length - max), ...(away === undefined ? {} : { away }) };
+      }
       let dir: string;
       try { dir = outdirPath(deps.home, id); } catch { return { items: [], more: 0 }; }
       let names: string[];
@@ -141,7 +152,12 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
     [M.sessionOutputOpen.name]: handler(M.sessionOutputOpen, async ({ id, output, action }, ctx) => {
       const caller = requireUser(ctx, "open a file");
       if (caller.device !== undefined && caller.device !== deps.localDevice) throw new ContractError("refused", "a session's file is opened from the app on this computer");
-      viewOf(id);
+      const v = viewOf(id);
+      if (deps.keptAway?.is(v) === true) {
+        const got = await deps.keptAway.open(id, output, action);
+        if (got.exists !== true) throw new ContractError(got.why === undefined ? "not_found" : "refused", got.why ?? `${output} isn't there any more.`);
+        return { ok: true as const };
+      }
       const dir = outdirPath(deps.home, id);
       let listed = false;
       try { listed = !output.startsWith(".") && (await readdir(dir)).includes(output) && (await lstat(join(dir, output))).isFile(); } catch { /* the folder is gone */ }
