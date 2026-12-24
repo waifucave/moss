@@ -183,8 +183,8 @@ interface Pending {
   error?: string;
   done?: Promise<void>;
   waiters: ((m: unknown[]) => void)[];
-  /** The stay this pairing opens for the other device, and the one the other opens for this (devices/belong.ts). */
-  peerStay?: number;
+  /** The stay this pairing opens for the other device, and the one this device is in from then on (devices/belong.ts). */
+  peerStay?: { gen: number; after: string[]; named: boolean };
   ownStay?: number;
 }
 
@@ -210,9 +210,9 @@ export interface PairingServiceOptions {
   oneGroup?(): {
     hello(): { stay: number; left?: unknown[] };
     heardLeft(device: string, left: unknown): Promise<void>;
-    stayFor(device: string, says: unknown): number;
-    opens(device: string, stay: number, mine?: number): void;
-    paired(device: string, stay: number, mine?: number): Promise<void>;
+    stayFor(device: string, says: unknown, left: unknown): { gen: number; after: string[]; named: boolean };
+    opens(device: string, stay: { gen: number; after: string[] }, mine?: number): void;
+    paired(device: string): Promise<void>;
   } | undefined;
   /** A plain line for the daemon's log: that a device came to pair, and what became of it. Fixed words only: never a
    *  code, a key, a name or anything the other device sent. None said when left out. */
@@ -304,9 +304,11 @@ export class PairingService {
       this.#fail(p, "the other device isn't showing this pairing");
       throw isContractError(err, "timeout") ? err : new ContractError("refused", p.error!);
     };
+    const says = this.#o.oneGroup?.()?.hello();
+    p.ownStay = says?.stay;
     await this.#send(p, ["hello", {
       v: 1, hostCard: true, pairingId: p.id, device: own.record, pairKey: own.pairKey, groupKey: own.groupKey, group: own.group, account: own.account,
-      ...this.#answerKeyProof(), ...this.#o.oneGroup?.()?.hello(), commit, proof: pairProof(p.secret, PAIR_PROOF_JOINER, joinerPart),
+      ...this.#answerKeyProof(), ...says, commit, proof: pairProof(p.secret, PAIR_PROOF_JOINER, joinerPart),
     }]).catch(turnedAway);
     const reply = await this.#next(p).catch(turnedAway);
     if (reply[0] === "refused") {
@@ -351,10 +353,10 @@ export class PairingService {
     p.t = w.t;
     p.group = w.group;
     p.fresh = w.fresh;
-    p.peerStay = this.#o.oneGroup?.()?.stayFor(host.record.id, w.stay);
+    p.peerStay = this.#o.oneGroup?.()?.stayFor(host.record.id, w.stay, w.left);
     if (typeof w.yours === "number") p.ownStay = w.yours;
     // The host's side is fixed now: reveal the nonce it couldn't see, then both show the words.
-    await this.#send(p, ["reveal", { nonce: p.nonce }]);
+    await this.#send(p, ["reveal", { nonce: p.nonce, ...(p.peerStay?.named === true ? { yours: p.peerStay.gen } : {}) }]);
     this.#agreed(p, finalTranscript(transcript, p.nonce));
     return { ...p.view };
   }
@@ -582,12 +584,14 @@ export class PairingService {
     p.group = hostGroup ?? joiner.group ?? toBase64Url(randomBytes(16));
     p.fresh = hostGroup === null && joiner.group === null;
     p.t = Math.floor(this.#o.clock.now());
-    p.peerStay = this.#o.oneGroup?.()?.stayFor(joiner.record.id, h.stay);
+    p.peerStay = this.#o.oneGroup?.()?.stayFor(joiner.record.id, h.stay, h.left);
+    const says = this.#o.oneGroup?.()?.hello();
+    p.ownStay = says?.stay;
     const transcript = fullTranscript(joinerPart, sideForTranscript(mine, false), { t: p.t, group: p.group, nonce: p.nonce });
     p.peerCommit = own(h.commit as Uint8Array); // 32 bytes: `joinerPart` exists only then
     await this.#send(p, ["welcome", {
       v: 1, ...(joiner.record.kind === "desktop" ? { hostCard: true } : {}), device: mine.record, ...this.#answerKeyProof(), pairKey: mine.pairKey, groupKey: mine.groupKey, group: p.group, fresh: p.fresh, t: p.t, account: mine.account,
-      ...(p.peerStay === undefined ? {} : { stay: this.#o.oneGroup!()!.hello().stay, yours: p.peerStay }),
+      ...says, ...(p.peerStay?.named === true ? { yours: p.peerStay.gen } : {}),
       nonce: p.nonce, proof: pairProof(p.secret, PAIR_PROOF_HOST, transcript),
     }]);
     if (p.slot) void this.#o.rendezvous?.remove(p.slot).catch(() => undefined);
@@ -606,6 +610,8 @@ export class PairingService {
       conn.close(CLOSE_PROTOCOL, "bad reveal");
       return;
     }
+    const yours = (reveal[1] as { yours?: unknown } | undefined)?.yours;
+    if (typeof yours === "number") p.ownStay = yours;
     this.#agreed(p, finalTranscript(transcript, nonce));
   }
 
@@ -811,7 +817,7 @@ export class PairingService {
       // Paired only while the device still is: the service's answers above are waited for while requests are served.
       if (this.#revokedNow(p)) await this.#endAsRevoked(p, []);
       // From here it belongs to the person's devices: this one signs for it, and every other member hears it.
-      if (p.peerStay !== undefined) await this.#o.oneGroup?.()?.paired(peer.record.id, p.peerStay, p.ownStay);
+      if (p.peerStay !== undefined) await this.#o.oneGroup?.()?.paired(peer.record.id);
       p.status = "paired";
       this.#say(`paired with a ${p.peer?.record.kind === "phone" ? "phone" : "device"}`);
       this.#emit(p);

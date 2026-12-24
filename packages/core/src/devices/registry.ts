@@ -33,10 +33,12 @@ import type { BelongRecord, GroupSet, OutStatement } from "./belong";
 
 /** What this device keeps of the person's devices as one group (links/one-group.ts). An older engine leaves it as it is. */
 export interface BelongState extends GroupSet {
-  /** Which of its stays this device is in (`stayOf`), as its last pairing said. */
+  /** The name of the stay this device is in: what it signs says so. */
   stay: number;
-  /** For a device paired here directly, the stay that pairing opened (none: its first). */
-  stays: Record<string, number>;
+  /** The outs about this device it held when it last paired: that pairing came after them. Shown at each later one. */
+  mine: OutStatement[];
+  /** For a device paired here directly, the stay that pairing opened and the outs it came after (none: its first). */
+  opened: Record<string, { gen: number; after: string[] }>;
   /** The devices the group's word took out here (or this computer's own removal): they come back when the group says so. One revoked and
    *  not here was removed on this computer alone, before there was a group. */
   cut: string[];
@@ -55,7 +57,7 @@ export interface Whereabouts {
   n: number;
 }
 
-const NO_GROUP: BelongState = { ins: [], outs: [], stay: 0, stays: {}, cut: [], aware: [], where: {} };
+const NO_GROUP: BelongState = { ins: [], outs: [], stay: 0, mine: [], opened: {}, cut: [], aware: [], where: {} };
 
 /** A pair of devices paired without an account (item 81). The pair's signing keys stay in the secret store. */
 export interface PairRecord {

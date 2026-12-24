@@ -19,7 +19,7 @@ import { ContractError, Listeners, type Unsubscribe } from "../contracts/common"
 import type { DeviceRecord } from "../contracts/device-registry";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { SecretStore } from "../contracts/secret-store";
-import { type BelongRecord, belongRecordOf, deviceIdOf, type GroupReading, type GroupSet, MAX_GEN, MAX_STATEMENTS, mergeSets, putIn, readGroup, readOut, signIn, signOut, signSame, stayOf } from "../devices/belong";
+import { type BelongRecord, belongRecordOf, deviceIdOf, freshStay, type GroupReading, type GroupSet, MAX_GEN, MAX_STATEMENTS, mergeSets, outsOf, type OutStatement, readGroup, readOut, signIn, signOut, signSame, statementId, tidy } from "../devices/belong";
 import type { BelongState, FileDeviceRegistry, Whereabouts } from "../devices/registry";
 import { fromBase64Url, randomBytes, toBase64, toBase64Url } from "../identity/bytes";
 import type { DeviceKey } from "../identity/device-key";
@@ -71,6 +71,8 @@ export class OneGroup {
   readonly #offs: Unsubscribe[] = [];
   readonly #changed = new Listeners<void>();
   #chain: Promise<unknown> = Promise.resolve();
+  /** The last thing each member sent of which something was left out (`#keep`). */
+  readonly #leftOver = new Map<string, unknown>();
   #closed = false;
   /** What each member was last sent, so a set that says nothing new isn't sent again on the same link. */
   readonly #told = new Map<string, string>();
@@ -85,7 +87,7 @@ export class OneGroup {
     this.#offs.push(t.handle(ONE_GROUP_LINK.tell, async (raw, from) => {
       this.#mustBeComputer(from);
       // Answered as soon as it is written down: what follows may cut this very link (the sender leaves).
-      if (this.#keep(raw)) void this.#serial(() => this.#act(from)).catch((e: unknown) => this.#log(`after ${from}'s word: ${errText(e)}`));
+      if (this.#keep(raw, true, from)) void this.#serial(() => this.#act(from)).catch((e: unknown) => this.#log(`after ${from}'s word: ${errText(e)}`));
       return { ok: true };
     }));
     this.#offs.push(t.handle(ONE_GROUP_LINK.pairMake, (raw, from) => this.#pairAsked(raw, from)));
@@ -167,7 +169,7 @@ export class OneGroup {
       if (a === b || da.kind !== "phone" || db.kind !== "phone" || da.os !== db.os || da.app !== db.app) throw new ContractError("refused", "these two aren't one phone");
       if (r.phones.some((row) => row.includes(a) && row.includes(b))) return;
       if ((s.same?.length ?? 0) >= MAX_STATEMENTS) throw new ContractError("refused", "too many");
-      (s.same ??= []).push(signSame(this.#o.key, this.#myStay(s), [a, b].map((device) => ({ device, gen: r.stays.get(device)! }))));
+      (s.same ??= []).push(signSame(this.#o.key, s.stay, [a, b].map((device) => ({ device, gen: r.stays.get(device)! }))));
       this.#save(s);
       await this.#settle();
       this.tellAll();
@@ -182,8 +184,15 @@ export class OneGroup {
 
   /** Whether `id` is out, as this computer reads the statements: what another member's own steps rest on. */
   isOut(id: string): boolean {
-    const r = this.#read();
-    return !r.members.has(id) && r.gone.has(id);
+    return this.#goneHere(id, this.#state(), this.#read());
+  }
+
+  /** Out, and not by outs a pairing here came after (one with an older MOSS, for which nothing is signed). */
+  #goneHere(id: string, s: BelongState, r: GroupReading): boolean {
+    if (!r.gone.has(id)) return false;
+    const after = new Set(s.opened[id]?.after ?? []);
+    const about = r.outs.filter((o) => o.device === id);
+    return about.length === 0 || about.some((o) => !after.has(statementId(o)));
   }
 
   /** Whether other computers belong besides `peer` (a removal by one computer alone isn't one by the group). */
@@ -193,47 +202,51 @@ export class OneGroup {
 
   // ---- pairing (links/pairing.ts) ----
 
-  /** What this device says of its own stay in a pairing's hello: the one it would be in, and, when it is out, the
-   *  statements that say so, for a member that hasn't heard. */
+  /** What this device says of itself in a pairing: the stay it signs in, a new one when it is out, and every out about it that it holds,
+   *  so the other one's word comes after them. */
   hello(): { stay: number; left?: unknown[] } {
     const s = this.#state();
-    return { stay: s.parted ? Math.max(s.stay, ...s.parted.outs.map((o) => o.gen + 1)) : this.#myStay(s), ...(s.parted ? { left: s.parted.outs } : {}) };
+    const left = outsAboutMe(s, this.#o.key.id);
+    return { stay: s.parted ? freshStay() : s.stay, ...(left.length > 0 ? { left } : {}) };
   }
 
-  /** The device pairing here says it is out: taken as any member's word of it is, before it is looked up. */
+  /** The device pairing here shows the outs about itself: one a member signed is news here as from anybody, before it is looked up. */
   async heardLeft(device: string, left: unknown): Promise<void> {
-    if (!Array.isArray(left)) return;
-    const outs = left.slice(0, 8).filter((o) => (o as { device?: unknown } | null)?.device === device);
-    if (outs.length > 0) await this.#heard({ ins: [], outs }, device);
+    const outs = shownOuts(device, left);
+    if (outs.length > 0) await this.#heard({ outs }, device);
   }
 
-  /** The stay a new pairing with `device` opens: past every one that ended, here or as the device itself says. */
-  stayFor(device: string, says: unknown): number {
+  /** The stay a pairing with `device` opens, and the outs it comes after: those it shows and those known here. `says`: the stay it names
+   *  (a computer does); not taken when this computer knows it to be out and it doesn't, `named` then. */
+  stayFor(device: string, says: unknown, left: unknown): { gen: number; after: string[]; named: boolean } {
     const s = this.#state();
-    const said = typeof says === "number" && Number.isSafeInteger(says) && says >= 0 && says <= MAX_GEN ? says : 0;
-    return Math.max(stayOf(s, device).next, said);
+    const shown = shownOuts(device, left).map(statementId);
+    const here = outsOf(s, device);
+    const after = [...new Set([...shown, ...here])].sort();
+    const said = typeof says === "number" && Number.isSafeInteger(says) && says >= 0 && says <= MAX_GEN ? says : undefined;
+    const knows = here.every((id) => shown.includes(id));
+    if (said !== undefined && knows) return { gen: said, after, named: false };
+    return { gen: after.length === 0 ? 0 : freshStay(), after, named: said !== undefined };
   }
 
   /** A pairing with `device` is being written down: the stay it opens is known before its record is there, so what ended its last one
-   *  doesn't end this one. */
-  opens(device: string, stay: number, mine?: number): void {
+   *  doesn't end this one. `mine`: the stay this device is in from now on. */
+  opens(device: string, stay: { gen: number; after: string[] }, mine?: number): void {
     const s = this.#state();
-    s.stays[device] = stay;
-    if (mine !== undefined) s.stay = Math.max(s.stay, mine);
+    s.opened[device] = { gen: stay.gen, after: stay.after };
+    s.mine = outsAboutMe(s, this.#o.key.id);
+    if (mine !== undefined) s.stay = mine;
     this.#save(s);
   }
 
-  /** The person confirmed a pairing with `device` (its record is in the registry): this computer signs for it. `mine`: the stay the
-   *  other computer opens for this one. */
-  paired(device: string, stay: number, mine?: number): Promise<void> {
+  /** The person confirmed a pairing with `device` (its record is in the registry, `opens` was called): this computer signs for it. */
+  paired(device: string): Promise<void> {
     return this.#serial(async () => {
       const s = this.#state();
-      s.stays[device] = stay;
-      if (mine !== undefined) s.stay = Math.max(s.stay, mine);
       s.cut = s.cut.filter((x) => x !== device);
       if (s.parted) {
-        // With a device of its own again. That it left (or was removed) before stays said, for a member that hasn't heard.
-        s.outs.push(...s.parted.outs);
+        // With a device of its own again. What it signed as it left goes on being said, for a member that hasn't heard.
+        s.outs.push(...s.parted.outs.filter((o) => !s.outs.some((x) => x.sig === o.sig)));
         s.cut = [...new Set([...s.cut, ...s.parted.from])].filter((x) => x !== device);
         delete s.parted;
       }
@@ -249,15 +262,23 @@ export class OneGroup {
   signRemoved(ids: readonly string[]): void {
     const s = this.#state();
     const r = this.#read(s);
+    const known = [...r.members.keys(), ...this.#o.registry.list().map((d) => d.id)].filter((x) => !ids.includes(x));
     for (const id of ids) {
-      const gen = Math.max(stayOf(s, id).now, s.stays[id] ?? 0);
-      const known = [...r.members.keys(), ...this.#o.registry.list().map((d) => d.id)].filter((x) => !ids.includes(x));
-      s.outs.push(signOut(this.#o.key, this.#myStay(s), id, gen, known, r.outs.map((o) => ({ device: o.device, gen: o.gen }))));
+      // Each stay it is known in by a statement that counts (two that paired with it before they were one group may each have named one).
+      const gens = new Set(s.ins.filter((i) => i.device.id === id && r.counts.has(statementId(i))).map((i) => i.gen));
+      if (gens.size === 0) gens.add(s.opened[id]?.gen ?? 0);
+      const keeps = this.#signedBy(id, s, r);
+      for (const gen of gens) s.outs.push(signOut(this.#o.key, s.stay, id, gen, known, keeps));
       if (!s.cut.includes(id)) s.cut.push(id);
-      delete s.stays[id];
+      delete s.opened[id];
       delete s.where[id];
     }
     this.#save(s);
+  }
+
+  /** What `id` signed that counts here: what a removal of it keeps. */
+  #signedBy(id: string, s: GroupSet, r: GroupReading): string[] {
+    return [...s.ins, ...s.outs, ...(s.same ?? [])].filter((x) => deviceIdOf(x.key) === id).map(statementId).filter((x) => r.counts.has(x));
   }
 
   /** Passes what changed on to every member that is on. */
@@ -272,7 +293,7 @@ export class OneGroup {
       const s = this.#state();
       const r = this.#read(s);
       const known = [...r.members.keys(), ...this.#o.registry.list().filter((d) => d.id !== this.#o.key.id).map((d) => d.id)];
-      const out = signOut(this.#o.key, this.#myStay(s), this.#o.key.id, this.#myStay(s), known, r.outs.map((o) => ({ device: o.device, gen: o.gen })));
+      const out = signOut(this.#o.key, s.stay, this.#o.key.id, s.stay, known, this.#signedBy(this.#o.key.id, s, r));
       const message = { ins: s.ins, outs: [...s.outs, out], same: s.same ?? [], where: {} };
       const on = this.#o.transport.links().filter((l) => l.up && (l.features ?? []).includes(LINK_FEATURE_ONE_GROUP) && this.#isComputer(l.peer));
       await Promise.all(on.map(async (l) => {
@@ -313,10 +334,11 @@ export class OneGroup {
       if (!Array.isArray(outs) || !this.#isComputer(peer)) return false;
       const s = this.#state();
       const read = outs.slice(0, 64).map(readOut).filter((o) => o !== undefined);
-      mergeSets(s, { ins: [], outs: read });
+      this.#take(s, { outs: read });
       this.#save(s);
       const r = this.#read(s);
-      const about = read.filter((o) => o.device === this.#o.key.id && o.gen >= this.#myStay(s));
+      const mine = new Set(s.mine.map(statementId));
+      const about = read.filter((o) => o.device === this.#o.key.id && !mine.has(statementId(o)));
       // Out by the statements this device can follow itself; or signed by one it doesn't know yet, and handed to it by a
       // member it does know, about itself.
       const stranger = about.some((o) => !s.ins.some((i) => i.device.id === deviceIdOf(o.key)) && r.members.has(peer));
@@ -377,29 +399,45 @@ export class OneGroup {
   #read(s?: BelongState): GroupReading {
     if (s === undefined && this.#reading) return this.#reading;
     const st = s ?? this.#state();
-    const r = readGroup(st, this.#o.key.id, this.#ofAccount());
-    // An out about this device ends the stays it names; a pairing since then opened a later one, which this device knows
-    // before the statement about it arrives.
-    r.selfOut = (r.gone.get(this.#o.key.id) ?? -1) >= this.#myStay(st);
+    const r = readGroup(st, this.#o.key.id, { also: this.#ofAccount(), after: st.mine.map(statementId) });
     if (s === undefined) this.#reading = r;
     return r;
   }
 
-  #myStay(s: GroupSet & { stay: number }): number {
-    return Math.max(s.stay, ...s.ins.filter((i) => i.device.id === this.#o.key.id).map((i) => i.gen));
+  /** Puts what `more` holds into the state, and drops what is signed by one nobody here leads to; whether anything was left out, and
+   *  whether the set is another one now. */
+  #take(s: BelongState, more: unknown): { news: boolean; left: boolean } {
+    const was = digestOf(s);
+    mergeSets(s, more);
+    const left = tidy(s, this.#o.key.id, { also: this.#ofAccount(), after: s.mine.map(statementId) });
+    return { news: digestOf(s) !== was, left };
   }
 
   /** Takes in what `from` sent and, when something was new, brings the registry to it and passes it on. */
   async #heard(raw: unknown, from: string, member = true): Promise<void> {
-    if (this.#keep(raw, member)) await this.#serial(() => this.#act(from));
+    if (this.#keep(raw, member, from)) await this.#serial(() => this.#act(from));
   }
 
-  /** Writes down what `raw` says that is new, in one step; whether anything was. */
-  #keep(raw: unknown, member = true): boolean {
+  /** Writes down what `raw` says that is new, in one step; whether anything was. What nobody here leads to yet is tried again when
+   *  something else was new: another member may have brought in the one that signed it. */
+  #keep(raw: unknown, member = true, from?: string): boolean {
     if (this.#closed) return false;
     const s = this.#state();
     if (s.parted) return false;
-    let news = mergeSets(s, raw);
+    const took = this.#take(s, raw);
+    if (from !== undefined && member) {
+      if (took.left) this.#leftOver.set(from, raw);
+      else this.#leftOver.delete(from);
+    }
+    let news = took.news;
+    for (let again = news; again;) {
+      again = false;
+      for (const [peer, more] of [...this.#leftOver]) {
+        const t = this.#take(s, more);
+        if (!t.left) this.#leftOver.delete(peer);
+        if (t.news) again = true;
+      }
+    }
     if (member && mergeWhere(s.where, (raw as { where?: unknown } | null)?.where, this.#o.key.id)) news = true;
     if (news) this.#save(s);
     return news;
@@ -421,9 +459,10 @@ export class OneGroup {
     for (const d of reg.list()) {
       if (d.id === me || d.kind === "browser" || d.addedBy === "group" || d.addedBy === "account" || d.addedBy === "self") continue;
       if (d.runsCore && !s.aware.includes(d.id)) continue;
-      const stay = s.stays[d.id] ?? 0;
-      if (s.ins.some((i) => i.key === this.#o.key.publicKeyBase64 && i.device.id === d.id && i.gen >= stay)) continue;
-      changed = putIn(s, signIn(this.#o.key, this.#myStay(s), belongRecordOf(d), stay)) || changed;
+      const { gen, after } = s.opened[d.id] ?? { gen: 0, after: [] };
+      if (s.ins.some((i) => i.key === this.#o.key.publicKeyBase64 && i.device.id === d.id && i.gen === gen && after.every((x) => i.after.includes(x)))) continue;
+      s.ins.push(signIn(this.#o.key, s.stay, belongRecordOf(d), gen, 0, after));
+      changed = true;
     }
     if (changed) this.#save(s);
     const r = this.#read(s);
@@ -435,12 +474,12 @@ export class OneGroup {
     const out: string[] = [];
     for (const d of reg.list()) {
       if (d.id === me || d.addedBy === "account" || r.members.has(d.id)) continue;
-      if ((r.gone.get(d.id) ?? -1) >= (s.stays[d.id] ?? 0) || d.addedBy === "group") out.push(d.id);
+      if (this.#goneHere(d.id, s, r) || d.addedBy === "group") out.push(d.id);
     }
     if (out.length > 0) {
       const cut = this.#state();
       cut.cut = [...new Set([...cut.cut, ...out])];
-      for (const id of out) delete cut.stays[id];
+      for (const id of out) delete cut.opened[id];
       this.#save(cut);
       for (const id of out) if (reg.get(id)?.revokedAt === undefined) await reg.revoke(id, "removed from your devices");
       this.#o.onOut?.(out);
@@ -475,7 +514,8 @@ export class OneGroup {
     const gone = reg.list().filter((d) => d.id !== this.#o.key.id && d.addedBy !== "account");
     const computers = gone.filter((d) => d.runsCore).map((d) => d.id);
     const s = this.#state();
-    this.#save({ ins: [], outs: [], stay: Math.max(s.stay, ...outs.map((o) => o.gen + 1)), stays: {}, cut: [], aware: [], where: {}, parted: { outs, from: computers } });
+    this.#leftOver.clear();
+    this.#save({ ins: [], outs: [], stay: s.stay, mine: unique([...outsAboutMe(s, this.#o.key.id), ...outs]), opened: {}, cut: [], aware: [], where: {}, parted: { outs, from: computers } });
     this.#told.clear();
     this.#refusedAt.clear();
     await reg.partFrom(gone.map((d) => d.id));
@@ -490,10 +530,9 @@ export class OneGroup {
     const s = this.#state();
     const m = this.#read(s).members.get(d.id);
     if (!m || m.name === d.name || d.revokedAt !== undefined) return;
-    const about = s.ins.filter((i) => i.device.id === d.id);
-    const gen = Math.max(...about.map((i) => i.gen));
-    const rev = Math.min(MAX_GEN, Math.max(...about.filter((i) => i.gen === gen).map((i) => i.rev)) + 1);
-    if (!putIn(s, signIn(this.#o.key, this.#myStay(s), { ...m, name: d.name }, gen, rev))) return;
+    const now = this.#read(s).from.get(d.id)!;
+    const rev = Math.min(MAX_GEN, Math.max(...s.ins.filter((i) => i.device.id === d.id && i.gen === now.gen).map((i) => i.rev)) + 1);
+    s.ins.push(signIn(this.#o.key, s.stay, { ...m, name: d.name }, now.gen, rev, now.after));
     this.#save(s);
     this.tellAll();
   }
@@ -513,7 +552,7 @@ export class OneGroup {
     if (this.#closed || !this.#isComputer(peer)) return;
     const s = this.#state();
     if (s.parted) return;
-    const digest = JSON.stringify([s.ins.map((i) => i.sig), s.outs.map((o) => o.sig), (s.same ?? []).map((x) => x.sig), Object.entries(s.where).map(([id, w]) => [id, w.n])]);
+    const digest = JSON.stringify([digestOf(s), Object.entries(s.where).map(([id, w]) => [id, w.n])]);
     if (this.#told.get(peer) === digest) return;
     this.#told.set(peer, digest);
     void this.#o.transport.connect(peer)
@@ -642,6 +681,15 @@ export class OneGroup {
     this.#o.log?.(`[devices] ${line}`);
   }
 }
+
+/** Which statements a set holds. */
+const digestOf = (s: GroupSet): string => JSON.stringify([s.ins, s.outs, s.same ?? []].map((l) => l.map((x) => x.sig).sort()));
+const unique = (l: readonly OutStatement[]): OutStatement[] => l.filter((o, n) => l.findIndex((x) => x.sig === o.sig) === n).slice(-64);
+/** Every out about this device it holds: from before its last pairing, and since. */
+const outsAboutMe = (s: BelongState, me: string): OutStatement[] => unique([...s.mine, ...(s.parted?.outs ?? []), ...s.outs.filter((o) => o.device === me)]);
+/** The outs about itself a device shows in a pairing, each checked for its form and signature: whoever signed one, it was there before. */
+const shownOuts = (device: string, left: unknown): OutStatement[] =>
+  (Array.isArray(left) ? left.slice(0, 64) : []).map(readOut).filter((o): o is OutStatement => o !== undefined && o.device === device);
 
 /** A phone's first app before its second. */
 const parentsFirst = (a: BelongRecord, b: BelongRecord): number => (a.phoneParent === undefined ? 0 : 1) - (b.phoneParent === undefined ? 0 : 1);
