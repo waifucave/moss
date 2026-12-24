@@ -29,7 +29,7 @@ extension SampleData {
         ChatMessage(id: "c2#2", role: .agent, text: """
         It loaded every order at once, with all of its items. Now it loads the newest 50, and the rest as you scroll.
 
-        \(fenced("root = Card([times])\ntimes = BarChart([\"Orders\", \"Search\", \"One order\"], [Series(\"Before\", [4.2, 2.3, 1.1]), Series(\"Now\", [0.6, 0.7, 0.4])], \"Seconds to open\")"))
+        \(fenced("root = Card([times])\ntimes = BarChart([\"Before\", \"Without items\", \"First 50\"], [Series(\"Seconds\", [4.2, 1.9, 0.6])], \"Seconds to open the page\")"))
 
         The tests pass. Shall I open a pull request?
         """, at: ago(120)),

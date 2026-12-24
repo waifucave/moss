@@ -632,24 +632,28 @@ const MESSAGE_ITEMS: ConversationItem[] = [
   bot(at(0, 15, 21), "The search is ready but for one slow job, which is running again. I read the small change next."),
 ];
 /** The README's picture of MOSS Code: a small shop's code, a slow page made fast, and what changed beside it. */
-const SHOP_EDITS: FileEdit[] = [{ path: "src/orders/list.ts", added: 9, removed: 6 }, { path: "src/orders/OrdersPage.tsx", added: 14, removed: 3 }, { path: "src/orders/list.test.ts", added: 22, removed: 0, change: "added" }];
+const SHOP_EDITS: FileEdit[] = [{ path: "src/orders/list.ts", added: 12, removed: 4 }, { path: "src/orders/OrdersPage.tsx", added: 14, removed: 3 }, { path: "src/orders/list.test.ts", added: 22, removed: 0, change: "added" }];
 const SHOP_ITEMS: ConversationItem[] = [
   user(at(0, 15, 2), "The orders page takes ages to open. Can you find out why, and fix it?"),
   tool(at(0, 15, 2), { name: "Bash", detail: "bun run measure orders", computer: "Studio", output: "orders  4.2 s" }),
   tool(at(0, 15, 3), { name: "Read", detail: "src/orders/list.ts", computer: "Studio" }),
   tool(at(0, 15, 4), { name: "Edit", detail: "src/orders/list.ts", computer: "Studio", edits: SHOP_EDITS }),
   tool(at(0, 15, 5), { name: "Bash", detail: "bun test src/orders", computer: "Studio", output: "18 pass\n0 fail" }),
-  bot(at(0, 15, 6), `It loaded every order at once, with all of its items. Now it loads the newest 50, and the rest as you scroll.\n\n${openuiBlock(`root = Card([times])\ntimes = BarChart(["Orders", "Search", "One order"], [Series("Before", [4.2, 2.3, 1.1]), Series("Now", [0.6, 0.7, 0.4])], "Seconds to open")`)}\n\nThe tests pass. Shall I open a pull request?`),
+  bot(at(0, 15, 6), `It loaded every order at once, with all of its items. Now it loads the newest 50, and the rest as you scroll.\n\n${openuiBlock(`root = Card([times])\ntimes = BarChart(["Before", "Without items", "First 50"], [Series("Seconds", [4.2, 1.9, 0.6])], "Seconds to open the page")`)}\n\nThe tests pass. Shall I open a pull request?`),
 ];
 const SHOP_CHANGES: NonNullable<WorldOptions["changes"]> = [
-  { path: "src/orders/list.ts", status: "modified", added: 9, removed: 6, hunks: [{ header: "@@ -4,12 +4,15 @@", lines: [
+  { path: "src/orders/list.ts", status: "modified", added: 12, removed: 4, hunks: [{ header: "@@ -4,12 +4,15 @@", lines: [
     { kind: "context", old: 4, new: 4, text: "const PAGE = 50;" }, { kind: "context", old: 5, new: 5, text: "" },
-    { kind: "del", old: 6, text: "export async function list(who: string) {" }, { kind: "add", new: 6, text: "export async function list(who: string, after?: Id) {" },
+    { kind: "del", old: 6, text: "export async function list(who: Id) {" }, { kind: "add", new: 6, text: "export async function list(who: Id, after?: Id) {" },
     { kind: "context", old: 7, new: 7, text: "  const orders = await db.orders.find({" },
     { kind: "del", old: 8, text: "    where: { who }," }, { kind: "del", old: 9, text: "    with: { items: true }," },
     { kind: "add", new: 8, text: "    where: { who, before: after }," }, { kind: "add", new: 9, text: "    newestFirst: true," }, { kind: "add", new: 10, text: "    take: PAGE," },
     { kind: "context", old: 10, new: 11, text: "  });" },
     { kind: "del", old: 11, text: "  return orders;" }, { kind: "add", new: 12, text: "  return { orders, next: orders.at(-1)?.id };" }, { kind: "context", old: 12, new: 13, text: "}" },
+  ] }, { header: "@@ -21,4 +22,11 @@", lines: [
+    { kind: "context", old: 21, new: 22, text: "export function one(id: Id) {" }, { kind: "context", old: 22, new: 23, text: "  return db.orders.get(id);" }, { kind: "context", old: 23, new: 24, text: "}" }, { kind: "add", new: 25, text: "" },
+    { kind: "add", new: 26, text: "// The items of one order, read when it is opened." }, { kind: "add", new: 27, text: "export function items(id: Id) {" }, { kind: "add", new: 28, text: "  return db.items.find({" },
+    { kind: "add", new: 29, text: "    where: { order: id }," }, { kind: "add", new: 30, text: "  });" }, { kind: "add", new: 31, text: "}" }, { kind: "context", old: 24, new: 32, text: "" },
   ] }] },
   { path: "src/orders/OrdersPage.tsx", status: "modified", added: 14, removed: 3, hunks: [{ header: "@@ -11,6 +11,9 @@", lines: [
     { kind: "context", old: 11, new: 11, text: "export function OrdersPage({ who }: Props) {" },
@@ -661,8 +665,8 @@ const SHOP_CHANGES: NonNullable<WorldOptions["changes"]> = [
   ] }] },
 ];
 const SHOP_SESSIONS: SessionView[] = ([
-  ["shop-orders", { title: "Faster orders page", root: "home/Studio/code/shop", branch: "faster-orders", changes: 3, added: 45, removed: 9 }],
-  ["shop-checkout", { title: "Checkout on small screens", root: "home/Studio/code/shop", status: "prompting" as const }],
+  ["shop-orders", { title: "Faster orders page", root: "home/Studio/code/shop", branch: "faster-orders", changes: 3, added: 48, removed: 7 }],
+  ["shop-checkout", { title: "Small screens", root: "home/Studio/code/shop", status: "prompting" as const }],
   ["shop-prices", { title: "One way to round prices", root: "home/Studio/code/shop" }],
   ["site-header", { title: "A new header", root: "home/Studio/code/website", needsYou: { cards: 1, questions: 0 } }],
   ["site-links", { title: "Broken links in the guide", root: "home/Studio/code/website" }],
