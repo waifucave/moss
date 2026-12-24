@@ -35,7 +35,8 @@ run(["bash", "../../../../scripts/ci/apt-retry.sh", "install", "-y", "-qq", "--n
 const shot = Bun.spawn(["node", "gallery/shoot.mjs", join(out, "site"), join(out, "png")], { cwd: pkg, stdout: "inherit", stderr: "pipe", env: { ...process.env } });
 // Its errors go through as they come, and are kept: the reason is said once more after the pictures.
 let errors = "";
-for await (const chunk of shot.stderr.pipeThrough(new TextDecoderStream())) { process.stderr.write(chunk); errors += chunk; }
+const heard = shot.stderr.getReader(), words = new TextDecoder();
+for (let part = await heard.read(); !part.done; part = await heard.read()) { process.stderr.write(part.value); errors += words.decode(part.value, { stream: true }); }
 await shot.exited;
 process.exitCode = shot.exitCode ?? 1;
 
