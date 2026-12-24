@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "page: only a page of another environment in the browser panel; sessions: only its sessions and their cards in the window (both without the screen's own checks); screen: only the screen, watched and driven from the panel; relay: only that, through the relay; start: none of these, but what MOSS's own programs use after a start with nobody there; start-profile: that, and where the engine and the app spend it; start-packaged: the same of the engine as the release lays it out"
+        description: "page: only a page of another environment in the browser panel; sessions: only its sessions and their cards in the window (both without the screen's own checks); screen: only the screen, watched and driven from the panel; relay: only that, through the relay; looks: from the press to a screen that moves, four times, both ways; start: none of these, but what MOSS's own programs use after a start with nobody there; start-profile: that, and where the engine and the app spend it; start-packaged: the same of the engine as the release lays it out"
         type: string
         default: ""
 
@@ -165,18 +165,18 @@ jobs:
           [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js" || node "$pkg/install.js"
           test -f "$pkg/path.txt"
       - name: Build MOSS (a test build)
-        if: ${{ inputs.only != 'page' && inputs.only != 'screen' && inputs.only != 'relay' }}
+        if: ${{ inputs.only != 'page' && inputs.only != 'screen' && inputs.only != 'relay' && inputs.only != 'looks' }}
         timeout-minutes: 10
         working-directory: apps/moss
         run: bun run scripts/build.ts --test-build
       - name: The sessions of another environment and their cards in the window
-        if: ${{ inputs.only != 'page' && inputs.only != 'screen' && inputs.only != 'relay' }}
+        if: ${{ inputs.only != 'page' && inputs.only != 'screen' && inputs.only != 'relay' && inputs.only != 'looks' }}
         timeout-minutes: 15
         run: |
           mkdir -p /private/tmp/ss && export TMPDIR=/private/tmp/ss JOINED_LOGS="$RUNNER_TEMP/joined-sessions-logs"
           bun scripts/acceptance/screen-joined.ts --sessions --helper native/screen/macos/.build/release/moss-screen --harness native/screen/macos/.build/release/screen-harness --link native/link/target/release/moss-link
       - name: A page of another environment in the browser panel
-        if: ${{ inputs.only != 'sessions' && inputs.only != 'screen' && inputs.only != 'relay' }}
+        if: ${{ inputs.only != 'sessions' && inputs.only != 'screen' && inputs.only != 'relay' && inputs.only != 'looks' }}
         timeout-minutes: 15
         run: |
           mkdir -p /private/tmp/sp && export TMPDIR=/private/tmp/sp JOINED_LOGS="$RUNNER_TEMP/joined-page-logs"
@@ -188,6 +188,14 @@ jobs:
           # A short folder: an engine's socket path has a limit.
           mkdir -p /private/tmp/sj && export TMPDIR=/private/tmp/sj JOINED_LOGS="$RUNNER_TEMP/joined-logs"
           bun scripts/acceptance/screen-joined.ts --helper native/screen/macos/.build/release/moss-screen --harness native/screen/macos/.build/release/screen-harness --link native/link/target/release/moss-link
+      - name: From the press to a screen that moves, both ways
+        if: ${{ inputs.only == 'looks' }}
+        timeout-minutes: 15
+        run: |
+          mkdir -p /private/tmp/sl && export TMPDIR=/private/tmp/sl JOINED_LOGS="$RUNNER_TEMP/joined-looks-logs"
+          for way in "" --relay; do
+            bun scripts/acceptance/screen-joined.ts --looks $way --helper native/screen/macos/.build/release/moss-screen --harness native/screen/macos/.build/release/screen-harness --link native/link/target/release/moss-link
+          done
       - name: The same through the relay, with no direct way
         if: ${{ inputs.only == '' || inputs.only == 'relay' }}
         timeout-minutes: 12
