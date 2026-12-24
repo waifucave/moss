@@ -1,0 +1,33 @@
+<!doctype html><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;background:#fff;font:15px/1.4 system-ui}
+.conversation{position:absolute;inset:0;overflow:hidden}
+.under{position:absolute;inset:0}
+.messages{position:absolute;inset:0;overflow:auto;padding:80px 60px 90px;scrollbar-width:none}
+.b{width:max-content;max-width:60%;margin:0 0 6px;padding:9px 15px;border-radius:19px;background:#eee}.b.me{margin-left:auto;background:#d15f0c;color:#fff}
+.soft-edge{position:absolute;left:0;right:0;z-index:1;pointer-events:none;--in:to top}
+.top{top:0;height:118px}.foot{--in:to bottom;bottom:0;height:80px}
+.soft-edge>i,.soft-edge::after{content:"";position:absolute;inset:0}
+.soft-edge>i:nth-child(1){backdrop-filter:blur(1px);mask-image:linear-gradient(var(--in),transparent,rgb(0 0 0/55%) 10px,rgb(0 0 0/70%) 26px,rgb(0 0 0/80%) 48px,black 72px)}
+.soft-edge>i:nth-child(2){backdrop-filter:blur(2.2px);mask-image:linear-gradient(var(--in),transparent 22px,rgb(0 0 0/56%) 54px,rgb(0 0 0/77%) 72px,rgb(0 0 0/84%) 90px)}
+.soft-edge>i:nth-child(3){backdrop-filter:blur(16px);opacity:.76;mask-image:linear-gradient(var(--in),transparent 8px,rgb(0 0 0/25%) 36px,rgb(0 0 0/58%) 60px,rgb(0 0 0/94%) 90px,black 110px)}
+.soft-edge::after{opacity:.5;background:linear-gradient(var(--in),transparent,rgb(255 255 255/38%) 36px,rgb(255 255 255/70%) 60px,#fff 110px)}
+.head{position:absolute;top:0;left:0;right:0;height:68px;z-index:2;display:grid;justify-items:center;align-content:start}
+canvas{width:64px;height:64px;will-change:transform;margin-top:4px}
+.capsule{margin-top:-10px;padding:6px 16px;border-radius:17px;background:rgb(255 255 255/62%);backdrop-filter:blur(14px) saturate(1.8)}
+.box{position:absolute;z-index:2;bottom:16px;left:60px;right:60px;height:46px;border-radius:23px;background:rgb(255 255 255/62%);backdrop-filter:blur(14px) saturate(1.8)}
+body[data-way~=noblur] .soft-edge>i{backdrop-filter:none}
+body[data-way~=noedge] .soft-edge{display:none}
+body[data-way~=clear] :is(.capsule,.box){backdrop-filter:none}
+body[data-way~=plaincapsule] .capsule{backdrop-filter:none}
+body[data-way~=wrap] .under{will-change:opacity}
+body[data-way~=wrapo] .under{opacity:.999}
+body[data-way~=wrapf] .under{filter:blur(0)}
+body[data-way~=bar] .head{backdrop-filter:blur(20px) saturate(1);background:rgb(255 255 255/86%)}
+</style><body><div class="conversation"><div class="under"><div class="messages"></div><div class="soft-edge top"><i></i><i></i><i></i></div><div class="soft-edge foot"><i></i><i></i><i></i></div></div>
+<div class="head"><canvas width="128" height="128"></canvas><div class="capsule">Ember</div></div><div class="box"></div></div><script>
+const q=new URLSearchParams(location.search),fps=Number(q.get("fps")??24);document.body.dataset.way=q.get("way")??"";
+const m=document.querySelector(".messages");for(let i=0;i<60;i++){const b=document.createElement("div");b.className="b"+(i%4===1?" me":"");b.textContent="Message "+i+" of a conversation that is long enough to lie under both ends of the page.";m.append(b)}
+m.scrollTop=900;const c=document.querySelector("canvas").getContext("2d");let slot=-1;window.drawn=0;
+const draw=t=>{const s=Math.ceil(t*fps/1000);if(fps>0&&s!==slot){slot=s;window.drawn++;c.clearRect(0,0,128,128);c.fillStyle="#f4893a";c.beginPath();c.ellipse(64,64+4*Math.sin(t/300),40+3*Math.sin(t/200),44,0,0,7);c.fill()}requestAnimationFrame(draw)};
+if(fps>0)requestAnimationFrame(draw);else{c.fillStyle="#f4893a";c.fillRect(30,30,60,60)}
+</script>

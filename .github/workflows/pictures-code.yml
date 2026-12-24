@@ -74,246 +74,38 @@ env:
     echo "@@DONE $label $i"
 
 jobs:
-  moss-code:
-    name: pictures · moss-code (${{ matrix.mode }})
-    if: ${{ !inputs.glass_windows && !inputs.floating_only }}
-    runs-on: macos-latest
-    timeout-minutes: 80
-    strategy:
-      fail-fast: false
-      matrix:
-        mode: ${{ inputs.readme_only && fromJSON('["readme"]') || fromJSON(inputs.glass_only && '["glass"]' || '["review","readme","glass"]') }}
-    env:
-      MOSS_PINNED_BUN: "0"
-      MOSS_ACCEPT_TIME_SCALE: "3"
-      PICTURES_README: ${{ matrix.mode == 'readme' && '1' || '' }}
-      PROBE_NOTICE: ${{ matrix.mode == 'review' && '1' || '' }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-
-      # A short computer name in the pictures (the engine names this computer from its host name): runner only.
-      - name: Name the runner "Studio"
-        run: |
-          [ "$GITHUB_ACTIONS" = true ] && [ "$RUNNER_ENVIRONMENT" = github-hosted ] || { echo "not a GitHub-hosted runner: refusing"; exit 1; }
-          sudo scutil --set HostName Studio && sudo scutil --set LocalHostName Studio && sudo scutil --set ComputerName Studio
-          hostname
-
-      - name: The runner's own start-up work (Spotlight off)
-        run: scripts/ci/mac-quiet.sh
-        env:
-          MOSS_QUIET_MDUTIL: "1"
-          MOSS_QUIET_MAX_S: "0"
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-
-      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
-        with:
-          path: ~/Library/Caches/electron
-          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
-          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # ui-probe.ts doesn't build the app or fetch Electron's binary (bun's install doesn't run electron's postinstall): both here,
-      # as scripts/acceptance/run.ts's source target does. The acceptance build carries the test seams the pictures use.
-      - name: Build MOSS Code (the acceptance build) and Electron's binary
-        working-directory: apps/desktop
-        run: |
-          set -e
-          bun run build --acceptance
-          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
-          [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js" || node "$pkg/install.js"
-          test -f "$pkg/path.txt"
-
-      - name: Typecheck the pictures probe (apps/desktop's tools)
-        id: typecheck
-        continue-on-error: true
-        working-directory: apps/desktop
-        run: bun x tsc --noEmit -p tsconfig.tools.json
-
-      # A real window on the runner's screen over two desktop pictures, photographed: the sidebar's material and the bar's blur.
-      - name: Photograph the glass (MOSS Code in a real window)
-        id: glass
-        if: ${{ matrix.mode == 'glass' }}
-        continue-on-error: true
-        timeout-minutes: 30
-        run: |
-          mkdir -p "$RUNNER_TEMP/pc-logs" "$RUNNER_TEMP/pc-out"
-          export PROBE_LOGS="$RUNNER_TEMP/pc-logs" PICTURES_OUT="$RUNNER_TEMP/pc-out" PROBE_REAL_WINDOW=1
-          # The runner comes with "Reduce transparency" on; a person's Mac has it off.
-          defaults write com.apple.universalaccess reduceTransparency -bool false || echo "Reduce transparency can't be turned off here"
-          defaults read com.apple.universalaccess reduceTransparency || true
-          export DESKTOP_PICTURE="$RUNNER_TEMP/desktop-picture"
-          swiftc apps/desktop/scripts/desktop-picture.swift -o "$DESKTOP_PICTURE"
-          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
-          mkdir -p "$TMPDIR"
-          bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/glass-probe.ts
-
-      - name: Take the pictures (MOSS Code offscreen over a real engine on a throwaway home)
-        id: pictures
-        if: ${{ matrix.mode != 'glass' }}
-        continue-on-error: true
-        timeout-minutes: 50
-        run: |
-          mkdir -p "$RUNNER_TEMP/pc-seams" "$RUNNER_TEMP/pc-logs" "$RUNNER_TEMP/pc-out"
-          printf 'system' > "$RUNNER_TEMP/pc-seams/appearance"
-          printf 'front' > "$RUNNER_TEMP/pc-seams/front"
-          export PROBE_APP_ENV="{\"MOSS_TEST_APPEARANCE_FILE\":\"$RUNNER_TEMP/pc-seams/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$RUNNER_TEMP/pc-seams/front\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
-          export PROBE_LOGS="$RUNNER_TEMP/pc-logs"
-          export PICTURES_OUT="$RUNNER_TEMP/pc-out"
-          export PICTURES_BUDGET_MS=2400000
-          # A temp folder whose path has no symlink in it (macOS's own TMPDIR is under /var, a link to /private/var).
-          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
-          mkdir -p "$TMPDIR"
-          echo "TMPDIR $TMPDIR"
-          bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/pictures-probe.ts
-
-      - name: The engine's and the app's last log lines
-        if: ${{ !cancelled() }}
-        run: |
-          for f in "$RUNNER_TEMP/pc-logs/daemon.log" "$RUNNER_TEMP/pc-logs/app.log"; do
-            echo "=== $f"
-            [ -f "$f" ] && tail -n 150 "$f" | cut -c1-400 || echo "(none)"
-          done
-
-      - name: Print the README's pictures and their words
-        if: ${{ !cancelled() && matrix.mode == 'readme' }}
-        run: |
-          dir="$RUNNER_TEMP/pc-out"
-          for f in "$dir"/readme-*.png; do [ -f "$f" ] && echo "@@SIZE $(basename "$f") $(wc -c < "$f" | tr -d ' ') bytes $(sips -g pixelWidth -g pixelHeight "$f" 2>/dev/null | awk '/pixel/ {printf "%s ", $2}')"; done
-          PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$dir" moss-code-readme '^readme-[a-z-]+\.png$'
-          for f in "$dir"/readme-*.txt; do [ -f "$f" ] || continue; n="$(basename "$f" .txt)"; echo "@@TEXT $n"; cat "$f"; echo; echo "@@ENDTEXT $n"; done
-          [ -f "$dir/README-LEAKS.txt" ] && cat "$dir/README-LEAKS.txt" || echo "no README leak"
-          [ -f "$dir/README-HOVER.txt" ] && cat "$dir/README-HOVER.txt" || echo "no README match in a hover title or label"
-          # A scene that failed kept a picture of what the window showed.
-          bash -c "$PRINT_PICTURES" _ "$dir" moss-code-failed '^zz-failed-'
-
-      - name: The README's pictures are clean
-        if: ${{ !cancelled() && matrix.mode == 'readme' }}
-        run: |
-          dir="$RUNNER_TEMP/pc-out"
-          bad=0
-          for n in readme-canvas readme-model-menu; do [ -f "$dir/$n.png" ] || { echo "missing: $n.png"; bad=1; }; done
-          big="$(find "$dir" -name 'readme-*.png' -size +400000c 2>/dev/null)"
-          [ -z "$big" ] || { echo "over 400 KB: $big"; bad=1; }
-          [ ! -f "$dir/README-LEAKS.txt" ] || { echo "README LEAK:"; cat "$dir/README-LEAKS.txt"; bad=1; }
-          exit "$bad"
-
-      - name: Print the pictures
-        if: ${{ !cancelled() && matrix.mode != 'readme' }}
-        run: |
-          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code
-          PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code-png '(02-start-page-sessions|02-session-tools|02-session-panel-changes|03-model-menu|03-model-menu-effort|04-settings-06-tools)-(light|dark)\.png$'
-
-      # The typecheck and the pictures step carry continue-on-error so the pictures are still printed; this last step then fails the job and names each failed one.
-      - name: Fail the job when a step above failed
-        if: ${{ always() }}
-        env:
-          TYPECHECK: ${{ steps.typecheck.outcome }}
-          PICTURES: ${{ steps.pictures.outcome }}
-          GLASS: ${{ steps.glass.outcome }}
-        run: |
-          bad=0
-          [ "$TYPECHECK" != failure ] || { echo "::error::the step 'Typecheck the pictures probe (apps/desktop's tools)' failed"; bad=1; }
-          [ "$GLASS" != failure ] || { echo "::error::the step 'Photograph the glass (MOSS Code in a real window)' failed"; bad=1; }
-          [ "$PICTURES" != failure ] || { echo "::error::the step 'Take the pictures (MOSS Code offscreen over a real engine on a throwaway home)' failed"; bad=1; }
-          exit "$bad"
-
-  # The same photographs on Windows, whose own material is acrylic. The image is Windows Server on Windows 11's build: whether it draws
-  # acrylic at all is what the pictures say.
-  glass-windows:
-    name: pictures · the glass on Windows
-    if: ${{ inputs.glass_windows }}
-    runs-on: windows-latest
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-    env:
-      MOSS_PINNED_BUN: "0"
-      MOSS_ACCEPT_TIME_SCALE: "3"
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Windows Defender off the work folders (this runner only)
-        shell: pwsh
-        run: scripts/ci/win-quiet.ps1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-      - name: Install dependencies
-        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build MOSS Code (the acceptance build) and Electron's binary
-        working-directory: apps/desktop
-        run: |
-          set -e
-          bun run build --acceptance
-          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
-          [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
-          test -f "$pkg/path.txt"
-      - name: Photograph the glass (MOSS Code in a real window)
-        timeout-minutes: 25
-        run: |
-          mkdir -p "$RUNNER_TEMP/pc-logs" "$RUNNER_TEMP/pc-out"
-          export PROBE_LOGS="$(cygpath -m "$RUNNER_TEMP/pc-logs")" PICTURES_OUT="$(cygpath -m "$RUNNER_TEMP/pc-out")" PROBE_REAL_WINDOW=1
-          reg add 'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' //v EnableTransparency //t REG_DWORD //d 1 //f
-          bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/glass-probe.ts
-      - name: The pictures, printed
-        if: ${{ !cancelled() }}
-        run: |
-          for f in "$RUNNER_TEMP/pc-logs/daemon.log" "$RUNNER_TEMP/pc-logs/app.log"; do echo "=== $f"; [ -f "$f" ] && tail -n 60 "$f" | cut -c1-300 || echo "(none)"; done
-          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code
-
-  # The small window that floats what the side panel shows (apps/desktop/scripts/float-live.ts): a real one above another window, on each system.
-  floating:
-    name: pictures · the floating picture (${{ matrix.os }})
-    if: ${{ inputs.floating_only }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
+  bench:
+    name: face bench (${{ matrix.os }}, offscreen ${{ matrix.offscreen }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
-    env:
-      MOSS_PINNED_BUN: "0"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+        offscreen: ["0", "1"]
+        exclude:
+          - { os: windows-latest, offscreen: "0" }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
       - name: Install dependencies
+        shell: bash
         run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build MOSS Code (the acceptance build) and Electron's binary
-        working-directory: apps/desktop
+      - name: Bench
+        shell: bash
+        env:
+          BENCH_OFFSCREEN: ${{ matrix.offscreen }}
         run: |
-          set -e
-          bun run build --acceptance
-          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
+          cd apps/desktop
+          mkdir -p "$RUNNER_TEMP/faces"
+          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")).replaceAll("\\\\", "/"))')"
           [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
-          test -f "$pkg/path.txt"
-      - name: A window manager (Linux's screen here is a virtual one)
-        if: ${{ runner.os == 'Linux' }}
-        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends xvfb openbox picom
-      - name: The small window on the screen
-        working-directory: apps/desktop
-        run: |
-          export PICTURES_OUT="$RUNNER_TEMP/pc-out"
-          if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -a -s "-screen 0 1440x900x24" bash -c 'openbox & picom --backend xrender & sleep 2; bun scripts/float-live.ts'
-          else
-            bun scripts/float-live.ts
-          fi
-      - name: The pictures, printed
-        if: ${{ !cancelled() }}
-        run: bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" "floating-$RUNNER_OS"
+          exe="$pkg/dist/$(cat "$pkg/path.txt")"
+          run="" ; more=""
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends xvfb xauth libgtk-3-0t64 libnss3 libasound2t64 libgbm1 >/dev/null; run="xvfb-run -a"; more="--no-sandbox"; fi
+          $run "$exe" $more "$GITHUB_WORKSPACE/scripts/face-bench/main.cjs" "$RUNNER_TEMP/faces"
+          if [ "$RUNNER_OS" = macOS ] && [ "$BENCH_OFFSCREEN" = 1 ]; then bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/faces" face; fi
