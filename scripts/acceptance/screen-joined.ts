@@ -12,10 +12,12 @@
 //
 // Only on a GitHub-hosted runner: it captures the screen and presses on it.
 //   bun scripts/acceptance/screen-joined.ts --helper <moss-screen> --harness <screen-harness> --link <moss-link> [--relay]
+// With --page the same two engines and links carry a page instead of a screen: a coding session that runs on Beta, a dev server it has there, and MOSS Code's browser
+// panel on Alpha, which finds the server, opens its page in Beta's browser and shows its live picture; a press and typing in the picture reach the page itself.
 // With --relay the two links have only the product's default relay between them (a few megabytes go through it): the smaller video.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -38,7 +40,7 @@ const arg = (name: string): string => {
   if (v === undefined || !existsSync(v)) { console.error(`screen-joined: --${name} <path> is missing or names no file`); process.exit(2); }
   return resolve(v);
 };
-const RELAY = process.argv.includes("--relay");
+const RELAY = process.argv.includes("--relay"), PAGE = process.argv.includes("--page");
 if (RELAY && process.env.GITHUB_ACTIONS !== "true") throw new Error("--relay sends pictures through a public relay: a runner only");
 const HELPER = arg("helper"), HARNESS = arg("harness"), LINK = arg("link");
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -82,6 +84,8 @@ function start(name: string, cmd: string, args: string[], env: Record<string, st
   children.push({ name, proc });
   return proc;
 }
+/** What a kept log must not hold: this run's key, its programs' tokens, the pairing's code. All of it is made for the run and ends with it. */
+const secrets = new Set<string>();
 const logOf = (name: string): string => { try { return readFileSync(join(logs, `${name}.log`), "utf8"); } catch { return ""; } };
 
 interface Engine { name: string; home: string; user: string; env: Record<string, string>; app: MossClient; words: string[][] }
@@ -109,7 +113,7 @@ async function engine(name: "Alpha" | "Beta", extra: Record<string, string>, set
   start(name, process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], {
     ...env, ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_LINK_BIN: link, ...(RELAY ? { MOSS_ACCEPTANCE_LINK_RELAY: "1" } : {}), MOSS_ACCEPTANCE_COMPUTER_NAME: name, ...extra,
   });
-  const token = (f: string) => readFileSync(join(home, "run", f), "utf8").trim();
+  const token = (f: string) => { const t = readFileSync(join(home, "run", f), "utf8").trim(); if (t !== "") secrets.add(t); return t; };
   await until(`${name}'s engine up`, 180_000, () => logOf(name).includes("[parts] the environment node, the browser and the agents are up") && existsSync(join(home, "run", HARNESS_TOKEN_FILE)));
   const socket = join(home, "run", "core.sock");
   const app = (await hello(socket, "app", token("app.token"), "moss-joined", MOSS_PROTOCOL_VERSION)).client;
@@ -129,8 +133,10 @@ type Card = { id: string; hash: string; kind: string; change?: string; options: 
 /** As a person pairs in the apps: Alpha shows its code, Beta joins, the one card on Alpha is answered as its sealed frame answers it. */
 async function pair(a: Engine, b: Engine): Promise<void> {
   const begun = await a.app.request<{ qr: string }>("device.pair.begin", {});
+  secrets.add(begun.qr);
   await b.app.request("device.pair.join", { code: begun.qr });
   const words = await until("the four words on Alpha's terminal", 60_000, () => a.words[0]);
+  secrets.add(words.join(" "));
   const card = await until("Alpha's add card", 60_000, async () => (await a.app.request<{ cards: Card[] }>("card.list")).cards.find((k) => k.change === "device-add" && JSON.stringify(k).includes(words.join(" "))));
   await a.app.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
   const frame = await a.app.request<{ channel: string }>("card.frame", { id: card.id });
@@ -234,23 +240,9 @@ async function sound(page: string): Promise<void> {
   await press("Mute", "[data-screen-sound=on]");
 }
 
-async function main(): Promise<void> {
-  const fake = startFakeAnthropic({ key: dummyKey, writePath: join(root, "w.txt"), writeContent: "x\n" });
-  const [alpha, beta] = await Promise.all([
-    // Alpha has the helper too, as every installed Mac does: it puts on the clipboard there what is copied on Beta.
-    engine("Alpha", { MOSS_ACCEPTANCE_SCREEN_HELPER: HELPER }, { providers: { anthropic: { baseUrl: fake.url } } }),
-    engine("Beta", { MOSS_ACCEPTANCE_SCREEN_HELPER: HELPER }, {}),
-  ]);
-  row("engines_up", true);
-  await pair(alpha, beta);
-  check("paired_over_two_link_sidecars", true);
-  const listed = await alpha.app.request<{ displays: { id: number; width: number; height: number; scale: number; main: boolean }[]; reason?: string; os?: string }>("screen.remote.displays", { computer: "Beta" });
-  const display = listed.displays.find((d) => d.main) ?? listed.displays[0];
-  check("beta_lists_a_display", display !== undefined, listed.reason ?? `${listed.os} ${display?.width}x${display?.height}@${display?.scale}`);
-  if (display === undefined) return;
-
-  // The app: MOSS Code offscreen on Alpha, with a session to put the panel beside.
-  const seams = { front: join(root, "front"), appearance: join(root, "appearance") };
+/** MOSS Code offscreen on an engine; its DevTools port. */
+function startApp(name: string, on: Engine, extra: Record<string, string> = {}): number {
+  const seams = { front: join(root, `${name}-front`), appearance: join(root, `${name}-appearance`) };
   writeFileSync(seams.front, "front");
   writeFileSync(seams.appearance, "light");
   const stub = join(root, "core-stub");
@@ -258,9 +250,125 @@ async function main(): Promise<void> {
   const pkgDir = dirname(createRequire(join(DESKTOP, "package.json")).resolve("electron/package.json"));
   const exe = join(pkgDir, "dist", readFileSync(join(pkgDir, "path.txt"), "utf8").trim());
   const port = 9300 + Math.floor(Math.random() * 500);
-  start("app", exe, [DESKTOP, "--moss-headless", `--moss-capture=${join(root, "cap.png")}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], {
-    ...alpha.env, MOSS_DAEMON_BIN: stub, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: seams.front, MOSS_TEST_APPEARANCE_FILE: seams.appearance, MOSS_TEST_SEALED_PRESS: "1",
+  start(name, exe, [DESKTOP, "--moss-headless", `--moss-capture=${join(root, `${name}.png`)}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], {
+    ...on.env, MOSS_DAEMON_BIN: stub, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: seams.front, MOSS_TEST_APPEARANCE_FILE: seams.appearance, MOSS_TEST_SEALED_PRESS: "1", ...extra,
   });
+  return port;
+}
+
+/** What the page a dev server on Beta serves says of itself: where it was pressed, in its own points, and what stands in its field. */
+interface PageSaid { loads: string[]; presses: { x: number; y: number }[]; typed: string }
+const PAGE_HTML = `<!doctype html><title>The app on Beta</title><style>body{margin:0;background:#fff}input{position:absolute;left:600px;top:380px;width:300px;height:60px;font-size:30px}</style>
+<input id=t><script>addEventListener("mousedown",(e)=>fetch("/pressed?x="+e.clientX+"&y="+e.clientY));t.oninput=()=>fetch("/typed?"+encodeURIComponent(t.value))</script>`;
+
+/** What an environment lists: its sessions, and the environments it knows with their links. */
+async function listed(e: Engine): Promise<string> {
+  const why = (err: unknown): string => `not answered: ${err instanceof Error ? err.message.slice(0, 120) : "?"}`;
+  const sessions = await e.app.request<{ sessions: { id: string; kind: string; computer?: string; status?: string }[] }>("session.list", {}).then((r) => r.sessions.map((s) => `${s.id} (${s.kind} on ${s.computer ?? "?"}, ${s.status ?? "?"})`), why);
+  const computers = await e.app.request<{ computers: { name: string; link?: string; state?: string }[] }>("computer.list", {}).then((r) => r.computers.map((c) => `${c.name} (link ${c.link ?? "?"}, ${c.state ?? "?"})`), why);
+  return J({ sessions, computers });
+}
+
+/** A page of Beta's in Alpha's browser panel (`--page`). */
+async function pageRows(alpha: Engine, beta: Engine): Promise<void> {
+  const signIn = async (e: Engine): Promise<void> => {
+    const auth = await until("plugin.auth.list served", 90_000, () => e.app.request<{ auth: { index: number; method: string }[] }>("plugin.auth.list", { id: "moss/model-anthropic" }));
+    await e.app.request("plugin.auth.signIn", { id: "moss/model-anthropic", index: auth.auth.find((a) => a.method === "api-key")!.index, key: dummyKey });
+  };
+  // Beta's own app runs Beta's pages, as on a person's computer.
+  startApp("app-beta", beta);
+  await signIn(beta);
+  const work = join(beta.user, "work", "app");
+  mkdirSync(work, { recursive: true });
+  const said: PageSaid = { loads: [], presses: [], typed: "" };
+  // The dev server: a program of its own that works in the session's folder. It tells this one what the page says, a line each.
+  const code = `const s = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(r) { const u = new URL(r.url); console.log(u.pathname + u.search); return u.pathname === "/" ? new Response(${J(PAGE_HTML)}, { headers: { "content-type": "text/html" } }) : new Response("ok"); } }); console.log("port " + s.port);`;
+  writeFileSync(join(work, "dev.ts"), code);
+  const server = spawn(process.execPath, [join(work, "dev.ts")], { cwd: work, detached: true, stdio: ["ignore", "pipe", "inherit"], env: { PATH: process.env.PATH ?? "", HOME: beta.user } });
+  children.push({ name: "dev-server", proc: server });
+  let port = 0, rest = "";
+  server.stdout!.on("data", (b: Buffer) => {
+    const lines = (rest + b.toString()).split("\n");
+    rest = lines.pop()!;
+    for (const l of lines) {
+      const u = new URL(l.startsWith("/") ? l : "/", "http://x");
+      if (l.startsWith("port ")) port = Number(l.slice(5));
+      else if (u.pathname === "/") said.loads.push(l);
+      else if (u.pathname === "/pressed") said.presses.push({ x: Number(u.searchParams.get("x")), y: Number(u.searchParams.get("y")) });
+      else if (u.pathname === "/typed") said.typed = decodeURIComponent(u.search.slice(1));
+    }
+  });
+  await until("the dev server", 20_000, () => port > 0);
+
+  const pressFile = join(root, "viewport-press");
+  const cdpPort = startApp("app", alpha, { MOSS_TEST_VIEWPORT_PRESS_FILE: pressFile });
+  cdp = await until("the app's devtools", 90_000, () => Cdp.connect(cdpPort).catch(() => undefined), 500);
+  try {
+    await until("the window's shell", 120_000, () => docWith(".cl-window, .cl-sidebar, [data-moss-welcome-step]"));
+    await signIn(alpha);
+    if ((await until("the setup guide", 30_000, () => docWith("[data-moss-welcome=skip]")).catch(() => undefined)) !== undefined) await press("Skip for now", "[data-moss-welcome=skip]").catch(() => undefined);
+    // Started from here, on Beta, as a person does: Beta keeps it and it is listed here too. One begun on Beta itself is not (session-records.ts).
+    const session = (await alpha.app.request<{ session: string }>("agent.start", { backend: "moss-code", computer: "Beta", root: "home/Beta/work/app", model: "anthropic/claude-opus-5-5", prompt: "Hello" }, 60_000)).session;
+    row("session", session);
+    const there = await until("the session on Alpha", 60_000, async () => (await alpha.app.request<{ session: { computer: string } }>("session.get", { id: session })).session);
+    check("a_session_of_beta_is_listed_here", there.computer === "Beta", there.computer);
+    const servers = await alpha.app.request<{ servers: { url: string; computer: string }[]; notice?: string }>("session.servers", { id: session });
+    check("its_dev_server_is_found_from_here", servers.servers.some((s) => s.url === `http://localhost:${port}/` && s.computer === "Beta"), J(servers));
+    await press("the session's row", sessionRowSelector(session), 60_000);
+    await press("the panel button", "button[data-panel-button]");
+    await press("the Browser panel", "[data-panel-option=browser]");
+    await press("Detect dev server", ".cl-browser__detect-button");
+    // The look for servers asks each for its page once: only what comes after the press is the browser.
+    await until("the server on Beta in the list", 30_000, () => docWith("button.cl-browser__server"));
+    const looked = said.loads.length;
+    await press("the server on Beta", "button.cl-browser__server");
+    await until("the page opened in Beta's browser", 30_000, () => said.loads.length > looked);
+    check("the_page_opened_on_beta", true, `${said.loads.length - looked} load(s)`);
+    const line = async (): Promise<string> => { const s = await docWith(".cl-browser__paused-text"); return s === undefined ? "" : String(await cdp.evaluate(s, `document.querySelector(".cl-browser__paused-text")?.innerText ?? ""`)); };
+    check("the_panel_says_where_it_runs", await until("the line", 20_000, async () => (await line()).startsWith("This page runs on Beta.")).catch(() => false), await line());
+    check("its_picture_is_drawn_here", await until("the picture", 30_000, () => /the panel drew the host's tab \((\d+)x(\d+)\)/.test(logOf("app"))).catch(() => false), /the panel drew the host's tab \([^)]*\)/.exec(logOf("app"))?.[0] ?? "no picture");
+    // The field stands at 600..900 by 380..440 in the page's own points; the panel shows the page smaller.
+    writeFileSync(pressFile, "750,410,typedfromhere");
+    const landed = await until("the press at the page", 20_000, () => said.presses[0]).catch(() => undefined);
+    check("a_press_lands_where_it_was_made", landed !== undefined && Math.abs(landed.x - 750) <= 3 && Math.abs(landed.y - 410) <= 3, J(landed ?? null));
+    check("typing_reaches_the_page", await until("the typing", 15_000, () => said.typed === "typedfromhere").catch(() => false), said.typed);
+    check("the_panel_says_the_person_has_it", await until("the line", 10_000, async () => (await line()).includes("You have it now")).catch(() => false), await line());
+    const told = async (): Promise<string> => J(await beta.app.request("session.history", { id: session, limit: 100 }));
+    check("its_agent_is_told", await until("the notes", 20_000, async () => { const t = await told(); return t.includes(`The person opened a new tab in your browser, at http://localhost:${port}/`) && t.includes("The person took over the browser tab"); }).catch(() => false));
+    await press("Give back", ".cl-browser__give-back");
+    check("given_back", await until("the line", 10_000, async () => (await line()).includes("Press in it to take over")).catch(() => false), await line());
+    check("its_agent_hears_that_too", await until("the notice", 20_000, async () => (await told()).includes("The person gave the tab back")).catch(() => false));
+  } catch (e) {
+    row("window_text", (await windowText().catch(() => "(unread)")).slice(0, 4000));
+    row("page_said", J(said));
+    for (const e of [alpha, beta]) row(`listed_on_${e.name}`, await listed(e));
+    // Whether each side's browser has the page as the person's: what the engine holds beside what the panel says.
+    for (const e of [alpha, beta]) row(`tabs_on_${e.name}`, await e.app.request<{ tabs: { id: string; place: string; heldByUser: boolean }[] }>("browser.tabs", {}).then((r) => J(r.tabs.map((t) => [t.id, t.place, t.heldByUser ? "held" : "free"])), (err: unknown) => String(err).slice(0, 160)));
+    for (const name of ["Alpha", "Beta", "app"]) for (const l of logOf(name).split("\n").filter((x) => /browser/i.test(x)).slice(-15)) row(`log_${name}`, l.slice(0, 300));
+    throw e;
+  } finally {
+    cdp.close();
+  }
+}
+
+async function main(): Promise<void> {
+  const fake = startFakeAnthropic({ key: dummyKey, writePath: join(root, "w.txt"), writeContent: "x\n" });
+  const [alpha, beta] = await Promise.all([
+    // Alpha has the helper too, as every installed Mac does: it puts on the clipboard there what is copied on Beta.
+    engine("Alpha", { MOSS_ACCEPTANCE_SCREEN_HELPER: HELPER }, { providers: { anthropic: { baseUrl: fake.url } } }),
+    engine("Beta", { MOSS_ACCEPTANCE_SCREEN_HELPER: HELPER }, PAGE ? { providers: { anthropic: { baseUrl: fake.url } } } : {}),
+  ]);
+  row("engines_up", true);
+  await pair(alpha, beta);
+  check("paired_over_two_link_sidecars", true);
+  if (PAGE) { try { return await pageRows(alpha, beta); } finally { fake.close(); } }
+  const listed = await alpha.app.request<{ displays: { id: number; width: number; height: number; scale: number; main: boolean }[]; reason?: string; os?: string }>("screen.remote.displays", { computer: "Beta" });
+  const display = listed.displays.find((d) => d.main) ?? listed.displays[0];
+  check("beta_lists_a_display", display !== undefined, listed.reason ?? `${listed.os} ${display?.width}x${display?.height}@${display?.scale}`);
+  if (display === undefined) return;
+
+  // The app: MOSS Code offscreen on Alpha, with a session to put the panel beside.
+  const port = startApp("app", alpha);
   cdp = await until("the app's devtools", 90_000, () => Cdp.connect(port).catch(() => undefined), 500);
   try {
     await until("the window's shell", 120_000, () => docWith(".cl-window, .cl-sidebar, [data-moss-welcome-step]"));
@@ -394,11 +502,17 @@ async function cleanup(): Promise<void> {
   await sleep(2_000);
   for (const c of children) { try { process.kill(c.name === "card" ? c.proc.pid! : -c.proc.pid!, "SIGKILL"); } catch { /* gone */ } }
   for (const k of keychains) spawnSync("security", ["delete-keychain", k], { stdio: "ignore" });
+  // What is kept with the job are copies without what is secret in this run; a run cut off before this keeps none.
+  if (process.env.JOINED_LOGS !== undefined) {
+    const kept = `${logs}-kept`;
+    mkdirSync(kept, { recursive: true });
+    for (const f of readdirSync(logs)) if (f.endsWith(".log")) writeFileSync(join(kept, f), [dummyKey, ...secrets].reduce((t, s) => t.replaceAll(s, "<secret>"), readFileSync(join(logs, f), "utf8")));
+  }
   rmSync(root, { recursive: true, force: true });
 }
 
 main().catch((e) => {
   failed++;
   row("error", e instanceof Error ? e.message : String(e));
-  for (const name of ["Alpha", "Beta", "app"]) console.log(`--- ${name}'s last lines\n${logOf(name).split("\n").slice(-25).map((l) => l.slice(0, 300)).join("\n")}`);
+  for (const name of ["Alpha", "Beta", "app", ...(PAGE ? ["app-beta"] : [])]) console.log(`--- ${name}'s last lines\n${logOf(name).split("\n").slice(-25).map((l) => l.slice(0, 300)).join("\n")}`);
 }).finally(() => void cleanup().then(() => { row("result", failed === 0 ? "pass" : "fail"); process.exit(failed === 0 ? 0 : 1); }));

@@ -10,6 +10,16 @@ export const S = {
   newSession: "New session",
   /** A session with no title yet (the canvas's and the archive's wording): never its raw id. */
   untitled: "Untitled session",
+  untitledChat: "New chat",
+  chats: "Chats",
+  sides: "Chats or code",
+  sideChat: "Chats",
+  sideCode: "Code",
+  sideWaits: (side: string) => `${side}: something waits for you`,
+  recents: "Recent",
+  viewAll: "Show all",
+  viewFewer: "Show fewer",
+  noChats: "No chats yet",
   newSessionIn: (project: string) => `New session in ${project}`,
   deleteSession: "Delete",
   move: "Move",
@@ -70,6 +80,8 @@ export const S = {
     changes === undefined ? `On ${branch}` : `On ${branch}, ${n(changes, "1 file changed", "# files changed")}${added + removed > 0 ? `, +${added} −${removed}` : ""}`,
   prs: (count: number, state: string, checks: string | undefined) => `${n(count, "1 pull request", "# pull requests")}, ${state}${checks === undefined ? "" : `, checks ${checks}`}`,
   noSessions: "No sessions here yet",
+  /** Nobody has to answer anything: it goes on by itself. */
+  waitsForApp: (app: string) => `Waiting until you stop using ${app}`,
   agentStatus: {
     running: "Running",
     "needs-you": "Needs you",

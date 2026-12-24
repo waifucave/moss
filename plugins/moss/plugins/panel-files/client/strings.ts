@@ -10,6 +10,7 @@ export const S = {
   match: (path: string, line: number) => `${path}, line ${line}`,
   emptyTitle: "No file open",
   emptyText: "Choose one from the tree on the right, or a path named in the conversation.",
+  chatFiles: "This chat",
   title: (folder: string, computer: string) => `Files in ${folder}, on ${computer}`,
   on: (computer: string) => `on ${computer}`,
   hiddenWarning: "Has hidden characters",

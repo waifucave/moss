@@ -26,6 +26,7 @@ import { NoteMessage } from "./messages/NoteMessage";
 import { CodeQuestion } from "./messages/CodeQuestion";
 import { RoutineResult } from "./messages/RoutineResult";
 import { TaskNotification } from "./messages/TaskNotification";
+import { askedOf } from "./messages/asked";
 import { branchableOf, SendMarked } from "./messages/beside";
 import { ThinkingRow } from "./messages/ThinkingRow";
 import { StartedSession } from "./messages/StartedSession";
@@ -90,7 +91,7 @@ export interface ConversationViewProps extends ConversationActions {
   /** Agent sessions started from this one, by session id, from the sessions area (live status for the agent cards). */
   agentStatus?: Readonly<Record<string, AgentStatus>>;
   /** What goes on in the background, as counts: agents at work and commands still running. */
-  background?: { agents: number; commands: number };
+  background?: { agents: number; commands: number; /** The app the person is using, which it waits for. */ app?: string };
   /** Where a new session can go on from: any finished reply, or the last one only. */
   branchFrom?: "answer" | "end";
   /** Opens the panel that lists them; none: the count is words alone. */
@@ -369,6 +370,8 @@ export function ConversationView(props: ConversationViewProps) {
     onTryAgain,
     onSideChat,
     onBranch,
+    onAgain,
+    onEditMessage,
     onSendOn,
     onPin,
     agentStatus,
@@ -393,7 +396,7 @@ export function ConversationView(props: ConversationViewProps) {
   }, [items, now, format.locale, format.timeZone, editsLive, show]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef(props);
   latest.current = props;
-  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onSendOn, onPin };
+  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onAgain, onEditMessage, onSendOn, onPin };
   const present = (Object.keys(handlers) as (keyof typeof handlers)[]).filter((k) => handlers[k] !== undefined).join(",");
   const actions = useMemo<ConversationActions>(() => {
     const out: Record<string, unknown> = {};
@@ -415,9 +418,11 @@ export function ConversationView(props: ConversationViewProps) {
   const running = turn?.running === true;
   const branchKey = onBranch === undefined ? undefined : JSON.stringify(branchableOf(items, running, props.branchFrom));
   const branchable = useMemo(() => (branchKey === undefined ? undefined : (JSON.parse(branchKey) as NonNullable<MessageContext["branchable"]>)), [branchKey]);
+  const askedKey = onAgain === undefined && onEditMessage === undefined ? undefined : JSON.stringify(askedOf(items, running, props.hasEarlier === true));
+  const asked = useMemo(() => (askedKey === undefined ? undefined : (JSON.parse(askedKey) as NonNullable<MessageContext["asked"]>)), [askedKey]);
   const ctx = useMemo<MessageContext>(
-    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(agents.length > 0 ? { agents } : {}), ...(props.members === undefined ? {} : { members: props.members }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
-    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.pinned, actions, agents, messageActions, mic, keyCard, branchable, props.members],
+    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(agents.length > 0 ? { agents } : {}), ...(props.members === undefined ? {} : { members: props.members }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
+    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.pinned, actions, agents, messageActions, mic, keyCard, branchable, props.members, asked],
   );
 
   // A finished reply's add-ons go in its actions row when the theme asks: only where that row shows (its last word in a
@@ -756,6 +761,9 @@ export function ConversationView(props: ConversationViewProps) {
               {plain && tokens !== undefined && <span className="cl-conv-working__tokens" aria-hidden="true">{formatTokens(tokens)}</span>}
               {beside !== undefined && besideShown}
             </div>
+          )}
+          {turn?.running !== true && !asks && props.background?.app !== undefined && (
+            <div className="cl-conv-working" data-phase="background"><span className="cl-conv-working__beside">{S.waitsForApp(props.background.app)}</span></div>
           )}
           {turn?.running !== true && beside !== undefined && (
             <div className="cl-conv-working" data-phase="background">{besideShown}</div>

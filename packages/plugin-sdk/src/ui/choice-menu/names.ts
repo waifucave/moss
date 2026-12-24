@@ -9,6 +9,16 @@ export const LEVEL_WORDS: Readonly<Record<string, { label: string; short: string
   automatic: { label: "Fully automatic", short: "Automatic" },
 };
 
+/** A chat's words for the same levels: its commands and the changes in its folder never ask, so what a level decides there is its tools
+ *  outside that folder (connectors, plugins, the computer). "Edits allowed" is nothing of its own in a chat. */
+export const CHAT_LEVEL_WORDS: typeof LEVEL_WORDS = {
+  "read-only": { label: "Read only", short: "Read only" },
+  ask: { label: "Ask before every tool", short: "Ask for tools" },
+  "ask-risky": { label: "Ask when needed", short: "Ask when needed" },
+  "accept-edits": { label: "Ask when needed", short: "Ask when needed" },
+  automatic: { label: "Fully automatic", short: "Automatic" },
+};
+
 /** `anthropic/claude-opus-5-5` as `Claude Opus 5.5`, `openai/gpt-6-mini` as `GPT-6 Mini`: a model's name read off its id, for one no list names. */
 export function modelName(id: string): string {
   const own = id.split("/").pop() || id;

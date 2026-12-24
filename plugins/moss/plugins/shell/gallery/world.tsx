@@ -27,7 +27,7 @@ import conversationManifest from "../../conversation/moss.json";
 import * as conversationClient from "../../conversation/client/index";
 import type { CoreEvent } from "../../conversation/client/project";
 import type { ConversationItem } from "../../conversation/client/types";
-import { APPROVAL_PENDING_CARD, SEALED_CARDS, WAITING_CARDS } from "../../conversation/gallery/fixtures";
+import { ACCESS_CARDS, APPROVAL_PENDING_CARD, SEALED_CARDS, WAITING_CARDS } from "../../conversation/gallery/fixtures";
 import { mockRuntime } from "../../conversation/gallery/mock-runtime";
 import panelDiffManifest from "../../panel-diff/moss.json";
 import * as panelDiffClient from "../../panel-diff/client/index";
@@ -239,7 +239,10 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
   for (const it of items) {
     switch (it.kind) {
       case "user":
-        push("user_message", it.at, { text: it.text, ...(it.device ? { device: it.device.id } : {}) });
+        push("user_message", it.at, {
+          text: it.text, ...(it.device ? { device: it.device.id } : {}),
+          ...(it.attachments ? { files: it.attachments.filter((a) => a.kind === "file").map(({ n, path }) => ({ n, path })), images: it.attachments.filter((a) => a.kind === "image").map(({ n, path }) => ({ n, path })) } : {}),
+        });
         break;
       case "bot":
         push("assistant_message", it.at, { text: it.text });
@@ -254,13 +257,13 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
           if (c.started.session !== undefined) push("tool_result", it.at, { callId: c.callId, output: JSON.stringify({ member: c.started.session }), isError: false });
           break;
         }
-        push("tool_call", it.at, { callId: c.callId, name: c.name, ...(c.detail ? { argsJson: JSON.stringify({ [c.edits !== undefined ? "file_path" : "command"]: c.detail, ...(c.about ? { description: c.about } : {}) }) } : {}), ...(c.computer ? { computer: c.computer } : {}) });
+        push("tool_call", it.at, { callId: c.callId, name: c.name, ...(c.detail ? { argsJson: JSON.stringify({ [c.edits !== undefined ? "file_path" : c.name === "mcp__opensky__js" ? "title" : "command"]: c.detail, ...(c.about ? { description: c.about } : {}) }) } : {}), ...(c.computer ? { computer: c.computer } : {}) });
         if (c.status === "succeeded" || c.status === "failed") push("tool_result", it.at, { callId: c.callId, output: c.output ?? "", isError: c.status === "failed", ...(c.diff ? { fileDiff: c.diff } : {}), ...(c.edits ? { edits: c.edits } : {}), ...(c.sites ? { siteIcons: c.sites } : {}) });
         if (c.picture) push("picture_preview", it.at, { callId: c.callId, name: c.picture.name, preview: c.picture.url.slice(c.picture.url.indexOf(",") + 1) });
         break;
       }
       case "approval":
-        push("card_pending", it.at, { card: { id: it.cardId, kind: it.cardKind ?? "tool", computer: it.computer ?? null, options: it.options ?? [], issuedAt: it.at } });
+        push("card_pending", it.at, { card: { id: it.cardId, kind: it.cardKind ?? "tool", ...(it.access ? { access: it.access } : {}), computer: it.computer ?? null, options: it.options ?? [], issuedAt: it.at } });
         if (it.state !== "pending") push("card_resolved", it.at, { id: it.cardId, outcome: it.state });
         break;
       case "question":
@@ -302,9 +305,11 @@ export interface WorldOptions {
   /** Each session's transcript, and whether its turn is still going. */
   transcripts?: Record<string, { items: readonly ConversationItem[]; running?: boolean }>;
   /** What the sessions' agent (Codex) can do beside a session, as `agent.backends` says it: with none the window offers neither. */
-  beside?: { branches: "answer" | "end"; sideChats?: true };
+  beside?: { branches: "answer" | "end"; sideChats?: true; /** Which agent: Codex, or this one. */ id?: string };
   /** Cards waiting now. */
   cards?: CardMeta[];
+  /** What each of these sessions waits for, instead of its usual. */
+  waiting?: Record<string, SessionView["waiting"]>;
   /** Sessions this world lists beyond the usual ones (a screen's own, so no other screen changes). */
   extraSessions?: SessionView[];
   /** Live activity states per session id (for the shards' five moods). */
@@ -454,7 +459,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
   };
   // A session with a card waiting carries its count, as the core's session list does (the sidebar's badge, the tab's mark).
   const waitingCards = (id: string) => (options.cards ?? []).filter((c) => c.session === id).length;
-  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s));
+  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s)).map((s) => (options.waiting?.[s.id] === undefined ? s : { ...s, waiting: options.waiting[s.id] }));
 
   const answers: Handlers = {
     "coderoutines.list": () => ({ routines: options.routines ?? [] }),
@@ -478,7 +483,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
       const handler = (method === "account.status" && options.accountName !== undefined
         ? () => ({ signedIn: true, provider: "email", user: { id: "u1", name: options.accountName } })
         : method === "agent.backends" && options.beside !== undefined
-          ? () => ({ backends: [{ id: "Codex", name: "Codex", computers: [], ...options.beside }] })
+          ? () => ({ backends: [{ id: "Codex", name: options.beside!.id ?? "Codex", computers: [], ...options.beside }] })
         : method === "session.diff" && options.changes !== undefined ? () => ({ ...(coreHandlers[method]!({}) as object), files: options.changes, notice: undefined })
         : method === "session.pins" ? (p: unknown) => ({ pins: (events((p as { id: string }).id) as { type: string; seq: number; ts: number; text?: string }[]).filter((e) => e.type === "assistant_message" && options.pins?.some((t) => e.text!.startsWith(t)) === true).map((e) => ({ seq: e.seq, at: e.ts, text: e.text!.split("\n")[0]! })) })
         : method === "session.nextMessages" ? () => ({ messages: options.nextMessages ?? [] })
@@ -620,7 +625,8 @@ export function world(options: WorldOptions = {}): UiRuntime {
   };
 
   // What the cards' sealed frames say (the mock core's words).
-  const said = mockRuntime({ cards: { ...SEALED_CARDS, ...WAITING_CARDS, ...REMOVAL_CARD, [SEARCH_CARD]: SEALED_CARDS[APPROVAL_PENDING_CARD]! } }).sealedText!;
+  const mock = mockRuntime({ cards: { ...SEALED_CARDS, ...WAITING_CARDS, ...REMOVAL_CARD, [SEARCH_CARD]: SEALED_CARDS[APPROVAL_PENDING_CARD]! }, access: ACCESS_CARDS });
+  const said = mock.sealedText!;
   const sealedText = (id: string, element: string) => (id === REMOVAL_CARD_ID && element === "button:approve" ? "Remove" : id === REMOVAL_CARD_ID && element === "button:deny" ? "Keep it" : said(id, element));
   const approvals = {
     cards: () => cards,
@@ -643,6 +649,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
     tokens: () => TOKENS,
     approvals,
     sealedText,
+    sealedIcon: mock.sealedIcon!,
     titledCards: [REMOVAL_CARD_ID],
     ...(options.sendRefusedBecause !== undefined
       ? { userSend: () => async () => { throw new Error(`Error invoking remote method 'moss:user-send': LayerError: the engine said: ${options.sendRefusedBecause}`); } }

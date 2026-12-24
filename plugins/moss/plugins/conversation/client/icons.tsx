@@ -22,6 +22,8 @@ export const IconFile = iconComponent("file", 16, "cl-conv-icon");
 export const IconSparkles = iconComponent("spark", 16, "cl-conv-icon");
 export const IconImage = iconComponent("image", 16, "cl-conv-icon");
 export const IconArrowDown = iconComponent("arrow-down", 16, "cl-conv-icon");
+export const IconAgain = iconComponent("refresh", 16, "cl-conv-icon");
+export const IconEdit = iconComponent("pencil", 16, "cl-conv-icon");
 export const IconBranch = iconComponent("branch", 16, "cl-conv-icon");
 export const IconPin = ({ selected }: { selected: boolean }) => <MossIcon name="pin" size={16} className="cl-conv-icon" selected={selected} />;
 export const IconSideChat = iconComponent("chats", 16, "cl-conv-icon");

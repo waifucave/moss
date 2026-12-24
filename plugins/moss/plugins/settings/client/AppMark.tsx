@@ -7,7 +7,7 @@ import type { SettingsDoor } from "./door";
 export const APP_ENTRY = "opensky:";
 const MARKS: Readonly<Record<string, ReturnType<typeof iconComponent>>> = {
   "opensky:foreground": iconComponent("pointer", 20, "cl-settings-icon"),
-  "opensky:browser-extension": iconComponent("globe", 20, "cl-settings-icon"),
+  "opensky:browser-extension": iconComponent("window", 20, "cl-settings-icon"),
 };
 
 /** An icon stays the app's for as long as the page is open; one that isn't there is asked for again the next time. */

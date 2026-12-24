@@ -102,7 +102,9 @@ async function checkLayers(page, id) {
     if (units.length !== expected) failures.push(`the stack holds ${units.length} waiting card(s), the story waits on ${expected}`);
     for (const [n, unit] of units.entries()) {
       const parts = unit.querySelectorAll('iframe[data-moss-sealed^="button:"]').length;
-      if (parts !== 2) failures.push(`card ${n + 1} draws ${parts} button frame(s), not 2 (a no and the one-time yes; the rest is in the arrow's menu)`);
+      // A card about an app shows its one yes; its other answers are behind "More options".
+      const wanted = id.startsWith("screen/chrome-card-") ? 1 : 2;
+      if (parts !== wanted) failures.push(`card ${n + 1} draws ${parts} button frame(s), not ${wanted} (a no and the one-time yes; the rest is in the arrow's menu)`);
       const r0 = unit.getBoundingClientRect();
       if (r0.height < 40) failures.push(`card ${n + 1} is only ${r0.height.toFixed(1)} px tall`);
     }
@@ -650,9 +652,11 @@ async function checkSealed(page, id, theme) {
       const src = decodeURIComponent(((await el.getAttribute("src")) ?? "").replace(/^[^,]*,/, ""));
       // A command stands in a box of its own (`.codeblock`: 12 px and a rim at each side), its words cut into coloured pieces.
       const code = /<div class="codeblock">([\s\S]*)<\/div>/.exec(src)?.[1]?.replace(/<[^>]*>/g, "").replace(/&#?\w+;/g, "x");
-      const text = code ?? /<p class="(?:text|ask|always)">([\s\S]*?)<\/p>/.exec(src)?.[1] ?? "";
+      // A card about an app says all it has in one frame: its question and its short lines, beside the app's icon (48 px with its gap).
+      const app = [...src.matchAll(/<p class="access-(?:ask|note)">([\s\S]*?)<\/p>/g)].map((m) => m[1]).join("\n");
+      const text = code ?? (app !== "" ? app : /<p class="(?:text|ask|always)">([\s\S]*?)<\/p>/.exec(src)?.[1] ?? "");
       // How many lines the words take, broken between words as the frame breaks them (a word longer than a line is broken in itself).
-      const room = Math.max(1, Math.floor((box.width - (code === undefined ? 0 : 26)) / (code === undefined ? 7.7 : 7.9)));
+      const room = Math.max(1, Math.floor((box.width - (code !== undefined ? 26 : app !== "" ? 48 : 0)) / (code === undefined ? 7.7 : 7.9)));
       const lines = text.split("\n").reduce((n, part) => {
         let at = 0, rows = 1;
         for (const word of part.split(" ")) {
@@ -691,6 +695,31 @@ async function checkSealed(page, id, theme) {
 
 /** A screen's subject (`Story.subject`, named on the story's section as `data-subject`): each selector must find an element that has a size and draws something.
  *  "Draws something": in its own picture, at least 0.4% of the pixels differ from the picture's most common colour (a blank page is one colour). */
+/** The sidebar's first row can be taken hold of: a clear stretch between its buttons (past the window's own controls), room above and below
+ *  each, and nothing in it but the buttons takes the press for itself. */
+async function checkTitleRow(page, id, theme) {
+  const r = await page.evaluate((id) => {
+    const row = document.querySelector(`[data-story="${id}"] .cl-sidebar__top`);
+    if (row === null) return undefined;
+    const area = row.getBoundingClientRect(), region = (e) => getComputedStyle(e).getPropertyValue("-webkit-app-region");
+    const buttons = [...row.querySelectorAll("button")].map((e) => e.getBoundingClientRect()).filter((b) => b.width > 0).sort((a, b) => a.left - b.left);
+    const own = Number.parseFloat(getComputedStyle(row).getPropertyValue("--cl-safe-left")), start = Number.isNaN(own) ? 80 : own;
+    const scale = area.width / (row.offsetWidth || 1);
+    let from = row.closest(".cl-sidebar").getBoundingClientRect().left + start * scale, free = 0;
+    for (const b of buttons) { free = Math.max(free, b.left - from); from = Math.max(from, b.right); }
+    return {
+      width: Math.round(area.width / scale), free: Math.round(free / scale), past: Math.round((from - area.right) / scale), over: Math.round(Math.min(...buttons.map((b) => Math.min(b.top - area.top, area.bottom - b.bottom))) / scale),
+      region: region(row), holds: [...row.querySelectorAll("*")].filter((e) => e.closest("button") === null && region(e) === "no-drag").map((e) => e.className),
+    };
+  }, id);
+  if (r === undefined) return [];
+  const at = `${theme}/${id}: the sidebar's first row (${r.width} px)`;
+  return [
+    ...(r.free < 40 ? [`${at} leaves ${r.free} px between its buttons to take hold of the window by, 40 at least`] : []), ...(r.past > 0 ? [`${at}: a button goes ${r.past} px past it`] : []),
+    ...(r.over < 6 ? [`${at} leaves ${r.over} px above or below a button`] : []), ...(r.region !== "drag" || r.holds.length > 0 ? [`${at} doesn't drag the window by ${r.holds.join(", ") || "itself"}`] : []),
+  ];
+}
+
 async function checkSubject(page, id, theme) {
   const raw = await page.locator(`[data-story="${id}"]`).first().getAttribute("data-subject");
   if (raw === null) return id.startsWith("screen/") ? [`${theme}/${id}: the screen names no subject`] : [];
@@ -1055,6 +1084,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         problems.push(`${theme}/${id}: the panel edge could not be focused (${e instanceof Error ? e.message.split("\n")[0] : String(e)})`);
       }
     }
+    if (id.startsWith("screen/")) for (const f of await checkTitleRow(page, id, theme)) problems.push(f);
     for (const f of await checkSubject(page, id, theme)) problems.push(f);
     // The line, the handle and the fade (polish-checks.mjs): every story, read before anything is pressed.
     const still = await readStill(page, id);
@@ -1167,8 +1197,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       }
     }
     // Keep the measured sheets in the job log even if another story fails before artifact upload.
-    if (id.startsWith("materials/") || /^screen\/(project|routines)/.test(id)) {
-      const label = id.startsWith("screen/") ? "projects" : "bot-materials";
+    if (id.startsWith("materials/") || /^screen\/(project|routines|chat-)/.test(id)) {
+      const label = id.startsWith("screen/chat-") ? "chats" : id.startsWith("screen/") ? "projects" : "bot-materials";
       const name = `${theme}_${id.replaceAll("/", "--")}.png`;
       console.log(`@@BEGIN ${label} ${name} ${shot.length} ${createHash("sha256").update(shot).digest("hex")}`);
       const data = shot.toString("base64");

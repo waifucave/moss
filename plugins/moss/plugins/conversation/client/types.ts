@@ -441,6 +441,10 @@ export interface ConversationActions {
   onSideChat?: (text: string) => void;
   /** Goes on from a reply, by its `seq`, in a new session. */
   onBranch?: (seq: number) => void;
+  /** Sends the last message's words once more; `failed`: its turn failed, which the engine's own "Try again" takes. Rejects with the reason. */
+  onAgain?: (text: string, failed: boolean) => Promise<unknown>;
+  /** Goes on from the answer before a message (none: from the start) in a chat of its own, with these words in its box. */
+  onEditMessage?: (at: { text: string; after?: number }) => void;
   /** In a side chat: puts words of it into the session it stands beside, as the person's message. Rejects with the reason. */
   onSendOn?: (text: string) => Promise<unknown>;
   /** Send the message that began the failed turn again (the host checks all of it and refuses what it can't). It rejects

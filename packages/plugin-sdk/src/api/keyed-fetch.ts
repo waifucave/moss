@@ -2,8 +2,8 @@
 // placement chosen per call, an adapter could send its key in a header the service echoes and read it back).
 //
 // * The placement is the `auth` entry's, declared in the manifest and held by the core, never the caller's. It is one
-//   of a fixed list: `authorization` with a scheme (`Bearer` when the entry names none), `x-api-key`, `api-key` or
-//   `x-goog-api-key`. The waifucave token always goes as `authorization: Bearer`.
+//   of a fixed list: `authorization` with a scheme (`Bearer` when the entry names none), `x-api-key`, `api-key`,
+//   `x-goog-api-key` or `xi-api-key`. The waifucave token always goes as `authorization: Bearer`.
 // * The core checks every `auth` entry's placement when it builds a plugin's `net.fetch` (`keyPlacementsFor`), so a
 //   placement off the list refuses the fetch there, before any request (the kit's `placement-closed-list`).
 // * A request that sets the placement's header itself fails `credential_header`.
@@ -35,7 +35,7 @@ export const PUBLIC_DOWNLOAD_MAX_BYTES = 2 * 1024 ** 3;
 export const PUBLIC_DOWNLOAD_TOTAL_MS = 9 * 60_000;
 
 /** The headers a key may go in. */
-export const KEY_HEADERS = ["authorization", "x-api-key", "api-key", "x-goog-api-key"] as const;
+export const KEY_HEADERS = ["authorization", "x-api-key", "api-key", "x-goog-api-key", "xi-api-key"] as const;
 export type KeyHeader = (typeof KEY_HEADERS)[number];
 
 /** An `auth` entry's `placement`: `authorization` takes a scheme, the others the bare key. */

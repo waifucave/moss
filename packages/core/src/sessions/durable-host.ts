@@ -68,7 +68,7 @@ export { EARLIER_SHOWN_BASE, isShownEarlierSeq } from "./earlier-shown";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
-  clampSentAt, pluginIdToSegment, SessionView as SessionViewSchema, STOPPED_BEFORE_RUN_WHY, TRANSIENT_EVENT_TYPES,
+  clampSentAt, pluginIdToSegment, SessionChat, SessionView as SessionViewSchema, STOPPED_BEFORE_RUN_WHY, TRANSIENT_EVENT_TYPES,
   FILE_EDIT_PATH_MAX, FILE_EDITS_MAX, PICTURE_PREVIEW_B64_MAX_LENGTH,
   type Caller, type ReplyFile, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type SessionWork, type TurnOrigin,
 } from "@waifucave/moss-protocol";
@@ -253,6 +253,8 @@ export interface SessionMeta {
   /** `SessionView.level`: an agent's or coding session's own approval level, written when the person picks it. A plain string, kept
    *  as it is when the meta is saved again (a value a later release wrote stays). Absent: it follows its computer's level. */
   level?: string;
+  /** `SessionView.chat`: it is a chat, for its whole life. */
+  chat?: SessionView["chat"];
   startedAt: number;
   /** Who started it (§9.5), set at the start and never changed; a meta from before revision 20 has none, and reads as
    *  its kind, bot, parent and routine say (`derivedStarter`). */
@@ -305,7 +307,7 @@ const PIN_TEXT = 160;
 
 export interface SessionHanding { to: string; move: string; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
 /** What of a session's settings goes with it when it is handed over; the rest is its computer's own. */
-export const HANDED_META = ["title", "titleBy", "pinned", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "pluginsOff", "workBranches", "tasksClearedAt", "startedBy", "branchOf", "wroteBy", "moved"] as const;
+export const HANDED_META = ["title", "titleBy", "pinned", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "chat", "pluginsOff", "workBranches", "tasksClearedAt", "startedBy", "branchOf", "wroteBy", "moved"] as const;
 export type HandedMeta = Partial<Pick<SessionMeta, (typeof HANDED_META)[number]>>;
 /** What the computers that have a handed-over session tell each other of it (`kept-there.ts`); `settings` only from its keeper. */
 export interface ToldSession {
@@ -1044,6 +1046,8 @@ function readMeta(path: string): SessionMeta | undefined {
   if (meta.shellMode !== undefined && (typeof meta.shellMode !== "string" || meta.shellMode.length === 0 || meta.shellMode.length > 32)) delete meta.shellMode;
   if (meta.attachedComputer !== undefined && (typeof meta.attachedComputer !== "string" || meta.attachedComputer.length === 0 || meta.attachedComputer.length > 200)) delete meta.attachedComputer;
   if (meta.level !== undefined && (typeof meta.level !== "string" || meta.level.length === 0 || meta.level.length > 32)) delete meta.level;
+  // (A mark that can't be read is a chat still: never more than its own folder.)
+  if (meta.chat !== undefined && !SessionChat.safeParse(meta.chat).success) meta.chat = {};
   if (meta.workBranches !== undefined && !(Array.isArray(meta.workBranches) && meta.workBranches.length <= 50 && meta.workBranches.every((b) => typeof b === "string" && b.length > 0 && b.length <= 256))) delete meta.workBranches;
   if (meta.tasksClearedAt !== undefined && !Number.isFinite(meta.tasksClearedAt)) delete meta.tasksClearedAt;
   if (meta.attachedVisited !== undefined) {
@@ -1216,6 +1220,7 @@ export class DurableSessionHost implements SessionHost {
     if (spec.attachedComputer !== undefined) meta.attachedComputer = spec.attachedComputer;
     // A coding session's own approval level is recorded here too, once; `update` is what changes it. A bot, its side threads and its agents have none.
     if (spec.level !== undefined && spec.kind === "coding") meta.level = spec.level;
+    if (spec.chat !== undefined && spec.kind === "coding") meta.chat = { ...spec.chat };
     // A title it opens with is its starter's (a spawn's, a definition's: often a model's words): plain, one line, or none;
     // the engine never replaces it.
     if (meta.title !== undefined) {
@@ -1595,6 +1600,11 @@ export class DurableSessionHost implements SessionHost {
   taskEnded(id: string, task: string, failed = false): void {
     this.tasks.ended(id, task, failed);
     if (this.graph.has(id)) this.graph.taskEnded(id, task);
+  }
+
+  /** The session waits for the person to stop using this app, or no longer. */
+  waitsForApp(id: string, app: string | undefined): void {
+    if (this.graph.has(id)) this.graph.waitsForApp(id, app);
   }
 
   /** The session's agent went away with its tasks (its process ended): none of them will wake it. */
@@ -2567,6 +2577,7 @@ export class DurableSessionHost implements SessionHost {
       if (view.kind === "coding" && view.level !== undefined) meta.level = view.level;
       // A run of a routine there stands under its routine here too.
       if (view.kind === "coding" && view.startedBy?.kind === "routine") meta.startedBy = { ...view.startedBy };
+      if (view.kind === "coding" && view.chat !== undefined) meta.chat = view.chat;
       // Another computer's title is words it sent: one plain line, or none, as every title here.
       const title = view.title === undefined ? "" : titleText(view.title, 200);
       if (title !== "") meta.title = title;
@@ -4190,6 +4201,7 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.shellMode === undefined ? {} : { shellMode: meta.shellMode }),
     ...(meta.attachedComputer === undefined ? {} : { attachedComputer: meta.attachedComputer }),
     ...(meta.level === undefined ? {} : { level: meta.level }),
+    ...(meta.chat === undefined ? {} : { chat: meta.chat }),
     ...(meta.sideOf === undefined ? {} : { sideOf: meta.sideOf }),
     ...(meta.branchOf === undefined ? {} : { branchOf: meta.branchOf }),
     ...(meta.root === undefined ? {} : { root: meta.root }),

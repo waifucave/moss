@@ -606,7 +606,8 @@ describe("sessionHooksFor — the escape control-plane floor", () => {
     const denyWrite = sandboxConfigFor(HOME).filesystem?.denyWrite ?? [];
     expect(denyWrite.length).toBeGreaterThan(0);
     // (A link held under its own name is a glob of that name, `linkHoldGlob`: the floor judges the places the link leads to, which are literal entries here.)
-    for (const dir of denyWrite.filter((d) => !persistenceLinkHolds().includes(d))) {
+    const links = new Set(persistenceLinkHolds());
+    for (const dir of denyWrite.filter((d) => !links.has(d))) {
       const tilde = dir.startsWith(homedir()) ? `~${dir.slice(homedir().length)}` : dir;
       for (const spelled of [dir, tilde]) {
         expect({ spelled, decision: decision(await run(deps, `cp x ${spelled}/f`)) }).toEqual({ spelled, decision: "deny" });

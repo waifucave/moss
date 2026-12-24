@@ -3,6 +3,8 @@ import { card, computerView, fakeApi, fakeApprovals, fakeCore, fakeFiles, settle
 import type { BotView, ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
+import { useFill } from "@waifucave/moss-plugin-sdk/ui";
+import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ComposerEntry, type ComposerEntryProps, MAX_FILE_BYTES, writtenPath, lastAnswer } from "../client/entry";
 import type { SlashCommand } from "../client/slash";
@@ -523,6 +525,41 @@ describe("the composer entry", () => {
     open();
     fireEvent.click(screen.getByRole("menuitem", { name: "Manage plugins" }));
     expect(opened).toEqual(["issues", undefined]);
+  });
+
+  test("words the window puts into the box come once; what the person wrote there stays, after them", () => {
+    const n = Date.now() + 10_000;
+    let write!: (text: string) => void;
+    function Box({ fill }: { fill?: { text: string; n: number } }) {
+      const [words, setWords] = useState("");
+      write = setWords;
+      useFill(fill, setWords);
+      return <p data-words="">{words}</p>;
+    }
+    const words = () => document.querySelector("[data-words]")!.textContent;
+    const r = render(<Box fill={{ text: "And per day?", n }} />);
+    expect(words()).toBe("And per day?");
+    act(() => write("mine"));
+    r.rerender(<Box fill={{ text: "And per day?", n }} />);
+    expect(words()).toBe("mine");
+    r.rerender(<Box fill={{ text: "Again", n: n + 1 }} />);
+    expect(words()).toBe("Again\n\nmine");
+    r.unmount();
+    render(<Box fill={{ text: "Again", n: n + 1 }} />);
+    expect(words()).toBe("");
+  });
+
+  test("a chat's box says Reply, and its levels are told by what they do there", async () => {
+    await mount(session({ id: "c1", kind: "coding", bot: undefined, chat: {}, level: "ask-risky" }), { calls: { "session.context": () => null } });
+    expect(screen.getByRole("textbox").getAttribute("placeholder")).toBe("Reply");
+    fireEvent.click(screen.getByText("Ask when needed"));
+    expect(screen.getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Read only", "Ask before every tool", "Ask when needed", "Fully automatic"]);
+  });
+
+  test("a chat's own folder isn't shown: only where it runs", async () => {
+    await mount(session({ id: "c1", kind: "coding", bot: undefined, chat: {}, root: "home/Studio/.moss-chats/c1" }), { calls: { "session.context": () => null } });
+    expect(document.querySelector('[data-place="environment"]')?.textContent).toBe("Studio");
+    expect(document.querySelector('[data-place="folder"]')).toBeNull();
   });
 
   test("the folder's menu: shown here, its repository, its path; on another environment there is no file manager to show it in", async () => {
@@ -1148,6 +1185,12 @@ expect([...card.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["You
       expect(rows[2]!.textContent).toContain("Off");
       fireEvent.click(rows[2]!);
       expect(screen.queryByRole("dialog", { name: /Move/ })).toBeNull();
+    });
+
+    test("a chat's says only where it runs: it can't go on elsewhere yet, and its folder starts no other session", async () => {
+      await mount(mine({ chat: {} }), { computers: THREE, calls, onOpenSession: () => undefined, onNewSession: () => undefined });
+      expect(document.querySelector('[data-place="environment"]')?.textContent).toBe("Studio");
+      expect(screen.queryByRole("button", { name: /Studio/, expanded: false })).toBeNull();
     });
 
     test("Continue on opens the page that moves it, and nothing is asked of the session before a press there", async () => {

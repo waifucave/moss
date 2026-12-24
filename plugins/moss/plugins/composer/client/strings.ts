@@ -81,6 +81,15 @@ export const S = {
     "accept-edits": { label: "Ask before risky actions, edits allowed", detail: "Edits files freely, asks for the rest" },
     automatic: { label: "Fully automatic", detail: "Never asks; the fences still hold" },
   } as const,
+  /** The same levels in a chat (`CHAT_LEVEL_WORDS` has their names). */
+  chatLevels: {
+    "read-only": "Reads what you send, never changes anything",
+    ask: "Connectors, plugins and other apps ask each time",
+    "ask-risky": "Connectors, plugins and other apps ask before anything risky",
+    "accept-edits": "Connectors, plugins and other apps ask before anything risky",
+    automatic: "Never asks; the fences still hold",
+  } as const,
+  placeholderChat: "Reply",
   interruptHint: (bot: string) => `Sending now interrupts ${bot}.`,
   planWindow: { weekly: "weekly", five_hour: "5-hour" },
   plan: {

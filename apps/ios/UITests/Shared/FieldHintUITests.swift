@@ -26,7 +26,9 @@ final class FieldHintUITests: XCTestCase {
         AuditRunner.settle(app, name: "hint", size: nil)
         let image = XCUIScreen.main.screenshot().image
         let k = image.scale, cg = try XCTUnwrap(image.cgImage)
-        let box = field.frame.applying(CGAffineTransform(scaleX: k, y: k)).integral
+        // The field is one line high; a hint of two stands half a line above it and half below.
+        let line = field.frame.applying(CGAffineTransform(scaleX: k, y: k)).integral
+        let beyond = Int(line.height / 2), box = line.insetBy(dx: 0, dy: -CGFloat(beyond))
         let part = try XCTUnwrap(cg.cropping(to: box)), w = part.width, h = part.height
         var data = [UInt8](repeating: 0, count: w * h * 4)
         data.withUnsafeMutableBytes { raw in
@@ -44,10 +46,15 @@ final class FieldHintUITests: XCTestCase {
         // The strokes' own colour: a letter's edge is thinner, so the hundredth of the ink farthest from the ground.
         let ranked = all.map { contrast($0, ground) }.sorted(by: >)
         let ink = ranked[ranked.count / 100]
-        let rows = (0..<h).filter { y in (0..<w).contains { contrast(all[y * w + $0], ground) > 2 } }
+        let inked = (0..<h).map { y in (0..<w).contains { contrast(all[y * w + $0], ground) > 2 } }
+        let rows = inked.indices.filter { inked[$0] }
         let height = rows.isEmpty ? 0 : Double(rows.last! - rows.first!) / Double(k)
         print("IW hint \(more): '\(field.label)' contrast \(String(format: "%.2f", ink)), ink \(height) high in a field of \(field.frame.height)")
         XCTAssertGreaterThan(rows.first ?? 0, 0, "the hint is not cut at the top"); XCTAssertLessThan(rows.last ?? h, h - 1, "nor at the bottom")
+        // Nor at the field's own edges: ink that reaches one goes on past it.
+        let top = beyond, foot = h - 1 - beyond
+        XCTAssertFalse(inked[top] && !inked[top - 1] && !inked[top - 2], "the hint is not cut where the field begins")
+        XCTAssertFalse(inked[foot] && !inked[foot + 1] && !inked[foot + 2], "nor where it ends")
         return (field.label, ink, height)
     }
 

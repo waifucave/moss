@@ -78,6 +78,14 @@ describe("a row's branch and pull requests", () => {
   });
 });
 
+test("a session that waits for the person to stop using an app has a quiet mark that says so, never the sign that it needs them", async () => {
+  const waiting = { tasks: 0, children: 0, app: "Chrome" };
+  await mount(undefined, { list: async () => [{ ...SESSIONS[1]!, waiting }, { ...SESSIONS[0]!, waiting }] });
+  const mark = screen.getAllByRole("img", { name: "Waiting until you stop using Chrome" });
+  expect(mark).toHaveLength(1);
+  expect(document.querySelector('[data-status="needs-you"]')).toBeNull();
+});
+
 describe("closing a session's tab", () => {
   const closeButton = (title: string) => screen.queryByRole("button", { name: new RegExp(`^Close ${title}`) });
   test("with the shell's say (onClose) only the shown tab's finished row has the close button; it asks the shell, by id", async () => {
@@ -429,6 +437,73 @@ describe("the sidebar entry", () => {
     expect(screen.queryByRole("button", { name: /英語なし/ })).toBeNull();
   });
 
+
+  describe("the switch between chats and coding", () => {
+    const chat = (n: number, extra: Partial<SessionView> = {}) => s(`c${n}`, { kind: "coding", chat: {}, root: `home/Studio/.moss-chats/c${n}`, title: `Chat ${n}`, updatedAt: n, ...extra });
+    const list = async () => [...SESSIONS, ...Array.from({ length: 11 }, (_, i) => chat(i + 1)), chat(20, { pinned: true, title: "Kept" }), chat(21, { computer: "Laptop", title: "From there" })];
+    const rows = () => [...document.querySelectorAll("[data-session] .cl-sidebar__names > .cl-sidebar__title")].map((e) => e.textContent);
+    const on = (side: "chat" | "code", session = "code-1", more: Parameters<typeof mount>[1] = {}) => { const to: string[] = []; return mount({ route: "agent", params: { session } }, { list, ...more, props: { side, onSide: (x) => to.push(x) } }).then((m) => ({ ...m, to })); };
+
+    test("on the chats' side: the pinned, then Recent, the newest first, the rest behind Show all; no coding session in between", async () => {
+      const { to, routes } = await on("chat", "c1");
+      // (The one that is open stays in view, however old.)
+      expect(rows()).toEqual(["Kept", "From there", "Chat 11", "Chat 10", "Chat 9", "Chat 8", "Chat 7", "Chat 6", "Chat 5", "Chat 1"]);
+      expect(screen.getByLabelText("On Laptop")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+      expect(rows()).toHaveLength(13);
+      fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+      expect(rows()).toHaveLength(10);
+      fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+      expect(routes).toEqual([{ route: "new", params: { chat: "1" } }]);
+      fireEvent.click(screen.getByRole("button", { name: "Code" }));
+      expect(to).toEqual(["code"]);
+    });
+
+    test("on the coding side: the folders as they were, and no chat", async () => {
+      const { routes, to } = await on("code");
+      expect(rows()).toEqual(expect.arrayContaining(["The panels", "The docs", "Spreads", "Fix the dates"]));
+      expect(rows()).toHaveLength(4);
+      expect(screen.queryByText("Recent")).toBeNull();
+      expect(screen.getByRole("button", { name: "Code" }).getAttribute("aria-pressed")).toBe("true");
+      fireEvent.click(screen.getByRole("button", { name: "Chats" }));
+      expect(to).toEqual(["chat"]);
+      fireEvent.click(screen.getByRole("button", { name: "New session" }));
+      expect(routes).toEqual([{ route: "new", params: {} }]);
+    });
+
+    test("what waits on the other side is still counted, and its half of the switch says so", async () => {
+      const told: number[] = [];
+      await mount(undefined, { list: async () => [...SESSIONS, chat(1, { needsYou: { cards: 1, questions: 0 } })], props: { side: "code", onSide: () => undefined, onNotice: (n) => told.push(n) } });
+      expect(told.at(-1)).toBe(1);
+      expect(screen.getByRole("button", { name: "Chats: something waits for you" })).toBeTruthy();
+    });
+
+    test("the projects are reached from both sides; the routines are coding's", async () => {
+      const { routes } = await on("chat", "c1");
+      expect(screen.queryByRole("button", { name: "Routines" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Projects" }));
+      expect(routes).toEqual([{ route: "projects", params: {} }]);
+      cleanup();
+      await on("code");
+      expect(screen.getByRole("button", { name: "Projects" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Routines" })).toBeTruthy();
+    });
+
+    test("with no chats yet, Recent says so", async () => {
+      await on("chat", "none", { list: async () => SESSIONS });
+      expect(screen.getByText("No chats yet")).toBeTruthy();
+      expect(rows()).toEqual([]);
+    });
+  });
+
+  test("chats stand together in one group, not each under its own folder", async () => {
+    await mount(undefined, { list: async () => [...SESSIONS, ...["c1", "c2"].map((id) => s(id, { kind: "coding", chat: {}, root: `home/Studio/.moss-chats/${id}`, ...(id === "c1" ? { title: "Costs of the trip" } : {}) }))] });
+    const group = screen.getByRole("button", { name: /Chats$/ });
+    expect(group.closest("section, li, div.cl-sidebar__project")!.querySelectorAll("[data-session]").length).toBe(2);
+    expect(screen.queryByText(".moss-chats")).toBeNull();
+    // One with no title yet is a chat, not a session.
+    expect(screen.getByText("New chat")).toBeTruthy();
+  });
 
   test("code sessions are grouped by their folder; a coding session's tab opens on it", async () => {
     const { routes } = await mount({ route: "agent", params: { session: "code-1" } });
