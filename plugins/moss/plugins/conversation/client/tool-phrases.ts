@@ -25,6 +25,35 @@ export function computerUse(name: string, args: { code?: unknown }): string | un
   return typeof args.code === "string" && /\b(?:browsers?|tabs?|chrome|safari|https?:)/i.test(args.code) ? COMPUTER_USE.browser : COMPUTER_USE.computer;
 }
 
+/** The tools of a coding session's agent that each take a word for what they do (`do`), as a person reads each. (One that opens a terminal or
+ *  starts a session has its own row.) */
+const BY_WORD: Record<string, Record<string, Phrase>> = (() => {
+  const look = (one: string, many: string) => p("looked up", "looking up", "look up", one, many), sessions = p("looked through", "looking through", "look through", "your sessions", "your sessions # times");
+  const session = (past: string, doing: string, base: string) => p(past, doing, base, "a session", "# sessions");
+  return {
+    Terminal: { list: p("checked", "checking", "check", "the terminals", "the terminals # times"), read: p("read", "reading", "read", "a terminal", "a terminal # times"), open: p("opened", "opening", "open", "a terminal", "# terminals") },
+    Panel: { show: p("put", "putting", "put", "something beside the conversation", "# things beside the conversation"), close: p("took", "taking", "take", "back what it showed", "back what it showed # times") },
+    Sessions: {
+      list: sessions, read: sessions, search: sessions, start: session("started", "starting", "start"), propose: session("proposed", "proposing", "propose"), rename: session("renamed", "renaming", "rename"), pin: session("pinned", "pinning", "pin"),
+      unpin: session("unpinned", "unpinning", "unpin"), group: session("grouped", "grouping", "group"), archive: session("archived", "archiving", "archive"), unarchive: session("brought back", "bringing back", "bring back"),
+      model: p("changed", "changing", "change", "a session's model", "the model of # sessions"), watch: session("watched", "watching", "watch"), unwatch: session("stopped watching", "ending the watch on", "stop watching"),
+    },
+    Workspace: {
+      awake: p("kept", "keeping", "keep", "this environment awake", "this environment awake # times"), let_sleep: p("let", "letting", "let", "this environment sleep", "this environment sleep # times"),
+      open: p("opened", "opening", "open", "a file for you", "# files for you"), pulls: p("checked", "checking", "check", "its pull requests", "its pull requests # times"),
+      watch: p("watched", "watching", "watch", "a pull request", "# pull requests"), unwatch: p("stopped watching", "ending the watch on", "stop watching", "a pull request", "# pull requests"),
+      worktrees: p("checked", "checking", "check", "the worktrees", "the worktrees # times"), remove_worktrees: p("cleaned up", "cleaning up", "clean up", "worktrees", "worktrees # times"),
+    },
+    Settings: { search: look("a setting", "# settings"), get: look("a setting", "# settings"), set: p("changed", "changing", "change", "a setting", "# settings") },
+  };
+})();
+
+/** What such a call does (`ToolCall.does`). Undefined for any other tool, and for a word it doesn't have. */
+export function doesByWord(name: string, args: { do?: unknown }): string | undefined {
+  const tool = /^mcp__([A-Z][A-Za-z]*)$/.exec(name)?.[1];
+  return tool !== undefined && typeof args.do === "string" && Object.hasOwn(BY_WORD, tool) && Object.hasOwn(BY_WORD[tool]!, args.do) ? `does:${tool}:${args.do}` : undefined;
+}
+
 /** The core tools (spec §6.7) and the tools we ship under `mcp__moss__` (spec §5.3). */
 const PHRASES: Record<string, Phrase> = {
   exec: p("ran", "running", "run", "a script", "# scripts"),
@@ -116,11 +145,12 @@ export function shortenPaths(text: string): string {
 }
 
 function phraseFor(name: string, full = false): Phrase {
-  const known = PHRASES[name];
+  const [, tool, word] = /^does:([A-Z][a-z]*):(\w+)$/.exec(name) ?? [];
+  const known = tool === undefined ? PHRASES[name] : BY_WORD[tool]?.[word!];
   if (known) return known;
   // A core tool an agent session reaches through its bridge arrives as `mcp__<Tool>` (no server part): the core tool's phrase.
   const bridged = /^mcp__([A-Z][A-Za-z]*)$/.exec(name);
-  if (bridged && PHRASES[bridged[1] ?? ""]) return PHRASES[bridged[1] ?? ""]!;
+  if (bridged) return PHRASES[bridged[1]!] ?? p("used", "using", "use", bridged[1]!, `${bridged[1]!} # times`);
   const plugin = splitPluginTool(name);
   // An unknown connector's tool: whose it is, and its name. One of MOSS's own needs no owner.
   const thing = plugin ? (plugin.namespace === "moss" ? toolWords(name) : `${owner(connectorName(plugin.namespace))} ${plugin.tool.replace(/_+/g, " ")}`) : full ? name : shortenPaths(name);

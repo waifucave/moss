@@ -13,7 +13,7 @@
 import { coarseStatus, endOfReason, type EndedItem } from "./agent-end";
 import { readEdits } from "./edits";
 import { S } from "./strings";
-import { computerUse, knownTool, splitPluginTool } from "./tool-phrases";
+import { computerUse, doesByWord, knownTool, splitPluginTool } from "./tool-phrases";
 import type { ProposalItem,
   AgentReportItem, ApprovalItem, ApprovalState, BotItem, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView, RoutineResultItem,
   ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
@@ -106,9 +106,9 @@ export function toolFacts(name: string, argsJson: string | undefined): Pick<Tool
   const command = str(args.command);
   const known = knownTool(name) ?? (command !== undefined && splitPluginTool(name) === null ? "Bash" : undefined);
   const shell = known === "Bash" || known === "PowerShell";
-  const does = computerUse(name, args);
+  const uses = computerUse(name, args), does = uses ?? doesByWord(name, args);
   // Only where the field is made for it: another connector's `title` is what it works on (an issue's), not what the step does.
-  const about = shell ? oneLine(args.description, 120) : does !== undefined ? oneLine(args.title, 120) : undefined;
+  const about = shell ? oneLine(args.description, 120) : uses !== undefined ? oneLine(args.title, 120) : undefined;
   return {
     ...(known !== undefined && known !== name ? { tool: known } : {}),
     ...((known ?? name) === "Glossary" && args.load !== undefined ? { loads: true as const } : {}),
