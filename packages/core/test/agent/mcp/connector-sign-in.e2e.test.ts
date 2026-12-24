@@ -100,9 +100,10 @@ describeWithEmbeddedRuntime("a connector added by its address, on the engine", (
   afterAll(async () => { app?.close(); await daemon?.stop(); front?.stop(true); service?.close(); process.env.PATH = path; rmSync(root, { recursive: true, force: true }); });
 
   const cards = async () => ((await app.request("card.list")) as { cards: Card[] }).cards;
-  const yes = async (card: Card) => {
+  const yes = (card: Card) => press(card, "approve");
+  const press = async (card: Card, kind: "approve" | "deny") => {
     const broker = daemon.mossParts.broker()!;
-    expect(await broker.answer(card.id, { optionId: card.options.find((o) => o.kind === "approve")!.id, hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: Date.now() } }, { role: "app" } as never)).toBe("accepted");
+    expect(await broker.answer(card.id, { optionId: card.options.find((o) => o.kind === kind)!.id, hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: Date.now() } }, { role: "app" } as never)).toBe("accepted");
   };
   const state = async () => ((await app.request("plugin.auth.list", { id })) as { auth: { method: string; state: string }[] }).auth;
   const row = async () => ((await app.request("session.connectors", { id: session })) as { items?: { plugin: string; needSignIn: boolean; canSignIn?: true }[] }).items?.find((c) => c.plugin === id);
@@ -150,5 +151,19 @@ describeWithEmbeddedRuntime("a connector added by its address, on the engine", (
     await signIn(await until("its page again", () => app.pages[1]));
     await until("signed in", async () => (await state())[0]?.state === "signed-in");
     expect((await say(tool)).split("PONG-ok-read").length).toBeGreaterThan(2);
+  }, 120_000);
+
+  test("the bot proposes one with Suggest: the person's card says who wanted it, and their no leaves nothing of it", async () => {
+    await say("Glossary", { load: "Suggest" });
+    expect(await say("Suggest", { id: "linear" })).toContain("The user is asked on a card whether to add it");
+    const card = await until("its card", async () => (await cards()).find((c) => c.kind === "plugin-ok"));
+    expect(JSON.stringify(card.fields)).toContain("mcp.linear.app");
+    expect(JSON.stringify(card.fields)).toContain("Wanted by");
+    const added = async () => ((await app.request("plugin.list")) as { plugins: { id: string }[] }).plugins.some((p) => p.id === "mcp-linear");
+    expect(await added()).toBe(true);
+    await press(card, "deny");
+    await until("it gone again", async () => !(await added()));
+    expect(await say("Suggest", { id: "linear" })).toContain("The user said no to this one in this session");
+    expect((await cards()).filter((c) => c.kind === "plugin-ok")).toEqual([]);
   }, 120_000);
 });
