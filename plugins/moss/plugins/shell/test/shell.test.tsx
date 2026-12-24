@@ -1006,6 +1006,9 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     // Asked for: a sign on its tab, the front as it was.
     await now({ terminals: [tab, watch], shows: { n: 2, what: "terminal", tab: watch.id } });
     expect([...document.querySelectorAll<HTMLElement>("[data-panel-tab]")].map((t) => [t.querySelector("[role=tab]")!.getAttribute("aria-selected"), t.querySelector(".cl-panel-tabs__news") !== null])).toEqual([["true", false], ["false", true]]);
+    // One that was closed before it could be shown makes no tab.
+    await now({ terminals: [tab, watch], shows: { n: 3, what: "terminal", tab: "tab_gone" } });
+    expect(tabRow()).toHaveLength(2);
     await now({ terminals: [watch] });
     expect(tabRow()).toHaveLength(1);
     await now({});

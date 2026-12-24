@@ -964,6 +964,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       else if (on !== undefined) setModel((m) => T.takenBack(m, on));
       return;
     }
+    // A terminal closed meanwhile has nothing to show.
+    if (view === "terminal" && (agentAsk.tab === undefined || !agentTabs.includes(agentAsk.tab))) { setShownAsks((all) => ({ ...all, [session.id]: { n } })); return; }
     const page = view !== "browser" ? undefined : Object.keys(pages.info).find((id) => pages.info[id]!.url === url && model.tabs.some((t) => t.page === id));
     const what: T.AgentShow = {
       kind: view, ...(page === undefined ? {} : { page }), ...(view === "browser" && url !== undefined ? { address: url } : {}),
