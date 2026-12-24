@@ -402,7 +402,7 @@ function DevicesPage({ props }: { props: SettingsModalProps }) {
         }
         const other = door?.environments.find((e) => e.computer === d.name && !e.self);
         return (
-          <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], ...(d.apps ?? []).map((a) => a === "moss" ? "MOSS" : "MOSS Code"), d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words)), notes[d.id] ?? ""].filter(Boolean).join(" · ")}>
+          <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={d.main && passing ? S.transferMainTo : [S.kind[d.kind], ...(d.apps ?? []).map((a) => a === "moss" ? "MOSS" : "MOSS Code"), d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words)), notes[d.id] ?? ""].filter(Boolean).join(" · ")}>
             {renaming === d.id ? <RenameField name={d.name} onKeep={(name) => rename(d, name)} onCancel={() => setRenaming(undefined)} /> : d.main && passing ? (
               <span className="cl-settings__control" role="group" aria-label={S.transferMainTo} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setPassing(false); } }}>
                 {others.map((x, i) => (

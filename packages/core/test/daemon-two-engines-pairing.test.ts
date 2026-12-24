@@ -164,3 +164,32 @@ test("the relay choice: n0's public relays until chosen, kept in the settings, r
   expect(await ok(again, "device.relay.set", { mode: "off" })).toEqual({ mode: "off" });
   expect(await ok(again, "device.relay.set", { mode: "n0" })).toEqual({ mode: "n0" });
 });
+
+test("a third engine paired with one is one of all three: every list has them with no card on the one that wasn't asked, it is linked with it, and one that leaves is off every list", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-dv-group-")));
+  const net = new MemoryNetwork();
+  const [a, b, c] = [await engine(root, "Studio", net), await engine(root, "Laptop", net), await engine(root, "Server", net)];
+  const pair = async (host: Engine, joiner: Engine): Promise<void> => {
+    const begun = await ok<{ pairingId: string; qr: string }>(host, "device.pair.begin", {});
+    await ok(joiner, "device.pair.join", { code: begun.qr });
+    const broker = host.daemon.mossParts.broker()!;
+    await until("the host's card", async () => broker.cards().length === 1);
+    await approve(host, broker.cards()[0]!.id);
+    await until("the host's card answered", async () => broker.cards().length === 0);
+  };
+  const names = async (e: Engine): Promise<string> => (await ok<Devices>(e, "device.list", {})).devices.map((d) => d.name).sort().join(",");
+  await pair(a, b);
+  await until("two on both lists", async () => (await names(a)) === "Laptop,Studio" && (await names(b)) === "Laptop,Studio");
+  await pair(a, c);
+  for (const e of [a, b, c]) await until("all three on each list", async () => (await names(e)) === "Laptop,Server,Studio");
+  expect(b.daemon.mossParts.broker()!.cards()).toEqual([]);
+  expect(c.daemon.mossParts.broker()!.cards()).toEqual([]);
+  await until("Laptop linked with Server", async () => (await ok<{ devices: { name: string; online: boolean }[] }>(b, "device.list", {})).devices.find((d) => d.name === "Server")!.online);
+
+  const leaving = await ok<{ applied: boolean; card?: string }>(b, "device.leave", {});
+  expect(leaving.applied).toBe(false);
+  expect(await names(b)).toBe("Laptop,Server,Studio");
+  await approve(b, leaving.card!);
+  await until("Laptop alone", async () => (await names(b)) === "Laptop");
+  for (const e of [a, c]) await until("Laptop off the others' lists", async () => (await names(e)) === "Server,Studio");
+});
