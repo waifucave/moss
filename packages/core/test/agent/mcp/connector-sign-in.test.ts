@@ -43,7 +43,7 @@ async function until<T>(what: string, f: () => T | undefined | Promise<T | undef
 }
 
 /** `open`: this many methods answer without a bearer (a connector that lets anybody say hello). `key`: the only bearer it takes. */
-async function world(o: { as?: FixtureAsOptions; headers?: Record<string, string>; open?: readonly string[]; key?: string; addedFrom?: string; current?: CurrentServer } = {}) {
+async function world(o: { as?: FixtureAsOptions; headers?: Record<string, string>; open?: readonly string[]; key?: string; addedFrom?: string; current?: CurrentServer; /** The kept sign-ins can't be read. */ unread?: boolean } = {}) {
   const service = startFixtureAs(o.as);
   const requests: { method?: string; auth: string | null }[] = [];
   const here = (s: string) => s.replaceAll(SITE, service.origin).replaceAll(encodeURIComponent(SITE), encodeURIComponent(service.origin)), there = (s: string) => s.replaceAll(service.origin, SITE).replaceAll(encodeURIComponent(service.origin), encodeURIComponent(SITE));
@@ -88,7 +88,9 @@ async function world(o: { as?: FixtureAsOptions; headers?: Record<string, string
   const log = (l: string) => void lines.push(l);
   const events: PluginAuthView[] = [];
   const opened: string[] = [];
-  const store = createMemoryMcpOAuthStore();
+  const kept = createMemoryMcpOAuthStore();
+  let unread = o.unread === true;
+  const store: typeof kept = { ...kept, read: async (account) => { if (unread) throw new Error("the keychain didn't answer"); return kept.read(account); } };
   let mcp: PluginMcp | undefined;
   const signIns: ConnectorSignIns = new ConnectorSignIns({
     doors: () => doors, store, refresh: (r) => refreshMcpOAuthToken({ ...r, fetch: outside as typeof fetch }), nameOf: () => "Notes",
@@ -138,7 +140,7 @@ async function world(o: { as?: FixtureAsOptions; headers?: Record<string, string
   };
   return {
     service, requests, before, lines, events, opened, store, signIns, doors, auth, clock, broker, cards, mcp: mcpNow, registry,
-    told, note: () => note(),
+    told, note: () => note(), readable: (v: boolean) => { unread = !v; },
     tools: () => mcpNow.servers("bot").find((s) => s.plugin === ID)?.tools.map((t) => t.name),
     call: (tool = "whoami") => mcpNow.call({ server: mcpNow.servers("bot").find((s) => s.plugin === ID)?.server ?? "notes-tools-notes", tool, input: {}, as: BOT, session: "b_alpha" } as never),
     /** The person's browser: the sign-in page says yes. */
@@ -241,6 +243,23 @@ describe("a connector that asks for a sign-in", () => {
     expect((await w.auth.list(ID))[0]!.state).toBe("signed-out");
     await w.signedIn();
     await until("a call answers", async () => ((await w.call().catch(() => undefined))?.content[0] as { text?: string } | undefined)?.text === "PONG-ok-read" ? true : undefined);
+  }, 60_000);
+
+  test("where the kept sign-ins can't be read, one that needs none is listed and used as ever; one that needs one says so, and nobody is asked to sign in again", async () => {
+    const open = await world({ open: ["initialize", "notifications/initialized", "tools/list"], unread: true });
+    expect(open.tools()).toEqual(["whoami"]);
+    await expect(open.call()).rejects.toThrow("Notes's sign-in couldn't be read just now. Try again later.");
+    expect(await open.auth.list(ID)).toEqual([]);
+    open.readable(true);
+    await open.signedIn();
+    await until("a call answers", async () => ((await open.call().catch(() => undefined))?.content[0] as { text?: string } | undefined)?.text === "PONG-ok-read" ? true : undefined);
+    open.readable(false);
+    await expect(open.call()).rejects.toThrow("couldn't be read just now");
+    expect(open.signIns.waitingOf(ID)).toEqual([]);
+    open.readable(true);
+    expect((await open.call()).content).toEqual([{ type: "text", text: "PONG-ok-read" }]);
+    const key = await world({ headers: { Authorization: "Bearer dummy-key" }, key: "Bearer dummy-key", unread: true });
+    expect((await key.call()).content).toEqual([{ type: "text", text: "by key" }]);
   }, 60_000);
 
   test("one that takes a plain key goes on as it was: no sign-in, and a wrong key is said to be one", async () => {

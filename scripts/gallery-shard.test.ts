@@ -12,16 +12,18 @@ describe("the shell gallery's shards (MOSS_GALLERY_SHARD=i/n)", () => {
     for (const bad of ["0/4", "5/4", "1/0", "2", "a/b", "1/2/3", "-1/2", " 1/2"]) expect(() => parseShard(bad)).toThrow();
   });
 
-  test("every (theme, story) pair lands in exactly one shard, for n = 1..4 and any number of stories", () => {
+  test("every (theme, story) pair lands in exactly one shard, for n = 1..12 and any number of stories", () => {
     for (const stories of [0, 1, 2, 3, 7, 10, 143, 383, 384, 385]) {
       const pairs = ["light", "dark"].flatMap((theme, t) => Array.from({ length: stories }, (_, k) => ({ theme, story: k, position: t * stories + k })));
-      for (let n = 1; n <= 4; n++) {
+      for (let n = 1; n <= 12; n++) {
         const owners = pairs.map((p) => Array.from({ length: n }, (_, i) => i + 1).filter((i) => ownsPosition({ index: i, count: n }, p.position)));
         expect(owners.every((o) => o.length === 1)).toBe(true);
         if (n === 1) expect(owners.every((o) => o[0] === 1)).toBe(true);
-        // The shares are as even as the list allows: they differ by at most one pair.
-        const sizes = Array.from({ length: n }, (_, i) => owners.filter((o) => o[0] === i + 1).length);
-        expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
+        // The shares are as even as the list allows: they differ by at most one pair. Leg 1 draws two more galleries, so its share is half as large.
+        const [first, ...others] = Array.from({ length: n }, (_, i) => owners.filter((o) => o[0] === i + 1).length);
+        if (n === 1) continue;
+        expect(Math.max(...others) - Math.min(...others)).toBeLessThanOrEqual(1);
+        expect(Math.abs(first! * 2 - others[0]!)).toBeLessThanOrEqual(2);
       }
     }
   });

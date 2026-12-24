@@ -38,7 +38,7 @@ async function engine(server: CurrentServer, o: { home?: string; kind?: string; 
   const lines: string[] = [], told: Record<string, any>[] = [], events: Record<string, any>[] = [], running = new Map<string, any>(), ended: string[] = [], pages: string[] = [];
   const cards: { req: any; answered: (d: any) => void }[] = [];
   const open = new Map<string, any>();
-  let alive = o.session !== false, here = true;
+  let alive = o.session !== false, here = true, up = true;
   const watchers = new Set<(v: { id: string; status: string }) => void>();
   const host = {
     get: (id: string) => (alive && id === "b_alpha" ? { id, kind: o.kind ?? "bot", bot: "alpha", status: "idle" } : undefined), list: () => (alive ? [{ id: "b_alpha" }] : []),
@@ -51,7 +51,7 @@ async function engine(server: CurrentServer, o: { home?: string; kind?: string; 
   const introduced: { pluginId: string; server: string; info: unknown }[] = [];
   const file = join(home, "run", "connector-tasks.json");
   const tasks = new ConnectorTasks({
-    file, now: o.now ?? Date.now, host: () => host as never, nameOf: () => "Notes", log: (l) => void lines.push(l), ask: (q) => mcp!.askAbout(q),
+    file, now: o.now ?? Date.now, host: () => (up ? host as never : undefined), nameOf: () => "Notes", log: (l) => void lines.push(l), ask: (q) => mcp!.askAbout(q),
     card: (req, answered) => `card_${cards.push({ req, answered })}`, withdraw: () => {}, openPage: async (_s, url) => void pages.push(url),
   });
   const http = new HttpMcpOpener({ registry, settings: () => ({ account: {}, device: {} }), secrets: () => ({ get: async () => null }), fetch: pinnedFetch(), localFetch: pinnedFetch({}, { localNames: true }), log: (l) => void lines.push(l) });
@@ -61,7 +61,7 @@ async function engine(server: CurrentServer, o: { home?: string; kind?: string; 
   ends.push(close);
   await client.refresh();
   return {
-    introduced, home, file, tasks, mcp: client, lines, told, events, running, ended, pages, cards, open, close, gone: () => { alive = false; }, away: (v: boolean) => { here = !v; }, stopped: () => watchers.forEach((fn) => fn({ id: "b_alpha", status: "stopped" })),
+    introduced, home, file, tasks, mcp: client, lines, told, events, running, ended, pages, cards, open, close, gone: () => { alive = false; }, away: (v: boolean) => { here = !v; }, down: (v: boolean) => { up = !v; }, stopped: () => watchers.forEach((fn) => fn({ id: "b_alpha", status: "stopped" })),
     tools: () => client.servers("bot")[0]?.tools.map((t) => t.name),
     call: async (tool: string, input: Record<string, unknown> = {}) => (await client.call({ server: "notes-tools-notes", tool, input, as, session: "b_alpha" } as never)).content.map((c) => (c as { text?: string }).text).join("\n"),
     kept: () => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as { v: number; tasks: Record<string, unknown>[] } : { v: 1, tasks: [] }),
@@ -155,6 +155,20 @@ describe("a call the server answers with a task", () => {
     s.tasks.set(only(s), { status: "completed", result: { content: [{ type: "text", text: "Done meanwhile." }] } });
     expect((await until("the end", () => second.told[0])).text).toBe("Notes: Done meanwhile.");
     await until("let go", () => second.kept().tasks.length === 0);
+  });
+
+  test("the work goes on while the sessions aren't up", async () => {
+    const s = serve();
+    const e = await engine(s);
+    await e.call("slow");
+    const looks = () => s.seen.filter((q) => q.method === "tasks/get").length;
+    await until("a look", () => looks() > 0);
+    e.down(true);
+    await Bun.sleep(1_500);
+    expect([s.cancelled, e.kept().tasks.length]).toEqual([[], 1]);
+    e.down(false);
+    const before = looks();
+    await until("looked at again", () => looks() > before);
   });
 
   test("a session deleted meanwhile: the server is asked to stop, and nothing is kept", async () => {

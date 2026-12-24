@@ -166,7 +166,8 @@ export class ConnectorSignIns {
   }
 
   async #token(k: Known): Promise<string | undefined> {
-    const record = await this.#read(k);
+    // Where the kept sign-ins can't be read it is asked without one: most servers need none, and one that does says so (`#refused`).
+    const record = await this.#read(k).catch(() => undefined);
     if (record === undefined) return undefined;
     const left = record.expiresAt === undefined ? Infinity : record.expiresAt - (this.#o.now ?? Date.now)();
     // The margin is a reason to renew early, so only where it can be renewed.
@@ -180,7 +181,15 @@ export class ConnectorSignIns {
   }
 
   async #refused(k: Known, used: string | undefined, challenge: string | null, ownHeaders: boolean): Promise<{ retry: true } | { retry: false; why: string } | undefined> {
-    const record = await this.#read(k);
+    // Its own key was refused: only a server that names a sign-in is offered one.
+    const keyOnly = ownHeaders && !/^\s*bearer\b/i.test(challenge ?? "");
+    let record: McpOAuthTokenRecord | undefined;
+    try {
+      record = await this.#read(k);
+    } catch {
+      // There may be one: it is never asked for anew because it couldn't be read.
+      return keyOnly ? undefined : { retry: false, why: `${this.#o.nameOf(k.pluginId)}'s sign-in couldn't be read just now. Try again later.` };
+    }
     if (record !== undefined && used !== undefined) {
       // Another request, or another environment, has renewed it meanwhile.
       if (record.accessToken !== used) return { retry: true };
@@ -189,14 +198,13 @@ export class ConnectorSignIns {
       return { retry: false, why: next === "sign-in" ? this.#waiting(k, "again") : `${this.#o.nameOf(k.pluginId)}'s sign-in couldn't be renewed just now. Try again later.` };
     }
     if (record !== undefined) return { retry: true };
-    // Its own key was refused: only a server that names a sign-in is offered one.
-    if (ownHeaders && !/^\s*bearer\b/i.test(challenge ?? "")) return undefined;
+    if (keyOnly) return undefined;
     return { retry: false, why: this.#waiting(k, k.waits ?? "sign-in") };
   }
 
   async #scopeMissing(k: Known, challenge: string | null): Promise<string | undefined> {
     if (challengeParam(challenge, "error") !== "insufficient_scope") return undefined;
-    const record = await this.#read(k);
+    const record = await this.#read(k).catch(() => undefined);
     if (record === undefined) return undefined;
     const scope = challengeParam(challenge, "scope");
     // Kept for the next sign-in, which asks for it.

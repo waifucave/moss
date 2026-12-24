@@ -75,6 +75,9 @@ public struct AppLaunch {
             case "projects": l.scenario = .projects
             case "deviceAway": l.scenario = .deviceAway
             case "sideChats", "sideChatOpen": l.scenario = .sideChats; l.sideChat = args[i + 1] == "sideChatOpen" ? "side2" : nil
+            case "chats": l.scenario = .chats
+            case "newReplies": l.scenario = .newReplies
+            case "newRepliesDone": l.scenario = .newRepliesDone
             case "messageBox": l.scenario = .messageBox
             case "longNames": l.scenario = .longNames
             case "composerControls": l.scenario = .composerControls
@@ -181,7 +184,7 @@ enum Fake {
     static var computerName: String { SampleData.computerName }
     static var phoneName: String { SampleData.phoneName }
     static var bots: [Bot] { SampleData.bots + SampleData.longNameBots }
-    static var sessions: [SessionRow] { SampleData.sessions + SampleData.longNameSessions + SampleData.manySessions(60) }
+    static var sessions: [SessionRow] { SampleData.sessions + SampleData.chats + SampleData.longNameSessions + SampleData.manySessions(60) }
     #else
     static func client(_ l: AppLaunch) -> any EngineClient { NoEngineClient() }
     static var pinned: [String] { [] }
@@ -626,7 +629,11 @@ public struct MossCodeRoot: View {
         if launch.screen == .canvas { _tab = State(initialValue: .canvas) }
         _sidebarOpen = State(initialValue: launch.screen == .sessions || launch.sidebar)
         _hostsRail = State(initialValue: HostsRailModel(client: c))
-        if [.session, .barIcons, .barEdit].contains(launch.screen), let s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) {
+        if [.session, .barIcons, .barEdit].contains(launch.screen), var s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) {
+            #if DEBUG
+            // As the list gives it: how far the person has seen it.
+            if [FakeEngineClient.Scenario.newReplies, .newRepliesDone].contains(launch.scenario) { s.seen = SampleData.newRepliesSeen }
+            #endif
             _path = State(initialValue: [s])
             tabBar.show(s.id)
         }

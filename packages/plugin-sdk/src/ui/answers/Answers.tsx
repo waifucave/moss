@@ -8,12 +8,17 @@ export function Answers({ lead, children, className }: { lead?: ReactNode; child
   return <div className={`cl-answers${className === undefined ? "" : ` ${className}`}`}>{lead}<span className="cl-answers__row">{children}</span></div>;
 }
 
+/** The Return key's sign: on the caps, and where Return takes a row. */
+export function ReturnMark({ size = 10 }: { size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth={size > 12 ? 0.8 : 1.1} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8.6 1.8v2.4a1.6 1.6 0 0 1-1.6 1.6H1.6M3.7 3.6 1.5 5.8l2.2 2.2" /></svg>;
+}
+
 /** The key's caps, as marks: a reader hears the shortcut from the button itself. */
 export function AnswerCaps() {
   return (
     <span className="cl-answer__caps" aria-hidden="true">
       <kbd>{onMac() ? "⌘" : "Ctrl"}</kbd>
-      <kbd><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round"><path d="M8.6 1.8v2.4a1.6 1.6 0 0 1-1.6 1.6H1.6M3.7 3.6 1.5 5.8l2.2 2.2" /></svg></kbd>
+      <kbd><ReturnMark /></kbd>
     </span>
   );
 }

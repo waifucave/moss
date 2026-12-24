@@ -8,7 +8,8 @@
 //   `GROUP_COLS` columns wide (a session and its children) and takes up to `GROUP_ROWS` rows of bands; the next band
 //   then opens a new group to the right. Thirty sessions are four groups side by side, not one column thirty tall.
 // * A block the person dragged sits where they put it (`moved`); its slot stays reserved, and nothing new is placed
-//   over where it now is.
+//   over where it now is. Dropped on another block it goes to the nearest free place beside it (`nearestFree`): a block
+//   that lies under another can't be pressed.
 import type { BlockType } from "./model";
 
 export const SIZE: Readonly<Record<BlockType, { w: number; h: number }>> = {
@@ -171,4 +172,38 @@ export function fitOpenCard(natural: number, closedH: number, room: Pick<OpenRoo
   if (natural <= below) return { shift: 0, maxH: Math.max(natural, closedH) };
   const shift = Math.min(natural - below, room.up);
   return { shift, maxH: Math.max(closedH, below + shift) };
+}
+
+/** The place nearest to `want` where it lies on none of `others`: its own when it is free, else a gap past an edge of one of them. */
+export function nearestFree(want: Rect, others: readonly Rect[], gap = GAP): Point {
+  if (!others.some((o) => overlaps(want, o))) return { x: want.x, y: want.y };
+  const xs = [want.x, ...others.flatMap((o) => [o.x - gap - want.w, o.x + o.w + gap])];
+  const ys = [want.y, ...others.flatMap((o) => [o.y - gap - want.h, o.y + o.h + gap])];
+  let best: Point | undefined;
+  let least = Infinity;
+  for (const x of xs) {
+    for (const y of ys) {
+      const far = Math.hypot(x - want.x, y - want.y);
+      if (far >= least || others.some((o) => overlaps({ ...want, x, y }, o, gap))) continue;
+      best = { x, y };
+      least = far;
+    }
+  }
+  // Past the outermost edge there is always room.
+  return best!;
+}
+
+/** `rects` with no block on another: one the person placed (`placed`) that lies on another gives way to the nearest free place, in the
+ *  order given; the slots stay. A place is chosen free as a block is dropped, so this is for one that stopped being free since (a
+ *  session that came back, a place from before). */
+export function settle(rects: ReadonlyMap<string, Rect>, placed: ReadonlySet<string>): Map<string, Rect> {
+  const out = new Map(rects);
+  const firm = [...rects].filter(([id]) => !placed.has(id)).map(([, r]) => r);
+  for (const [id, r] of rects) {
+    if (!placed.has(id)) continue;
+    const at = { ...r, ...nearestFree(r, firm) };
+    out.set(id, at);
+    firm.push(at);
+  }
+  return out;
 }

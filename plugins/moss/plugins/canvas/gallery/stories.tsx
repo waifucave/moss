@@ -2,6 +2,7 @@
 // spine's `playSessionScene` plays SAMPLE_SESSION_SCENE into (or thirty sessions, or none). A story starts the scene at a
 // moment (`at`: every step up to it at once) and plays the rest on real timers, so a picture taken a little later catches
 // what moves. `initial` opens a block or the + panel for a picture.
+import { ProjectsSample } from "./projects";
 import { useMemo, useState, type ReactNode } from "react";
 import { SAMPLE_SESSION_SCENE, type SessionSceneStep } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { fakeCore, playSessionScene, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
@@ -234,7 +235,7 @@ const projectScene: SessionSceneStep[] = ["Storefront", "Checkout", "Inventory"]
 }));
 export const STORIES: Story[] = [
   { id: "project", title: "A project and its sessions", render: () => <World scene={projectScene} at={100} live={false} /> },
-  { id: "project-new", title: "Start a project", render: () => <World scene={projectScene} at={100} live={false} initial={{ panel: true, project: true }} /> },
+  { id: "projects", title: "The Projects page", render: () => <div style={{ height: 640 }}><ProjectsSample at="page" /></div> },
   { id: "scene", title: "The sample scene, live", notes: "SAMPLE_SESSION_SCENE played on real timers. Press Replay to watch it again.", render: () => <Live /> },
   {
     id: "shard-moods",

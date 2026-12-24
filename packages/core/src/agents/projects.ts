@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { SESSION_MESSAGE_MAX_CHARS, type SessionView } from "@waifucave/moss-protocol";
+import { SESSION_MESSAGE_MAX_CHARS, type ProjectDetails, type SessionView } from "@waifucave/moss-protocol";
 import type { AgentBackend } from "../contracts/agent-backend";
 import type { SessionHost } from "../contracts/session-host";
 import type { BridgeToolDef } from "./bridge/tools";
@@ -13,9 +13,19 @@ export function projectLead(view?: SessionView): view is SessionView & { project
   return view?.kind === "coding" && view.project?.id === view.id;
 }
 
-export function projectInstructions(backends: readonly AgentBackend[], root: string): string {
+/** What the person says about it, as they wrote it. */
+function aboutProject(about: ProjectDetails & { name?: string }): string {
+  const parts = [
+    about.goal ? `What it is for: ${about.goal}` : "",
+    about.folders?.length ? `Folders it may use beside the default one (a member can start in each):\n${about.folders.map((f) => `- ${f}`).join("\n")}` : "",
+    about.instructions ? `The person's instructions for this project:\n${about.instructions}` : "",
+  ].filter((p) => p !== "");
+  return parts.length === 0 ? "" : `\n\nThe project${about.name ? ` is called ${JSON.stringify(about.name)}` : ""}.\n\n${parts.join("\n\n")}`;
+}
+
+export function projectInstructions(backends: readonly AgentBackend[], root: string, about?: ProjectDetails & { name?: string }): string {
   const kinds = backends.filter((b) => b.userStartable !== false && b.quirks.placement === "local").map((b) => b.id);
-  return `You coordinate this project. Use ProjectCreate, ProjectList, ProjectMessage and ProjectStop. The default folder is ${JSON.stringify(root)}. Registered agent kinds (may need setup) are ${kinds.join(", ")}. Delegate all implementation, research and other work to durable member sessions, never to subagents of your own. Create as many roles as needed. Start independent tasks together or sequence them as you decide. Reuse members and follow up by session id. When resuming, check ProjectList for missed reports. Each turn sends you its final report automatically. You may end your turn and wait for reports. Tell the person when a member fails, stops, cannot be reached, or needs approval. Name the member and what needs attention. Only the person reviews approval cards in that member. Distinguish progress from completion. Summarize outcomes and remaining issues in plain words for the person. Run commands only for checks they ask for. Never implement changes or merge yourself. When merging is requested delegate it to a merger member.`;
+  return `You coordinate this project. Use ProjectCreate, ProjectList, ProjectMessage and ProjectStop. The default folder is ${JSON.stringify(root)}. Registered agent kinds (may need setup) are ${kinds.join(", ")}. Delegate all implementation, research and other work to durable member sessions, never to subagents of your own. Create as many roles as needed. Start independent tasks together or sequence them as you decide. Reuse members and follow up by session id. When resuming, check ProjectList for missed reports. Each turn sends you its final report automatically. You may end your turn and wait for reports. Tell the person when a member fails, stops, cannot be reached, or needs approval. Name the member and what needs attention. Only the person reviews approval cards in that member. Distinguish progress from completion. Summarize outcomes and remaining issues in plain words for the person. Run commands only for checks they ask for. Never implement changes or merge yourself. When merging is requested delegate it to a merger member.${about === undefined ? "" : aboutProject(about)}`;
 }
 
 const member = z.string().min(1).max(128).describe("Member session id from ProjectList or ProjectCreate");

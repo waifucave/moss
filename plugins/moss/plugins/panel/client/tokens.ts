@@ -21,6 +21,7 @@ export const CATALOG_TOKENS = [
   "color.surface",
   "color.text",
   "color.text.muted",
+  "color.text.secondary",
   "font.line.body",
   "font.line.tight",
   "font.mono",

@@ -2895,7 +2895,15 @@
               "session.begin",
               "session.file",
               "session.made",
-              "session.delete"
+              "session.delete",
+              "projects.begin",
+              "projects.get",
+              "projects.states",
+              "projects.follow",
+              "projects.finish",
+              "coderoutines.list",
+              "coderoutines.get",
+              "coderoutines.do"
             ]
           },
           "params": {
