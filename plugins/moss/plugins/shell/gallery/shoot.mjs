@@ -606,6 +606,9 @@ async function checkBarBacking(page, id, keep) {
 const BAR_TRACE = 20;
 /** The most that change may step between two pixels side by side, of 255. */
 const BAR_STEP = 3;
+/** How many windows' bars are read at once. Two keep a runner's four processors nearly busy (87%); three fill them and take as long, and a
+ *  picture may then not come in time. */
+const BARS_AT_ONCE = 2;
 
 /** The sealed frames of a screen's waiting card are drawn as the app draws them (its tokens and stylesheet: `sealed-look.ts`, which the test layer's
  *  frames now use): a field frame is as tall as its words (a line's height, `LINE`, times its lines, one more of slack), and a button frame shows a button
@@ -1418,8 +1421,12 @@ if (bars.length > 0) {
   const barsFrom = Date.now();
   /** The appearances in which the bar without its blur was seen to fail the check, as it must. */
   const seen = new Set();
-  for (const theme of themes) {
-    for (const [, id] of bars.filter(([t]) => t === theme)) {
+  // Several at a time: each window has a page and a drawing process of its own and waits for its own pictures to stand still, so what is drawn
+  // beside it can't change what is read. (One after another this pass was more than half of a leg.)
+  const waiting = [...bars];
+  const reader = async () => {
+    for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
+      const [theme, id] = next;
       const graphics = await chromium.launch(drawing);
       try {
         const real = await alone(graphics, theme, id);
@@ -1458,6 +1465,9 @@ if (bars.length > 0) {
         await graphics.close();
       }
     }
+  };
+  await Promise.all(Array.from({ length: BARS_AT_ONCE }, reader));
+  for (const theme of themes) {
     if (!seen.has(theme) && bars.some(([t]) => t === theme)) problems.push(`${theme}: no window showed the line under its bar, so the bar's check proved nothing`);
   }
   console.log(`the bar's pass: ${bars.length} windows in ${((Date.now() - barsFrom) / 60000).toFixed(1)} minutes`);
