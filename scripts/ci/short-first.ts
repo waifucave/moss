@@ -43,7 +43,7 @@ export const SENSITIVE: Readonly<Record<string, readonly Pattern[]>> = {
 export const sensitiveParts = (changed: readonly string[] | undefined): string[] => Object.entries(SENSITIVE)
   .filter(([, paths]) => changed === undefined || changed.some((f) => paths.some((p) => (/[/-]$/.test(p) ? f.startsWith(p) : f === p)))).map(([name]) => name);
 
-export interface Job { name: string; status: string; conclusion: string | null; started_at: string | null; completed_at: string | null; html_url?: string }
+export interface Job { name: string; status: string; conclusion: string | null; created_at: string; started_at: string | null; completed_at: string | null; html_url?: string }
 export type Typical = Readonly<Record<string, number>>;
 export const readTypical = (): Typical => (JSON.parse(readFileSync(TYPICAL_FILE, "utf8")) as { minutes: Typical }).minutes;
 
@@ -59,6 +59,8 @@ export function typicalOf(rows: string): Typical {
   return Object.fromEntries([...all].map(([n, v]) => [n, middle(v)] as const).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
+/** How long ago the run began its jobs, by the first of them: with the wait for a machine, which is what a person waits. */
+export const since = (jobs: readonly Job[], now: Date): number => (jobs.length === 0 ? 0 : (now.getTime() - Math.min(...jobs.map((j) => Date.parse(j.created_at)))) / 60_000);
 const minutesOf = (j: Job, now: Date): number => (j.started_at === null ? 0 : ((j.completed_at === null ? now.getTime() : Date.parse(j.completed_at)) - Date.parse(j.started_at)) / 60_000);
 /** Whether a job's name with its leg is typically short; undefined: never measured. */
 export function isShort(name: string, typical: Typical): boolean | undefined {
@@ -98,18 +100,19 @@ export const LOOK_EVERY_MS = 60_000;
 export function watch(d: Doors, a: { typical: Typical; minutes: number }): { verdict: Verdict; minutes: number } {
   const began = d.now().getTime(), told = new Set<string>();
   // GitHub lists a run's jobs a little after they may start: two looks have to agree that none is open.
-  let verdict: Verdict = { passed: [], red: [], open: [], long: [], through: false }, agreed = 0;
+  let verdict: Verdict = { passed: [], red: [], open: [], long: [], through: false }, agreed = 0, age = 0;
   for (;;) {
     let jobs: Job[] | undefined;
     try { jobs = d.jobs(); } catch (e) { d.say(`GitHub didn't answer (${(e as Error).message.split("\n")[0]}); asked again`); }
     const minutes = (d.now().getTime() - began) / 60_000;
     if (jobs !== undefined) {
       verdict = judge(jobs, a.typical, d.now());
+      age = since(jobs, d.now());
       for (const j of verdict.red) if (!told.has(j.name)) { told.add(j.name); d.say(`::error title=short tests::${j.name} is red (${j.conclusion}) ${j.html_url ?? ""}`); }
       agreed = verdict.through && verdict.passed.length + verdict.red.length > 0 ? agreed + 1 : 0;
-      if (agreed >= 2) return { verdict, minutes };
+      if (agreed >= 2) return { verdict, minutes: age };
     }
-    if (minutes >= a.minutes) return { verdict: { ...verdict, through: false }, minutes };
+    if (minutes >= a.minutes) return { verdict: { ...verdict, through: false }, minutes: age };
     d.sleep(LOOK_EVERY_MS);
   }
 }
@@ -125,7 +128,7 @@ if (import.meta.main) {
   }
   const repo = flag("--repo"), run = flag("--run");
   if (repo === "" || run === "") { console.error("usage: short-first.ts --repo owner/name --run <id> [--wait <minutes>], or --rows <file.tsv> [--write-table]"); process.exit(2); }
-  const jobs = (): Job[] => execFileSync("gh", ["api", "--paginate", `repos/${repo}/actions/runs/${run}/jobs?per_page=50`, "--jq", ".jobs[] | {name, status, conclusion, started_at, completed_at, html_url}"],
+  const jobs = (): Job[] => execFileSync("gh", ["api", "--paginate", `repos/${repo}/actions/runs/${run}/jobs?per_page=50`, "--jq", ".jobs[] | {name, status, conclusion, created_at, started_at, completed_at, html_url}"],
     { encoding: "utf8", maxBuffer: 1 << 26, timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] }).split("\n").filter((l) => l.trim() !== "").map((l) => JSON.parse(l) as Job);
   const typical = readTypical(), wait = Number(flag("--wait") || "0");
   let verdict: Verdict, minutes: number;
@@ -133,7 +136,7 @@ if (import.meta.main) {
   else {
     const all = jobs(), now = new Date();
     verdict = judge(all, typical, now);
-    minutes = Math.max(0, ...all.filter((j) => j.started_at !== null && j.conclusion !== "skipped").map((j) => (now.getTime() - Date.parse(j.started_at!)) / 60_000));
+    minutes = since(all, now);
   }
   const lines = said(verdict, minutes), but = process.env["LONG_TOO"] ?? "";
   if (but !== "") lines.push(`not enough alone: this change touches ${but}, so its long tests come before it goes in`);

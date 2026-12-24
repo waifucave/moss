@@ -12,7 +12,7 @@ const root = join(import.meta.dir, "..", "..");
 const T0 = Date.parse("2026-12-24T12:00:00Z");
 const at = (min: number): string => new Date(T0 + min * 60_000).toISOString();
 const job = (name: string, from: number | null, to: number | null, conclusion: string | null = to === null ? null : "success"): Job =>
-  ({ name, status: to !== null ? "completed" : from === null ? "queued" : "in_progress", conclusion, started_at: from === null ? null : at(from), completed_at: to === null ? null : at(to) });
+  ({ name, status: to !== null ? "completed" : from === null ? "queued" : "in_progress", conclusion, created_at: at(-4), started_at: from === null ? null : at(from), completed_at: to === null ? null : at(to) });
 const TYPICAL = { quick: 3, other: 14.9, long: 15, slow: 40 };
 
 describe("what is short", () => {
@@ -62,11 +62,11 @@ test("the watcher looks once a minute, says a red one when it sees it, once, and
   let i = 0;
   const d: Doors = { now: () => new Date(T0 + i * 60_000), sleep: () => { i++; }, say: (l) => { lines.push(l); }, jobs: () => { const l = looks[Math.min(i, looks.length - 1)]!; if (l instanceof Error) throw l; return l; } };
   const r = watch(d, { typical: TYPICAL, minutes: 50 });
-  expect([r.minutes, r.verdict.through, r.verdict.red.map((j) => j.name)]).toEqual([5, true, ["quick"]]);
+  expect([r.minutes, r.verdict.through, r.verdict.red.map((j) => j.name)]).toEqual([9, true, ["quick"]]); // (with the four minutes before the watcher had a machine)
   expect(lines.filter((l) => l.includes("quick is red"))).toHaveLength(1);
   i = 0;
   const late = watch({ ...d, jobs: () => [job("quick", 0, null)] }, { typical: TYPICAL, minutes: 10 });
-  expect([late.minutes, late.verdict.through, late.verdict.open.length]).toEqual([10, false, 1]);
+  expect([late.minutes, late.verdict.through, late.verdict.open.length]).toEqual([14, false, 1]);
 });
 
 describe("the parts whose long tests come before a change goes in", () => {
