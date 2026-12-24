@@ -167,7 +167,6 @@ export const S = {
   projectFoldersHelp: "The main agent works in the first folder. The others are for its sessions, which can also run on your other environments.",
   projectRoot: "The main agent's folder",
   mainFolder: "Main",
-  addFolder: "Add a folder",
   leaveOut: (name: string) => `Leave out ${name}`,
   takeFolder: (name: string) => `Take ${name}`,
   projectTold: "Instructions",

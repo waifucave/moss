@@ -4,13 +4,15 @@
 import type { SessionView } from "./views";
 
 type Of = Pick<SessionView, "id" | "chat">;
+/** What of a session tells its chat's versions apart. */
+export type VersionOf = Pick<SessionView, "id" | "chat" | "title" | "updatedAt" | "needsYou">;
 
 /** What a chat's versions have in common; a session's own id otherwise. */
 export const chatOf = (s: Of): string => s.chat?.version?.root ?? s.id;
 
 /** The sessions with one of each chat's versions: the one shown, else one that waits for the person, else the one last spoken in. A version
  *  that has no name yet has the chat's. */
-export function oneOfEach<T extends Pick<SessionView, "id" | "chat" | "title" | "updatedAt" | "needsYou">>(sessions: readonly T[], shown?: string): T[] {
+export function oneOfEach<T extends VersionOf>(sessions: readonly T[], shown?: string): T[] {
   const all = new Map<string, T[]>();
   for (const s of sessions) { const of = chatOf(s), has = all.get(of); if (has === undefined) all.set(of, [s]); else has.push(s); }
   const waits = (s: T): boolean => (s.needsYou?.cards ?? 0) + (s.needsYou?.questions ?? 0) > 0;
