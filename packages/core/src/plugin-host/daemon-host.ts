@@ -61,6 +61,7 @@ import { declaredDownloadNames, downloadsApi, hostProgramsPicksViaFiles, hostRun
 import { thisPlatform } from "../registry/core";
 import type { VerifiedFiles } from "./runtime";
 import { hostProcessLaunch, spawnHostProcess, type HostProcessLaunch } from "./launch";
+import { START_RANK, type StartLine } from "./start-line";
 import type { RpcPeer } from "./link";
 
 /** The environment variables a plugin-host process gets from the daemon's. */
@@ -268,6 +269,8 @@ export interface StartPluginHostOptions {
    *  while the main is offline (the bots' `MainComputer`). Absent: this computer is its own main (a lone computer).
    *  `"later"`: not known yet, so such a host half waits for `setMain`. */
   main?: MainHere | "later";
+  /** The line plugins start in by themselves (start-line.ts); without it a service starts at once. */
+  starts?: Pick<StartLine, "run">;
   /** Test seams: the launch (default: the plugin Bun with the guard) and the environment it starts from. */
   launch?: HostProcessLaunch | (() => Promise<HostProcessLaunch>);
   /** Test seams: how a plugin's helper is started (default: Launch Services) and how its process is looked at. */
@@ -896,7 +899,8 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     if (closed || !startsHere(pluginId) || hostedRecordOf(o.registry, o.home, pluginId, o.bundledDigests) === undefined) return;
     if (host.status(pluginId).state !== "idle") return;
     log(`[plugin-host] ${pluginId}: its host.start says it starts here at once`);
-    void host.ensureStarted(pluginId).catch((err: unknown) => log(`[plugin-host] ${pluginId}: ${(err as Error).message}`));
+    const start = () => host.ensureStarted(pluginId);
+    void (o.starts === undefined ? start() : o.starts.run(`service:${pluginId}`, START_RANK.service, start)).catch((err: unknown) => log(`[plugin-host] ${pluginId}: ${(err as Error).message}`));
   };
   /** This computer stopped being the main: a `main` host half started here is let go (its calls fail), and starts again
    *  only on its next use here. */
