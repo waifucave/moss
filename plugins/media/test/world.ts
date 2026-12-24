@@ -170,6 +170,7 @@ export function disk(initial: Record<string, Uint8Array>) {
     writeBegin: pieced.writeBegin,
     writePiece: pieced.writePiece,
     writeEnd: pieced.writeEnd,
+    move: async (from: string, to: string) => { store.set(to, store.get(from)!); store.delete(from); },
   };
 }
 

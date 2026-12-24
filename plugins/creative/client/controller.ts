@@ -18,6 +18,7 @@ import { systemReader } from "./reader";
 import type { Reads } from "../host/read";
 import { onSaveKey, savesInPage } from "../../../vendor/craft/save-key";
 import { DIFFERENT_DOCUMENT, unsavedReason } from "./identity";
+import { renamedPath } from "../shared/rename";
 
 export interface PanelView {
   /** "checking": the download's status has not answered yet (what the panel shows is the same as for a start, never the button). */
@@ -54,6 +55,7 @@ export interface ControllerOptions {
 export const WRITE_MS = 40_000;
 /** A little longer than the engine gives a page (host/read.ts), so its own words arrive. */
 const READ_WAIT_MS = 190_000;
+const ABOUT_WAIT_MS = 60_000;
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
 
@@ -169,7 +171,7 @@ export class PanelController {
       return this.#channel;
     };
     (globalThis as { mossReader?: unknown }).mossReader = systemReader({
-      about: async () => ((await (await channel()).request({ op: "read-about" })).msg as { reads?: Reads | null }).reads ?? undefined,
+      about: async () => ((await (await channel()).request({ op: "read-about" }, undefined, { timeoutMs: ABOUT_WAIT_MS })).msg as { reads?: Reads | null }).reads ?? undefined,
       read: async (id, picture, language) => {
         const a = (await (await channel()).request({ op: "read-page", id, ...(language !== undefined ? { language } : {}) }, picture, { timeoutMs: READ_WAIT_MS })).msg as { lines?: unknown };
         if (typeof a.lines !== "string") throw new Error("the page could not be read");
@@ -396,6 +398,28 @@ export class PanelController {
 
   answerSheet(yes: boolean): void {
     this.#sheet?.(yes);
+  }
+
+  /** Rename…: the document's own file gets another name, in its folder; what is open stays as it is, unsaved changes too. Only for a file opened from
+   *  MOSS's folders: one picked with Open… or Save as… is known here by its permission only. */
+  async rename(typed: string): Promise<boolean> {
+    return this.#serial(async () => {
+      const t = this.view.target;
+      const ch = this.#channel;
+      if (t?.kind !== "path") return false;
+      try {
+        const to = renamedPath(t.path, typed);
+        if (to === t.path) return true;
+        if (ch === undefined) throw new Error("the Creative plugin isn't connected; try again in a moment");
+        await ch.request({ op: "rename", from: t.path, to }, undefined, { timeoutMs: 30_000 });
+        this.#o.editor.renamed(baseName(to));
+        this.#update({ target: { kind: "path", path: to }, name: baseName(to), note: { text: `Renamed to ${baseName(to)}.` } });
+        return true;
+      } catch (e) {
+        this.#update({ note: { text: `Not renamed: ${message(e)}`, error: true } });
+        return false;
+      }
+    });
   }
 
   async #write(to: Target, bytes: Uint8Array): Promise<void> {

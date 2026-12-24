@@ -52,6 +52,8 @@ export interface EditorLike {
   copy(format: string, name: string, confirm?: boolean, becomes?: boolean): Promise<{ name: string; bytes: Uint8Array }>;
   /** Tells the editor the file was stored under `name` (the shared contract's `saved`). */
   saved(name: string): void;
+  /** The document's file has another name now; what is open, and whether it is saved, stays as it is. */
+  renamed(name: string): void;
   onChange(fn: () => void): () => void;
   /** The canvas it draws on: the Quiet strip asks for what is out of sight, and reads what shows, there. */
   readonly canvas?: HTMLCanvasElement;
@@ -451,6 +453,12 @@ export class Editor implements EditorLike {
     } catch (e) {
       this.#keep(`${was} was left open in ${this.app.title} beside ${name} (${msg(e)})`);
     }
+  }
+
+  renamed(name: string): void {
+    this.name = name;
+    this.#bound?.names.add(nameKey(name));
+    this.#tell();
   }
 
   saved(name: string): void {

@@ -6,7 +6,7 @@ import { aboutSize, appById, appForFile, appForMediaType, baseName, creditOf, ty
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, findBundled, type Bundled, type EditorLike } from "./editor";
 import { appearanceOf, editorTheme, type Appearance } from "./craft-theme";
-import { QuietBar } from "./quiet-bar";
+import { QuietBar, stepNames } from "./quiet-bar";
 
 type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
 
@@ -117,7 +117,10 @@ function QuietStrip({ app, view, ctl, editor, appearance }: { app: OfficeApp; vi
     open: () => ctl.open(),
     save: () => ctl.save(),
     saveAs: () => ctl.saveAs(),
+    rename: (name: string) => ctl.rename(name),
     history: (action: "undo" | "redo") => editor.call("execute", [`edit.${action}`, {}]).catch(() => undefined),
+    steps: async () => stepNames(await editor.call("execute", ["edit.undoHistory", {}])),
+    undoSteps: (count: number) => editor.call("execute", ["edit.undoTo", { count }]).catch(() => undefined),
     about: () => setAbout((v) => !v),
   };
   return (

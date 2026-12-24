@@ -69,6 +69,9 @@ stands off its picture, a page being organized has the ordinary check box, and t
 ordinary card. On the inverse one the bar, its percentage and Cancel had the ordinary surfaces' colours: an empty bar looked full and
 Cancel could not be read.
 
+`libs/patches/0012-signature-paper.patch` (PDF only), in `crates/review/src/ui/signature.rs`: in the dark a signature that is a picture
+lies on paper in its preview, as its ink is black.
+
 ### FigCraft
 
 `figcraft/patches/0001-page-palette.patch` adds `crates/ui-egui/src/moss.rs`. It keeps the host's modifier,
@@ -377,6 +380,8 @@ Documents (`wordcraft/patches/0004-quiet.patch`):
 
 | Was | Is |
 | --- | --- |
+| Quick Access Toolbar | At the end of the bar, once the person puts a command there: a secondary click on it in the cards, or "Tools in the bar" under More |
+| The list beside Undo | A secondary click on Undo in the strip, or holding it |
 | Styles, bold, italic, underline, lists, alignment | The bar; the likely ones also in the bubble at the words |
 | Navigation pane | Outline, the left card |
 | Styles, comments, alt text and the other task panes | The right card |
@@ -390,6 +395,7 @@ Slides (`deckcraft/patches/0004-quiet.patch`):
 | Was | Is |
 | --- | --- |
 | Slides at the left | Slides, the left card |
+| Quick Access Toolbar | At the end of the bar, once the person puts a command there: a secondary click on it in the cards, or "Tools in the bar" under More |
 | Text, shape and picture formatting | The bubble for the likely ones; all of them in the options |
 | Transitions, animations, design | The bar for transitions; a tab each in More |
 | Notes, comments, sorter | The row at the bottom left; More |
@@ -418,6 +424,8 @@ in, lines of words with their boxes back, "stop" at Cancel), and the plugin's ha
 text" not yet. The Scan tab of a signature (a photo that is cleaned) and "Enhance scanned file" work: the first queue is run by its
 owner, one job a pass (`tools/fill_sign/scan.rs`), the second takes one stage of one image a frame (`ScanCleanJob::steps`: read it,
 its edges, its paper, its specks, write it), so the card moves and Cancel takes hold also within one large page.
+The layer's own font, for pages with letters beyond Western European ones, is described (`FontDescriptor`, in
+`crates/engine/src/ocr/layer.rs`): without that macOS finds no word on such a page.
 
 Vector (`vectorcraft/patches/0007-quiet.patch`):
 

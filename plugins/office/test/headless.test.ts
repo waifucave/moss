@@ -34,6 +34,7 @@ function fakeFiles(initial: Record<string, Uint8Array>) {
     writeBegin: async (path: string) => pieced.writeBegin(path),
     writePiece: pieced.writePiece,
     writeEnd: pieced.writeEnd,
+    move: async (from: string, to: string) => { store.set(to, store.get(from)!); store.delete(from); },
     stat: async (path: string): Promise<FileStat | null> => (store.has(path) ? ({ path, type: "file", size: store.get(path)!.length, modifiedAt: 0, executable: false } as FileStat) : null),
     readBytes: async (path: string, o?: { offset?: number; length?: number }) => {
       const b = store.get(path);

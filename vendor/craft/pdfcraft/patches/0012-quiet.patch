@@ -183,6 +183,29 @@ index b2a4717..70f0c0f 100644
  /// Whether an ocrs recogniser has been loaded (from the model files, or by [`install`]).
  fn ocrs_loaded() -> bool {
      ENGINES.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|c| c.ocrs.is_some())
+diff --git a/crates/engine/src/ocr/layer.rs b/crates/engine/src/ocr/layer.rs
+index ec2bac5..f44d82e 100644
+--- a/crates/engine/src/ocr/layer.rs
++++ b/crates/engine/src/ocr/layer.rs
+@@ -91,6 +91,18 @@ pub(crate) fn add_text(doc: &mut Document, page: usize, words: &[PlacedWord]) ->
+         font.set(b"CharProcs".to_vec(), Object::Dict(procs));
+         font.set(b"Resources".to_vec(), Object::Dict(Dict::new()));
+         font.set(b"ToUnicode".to_vec(), Object::Ref(map));
++        // MOSS: macOS (Preview, Spotlight) finds no word in a Type 3 font that isn't described.
++        let mut described = Dict::new();
++        described.set(b"Type".to_vec(), Object::name("FontDescriptor"));
++        described.set(b"FontName".to_vec(), Object::name("PdfCraftOCR"));
++        described.set(b"Flags".to_vec(), Object::Int(4));
++        described.set(b"FontBBox".to_vec(), Object::Array(vec![0.into(), (-200).into(), 1000.into(), 800.into()]));
++        described.set(b"ItalicAngle".to_vec(), Object::Int(0));
++        described.set(b"Ascent".to_vec(), Object::Int(800));
++        described.set(b"Descent".to_vec(), Object::Int(-200));
++        described.set(b"CapHeight".to_vec(), Object::Int(800));
++        described.set(b"StemV".to_vec(), Object::Int(0));
++        font.set(b"FontDescriptor".to_vec(), Object::Ref(doc.add(Object::Dict(described))));
+         fonts.set(name.as_bytes().to_vec(), Object::Ref(doc.add(Object::Dict(font))));
+         names.push(name);
+     }
 diff --git a/crates/engine/src/scan_clean.rs b/crates/engine/src/scan_clean.rs
 index cef7538..acdaa38 100644
 --- a/crates/engine/src/scan_clean.rs
@@ -431,10 +454,10 @@ index cef7538..acdaa38 100644
  
  /// [`Edit::EnhanceScan`]: put the cleaned images in place. Each object must still be an image.
 diff --git a/crates/engine/src/scan_clean/tests.rs b/crates/engine/src/scan_clean/tests.rs
-index e58ab3e..bdfbf1e 100644
+index e58ab3e..0f11fc0 100644
 --- a/crates/engine/src/scan_clean/tests.rs
 +++ b/crates/engine/src/scan_clean/tests.rs
-@@ -461,3 +461,23 @@ fn only_the_chosen_pages_scan_is_cleaned() {
+@@ -461,3 +461,43 @@ fn only_the_chosen_pages_scan_is_cleaned() {
          assert_eq!(s.get(id).unwrap().can_undo(), Some("Enhance scanned file"));
      }
  }
@@ -457,6 +480,26 @@ index e58ab3e..bdfbf1e 100644
 +    assert_eq!(stepped.apply_scan_clean(b, cleaned).unwrap(), report);
 +    assert_eq!(report.images, 1);
 +    assert_eq!(samples(&stepped, b).data, samples(&whole, a).data);
++}
++
++/// MOSS: words beyond Western European letters stand in a font of the layer's own; described, macOS finds them too.
++#[test]
++fn quiet_the_font_of_recognized_words_is_described() {
++    let mut doc = pdfcraft_cos::Document::open(Arc::new(grey_scan())).unwrap();
++    let word = pdfcraft_ocr::PlacedWord {
++        text: "庭の会".into(),
++        origin: [10.0, 10.0],
++        across: [60.0, 0.0],
++        up: [0.0, 20.0],
++        confidence: None,
++        source: "".into(),
++    };
++    crate::ocr::layer::add_text(&mut doc, 0, &[word]).unwrap();
++    let page = pdfcraft_model::pages(&doc).swap_remove(0);
++    let part = |of: &pdfcraft_cos::Dict, key: &[u8]| of.get(key).map(|o| doc.resolve(o)).and_then(|o| o.as_dict().cloned()).unwrap();
++    let font = part(&part(&part(&page.dict, b"Resources"), b"Font"), b"PCOcr0");
++    assert_eq!(font.name(b"Subtype"), Some(&b"Type3"[..]));
++    assert_eq!(part(&font, b"FontDescriptor").name(b"Type"), Some(&b"FontDescriptor"[..]));
 +}
 diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
 index 6c787d8..127a01a 100644
