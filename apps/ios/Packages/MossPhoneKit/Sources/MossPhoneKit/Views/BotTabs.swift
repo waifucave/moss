@@ -62,7 +62,7 @@ private struct BotFiles: View {
     @State private var paging = false
 
     nonisolated private static func carriesFiles(_ message: ChatMessage) -> Bool {
-        [.bot, .agent, .user].contains(message.role) && !message.files.isEmpty
+        (message.role == .bot || message.role == .agent) && !message.files.isEmpty
     }
 
     private var replies: [ChatMessage] {

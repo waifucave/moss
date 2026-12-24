@@ -233,7 +233,7 @@ class ConversationModel(
 
     private var fileHistory by mutableStateOf<List<ChatMessage>>(emptyList())
     val fileMessages: List<ChatMessage>
-        get() = (kept.asReversed() + fileHistory).filter { it.role in setOf(MessageRole.bot, MessageRole.agent, MessageRole.user) && it.files.isNotEmpty() }
+        get() = (kept.asReversed() + fileHistory).filter { it.role in setOf(MessageRole.bot, MessageRole.agent) && it.files.isNotEmpty() }
             .distinctBy { it.id }.sortedByDescending { it.at }
 
     /** Read attachment-bearing history separately, leaving chat pagination and read receipts untouched. */
@@ -244,7 +244,7 @@ class ConversationModel(
         do {
             kotlinx.coroutines.yield()
             val (items, next) = client.searchPage(bot.id, cursor)
-            found += items.asReversed().filter { it.role in setOf(MessageRole.bot, MessageRole.agent, MessageRole.user) && it.files.isNotEmpty() }
+            found += items.asReversed().filter { it.role in setOf(MessageRole.bot, MessageRole.agent) && it.files.isNotEmpty() }
             if (next == null || next >= (cursor ?: Long.MAX_VALUE)) break
             cursor = next
         } while (!gone)
