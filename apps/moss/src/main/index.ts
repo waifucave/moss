@@ -39,10 +39,11 @@ import { MossEngine, routineEditOf } from "./engine";
 import { BotTabTakeOver } from "./take-over";
 import { RemoteScreens } from "@waifucave/moss-app-release/remote-screen";
 import { startAccountSignIn } from "./account-sign-in";
-import { PickedAttachments, STORE_FILES_MAX } from "./attachments";
+import { PickedAttachments, STORE_FILES_MAX, type Taken } from "./attachments";
 import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import { IconMenu, MOSS_ICON_FLAGS, type IconAsk } from "@waifucave/moss-app-release/icon-menu";
+import { OpenedPaths, pathsIn, sorted } from "@waifucave/moss-app-release/opened-paths";
 import { botIconRows } from "./icon-rows";
 import type { BotEdit, ShowWhat } from "../shared/view";
 import { devAppIcon, engineHome, MAIN_WINDOW_ID, mossIdentity, parseLaunchArgs, resolveProfile, WINDOW_PARTITION } from "./identity";
@@ -412,6 +413,29 @@ function showInWindow(what: ShowWhat): void {
   if (!headless) void openWindow();
   if (open) { if (!headless) { mainWindow!.show(); mainWindow!.focus(); } mainWindow!.webContents.send("moss:show", what); }
 }
+/** What waits for a window that isn't there yet, or whose page hasn't asked (`moss:show-pending`). */
+let handedWaits: { bot: string; items: readonly Taken[]; why?: string } | undefined;
+let pageAsked = false;
+/** Brings what main has for the message to a bot into its message box, unsent: the window opens that bot first. */
+function handTo(bot: string, items: readonly Taken[], why?: string): void {
+  if (mainWindow === undefined || mainWindow.isDestroyed() || !pageAsked) { handedWaits = { bot, items, ...(why !== undefined ? { why } : {}) }; return; }
+  mainWindow.webContents.send("moss:handed", bot, items, why);
+}
+/** Files opened with MOSS or dropped on its icon, until it is known which bot was chosen last. */
+let openedWaiting: string[] = [];
+let lastBot: string | undefined;
+let mayOpen = false;
+const openedPaths = new OpenedPaths((paths) => { openedWaiting.push(...paths); placeOpened(); });
+function placeOpened(): void {
+  if (openedWaiting.length === 0 || headless || !mayOpen) return;
+  // The page says which bot it shows (`moss:showing`); that brings us back here.
+  void openWindow();
+  if (lastBot === undefined || !engine.hasBot(lastBot)) return;
+  const { files, folders } = sorted(openedWaiting.splice(0));
+  if (files.length === 0 && folders.length === 0) return;
+  handTo(lastBot, files.slice(0, STORE_FILES_MAX).flatMap((path) => { const t = attachments.take(path); return t === undefined ? [] : [t]; }),
+    folders.length > 0 ? "A folder can't go into a message. Its files can." : undefined);
+}
 /** The menu on MOSS's icon: the Mac's Dock menu, Windows' tasks. Its lines only open a bot, or the panel a new one is made in. */
 const iconMenu = new IconMenu({
   platform: process.platform, createWords: "New bot", flags: MOSS_ICON_FLAGS, ...(app.isPackaged ? { program: process.execPath } : {}),
@@ -641,6 +665,7 @@ async function openWindow(): Promise<BrowserWindow> {
     },
   });
   mainWindow = win;
+  pageAsked = false;
   wireWindow(win, false);
   win.once("ready-to-show", () => {
     startClock.at("window ready to show");
@@ -989,10 +1014,20 @@ function wireBridge(): void {
     const w = BrowserWindow.fromWebContents(event.sender);
     event.returnValue = w === null ? false : windowPause.isPaused(w.id);
   });
-  handle("moss:show-pending", () => { const w = pendingShow; pendingShow = undefined; return w; });
+  handle("moss:show-pending", () => {
+    const w = pendingShow;
+    pendingShow = undefined;
+    pageAsked = true;
+    const h = handedWaits;
+    handedWaits = undefined;
+    // After this answer, so that the bot it opens is the one that stays.
+    if (h !== undefined) setImmediate(() => handTo(h.bot, h.items, h.why));
+    return w;
+  });
   on("moss:showing", (_w, a) => {
     if (typeof a.bot === "string" && engine.hasBot(a.bot)) menuPanel?.select(a.bot);
     showing = typeof a.bot === "string" ? { bot: a.bot } : { page: typeof a.page === "string" ? a.page : "none" };
+    if (typeof a.bot === "string" && engine.hasBot(a.bot)) { lastBot = a.bot; placeOpened(); }
     pushPresence();
   });
   handle("moss:conversation", (_w, a) => {
@@ -1702,8 +1737,11 @@ if (!app.requestSingleInstanceLock()) {
   // A second launch with `--quit` (the Linux launcher's "Quit MOSS", a second run on Windows) quits this one; any other opens the window.
   app.on("second-instance", (_event, argv) => {
     if (parseLaunchArgs(argv).quit) app.quit();
-    else if (!headless) { const ask = parseLaunchArgs(argv).ask; if (ask !== undefined) showInWindow(askedPlace(ask)); else void openWindow(); }
+    else if (!headless) { const ask = parseLaunchArgs(argv).ask; if (ask !== undefined) showInWindow(askedPlace(ask)); else void openWindow(); if (app.isPackaged) openedPaths.add(pathsIn(argv)); }
   });
+  // Dropped on the Dock's icon or opened with MOSS: the Mac says it here, also before the app is ready.
+  app.on("open-file", (event, path) => { event.preventDefault(); if (!headless) openedPaths.add([path]); });
+  if (app.isPackaged && !headless) openedPaths.add(pathsIn(process.argv));
   // Closing the window only closes it; on macOS the app stays until quit, elsewhere it leaves. Neither stops any work.
   app.on("window-all-closed", () => {
     if (windowsClosedQuits(process.platform, headless)) app.quit();
@@ -1797,6 +1835,7 @@ if (!app.requestSingleInstanceLock()) {
     if (args.ask !== undefined) pendingShow = askedPlace(args.ask);
     // The Mac forgets the Dock's menu with each quit; Windows keeps its tasks until the bots are read.
     if (!headless && process.platform === "darwin") iconMenu.show([]);
+    mayOpen = true;
     const opened = openWindow().then((w) => { startClock.at("window loaded"); return w; });
     // Where this copy is, under the home, before the first dial (a packaged run or a test build; a source run records nothing).
     if (app.isPackaged || (typeof __MOSS_TEST_BUILD__ === "string")) writeOwnRecord(home, { bundlePath: ownBundle(), release, carriesEngine: carriesEngine(), carriesHost: ownHost() }, log);

@@ -3,7 +3,7 @@
 // (`moss-sealed://card/…`) its own channel, and nothing to any other document. There is no generic call: the page can ask
 // only for what the bridge lists, and nothing it can reach answers a card or signs.
 import { contextBridge, ipcRenderer, webUtils } from "electron";
-import type { MossBridge, MossView, Message, PictureFrameView, ShowWhat } from "../shared/view";
+import type { Attached, MossBridge, MossView, Message, PictureFrameView, ShowWhat } from "../shared/view";
 
 const where = location.protocol;
 
@@ -81,6 +81,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     showing: (page) => ipcRenderer.send("moss:showing", page),
     pendingShow: () => ipcRenderer.invoke("moss:show-pending"),
     onShow: (fn) => listen<[ShowWhat]>("moss:show", fn),
+    onHanded: (fn) => listen<[string, Attached[], string | undefined]>("moss:handed", fn),
     conversation: (bot, before) => ipcRenderer.invoke("moss:conversation", { bot, ...(before !== undefined ? { before } : {}) }),
     onMessage: (fn) => listen<[string, Message]>("moss:message", fn),
     onConversationReset: (fn) => listen<[string]>("moss:conversation-reset", fn),

@@ -39,7 +39,7 @@ export interface CanvasStartProps {
   clearFirstChoice?: () => void;
   route?: string;
   /** `session`: the block to bring into view (the fixed canvas tab). `computer` and `folder`: where the new session page opens (a session's own menu). */
-  params?: { session?: string; computer?: string; folder?: string; /** The new page starts a chat. */ chat?: string; /** The new session page: a file of the person's library it is about. */ library?: string };
+  params?: { session?: string; computer?: string; folder?: string; /** The new page starts a chat. */ chat?: string; /** The new session page: a file of the person's library it is about. */ library?: string; /** The new session page: a folder given to the app from outside, by the app's name for it. */ handed?: string };
   /** The person's name, for a chat's greeting. */
   personName?: string;
   navigate?: (route: ShellRoute) => void;
@@ -203,7 +203,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
         ? { mic: (insert: (words: string) => void) => mics.map((e) => <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ insert }} />) }
         : {})}
       initialChat={props.params?.chat !== undefined} {...(props.personName !== undefined ? { personName: props.personName } : {})}
-      {...(about !== undefined ? { library: true } : {})} source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
+      {...(about !== undefined ? { library: true } : {})} {...(props.params?.handed !== undefined ? { handed: props.params.handed } : {})} source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
       {...(compose !== undefined ? { compose: { onPage: () => { setKept(draft); props.navigate?.({ route: "new", params: {} }); } } } : {})}
       {...(props.params?.computer !== undefined ? { at: { computer: props.params.computer, ...(props.params.folder !== undefined ? { folder: props.params.folder } : {}) } } : {})}
       {...(compose === undefined && about === undefined ? { chosen, onChosen: setChosen } : {})}

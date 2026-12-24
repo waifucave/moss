@@ -22,7 +22,7 @@ import { BotPanel } from "./bots/BotPanel";
 import { SetupGuide, SignedOutLine, type SetupStep } from "./setup/SetupGuide";
 import { faceMotion } from "./faces/Face";
 import { useEdges } from "./edges";
-import type { Attachment, MossView, ShowWhat } from "../shared/view";
+import type { Attached, Attachment, MossView, ShowWhat } from "../shared/view";
 import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
 
 declare const __MOSS_TEST_BUILD__: string | false;
@@ -138,6 +138,10 @@ export function App() {
     void bridge().view().then(setView);
     return bridge().onView(setView);
   }, []);
+  // Files for a bot, brought by main (opened with MOSS, dropped on its icon): into its message box, unsent. Heard before `pendingShow` asks, which is when
+  // main brings what it held for a window that wasn't there yet.
+  const [brought, setBrought] = useState<{ bot: string; items: Attached[]; why?: string }>();
+  useEffect(() => bridge().onHanded?.((to, items, why) => { setPage({ bot: to }); setBrought({ bot: to, items, ...(why !== undefined ? { why } : {}) }); }), []);
   // A bot's conversation the engine asked this window to show ("Open in MOSS" from MOSS Code): the one waiting at load, then each.
   useEffect(() => {
     const show = (w: ShowWhat) => {
@@ -255,7 +259,7 @@ export function App() {
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? <PluginsPage strip={strip} />
           : bot !== undefined ? <Conversation
             pairing={pairing}
-            onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
+            onFiles={setReplyFiles} bot={bot} {...(brought?.bot === bot.id ? { brought } : {})} onBrought={() => setBrought(undefined)} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
             () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onVoiceSettings={() => setSettings({ section: "voice" })} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} />
           : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? "Waiting for the engine's bots." : shownView.botsLoading === true ? "Loading your bots…" : "Make a bot with + to start."}</p></main>}
       </div>

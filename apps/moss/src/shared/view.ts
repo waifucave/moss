@@ -514,6 +514,8 @@ export interface MossBridge {
   /** Files dropped on the composer: the preload reads each one's path (`webUtils.getPathForFile`), main takes them as the
    *  dialog's. The window gets names and ids, never a path. */
   dropAttachments(files: readonly File[]): Promise<Attached[]>;
+  /** What main has for the message to a bot (a file opened with MOSS): the window opens that bot and puts it into its message box, unsent. */
+  onHanded?(fn: (bot: string, items: Attached[], why?: string) => void): () => void;
   /** The person removed a chip, or its composer went away (they switched bots): main lets go of what it kept for these ids. */
   releaseAttachments(ids: readonly string[]): void;
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
@@ -696,6 +698,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   pickAttachments: "none",
   dropAttachments: "none",
   releaseAttachments: "none",
+  onHanded: "none",
   createBot: "call",
   markRead: "none",
   placeBot: "none",

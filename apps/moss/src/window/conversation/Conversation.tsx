@@ -67,7 +67,7 @@ function updateGlass(el: HTMLDivElement) {
   el.toggleAttribute("data-at-end", el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
 }
 
-export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; onNeedModel?: () => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
+export function Conversation(props: { /** What main brought for this bot's message box, and that the box has it. */ brought?: { items: readonly Attached[]; why?: string }; onBrought?: () => void; pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; onNeedModel?: () => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
   const [messages, setMessages] = useState<Shown[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
   const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
@@ -417,7 +417,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
       </div>
       {!props.compact && <ConversationEdge />}
       {/* No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator"). */}
-      <Composer dock={dock} leaving={leaving} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
+      <Composer {...(props.brought !== undefined ? { brought: props.brought } : {})} {...(props.onBrought !== undefined ? { onBrought: props.onBrought } : {})} dock={dock} leaving={leaving} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
     </main>
   );
 }
@@ -833,7 +833,7 @@ export function kindOf(name: string): string {
 /** The field grows with its text up to this height, then scrolls — the same bound MOSS Code's composer uses. */
 export const COMPOSER_MAX_HEIGHT = 240;
 
-function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; onListening?: (listening: boolean) => void }) {
+function Composer(props: { brought?: { items: readonly Attached[]; why?: string }; onBrought?: () => void; dock: React.RefObject<HTMLDivElement | null>; /** Counts the messages on their way out of the text field. */ leaving: React.RefObject<number>; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; /** Opens Settings at who writes down what is said. */ onVoiceSettings?: () => void; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
   const typed = useRef(false);
   const draftBot = useRef(props.bot.id);
@@ -927,6 +927,14 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
     for (const g of got) if (g.note !== undefined) said.push(g.note);
     setWhy(said.length > 0 ? said.join(" ") : undefined);
   };
+  const { brought, onBrought } = props;
+  useEffect(() => {
+    if (brought === undefined) return;
+    onBrought?.();
+    take([...brought.items]);
+    if (brought.why !== undefined) setWhy(brought.why);
+    field.current?.focus({ preventScroll: true });
+  }, [brought]);
   const attach = async (): Promise<void> => take(await bridge().pickAttachments());
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>): void => {
     // Escape stops a running turn (MOSS Code's rule); otherwise it does nothing here.

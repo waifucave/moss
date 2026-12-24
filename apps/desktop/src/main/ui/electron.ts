@@ -509,6 +509,10 @@ export interface IpcHooks {
   pick?(windowId: number, kind: "folder" | "file", filters: readonly { name: string; extensions: string[] }[] | undefined, use: PickUse): Promise<string | undefined>;
   /** Main's native open, folder or save dialog over a window, for a plugin page's `files.pick*`: the chosen paths, none on cancel. */
   pickFiles?(windowId: number, request: DialogRequest): Promise<string[]>;
+  /** The files the person gave the app from outside for this session's message box: once, then none. */
+  handedFiles?(session: string): string[];
+  /** The folder they gave it for a new session, by the name the page was given for it. */
+  handedFolder?(name: string): string | undefined;
   /** Tells the core about a grant (`plugin.grant.add`): throws with a reason the user may be shown when the core refuses it,
    *  answers `"unserved"` when the core has no such call yet. */
   registerGrant?(grant: Grant): Promise<"ok" | "unserved">;
@@ -865,6 +869,15 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       log(`layers: ${pluginId}: ${reach.kind === "none" ? method : reach.call} refused (${browserWhy}); frame ${s.frame.processId}:${s.frame.routingId}, active ${a.active === true}`);
       throw new LayerError(browserWhy);
     }
+    // Files the person gave the app from outside (dropped on its icon, opened with it), for the session whose message box asks: tokens as a
+    // drop's. Only the app's own parts are told of them.
+    if (method === "files.handed") {
+      const session = str((a.params as { session?: unknown } | undefined)?.session, 128);
+      if (!pluginId.startsWith("moss/") || session === undefined || hooks.handedFiles === undefined || hooks.registerGrant === undefined || hooks.grants === undefined) return { grants: [] };
+      const paths = hooks.handedFiles(session);
+      if (paths.length === 0) return { grants: [] };
+      return (await routeDrop({ paths, plugin: { id: pluginId, capabilities: runtime.capabilitiesOf(s.frame, mount) }, grants: hooks.grants, register: hooks.registerGrant, log })) ?? { grants: [] };
+    }
     // The pickers are main's own: a plugin that holds `files`, the user's own click, main's dialog; the page gets tokens.
     if (PICK_METHODS.has(method)) {
       if (pluginId === "core" || hooks.pickFiles === undefined || hooks.registerGrant === undefined || hooks.grants === undefined) throw new LayerError("this part can't ask for a file");
@@ -886,6 +899,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       method,
       params: a.params,
       tokens: pickTokens,
+      ...(hooks.handedFolder ? { handedFolder: hooks.handedFolder } : {}),
       ...(hooks.pick ? { pick: (w: number, kind: "folder" | "file", filters: readonly { name: string; extensions: string[] }[] | undefined, use: PickUse) => hooks.pick!(w, kind, filters, use) } : {}),
       ...(hooks.pickFiles ? { saveAs: async (w: number, suggestedName: string, filters: readonly { name: string; extensions: string[] }[]) => (await hooks.pickFiles!(w, { kind: "save", multiple: false, forWriting: true, suggestedName, filters: filters.map((f) => ({ name: f.name, extensions: [...f.extensions] })) }))[0] } : {}),
       ...(hooks.openKey ? { openKey: (target: KeyTarget) => hooks.openKey!(target) } : {}),

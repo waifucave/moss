@@ -143,6 +143,19 @@ mac:
     LSUIElement: true
     # What macOS shows when it asks for the microphone, the first time it is used. The host helper's Info.plist is made from this one.
     NSMicrophoneUsageDescription: Writes down what you say when you use the microphone button.
+    CFBundleDocumentTypes:
+      # Any file can go into a message ("Open with", a drop on the Dock's icon). Alternate: never the program a file opens with by itself.
+      - CFBundleTypeName: File
+        CFBundleTypeRole: Viewer
+        LSHandlerRank: Alternate
+        LSItemContentTypes:
+          - public.data
+      # A folder dropped on the icon is offered for a new session.
+      - CFBundleTypeName: Folder
+        CFBundleTypeRole: Viewer
+        LSHandlerRank: Alternate
+        LSItemContentTypes:
+          - public.folder
 win:
   # The per-user installer, x64 only. Unsigned at first (spec §13): with a certificate (electron-builder's
   # WIN_CSC_LINK and WIN_CSC_KEY_PASSWORD, at the owner's release) `scripts/release/build.ts --sign` signs the app and
@@ -155,6 +168,8 @@ win:
 linux:
   target:
     - target: dir
+  # What "Open with" offers it for. No folders: a desktop with no file manager set would open them all with it.
+  mimeTypes: [image/png, image/jpeg, image/webp, application/pdf, text/plain, text/markdown, text/csv, application/json]
   category: Utility
   # The PNG set, 16 to 512 px, named <n>x<n>.png, for the deb, the rpm and the AppImage (scripts/make-app-icons.py).
   icon: build/icons

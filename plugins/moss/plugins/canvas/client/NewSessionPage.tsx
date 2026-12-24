@@ -34,6 +34,8 @@ export interface NewSessionPageProps {
   onDraft: (text: string) => void;
   /** The session is about a file of the person's library: it starts in the folder that file lies in. */
   library?: boolean;
+  /** A folder given to the app from outside (dropped on its icon), by the app's name for it: it starts there, on this environment. */
+  handed?: string | undefined;
   /** The microphone (a voice plugin's button), given what puts its words where the cursor is; it takes no room while there is none. */
   mic?: (insert: (words: string) => void) => ReactNode;
   /** The model and effort just picked in setup, for the first session. */
@@ -194,6 +196,15 @@ export function NewSessionPage(p: NewSessionPageProps) {
     }, (e: unknown) => { if (mine === turn.current) refuse(e); });
   };
 
+  // A folder given from outside: taken with the first lists, or at once on a page that has them.
+  const given = useRef(p.handed);
+  const heard = useRef(p.handed);
+  useEffect(() => {
+    if (p.handed === undefined || p.handed === heard.current) return;
+    heard.current = p.handed;
+    if (here === undefined || environment !== here || !source.wide()) { given.current = p.handed; if (here !== undefined) setEnvironment(here); return; }
+    void source.handed(here, p.handed).then((f) => { if (f !== undefined) choose(f, here); }, refuse);
+  }, [p.handed]); // eslint-disable-line react-hooks/exhaustive-deps
   // Where the person was last: the environment, then its folders and agents.
   useEffect(() => {
     let live = true;
@@ -202,7 +213,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
       setEnvironments(list);
       setRecent(p.firstChoice?.model ? { backend: MOSS_CODE, ...p.firstChoice } : last);
       const self = list.find((e) => e.here)?.name;
-      setEnvironment((p.library === true ? self : undefined) ?? list.find((e) => e.online && e.name === wanted.current?.computer)?.name ?? list.find((e) => e.online && e.name === (last as { computer?: string } | undefined)?.computer)?.name ?? self);
+      setEnvironment((p.library === true || given.current !== undefined ? self : undefined) ?? list.find((e) => e.online && e.name === wanted.current?.computer)?.name ?? list.find((e) => e.online && e.name === (last as { computer?: string } | undefined)?.computer)?.name ?? self);
       if (list.length === 0) setEnvironment("");
     });
     return () => { live = false; };
@@ -223,6 +234,14 @@ export function NewSessionPage(p: NewSessionPageProps) {
       // Without the calls that reach further, a session starts on this computer only.
       if (!source.wide() && here !== undefined && on !== undefined && on !== here) return setEnvironment(here);
       if (p.library === true && on !== undefined && on === here && source.wide()) return source.library(on).then((f) => { if (live && f !== undefined) choose(f, on); }, (e: unknown) => { if (live) refuse(e); });
+      const name = given.current;
+      if (name !== undefined && on !== undefined && on === here && source.wide()) {
+        given.current = undefined;
+        came.current = undefined;
+        wanted.current = undefined;
+        const last = l.recent?.[0];
+        return source.handed(on, name).then((f) => { if (!live) return; if (f !== undefined) choose(f, on); else if (last !== undefined) choose(last, on); }, (e: unknown) => { if (live) refuse(e); });
+      }
       // The folder asked for, once: its name among the last ones there, then in the home folder. Not there, the person chooses.
       const asked = wanted.current?.computer === on ? wanted.current?.folder : undefined;
       wanted.current = undefined;

@@ -19,6 +19,7 @@
     "./start-time": "./src/start-time.ts",
     "./last-look": "./src/last-look.ts",
     "./icon-menu": "./src/icon-menu.ts",
+    "./opened-paths": "./src/opened-paths.ts",
     "./dev-copy": "./src/dev-copy.ts",
     "./window-pause": "./src/window-pause.ts",
     "./xvfb-visible": "./src/xvfb-visible.ts"

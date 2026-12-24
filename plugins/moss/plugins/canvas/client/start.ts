@@ -94,6 +94,8 @@ export interface StartSource {
   folders(computer: string | undefined, at?: string): Promise<FolderList>;
   /** The folder of the person's own library files, on this computer. */
   library(computer: string): Promise<StartFolder | undefined>;
+  /** A folder given to the app from outside (dropped on its icon), by the name the app gave the page for it; none when it isn't held any more. */
+  handed(computer: string, name: string): Promise<StartFolder | undefined>;
   /** The app's own folder dialog, for this computer. Inside the press that asks for it. */
   dialog(): Promise<FolderToken | undefined>;
   repositories(computer: string, refresh?: boolean): Promise<{ signedIn: boolean; repositories: readonly Repository[] }>;
@@ -152,6 +154,7 @@ export function startSource(call: Call): StartSource {
       }
     },
     library: async (computer) => (await asked<FolderList>("agent.folders", { computer, library: true })).folder,
+    handed: async (computer, name) => (await asked<FolderList>("agent.folders", { computer, handed: name })).folder,
     dialog: () => call("ui.pick", { kind: "folder", use: "agent.start" }).then(picked),
     repositories: (computer, refresh) => asked("agent.repositories", { computer, ...(refresh ? { refresh: true } : {}) }),
     clone: async (computer, repo) => (await asked<{ clone: string }>("agent.clone", { computer, repo })).clone,

@@ -440,6 +440,21 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
     }
   });
 
+  test("both apps can open files and are never made the program a file opens with; folders are MOSS Code's, on the Mac", () => {
+    const file = { CFBundleTypeName: "File", CFBundleTypeRole: "Viewer", LSHandlerRank: "Alternate", LSItemContentTypes: ["public.data"] };
+    expect(mossBuilder.mac.extendInfo.CFBundleDocumentTypes).toEqual([file]);
+    expect(builder.mac.extendInfo.CFBundleDocumentTypes).toEqual([file, { ...file, CFBundleTypeName: "Folder", LSItemContentTypes: ["public.folder"] }]);
+    for (const [b, nsh] of [[builder, "installer.nsh"], [mossBuilder, "installer-moss.nsh"]] as const) {
+      // electron-builder's own setting takes the kinds over on Windows.
+      expect(b.fileAssociations).toBeUndefined();
+      expect(b.linux.mimeTypes).toContain("application/pdf");
+      expect(b.linux.mimeTypes).not.toContain("inode/directory");
+      const code = codeLines(read(`packaging/windows/${nsh}`), ";");
+      expect(code).toContain(`WriteRegStr HKCU "Software\\Classes\\*\\OpenWithList\\\${APP_EXECUTABLE_FILENAME}" "" ""`);
+      expect(code).toContain(`DeleteRegKey HKCU "Software\\Classes\\*\\OpenWithList\\\${APP_EXECUTABLE_FILENAME}"`);
+    }
+  });
+
   test("on macOS the app is a menu-bar app: no Dock icon", () => {
     expect(builder.mac.extendInfo.LSUIElement).toBe(true);
   });
