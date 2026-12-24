@@ -699,6 +699,17 @@ function holdPort(port: number): Promise<Server | string> {
   });
 }
 
+/** `EDITOR_FILE`'s tab chosen, as a person looks at the file; the answer is the tab that was in front. */
+async function fileInFront(ctx: ExampleCtx, s: string): Promise<string> {
+  const front = async (): Promise<string> => String(await ctx.cdp.evaluate(s, "(() => { const t = document.querySelector('.monaco-workbench .tabs-container .tab.active'); return t ? (t.getAttribute('aria-label') || t.innerText || '').trim().slice(0, 80) : ''; })()").catch(() => ""));
+  const was = await front();
+  if (was.startsWith(EDITOR_FILE)) return was;
+  const tab = await until(`${EDITOR_FILE}'s tab`, 15_000, () => ctx.cdp.centerOf(s, ".monaco-workbench .tabs-container .tab", EDITOR_FILE));
+  await ctx.cdp.click(s, tab.x, tab.y);
+  await until(`${EDITOR_FILE} in front`, 15_000, async () => ((await front()).startsWith(EDITOR_FILE) ? true : undefined), front);
+  return was;
+}
+
 export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   if (st.failed !== undefined) fail(notRun("the row that trusts the folder and sets the setting", st.failed));
   if (st.code === undefined || st.untrusted === undefined) fail("not run: it needs the row that trusts the folder and sets the setting, which wasn't run");
@@ -740,6 +751,9 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   const s = opened.s;
   await declineStartupQuestion(ctx, s, "trusted_folder_after_restart");
   const tabs = await until(`${EDITOR_FILE}'s tab back`, 20_000, async () => { const f = await facts(ctx, s); return f.tabs.some((t) => t.includes(EDITOR_FILE)) ? f.tabs : undefined; }, async () => JSON.stringify((await facts(ctx, s)).tabs)).catch(() => undefined);
+  // The person left with the untitled file in front, and the editor brings that tab back in front. The setting is of the file, so its tab is chosen first:
+  // an untitled file shows no breadcrumbs whatever the setting says (`breadcrumbs.showInUntitledFiles`, off by default; run 51513789700).
+  if (tabs !== undefined) out(`state_front_after=${JSON.stringify(await fileInFront(ctx, s))} then ${EDITOR_FILE}`);
   const f = await facts(ctx, s);
   out(`state_after tabs=${JSON.stringify(f.tabs)} breadcrumbs=${f.breadcrumbs} minimap=${f.minimap} restricted_badge=${f.restrictedBadge} banner=${f.restrictedBanner} panel=${f.panel} sidebar=${f.sidebar} (set ${st.width}, default ${st.widthDefault})`);
   // A key MOSS's look also writes (the minimap): the person's own setting wins (CE14), held to below.
