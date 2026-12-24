@@ -3,20 +3,29 @@
 // is counted, measured and printed.
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 const [site] = process.argv.slice(2);
-const share = process.env.PROBE_SHARE ?? "4/6", variant = process.env.PROBE_VARIANT ?? "plain", minutes = Number(process.env.PROBE_MINUTES ?? 12);
+const variant = process.env.PROBE_VARIANT ?? "plain", minutes = Number(process.env.PROBE_MINUTES ?? 12);
 const until = Date.now() + minutes * 60_000;
+const TARGETS = ["screen/agent-ends-1440", "screen/main-unreachable-1440", "screen/choice-refused-1440", "screen/send-refused-1440"];
+const css = readFileSync(join(site, "main.css"), "utf8");
+const names = [...new Set([...css.matchAll(/@keyframes\s+([\w-]+)/g)].map((m) => m[1]))];
 const VARIANTS = {
-  plain: "",
-  tall: "",
-  "no-saturate": ".cl-window__bar { backdrop-filter: blur(var(--cl-bar-softness)) !important; }",
-  still: "[data-story] *, [data-story] *::before, [data-story] *::after { animation: none !important; transition: none !important; }",
+  plain: "", tall: "", nofreeze: "", mac: "",
+  // The names that fade at their end: their mask is not drawn.
+  nofade: "@keyframes cl-fade-end { from, to { opacity: 1; } }",
+  // Everything else that moves by itself.
+  nospin: names.filter((n) => n !== "cl-fade-end").map((n) => `@keyframes ${n} { from, to { --probe: 0; } }`).join(" "),
+  notransition: "[data-story] *, [data-story] *::before, [data-story] *::after { transition: none !important; }",
+  bartransition: ".cl-window__bar { transition: none !important; }",
 };
 if (!(variant in VARIANTS)) throw new Error(`no variant ${variant}`);
-const ARGS = ["--run-all-compositor-stages-before-draw", "--disable-checker-imaging", "--ui-disable-partial-swap", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"];
-async function open(browser, theme) {
+console.log(`PROBE keyframes: ${names.join(" ")}`);
+const ARGS = variant === "mac" ? ["--run-all-compositor-stages-before-draw", "--disable-checker-imaging", "--ui-disable-partial-swap", "--use-angle=metal", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"]
+  : ["--run-all-compositor-stages-before-draw", "--disable-checker-imaging", "--ui-disable-partial-swap", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"];
+async function open(browser, theme, share) {
   const page = await browser.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC" });
   const url = pathToFileURL(join(site, "index.html"));
   for (const [k, v] of [["shoot", "1"], ["capture", "windows"], ["share", share]]) url.searchParams.set(k, v);
@@ -50,7 +59,7 @@ async function show(page, id) {
   await centre();
   await page.waitForTimeout(250);
   await centre();
-  await page.evaluate(() => { for (const a of document.getAnimations()) { if (a.timeline !== document.timeline) continue; if (a.effect?.getTiming().iterations === Infinity) { a.pause(); a.currentTime = 0; } else a.finish(); } });
+  if (variant !== "nofreeze") await page.evaluate(() => { for (const a of document.getAnimations()) { if (a.timeline !== document.timeline) continue; if (a.effect?.getTiming().iterations === Infinity) { a.pause(); a.currentTime = 0; } else a.finish(); } });
   const clip = await bar.boundingBox();
   let last = await page.screenshot({ clip, caret: "hide" });
   for (let i = 0; i < 20; i++) {
@@ -64,25 +73,32 @@ async function show(page, id) {
 }
 const kept = new Map(); // theme id -> hash -> { png, n, where[] }
 let shown = 0, pass = 0;
+/** The shares of the page that hold a target. */
+const shares = [];
+{
+  const browser = await chromium.launch({ args: ARGS });
+  for (let i = 1; i <= 6; i++) {
+    const page = await open(browser, "light", `${i}/6`);
+    const held = await page.evaluate((t) => t.filter((id) => document.querySelector(`[data-story="${id}"] .cl-window__bar`)), TARGETS);
+    if (i === 1) console.log(`PROBE drawn by ${await page.evaluate(() => { const g = document.createElement("canvas").getContext("webgl"), e = g?.getExtension("WEBGL_debug_renderer_info"); return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : "?"; })}`);
+    if (held.length > 0) shares.push([`${i}/6`, held]);
+    await page.close();
+  }
+  await browser.close();
+  console.log(`PROBE shares ${JSON.stringify(shares)}`);
+}
 while (Date.now() < until) {
   const browser = await chromium.launch({ args: ARGS });
-  for (const theme of ["light", "dark"]) {
+  for (const [share, ids] of shares) for (const theme of ["light", "dark"]) {
     if (Date.now() >= until) break;
-    const page = await open(browser, theme);
-    const ids = await page.evaluate(() => [...document.querySelectorAll("[data-story]")].filter((e) => /-1440$/.test(e.dataset.story) && e.querySelector(".cl-window__bar")).map((e) => e.dataset.story));
-    if (pass === 0 && theme === "light") console.log(`PROBE ${variant} ${share}: ${ids.length} windows: ${ids.join(" ")}`);
-    let before = "-";
-    for (const id of ids) {
-      if (Date.now() >= until) break;
-      for (const time of [1, 2]) {
-        const png = await show(page, id).catch((e) => { console.log(`PROBE could not: ${theme}/${id}: ${String(e.message).split("\n")[0]}`); return undefined; });
-        if (png === undefined) continue;
-        shown++;
-        const key = `${theme}/${id}`, hash = createHash("sha256").update(png).digest("hex").slice(0, 12);
-        const of = kept.get(key) ?? kept.set(key, new Map()).get(key), was = of.get(hash) ?? of.set(hash, { png, n: 0, where: [] }).get(hash);
-        was.n++; was.where.push(`pass ${pass} time ${time} after ${before}`);
-      }
-      before = id;
+    const page = await open(browser, theme, share);
+    for (const id of ids) for (const time of [1, 2, 3, 4]) {
+      const png = await show(page, id).catch((e) => { console.log(`PROBE could not: ${theme}/${id}: ${String(e.message).split("\n")[0]}`); return undefined; });
+      if (png === undefined) continue;
+      shown++;
+      const key = `${theme}/${id}`, hash = createHash("sha256").update(png).digest("hex").slice(0, 12);
+      const of = kept.get(key) ?? kept.set(key, new Map()).get(key), was = of.get(hash) ?? of.set(hash, { png, n: 0, where: [] }).get(hash);
+      was.n++; was.where.push(`${pass}.${time}`);
     }
     await page.close();
   }
@@ -101,9 +117,9 @@ for (const [key, of] of kept) {
       for (let i = 0; i < x.data.length; i += 4) { const by = Math.abs(x.data[i] - y.data[i]); if (by > 0) n++; if (by > max) { max = by; at = `${(i / 4) % x.width},${Math.floor(i / 4 / x.width)}`; } }
       return { max, n, at };
     }, [usual.png.toString("base64"), other.png.toString("base64")]);
-    if (diff.max >= 3) wrong += other.n; else small += other.n;
-    console.log(`PROBE other ${key} ${hash} x${other.n} of ${[...of.values()].reduce((s, v) => s + v.n, 0)}: up to ${diff.max} at ${diff.at}, ${diff.n} pixels; ${other.where.slice(0, 4).join("; ")}`);
-    if (diff.max >= 3 && printed++ < 8) for (const [name, png] of [["usual", usual.png], [hash, other.png]]) {
+    if (diff.max >= 2) wrong += other.n; else small += other.n;
+    console.log(`PROBE other ${key} ${hash} x${other.n} of ${[...of.values()].reduce((s, v) => s + v.n, 0)}: up to ${diff.max} at ${diff.at}, ${diff.n} pixels; ${other.where.slice(0, 12).join(" ")}`);
+    if (diff.max >= 2 && printed++ < 3) for (const [name, png] of [["usual", usual.png], [hash, other.png]]) {
       console.log(`@@BEGIN galleries-probe ${key.replaceAll("/", "_")}--${name}.png ${png.length} ${createHash("sha256").update(png).digest("hex")}`);
       for (const part of png.toString("base64").match(/.{1,3000}/g)) console.log(`@@D ${part}`);
       console.log("@@END");
@@ -111,4 +127,4 @@ for (const [key, of] of kept) {
   }
 }
 await browser.close();
-console.log(`PROBE RESULT ${process.env.PROBE_AT ?? ""} ${variant} ${share}: ${wrong} wrong (3 or more of 255) and ${small} slightly other of ${shown} showings in ${pass} passes`);
+console.log(`PROBE RESULT ${process.env.PROBE_AT ?? ""} ${variant}: ${wrong} wrong (2 or more of 255) and ${small} slightly other of ${shown} showings in ${pass} passes`);

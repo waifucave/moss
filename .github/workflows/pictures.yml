@@ -390,23 +390,26 @@ jobs:
   # The first also renders the canvas and base theme. Each leg prints its own selection under
   # galleries-<i>of6. The stories filter only controls which finished pictures are printed.
   galleries:
-    name: bar probe ${{ matrix.at }} ${{ matrix.variant }} ${{ matrix.share }} of 6
+    name: bar probe ${{ matrix.at }} ${{ matrix.variant }}
     if: ${{ !inputs.readme_only && inputs.scenes == '' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        share: [2, 4]
-        at: [1735ca1b35c4d951ea99438086abb7c4de9a44a4, 139f52c39dbe016dde0af813d917572b6a009bbc, 492a589c37d592ff8eda162ca06c6a9ce445eaf1, 685430087566d738aad9ecb32b74e97504a56c13, 531d414fe9da4bac52bbec977cdc53d29d120651]
-        variant: [plain]
         include:
-          - { share: 2, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: tall }
-          - { share: 4, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: tall }
-          - { share: 2, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: no-saturate }
-          - { share: 4, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: no-saturate }
-          - { share: 2, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: still }
-          - { share: 4, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: still }
+          - { os: ubuntu-24.04, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: plain }
+          - { os: ubuntu-24.04, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: tall }
+          - { os: ubuntu-24.04, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: nofreeze }
+          - { os: ubuntu-24.04, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: nofade }
+          - { os: ubuntu-24.04, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: nospin }
+          - { os: ubuntu-24.04, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: notransition }
+          - { os: ubuntu-24.04, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: bartransition }
+          - { os: macos-26, at: 531d414fe9da4bac52bbec977cdc53d29d120651, variant: mac }
+          - { os: ubuntu-24.04, at: 44ec6f7957f97d1cbc9527c066e314c38e6de3d2, variant: plain }
+          - { os: ubuntu-24.04, at: 071c5aad78425d29f7900bdba55fe8e570523792, variant: plain }
+          - { os: ubuntu-24.04, at: 85fe920e512832586f9a7074efddf19fe47ea263, variant: plain }
+          - { os: ubuntu-24.04, at: 12e3908c4c5a30f37f570a49e1e29f8bdb3c053f, variant: plain }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -425,10 +428,10 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - run: bash scripts/ci/apt-retry.sh update -qq
+        if: runner.os == 'Linux'
       - name: Build, then show the windows over and over
         working-directory: plugins/moss/plugins/shell
         env:
-          PROBE_SHARE: ${{ matrix.share }}/6
           PROBE_VARIANT: ${{ matrix.variant }}
           PROBE_AT: ${{ matrix.at }}
           PROBE_MINUTES: "12"
