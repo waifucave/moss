@@ -4450,7 +4450,7 @@ export class DurableSessionHost implements SessionHost {
     }
   }
 
-  /** The small previews of the pictures a person's message to a code session carries, each recorded once it is made
+  /** The small previews of the pictures a person's message carries, each recorded once it is made
    *  (`picture-previews.ts`). They are the person's own, checked when the message was sent. */
   #previewSent(s: Hosted, input: UserInput, seq: number): void {
     for (const image of input.images ?? []) this.#preview(s, image.path, { message: seq, n: image.n });
@@ -4475,7 +4475,8 @@ export class DurableSessionHost implements SessionHost {
   /** Makes one preview off the main loop and records it. `asSession`: the file is read as this session's own Read would (its read
    *  rules asked again), for a path that came from the agent. With no seam (a test host, a phone's engine) none are made. */
   #preview(s: Hosted, path: string, of: { message?: number; callId?: string; n: number }, asSession = false): void {
-    if (s.meta.kind !== "coding" && s.meta.kind !== "agent") return;
+    // Of a bot's conversation only what the person sent: what a bot looks at isn't shown there.
+    if (s.meta.kind !== "coding" && s.meta.kind !== "agent" && (s.meta.kind !== "bot" || of.message === undefined)) return;
     const deps = this.#replyFiles?.(s.meta);
     if (deps === undefined || !isPictureName(fileNameOf(path))) return;
     void (async () => {

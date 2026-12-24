@@ -11,6 +11,14 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 const file = (name: string, body = "x"): string => { const p = join(dir, name); writeFileSync(p, body); return p; };
 
 describe("the store of picked attachments", () => {
+  test("a picture comes with a small one of it where one could be made; a file, and a picture nothing could be made of, with none", async () => {
+    const a = new PickedAttachments();
+    const small = async (path: string) => (path.endsWith("broken.png") ? Promise.reject(new Error("no")) : "data:image/png;base64,QUJD");
+    expect(await a.takeShown(file("view.png", "png"), small)).toMatchObject({ name: "view.png", kind: "image", preview: "data:image/png;base64,QUJD" });
+    expect((await a.takeShown(file("notes.txt"), small))?.preview).toBeUndefined();
+    expect(await a.takeShown(file("broken.png", "png"), small)).toEqual({ id: expect.any(String), name: "broken.png", kind: "image" });
+  });
+
   test("ten picked then removed: the eleventh attaches (a removed chip gives its id back)", () => {
     const a = new PickedAttachments();
     for (let round = 0; round < 3; round++) {

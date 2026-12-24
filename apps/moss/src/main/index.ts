@@ -7,7 +7,7 @@ import { MenuPanel } from "./menu-panel";
 // one window is its own page (`moss-app://app/`), and the only other documents in it are the sealed card frames MOSS's
 // own store mints (`moss-sealed://card/…`), whose presses MOSS's main process judges itself (press.ts) and answers with
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerMonitor, protocol, safeStorage, session, shell, systemPreferences, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
 import { randomUUID } from "node:crypto";
 import { hostname, release as osRelease } from "node:os";
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
@@ -824,6 +824,15 @@ function fromPage(event: IpcMainEvent | IpcMainInvokeEvent): BrowserWindow | und
 
 /** What the person picked or dropped for the composer, by id, until sent, removed or its composer goes (attachments.ts). */
 const attachments = new PickedAttachments();
+/** A small picture of a picked one, for its place in the message box: the system's own thumbnail, else (Linux) the picture made smaller. */
+const PICKED_SIDE = 480;
+async function smallPicture(path: string): Promise<string | undefined> {
+  const image = process.platform === "linux" ? nativeImage.createFromPath(path) : await nativeImage.createThumbnailFromPath(path, { width: PICKED_SIDE, height: PICKED_SIDE });
+  if (image.isEmpty()) return undefined;
+  const { width, height } = image.getSize();
+  return (Math.max(width, height) <= PICKED_SIDE ? image : image.resize(width >= height ? { width: PICKED_SIDE } : { height: PICKED_SIDE })).toDataURL();
+}
+const takeAll = async (paths: readonly string[]) => (await Promise.all(paths.map((path) => attachments.takeShown(path, smallPicture)))).filter((t) => t !== undefined);
 
 /** A table of at most four texts keyed by texts (an answer to a question, keyed by the question's own words), or null. */
 function textMap(v: unknown): Record<string, string> | null {
@@ -1008,12 +1017,12 @@ function wireBridge(): void {
       if (panel) panel.picking = false;
     });
     if (r.canceled) return [];
-    return r.filePaths.slice(0, STORE_FILES_MAX).flatMap((path) => { const t = attachments.take(path); return t === undefined ? [] : [t]; });
+    return takeAll(r.filePaths.slice(0, STORE_FILES_MAX));
   });
   // Files dropped on the composer: the preload read each one's path (`webUtils.getPathForFile`); main takes them as the dialog's.
   handle("moss:drop-attachments", (_w, a) => {
     const paths = Array.isArray(a.paths) ? a.paths.filter((x): x is string => typeof x === "string").slice(0, STORE_FILES_MAX) : [];
-    return paths.flatMap((path) => { const t = attachments.take(path); return t === undefined ? [] : [t]; });
+    return takeAll(paths);
   });
   // A chip's x, or a composer going away: main lets go of what it kept for these ids.
   on("moss:release-attachments", (_w, a) => {

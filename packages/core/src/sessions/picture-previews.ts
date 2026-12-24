@@ -1,4 +1,5 @@
-// The small previews of a code session's pictures (`picture_preview`): those the person sent with a message, and those an agent read.
+// The small previews of a conversation's pictures (`picture_preview`): those the person sent with a message, to a bot too, and those a
+// code session's agent read.
 // The picture's place in the conversation is recorded at once, by its path, as before; the preview is made after, off the main loop,
 // and recorded when it is ready. So nothing waits for one, and a picture none could be made of keeps its name. Made the way a reply's
 // pictures are (`makePreview`), a step smaller.

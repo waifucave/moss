@@ -54,12 +54,11 @@ describe("the pictures of a person's message", () => {
     expect(s.shown()).toEqual([]);
   });
 
-  test("a bot's conversation is as it was: no previews are recorded", async () => {
+  test("in a bot's conversation the person's own pictures have one too", async () => {
     const s = open("bot");
-    await s.send([{ n: 1, path: "/shots/cart.png" }]);
+    const { seq } = await s.send([{ n: 1, path: "/shots/cart.png" }]);
     await flush();
-    expect(s.made).toEqual([]);
-    expect(s.shown()).toEqual([]);
+    expect(s.shown()).toMatchObject([{ message: seq, n: 1, name: "cart.png", preview: "QUJD" }]);
   });
 
   test("only a reader that asks for pictures is sent them (never a phone)", async () => {

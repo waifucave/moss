@@ -51,6 +51,8 @@ export interface CardRow {
   away?: string;
   /** In the conversation of the bot it belongs to, or in the window's own strip. */
   place: "conversation" | "strip";
+  /** Its question in a few words, for its line behind the bell; left out, the line says whose it is. */
+  title?: string;
 }
 
 /** One of the engine's notices (`notices.list`), as the window's list shows it: the sentence, where it is about as one plain
@@ -223,6 +225,8 @@ export interface Attachment {
   seq?: number;
   /** The entry's state as recorded (`ok`, `too_large`, `unchecked`). */
   state?: string;
+  /** A picture the person sent, by its number in their message: its small picture comes by it (`preview`). */
+  sent?: number;
 }
 
 /** One question a bot asked (`AskUserQuestion`): its words and its options, as plain data. */
@@ -459,7 +463,7 @@ export function modelRowText(m: Pick<ModelRow, "title" | "provider" | "ready" | 
 /** What the window may ask MOSS's main process: a fixed list, never a generic call (preload.ts). */
 /** One thing picked or dropped for the composer: its name and id (never a path or bytes); `note` is one plain line to show
  *  (a picture over 10 MB goes as a file). */
-export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string }
+export interface Attached { id: string; name: string; kind: "image" | "file"; note?: string; /** A small picture of it (a data URL), where there is one. */ preview?: string }
 
 /** What the main process asks the window to show: a bot's conversation, or the settings page (the app menu's Settings item). */
 export type ShowWhat = { bot: string } | { page: "settings"; section?: "menu-bar" };

@@ -1719,7 +1719,7 @@ export const SessionProposalEvent = sessionEvent(SESSION_PROPOSAL_EVENT, {
   session: SessionId.optional(),
 });
 
-/** A small preview of one picture of a code session (longest side 480, base64 JPEG), made by the engine after the picture was shown:
+/** A small preview of one picture of a code session, or of one the person sent a bot (longest side 480, base64 JPEG), made by the engine after the picture was shown:
  *  one the person sent with a message (`message`, the `seq` that message is shown under, and `n`, its `[Image #n]`), or one an agent
  *  read (`callId`, its call). Kept with the session's record, so it still shows when the file is gone. It comes after what it belongs
  *  to, never before, and nothing waits for it. Sent to the person's own app and to plugins that read conversations, not to a phone. */
