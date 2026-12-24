@@ -319,7 +319,9 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       ...(s.chat !== undefined ? { chat: true as const, ...(here !== undefined && s.computer !== here ? { elsewhere: s.computer } : {}) } : {}),
       ...(s.pinned ? { pinned: true } : {}), ...(s.label !== undefined ? { label: s.label } : {}), ...(s.archived ? { archived: true, ...(s.archivedWhy ? { why: s.archivedWhy } : {}) } : {}), ...(s.unread ? { unread: true } : {}),
       // What the engine never moves has no such row (a bot's task, a project's session, one that works on another environment); the rest it says itself.
-      ...(s.kind === "coding" && s.bot === undefined && s.project === undefined && s.chat === undefined && !s.archived && s.computer === here && reachable.length > 0 ? { moveTo: reachable } : {}),
+      ...(s.kind === "coding" && s.bot === undefined && s.project === undefined && s.sideOf === undefined && !s.archived && s.computer === here && reachable.length > 0 ? { moveTo: reachable } : {}),
+      // A chat another environment runs is brought here.
+      ...(s.chat !== undefined && s.sideOf === undefined && !s.archived && here !== undefined && s.computer !== here && s.computer !== undefined && !offlineComputers.has(s.computer) ? { moveTo: [here] } : {}),
       ...(s.kind === "coding" && !s.archived && s.backend !== undefined && branching.has(s.backend) ? { branches: true as const } : {}),
     };
   };
@@ -439,7 +441,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     onCopy: (text: string) => void globalThis.navigator?.clipboard?.writeText(text).catch(() => undefined),
     ...(core ? { onOrganize: (id: string, edit: object) => ask("session.organize", { id, edit }), onDelete: (id: string) => ask("session.delete", { id }), onFolder: (id: string, program?: string) => ask("session.folderOpen", { id, ...(program === undefined ? {} : { program }) }),
       programs: () => (core.call as (m: string, p: unknown) => Promise<{ programs: { id: string; name: string }[] }>)("session.programs", {}).then((r) => r.programs) } : {}),
-    ...(core ? { onMove: (id: string, title: string, to: string) => move.open(id, title, to) } : {}),
+    ...(core ? { onMove: (id: string, title: string, to: string) => move.open(id, title, to, sessions.some((s) => s.id === id && s.chat !== undefined)) } : {}),
     // A coding session has a level of its own, changed under its box: it opens there. An agent's task has its environment's, changed in Settings.
     onLevel: (id: string) => props.navigate(sessions.find((x) => x.id === id)?.kind === "coding" ? { route: "agent", params: { session: id, wish: "level" } } : { route: "settings", params: { section: "levels" } }),
     onBranchOff: (id: string) => props.navigate({ route: "agent", params: { session: id, wish: "branch" } }),
