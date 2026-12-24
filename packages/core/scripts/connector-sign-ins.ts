@@ -30,4 +30,5 @@ for (const c of chosen) {
   }
   console.log(`[sign-in] ${c.id} ${JSON.stringify(said)}`);
 }
+console.log(`[sign-in] ${chosen.length} services asked`);
 process.exit(0);
