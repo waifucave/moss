@@ -274,6 +274,7 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = scenario == .readmeCard ? [SampleData.readmeCard] : []
             conversations["s_juniper"] = SampleData.readmeChat
+            answeredQuestions.insert(SampleData.twoQuestions.callId)
             conversations["c2"] = SampleData.readmeSession
             keptStates[SampleData.readmeFile] = KeptFile(id: SampleData.readmeFile, state: .ready, on: "Studio", size: 1_240_000)
             libraryItems = SampleData.readmeLibrary
