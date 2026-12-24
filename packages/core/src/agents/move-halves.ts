@@ -10,17 +10,20 @@
 //   the session, or doesn't and everything is taken back. `settle` says which, whenever it is asked; asked before a `take`, none
 //   can follow any more.
 //
+// * **A chat** (`chat: true`): its folder is MOSS's own (`agents/chat.ts`), so it goes whole and as it is, file by file, with its links and its empty
+//   folders, and comes to lie in the same place there. A folder that is there from before steps aside until the move is done.
+//
 // Where things come to lie: the folder in `MOSS/<name>`, or as a worktree of the clone that is there; files from elsewhere in
 // `MOSS/Moved files/<folder's name>/<their path>`, never over a file that is there. What git ignored goes back in the folder.
 import { createHash, randomBytes, type Hash } from "node:crypto";
-import { appendFile, copyFile, lstat, mkdir, open, readdir, readFile, realpath, rename, rm, statfs } from "node:fs/promises";
+import { appendFile, copyFile, lstat, mkdir, open, readdir, readFile, readlink, realpath, rename, rm, statfs, symlink } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
 import type { Os } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { isFetched } from "../sessions/named-files";
 import type { SessionRecord } from "../contracts/session-host";
-import { receivedRootOf } from "../bots/staged-files";
+import { chatFolderOf, receivedRootOf } from "../bots/staged-files";
 import { diffDirPath } from "../diffs/store";
 import type { PersonReadRules } from "../fence/person-reads";
 import { outdirPath } from "../sessions/outdir";
@@ -36,12 +39,15 @@ const FILES_MAX = 200_000;
 const IDLE_MS = 24 * 60 * 60_000;
 const refuse = (why: string) => new ContractError("refused", why);
 const Path = z.string().min(1).max(4096);
+const Session = z.string().regex(/^[\w-]{1,96}$/);
 
 const NamedIn = z.array(z.object({ path: Path, by: z.enum(["agent", "person", "wrote", "read", "words", "command"]), why: z.string().max(200).optional() })).max(NAMED_MAX);
 export const MoveFile = z.object({
   /** `pack`: the folder's. `memory`: the agent's own. `session`: what MOSS keeps beside the session. `ignored`: back in the
    *  folder. `outside`: from elsewhere. */
-  kind: z.enum(["pack", "memory", "session", "ignored", "outside"]),
+  kind: z.enum(["pack", "memory", "session", "ignored", "outside", "chat"]),
+  /** Of a chat's folder: a link's words, or an empty folder. Neither has bytes. */
+  link: z.string().min(1).max(4096).optional(), empty: z.literal(true).optional(),
   /** Its place among its kind, with `/`. */
   rel: z.string().min(1).max(4096), size: z.number().int().nonnegative(), mode: z.number().int().min(0).max(0o777),
 });
@@ -68,7 +74,19 @@ export interface MoveHalvesOptions {
 }
 
 interface Leaving { dir: string; files: (MoveFile & { path: string })[]; hash?: { file: number; at: number; h: Hash }; same(): Promise<boolean>; at: number }
-interface Coming { dir: string; /** The folder, or where it is here already. */ carried?: Carried; stays?: string; files: MoveFile[]; next: number; at: number; hash: Hash; written: number; undo: (() => Promise<void>)[]; clone?: string; sid?: string; session?: string; root?: string; handed?: Handed; taking?: Promise<{ root: string }>; put?: (() => Promise<void>)[] }
+interface Coming { dir: string; /** The folder, or where it is here already. */ carried?: Carried; stays?: string; chat?: true; files: MoveFile[]; next: number; at: number; hash: Hash; written: number; undo: (() => Promise<void>)[]; clone?: string; sid?: string; session?: string; root?: string; handed?: Handed; taking?: Promise<{ root: string }>; put?: (() => Promise<void>)[] }
+
+/** Everything of a chat's folder, as it lies there: what is neither a file, a folder nor a link (a socket) stays. */
+async function* chatEntries(top: string, dir = top): AsyncGenerator<{ path: string; rel: string; size: number; mode: number; changed: number; link?: string; empty?: true }> {
+  for (const e of await readdir(dir, { withFileTypes: true })) {
+    const path = join(dir, e.name), rel = relative(top, path).split(sep).join("/");
+    const st = await lstat(path);
+    const has = { path, rel, size: 0, mode: st.mode & 0o777, changed: st.mtimeMs };
+    if (st.isSymbolicLink()) yield { ...has, link: await readlink(path) };
+    else if (st.isFile()) yield { ...has, size: st.size };
+    else if (st.isDirectory()) { if ((await readdir(path)).length === 0) yield { ...has, empty: true }; else yield* chatEntries(top, path); }
+  }
+}
 
 /** The plain files under a folder of MOSS's own: no link is followed or taken. */
 async function* plainFiles(dir: string): AsyncGenerator<{ path: string; size: number; mode: number }> {
@@ -93,6 +111,12 @@ export class MoveHalves {
   // -- leaving --------------------------------------------------------------------------------------------------------
 
   async look(raw: unknown): Promise<Looked> {
+    const asked = z.object({ chat: z.literal(true), session: Session }).safeParse(raw);
+    if (asked.success) {
+      let size = 0;
+      for await (const e of chatEntries(await this.#chatHere(asked.data.session))) size += e.size;
+      return { items: [], ignored: [], name: asked.data.session, size };
+    }
     const p = z.object({ root: Path, session: z.string().regex(/^[\w-]{1,128}$/), agentSession: z.string().max(128).optional(), named: NamedIn }).parse(raw);
     const root = await this.o.startRoot(p.root);
     const scratch = p.agentSession === undefined ? undefined : await scratchIn(await this.o.memory(), root, p.agentSession);
@@ -116,6 +140,8 @@ export class MoveHalves {
   }
 
   async pack(raw: unknown): Promise<Packed> {
+    const chat = z.object({ chat: z.literal(true), session: Session, agentSession: z.string().max(128).optional() }).safeParse(raw);
+    if (chat.success) return this.#packChat(chat.data);
     const p = z.object({ root: Path, session: z.string().regex(/^[\w-]{1,128}$/), agentSession: z.string().max(128).optional(), take: z.array(Path).max(NAMED_MAX * 2), scratchLeft: z.array(Path).max(NAMED_MAX).default([]), /** Its folder stays where it is, on the other computer, and its agent's memory with it: only what MOSS keeps beside it goes. */ stays: z.literal(true).optional() }).parse(raw);
     await this.#clean();
     const id = randomBytes(12).toString("hex");
@@ -161,6 +187,28 @@ export class MoveHalves {
     }
   }
 
+  async #chatHere(session: string): Promise<string> {
+    return realpath(chatFolderOf(await realpath(this.o.mossHome), session)).catch(() => { throw refuse("The chat's folder isn't here."); });
+  }
+
+  async #packChat(p: { session: string; agentSession?: string | undefined }): Promise<Packed> {
+    await this.#clean();
+    const id = randomBytes(12).toString("hex");
+    const dir = join(this.#dir, id);
+    const folder = await this.#chatHere(p.session);
+    const read = async () => { const all = []; for await (const e of chatEntries(folder)) { all.push(e); if (all.length > FILES_MAX) throw refuse("There are too many files in the chat's folder."); } return all; };
+    const entries = await read();
+    const looks = (all: typeof entries) => JSON.stringify(all.map((e) => [e.rel, e.size, e.changed, e.link, e.empty, e.mode]).sort((a, b) => (String(a[0]) < String(b[0]) ? -1 : 1)));
+    const files: Leaving["files"] = entries.map(({ rel, path, size, mode, link, empty }) => ({ kind: "chat", rel, path, size, mode, ...(link === undefined ? {} : { link }), ...(empty === undefined ? {} : { empty }) }));
+    const memory = p.agentSession === undefined ? { files: [], spoke: false } : await memoryOf(await this.o.memory(), p.agentSession);
+    for (const f of memory.files) files.push({ kind: "memory", rel: f.rel, path: f.path, size: f.size, mode: f.mode });
+    for await (const f of this.#kept(p.session)) files.push(f);
+    const was = looks(entries);
+    this.#leaving.set(id, { dir, files, same: async () => looks(await read()) === was, at: this.#now() });
+    const scratch = p.agentSession === undefined ? undefined : await scratchIn(await this.o.memory(), folder, p.agentSession);
+    return { pack: id, files: files.map(({ path: _p, ...f }) => f), total: files.reduce((n, f) => n + f.size, 0), spoke: memory.spoke, outside: [], lies: await this.#lies(p.session, folder, folder, await realpath(this.o.userHome), scratch) };
+  }
+
   /** What MOSS keeps beside a session here. */
   async *#kept(session: string): AsyncGenerator<Leaving["files"][number]> {
     for (const [name, at] of Object.entries(this.#beside(session))) for await (const f of plainFiles(at)) if (name !== "received" || !isFetched(relative(at, f.path).split(sep)[0]!)) yield { kind: "session", rel: `${name}/${relative(at, f.path).split(sep).join("/")}`, ...f };
@@ -204,16 +252,18 @@ export class MoveHalves {
   // -- coming ---------------------------------------------------------------------------------------------------------
 
   /** Where a folder called `name` would come to lie here, and the room there is. */
-  async plan(raw: unknown): Promise<{ place: string; worktree: boolean; free: number }> {
-    const p = z.object({ name: z.string().min(1).max(200), repository: z.string().max(200).optional() }).parse(raw);
+  async plan(raw: unknown): Promise<{ place: string; worktree: boolean; free: number; chat?: true }> {
+    const p = z.object({ name: z.string().min(1).max(200), repository: z.string().max(200).optional(), chat: z.literal(true).optional() }).parse(raw);
     const home = await realpath(this.o.userHome);
+    // `chat` in the answer: this MOSS knows how to take one.
+    if (p.chat === true) return { place: this.#tree(chatFolderOf(await realpath(this.o.mossHome), p.name), home), worktree: false, free: await this.#free(), chat: true };
     const clone = await this.#clone(p.repository);
     return { place: this.#tree(clone === undefined ? join(home, "MOSS", p.name) : join(home, "MOSS", "worktrees", basename(clone)), home), worktree: clone !== undefined, free: await this.#free() };
   }
 
   async begin(raw: unknown): Promise<{ move: string }> {
-    const p = z.object({ carried: Carried.optional(), /** The tree path of its folder here, where nothing is carried. */ stays: Path.optional(), files: z.array(MoveFile).max(FILES_MAX), repository: z.string().max(200).optional(), agentSession: z.string().max(128).optional(), session: z.string().regex(/^[\w-]{1,96}$/).optional() }).parse(raw);
-    if ((p.carried === undefined) === (p.stays === undefined) || (p.carried !== undefined && p.files.length === 0)) throw refuse("The copy isn't whole.");
+    const p = z.object({ carried: Carried.optional(), /** The tree path of its folder here, where nothing is carried. */ stays: Path.optional(), chat: z.literal(true).optional(), files: z.array(MoveFile).max(FILES_MAX), repository: z.string().max(200).optional(), agentSession: z.string().max(128).optional(), session: z.string().regex(/^[\w-]{1,96}$/).optional() }).parse(raw);
+    if ([p.carried, p.stays, p.chat].filter((x) => x !== undefined).length !== 1 || (p.carried !== undefined && p.files.length === 0) || (p.chat === true && p.session === undefined)) throw refuse("The copy isn't whole.");
     await this.#clean();
     const total = p.files.reduce((n, f) => n + f.size, 0);
     // The pieces, and the folder and files written from them.
@@ -222,7 +272,7 @@ export class MoveHalves {
     const dir = join(this.#dir, id);
     await mkdir(dir, { recursive: true, mode: 0o700 });
     const clone = await this.#clone(p.repository);
-    this.#coming.set(id, { dir, ...(p.carried === undefined ? {} : { carried: p.carried }), ...(p.stays === undefined ? {} : { stays: p.stays }), files: p.files, next: 0, at: this.#now(), hash: createHash("sha256"), written: 0, undo: [], ...(clone === undefined ? {} : { clone }), ...(p.agentSession === undefined ? {} : { sid: p.agentSession }), ...(p.session === undefined ? {} : { session: p.session }) });
+    this.#coming.set(id, { dir, ...(p.carried === undefined ? {} : { carried: p.carried }), ...(p.stays === undefined ? {} : { stays: p.stays }), ...(p.chat === true ? { chat: true as const } : {}), files: p.files, next: 0, at: this.#now(), hash: createHash("sha256"), written: 0, undo: [], ...(clone === undefined ? {} : { clone }), ...(p.agentSession === undefined ? {} : { sid: p.agentSession }), ...(p.session === undefined ? {} : { session: p.session }) });
     return { move: id };
   }
 
@@ -251,14 +301,14 @@ export class MoveHalves {
    *  elsewhere lie. */
   async place(raw: unknown): Promise<{ root: string; path: string; branch?: string; files?: string; scratch?: string; sent?: string; lies?: Lies }> {
     const c = this.#of(z.object({ move: z.string() }).parse(raw).move);
-    if (c.next !== c.files.length || (c.stays === undefined && c.files[0]?.kind !== "pack")) throw refuse("The copy isn't whole yet.");
-    if (c.stays !== undefined || c.carried === undefined) return this.#placeBeside(c);
+    if (c.next !== c.files.length || (c.stays === undefined && c.chat !== true && c.files[0]?.kind !== "pack")) throw refuse("The copy isn't whole yet.");
     const { carried } = c;
+    if (c.stays !== undefined || (carried === undefined && c.chat !== true)) return this.#placeBeside(c);
     const home = await realpath(this.o.userHome);
     const pack = join(c.dir, "0");
     const put = async (from: string, to: string, mode: number) => { await mkdir(dirname(to), { recursive: true }); await copyFile(from, to, 1); const h = await open(to, "r+"); try { await h.chmod(mode | 0o600); } finally { await h.close(); } };
     try {
-      const at = c.clone === undefined ? await placeFolder(carried, pack, join(home, "MOSS")).then((x) => ({ ...x, branch: undefined, undo: () => rm(x.top, { recursive: true, force: true }) }))
+      const at = carried === undefined ? await this.#placeChat(c, put) : c.clone === undefined ? await placeFolder(carried, pack, join(home, "MOSS")).then((x) => ({ ...x, branch: undefined, undo: () => rm(x.top, { recursive: true, force: true }) }))
         : await placeWorktree(carried, pack, c.clone, join(home, "MOSS", "worktrees", basename(c.clone)));
       c.undo.push(at.undo);
       let files: string | undefined;
@@ -275,7 +325,7 @@ export class MoveHalves {
       const real = await realpath(at.path);
       const keys = c.sid === undefined ? undefined : await keysOf(real);
       for (const [i, f] of c.files.entries()) {
-        if (f.kind === "pack") continue;
+        if (f.kind === "pack" || f.kind === "chat") continue;
         const from = join(c.dir, String(i));
         if (f.kind === "memory") {
           const to = c.sid === undefined || keys === undefined ? undefined : await memoryPlace(dirs, keys, c.sid, f.rel);
@@ -303,6 +353,34 @@ export class MoveHalves {
       await this.#undo(c);
       throw (err as { code?: string }).code === "ENOSPC" ? refuse(`The disk of ${this.o.self()} is full.`) : err;
     }
+  }
+
+  /** A chat's folder, in the one place a chat's folder has here. */
+  async #placeChat(c: Coming, put: (from: string, to: string, mode: number) => Promise<void>): Promise<{ top: string; path: string; branch: undefined; undo(): Promise<void> }> {
+    const top = chatFolderOf(await realpath(this.o.mossHome), c.session!), aside = `${top}.moving`;
+    await mkdir(dirname(top), { recursive: true, mode: 0o700 });
+    // (One a stop of the engine left there is older than what lies in its place.)
+    await rm(aside, { recursive: true, force: true });
+    const was = await rename(top, aside).then(() => true, () => false);
+    const undo = async () => { await rm(top, { recursive: true, force: true }); if (was) await rename(aside, top); };
+    try {
+      await mkdir(top, { mode: 0o700 });
+      const links: { to: string; link: string }[] = [];
+      for (const [i, f] of c.files.entries()) {
+        if (f.kind !== "chat") continue;
+        const parts = f.rel.split("/");
+        if (parts.some((s) => s === "" || s === "." || s === ".." || (this.o.os === "windows" && (/[\\:*?"<>|]/.test(s) || /[. ]$/.test(s))))) throw refuse(`${f.rel.slice(0, 200)} has a name that can't be used on ${this.o.self()}.`);
+        const to = join(top, ...parts);
+        if (f.link !== undefined) links.push({ to, link: f.link });
+        else if (f.empty === true) await mkdir(to, { recursive: true });
+        else await put(join(c.dir, String(i)), to, f.mode).catch((err: NodeJS.ErrnoException) => { throw err.code === "EEXIST" ? refuse(`${f.rel.slice(0, 200)} and another name in its folder are the same on ${this.o.self()}.`) : err; });
+      }
+      // Last, so that nothing is written through one.
+      for (const l of links) { await mkdir(dirname(l.to), { recursive: true }); await symlink(l.link, l.to); }
+    } catch (err) { await undo().catch(() => {}); throw err; }
+    if (was) (c.put ??= []).push(() => rm(aside, { recursive: true, force: true }));
+    const path = await realpath(top);
+    return { top: path, path, branch: undefined, undo };
   }
 
   /** A session whose folder is here already: what was kept beside it on the other computer joins what is kept here. A file that is here

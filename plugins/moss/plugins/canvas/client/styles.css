@@ -128,7 +128,9 @@
 .cv-viewport {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  /* `clip`, not `hidden`: a hidden box is still scrolled by the browser, to show what gets the focus, and the canvas's own view knows
+     nothing of it (every block then left the window as it was zoomed out). The canvas shows the focused block itself. */
+  overflow: clip;
   touch-action: none;
   cursor: grab;
   background-image: radial-gradient(var(--cv-line) 1px, transparent 1px);

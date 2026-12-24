@@ -133,6 +133,41 @@ export function bounds(rects: readonly Rect[]): Rect {
   return { x, y, w: right - x, h: bottom - y };
 }
 
+/** The canvas's pan and zoom: where the world's corner is in the canvas's box, and its scale. */
+export interface View { x: number; y: number; k: number }
+/** What of the canvas's box is seen: its size, and how far the window's bar covers its top. */
+export interface Room { w: number; h: number; inset: number }
+
+const inBox = (r: Rect, v: View): Rect => ({ x: v.x + r.x * v.k, y: v.y + r.y * v.k, w: r.w * v.k, h: r.h * v.k });
+
+/** Whether any of `rects` shows: enough of one to be seen and pressed. */
+export function anyInView(rects: readonly Rect[], v: View, room: Room): boolean {
+  return rects.some((r) => {
+    const b = inBox(r, v);
+    return Math.min(b.x + b.w, room.w) - Math.max(b.x, 0) >= Math.min(24, b.w * 0.3)
+      && Math.min(b.y + b.h, room.h) - Math.max(b.y, room.inset) >= Math.min(24, b.h * 0.3);
+  });
+}
+
+/** `v` moved as little as puts all of `box` in view, `margin` clear of the edges; of one larger than the room, its top left. */
+export function reveal(box: Rect, v: View, room: Room, margin = 16): View {
+  const b = inBox(box, v);
+  const by = (from: number, size: number, lo: number, hi: number) => (from < lo || size > hi - lo ? lo - from : from + size > hi ? hi - from - size : 0);
+  return { x: Math.round(v.x + by(b.x, b.w, margin, room.w - margin)), y: Math.round(v.y + by(b.y, b.h, room.inset + margin, room.h - margin)), k: v.k };
+}
+
+/** The view that shows the nearest of `rects`. */
+export function backTo(rects: readonly Rect[], v: View, room: Room): View {
+  let best = v;
+  let least = Infinity;
+  for (const r of rects) {
+    const to = reveal(r, v, room, 40);
+    const far = Math.hypot(to.x - v.x, to.y - v.y);
+    if (far < least) { best = to; least = far; }
+  }
+  return best;
+}
+
 /** How much wider an open block is than its closed size (its card grows to the right). */
 export const OPEN_GROW: Readonly<Record<BlockType, number>> = { main: 70, sub: 70, bot: 40 };
 

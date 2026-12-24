@@ -304,6 +304,10 @@ button.cl-session__row[aria-current="true"] {
   gap: var(--moss-space-xs);
 }
 
+.cl-session__changes + .cl-session__list {
+  margin-top: 4px;
+}
+
 .cl-session__diffstat {
   /* The branch's name gives way before its counts and before Create PR, which stands at this row's end. */
   flex: 1 1 0;
@@ -388,6 +392,41 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-session__with .cl-session__pr-text > .cl-session__name {
   margin-right: 28px;
+}
+
+/* Under the row's words, from where they start. */
+.cl-session__with:has(> .cl-session__linked) {
+  flex-wrap: wrap;
+}
+
+.cl-session__linked {
+  position: relative;
+  display: flex;
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 5px 8px 8px 38px;
+}
+
+.cl-session__linked > .cl-session__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 8px;
+}
+
+.cl-session__linked-words {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.cl-session__linked > .cl-session__own-menu {
+  top: calc(100% - 8px);
+  right: auto;
+  left: 38px;
 }
 
 .cl-session__act {
@@ -544,7 +583,7 @@ button.cl-session__row[aria-current="true"] {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -944,7 +983,7 @@ button.cl-session__row[aria-current="true"] {
 }
 
 .cl-members__none > strong {
-  max-width: 220px;
+  max-width: 260px;
   font-weight: var(--moss-font-weight-regular);
 }
 
@@ -1406,6 +1445,24 @@ button.cl-session__row[aria-current="true"] {
   gap: 10px;
   margin: auto;
   color: var(--moss-color-text-muted);
+}
+
+/* In the side panel of the session that made them: under the panel's row, not the window's bar, and two beside each other in a narrow one. */
+.cl-library[data-made] {
+  height: 100%;
+}
+
+.cl-library[data-made] .cl-page {
+  padding: 8px 16px 24px;
+}
+
+.cl-library[data-made] .cl-library__files {
+  margin-top: 14px;
+}
+
+.cl-library[data-made] .cl-library__files[data-look="grid"] {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 20px 16px;
 }
 
 /* Too narrow for both: the file picked takes the page, its close button leads back. */

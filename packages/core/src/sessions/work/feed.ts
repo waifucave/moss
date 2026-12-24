@@ -8,14 +8,14 @@
 //
 // Which pull requests are a session's: those of the branches its folder was on as its turns ended (kept with the session),
 // or of the branch the folder is on now while it has none. One that was over before the session began is an older branch's
-// of the same name.
+// of the same name. And those its agent made with a command of its own, in any repository (`linked`), until the person takes the link away.
 import { watch as watchFiles, type FSWatcher } from "node:fs";
 import { SESSION_PRS_MAX, SESSION_WORK_BRANCHES_MAX, type SessionPullRequest, type SessionView, type SessionWork } from "@waifucave/moss-protocol";
 import { Listeners, type Unsubscribe } from "../../contracts/common";
 import type { SessionRecord } from "../../contracts/session-host";
 import { folderCounts } from "../diff";
 import { asksOf, publicPr } from "./create-pr";
-import { askKey } from "./github";
+import { askKey, askOfUrl, madePrs, makesPr } from "./github";
 import type { PullRequests } from "./pulls";
 import { githubRemotesOf, repoOf, repositoryName, type Repo } from "./repo";
 
@@ -24,6 +24,8 @@ const SETTLE_MS = 500;
 const GAP_MIN_MS = 3_000;
 const FOLDERS_MAX = 64;
 const BRANCHES_MAX = SESSION_WORK_BRANCHES_MAX;
+const LINKED_MAX = 50;
+const MAKING_MAX = 200;
 
 export interface WorkHost {
   list(): SessionView[];
@@ -33,6 +35,9 @@ export interface WorkHost {
   setWork(id: string, work: SessionWork | undefined): void;
   workBranches(id: string): readonly string[];
   setWorkBranches(id: string, branches: readonly string[]): void;
+  /** The addresses of the pull requests its agent made itself, the latest last. */
+  linkedPrs(id: string): readonly string[];
+  setLinkedPrs(id: string, urls: readonly string[]): void;
 }
 
 export interface FolderState {
@@ -61,6 +66,10 @@ export class WorkFeed {
   readonly #offs: Unsubscribe[] = [];
   readonly #running = new Set<string>();
   readonly #sent = new Map<string, string>();
+  /** The calls under way that make a pull request, as `<session> <call>`. */
+  readonly #making = new Set<string>();
+  /** How many linked pull requests each session had when it was last seen. */
+  readonly #linked = new Map<string, number>();
   readonly #changes = new Listeners<{ id: string; work: SessionWork }>();
   #first: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
@@ -80,6 +89,7 @@ export class WorkFeed {
   start(): void {
     this.#offs.push(this.o.host.watch((v) => this.#seen(v)));
     this.#offs.push(this.o.host.tap(({ record, view }) => {
+      if (record.type === "driver") this.#links(view, record.event);
       if (record.type !== "driver" || !(record.event.type === "tool_result" || (record.event.type === "agent_tool_call_update" && (record.event["status"] === "completed" || record.event["status"] === "failed")))) return;
       const dir = this.#dirOf(view);
       if (dir !== undefined) this.#soon(dir);
@@ -126,6 +136,25 @@ export class WorkFeed {
     this.o.host.setWorkBranches(id, [...had.filter((b) => b !== branch), branch].slice(-BRANCHES_MAX));
   }
 
+  /** A pull request the agent's own command made is the session's. */
+  #links(view: SessionView, e: { type: string; [key: string]: unknown }): void {
+    // (Found where the session is kept, wherever its agent runs.)
+    if (view.kind !== "coding" && view.kind !== "agent") return;
+    if (e.type === "agent_tool_call" || e.type === "tool_call") {
+      const input = e["rawInput"] as { command?: unknown } | null | undefined;
+      const command = e.type === "tool_call" ? e["argsJson"] : input?.command;
+      if (typeof command !== "string" || !makesPr(command)) return;
+      this.#making.add(`${view.id} ${String(e["id"] ?? e["callId"])}`);
+      if (this.#making.size > MAKING_MAX) this.#making.delete(this.#making.values().next().value!);
+      return;
+    }
+    const over = e.type === "tool_result" || (e.type === "agent_tool_call_update" && (e["status"] === "completed" || e["status"] === "failed"));
+    if (!over || !this.#making.delete(`${view.id} ${String(e["id"] ?? e["callId"])}`) || typeof e["output"] !== "string") return;
+    const made = madePrs(e["output"]);
+    if (made.length === 0) return;
+    this.o.host.setLinkedPrs(view.id, [...this.o.host.linkedPrs(view.id).filter((u) => !made.includes(u)), ...made].slice(-LINKED_MAX));
+  }
+
   /** The session's pull requests as GitHub last said, the newest first. */
   prsOf(view: SessionView, repo: Repo): SessionPullRequest[] {
     const seen = new Set<string>();
@@ -135,7 +164,10 @@ export class WorkFeed {
       seen.add(key);
       return true;
     });
-    return all.sort((a, b) => b.createdAt - a.createdAt).slice(0, SESSION_PRS_MAX).map(publicPr);
+    // (One from its own branch is that one, linked or not.)
+    const linked = this.#linkedOf(view).flatMap((a) => this.o.pulls.of(askKey(a))).filter((p) => !seen.has(`${p.repo}#${p.number}`));
+    return [...all.map((pr) => ({ pr })), ...linked.map((pr) => ({ pr, linked: true as const }))]
+      .sort((a, b) => b.pr.createdAt - a.pr.createdAt).slice(0, SESSION_PRS_MAX).map(({ pr, ...how }) => ({ ...publicPr(pr), ...how }));
   }
 
   /** GitHub said something new: every row's pull requests again, with no reading of any folder. */
@@ -156,6 +188,10 @@ export class WorkFeed {
     return own.length > 0 ? own : repo.branch !== undefined && repo.branch !== repo.trunk?.branch ? [repo.branch] : [];
   }
 
+  #linkedOf(view: SessionView) {
+    return this.o.host.linkedPrs(view.id).flatMap((u) => askOfUrl(u) ?? []);
+  }
+
   /** Every branch of a session's, in every GitHub remote, whether the remote still has it or not (a merged one is often deleted). */
   #keysOf(view: SessionView, repo: Repo): string[] {
     const remotes = githubRemotesOf(repo).slice(0, 2);
@@ -173,6 +209,8 @@ export class WorkFeed {
     if (dir === undefined) return;
     const was = this.#running.has(v.id);
     const runs = RUNNING.has(v.status);
+    const linked = this.o.host.linkedPrs(v.id).length, links = linked !== (this.#linked.get(v.id) ?? linked);
+    this.#linked.set(v.id, linked);
     if (runs) this.#running.add(v.id);
     else this.#running.delete(v.id);
     if (was && !runs) {
@@ -181,8 +219,8 @@ export class WorkFeed {
       f.ended.add(v.id);
       this.#soon(dir, true);
     } else if (!this.#folders.has(dir)) this.#soon(dir);
-    // A session new to a folder that was read already says what the folder does.
-    else if (!this.#sent.has(v.id)) {
+    // A session new to a folder that was read already says what the folder does, and one whose links changed what they are now.
+    else if (links || !this.#sent.has(v.id)) {
       const state = this.#folders.get(dir)!.state;
       if (state !== undefined) this.#say(v, state);
     }
@@ -249,12 +287,13 @@ export class WorkFeed {
     if (repo?.branch !== undefined && repo.branch !== repo.trunk?.branch) for (const id of ended) this.own(id, repo.branch);
     for (const v of here) {
       if (repo !== undefined) for (const b of this.#branchesOf(v, repo)) for (const a of asksOf(repo, b)) this.o.pulls.note(a.ask, a.sha, again);
+      if (repo !== undefined) for (const a of this.#linkedOf(v)) this.o.pulls.note(a, "", again);
       this.#say(v, f.state);
     }
     this.o.pulls.keep(new Set(this.o.host.list().flatMap((v) => {
       const d = this.#dirOf(v);
       const r = d === undefined ? undefined : this.#folders.get(d)?.state?.repo;
-      return r === undefined ? [] : this.#keysOf(v, r);
+      return r === undefined ? [] : [...this.#keysOf(v, r), ...this.#linkedOf(v).map(askKey)];
     })));
   }
 

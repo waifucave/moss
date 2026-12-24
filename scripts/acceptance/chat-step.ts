@@ -57,6 +57,13 @@ export async function chatStep(ctx: ExampleCtx): Promise<string> {
 
     const rest = (id: string) => until("the chat at rest", 60_000, async () => ((await chats()).find((s) => s.id === id)?.status === "idle" ? true : undefined));
     await rest(one);
+    // A command goes on after its turn; when it ends, the agent's answer comes with nobody writing.
+    await rpc.request("session.send", { id: first, message: { text: `ACCEPTANCE-CALL Bash ${JSON.stringify({ command: "sleep 5", run_in_background: true, description: "Wait a little" })}`, clientMessageId: crypto.randomUUID() } });
+    const AFTER = "Background work finished";
+    await until("the answer that comes by itself, under its line", 90_000, async () => ((await talk()).split(AFTER)[1]?.includes("ACCEPTANCE-REPLY-OK") ? true : undefined), async () => (await talk()).slice(-600));
+    await picture(ctx, "chat-by-itself");
+    await rest(one);
+    done.push("a command that ended after its turn brought the agent's answer by itself");
     await rpc.request("session.send", { id: first, message: { text: FIRST, clientMessageId: crypto.randomUUID() } });
     await shows(`ACCEPTANCE-REPLY-OK ${FIRST}`);
     await rest(one);

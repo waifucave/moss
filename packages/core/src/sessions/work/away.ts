@@ -14,9 +14,9 @@ const FIRST_MAX = 64;
 const RUNNING = new Set(["starting", "prompting", "cancelling"]);
 
 /** What this computer says of a session it keeps. */
-export const keptOf = (v: SessionView, branches: readonly string[]): KeptSession | undefined =>
+export const keptOf = (v: SessionView, branches: readonly string[], linked: readonly string[] = []): KeptSession | undefined =>
   v.root === undefined || (v.kind !== "coding" && v.kind !== "agent") ? undefined
-    : { kind: v.kind, root: v.root, running: RUNNING.has(v.status), startedAt: v.startedAt, branches, ...(v.title === undefined ? {} : { title: v.title.slice(0, 200) }) };
+    : { kind: v.kind, root: v.root, running: RUNNING.has(v.status), startedAt: v.startedAt, branches, ...(linked.length === 0 ? {} : { linked }), ...(v.title === undefined ? {} : { title: v.title.slice(0, 200) }) };
 
 export class AwayWork {
   readonly #offs: Unsubscribe[] = [];
