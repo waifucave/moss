@@ -2,11 +2,12 @@ import SwiftUI
 
 /// On a bot's page, under its switch "starts things by itself": what it did by itself over the last 30 days, and when it looks next. The looks that found
 /// nothing are one quiet line between, opened by a press. An environment that doesn't offer them shows nothing here.
+/// The form it stands in reads the list (`follow`): a section with nothing in it yet is never drawn, so it can't load itself.
 struct OwnWorkLooks: View {
     let bot: Bot
     let model: SettingsModel
+    let listing: OwnWorkListing?
     @Environment(\.nowMs) private var nowOverride
-    @State private var listing: OwnWorkListing?
     @State private var open: Set<Int64> = []
     @State private var all = false
 
@@ -29,23 +30,28 @@ struct OwnWorkLooks: View {
                             Text(words).font(.footnote).foregroundStyle(Theme.subtle).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                         }
                         .buttonStyle(.plain).accessibilityIdentifier("looks-quiet")
-                        if open.contains(line.id) { ForEach(looks) { row($0) } }
+                        if isOpen(line.id) { ForEach(looks) { row($0) } }
                     }
                 }
                 if !all, lines.count > 10 { Button("Show all") { all = true }.accessibilityIdentifier("looks-all") }
             }
         } header: { if listing != nil { Text("What it did") } }
-        .task(id: bot.id) {
-            #if DEBUG
-            // For pictures: the quiet looks opened.
-            if UserDefaults.standard.string(forKey: "botLooks") == "open", let first = await model.looks(of: bot) { listing = first; open = Set(first.lines.map(\.id)) }
-            #endif
-            // A look runs for minutes: while the page is open its list follows.
-            while !Task.isCancelled {
-                if let read = await model.looks(of: bot) { listing = read }
-                try? await Task.sleep(for: .seconds(10))
-            }
+    }
+
+    /// Reads the list for as long as the page is open: a look runs for minutes, and the list follows it.
+    static func follow(_ bot: Bot, _ model: SettingsModel, _ told: (OwnWorkListing) -> Void) async {
+        while !Task.isCancelled {
+            if let read = await model.looks(of: bot) { told(read) }
+            try? await Task.sleep(for: .seconds(10))
         }
+    }
+
+    private func isOpen(_ id: Int64) -> Bool {
+        #if DEBUG
+        // For pictures: the quiet looks opened.
+        if UserDefaults.standard.string(forKey: "botLooks") == "open" { return true }
+        #endif
+        return open.contains(id)
     }
 
     private func row(_ look: OwnWorkLook) -> some View {

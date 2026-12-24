@@ -48,7 +48,7 @@ describe("a bot's panel by tabs (its scenes)", () => {
     expect(plugin.go).toMatchObject({ bot: "juniper", botPanel: "juniper", botTab: "plugin:moss/voice" });
     for (const what of ["data-group-end", "\"archive\"", ".ma2-switch", ".ma2-row__label"]) expect([what, plugin.run!.includes(what)]).toEqual([what, true]);
     const names = scenesFor("settings-tab-bot-").map((s) => s.name);
-    expect(names).toEqual(["settings-tab-bot-panel", "settings-tab-bot-panel-plugin", "settings-tab-bot-panel-long-model", "settings-tab-bot-menu"]);
+    expect(names).toEqual(["settings-tab-bot-panel", "settings-tab-bot-panel-plugin", "settings-tab-bot-panel-long-model", "settings-tab-bot-panel-own", "settings-tab-bot-panel-own-open", "settings-tab-bot-menu"]);
     for (const theme of ["light", "dark"] as const) for (const size of ["usual", "narrow"]) expect(sceneFile("settings-tab-bot-panel-plugin", theme, size)).toBe(`moss-settings-tab-bot-panel-plugin-${theme}-${size}.png`);
   });
 

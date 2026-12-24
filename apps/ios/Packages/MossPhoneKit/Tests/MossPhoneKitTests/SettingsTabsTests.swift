@@ -41,7 +41,7 @@ final class SettingsTabsTests: XCTestCase {
         let keys = moss.sections.first { $0.id == "keys" }!
         XCTAssertEqual(moss.tabLine(keys), "Default model, Fireworks, Anthropic")
         let bot = moss.sections.first { $0.id == "bot:alpha" }!
-        XCTAssertEqual(moss.tabLine(bot), "Name, Shape, Colour, Eyes, Temper, Material, Visual answers", "a bot's tab doesn't repeat the bot's name")
+        XCTAssertEqual(moss.tabLine(bot), "Name, Shape, Colour, Eyes, Temper, Material, Visual answers, Starts things by itself", "a bot's tab doesn't repeat the bot's name")
         XCTAssertEqual(moss.phoneLine, moss.computer?.name)
     }
 
