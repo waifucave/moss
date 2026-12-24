@@ -17,7 +17,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join, resolve, sep } from "node:path";
 import { PLUGINS_METHODS, PluginDetail, PluginSummary, topPluginIdOf, type InstallSource, type PluginProvenance } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
-import type { PluginHost } from "../contracts/plugin-host";
+import { isCrashStop, type PluginHost } from "../contracts/plugin-host";
 import type { PluginRecord } from "../contracts/plugin-registry";
 import type { SecretStore } from "../contracts/secret-store";
 import type { OpenedRegistry } from "../registry/open";
@@ -43,6 +43,7 @@ import { REDACTED } from "../computer-use/browser/page-runtime/redact";
 import type { CardOpener } from "../devices/rpc";
 import { realpathSync, statSync } from "node:fs";
 import { PluginSecretFiles } from "../registry/secret-files";
+import { nameInLine } from "../approvals/title-name";
 
 /** The last `n` lines of a plugin's log (`<home>/logs/plugins/<id>.log`). */
 export function pluginLogTail(home: string, pluginId: string, n: number): string[] {
@@ -272,7 +273,7 @@ export function partlyRemovedIds(home: string, records: readonly Pick<PluginReco
 
 export function pluginRegistryMethods(o: {
   opened: OpenedRegistry;
-  host: Pick<PluginHost, "restart"> & Partial<Pick<PluginHost, "stop">>;
+  host: Pick<PluginHost, "restart"> & Partial<Pick<PluginHost, "stop" | "status">>;
   home: string;
   /** The user's home (tests pass a temp one): a pasted server's own folders in it are opened to it (`wrap-reads.ts`). */
   userHome?: string;
@@ -432,15 +433,21 @@ export function pluginRegistryMethods(o: {
     const plugin = registry.list().find((r) => r.dev && resolve(r.folder) === resolve(d.path));
     return { path: d.path, addedAt: d.addedAt, expiresAt: d.expiresAt, ...(plugin !== undefined ? { pluginId: plugin.id } : {}), ...(d.lastReloadAt !== undefined ? { lastReloadAt: d.lastReloadAt } : {}) };
   };
+  /** As the Plugins page says it: one whose program the host stopped, after it crashed or didn't come to run, is stopped, and why. Its tools and
+   *  parts stay as the registry has them. */
+  const asItIs = (r: PluginRecord): PluginRecord => {
+    const s = r.state === "running" ? o.host.status?.(r.id) : undefined;
+    return s?.state === "stopped" && isCrashStop(s.reason) ? { ...r, state: "stopped", reason: s.reason! } : r;
+  };
   return {
     [M.pluginList.name]: handler(M.pluginList, () => {
-      const all = registry.list();
+      const all = registry.list().map(asItIs);
       const partly = partlyRemovedIds(o.home, all);
       return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r, keptIcon(r.id)), partlyRemoved: true as const } : summaryOf(r, keptIcon(r.id)))), adultConfirmed: registry.adultConfirmed };
     }),
     [M.pluginConnectorList.name]: handler(M.pluginConnectorList, () => ({ connectors: connectorList(registry.list()) })),
     [M.pluginGet.name]: handler(M.pluginGet, ({ id }) => {
-      const r = must(id);
+      const r = asItIs(must(id));
       const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false, o.pluginList?.computersOf(id), o.pluginList?.okFromOf?.(id), keptIcon(id));
       return { plugin: partlyRemovedIds(o.home, [r]).has(id) ? { ...d, partlyRemoved: true as const } : d };
     }),
@@ -482,6 +489,7 @@ export function pluginRegistryMethods(o: {
       if (o.openCard === undefined) throw new ContractError("refused", "confirming your age from this page needs a sealed card, and this environment's approval broker isn't running");
       const opened = await o.openCard({
         kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-confirm-adult", options: verbs("Yes, I am", "No"),
+        words: { title: "Are you 18 or older?", does: "let plugins marked for adults be switched on here" },
         fields: {
           title: { type: "text", text: "Are you 18 or older?" },
           detail: { type: "list", items: ["Yes lets plugins marked for adults be switched on, on this environment."] },
@@ -528,7 +536,8 @@ export function pluginRegistryMethods(o: {
       // there never deletes a plugin's keys by itself; only the yes on this sealed card does.
       if (o.openCard === undefined) notServed("removing a plugin from this page", "this environment's approval broker isn't running");
       const opened = await o.openCard!({
-        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-remove", options: verbs("Remove", "Keep it"),
+        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-remove", options: verbs("Remove", "Keep"),
+        words: { title: "Remove a plugin?", does: `remove ${nameInLine(typeof r.name === "string" ? r.name : id) ?? "this plugin"} and ${deleteData === true ? "everything it keeps here, for good" : "its saved keys and settings here"}`, acts: nameInLine(typeof r.name === "string" ? r.name : id) === undefined ? ["source"] : [] },
         fields: {
           // The plugin's name is its own text: a row of its own (a name), never a word of the engine's title.
           // Always the fixed title: a bundled plugin is never removed here (refused above), so the name is always a third party's.
@@ -568,7 +577,8 @@ export function pluginRegistryMethods(o: {
       if (o.openCard === undefined) notServed("adding a development folder from the app", "this environment's approval broker isn't running; `moss plugin dev <folder>` in your terminal adds it");
       const checked = devFolderCheck(path);
       const opened = await o.openCard!({
-        kind: "change", origin: "user", computers: [], effect: "other", change: "dev-folder", options: verbs("Load it"),
+        kind: "change", origin: "user", computers: [], effect: "other", change: "dev-folder", options: verbs("Load"),
+        words: { title: "Load a plugin?", does: "run the plugin in this folder as it is, for 24 hours", acts: ["detail"] },
         fields: {
           title: { type: "text", text: "Load a plugin you're developing?" },
           detail: { type: "list", items: [checked, "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."] },
@@ -599,6 +609,7 @@ export function pluginRegistryMethods(o: {
       if (o.openCard === undefined) notServed("renewing a development folder from the app", "this environment's approval broker isn't running; `moss plugin dev renew <folder>` in your terminal renews it");
       const opened = await o.openCard!({
         kind: "change", origin: "user", computers: [], effect: "other", change: "dev-folder", options: verbs("Keep loading", "Let it end"),
+        words: { title: "Keep loading a plugin?", does: "go on running the plugin in this folder for another 24 hours", acts: ["source"] },
         fields: {
           title: { type: "text", text: "Keep loading a plugin you're developing for another 24 hours?" },
           source: { type: "rows", rows: [{ label: "Its folder", value: d.path }] },
@@ -662,6 +673,7 @@ export function pluginRegistryMethods(o: {
           const tree = o.reviews !== undefined ? readReviewTree(c.root, { pluginId: c.id, treeHash: c.treeHash, okLines: folders.okText(c.id, o.os ?? "macos").lines }) : undefined;
           const opened = await o.openCard({
             kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-update", options: verbs("Update", "Not now"),
+            words: { title: "Update a plugin?", does: `update ${nameInLine(typeof n === "string" ? n : c.id) ?? "this plugin"} to ${nameInLine(c.to) ?? "a newer version"}`, acts: nameInLine(typeof n === "string" ? n : c.id) === undefined || nameInLine(c.to) === undefined ? ["source"] : [] },
             fields: {
               // The name, the versions and the source's name are the plugin's or its index's own text: rows, never words of the engine's title.
               // Where it comes from is said in the engine's own words (npm, or a plugin index); the name the index or package gives is a row.
@@ -781,7 +793,8 @@ export function pluginRegistryMethods(o: {
       if (o.openCard === undefined) throw new ContractError("refused", "removing this index from this page needs a sealed card, and this environment's approval broker isn't running");
       const names = from.map(plainName).join(", ");
       const opened = await o.openCard({
-        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-index-remove", options: verbs("Remove", "Keep it"),
+        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-index-remove", options: verbs("Remove", "Keep"),
+        words: { title: "Remove a plugin index?", does: "remove this index. The plugins from it get no more updates", acts: ["detail"] },
         fields: {
           title: { type: "text", text: "Remove this index?" },
           detail: { type: "list", items: [checked, `${from.length} installed plugin${from.length === 1 ? "" : "s"} came from it and will get no more updates from it: ${names.length > 1000 ? `${names.slice(0, 999)}…` : names}.`] },

@@ -116,7 +116,7 @@ export class BotProviderConsent {
       grants.lift(mainSession, key);
     }
     opts.onAsk?.();
-    const decision = await grants.ensure(mainSession, key, { kind: "change", change: "bot-provider", computers: [], effect: "other", fields: cardFields(bot, subject), words: { labels: { source: "Bot", host: "Provider", command: "Model" } } }, {
+    const decision = await grants.ensure(mainSession, key, { kind: "change", change: "bot-provider", computers: [], effect: "other", fields: cardFields(bot, subject), words: { title: "Use your key?", does: subject.what === "agent" ? "start an agent on this model, with your key" : "use the model its plugin chose, with your key", labels: { source: "Bot", host: "Provider", command: "Model" } } }, {
       ...(opts.signal === undefined ? {} : { signal: opts.signal }),
       ...(opts.asker === undefined ? {} : { asker: opts.asker }),
     });

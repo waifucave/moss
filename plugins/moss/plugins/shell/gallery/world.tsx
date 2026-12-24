@@ -167,6 +167,8 @@ export function whenIdle(): Promise<void> {
   });
 }
 
+/** The answer of a call that stays open while the story shows. */
+export const OPEN = Symbol("open");
 const later = <T,>(value: T, method?: string): Promise<T> => track(new Promise((r) => setTimeout(() => r(value), 0)), method);
 const fail = (message: string, method?: string): Promise<never> => track(new Promise((_r, reject) => setTimeout(() => reject(new Error(message)), 0)), method);
 
@@ -323,6 +325,8 @@ export interface WorldOptions {
   sessionExtras?: Record<string, Partial<SessionView>>;
   /** Sessions this world lists beyond the usual ones (a screen's own, so no other screen changes). */
   extraSessions?: SessionView[];
+  /** This world has `extraSessions` alone, none of the usual ones. */
+  ownSessions?: true;
   /** Live activity states per session id (for the shards' five moods). */
   sessionStates?: Record<string, ActivityView["state"]>;
   /** The computers the core lists, instead of the usual three. */
@@ -479,7 +483,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
   };
   // A session with a card waiting carries its count, as the core's session list does (the sidebar's badge, the tab's mark).
   const waitingCards = (id: string) => (options.cards ?? []).filter((c) => c.session === id).length;
-  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s)).map((s) => (options.waiting?.[s.id] === undefined ? s : { ...s, waiting: options.waiting[s.id] })).map((s) => ({ ...s, ...options.sessionExtras?.[s.id] }));
+  const sessions = [...(options.ownSessions ? [] : SESSIONS), ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s)).map((s) => (options.waiting?.[s.id] === undefined ? s : { ...s, waiting: options.waiting[s.id] })).map((s) => ({ ...s, ...options.sessionExtras?.[s.id] }));
 
   const answers: Handlers = {
     "coderoutines.list": () => ({ routines: options.routines ?? [] }),
@@ -489,6 +493,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
   /** The lines of the calls' edits, as this world's changes have them. */
   const keptOf = (calls: readonly string[]) => Object.values(transcripts).flatMap((t) => t.items).flatMap((i) => (i.kind === "tool" ? [i.call] : []))
     .flatMap((c) => (calls.includes(c.callId) ? (c.edits ?? []).flatMap((e) => { const f = options.changes?.find((x) => x.path === e.path); return f === undefined ? [] : [{ call: c.callId, path: e.path, ...(f.hunks === undefined ? {} : { hunks: f.hunks }) }]; }) : []));
+  const sessionWatches = new Set<(s: SessionView) => void>();
   const core: CoreClient = {
     call(method, params) {
       if (method === "session.organize") {
@@ -498,6 +503,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
         if (at < 0) return fail("no session", method);
         sessions[at] = { ...sessions[at]!, ...edit, ...(edit.transcript === "standard" ? { transcript: undefined } : {}) } as (typeof sessions)[number];
         for (const { pluginId } of BUNDLED) emitLayerMessage({ type: "api-event", pluginId, method: "core.event", params: { type: "session_changed", session: sessions[at] } });
+        for (const fn of sessionWatches) fn(sessions[at]!);
         return later({ ok: true }, method) as never;
       }
       const handler = (method === "account.status" && options.accountName !== undefined
@@ -513,7 +519,8 @@ export function world(options: WorldOptions = {}): UiRuntime {
       try {
         const result = handler(params) as { applied?: boolean; card?: string };
         if (result && result.applied === false && result.card) raise(result.card);
-        return later(result, method) as never;
+        // (One a story leaves open is no work the page still waits for.)
+        return (result as unknown) === OPEN ? (new Promise(() => {}) as never) : (later(result, method) as never);
       } catch (e) {
         return fail(String(e), method);
       }
@@ -571,7 +578,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
             sessions: {
               list: () => later(sessions.filter((s) => s.kind === "coding" || s.kind === "agent")),
               get: (id: string) => (sessions.find((s) => s.id === id && (s.kind === "coding" || s.kind === "agent")) ? later(sessions.find((s) => s.id === id)!) : fail("no session")),
-              watch: () => () => undefined,
+              watch: (fn: (s: SessionView) => void) => { sessionWatches.add(fn); return () => sessionWatches.delete(fn); },
               history: (id: string) => later({ events: events(id), hasMore: false }),
               follow: (id: string, fn: (e: CoreEvent) => void) => { follows.set(id, fn); return () => undefined; },
             },

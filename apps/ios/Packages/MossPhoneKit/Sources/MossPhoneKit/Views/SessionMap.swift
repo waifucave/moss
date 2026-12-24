@@ -48,7 +48,7 @@ struct SessionMap: View {
                         path.addLine(to: b)
                         context.stroke(path, with: .color(Theme.subtle), style: StrokeStyle(lineWidth: 2, dash: dashed ? [5, 4] : []))
                     }
-                    for row in blocks { connect(row.codingProject?.id ?? row.parent, row.id, dashed: false) }
+                    for row in blocks { connect(row.codingProject?.id ?? row.standsUnder, row.id, dashed: false) }
                     for link in links.pairs { connect(link.from.session, link.to.session, dashed: true) }
                 }
                 ForEach(blocks) { row in
