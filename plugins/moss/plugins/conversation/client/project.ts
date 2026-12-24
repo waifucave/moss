@@ -14,7 +14,7 @@ import { coarseStatus, endOfReason, type EndedItem } from "./agent-end";
 import { readEdits } from "./edits";
 import { S } from "./strings";
 import { computerUse, knownTool, splitPluginTool } from "./tool-phrases";
-import type {
+import type { ProposalItem,
   AgentReportItem, ApprovalItem, ApprovalState, BotItem, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView, RoutineResultItem,
   ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
 } from "./types";
@@ -66,6 +66,12 @@ export function toolHint(argsJson: string | undefined): string | undefined {
 /** What a project's main agent starts a session with, and the session it got. An agent of another make says the tool in its own way
  *  ("Tool: moss/ProjectCreate") and may put its arguments one step in. */
 const STARTS = /(^|__|[/.: ])ProjectCreate$/;
+/** Another session an agent of a coding session starts for a task of its own (`Sessions`), as its call says it. */
+const SESSIONS = /(^|__|[/.: ])Sessions$/;
+const startOf = (args: Record<string, unknown>): string | undefined => {
+  const a = [args, inside(args["arguments"]), inside(inside(args["invocation"])["arguments"])].find((x) => x["do"] === "start");
+  return a === undefined ? undefined : oneLine(a["title"], 120) ?? oneLine(str(a["task"])?.split("\n")[0], 120);
+};
 const readObject = (json: string | undefined): Record<string, unknown> => {
   try { const v: unknown = JSON.parse(json ?? ""); return typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {}; } catch { return {}; }
 };
@@ -305,6 +311,15 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         }
         break;
       }
+      case "session_proposal": {
+        const proposal = str(e.proposal), state = e.state === "started" || e.state === "dismissed" ? e.state : "open", title = oneLine(e.title, 120);
+        if (proposal === undefined || title === undefined) break;
+        const had = byId.get(`p${proposal}`), session = str(e.session), root = str(e.root);
+        // (What became of it, where a page begins after the card itself: a line of its own.)
+        if (had?.kind === "proposal") Object.assign(had, { state, ...(session === undefined ? {} : { session }) });
+        else add<ProposalItem>({ id: `p${proposal}`, kind: "proposal", at, proposal, state, title, task: str(e.task) ?? "", ...(root === undefined ? {} : { root }), ...(e.worktree === true ? { worktree: true } : {}), ...(session === undefined ? {} : { session }) });
+        break;
+      }
       case "thinking_delta":
       case "thinking_block": {
         const block = str(e.blockId) ?? key;
@@ -329,7 +344,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         Object.assign(call, toolFacts(call.name, str(e.argsJson)));
         const hint = toolHint(str(e.argsJson));
         if (hint) call.detail = hint;
-        const role = STARTS.test(call.name) ? oneLine(roleOf(readObject(str(e.argsJson))), 120) : undefined;
+        const role = STARTS.test(call.name) ? oneLine(roleOf(readObject(str(e.argsJson))), 120) : SESSIONS.test(call.name) ? startOf(readObject(str(e.argsJson))) : undefined;
         if (role) call.started = { title: role };
         const computer = str(e.computer);
         if (computer) call.computer = computer;
@@ -355,7 +370,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         item.call.status = e.interrupted === true ? "interrupted" : e.isError === true ? "failed" : "succeeded";
         item.call.output = str(e.output) ?? "";
         if (item.call.started !== undefined) {
-          const member = str(readObject(item.call.output)["member"]);
+          const member = SESSIONS.test(item.call.name) ? /^Session (\S+) works/.exec(item.call.output)?.[1] : str(readObject(item.call.output)["member"]);
           if (member !== undefined && e.isError !== true) item.call.started = { ...item.call.started, session: member };
           else delete item.call.started;
         }

@@ -248,6 +248,20 @@ test("a coding session's agent starts another: it works under this one at no hig
   const there = await w.events(child.id);
   expect(there.filter((e) => e.type === "user_message")).toEqual([]);
   expect(there.find((e) => e.type === "session_message")).toMatchObject({ fromSession: id, text: expect.stringMatching(/^count-the-lamps\n/) });
+  // One it proposes instead waits in the conversation for the person, and starts as their own.
+  w.api.answer("propose-the-rest", { call: tool, input: { do: "propose", title: "Shelves", task: "count-the-shelves", folder: join(w.work, "lamps") } }, { say: "Your choice." });
+  w.api.answer("count-the-shelves", ...Array.from({ length: 4 }, () => ({ say: "Two shelves." })));
+  await w.ask(id, "propose-the-rest");
+  const proposal = async () => (await w.events(id)).filter((e) => e.type === "session_proposal");
+  await w.until("the proposal", async () => (await proposal()).length === 1);
+  const [card] = await proposal();
+  expect(card).toMatchObject({ state: "open", title: "Shelves", task: "count-the-shelves", root: "home/Studio/work/lamps", backend: "moss-code" });
+  const answer = () => app!.request("session.answerProposal", { id, proposal: card!.proposal, start: true });
+  const { session: shelves } = await answer();
+  expect((await answer()).session).toBe(shelves);
+  expect(await view(shelves)).toMatchObject({ title: "Shelves", startedBy: { kind: "user" } });
+  expect((await proposal()).at(-1)).toMatchObject({ state: "started", session: shelves });
+  await w.until("the task said there", async () => (await w.events(shelves)).some((e) => e.type === "user_message" && e.text === "count-the-shelves"));
   // The person's last choice on the start page is their own.
   expect(JSON.stringify(await app!.request("agent.recent", {}))).toContain("home/Studio/work");
   expect(JSON.stringify(await app!.request("agent.recent", {}))).not.toContain("lamps");

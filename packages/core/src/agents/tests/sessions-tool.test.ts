@@ -82,6 +82,21 @@ test("start: the whole task with what becomes of its answer, and what was named;
   expect((await start({ task: "x" }, { session: "s_new", unsaid: "Laptop is off." })).text).toContain("Session s_new is there, but your task didn't reach it: Laptop is off.");
 });
 
+test("propose: a card with its title and the whole task, at read only too; without a title or past its size it isn't; list says what became of each", async () => {
+  const left: [SessionBegin, string][] = [];
+  const o = {
+    self: "s_me", readOnly: true, ask: async () => ({ sessions: VIEWS }), propose: async (p: SessionBegin, task: string) => { left.push([p, task]); return left.length > 1 ? { refused: "You proposed one already." } : undefined; },
+    proposed: () => [{ title: "Tests", state: "started" as const, session: "s_new" }, { title: "Docs", state: "dismissed" as const }, { title: "Lint", state: "open" as const }],
+  };
+  const ok = await sessionsCall({ do: "propose", title: "Tests", task: "Write the tests." }, o);
+  expect([ok.isError, left]).toEqual([false, [[{ title: "Tests", worktree: false }, "Write the tests."]]]);
+  expect(await sessionsCall({ do: "propose", title: "Docs", task: "Write the docs." }, o)).toEqual({ isError: true, text: "You proposed one already." });
+  for (const input of [{ task: "x" }, { title: "x" }, { title: "x", task: "x".repeat(20_001) }]) expect((await sessionsCall({ do: "propose", ...input }, o)).isError).toBe(true);
+  expect(left).toHaveLength(2);
+  const listed = (await sessionsCall({ do: "list" }, o)).text;
+  for (const line of ['"Tests": the user started it, session s_new', '"Docs": the user set it aside, so it wasn\'t started', '"Lint": the user hasn\'t decided yet']) expect(listed).toContain(line);
+});
+
 test("not: a session that isn't the person's coding one, a change at read only, and what is the person's alone; the engine's own no is passed on", async () => {
   for (const session of ["s_bot", "s_side", "s_none", ""]) { const r = await call({ do: "pin", session }); expect([session, r.isError, r.asked]).toEqual([session, true, []]); }
   const held = await call({ do: "archive", session: "s_two" }, { readOnly: true });

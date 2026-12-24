@@ -78,6 +78,8 @@ export const HISTORY_EVENT_TYPES: ReadonlySet<SessionEvent["type"]> = new Set<st
   // at most `REPLY_PREVIEW_B64_MAX_LENGTH`) is kept whole by `capEvent`'s preview handling below or left out,
   // never cut in half. An old phone skips the type opaquely, as it does `hook_notice` above.
   "reply_files",
+  // A session an agent proposed and what became of it: flat strings, the task at most 20,000 characters. A phone that doesn't know it skips it.
+  "session_proposal",
 ]) as unknown as ReadonlySet<SessionEvent["type"]>;
 
 /** Truncates `value` to `cap` UTF-8 bytes (backed off to a char boundary) plus a deterministic

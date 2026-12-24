@@ -32,6 +32,7 @@ import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { branchableOf, SendMarked } from "./messages/beside";
 import { ThinkingRow } from "./messages/ThinkingRow";
 import { OpenedTerminal } from "./messages/OpenedTerminal";
+import { ProposedSession } from "./messages/ProposedSession";
 import { StartedSession } from "./messages/StartedSession";
 import { EditsBox } from "./messages/EditsBox";
 import { ToolRun, type ToolRunProps } from "./messages/ToolRun";
@@ -271,6 +272,8 @@ function MessageUnit({
     case "files":
       // No spot key: the view draws a `send_file` row itself, like `thinking`.
       return <FilesMessage item={item} ctx={ctx} />;
+    case "proposal":
+      return <ProposedSession item={item} ctx={ctx} />;
   }
 }
 
@@ -378,6 +381,7 @@ export function ConversationView(props: ConversationViewProps) {
     initialExpanded,
     onAnswerQuestion,
     onSkipQuestion,
+    onAnswerProposal,
     onOpenLink,
     onOpenFile,
     onReplyFile,
@@ -418,7 +422,7 @@ export function ConversationView(props: ConversationViewProps) {
   }, [items, now, format.locale, format.timeZone, editsLive, show]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef(props);
   latest.current = props;
-  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenTerminal, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onAgain, onEditMessage, onVersion, onSendOn, onPin };
+  const handlers = { onAnswerQuestion, onSkipQuestion, onAnswerProposal, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenTerminal, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onAgain, onEditMessage, onVersion, onSendOn, onPin };
   const present = (Object.keys(handlers) as (keyof typeof handlers)[]).filter((k) => handlers[k] !== undefined).join(",");
   const actions = useMemo<ConversationActions>(() => {
     const out: Record<string, unknown> = {};

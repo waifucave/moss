@@ -39,7 +39,7 @@ import type { DurableSessionHost } from "../sessions/durable-host";
 import { keptContext, windowOf } from "../sessions/context-kept";
 import { HarnessGroup } from "./bridge/group";
 import { PANEL, panelCall, type PanelShow } from "./bridge/panel";
-import { SESSIONS, STARTED_AT_ONCE, sessionsCall, type SessionStart, type SessionsCall } from "./bridge/sessions";
+import { SESSIONS, STARTED_AT_ONCE, sessionsCall, type SessionBegin, type SessionStart, type SessionsCall } from "./bridge/sessions";
 import { TERMINAL, terminalCall } from "./bridge/terminal";
 import type { AgentTerminals } from "../computers/agent-terminals";
 import type { TerminalTabs } from "../computers/terminal-tabs";
@@ -92,6 +92,7 @@ import { inProcessBridgeServer } from "./bridge/in-process";
 import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, deliveryOutcome, sendSlots, type SendSlots } from "./bridge/messenger";
 import { brakeRefusal, type ExchangeDepths } from "../sessions/exchange-depth";
 import type { StartsSession } from "../approvals/bot-check";
+import type { SessionProposals } from "../sessions/proposals";
 import { formatSessionMessage, PAGE_MESSAGE_FRAME } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, namesUnlistedPaths } from "./paths";
 import { chatChangedSince, chatCopyWords, chatDeletes, chatFoldersLine, chatInstructions, chatPolicy, chatVersionWords, copyChatFolder, freeInChat, makeChatFolder, programPlaces, type ChatPlaces } from "./chat";
@@ -186,6 +187,8 @@ export interface AgentManagerOptions {
   sessionCalls?(call: SessionsCall, params: Record<string, unknown>): Promise<unknown>;
   /** `Sessions` starting one: the person's own `agent.start`, for that session (`by`), without its first message. */
   sessionStart?(params: SessionStart, by: StartedFor): Promise<{ session: string }>;
+  /** The sessions agents propose to the person (`sessions/proposals.ts`). */
+  proposals?(): Pick<SessionProposals, "of" | "propose"> | undefined;
   terminals?: {
     tabs: Pick<TerminalTabs, "list" | "read">; folder(treePath: string): Promise<string | undefined>;
     /** The tabs an agent opens itself (`computers/agent-terminals.ts`), and a folder of this disk as the tree names it. */
@@ -3263,24 +3266,24 @@ export class AgentManager {
           const r: { text: string; isError: boolean; display?: ToolDisplay } = c.tool === SESSIONS.name
             ? await sessionsCall(c.input, {
               self: e.id, readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", ask: (call, params) => this.#o.sessionCalls!(call, params),
+              proposed: () => this.#o.proposals?.()?.of(e.id) ?? [],
+              propose: async (p, task) => {
+                const start = this.#startOf(e, p), at = this.#o.proposals?.();
+                if ("refused" in start) return start;
+                return at === undefined ? { refused: "Sessions can't be proposed here." } : at.propose(e.id, { ...start, title: p.title! }, task);
+              },
               ...(this.#o.sessionStart === undefined ? {} : {
                 begin: async (p, task) => {
-                  const mine = this.#o.host.get(e.id);
-                  const full = this.#messenger.depthOf(e.id) + 1 > EXCHANGE_DEPTH_LIMIT ? brakeRefusal(this.#messenger.depthOf(e.id))
-                    : (mine?.waiting?.children ?? 0) >= STARTED_AT_ONCE ? `${STARTED_AT_ONCE} sessions you started are still at work. Start another once one is done.` : undefined;
-                  if (full !== undefined) return { refused: full };
-                  const root = p.folder === undefined ? e.root : p.folder.startsWith("home/") ? p.folder : isAbsolute(p.folder) ? this.#o.panel?.treePath(p.folder) : undefined;
-                  const computer = /^home\/([^/]+)(?:\/|$)/.exec(root ?? "")?.[1];
-                  if (root === undefined || computer === undefined) return { refused: "Name the folder by its whole path, or as home/<environment>/… for one of another environment." };
+                  const depth = this.#messenger.depthOf(e.id);
+                  if (depth + 1 > EXCHANGE_DEPTH_LIMIT) return { refused: brakeRefusal(depth) };
+                  if ((this.#o.host.get(e.id)?.waiting?.children ?? 0) >= STARTED_AT_ONCE) return { refused: `${STARTED_AT_ONCE} sessions you started are still at work. Start another once one is done.` };
+                  const start = this.#startOf(e, p);
+                  if ("refused" in start) return start;
                   // By the level, as its own acts; with nothing to judge it, none begins.
-                  const agent = p.agent ?? e.backend.id;
-                  const v = (await judged({ served: `mcp__moss__${SESSIONS.name}`, input: { task }, startsSession: { folder: root, agent, ...(p.model === undefined ? {} : { model: p.model }) } }))
+                  const v = (await judged({ served: `mcp__moss__${SESSIONS.name}`, input: { task }, startsSession: { folder: start.root, agent: start.backend, ...(p.model === undefined ? {} : { model: p.model }) } }))
                     ?? { allowed: false as const, message: "The start was refused: this environment has no approvals to judge it." };
                   if (!v.allowed) return { refused: v.message };
-                  const model = p.model ?? (agent === e.backend.id ? mine?.model : undefined), effort = p.effort ?? (p.model === undefined && agent === e.backend.id ? mine?.effort : undefined);
-                  const { session } = await this.#o.sessionStart!({
-                    backend: agent, computer, root, ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }), ...(p.worktree ? { worktree: {} } : {}), ...(p.title === undefined ? {} : { title: p.title }),
-                  }, { session: e.id, atMost: this.#levelOf(e) });
+                  const { session } = await this.#o.sessionStart!(start, { session: e.id, atMost: this.#levelOf(e) });
                   // The task is this session's own message, never the person's.
                   const said = await this.#send(e.id, task, session).then(() => undefined, (err: unknown) => (err instanceof Error ? err.message : String(err)));
                   return { session, ...(said === undefined ? {} : { unsaid: said }) };
@@ -3658,6 +3661,18 @@ export class AgentManager {
     const named = (names: string[]) => names.slice(0, 5).join(", ") + (names.length > 5 ? `, and ${names.length - 5} more` : "");
     const what = [...(added.length > 0 ? [`new: ${named(added)}`] : []), ...(removed.length > 0 ? [`gone: ${named(removed)}`] : [])].join("; ");
     return `MOSS's plugin tools changed${what ? ` (${what})` : ""}. This agent doesn't take a change of tools in a running session, so it keeps the list it started with until its next session. A tool that has gone is refused if it calls it.`;
+  }
+
+  /** What a session's agent named for one it starts or proposes: its own folder, agent, model and effort where it named none. */
+  #startOf(e: Entry, p: SessionBegin): SessionStart | { refused: string } {
+    const root = p.folder === undefined ? e.root : p.folder.startsWith("home/") ? p.folder : isAbsolute(p.folder) ? this.#o.panel?.treePath(p.folder) : undefined;
+    const computer = /^home\/([^/]+)(?:\/|$)/.exec(root ?? "")?.[1];
+    if (root === undefined || computer === undefined) return { refused: "Name the folder by its whole path, or as home/<environment>/… for one of another environment." };
+    const mine = p.agent === undefined || p.agent === e.backend.id ? this.#o.host.get(e.id) : undefined;
+    const model = p.model ?? mine?.model, effort = p.effort ?? (p.model === undefined ? mine?.effort : undefined);
+    return {
+      backend: p.agent ?? e.backend.id, computer, root, ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }), ...(p.worktree ? { worktree: {} } : {}), ...(p.title === undefined ? {} : { title: p.title }),
+    };
   }
 
   /** The depth an agent a bot starts begins at: the starting session's own depth + 1 (its first prompt is that session's message),

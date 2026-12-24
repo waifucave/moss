@@ -726,7 +726,7 @@ describe("a session on another environment", () => {
         return to.deliver(view.id, { ...input, ...(o.deliveryId === undefined ? {} : { deliveryId: o.deliveryId }) } as never, { ...(o.engine === undefined ? {} : { engine: o.engine }) });
       },
       sessionCalls: async () => ({ sessions: [] }), panel: { show: () => {}, treePath: () => undefined },
-      sessionStart: ({ title, ...p }, by) => shelf.w!.starts["agent.start"]!(p, { caller: { kind: "user", client: "app" }, by: { ...by, ...(title === undefined ? {} : { title }) } }) as Promise<{ session: string }>,
+      sessionStart: ({ title, ...p }, by) => shelf.w!.starts["agent.start"]!(p, { caller: { kind: "user", client: "app" }, by, named: title === undefined ? {} : { title } }) as Promise<{ session: string }>,
       pluginTools: { watch: () => () => {}, tools: async () => [], call: async () => ({ content: [], isError: true }), judge: async (_s: unknown, _c: unknown, c: { served: string; startsSession?: unknown }) => { judged.push([c.served, c.startsSession]); return shelf.no === undefined ? { allowed: true } : { allowed: false, message: shelf.no }; } } as never,
     });
     return { w, judged, shelf };

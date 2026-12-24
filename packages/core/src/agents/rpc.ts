@@ -69,8 +69,9 @@ export interface AgentMethodsOptions {
   phoneMayStart?: (device: string) => boolean;
 }
 
-/** `by`: the engine makes the person's start for a session whose agent asked for it (`Sessions`); never on a call that came over a connection. */
-export type AgentMethod = (params: unknown, ctx: { caller: Caller; by?: StartedFor & { title?: string } }) => Promise<unknown>;
+/** `by`: the engine makes the person's start for a session whose agent asked for it (`Sessions`). `named`: an agent chose what it starts with and its
+ *  name, so it isn't what the person started last. Neither is ever on a call that came over a connection. */
+export type AgentMethod = (params: unknown, ctx: { caller: Caller; by?: StartedFor; named?: { title?: string } }) => Promise<unknown>;
 
 /** How long a phone's `agent.backends` and `agent.options` answers are reused: each looks at programs on this computer (a
  *  version line, a model list command), and a phone's sheet may ask on every open. */
@@ -234,13 +235,13 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     const brief = p.prompt ?? "";
     // The definition's instructions, then the user's words; with none of the user's, its instructions are the task.
     const prompt = def === undefined ? brief : brief === "" ? def.prompt : agentTaskText(def, brief);
-    const by = ctx.by === undefined ? undefined : { session: ctx.by.session, atMost: ctx.by.atMost }, named = ctx.by?.title;
+    const { by } = ctx, named = ctx.named?.title;
     // The person's last start (never a bot's or a spawn's: only this method, only the user), kept by the engine for the
     // start page of any client. A first message is not kept; the model and effort are what the person chose.
     // (Not a phone's: the desktop's start page remembers what the person chose at their computer.)
     const remember = (): void => {
       try {
-        if (!fromPhone && by === undefined) o.startOptions?.remember({ backend: p.backend, computer: p.computer, root, ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }) }, (o.now ?? Date.now)());
+        if (!fromPhone && ctx.named === undefined) o.startOptions?.remember({ backend: p.backend, computer: p.computer, root, ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }) }, (o.now ?? Date.now)());
       } catch { /* the start went ahead; the memory is a convenience */ }
     };
     // The worktree is made where the folder is, before the session, and goes again if the session doesn't start.
