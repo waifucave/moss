@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { picture } from "./code-voice-step";
 import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
-export const CARD_WHILE_HELD_STEP = "a card that comes while the person drags in a panel that fills the window: the panel and what they hold stay as they are until they let go, in the terminal and on a page of the browser; then the card stands beside the panel, and the panel fills the window again once it is answered";
+export const CARD_WHILE_HELD_STEP = "a card that comes while the person drags in a panel that fills the window: the panel and what they hold stay as they are until they let go, in the terminal and on a page of the browser; then the card stands beside the panel, and the panel fills the window again once it is answered; a page closed while it is held keeps no card out of sight";
 
 const TITLE = "The list";
 const PROGRAM = process.platform === "win32"
@@ -49,6 +49,16 @@ export async function cardWhileHeldStep(ctx: ExampleCtx): Promise<string> {
     await cdp.send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" && buttons === 0 ? "none" : "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1 }, doc);
     held = buttons === 1 ? { doc, x, y } : undefined;
   };
+  /** Has the agent ask for one command: its card, as the engine lists it. */
+  const askCard = async (): Promise<{ id: string }> => {
+    await say(`ACCEPTANCE-CALLS ${JSON.stringify([{ tool: "Bash", input: { command: `touch note-${randomUUID().slice(0, 8)}.txt`, description: "Keep a note" } }])}`);
+    return until("the card", 90_000, async () => (await rpc.request<{ cards: { id: string; session?: string }[] }>("card.list", {})).cards.find((c) => c.session === session));
+  };
+  /** The split has come, with the card's own buttons in the window. */
+  const cardShown = async (when: string, id: string): Promise<void> => {
+    await until(`the split with the card, ${when}`, 10_000, async () => ((await full()) ? undefined : true));
+    await until("the card's own buttons in the window", 30_000, async () => ((await cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(id)}/`)) ? true : undefined));
+  };
   /** Takes hold at `from`, drags to `to`, and has a card come meanwhile; `where` says what is held and where it is, the same as long as nothing moved. */
   const cardMeanwhile = async (what: string, doc: string, from: { x: number; y: number }, to: { x: number; y: number }, where: () => Promise<string>): Promise<void> => {
     await mouse("mouseMoved", doc, from.x, from.y, 0);
@@ -57,8 +67,7 @@ export async function cardWhileHeldStep(ctx: ExampleCtx): Promise<string> {
     let before = "";
     // (Read until two looks agree: a page draws a moment after the pointer.)
     await until(`${what} held`, 10_000, async () => { const now = await where(), same = now !== "" && now === before; before = now; return same ? true : undefined; }, async () => `it says ${JSON.stringify(before)}`);
-    await say(`ACCEPTANCE-CALLS ${JSON.stringify([{ tool: "Bash", input: { command: `touch ${what.replace(/\W+/g, "-")}.txt`, description: "Keep a note" } }])}`);
-    const card = await until("the card", 90_000, async () => (await rpc.request<{ cards: { id: string; session?: string }[] }>("card.list", {})).cards.find((c) => c.session === session));
+    const card = await askCard();
     // They go on holding it, a little to and fro: the window had the card long since.
     for (let i = 0; i < 20; i++) {
       await sleep(150);
@@ -68,8 +77,7 @@ export async function cardWhileHeldStep(ctx: ExampleCtx): Promise<string> {
     await until(`${what} still held where it was`, 10_000, async () => { const w = await where(); return w === before ? true : undefined; }, async () => `it says ${JSON.stringify(await where())}, and said ${JSON.stringify(before)}`);
     await picture(ctx, `card-while-held-${what.split(" ")[0]}`);
     await mouse("mouseReleased", doc, to.x, to.y, 0);
-    await until("the split with the card, once they let go", 10_000, async () => ((await full()) ? undefined : true));
-    await until("the card's own buttons in the window", 30_000, async () => ((await cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`)) ? true : undefined));
+    await cardShown("once they let go", card.id);
     await picture(ctx, `card-while-held-${what.split(" ")[0]}-let-go`);
     await ctx.denyCard(card.id);
     await idle();
@@ -121,6 +129,18 @@ export async function cardWhileHeldStep(ctx: ExampleCtx): Promise<string> {
     });
     await cardMeanwhile("page of the browser", drawn.doc, { x: 300, y: 260 }, { x: Math.round(drawn.width / 2), y: Math.round(drawn.height / 2) }, async () => { const at = await board(); return at.startsWith("held at") ? at : ""; });
     done.push("the same with a box dragged on a page of the browser: it stayed under the pointer");
+
+    // The page goes while the box on it is held: nothing says the end of that press, and a card must not stay behind the panel for it.
+    await mouse("mouseMoved", drawn.doc, 300, 260, 0);
+    await mouse("mousePressed", drawn.doc, 300, 260, 1);
+    await until("the box held", 10_000, async () => ((await board()).startsWith("held at") ? true : undefined), board);
+    const page = (await rpc.request<{ tabs: { id: string; url?: string }[] }>("browser.tabs", { owner: { kind: "session", session } })).tabs.find((t) => t.url === url) ?? fail("the engine lists no tab of the page");
+    await rpc.request("browser.close", { id: page.id }, 30_000);
+    await until("the page gone", 30_000, async () => ((await board()) === "no such page" ? true : undefined), board);
+    if (!(await full())) fail("the panel no longer filled the window once its page was closed");
+    await cardShown("with the button still down on a page that is gone", (await askCard()).id);
+    await picture(ctx, "card-while-held-page-gone");
+    done.push("a page closed while it was held kept no card behind the panel");
     return done.join("; ");
   } catch (err) {
     return fail(`${err instanceof Error ? err.message : String(err)} (passed before it: ${done.join("; ") || "nothing"})`);
