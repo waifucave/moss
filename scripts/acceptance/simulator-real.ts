@@ -1,4 +1,5 @@
-// The simulator tool against a REAL simulator, on a GitHub macOS runner only (ci.yml's `preview-device` job). It builds the small app beside it and uses it
+// The simulator tool against a REAL simulator, on a GitHub macOS runner only (the `preview-device` unit runs it with the
+// helper the engine fetched; alone, `bun scripts/acceptance/simulator-real.ts` there, it fetches the pinned one). It builds the small app beside it and uses it
 // through the plugin's own `Simulator` tool: starts a simulator, opens the app, reads it as text, taps by name, types, swipes, goes home, rotates and takes a
 // picture. The tool's calls run the pinned helper and simctl for real; only the engine's way of starting a program is stood in for (`outside`).
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -13,7 +14,7 @@ import { onRunner, readManifest } from "./preview-device-step";
 const REPO = resolve(import.meta.dir, "..", "..");
 if (!onRunner() || process.platform !== "darwin") { console.error("simulator-real: runs on GitHub's macOS runners only"); process.exit(2); }
 
-const row = (line: string) => console.log(`ROW simulator ${line.replace(/\s+/g, " ")}`);
+const row = (line: string) => console.error(`ROW simulator ${line.replace(/\s+/g, " ")}`);
 const sh = async (argv: string[], ms = 420_000) => {
   const p = Bun.spawn(argv, { stdout: "pipe", stderr: "pipe" });
   const timer = setTimeout(() => p.kill("SIGKILL"), ms);
@@ -30,6 +31,7 @@ const must = async (argv: string[], ms?: number) => {
 const dir = mkdtempSync(join(tmpdir(), "simulator-real-"));
 
 async function helper(): Promise<string> {
+  if (process.argv[2] !== undefined) return join(process.argv[2], "Baguette");
   const d = readManifest().downloads.baguette!;
   const bytes = await downloadPinned(d);
   const archive = join(dir, "helper.tar.gz");
@@ -86,7 +88,7 @@ const use = async (args: Record<string, unknown>) => {
   const from = Date.now();
   const r = await runSimulator(host.simulators, caller, args);
   const text = r.content.map((c) => (c.type === "text" ? c.text : `(picture ${c.data.length} characters)`)).join("\n");
-  console.log(`> ${JSON.stringify(args)}  ${Date.now() - from} ms${r.isError ? "  FAILED" : ""}\n${text.split("\n").map((l) => `    ${l}`).join("\n")}`);
+  console.error(`> ${JSON.stringify(args)}  ${Date.now() - from} ms${r.isError ? "  FAILED" : ""}\n${text.split("\n").map((l) => `    ${l}`).join("\n")}`);
   return { text, failed: r.isError === true, content: r.content, ms: Date.now() - from };
 };
 

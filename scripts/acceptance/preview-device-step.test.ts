@@ -31,9 +31,10 @@ describe("the preview-device unit's checks", () => {
   test("the card's expected lines come from the manifest, and match what the SDK writes for it", () => {
     const m = readManifest();
     const want = expectedCard(m);
-    expect(want.programs).toHaveLength(2);
+    expect(want.programs).toHaveLength(3);
     expect(want.programs.join(" ")).toContain(": xcrun.");
     expect(want.programs.join(" ")).toContain(": plutil.");
+    expect(want.programs.join(" ")).toContain(": sips.");
     const merged = mergedProgramOkLines({ outside: { programs: m.host.outside.programs, read: [], spawns: m.host.outside.spawns, servers: [] }, manifest: m as never }, "darwin-arm64");
     expect(merged.lines).toEqual([want.tool]);
     expect(want.tool).toContain('"baguette 0.5.9 (iOS Simulator streaming and touch)" (about 46 MB) from github.com');
