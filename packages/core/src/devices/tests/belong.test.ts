@@ -182,6 +182,27 @@ describe("who is out", () => {
     expect(readGroup({ ...set, same: [signSame(x, 0, [{ device: p.id, gen: 0 }, { device: q.id, gen: 0 }])] }, a.id).phones).toEqual([]);
   });
 
+  test("in a full set a removal goes on counting when the one that signed it is out itself, and a removed one's many ins push nothing out", async () => {
+    const [a, b, c, d] = [await makeDeviceKey(), await makeDeviceKey(), await makeDeviceKey(), await makeDeviceKey()];
+    // A let B in, B removed C, D removed B and keeps B's removal of C.
+    const set = all(paired(a, "A", b, "B"), paired(a, "A", c, "C"), paired(a, "A", d, "D"));
+    set.outs.push(removal(b, c, set));
+    set.outs.push(removal(d, b, set));
+    const was = [a, d].map((k) => reads(set, k));
+    expect(was).toEqual([["D"], ["A"]]);
+    // C, out, goes on signing: computers nobody else knows, each in many stays.
+    const x = await makeDeviceKey();
+    for (let gen = 1; gen <= 1100; gen++) set.ins.push(signIn(c, 0, rec(x, "X"), gen));
+    const counted = readGroup(set, a.id).counts;
+    expect(tidy(set, a.id)).toBe(true);
+    expect(set.ins).toHaveLength(1024);
+    expect(set.outs).toHaveLength(2);
+    expect([...counted].every((id) => [...set.ins, ...set.outs].some((s) => statementId(s) === id))).toBe(true);
+    // Tidied again, as at every later word, it reads the same.
+    for (let n = 0; n < 3; n++) { for (let gen = 1; gen <= 400; gen++) set.ins.push(signIn(c, 0, rec(x, "Y"), gen + n * 400)); tidy(set, a.id); }
+    expect(members(set, a)).toEqual(["D"]);
+  });
+
   test("a phone renamed over and over leaves room for the others' statements", async () => {
     const [a, b, c, p] = [await makeDeviceKey(), await makeDeviceKey(), await makeDeviceKey(), await makeDeviceKey()];
     const set = all(paired(a, "A", b, "B"), paired(b, "B", c, "C"));
