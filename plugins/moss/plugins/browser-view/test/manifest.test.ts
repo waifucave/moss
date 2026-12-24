@@ -22,9 +22,9 @@ describe("moss.json (spec §5.9, format 1)", () => {
     expect(typeof manifest.engines?.moss).toBe("string");
   });
 
-  test("fills the panel spot keyed browser with the container, and asks for the browser capability", () => {
+  test("fills the panel spot keyed browser with the container, and asks for the browser, and to read the session's servers and which environment this is", () => {
     expect(manifest.name).toBe("Browser");
-    expect(manifest.capabilities).toEqual(["browser"]);
+    expect(manifest.capabilities).toEqual(["browser", "sessions.read", "computers.read"]);
     expect(manifest.contributes.ui).toEqual([{ spot: "panel", key: "browser", title: "Browser", component: "BrowserPanel" }]);
   });
 

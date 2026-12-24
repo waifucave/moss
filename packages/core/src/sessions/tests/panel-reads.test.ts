@@ -247,6 +247,23 @@ describe("the session panels' reads", () => {
     expect(await methods({ home: temp("empty") })["session.outputs"]!({ id: "s_code" }, USER)).toEqual({ items: [], more: 0 });
   });
 
+  test("session.context with kinds: what fills it, counted since the conversation was made short; what is unexplained is the rest", async () => {
+    let seq = 0;
+    const said = (text: string) => ({ type: "input", seq: seq++, sessionId: "s_code", ts: 1, disposition: "started", input: { from: "user", text } }) as unknown as SessionRecord;
+    const did = (event: Record<string, unknown>) => ({ type: "driver", seq: seq++, sessionId: "s_code", ts: 1, event }) as unknown as SessionRecord;
+    const ends = (tokens: number) => turn(seq++, tokens);
+    const read = async (records: SessionRecord[], v = view({ kind: "coding" })) => ((await methods({ view: v, records, window: 200_000 })["session.context"]!({ id: "s_code", kinds: true }, USER)) as { kinds?: unknown }).kinds;
+    const one = () => [said("m".repeat(400)), did({ type: "tool_call", id: "1", kind: "read", title: "Read", rawInput: "i".repeat(398) }), did({ type: "tool_call_update", id: "1", status: "completed", output: "o".repeat(3_600) }),
+      did({ type: "tool_call_update", id: "2", parentCallId: "9", status: "completed", output: "s".repeat(8_000) }), did({ type: "text", text: "a".repeat(800) })];
+    expect(await read([...one(), ends(5_000)])).toEqual({ messages: 100, answers: 200, tools: 999, rest: 3_701, summarized: false });
+    // Made short by MOSS, or by the agent itself, which shows as a much smaller context.
+    expect(await read([...one(), ends(5_000), did({ type: "compaction", phase: "ended" }), said("m".repeat(400)), ends(2_000)])).toEqual({ messages: 100, answers: 0, tools: 0, rest: 1_900, summarized: true });
+    expect(await read([...one(), ends(50_000), said("m".repeat(400)), ends(2_000)])).toEqual({ messages: 100, answers: 0, tools: 0, rest: 1_900, summarized: true });
+    // Never more than was measured, and nothing said after it.
+    expect(await read([...one(), ends(650), said("m".repeat(4_000))])).toMatchObject({ rest: expect.any(Number), messages: 50 });
+    expect(await read([...one(), ends(5_000)], view({ kind: "bot" as SessionView["kind"] }))).toBeUndefined();
+  });
+
   test("session.context: the last measured turn against the model's window; a bot's is null without a window or a measured turn, a coding session's or an agent's says its agent reported none", async () => {
     const records = [turn(0, 40_000), turn(1, 50_000), turn(2)];
     expect(await methods({ records, window: 200_000 })["session.context"]!({ id: "s_code" }, USER)).toEqual({ used: 0.25, tokens: 50_000, window: 200_000 });

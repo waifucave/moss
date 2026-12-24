@@ -41,6 +41,7 @@ export interface ConversationEntryProps {
   waitingStatus?: boolean;
   bot: { id: string; name: string; face?: Parameters<typeof botFaceLook>[1] };
   session: string;
+  sessionKind?: string;
   /** Opens an agent's live tab: a bot's tab opens it in the panel (the owner's item 90). */
   onOpenAgent?: (agentId: string) => void;
   /** Opens the panel of background tasks (the shell's, in a coding session). */
@@ -434,7 +435,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     () => (cardsKey === "" ? [] : (JSON.parse(cardsKey) as { issuedAt?: number }[]).map((card) => ({ type: "card_pending", card, ...(typeof card.issuedAt === "number" ? { ts: card.issuedAt } : {}) }))),
     [cardsKey],
   );
-  const { items, turn } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id) }), [events, cardEvents, names, nameOf]);
+  const { items, turn } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), waitingAbove: props.sessionKind === "coding" }), [events, cardEvents, names, nameOf, props.sessionKind]);
   // The view's clock (day labels, deadlines): read again when the transcript changed or the shared clock moved, never at every
   // render of this entry. A `Date.now()` in the props would be new each render, and the view would build its timeline and
   // draw every message again for it (the cost grows with the conversation: an owner's has hundreds).
@@ -483,6 +484,13 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     return () => { live = false; };
   }, [api, core, archived]);
 
+  // The voice plugin's button beside the person's own answer, as in the box (the composer's `voice` key).
+  const mics = useSpotEntries("composer.action", "*", {}).entries.filter((e) => e.key === "voice").map((e) => `${e.pluginId}#${e.id}`).join(" ");
+  const micBot = props.bot;
+  const mic = useMemo(() => (archived || mics === "" ? undefined : (insert: (words: string) => void) => mics.split(" ").map((entry) => (
+    <Spot key={entry} name="composer.action" spotKey="voice" entry={entry} props={{ bot: micBot, session: props.session, insert }} />
+  ))), [archived, mics, micBot?.id, props.session]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <SpotHints.Provider value={hints}>
      <ReplyLibrary.Provider value={shownKind === "coding" ? codeLibrary : library}>
@@ -519,6 +527,8 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         extraInline={extraInline}
         onAnswerQuestion={archived ? undefined : (callId: string, answer: QuestionAnswer) => api.conversation?.answer?.(props.session, callId, answer.answers)}
         onOpenAgent={props.onOpenAgent}
+        {...(archived || !core || shownKind !== "coding" ? {} : { onSkipQuestion: (callId: string) => core.call("session.skipQuestion", { id: props.session, callId }) })}
+        {...(mic === undefined ? {} : { mic })}
         {...(archived || props.onSideChat === undefined ? {} : { onSideChat: props.onSideChat })}
         {...(archived || props.onBranch === undefined ? {} : { onBranch: props.onBranch, ...(props.branchFrom === undefined ? {} : { branchFrom: props.branchFrom }) })}
         {...(archived || props.sendOnTo === undefined || send === undefined ? {} : {

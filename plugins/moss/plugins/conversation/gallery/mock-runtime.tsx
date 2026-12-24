@@ -44,7 +44,7 @@ export interface MockRuntimeOptions {
 /** A pending card as the core would list it, with its options. */
 export function mockCard(id: string, options: readonly string[] = ["deny", "approve"], access?: "app" | "foreground"): CardMeta {
   if (access !== undefined) return cardMeta(id, { access, options: [{ id: "always", kind: "approve" }, { id: "session", kind: "approve", more: true }, { id: "once", kind: "approve", more: true }, { id: "refuse", kind: "deny", more: true }] });
-  return cardMeta(id, { options: options.map((o) => ({ id: o, kind: KIND[o] ?? "approve" })) as CardMeta["options"] });
+  return cardMeta(id, { kind: "tool", options: options.map((o) => ({ id: o, kind: KIND[o] ?? "approve" })) as CardMeta["options"] });
 }
 
 /** A test layer with the cards pending and their sealed frames' words. */
@@ -54,7 +54,8 @@ export function mockRuntime(options: MockRuntimeOptions = {}, extra: Partial<Tes
     approvals: fakeApprovals((options.pending ?? Object.keys(cards)).map((id) => mockCard(id, options.options?.[id], options.access?.[id]?.kind))),
     sealedIcon: (cardId) => options.access?.[cardId]?.icon,
     sealedText: (cardId, element) => {
-      const [kind, name] = element.split(":") as ["field" | "button" | "say", string];
+      const [kind, name] = element.split(":") as ["field" | "button" | "say" | "next", string];
+      if (kind === "next") return name === "label" ? "Allow and switch to Edits allowed" : "It edits files without asking, and asks before other risky actions.";
       if (kind === "say") return options.access?.[cardId] === undefined || cards[cardId]?.title?.startsWith("Allow ") !== true || cards[cardId]?.reason?.startsWith("macOS asks ") === true ? undefined : "Always allow counts for all bots and agents.";
       return kind === "field" ? cards[cardId]?.[name as SealedField] : LABELS[name] ?? name;
     },

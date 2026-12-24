@@ -33,5 +33,13 @@ export interface Streams {
 
 /** What the panel spot hands the component (the view reads none of it). */
 export interface ScreenEntryProps {
-  props?: { header?: HTMLElement | null };
+  props?: {
+    header?: HTMLElement | null;
+    /** Says which screen the view shows now, for the panel's sign that floats it (MOSS Code's shell). */
+    onShown?: (shown: { computer: string; display: Pick<Display, "id" | "width" | "height" | "os"> } | undefined) => void;
+    /** It floats in the small window now: the view lets go of it and says where it is. */
+    floating?: boolean;
+    /** The screen the small window gave back: it is watched here again. */
+    pick?: { computer: string; display?: Pick<Display, "id" | "width" | "height" | "os">; n: number };
+  };
 }

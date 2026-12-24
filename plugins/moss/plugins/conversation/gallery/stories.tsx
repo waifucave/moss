@@ -1,9 +1,9 @@
 // Every conversation state the gallery shows. Each story is plain data rendered through the real
 // components, with the mock runtime drawing what the core would (sealed frames, MCP Apps views).
-import { botFaceLook } from "@waifucave/moss-plugin-sdk/ui";
+import { botFaceLook, faceAccentPaint, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { faceAccent } from "../client/openui/palette";
 import { TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ConversationView, type ConversationViewProps } from "../client/ConversationView";
 import type { MessageContext } from "../client/context";
 import { MarkdownText } from "../client/Markdown";
@@ -12,7 +12,7 @@ import { QuestionMessage } from "../client/messages/QuestionMessage";
 import { openUIFence } from "../client/openui/Block";
 import { AccentContext } from "../client/openui/block-context";
 import { ThinkingRow } from "../client/messages/ThinkingRow";
-import type { BotItem, ConversationItem, ToolCall } from "../client/types";
+import type { BotItem, ConversationItem, QuestionItem, ToolCall } from "../client/types";
 import {
   APPROVAL_PENDING,
   APPROVAL_STATES,
@@ -125,6 +125,28 @@ function Parts({ children }: { children: ReactNode }) {
 
 const CTX: MessageContext = { botId: BOT.id, botName: BOT.name, session: "s_alpha", now: NOW, format: FORMAT, device: DEVICE, turnLive: false, actions: COMMON };
 
+/** A coding session asks: its question can be skipped, and a voice plugin's microphone stands beside the person's own words. */
+const ASKING: MessageContext = {
+  ...CTX, actions: { ...COMMON, onSkipQuestion: () => undefined },
+  mic: () => <span className="cl-voice-talk"><button type="button" className="cl-voice-talk__button" aria-label="Dictate" style={{ display: "inline-grid", placeItems: "center", width: 28, height: 28, border: 0, background: "none" }}><MossIcon name="microphone" size={18} /></button></span>,
+};
+const QUESTION_OWN: QuestionItem = {
+  ...QUESTION_MULTI,
+  questions: [QUESTION_MULTI.questions[0]!, {
+    question: "The nightly backup takes about an hour and the photos are copied before it. When should it start, so that both are done before you sit down to work?", header: "Time", multiSelect: false,
+    options: [
+      { label: "At two (Recommended)", description: "Both are done by four, and nothing else runs at that hour. The laptop has to be open." },
+      { label: "At four", description: "Done by six, right before the day starts." },
+      { label: "Only at weekends", description: "The longest wait for a copy, and the least traffic during the week." },
+    ],
+  }],
+};
+/** A person's own colour, which the window gives (shell/client/person-colour.ts): the arrow and the chip wear it. */
+const PERSON_PAINT = faceAccentPaint("#EF6B81")!;
+const PERSON = { "--cl-person": "#EF6B81", "--cl-person-mark": PERSON_PAINT.ink, "--cl-person-line": `light-dark(${PERSON_PAINT.rimLight}, ${PERSON_PAINT.rimDark})` } as CSSProperties;
+/** The same, sent with its first question skipped. */
+const QUESTION_OWN_SENT: QuestionItem = { ...QUESTION_OWN, id: `${QUESTION_OWN.id}-sent`, state: "answered", answers: { [QUESTION_OWN.questions[1]!.question]: "After the backup of the photos" } };
+
 /** The `tool.result` spot in use: a plugin draws its own tool's result. */
 function blenderResult(call: ToolCall): ReactNode | undefined {
   if (call.callId !== BLENDER_CALL_ID) return undefined;
@@ -196,35 +218,41 @@ export const stories: Story[] = [
   },
   {
     id: "conversation/approval",
+    height: 640,
     title: "An approval waiting for the user",
     notes: "Every word inside the card is a sealed frame the core draws; the plugin only places them.",
     render: () => <View items={APPROVAL_PENDING} turn={{ running: true, phase: "waiting" }} />,
   },
   {
     id: "conversation/approval-states",
+    height: 640,
     title: "Approvals after the fact, and one with a deadline",
     notes: "Approved on the phone, denied, expired, withdrawn when a turn ended; a routine's card is denied after 10 minutes (the core's sealed expires field says when).",
     render: () => <View items={APPROVAL_STATES} />,
   },
   {
     id: "conversation/approval-kinds",
+    height: 640,
     title: "A plugin's confirm and a sign-in link",
     notes: "Lane B's confirm card names the asking plugin, its id and source in the sealed source field; the elicitation card seals the link's host and the link itself. One sealed button per option.",
     render: () => <View items={OTHER_CARDS} />,
   },
   {
     id: "conversation/no-internet",
+    height: 640,
     title: "No internet: Wait, or the local model",
     render: () => <View items={NO_INTERNET} />,
   },
   {
     id: "conversation/approval-app",
+    height: 640,
     title: "Whether a bot may use an app",
     notes: "The app's own icon, one question, Always allow; the other answers are behind More options.",
     render: () => <View items={APP_ACCESS} turn={{ running: true, phase: "waiting" }} />,
   },
   {
     id: "conversation/approval-app-kinds",
+    height: 640,
     title: "An app with no icon that can run commands, and the mouse and keyboard",
     render: () => <View items={APP_ACCESS_KINDS} turn={{ running: true, phase: "waiting" }} />,
   },
@@ -239,6 +267,12 @@ export const stories: Story[] = [
     title: "The second of two questions, several choices",
     notes: "One question at a time; boxes where several may be chosen; the button waits for a choice.",
     render: () => <Parts><div className="cl-conv__column"><CodeQuestion item={QUESTION_MULTI} ctx={CTX} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "3:30" }]} /></div></Parts>,
+  },
+  {
+    id: "conversation/question-own",
+    title: "The person's own answer, on several lines",
+    notes: "The option the agent would take wears a chip; the last row grows with the words, the microphone and the arrow under them; the pages at the left, Skip at the right. Under it the same questions once sent, the first skipped.",
+    render: () => <Parts><div className="cl-conv__column" style={PERSON}><CodeQuestion item={QUESTION_OWN} ctx={ASKING} initialPage={1} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "After the backup of the photos, and only on days when the laptop is at home. If the photos are not done by five, wait for the next night." }]} /><QuestionMessage item={QUESTION_OWN_SENT} ctx={ASKING} /></div></Parts>,
   },
   {
     id: "conversation/question-states",

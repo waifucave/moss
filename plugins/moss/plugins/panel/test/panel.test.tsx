@@ -6,23 +6,37 @@ import { BOT_COLUMN, SESSION } from "../gallery/fixtures";
 afterEach(cleanup);
 
 describe("the session column", () => {
-  test("shows where the session runs: the environment, its level, the folders and the branch; no phone switch", () => {
-    const onChange = mock(() => undefined);
-    render(<SessionView {...SESSION} environment={{ ...SESSION.environment!, level: { label: "Ask before risky", onChange } }} />);
-    expect(screen.getByText("This environment")).toBeTruthy();
-    expect(screen.getByText("Level: Ask before risky")).toBeTruthy();
-    expect(screen.getByText("lane/f-m1", { selector: ".cl-session__row--static .cl-session__name" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Change" }));
-    expect(onChange).toHaveBeenCalledTimes(1);
+  test("shows where the session runs: the environment, the folders, the branch and each repository; its level stands under the box, not here; no phone switch", () => {
+    render(<SessionView {...SESSION} />);
+    const rows = [...document.querySelectorAll(".cl-session__section:first-child .cl-session__row")].map((e) => e.textContent);
+    expect(rows).toEqual(["This environment", "moss · ~/projects", "garden-planner", "lane/f-m1", "acme/moss", "acme/site", "Instructions", "Memory", "Keep awake"]);
+    expect(screen.queryByText(/^Level/)).toBeNull();
     // Every device already sees every bot (spec §6.4): nothing here switches one on.
     expect(screen.getAllByRole("switch").map((x) => x.getAttribute("aria-label")).filter((l) => !l!.endsWith(" in this session"))).toEqual(["Keep awake"]);
   });
 
-  test("a level change asked for shows as asked, the old level standing until its card is answered", () => {
-    render(<SessionView {...SESSION} environment={{ ...SESSION.environment!, level: { label: "Ask before risky", requested: "Automatic", onChange: () => undefined } }} />);
-    expect(screen.getByText("Level: Ask before risky")).toBeTruthy();
-    expect(screen.getByText("Automatic asked for")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+  test("Instructions and Memory open their places, and are there only where there are any", () => {
+    const onInstructions = mock(() => undefined), onMemory = mock(() => undefined);
+    const { rerender } = render(<SessionView {...SESSION} environment={{ ...SESSION.environment!, onInstructions, onMemory }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Instructions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Memory" }));
+    expect([onInstructions.mock.calls.length, onMemory.mock.calls.length]).toEqual([1, 1]);
+    rerender(<SessionView {...SESSION} environment={{ computer: "Studio", here: true, folders: [] }} />);
+    expect([screen.queryByText("Instructions"), screen.queryByText("Memory")]).toEqual([null, null]);
+  });
+
+  test("a pull request's three dots: open it, copy its link; the row itself opens it", () => {
+    const onOpenPr = mock((_id: string) => undefined), onCopyPr = mock((_id: string) => undefined);
+    render(<SessionView {...SESSION} changes={{ ...SESSION.changes!, onOpenPr, onCopyPr }} />);
+    const dots = () => screen.getByRole("button", { name: "What to do with C0: rename to MOSS" });
+    fireEvent.click(dots());
+    expect(screen.getAllByRole("menuitem").map((e) => e.textContent)).toEqual(["Open pull request", "Copy its link"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy its link" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(dots());
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open pull request" }));
+    fireEvent.click(screen.getByRole("button", { name: /^C0: rename to MOSS/ }));
+    expect([onCopyPr.mock.calls, onOpenPr.mock.calls]).toEqual([[["pr152"]], [["pr152"], ["pr152"]]]);
   });
 
   test("outputs are named in MOSS's own kinds", () => {
@@ -31,23 +45,10 @@ describe("the session column", () => {
     expect(screen.queryByText("Artifact")).toBeNull();
   });
 
-  test("context use is a meter; connectors say how many need signing in again", () => {
+  test("connectors say how many need signing in again; how full its context is stands under the box, not here", () => {
     render(<SessionView {...SESSION} connectors={{ total: 7, needSignIn: 2 }} />);
-    const meter = screen.getByRole("meter", { name: "14% of the context used" });
-    expect(meter.getAttribute("aria-valuenow")).toBe("14");
     expect(screen.getByRole("button", { name: "2 to sign in again" })).toBeTruthy();
-    // Context folds by default and opens to its detail.
-    expect(screen.queryByText(/28,000 of 200,000/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Unfold Context" }));
-    expect(screen.getByText(/28,000 of 200,000/)).toBeTruthy();
-  });
-
-  test("an agent that reports no context use says so, with no meter", () => {
-    render(<SessionView {...SESSION} context={{ notReported: true }} />);
-    expect(screen.queryByRole("meter")).toBeNull();
-    expect(screen.getByText("Not reported")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Unfold Context" }));
-    expect(screen.getByText("This agent doesn't say how much of its context it uses.")).toBeTruthy();
+    expect([screen.queryByRole("meter"), screen.queryByText("Context")]).toEqual([null, null]);
   });
 
   test("outputs open; changes show their stat, create a PR, and list the PRs", () => {
@@ -69,11 +70,11 @@ describe("the session column", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 
-  test("a bot's slim column shows its agents, context and outputs, and nothing about a folder", () => {
+  test("a bot's slim column shows its agents and outputs, and nothing about a folder", () => {
     const onOpenAgent = mock((_id: string) => undefined);
     // Even if the host passes a code session's parts, a bot's column leaves them out.
     render(<SessionView {...SESSION} {...BOT_COLUMN} onOpenAgent={onOpenAgent} openAgent="agent-export" />);
-    for (const title of ["Agents and tasks", "Context", "Outputs"]) expect(screen.getByText(title)).toBeTruthy();
+    for (const title of ["Agents and tasks", "Outputs"]) expect(screen.getByText(title)).toBeTruthy();
     for (const title of ["Where it runs", "Connectors", "Changes"]) expect(screen.queryByText(title)).toBeNull();
     expect(screen.queryByRole("button", { name: "Create PR" })).toBeNull();
     const agent = screen.getByRole("button", { name: /Fix the CSV export's dates/ });

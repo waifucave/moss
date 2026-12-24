@@ -153,6 +153,13 @@ export type AskUserQuestionBridge = ((toolUseID: string, input: unknown, ctx: { 
   withdraw(callId: string): boolean;
 };
 
+/** What the agent hears when the person skips its question: nobody waits for an answer any more, and it goes on. */
+export const skippedReply = (asked: number): string => `The person skipped your ${asked === 1 ? "question" : "questions"}. Carry on without an answer, and do not ask the same thing again.`;
+
+/** What stands as the answer to one question the person skipped while they answered another: the agent hears that it was left out on purpose. The log
+ *  keeps the answers as given, without it. */
+export const SKIPPED_ANSWER = "(The person skipped this question. Carry on without an answer to it.)";
+
 export function askUserQuestionBridge(deps: AskUserQuestionDeps): AskUserQuestionBridge {
   const threadId = deps.threadId ?? "main";
   const log = deps.log;
@@ -237,6 +244,7 @@ export function askUserQuestionBridge(deps: AskUserQuestionDeps): AskUserQuestio
     const answers = answered?.answers ?? {};
     const notes = answered && "notes" in answered ? answered.notes : undefined;
     const by = answered && typeof answered.by === "string" ? answered.by : "timeout";
+    const skipped = answered?.skipped === true;
 
     // A stale invocation whose question was already withdrawn by the SUPERSEDING one must not emit
     // a second `question_resolved` — the withdrawal went out in the right order above, and a
@@ -255,6 +263,7 @@ export function askUserQuestionBridge(deps: AskUserQuestionDeps): AskUserQuestio
         type: "question_resolved", sessionId, threadId, callId,
         answers, by,
         ...(notes ? { notes } : {}),
+        ...(skipped ? { skipped: true } : {}),
       });
     }
 
@@ -268,6 +277,7 @@ export function askUserQuestionBridge(deps: AskUserQuestionDeps): AskUserQuestio
         behavior: "deny",
         message: by === "aborted"
           ? `${ASK_USER_QUESTION_TOOL} was not answered — the turn was aborted while the question was pending.`
+          : skipped ? skippedReply(questions.length)
           : `${ASK_USER_QUESTION_TOOL} was not answered — no response was given.`,
       };
     }
@@ -291,7 +301,7 @@ export function askUserQuestionBridge(deps: AskUserQuestionDeps): AskUserQuestio
       behavior: "allow",
       updatedInput: {
         ...priorInput,
-        answers,
+        answers: Object.fromEntries(questions.map((q) => [q.question, answers[q.question] ?? SKIPPED_ANSWER])),
         ...(annotations ? { annotations } : {}),
       },
       decisionClassification: "user_temporary",

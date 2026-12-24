@@ -129,6 +129,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`menu: ${N} item\(s\) at ${SN},${SN} \(not shown: headless\)`),
   kp(String.raw`open: [a-z-]{1,24}(?: [\w-]{1,40})? for ${REF}`),
   kp(String.raw`quit \(${W}\): (?:MOSS Code only \(the engine and the host keep working\)|the system ends the app \(the engine is not told to quit\)|[a-z-]{1,24})`),
+  kp(String.raw`float: nothing to show \((?:page|screen)\)`),
   kp(String.raw`browser: (?:the engine (?:starts|stops) a tab's stream [\w-]{1,40} \([\w.,-]{1,60}\)|the test seam pressed the panel at ${SN},${SN} \(${N} view\(s\)\)|a tab's stream [\w-]{1,40} started \([\w.-]{1,40}\))`),
   // The network filter's word on a connection: a port, a count and why, never a page or a host. Without it a page that didn't load can't be explained.
   kp(String.raw`browser network filter: (?:a connection from another process \(port ${N}\) was closed|the browser's own connection from port ${N} was seen only in reading ${N}|the connection from port ${N} isn't the browser's own after ${N} reading\(s\): (?:it isn't in the socket table|its other end is closed already|another process holds it) \(${N} process\(es\) asked for\))`),
@@ -183,6 +184,11 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^sealed: core refused answer\b.*/, "sealed: the core refused an answer"],
   [new RegExp(`^sealed: ${CARD} button:\\S{1,40} reads in (${SURF}): (ratio \\d{1,6}\\.\\d{4}, isVisible (?:yes|no), button ${DEC}x${DEC}, seen ${DEC}x${DEC}, frame \\d{1,6}x\\d{1,6}, scale ${DEC})$`), "sealed: a card's button reads in $1: $2"],
   [/^sealed: answer accepted for \S+$/, "sealed: an answer was accepted"],
+  [/^sealed: the key for \S+$/, "sealed: the person pressed the key that allows a card"],
+  [/^sealed: the key for \S+ did nothing \(.*\)$/s, "sealed: the key that allows a card did nothing"],
+  [/^card: the note for \S+ wasn't taken \(.*\)$/s, "card: a note that goes with an answer wasn't taken"],
+  [/^card: the session of \S+ is at [a-z-]+$/, "card: an answer raised its session's level"],
+  [/^card: the session of \S+ keeps its level \(.*\)$/s, "card: an answer didn't raise its session's level"],
   [/^sealed: review opened for \S+$/, "sealed: a part's approve on a card with boxes opened MOSS Code's own card"],
   [new RegExp(`^sealed: ${CARD} (?:\\S{1,40}) (visible|not visible) in (${SURF})$`), "sealed: a card's button is $1 in $2"],
   [new RegExp(`^sealed: press on ${CARD} \\S{1,40} in (?:${SURF}): fresh report (uncovered|none in time|covered) after (\\d{1,9}) ms$`), "sealed: a press: fresh report $1 after $2 ms"],
@@ -242,6 +248,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   // The method is a page's own text unless main knows it: a made-up one is written as "an unknown method" (the source says it so too).
   [/^tree: ([\w.:/#@+-]{1,100}): ([\w.]{1,60}) (refused|went through|ran)\b.*/, (m) => `tree: ${m[1]}: ${isKnownTreeMethod(m[2]!) ? m[2] : "an unknown method"} ${m[3]}`],
   [/^tree: ([\w.:/#@+-]{1,100}): an unknown method (refused|went through|ran)\b.*/, "tree: $1: an unknown method $2"],
+  [/^float: MOSS Code didn't come forward: .*/, "float: MOSS Code didn't come forward"],
   [/^browser: view ([\w-]{1,40}) shows the host's tab .*/, "browser: view $1 shows the host's tab"],
   [/^layers: a message to \S+ was lost\b.*/, "layers: a message to a mount was lost"],
   [/^layers: \S+ \(\S+\): refused a document load \(.*; a fresh address went less than a second ago\)$/, "layers: a document load was refused (a fresh address went less than a second ago)"],

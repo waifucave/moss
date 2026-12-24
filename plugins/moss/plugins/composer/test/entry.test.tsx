@@ -4,7 +4,7 @@ import type { BotView, ComputerView, SessionView } from "@waifucave/moss-plugin-
 import type { EntryComponent } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { ComposerEntry, MAX_FILE_BYTES, writtenPath } from "../client/entry";
+import { ComposerEntry, type ComposerEntryProps, MAX_FILE_BYTES, writtenPath, lastAnswer } from "../client/entry";
 import type { SlashCommand } from "../client/slash";
 
 afterEach(cleanup);
@@ -13,7 +13,7 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { settings?: Record<string, unknown>; options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenPlugins?: (id?: string) => void; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
+async function mount(s: SessionView = session({}), opts: { settings?: Record<string, unknown>; openLevel?: number; onNewSession?: (at: { computer: string; folder: string }) => void; onOpenSession?: (id: string) => void; options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenMemory?: () => void; onOpenPlugins?: (id?: string) => void; actions?: ComposerEntryProps["actions"]; onActions?: ComposerEntryProps["onActions"]; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
   const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }), ...opts.calls });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
@@ -61,7 +61,7 @@ async function mount(s: SessionView = session({}), opts: { settings?: Record<str
   });
   render(
     <TestLayer runtime={runtime} spot="composer">
-      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id, ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}) }} />
+      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id, ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}), ...(opts.onOpenMemory ? { onOpenMemory: opts.onOpenMemory } : {}), ...(opts.actions ? { actions: opts.actions } : {}), ...(opts.onActions ? { onActions: opts.onActions } : {}), ...(opts.onOpenSession ? { onOpenSession: opts.onOpenSession } : {}), ...(opts.onNewSession ? { onNewSession: opts.onNewSession } : {}), ...(opts.openLevel !== undefined ? { openLevel: opts.openLevel } : {}) }} />
     </TestLayer>,
   );
   await act(() => settle());
@@ -485,20 +485,34 @@ describe("the composer entry", () => {
     expect(screen.queryByRole("button", { name: /^Context/ })).toBeNull();
   });
 
-  test("the + menu lists the session's plugins and opens one's page, or all of them; the permissions are there too", async () => {
+  test("the + menu's plugins: a search, a switch each for this session, one that waits for its sign-in goes to its page, and the way to all of them", async () => {
     const opened: (string | undefined)[] = [];
-    await mount(CODING, { onOpenPlugins: (id) => opened.push(id), calls: { "session.context": () => null, "session.connectors": () => ({ total: 2, needSignIn: 1, items: [{ plugin: "calendar", name: "Calendar", needSignIn: false }, { plugin: "issues", name: "Issues", needSignIn: true }] }) } as never });
+    const set: unknown[] = [];
+    let off = false;
+    await mount(CODING, { onOpenPlugins: (id) => opened.push(id), calls: {
+      "session.context": () => null, "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting: [], folders: [] }),
+      "session.connectors": () => ({ total: 2, needSignIn: 1, items: [{ plugin: "calendar", name: "Calendar", needSignIn: false, ...(off ? { off } : {}) }, { plugin: "issues", name: "Issues", needSignIn: true }] }),
+      "session.setPlugin": (p: unknown) => { set.push(p); off = !(p as { on: boolean }).on; return { ok: true }; },
+    } as never });
     const add = () => fireEvent.click(document.querySelector(".cl-composer__row button[aria-haspopup=menu]")!);
     add();
     const top = [...document.querySelectorAll(".cl-menu:not([data-second]) .cl-menu__label")].map((e) => e.textContent);
-    expect(top.slice(0, 3)).toEqual(["Add files or pictures", "Plugin commands", "Plugins"]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Plugins" }));
-    expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Calendar", "IssuesSign in", "All plugins"]);
-    fireEvent.click(screen.getByRole("menuitem", { name: "Calendar" }));
+    expect(top.slice(0, 4)).toEqual(["Add files or pictures", "Add folder", "Commands", "Plugins"]);
+    const open = () => fireEvent.click(screen.getByRole("menuitem", { name: "Plugins" }));
+    open();
+    const calendar = () => screen.getByRole("menuitemcheckbox", { name: "Calendar" });
+    expect(calendar().getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(calendar());
+    expect(calendar().getAttribute("aria-checked")).toBe("false");
+    await act(() => settle());
+    expect([set, calendar().getAttribute("aria-checked")]).toEqual([[{ id: "code-1", plugin: "calendar", on: false }], "false"]);
+    fireEvent.change(screen.getByRole("textbox", { name: "Search plugins" }), { target: { value: "iss" } });
+    expect([...document.querySelectorAll("[data-second] .cl-menu__label")].map((e) => e.textContent)).toEqual(["Issues", "Manage plugins"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Issues/ }));
     add();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Plugins" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "All plugins" }));
-    expect(opened).toEqual(["calendar", undefined]);
+    open();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Manage plugins" }));
+    expect(opened).toEqual(["issues", undefined]);
   });
 
   test("the folder's menu: shown here, its repository, its path; on another environment there is no file manager to show it in", async () => {
@@ -551,12 +565,10 @@ describe("the composer entry", () => {
       const box = screen.getByRole("textbox", { name: "Message to Alpha" });
       fireEvent.change(box, { target: { value: "/" } });
       await act(() => settle());
-      const options = screen.getAllByRole("option").map((o) => o.textContent);
+      fireEvent.click(screen.getByRole("option", { name: "All commands" }));
       // The agents-only plugin's command isn't offered in a bot's conversation.
-      expect(options.length).toBe(2);
-      expect(options[0]).toContain("/wave");
-      expect(options[0]).toContain("This bot's");
-      expect(options[1]).toContain("/say");
+      const options = within(screen.getByRole("listbox", { name: "All commands" })).getAllByRole("option").map((o) => o.textContent);
+      expect(options.filter((o) => ["wave", "say", "lint"].includes(o!))).toEqual(["wave", "say"]);
       fireEvent.change(screen.getByRole("combobox"), { target: { value: "/say hello there" } });
       await act(() => settle());
       fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
@@ -598,8 +610,9 @@ describe("the composer entry", () => {
       await mount(session({ kind: "agent", bot: undefined }), { commands: [ECHO, AGENTS_ONLY, { ...MINE, scope: "bots" }] });
       fireEvent.change(screen.getByRole("textbox", { name: "Message to Codex" }), { target: { value: "/" } });
       await act(() => settle());
-      const shown = screen.getAllByRole("option").map((o) => o.querySelector(".cl-composer__slash-name")?.textContent);
-      expect(shown).toEqual(["/say", "/lint"]);
+      fireEvent.click(screen.getByRole("option", { name: "All commands" }));
+      const shown = within(screen.getByRole("listbox", { name: "All commands" })).getAllByRole("option").map((o) => o.textContent);
+      expect(shown.filter((o) => ["wave", "say", "lint"].includes(o!))).toEqual(["say", "lint"]);
     });
 
     test("a composer whose command list the app refuses (its plugin holds no commands.run) offers none, and / is plain text", async () => {
@@ -611,6 +624,323 @@ describe("the composer entry", () => {
       await act(() => settle());
       expect(sends).toEqual([{ to: { session: "s_alpha" }, message: { text: "/say hi" } }]);
     });
+  });
+
+  describe("while a coding agent works", () => {
+    const WORKS = { ...CODING, status: "prompting" as const, backend: "claude-code" };
+    const agent = (offers: Record<string, unknown>, calls: Parameters<typeof fakeCore>[0] = {}) => ({
+      "agent.backends": () => ({ backends: [{ id: "claude-code", name: "Claude Code" }] }),
+      "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting: [], ...offers }), ...calls,
+    }) as Parameters<typeof fakeCore>[0];
+    const box = () => (screen.queryByRole("combobox") ?? document.querySelector("textarea")) as HTMLTextAreaElement;
+    const write = (text: string) => fireEvent.change(box(), { target: { value: text } });
+
+    const hint = () => document.querySelector(".cl-composer__hint")?.textContent;
+    const said = () => (box().getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent).join(" ");
+
+    test("Return goes into the running turn, Return with Cmd or Ctrl waits for its end: the empty box shows the key, and no line stands under it", async () => {
+      const { sends } = await mount(WORKS, { calls: agent({ joins: true }) });
+      expect(hint()).toMatch(/^(Ctrl\+|⌘) to queue$/);
+      expect(said()).toMatch(/^The agent is working\. Return sends a message in after its next step, (Control|Command) Return queues it until the turn is over\.$/);
+      expect(box().getAttribute("aria-label")).toStartWith("Message to ");
+      write("the logs too");
+      expect(hint()).toBeUndefined();
+      expect(document.querySelector(".cl-composer__note")).toBeNull();
+      fireEvent.keyDown(box(), { key: "Enter" });
+      await act(() => settle());
+      // The box is empty again: another one.
+      expect(hint()).toBe("Esc to stop");
+      write("then the changelog");
+      fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
+      await act(() => settle());
+      expect(sends.map((x) => x.message)).toEqual([{ text: "the logs too" }, { text: "then the changelog", wait: true }]);
+    });
+
+    test("an agent that takes nothing while it works: the box says Return queues, never that it interrupts", async () => {
+      await mount({ ...WORKS, id: "code-waits" }, { calls: agent({ joins: false }) });
+      expect(hint()).toBe(" to queue");
+      expect(said()).toBe("The agent is working. Return queues a message until the turn is over.");
+      write("the logs too");
+      expect(document.querySelector(".cl-composer__note")).toBeNull();
+    });
+
+    test("a side chat has a hint only of what it can do, and /btw is one where the session has it", async () => {
+      await mount({ ...CODING, id: "code-side", sideOf: "code-1" } as SessionView, { commands: [], calls: agent({ folders: [] }, { "session.points": () => ({ git: true, points: [{ id: "p1", at: 1, text: "x" }] }) }) });
+      fireEvent.change(box(), { target: { value: "/" } });
+      await act(() => settle());
+      expect(screen.queryByRole("option", { name: /rewind|add-dir/ })).toBeNull();
+    });
+
+    test("a new session's first hint is the commands; a context nearly full goes before all; a typed word hides it", async () => {
+      await mount({ ...CODING, id: "code-new" }, { commands: [], calls: agent({}) });
+      expect(hint()).toBe("Type / for commands");
+      cleanup();
+      await mount({ ...CODING, id: "code-full" }, { commands: [], calls: agent({ compacts: true }, { "session.context": () => ({ used: 0.93, tokens: 93, window: 100 }) }) });
+      expect(hint()).toBe("/compact to make room");
+      write("x");
+      expect(hint()).toBeUndefined();
+    });
+
+    test("a waiting message stands over the box: sent now, taken back, or back in the box to change", async () => {
+      const asked: unknown[] = [];
+      let waiting = [{ seq: 7, text: "then the changelog", images: 0, files: 0 }, { seq: 9, text: "look at this [Image #1]", images: 1, files: 0 }];
+      const gone = (p: unknown) => { asked.push(p); waiting = waiting.filter((w) => w.seq !== (p as { seq: number }).seq); };
+      await mount(WORKS, { calls: { ...agent({}), "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting }), "session.takeBack": (p: unknown) => { gone(p); return { text: "" }; }, "session.sendWaiting": (p: unknown) => { gone(p); return { ok: true }; } } as Parameters<typeof fakeCore>[0] });
+      const rows = () => screen.queryAllByRole("listitem").map((r) => r.textContent);
+      expect(rows()).toEqual(["then the changelog", "look at this1 attachment"]);
+      // A picture sent from another window can't come back into this box, so that one has no Edit.
+      expect(screen.getAllByRole("button", { name: "Edit" }).length).toBe(1);
+      write("and more");
+      fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+      await act(() => settle());
+      expect(box().value).toBe("then the changelog\n\nand more");
+      expect(rows()).toEqual(["look at this1 attachment"]);
+      fireEvent.click(screen.getByRole("button", { name: "Send it in after the next step" }));
+      await act(() => settle());
+      expect(rows()).toEqual([]);
+      expect(asked).toEqual([{ id: "code-1", seq: 7 }, { id: "code-1", seq: 9 }]);
+    });
+
+    test("one the agent has meanwhile: said, and the row goes", async () => {
+      let waiting = [{ seq: 7, text: "x", images: 0, files: 0 }];
+      await mount(WORKS, { calls: { ...agent({}), "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting }), "session.takeBack": () => { waiting = []; throw new Error("that message isn't waiting any more"); } } as Parameters<typeof fakeCore>[0] });
+      fireEvent.click(screen.getByRole("button", { name: "Take back" }));
+      await act(() => settle());
+      expect(screen.getByText("The agent already has that message.")).toBeTruthy();
+      expect(screen.queryAllByRole("listitem")).toEqual([]);
+    });
+  });
+
+  describe("a coding session's own commands", () => {
+    const calls = (offers: Record<string, unknown>, more: Record<string, unknown> = {}) => ({
+      "agent.backends": () => ({ backends: [{ id: "claude-code", name: "Claude Code" }] }),
+      "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting: [], ...offers }), ...more,
+    }) as Parameters<typeof fakeCore>[0];
+    const tick = async (fn: () => void) => { await act(async () => { fn(); await settle(); }); };
+    const type = async (text: string) => { fireEvent.change((screen.queryByRole("combobox") ?? document.querySelector("textarea"))!, { target: { value: text } }); await act(() => settle()); };
+    const enter = async () => { fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" }); await act(() => settle()); };
+
+    test("Compact session asks MOSS for its own agent, and is the agent's own command where it has one", async () => {
+      const did: unknown[] = [];
+      await mount(CODING, { commands: [], calls: calls({ compacts: true }, { "session.compact": (p: unknown) => { did.push(p); return { ok: true }; } }) });
+      await type("/compact");
+      await enter();
+      expect(did).toEqual([{ id: "code-1" }]);
+      expect(screen.getByRole("status").textContent).toContain("The conversation is summarized.");
+      cleanup();
+      const { sends } = await mount({ ...CODING, backend: "claude-code" }, { commands: [], calls: calls({ commands: [{ name: "compact", description: "Its own", kind: "command" }] }) });
+      await type("/compact");
+      expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["compact"]);
+      await enter();
+      expect(sends.map((x) => x.message)).toEqual([{ text: "/compact", wait: true }]);
+    });
+
+    test("add-dir gives the session another folder, and lists those it has to take one back; none where its agent takes none", async () => {
+      const did: unknown[] = [];
+      let folders: string[] = [];
+      const more = { "session.addFolder": (p: unknown) => { did.push(p); folders = ["home/Studio/site"]; return { name: "site" }; }, "session.removeFolder": (p: unknown) => { did.push(p); folders = []; return { ok: true }; } };
+      const live = { ...calls({}, more), "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting: [], folders }) } as Parameters<typeof fakeCore>[0];
+      await mount(CODING, { commands: [], calls: live });
+      await type("/add-dir");
+      await enter();
+      expect(did).toEqual([{ id: "code-1" }]);
+      expect(screen.getByRole("status").textContent).toContain("site is part of this session");
+      await type("/add-dir ");
+      expect(screen.getAllByRole("option").map((o) => o.getAttribute("aria-label"))).toEqual(["Choose a folder…", "~/site, Take back"]);
+      await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
+      expect(did[1]).toEqual({ id: "code-1", folder: "home/Studio/site" });
+      cleanup();
+      await mount(CODING, { commands: [], calls: { ...live, "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting: [] }) } as Parameters<typeof fakeCore>[0] });
+      await type("/add-dir");
+      expect(screen.queryAllByRole("option").length).toBe(0);
+    });
+
+    test("add-dir for a session that runs on another environment: that one's folders, in and up again, and one of them given by its token", async () => {
+      const did: unknown[] = [];
+      const list = (p: unknown) => { did.push(p); return (p as { at?: string }).at === "t-code" ? { folder: { token: "t-code2", name: "code" }, folders: [{ token: "t-app", name: "app" }], more: false } : { home: true, recent: [{ token: "t-site", name: "site" }], folders: [{ token: "t-code", name: "code" }], more: false }; };
+      await mount({ ...CODING, computer: "Laptop", root: "home/Laptop/app" } as SessionView, { commands: [], computers: [STUDIO, { ...STUDIO, name: "Laptop", device: "dev-laptop", link: "lan" }] as never, calls: calls({ folders: [] }, { "agent.folders": list, "session.addFolder": (p: unknown) => { did.push(p); return { name: "code" }; } }) });
+      await type("/add-dir");
+      await tick(() => { fireEvent.keyDown(document.querySelector("textarea")!, { key: "Enter" }); });
+      const menu = () => screen.getByRole("menu", { name: "Folders on Laptop" });
+      const row = (name: string | RegExp) => within(menu()).getByRole("menuitem", { name });
+      await tick(() => { fireEvent.click(row("code")); });
+      expect(did).toEqual([{ computer: "Laptop", for: "session.addFolder" }, { computer: "Laptop", for: "session.addFolder", at: "t-code" }]);
+      expect(row("app")).toBeTruthy();
+      await tick(() => { fireEvent.click(row("Add code")); });
+      expect(did.at(-1)).toEqual({ id: "code-1", folder: "t-code2" });
+      expect(screen.getByRole("status").textContent).toContain("code is part of this session from its next message on.");
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
+    test("memory opens the coding agent's page, for MOSS's own agent alone", async () => {
+      let opened = 0;
+      const has = async (backend: string) => {
+        await mount({ ...CODING, backend } as SessionView, { commands: [], calls: calls({}), onOpenMemory: () => { opened++; } });
+        await type("/memory");
+        const there = screen.queryAllByRole("option").length > 0;
+        if (there) await enter();
+        cleanup();
+        return there;
+      };
+      expect([await has("moss-code"), await has("claude-code"), opened]).toEqual([true, false, 1]);
+    });
+
+    test("rewind lists the messages, says what going back does to the files, and does it only on the yes", async () => {
+      const did: unknown[] = [];
+      const back = {
+        "session.points": () => ({ git: true, points: [{ id: "p2", at: 1, text: "And the tests" }, { id: "p1", at: 1, text: "Rename it" }] }),
+        "session.pointLook": (p: unknown) => { did.push(["look", p]); return { now: "abc", total: 2, after: 1, large: ["film.mov"], largeTotal: 1, files: [{ path: "a.ts", what: "changes", added: 1, removed: 4 }, { path: "b.ts", what: "goes", added: 0, removed: 9, after: true }] }; },
+        "session.goBack": (p: unknown) => { did.push(["back", p]); return { files: 2 }; },
+      };
+      await mount(CODING, { commands: [], calls: calls({}, back) });
+      await type("/rewind ");
+      expect(screen.getAllByRole("option").map((o) => o.querySelector(".cl-menu__label")!.textContent)).toEqual(["And the tests", "Rename it"]);
+      await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
+      const asked = () => screen.getByRole("region", { name: /before “Rename it”/ });
+      expect([...asked().querySelectorAll("li")].map((l) => l.textContent)).toEqual(["a.ts+1 −4", "b.tsChanged after the agent's turnRemoved again", "film.movStays as it is"]);
+      expect(asked().textContent).toContain("These 2 files go back to how they were then; what was written in them since is undone. One of them was changed after the agent's turn, perhaps by you. One file is too large to be kept and stays as it is now.");
+      await tick(() => { fireEvent.click(screen.getByRole("button", { name: "Leave as it is" })); });
+      expect(did).toEqual([["look", { id: "code-1", point: "p1" }]]);
+      await type("/rewind ");
+      await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
+      // Its key is on the button, and leaves it while something is typed in the box.
+      const main = () => screen.getByRole("button", { name: "Take back" });
+      expect(main().getAttribute("aria-keyshortcuts")).toMatch(/^(Meta|Control)\+Enter$/);
+      fireEvent.change(document.querySelector("textarea")!, { target: { value: "wait" } });
+      expect(main().getAttribute("aria-keyshortcuts")).toBeNull();
+      fireEvent.change(document.querySelector("textarea")!, { target: { value: "" } });
+      await tick(() => { fireEvent.click(main()); });
+      expect(did.at(-1)).toEqual(["back", { id: "code-1", point: "p1", now: "abc" }]);
+      expect(screen.getByRole("status").textContent).toContain("The files are as they were then");
+    });
+
+    test("output-style lists the styles with the one it has marked, and a pick sets it", async () => {
+      const did: unknown[] = [];
+      await mount(CODING, { commands: [], calls: calls({ style: { now: "default", list: [{ name: "default", description: "Its own way." }, { name: "learning", description: "Leaves you some to do." }] } }, { "session.setStyle": (p: unknown) => { did.push(p); return { ok: true }; } }) });
+      await type("/output-style ");
+      expect(screen.getAllByRole("option").map((o) => [o.getAttribute("aria-label"), o.querySelector(".cl-menu__end") !== null])).toEqual([["default", true], ["learning", false]]);
+      await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
+      expect(did).toEqual([{ id: "code-1", style: "learning" }]);
+      expect(screen.getByRole("status").textContent).toContain("“learning”");
+    });
+
+    test("rewind says why it can't: no git, nothing yet, an agent at work", async () => {
+      const why = async (points: unknown, status = "idle") => {
+        await mount({ ...CODING, status } as SessionView, { commands: [], calls: calls({}, { "session.points": () => points }) });
+        await type("/rewind");
+        const row = screen.getByRole("option");
+        const said = [row.getAttribute("aria-disabled"), (document.querySelector(".cl-slash__note") ?? document.querySelector(".cl-slash__foot"))?.textContent];
+        cleanup();
+        return said;
+      };
+      expect(await why({ git: false, points: [] })).toEqual(["true", "Only for a folder under git"]);
+      expect(await why({ git: true, points: [] })).toEqual(["true", "No earlier message to go back to yet"]);
+      expect(await why({ git: true, points: [{ id: "p1", at: 1, text: "x" }] }, "prompting")).toEqual(["true", "Once the agent is done, or stopped"]);
+    });
+
+    test("the plugins' commands can't be read: the session's own are there all the same", async () => {
+      await mount(CODING, { calls: calls({ compacts: true }) });
+      await type("/");
+      expect(screen.getAllByRole("option").map((o) => o.textContent)).toContain("Compact session");
+      await type("/comp");
+      expect(screen.getAllByRole("option").length).toBeGreaterThan(0);
+    });
+
+    test("the context card says what fills it, read only as it opens", async () => {
+      const asked: unknown[] = [];
+      const kinds = { messages: 6_200, answers: 41_000, tools: 254_000, rest: 38_800, summarized: true };
+      await mount(CODING, { commands: [], calls: calls({}, { "session.context": (p: { kinds?: true }) => { asked.push(p); return { used: 0.34, tokens: 340_000, window: 1_000_000, ...(p.kinds ? { kinds } : {}) }; } }) });
+      expect(asked).toEqual([{ id: "code-1" }]);
+      await type("/context");
+      await enter();
+      expect(asked.at(-1)).toEqual({ id: "code-1", kinds: true });
+      const card = screen.getByRole("dialog", { name: "Context" });
+expect([...card.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["Your messages6.2K0.6%", "The agent's answers41K4.1%", "Files and commands254K25.4%", "Instructions, tools and the summary38.8K3.9%", "Free space660K66.0%"]);
+      // An agent that takes no such limit has no row for it, and one that can't be compacted no button.
+      expect([...card.querySelectorAll("button")]).toEqual([]);
+    });
+
+    test("the context card: when it is summarized by itself is chosen there, and it can be done now", async () => {
+      const did: unknown[] = [];
+      let now = 0.92;
+      const calls2 = { ...calls({}, { "session.context": () => ({ used: 0.34, tokens: 340_000, window: 1_000_000 }), "session.setCompactAt": (p: unknown) => { did.push(p); now = (p as { at: number | null }).at ?? 0.92; return { ok: true }; }, "session.compact": (p: unknown) => { did.push(p); return { ok: true }; } }), "session.offers": () => ({ joins: true, compacts: true, commands: [], waiting: [], compactAt: { now, usual: 0.92 } }) } as Parameters<typeof fakeCore>[0];
+      await mount(CODING, { commands: [], calls: calls2 });
+      fireEvent.click(screen.getByRole("button", { name: "Context: 34% used" }));
+      expect(screen.getByRole("dialog").textContent).toContain("580K until auto-compact");
+      fireEvent.click(screen.getByRole("button", { name: "Auto-compact at 920K" }));
+      expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["500K", "600K", "700K", "800K", "920KUsual"]);
+      await tick(() => { fireEvent.click(screen.getByRole("radio", { name: "500K" })); });
+      expect(did).toEqual([{ id: "code-1", at: 0.5 }]);
+      // The box taking its focus back leaves the card; Tab past its last button closes it.
+      act(() => document.querySelector("textarea")!.focus());
+      expect(screen.queryByRole("dialog")).not.toBeNull();
+      screen.getByRole("button", { name: "Auto-compact at 500K" }).focus();
+      fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+      expect(screen.queryByRole("dialog")).not.toBeNull();
+      screen.getByRole("button", { name: "Compact session" }).focus();
+      fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Context: 34% used" }));
+      expect(screen.getByRole("dialog").textContent).toContain("160K until auto-compact");
+      await tick(() => { fireEvent.click(screen.getByRole("button", { name: "Compact session" })); });
+      expect(did.at(-1)).toEqual({ id: "code-1" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    test("an agent that can't be compacted has no such row", async () => {
+      await mount(CODING, { commands: [], calls: calls({}) });
+      await type("/compact");
+      expect(screen.queryAllByRole("option")).toEqual([]);
+    });
+
+    test("the agent's own command goes to it as it stands, with its name at the end of the row; a skill takes what it should do and is remembered", async () => {
+      localStorage.clear();
+      const { sends } = await mount({ ...CODING, backend: "claude-code" }, { commands: [], calls: calls({ commands: [{ name: "review", description: "Review the changes", kind: "command" }, { name: "slides", description: "Make slides", kind: "skill" }] }) });
+      await type("/rev");
+      expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["reviewClaude Code"]);
+      await enter();
+      await type("/slides about the plan");
+      await enter();
+      expect(sends.map((x) => x.message)).toEqual([{ text: "/review", wait: true }, { text: "/slides about the plan" }]);
+      await type("/");
+      expect(screen.getAllByRole("option").map((o) => o.textContent)[0]).toBe("slides");
+      expect(localStorage.getItem("moss.composer.skills")).toBe('["slides"]');
+    });
+
+    test("the window's own actions are commands too, and it is handed this session's", async () => {
+      const did: string[] = [];
+      let handed: readonly { id: string; title: string; value?: string; run(rest?: string): void }[] | undefined;
+      const does = (id: string, name: string) => ({ id, name, title: id, about: `About ${id}`, run: () => did.push(id) });
+      await mount({ ...CODING, model: "openai/gpt-6" }, { commands: [], calls: calls({ compacts: true }), actions: () => [does("panel-diff", "diff"), does("panel-tasks", "tasks"), does("plugins", "plugins")], onActions: (a) => { handed = a; } });
+      await type("/diff");
+      await enter();
+      await type("/agents");
+      await enter();
+      expect(did).toEqual(["panel-diff", "panel-tasks"]);
+      expect(handed!.map((a) => [a.id, a.value].filter(Boolean).join(" · "))).toEqual(["model · GPT-6", "permissions · Ask if risky", "compact", "clear", "copy", "export"]);
+      // One with choices opens the menu at them.
+      await tick(() => handed![0]!.run());
+      expect((screen.getByRole("combobox") as HTMLTextAreaElement).value).toBe("/model ");
+      expect(screen.getAllByRole("option").map((o) => o.getAttribute("aria-label"))).toContain("Grok 5, xAI");
+      cleanup();
+      expect(handed).toBeUndefined();
+    });
+
+    test("rename and export act on the session", async () => {
+      const did: unknown[] = [];
+      const note = (m: string) => (p: unknown) => { did.push([m, p]); return { ok: true }; };
+      await mount(CODING, { commands: [], calls: calls({}, { "session.organize": note("organize"), "session.export": note("export") }) });
+      await type("/rename The big one");
+      await enter();
+      await type("/export");
+      await enter();
+      expect(did).toEqual([["organize", { id: "code-1", edit: { title: "The big one" } }], ["export", { id: "code-1" }]]);
+    });
+  });
+
+  test("the last answer is the newest thing the agent said", () => {
+    expect(lastAnswer([{ type: "assistant_message", text: "one" }, { type: "assistant_message", text: "two" }, { type: "assistant_message", text: " " }, { type: "user_message", text: "x" }])).toBe("two");
+    expect(lastAnswer([{ type: "user_message", text: "x" }])).toBeUndefined();
   });
 
   describe("attachments", () => {
@@ -627,6 +957,23 @@ describe("the composer entry", () => {
       await act(() => settle());
       expect(sends).toEqual([{ to: { session: "s_alpha" }, message: { text: "look at this", images: [{ mediaType: "image/png", data: new Uint8Array([137, 80, 78, 71]) }] } }]);
       expect(screen.queryByRole("button", { name: "Remove shot.png" })).toBeNull();
+    });
+
+    test("a picture's preview is given back when the picture goes, one still there keeps its own", async () => {
+      const made: string[] = [], back: string[] = [];
+      const real = { make: URL.createObjectURL, give: URL.revokeObjectURL };
+      URL.createObjectURL = () => { made.push(`blob:test/${made.length}`); return made.at(-1)!; };
+      URL.revokeObjectURL = (u) => { back.push(u); };
+      try {
+        await mount();
+        fireEvent.paste(screen.getByRole("textbox", { name: "Message to Alpha" }), { clipboardData: { files: [png("one.png"), png("two.png")], types: ["Files"], getData: () => "" } });
+        await act(() => settle());
+        fireEvent.click(screen.getByRole("button", { name: "Remove one.png" }));
+        await act(() => settle());
+        expect([made.length, back]).toEqual([2, [made[0]!]]);
+        cleanup();
+        expect(back).toEqual(made);
+      } finally { URL.createObjectURL = real.make; URL.revokeObjectURL = real.give; }
     });
 
     test("a picture dropped on the box attaches the same way", async () => {
@@ -773,4 +1120,60 @@ describe("the composer entry", () => {
     expect((screen.getByRole("textbox", { name: "Message to Alpha" }) as HTMLTextAreaElement).value).toBe("");
   });
 
+  test("asked by the session's own menu, the level's menu opens under the box, once the level can be changed", async () => {
+    await mount(session({ id: "code-1", kind: "coding", bot: undefined, level: "ask" }), { openLevel: 1 });
+    expect(screen.getByRole("menuitemradio", { name: /^Read only/ })).toBeTruthy();
+  });
+
+  describe("the environment under the box", () => {
+    const mine = (extra: Partial<SessionView> = {}): SessionView => session({ id: "code-1", kind: "coding", bot: undefined, title: "Garden calendar", root: "home/Studio/projects/garden", ...extra });
+    const THREE = [STUDIO, computerView("Laptop", { device: "d2", level: "ask", link: "lan" }), computerView("Attic", { device: "d3", level: "ask", state: "offline" }), computerView("Phone", { device: "d4", level: "ask", link: "lan", kind: "phone" })];
+    const calls = { "session.moveStatus": () => null };
+
+    test("a press says where the session works and offers the others; one that is off is greyed and says so, a phone isn't listed", async () => {
+      await mount(mine(), { computers: THREE, calls, onOpenSession: () => undefined });
+      fireEvent.click(screen.getByRole("button", { name: /Studio/, expanded: false }));
+      const rows = [...document.querySelectorAll<HTMLElement>("[role^=menuitem]")];
+      expect(rows.map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Studio", "Continue on Laptop", "Continue on Attic"]);
+      expect(rows[2]!.textContent).toContain("Off");
+      fireEvent.click(rows[2]!);
+      expect(screen.queryByRole("dialog", { name: /Move/ })).toBeNull();
+    });
+
+    test("Continue on opens the page that moves it, and nothing is asked of the session before a press there", async () => {
+      const { core } = await mount(mine(), { computers: THREE, calls, onOpenSession: () => undefined });
+      fireEvent.click(document.querySelector<HTMLElement>("button[data-place=environment]")!);
+      fireEvent.click(screen.getByText("Continue on Laptop"));
+      await act(() => settle());
+      expect(screen.getByRole("dialog", { name: "Move Garden calendar to Laptop" })).toBeTruthy();
+      expect(core.calls.filter((c) => c.method.startsWith("session.move")).map((c) => c.method)).toEqual(["session.moveStatus"]);
+    });
+
+    test("New session begins in the same folder here, New session on in it elsewhere; a session that can't be moved has these two alone", async () => {
+      const asked: unknown[] = [];
+      const at = { computers: THREE, calls, onOpenSession: () => undefined, onNewSession: (x: unknown) => { asked.push(x); } };
+      const open = () => fireEvent.click(document.querySelector<HTMLElement>("button[data-place=environment]")!);
+      await mount(mine(), at);
+      open();
+      fireEvent.click(screen.getByRole("menuitem", { name: "New session" }));
+      open();
+      fireEvent.click(screen.getByRole("menuitem", { name: "New session on" }));
+      fireEvent.click(document.querySelector<HTMLElement>("[data-second] [role=menuitem]")!);
+      expect(asked).toEqual([{ computer: "Studio", folder: "garden" }, { computer: "Laptop", folder: "garden" }]);
+      cleanup();
+      await mount(mine({ project: { id: "p1", name: "Shop" } } as Partial<SessionView>), at);
+      open();
+      expect([...document.querySelectorAll("[role^=menuitem] .cl-menu__label")].map((e) => e.textContent)).toEqual(["Studio", "New session", "New session on"]);
+    });
+
+    test("where nothing can be moved the name stays plain words: a project's session, one that works elsewhere, no other environment", async () => {
+      const plain = async (s: SessionView, computers: ComputerView[]) => {
+        await mount(s, { computers, calls, onOpenSession: () => undefined });
+        const e = document.querySelector("[data-place=environment]")!.tagName;
+        cleanup();
+        return e;
+      };
+      expect([await plain(mine({ project: { id: "p1", name: "Shop" } } as Partial<SessionView>), THREE), await plain(mine({ computer: "Laptop" }), THREE), await plain(mine(), [STUDIO])]).toEqual(["SPAN", "SPAN", "SPAN"]);
+    });
+  });
 });

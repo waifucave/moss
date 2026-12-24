@@ -138,4 +138,12 @@ final class CardDrawingTests: XCTestCase {
         XCTAssertFalse(other.cards.contains(noAnswers))
         XCTAssertNil(Card.read(json: "[1]")); XCTAssertNil(Card.read(json: "{}"))
     }
+
+    func testTheCardForRemovingAnEnvironmentThatIsOffSaysWhatHappensInItsOwnLine() {
+        let card = SampleData.awayCard
+        XCTAssertEqual(card.heading, "Revoke this device?")
+        XCTAssertEqual(card.lines, ["what"])
+        XCTAssertEqual(card.what?.hasPrefix("It is off now: it loses access at once"), true)
+        XCTAssertEqual(card.bodyFields, ["detail"])
+    }
 }

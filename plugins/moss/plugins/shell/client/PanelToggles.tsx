@@ -1,5 +1,6 @@
 // The panel's buttons at the end of the window's title bar: four shortcuts (Terminal, Changes, Files, Browser) and one panel
-// button that shows or hides the whole panel. A shortcut only opens its panel as a tab or fronts the tab it has, and is pressed
+// button that shows the whole panel. While the panel is open that button stands at the end of the panel's own row instead (PanelTabRow),
+// at the same place in the window, so a second press there hides it again. A shortcut only opens its panel as a tab or fronts the tab it has, and is pressed
 // while its tab is in front; every other panel is opened from the options page. Which ones show depends on the session the tab
 // shows (lane B's `SessionKind`): a coding session has its column, the terminal, the changes, the browser and the
 // files; a bot's tab has its slim column and the browser; an agent's has its column and the browser. The terminal,
@@ -11,7 +12,8 @@ import type { PanelTogglesProps, PanelView, PanelViewId, SessionKind } from "./p
 
 /** The views each kind of tab offers, in the order their toggles show. */
 export const VIEWS_BY_KIND: Readonly<Record<SessionKind, readonly PanelViewId[]>> = {
-  coding: ["session", "terminal", "diff", "browser", "files", "side-chat", "tasks"],
+  // In the order the panel's start page and its + list them (the owner's pictures 108 and 109).
+  coding: ["session", "diff", "browser", "files", "terminal", "side-chat", "tasks"],
   bot: ["session", "browser"],
   agent: ["session", "browser"],
   "side-thread": ["browser"],
@@ -72,6 +74,15 @@ export const offeredShortcuts = (kind: SessionKind, shortcuts: readonly PanelVie
 /** A button's room, held while its panel has not said yet whether anything fills it. */
 const Slot = ({ what }: { what: string }) => <span className="cl-panel-toggle cl-panel-toggle--slot" data-slot={what} aria-hidden="true" />;
 
+/** The one sign that shows and hides the side panel: at the bar's end while the panel is closed, at the end of the panel's row while it is open. */
+export function PanelButton({ shown, onPress }: { shown: boolean; onPress: () => void }) {
+  return (
+    <button type="button" className="cl-panel-toggle" data-panel-button="" aria-pressed={shown} aria-label={S.panel} title={S.panelButton(shown)} onClick={onPress}>
+      <IconPanel />
+    </button>
+  );
+}
+
 export function PanelToggles({ kind, shortcuts, shown, onShortcut, onPanel, column, loading = false, roomKey = "" }: PanelTogglesProps) {
   const have = offeredShortcuts(kind, shortcuts);
   // The room held while loading stays held for a button that never comes, until the session changes: a gap closing later would move every button to its right.
@@ -85,9 +96,7 @@ export function PanelToggles({ kind, shortcuts, shown, onShortcut, onPanel, colu
       {column !== undefined ? <PanelToggleButton id="session" kind={kind} open={column.open ? ["session"] : []} onToggle={column.onToggle} /> : (loading || held.current.ids.has("session")) && VIEWS_BY_KIND[kind].includes("session") ? <Slot what="session" /> : null}
       {/* With the panel closed the shortcuts show in full; open, they are not drawn (the panel's + offers every tab type). */}
       {!shown && SHORTCUTS.filter((id) => VIEWS_BY_KIND[kind].includes(id)).map((id) => (have.includes(id) ? <ShortcutButton key={id} id={id} pressed={false} onPress={onShortcut} /> : loading || held.current.ids.has(id) ? <Slot key={id} what={id} /> : null))}
-      <button type="button" className="cl-panel-toggle" data-panel-button="" aria-pressed={shown} aria-label={S.panel} title={S.panelButton(shown)} onClick={onPanel}>
-        <IconPanel />
-      </button>
+      {!shown && <PanelButton shown={false} onPress={onPanel} />}
     </div>
   );
 }

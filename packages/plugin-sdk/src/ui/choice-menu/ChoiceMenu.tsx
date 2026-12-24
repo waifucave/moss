@@ -6,6 +6,7 @@ import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
 
 const IconCheck = iconComponent("check", 14, "cl-menu__mark");
 const IconChevronRight = iconComponent("chevron-right", 14, "cl-menu__mark");
+const IconLeads = iconComponent("arrow-up-right", 14, "cl-menu__mark");
 
 export interface MenuItem {
   id: string;
@@ -25,14 +26,22 @@ export interface MenuItem {
   action?: boolean;
   /** The key that does it while the menu is open, shown at the row's end: a letter, or `Backspace`. */
   hotkey?: string;
+  /** The keys that do it with the menu closed, written at the row's end. */
+  shortcut?: string;
   /** It takes something away: its words are in that colour. */
   danger?: boolean;
+  /** What it opens is a menu too, elsewhere in the window: it has a menu's arrow. */
+  opens?: boolean;
   /** An action after which the menu stays. */
   stays?: boolean;
   /** Listed but not to be had now; its detail says why. */
   off?: boolean;
   /** The menu this row opens beside it. */
   submenu?: SubMenu;
+  /** A switch at the row's end, on or off: a press turns it, and the menu stays. */
+  on?: boolean;
+  /** It leads to a page: an arrow at the row's end. */
+  leads?: boolean;
 }
 
 export interface MenuSection {
@@ -46,6 +55,8 @@ export interface SubMenu {
   intro?: string;
   sections: MenuSection[];
   find?: MenuFind;
+  /** Rows that stay in sight under the list, which scrolls over them. */
+  foot?: MenuItem[];
 }
 
 /** A field that narrows what a menu lists. */
@@ -55,7 +66,7 @@ export interface MenuFind {
   onChange: (value: string) => void;
 }
 
-const ITEMS = '[role="menuitemradio"], [role="menuitem"]';
+const ITEMS = '[role="menuitemradio"], [role="menuitemcheckbox"], [role="menuitem"]';
 
 /** Arrow keys, Home, End and Tab move through it; Escape or a pick closes it and hands focus back to the pill that opened it. A row with
  *  a menu of its own opens it on a press, a hover or the right arrow; the left arrow or Escape goes back to that row. `keys`: the first
@@ -109,7 +120,7 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
   });
 
   const flat = sections.flatMap((s) => s.items);
-  const choices = flat.filter((i) => !i.action && i.submenu === undefined);
+  const choices = flat.filter((i) => !i.action && i.submenu === undefined && i.on === undefined);
   const opened = flat.find((i) => i.id === openId && i.submenu !== undefined);
   const back = () => {
     setOpenId(undefined);
@@ -123,7 +134,7 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
   const pick = (item: MenuItem) => {
     if (item.off) return;
     item.onPick?.();
-    if (!item.stays) close(true);
+    if (!item.stays && item.on === undefined) close(true);
   };
 
   const move = (e: KeyboardEvent<HTMLDivElement>, box: HTMLDivElement | null, inner: boolean) => {
@@ -179,8 +190,8 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
       <button
         key={item.id}
         type="button"
-        role={item.action || item.submenu ? "menuitem" : "menuitemradio"}
-        aria-checked={item.action || item.submenu ? undefined : item.checked === true}
+        role={item.on !== undefined ? "menuitemcheckbox" : item.action || item.submenu ? "menuitem" : "menuitemradio"}
+        aria-checked={item.on !== undefined ? item.on : item.action || item.submenu ? undefined : item.checked === true}
         aria-haspopup={item.submenu ? "menu" : undefined}
         aria-expanded={item.submenu ? openId === item.id : undefined}
         aria-keyshortcuts={key > 0 && key < 10 ? String(key) : item.hotkey}
@@ -201,7 +212,7 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
           {item.detail && <span className="cl-menu__detail">{item.detail}</span>}
         </span>
         {item.value && <span className="cl-menu__value">{item.value}</span>}
-        <span className="cl-menu__end" aria-hidden="true">{item.submenu ? <IconChevronRight /> : item.checked ? <IconCheck /> : key > 0 && key < 10 ? key : item.hotkey === "Backspace" ? "⌫" : item.hotkey ?? null}</span>
+        <span className="cl-menu__end" aria-hidden="true">{item.on !== undefined ? <span className="cl-menu__switch" data-on={item.on || undefined}><span /></span> : item.submenu || item.opens ? <IconChevronRight /> : item.leads ? <IconLeads /> : item.checked ? <IconCheck /> : key > 0 && key < 10 ? key : item.hotkey === "Backspace" ? "⌫" : item.hotkey ?? item.shortcut ?? null}</span>
       </button>
     );
   };
@@ -226,10 +237,15 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
         {note && <p className="cl-menu__note">{note}</p>}
       </div>
       {opened?.submenu && (
-        <div ref={second} className="cl-menu" data-second="" role="menu" aria-label={opened.submenu.label} onKeyDown={(e) => move(e, second.current, true)}>
+        <div ref={second} className="cl-menu" data-second="" data-foot={opened.submenu.foot !== undefined || undefined} role="menu" aria-label={opened.submenu.label} onKeyDown={(e) => move(e, second.current, true)}>
           {opened.submenu.find && field(opened.submenu.find, false)}
           {opened.submenu.intro && <p className="cl-menu__intro">{opened.submenu.intro}</p>}
-          {list(opened.submenu.sections, true)}
+          {opened.submenu.foot === undefined ? list(opened.submenu.sections, true) : (
+            <>
+              <div className="cl-menu__scroll">{list(opened.submenu.sections, true)}</div>
+              <div className="cl-menu__section" role="group">{opened.submenu.foot.map((item) => row(item, true))}</div>
+            </>
+          )}
         </div>
       )}
     </div>

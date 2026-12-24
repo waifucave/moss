@@ -32,10 +32,6 @@ const ALLOWED_VALUES: Record<string, string> = {
   "apps/moss/src/window/window.css #4A9CEC": "the card palette's sky, dark theme, on the same bar",
   "apps/moss/src/window/window.css #5F70E2": "the card palette's iris, light theme, on the same bar",
   "apps/moss/src/window/window.css #6878E4": "the card palette's iris, dark theme, on the same bar",
-  // The colour pickers' standard document palette: content a person applies to their own cells, not the app's look.
-  "plugins/office/client/toolbar.tsx #00B0F0": "the colour pickers' standard document palette: content a person applies to their own cells, not the app's look",
-  "plugins/office/client/toolbar.tsx #0070C0": "the colour pickers' standard document palette: content a person applies to their own cells, not the app's look",
-  "plugins/office/client/toolbar.tsx #002060": "the colour pickers' standard document palette: content a person applies to their own cells, not the app's look",
 };
 
 /** A file allowed to hold blues, with the reason. Add a line only with a reason. */

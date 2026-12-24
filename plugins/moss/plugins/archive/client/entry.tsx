@@ -12,7 +12,8 @@ type ArchivePage = { sessions: ArchivedSessionView[]; more: boolean; cursor?: st
 
 export interface ArchiveEntryProps {
   route?: string;
-  params?: { session?: string };
+  /** `title`: the session's name, from what opened it. */
+  params?: { session?: string; title?: string };
   navigate?: (route: { route: string; params: Record<string, string> }) => void;
   now?: number;
 }
@@ -33,6 +34,9 @@ export function ArchiveEntry({ props }: { props: ArchiveEntryProps }) {
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<string | undefined>(props.params?.session);
+  // Another one opened from the window's search while this page shows.
+  const opened = props.params?.session;
+  useEffect(() => { if (opened !== undefined) setSelected(opened); }, [opened]);
 
   useEffect(() => {
     if (!core) return;
@@ -72,6 +76,7 @@ export function ArchiveEntry({ props }: { props: ArchiveEntryProps }) {
       onQuery={setQuery}
       onSearch={setAsked}
       {...(selected ? { selected } : {})}
+      {...(props.params?.title !== undefined && selected === props.params.session ? { selectedTitle: props.params.title } : {})}
       onSelect={setSelected}
       onBack={() => setSelected(undefined)}
       {...(selected ? { transcript: <Spot name="conversation" props={{ bot: OLD_APP, session: selected, archived: true }} /> } : {})}

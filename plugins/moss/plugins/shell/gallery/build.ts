@@ -53,7 +53,8 @@ export async function buildGallery(outdir = join(here, "dist"), options: { produ
     outdir,
     target: "browser",
     format: "iife",
-    minify: production,
+    // The names stay, so an error on the page says where it was thrown.
+    minify: production ? { whitespace: true, syntax: true, identifiers: false } : false,
     naming: "[name].[ext]",
     define: { "process.env.NODE_ENV": JSON.stringify(production ? "production" : "development") },
     plugins: [oneReact],

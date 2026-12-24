@@ -104,7 +104,7 @@ export function OwnPanelToggles({ own, open, onToggle, recent = [], onUsed }: { 
               <OwnGlyph icon={iconOf(p)} />
               <IconMenuMark />
             </button>
-            {expanded && <div className="cl-panel-toggles__menu" role="menu" aria-label={p.name}>{items(p)}</div>}
+            {expanded && <div className="cl-panel-toggles__menu cl-menu-shadow" role="menu" aria-label={p.name}>{items(p)}</div>}
           </div>
         );
       })}
@@ -114,7 +114,7 @@ export function OwnPanelToggles({ own, open, onToggle, recent = [], onUsed }: { 
             <IconOtherPanels />
           </button>
           {menu === "other" && (
-            <div className="cl-panel-toggles__menu" role="menu" aria-label={S.otherPanels}>
+            <div className="cl-panel-toggles__menu cl-menu-shadow" role="menu" aria-label={S.otherPanels}>
               {/* The single-panel plugins' items first, ungrouped; then each several-panel plugin under its heading, so no item reads as one of a group's. */}
               {rest.filter((p) => p.panels.length === 1).map(items)}
               {rest.filter((p) => p.panels.length > 1).map((p) => (

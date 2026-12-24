@@ -1044,7 +1044,7 @@ impl Inner {
             let hello_res = s
                 .request(
                     "protocol.hello",
-                    json!({ "protocolVersion": MOSS_PROTOCOL_VERSION, "role": "remote", "clientName": self.options.client_name, "features": [] }),
+                    json!({ "protocolVersion": MOSS_PROTOCOL_VERSION, "role": "remote", "clientName": self.options.client_name, "features": [crate::engine::SIDE_CHATS_FEATURE] }),
                     timeout,
                 )
                 .await?;
