@@ -986,7 +986,7 @@ describe("a file the conversation of a moved session names", () => {
     // On Laptop, a file at the very path the other one has on Studio is never taken for it.
     expect(await press(w, "Laptop", id, entry(before.folder))).toEqual({ name: "a.txt", exists: true, size: 8 });
     expect(w.box.opened.at(-1)).toEqual(["Laptop", "opened", join(realpathSync(w.p.b.userHome), "MOSS/project1/a.txt")]);
-    expect(await press(w, "Laptop", id, entry(before.left), "stat")).toEqual({ name: "left.txt", exists: true, size: 14 });
+    expect(await press(w, "Laptop", id, entry(before.left), "stat")).toEqual({ name: "left.txt", exists: true, size: 14, on: "Studio" });
     expect([everything(received).filter((f) => f.includes("left")), w.box.asked]).toEqual([[], ["Studio look"]]);
     await press(w, "Laptop", id, entry(before.left));
     const copy = w.box.opened.at(-1)![2];
@@ -1029,7 +1029,7 @@ describe("a file the conversation of a moved session names", () => {
     put(w.p.b.userHome, { "MOSS/project1/made.txt": "made on Laptop" });
     const made = shows(w.there.host, id, "Laptop", join(realpathSync(w.p.b.userHome), "MOSS/project1/made.txt"));
     await waitFor(() => w.host.length(id) === w.there.host.length(id), "Studio's copy");
-    expect(await press(w, "Studio", id, entry(made))).toEqual({ name: "made.txt", exists: true, size: 14 });
+    expect(await press(w, "Studio", id, entry(made))).toEqual({ name: "made.txt", exists: true, size: 14, on: "Laptop" });
     expect([w.box.opened.at(-1)![0], readFileSync(w.box.opened.at(-1)![2], "utf8")]).toEqual(["Studio", "made on Laptop"]);
     await press(w, "Studio", id, entry(before.left));
     expect(w.box.opened.at(-1)).toEqual(["Studio", "opened", realpathSync(join(w.p.a.userHome, "Downloads/left.txt"))]);

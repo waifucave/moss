@@ -94,7 +94,8 @@ export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps
       const caller = requireUser(ctx, "open a file");
       if (caller.device !== undefined && caller.device !== deps.localDevice) throw new ContractError("refused", "a file is opened from the app on this computer");
       const f = one(id);
-      return openNamed(deps.files(), f.session, f.name, action);
+      const { on: _on, state: _state, ...r } = await openNamed(deps.files(), f.session, f.name, action);
+      return r;
     }),
   };
 }
