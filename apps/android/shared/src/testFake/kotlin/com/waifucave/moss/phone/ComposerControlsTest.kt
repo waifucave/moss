@@ -256,7 +256,7 @@ class ComposerControlsUiTest {
     @Test fun aSessionWithNoLevelSaysItFollowsItsComputerAndTicksNone() {
         session(controls = "level", scenario = Scenario.noLevel)
         waitFor("level-follows")
-        compose.onAllNodesWithText("Follows", substring = true, useUnmergedTree = true).fetchSemanticsNodes().let { assertFalse(it.isEmpty()) }
+        compose.onAllNodesWithText("Same as", substring = true, useUnmergedTree = true).fetchSemanticsNodes().let { assertFalse(it.isEmpty()) }
         for (t in listOf("level-read-only", "level-ask", "level-ask-risky", "level-accept-edits", "level-automatic")) {
             val selected = compose.onNodeWithTag(t, useUnmergedTree = true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Selected)
             assertFalse("no level is ticked: $t", selected == true)
