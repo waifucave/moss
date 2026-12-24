@@ -451,7 +451,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "polish-sidebar-least": ".cl-sidebar",
   "polish-frames": ".cl-window__panel",
   code: ".cl-session__section:first-child", "agent-ends": ".cl-session__section:last-child", tasks: ".cl-tasks", "session-menu": ".cl-sidebar__scroll", "session-environment": ".cl-composer", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
-  settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
+  settings: ".cl-settings", "settings-waits": "[data-over-waits]", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
   "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "cards-three": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
   "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-outputs": ".cl-library__cell", "look-output-open": ".cl-library__beside", "look-answer": ".cl-conv-bot", "look-edits": ".cl-conv-edits", "look-edits-many": ".cl-conv-edits", "look-edits-panel": ".cl-conv-edits", "look-edits-turn": ".cl-conv-edits", "look-short": ".cl-conv-tools", "look-new-running": ".cl-conv", "look-new-done": ".cl-conv", "look-new-line": ".cl-conv-new", "look-pins": ".cl-session__pin", "look-next": ".cl-composer__next", "look-question-menu": ".cl-conv-ask", "look-every-step": ".cl-conv-tools__calls", "look-nested": ".cl-sidebar__scroll", "look-account": ".cl-sidebar__scroll", "look-changes-files": ".cl-diff", "look-changes-menu": ".cl-diff", "look-panel-start": "[data-panel-option=diff]", "look-bell-card": ".cl-bell__button", "look-ring": ".cl-tab[data-selected]", "look-level": ".cl-composer__level[data-own]", "side-chat": ".cl-side .cl-conv-send-on", "side-chat-marked": ".cl-side .cl-conv-md", "side-chat-new": ".cl-conv__viewport", "side-chat-answer": ".cl-conv-bot", "side-chat-options": "[data-panel-option=side-chat]", "branch-place": ".cl-conv-bot", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]", "look-float": "[data-panel-float]:not(:disabled)", "look-float-empty": "[data-panel-float]:disabled",
   "settings-plugins": ".cl-settings", "settings-keys": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-device-away": ".cl-settings__card", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
@@ -536,6 +536,14 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
   { id: "files", title: "The files panel open", notes: "panel-files: the session's folder, read from the environment that holds it.", config: code(["files"]) },
   { id: "two-panels", title: "Two panel tabs in the one panel", notes: "The changes and the terminal as two tabs of the side panel (one panel, one tab shown at a time), the tab row naming both.", config: code(["diff", "terminal"]) },
   { id: "settings", title: "Settings", notes: "The settings window over the app: MOSS's own sections on the left, Appearance on the right.", config: { start: { route: { route: "settings", params: {} }, under: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
+  {
+    id: "settings-waits",
+    title: "Settings, while a session waits under it",
+    notes: "One line in the room above the window names the one that has waited longest, its long name fading; a press leads to its question and Settings is back once it is answered.",
+    config: { start: { route: { route: "settings", params: {} }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extraSessions: [
+      { id: "session-long", kind: "coding", backend: "Codex", computer: "Studio", title: "Move the order history to the new store and keep the old numbers", root: "home/Studio/projects/shop", status: "prompting", startedAt: NOW - 7_200_000, updatedAt: NOW - 3_600_000, needsYou: { cards: 0, questions: 1 } },
+    ] } },
+  },
   {
     id: "settings-pending-card",
     title: "Settings asked for while a card waits",

@@ -1,0 +1,74 @@
+/* The line that says a request waits under a window over the window (over-waits.tsx): in the room every dimmed ground leaves above its window, on the
+   ground and with the rim of that window. A name too long for it fades. */
+.cl-over-waits {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  display: flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  height: var(--cl-over-waits-room, calc(var(--moss-plugin-moss-bar-height, 45px) + var(--moss-space-s)));
+  padding: 0 24px;
+  pointer-events: none;
+}
+
+.cl-over-waits__line {
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 5px;
+  max-width: min(100%, 440px);
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-composer-background, var(--moss-color-float));
+  color: var(--moss-color-text-muted);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-control);
+  line-height: var(--moss-font-line-tight);
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+.cl-over-waits__line:hover .cl-over-waits__show {
+  text-decoration: underline;
+}
+
+.cl-over-waits__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 3px;
+  border-radius: 50%;
+  background: var(--moss-color-attention, var(--moss-color-attention-text));
+}
+
+.cl-over-waits__who {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--moss-color-text);
+  animation: cl-over-waits-fade linear both;
+  animation-timeline: scroll(self inline);
+}
+
+.cl-over-waits__line > :not(.cl-over-waits__who) {
+  flex: none;
+}
+
+.cl-over-waits__show {
+  margin-inline-start: 5px;
+  color: var(--moss-color-text);
+  font-weight: var(--moss-font-weight-medium);
+}
+
+@keyframes cl-over-waits-fade {
+  from,
+  to {
+    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - 24px), transparent);
+    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - 24px), transparent);
+  }
+}

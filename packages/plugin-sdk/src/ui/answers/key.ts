@@ -24,7 +24,8 @@ function inFront(el: HTMLElement): boolean {
   let all = [...document.querySelectorAll<HTMLElement>("[data-answer-key]")].filter((x) => x.getClientRects().length > 0);
   const over = all.filter((x) => x.closest('[aria-modal="true"]') !== null);
   if (over.length > 0) return over.at(-1) === el;
-  if (document.querySelector('[aria-modal="true"]') !== null) return false;
+  // (One that stands aside, so that what waits under it can be answered, is over nothing.)
+  if ([...document.querySelectorAll('[aria-modal="true"]')].some((x) => x.closest("[hidden]") === null)) return false;
   const pane = (x: Element) => x.closest(".cl-agent-tab, .cl-window__side");
   if (new Set(all.map(pane)).size > 1) all = all.filter((x) => pane(x)?.contains(document.activeElement) === true);
   return all[0] === el;

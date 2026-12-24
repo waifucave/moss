@@ -9,7 +9,7 @@ import { MossIcon, needsYouWords, ProjectMark, runTitle, useCodeRoutines, useCor
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { S } from "./strings";
-import { TellAll } from "./TellAll";
+import { hasUnsent, TellAll } from "./TellAll";
 
 const useAbout = (session: SessionView): ProjectView | undefined => useProjects()?.find((p) => p.id === session.project?.id);
 
@@ -110,7 +110,7 @@ export function ProjectTools({ session, onEdit, telling }: { session: SessionVie
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   // (Its button is there first: the window goes in the box that one stands in.)
-  useLayoutEffect(() => { if (telling !== undefined) setOpen(true); }, [telling]);
+  useLayoutEffect(() => { if (telling !== undefined || hasUnsent(session.id)) setOpen(true); }, [telling, session.id]);
   return (
     <span className="cl-project-tools">
       {open && <TellAll project={session.id} name={about?.name ?? session.project!.name} from={button.current} aside={(session.needsYou?.cards ?? 0) + (session.needsYou?.questions ?? 0) > 0} onClose={() => setOpen(false)} {...(typeof telling === "object" ? { said: telling } : {})} />}

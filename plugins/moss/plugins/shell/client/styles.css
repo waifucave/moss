@@ -619,6 +619,19 @@ button.cl-tab--start[data-selected] {
   -webkit-app-region: no-drag;
 }
 
+.cl-window__dialog[hidden] {
+  display: none;
+}
+
+/* A page's box in the body is no box of its own: only a page left for a look at a request is hidden with it. */
+.cl-window__place {
+  display: contents;
+}
+
+.cl-window__place[hidden] {
+  display: none;
+}
+
 /* This window's tabs, the sessions' and the panel's alike, measured from the owner's reference of 2026-12-22: corners of 8, and 31 high where the
    reference has 32 (in a bar of 45 a tab of 32 can't have the same room above and below). The open one has a quiet ground, a rim of one line and
    its close mark; the others are an icon and a name, with nothing between them. MOSS's window draws its own tabs from the rules above, so all of
