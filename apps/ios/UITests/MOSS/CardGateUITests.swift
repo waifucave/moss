@@ -343,6 +343,13 @@ final class CardGateUITests: XCTestCase {
         }
     }
 
+    /// Waits until the message field stands over the open keyboard: on a slow runner the keyboard is in the tree well before it is on the screen.
+    private func raised(_ app: XCUIApplication) {
+        let bar = app.descendants(matching: .any)["chrome-composer"].firstMatch, by = Date().addingTimeInterval(30)
+        while Date() < by, bar.frame.minY > app.frame.height * 0.7 { usleep(300_000) }
+        XCTAssertLessThan(bar.frame.minY, app.frame.height * 0.7, "the keyboard has the field up")
+    }
+
     /// The keyboard opens with the conversation, before the card has counted as seen: it stands with its heading in sight, and can be answered there or,
     /// where the space is too small for it, one scroll further.
     func testACardIsSeenWhenTheKeyboardOpensWithTheConversation() throws {
@@ -350,10 +357,12 @@ final class CardGateUITests: XCTestCase {
         let deny = app.buttons["Deny"].firstMatch, allow = app.buttons["Allow"].firstMatch, bar = app.descendants(matching: .any)["chrome-composer"].firstMatch
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 30))
         XCTAssertTrue(deny.waitForExistence(timeout: 30))
+        raised(app)
         sleep(4)
         let heading = app.staticTexts["Run a command?"].firstMatch.frame, asks = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Scroll up to the top'")).firstMatch.exists
         print("IW card with the conversation: bar \(topBarFrame(app).maxY), heading \(heading.minY), Deny \(deny.frame.minY)..\(deny.frame.maxY), the field from \(bar.frame.minY), asks for its top \(asks)")
         XCTAssertGreaterThanOrEqual(heading.minY, topBarFrame(app).maxY - 1.5, "its heading is under the top bar")
+        XCTAssertLessThan(bar.frame.minY, app.frame.height * 0.7, "the keyboard is up while this is measured")
         XCTAssertFalse(asks, "its heading is in sight")
         XCTAssertTrue(allow.isEnabled)
         if deny.frame.maxY > bar.frame.minY {
@@ -371,11 +380,13 @@ final class CardGateUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 30))
         let title = app.staticTexts["Run this command?"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 30))
+        raised(app)
         sleep(4)
         let bar = app.descendants(matching: .any)["chrome-composer"].firstMatch, asks = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Scroll up to the top'")).firstMatch.exists
         print("IW tall card with the keyboard: bar \(topBarFrame(app).maxY), heading \(title.frame.minY)..\(title.frame.maxY), the field from \(bar.frame.minY), asks for its top \(asks)")
         XCTAssertGreaterThanOrEqual(title.frame.minY, topBarFrame(app).maxY - 1.5)
         XCTAssertLessThan(title.frame.maxY, bar.frame.minY)
+        XCTAssertLessThan(bar.frame.minY, app.frame.height * 0.7, "the keyboard is up while this is measured")
         XCTAssertFalse(asks)
     }
 
