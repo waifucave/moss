@@ -20,6 +20,7 @@ import { startFakeHandshake, type FakeHandshake } from "../handshake-fake";
 import { MemoryNetwork } from "../memory-wire";
 import { type DeviceLinks, startDeviceLinks } from "../node";
 import { ONE_GROUP_LINK } from "../one-group";
+import { outOfDevices } from "../bot-relay";
 
 const clock = new SystemClock();
 let stops: (() => unknown)[] = [];
@@ -219,9 +220,13 @@ for (const service of [false, true]) {
       await b.links.oneGroup!.leave();
       expect(listOf(b)).toEqual([]);
       await allList([a, c], ["Studio", "Server"]);
+      // By its name too, on both sides: nothing that was on its way waits for it any more.
+      const out = (d: Daemon) => ["Studio", "Laptop", "Server", "Nobody"].filter((n) => outOfDevices(d.links.registry, n));
+      expect([out(a), out(c), out(b)]).toEqual([["Laptop"], ["Laptop"], ["Studio", "Server"]]);
       await pair(c, b);
       await allList([a, b, c], ["Studio", "Laptop", "Server"]);
       await waitFor(() => linked(a, b) && linked(b, c), "all linked again");
+      expect([out(a), out(b), out(c)]).toEqual([[], [], []]);
     }, 40_000);
 
     test("a computer that was out and is paired again has the group's phones again, and one that was out before it", async () => {
