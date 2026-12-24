@@ -1066,7 +1066,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       blocking("parts: the bot side's methods and usage", () => {
         const isUp = (computer: string): boolean => links != null && links.transport.links().some((l) => l.up && links!.registry.get(l.peer)?.computer?.toLowerCase() === computer.toLowerCase());
         const elsewhere = there = new KeptThere({
-          host: s.host, send: (computer, id, input, message) => s.bots.sendUserToSession(computer, id, input, message), settled: async (id) => moves?.settled(id), opened: (id) => moves?.opened(id),
+          host: s.host, log, send: (computer, id, input, message) => s.bots.sendUserToSession(computer, id, input, message), settled: async (id) => moves?.settled(id), opened: (id) => moves?.opened(id),
           fetch: async (computer, id) => { const device = links === null || links === undefined ? undefined : deviceOfComputer(links.registry, computer); if (device !== undefined) await records?.fetch(device, id); },
           ask: async (computer, call, params) => {
             if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment.");

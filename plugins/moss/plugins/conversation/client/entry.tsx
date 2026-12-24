@@ -295,7 +295,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         if (frame === undefined) frame = raf(flush);
       }, ...(since === undefined ? [] : [{ since }]));
     };
-    const read = conv?.history?.(props.session, { limit: HISTORY_PAGE });
+    const read = conv?.history?.(props.session, { limit: HISTORY_PAGE, opened: true });
     if (read === undefined) {
       setLoadedFor(props.session);
       follow();

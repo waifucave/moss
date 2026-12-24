@@ -57,6 +57,7 @@ export interface KeptThereOptions {
   opened?(id: string): void;
   /** Brings the conversation of a session that is only listed here from `computer`, which keeps it (`SessionRecordSync.fetch`). */
   fetch?(computer: string, id: string): Promise<void>;
+  log?(line: string): void;
 }
 
 /** This side: which environment keeps a session, and what the person does with it, done there. */
@@ -79,7 +80,10 @@ export class KeptThere {
   async whole(id: string): Promise<void> {
     const computer = this.o.fetch !== undefined && this.o.host.get(id)?.listed === true ? this.keeper(id) : undefined;
     if (computer === undefined) return;
-    try { await this.o.fetch!(computer, id); this.#wanted.delete(id); } catch { this.#wanted.add(id); }
+    try { await this.o.fetch!(computer, id); this.#wanted.delete(id); } catch (err) {
+      this.#wanted.add(id);
+      this.o.log?.(`[sessions] the conversation of ${id} on ${computer} didn't come: ${err instanceof Error ? err.message.slice(0, 200) : "?"}`);
+    }
   }
   /** The person opens a session of `computer`'s from a list of that environment's own (a project's sessions, a routine's runs): one that isn't
    *  listed here yet is waited for a moment, and its conversation comes. */
