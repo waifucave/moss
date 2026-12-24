@@ -257,9 +257,14 @@ export function tidy(set: GroupSet, self: string, o: ReadOptions = {}): boolean 
   if (set.same) set.same = set.same.filter(reach.speaks);
   if (Math.max(set.ins.length, set.outs.length, set.same?.length ?? 0) > MAX_STATEMENTS) {
     const { counts } = readGroup(set, self, o);
+    // Of one signer's ins about one stay of a device, the latest name says all; the ones before it go first of those that count.
+    const nameOf = (s: InStatement): string => `${s.key} ${s.stay} ${at(s.device.id, s.gen)} ${s.after.join()}`;
+    const latest = new Map<string, number>();
+    for (const s of set.ins) if (counts.has(statementId(s))) latest.set(nameOf(s), Math.max(latest.get(nameOf(s)) ?? 0, s.rev));
+    const rank = (s: Signed, id: string): number => (!counts.has(id) ? 2 : "rev" in s && (s as InStatement).rev < latest.get(nameOf(s as InStatement))! ? 1 : 0);
     const fit = <T extends Signed>(l: T[]): T[] => {
       if (l.length <= MAX_STATEMENTS) return l;
-      const byId = l.map((s) => ({ s, id: statementId(s) })).sort((a, b) => Number(counts.has(b.id)) - Number(counts.has(a.id)) || (a.id < b.id ? -1 : 1));
+      const byId = l.map((s) => ({ s, id: statementId(s) })).map((x) => ({ ...x, rank: rank(x.s, x.id) })).sort((a, b) => a.rank - b.rank || (a.id < b.id ? -1 : 1));
       return byId.slice(0, MAX_STATEMENTS).map((x) => x.s);
     };
     set.ins = fit(set.ins);
