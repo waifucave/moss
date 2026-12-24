@@ -134,6 +134,21 @@ class EngineFlowTests: XCTestCase {
         let there = try await client.startSession(StartRequest(backend: "moss-code", computer: "Laptop", root: "", chat: true))
         try await eventually("a chat begun on Laptop", seconds: 60) { await row(there)?.computer == "Laptop" }
 
+        // A page of that chat's, on Laptop: watched here through Studio, which this phone is connected to; Studio's own list doesn't have it.
+        let far = (try await harness.run("onLaptop", ["run": "openTab", "session": there]) as! [String: Any])["id"] as! String
+        try await eventually("Laptop's page in its list") { (try? await client.watchableTabs(on: "Laptop"))?.contains { $0.id == far } == true }
+        let own = try await client.watchableTabs(on: nil)
+        XCTAssertFalse(own.contains { $0.id == far })
+        let watch = try await client.watchTab(id: far, on: "Laptop")
+        _ = try await harness.run("onLaptop", ["run": "feedTab", "tab": far, "from": 1, "count": 2])
+        var seen: [Int64] = []
+        while seen.count < 2, let piece = await watch.nextPiece() { if case .frame(_, let ts, _) = piece { seen.append(ts); watch.ack(timestamp: ts) } }
+        XCTAssertEqual(seen, [1000, 2000])
+        watch.stop()
+        try await eventually("Laptop told its app to stop the encoder") { ((try? await harness.run("onLaptop", ["run": "tabStreams", "tab": far])) as? [String])?.last == "off" }
+        do { _ = try await client.computerDisplays(on: "Nowhere"); XCTFail("there is no such environment") } catch is ScreenRefused {}
+        print("IW another environment: its page watched through the one this phone is connected to")
+
         _ = try await client.move(session: version, .begin(to: "Laptop", asks: false))
         try await eventually("ready to move", seconds: 90) { (try? await client.moveStand(session: version))?.state == .ready }
         _ = try await client.move(session: version, .go(take: []))
