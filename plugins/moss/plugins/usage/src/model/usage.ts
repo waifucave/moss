@@ -5,7 +5,7 @@
 
 import { isEnglish, language, t } from "../strings";
 
-export const USAGE_SOURCES = ["moss", "codex", "claude-code", "opencode", "antigravity"] as const;
+export const USAGE_SOURCES = ["moss", "moss-cloud", "codex", "claude-code", "opencode", "antigravity"] as const;
 export type UsageSource = (typeof USAGE_SOURCES)[number];
 
 export interface UsageRow {
@@ -37,6 +37,8 @@ export interface PlanReading {
   usedPercent: number;
   resetsAt?: number;
   readAt: number;
+  /** The source's one sentence about it ("Today’s share is smaller…"). */
+  note?: string;
 }
 
 export type GroupBy = "source" | "model" | "bot" | "computer" | "day" | "session";
@@ -131,6 +133,10 @@ export const STALE_AFTER = 6 * HOUR;
 
 export function windowTitle(window: string): string {
   const w = window.toLowerCase();
+  // A window of another length, or of a group the source names ("other@1440", "other:everyone, this month").
+  const other = /^other(?:@(\d+))?(?::(.+))?$/.exec(w);
+  if (other?.[2] !== undefined) return other[2].replace(/^./, (c) => c.toUpperCase());
+  if (other?.[1] === "1440") return t("moss.usage.window.daily");
   if (/^\d+h$/.test(w)) return t("moss.usage.window.hours", { count: Number(w.slice(0, -1)) });
   if (w === "weekly" || w === "7d" || w === "week") return t("moss.usage.window.weekly");
   if (w === "daily" || w === "1d" || w === "day") return t("moss.usage.window.daily");
@@ -173,6 +179,8 @@ export interface PlanRow {
   status: string;
   /** "Resets in 2 h 14 min", or "Read 7 h ago" for a stale one. */
   detail: string | null;
+  /** The source's own sentence, where it has one. */
+  note?: string;
   stale: boolean;
 }
 
@@ -195,6 +203,7 @@ export function planRows(readings: readonly PlanReading[], now: number): PlanRow
       level,
       status,
       detail,
+      ...(r.note !== undefined && !stale ? { note: r.note } : {}),
       stale,
     };
   });
