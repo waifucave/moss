@@ -82,6 +82,7 @@ describe("format", () => {
 describe("tool phrases", () => {
   test("core tools, shipped tools, plugin tools and unknown names", () => {
     expect(toolFragment("mcp__SendMessage", 1)).toBe("sent a message");
+    expect(["Suggest", "McpResources", "NotifyPerson", "ListSessions"].map((t) => toolFragment(`mcp__${t}`, 1))).toEqual(["looked for a connector", "looked through a connector", "sent you a notification", "checked running sessions"]);
     expect(toolFragment("Bash", 1)).toBe("ran a command");
     expect(toolFragment("Bash", 3)).toBe("ran 3 commands");
     expect(toolFragment("Read", 2)).toBe("read 2 files");

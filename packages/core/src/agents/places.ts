@@ -376,6 +376,11 @@ const WORKTREE_WAIT_MS = 4 * 60_000;
 /** What reads or writes a whole folder. */
 const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["picture.put", "move.look", "move.pack", "move.same", "move.place", "move.take", "move.settle", "session.act", "session.begin", "projects.begin"]);
 
+/** An environment that has just come up answers its link before its sessions are up (`busy`, "starting"). Nothing ran there, so it is asked again this
+ *  often, as long as a short call waits at most. */
+const STARTING_AGAIN_MS = 250, STARTING_WAIT_MS = 60_000;
+const isStarting = (err: unknown): boolean => err instanceof ContractError && err.detail?.["reason"] === "starting";
+
 export interface AnyPlaceOptions {
   /** Stages a picture of the person's next message to a session this computer keeps; answers its path here. */
   picture?(p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): string;
@@ -418,9 +423,16 @@ export class AnyPlace {
     const device = link === undefined ? undefined : deviceOfComputer(link.registry, computer);
     if (link === undefined || device === undefined) throw new ContractError("computer_offline", `${computer} isn't one of your environments now.`, { about: "environment" });
     try {
-      const peer = await link.transport.connect(device);
-      const r = await peer.request<{ result: unknown }>(PLACE.name, { computer: this.o.self(), call, params }, { timeoutMs: call === "worktree.make" ? WORKTREE_WAIT_MS : LONG_CALLS.has(call) ? 30 * 60_000 : 60_000 });
-      return r?.result as T;
+      for (const till = Date.now() + STARTING_WAIT_MS; ;) {
+        try {
+          const peer = await link.transport.connect(device);
+          const r = await peer.request<{ result: unknown }>(PLACE.name, { computer: this.o.self(), call, params }, { timeoutMs: call === "worktree.make" ? WORKTREE_WAIT_MS : LONG_CALLS.has(call) ? 30 * 60_000 : 60_000 });
+          return r?.result as T;
+        } catch (err) {
+          if (!isStarting(err) || Date.now() >= till) throw err;
+          await new Promise((again) => setTimeout(again, STARTING_AGAIN_MS));
+        }
+      }
     } catch (err) {
       if (servesNo(err, PLACE.name)) throw new OlderPlace("refused", `${computer}'s MOSS is older, so a session can't be set up on it from here. Update MOSS there.`, { about: "environment" });
       if (err instanceof ContractError && err.code === "invalid" && (err.message.endsWith(NOT_ASKED) || err.message.endsWith(NOT_CARRIED))) throw new OlderPlace("refused", `${computer}'s MOSS is older, so this can't be done on it from here. Update MOSS there.`, { about: "environment" });

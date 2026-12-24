@@ -19,7 +19,7 @@ import { art, chromePictures } from "./chrome-pictures.mjs";
 import { measureIcons, weightStudy } from "./icon-measures.mjs";
 import { checkReadBack } from "./read-back.mjs";
 import { captureToolMotion } from "./tool-motion.mjs";
-import { actOf, checkCross, checkCrossAtRest, checkFloat, checkHandle, frames, perform, pillBoxes, readStill } from "./polish-checks.mjs";
+import { actOf, checkCross, checkCrossAtRest, checkFloat, checkHandle, checkNoteStays, frames, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
 const [siteArg, outArg] = process.argv.slice(2);
 if (!siteArg || !outArg) {
@@ -201,7 +201,12 @@ async function checkLayers(page, id) {
           // From the last line of its words (their last child that takes room) to the buttons: 24 px, as measured in the look reference (the card's 8 px gap and the button row's 16 px).
           const last = [...body.children].reverse().find((k) => k.getBoundingClientRect().height > 0);
           const gap = last ? row.getBoundingClientRect().top - last.getBoundingClientRect().bottom : 24;
-          if (Math.abs(gap - 24) > 2) failures.push(`a card whose words fit has ${gap.toFixed(1)} px between its last line and its buttons (24 in the look reference)`);
+          // With the person's note between them: 16 px over the note and 12 under it (styles.css `.cl-conv-approval__note`).
+          const note = unit.querySelector(".cl-conv-approval__note")?.getBoundingClientRect();
+          if (note !== undefined && last) {
+            const over = note.top - last.getBoundingClientRect().bottom, under = row.getBoundingClientRect().top - note.bottom;
+            if (Math.abs(over - 16) > 2 || Math.abs(under - 12) > 2) failures.push(`a card's note has ${over.toFixed(1)} px over it and ${under.toFixed(1)} under it (16 and 12)`);
+          } else if (Math.abs(gap - 24) > 2) failures.push(`a card whose words fit has ${gap.toFixed(1)} px between its last line and its buttons (24 in the look reference)`);
           if (body.hasAttribute("data-more")) failures.push("a card whose words fit has a mark (data-more)");
           const bs = getComputedStyle(body);
           if (/^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderTopColor) || /^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderBottomColor)) failures.push(`a card whose words fit shows a hairline on its words' box (${bs.borderTopColor}, ${bs.borderBottomColor})`);
@@ -1132,6 +1137,12 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         const before = act.kind === "hover" && /cl-tab|data-panel-tab/.test(act.target) ? await pillBoxes(page, id) : undefined;
         const cross = act.kind === "hover" && /cl-tab__close$/.test(act.target);
         const rest = cross ? await checkCrossAtRest(page, id, act.target) : [];
+        if (id === "screen/look-note-open-1512") {
+          const p = await checkNoteStays(page, id, act.target);
+          for (const x of p) problems.push(`${theme}/${id}: ${x}`);
+          if (p.length === 0) console.log(`  ${theme}/${id}: the note has the cursor from its first frame and stays where it was drawn`);
+          await page.keyboard.press("Escape");
+        }
         done = await perform(page, id, act);
         if (act.kind === "focus" && !done.held) problems.push(`${theme}/${id}: ${act.target} would not take the keyboard focus`);
         if (act.kind === "tab") {
@@ -1400,10 +1411,11 @@ await browser.close();
 
 // The top bar, in its own pass: the same windows once more, drawn through the graphics path (SwiftShader on a runner), one shown at a time.
 if (bars.length > 0) {
-  // `run-all-compositor-stages-before-draw`: a frame is put on the screen, and so photographed, only when every stage of it is done; none is shown with
-  // a part of the one before. `disable-checker-imaging` and `ui-disable-partial-swap`: a picture in the page is never filled in later, and
-  // every frame is drawn whole.
-  const drawing = { args: ["--run-all-compositor-stages-before-draw", "--disable-checker-imaging", "--ui-disable-partial-swap", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] };
+  // `disable-checker-imaging` and `ui-disable-partial-swap`: a picture in the page is never filled in later, and every frame is drawn whole.
+  // Without `run-all-compositor-stages-before-draw`, which stood here from 12-23 to 12-24: with it a frame waits for each of its stages for as long as it
+  // takes, which is meant for a browser whose every frame is asked for by the caller. Here, now and then a new browser's stages waited for each other and it
+  // never drew again (its page still answered, no frame came in 90 s, the drawing process idle), and the photograph with it.
+  const drawing = { args: ["--disable-checker-imaging", "--ui-disable-partial-swap", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] };
   /** One window in a page and a drawing process of its own, as the app draws it. */
   const alone = async (graphics, theme, id) => {
     const real = await openGallery(id, "windows", graphics);

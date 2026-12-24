@@ -22,6 +22,7 @@ import { TurnNavigator } from "./TurnNavigator";
 import { AgentReport } from "./messages/AgentReport";
 import { ApprovalMessage } from "./messages/ApprovalMessage";
 import { BotMessage } from "./messages/BotMessage";
+import { LeftNote } from "./messages/LeftNote";
 import { FilesMessage } from "./messages/FilesMessage";
 import { NoteMessage } from "./messages/NoteMessage";
 import { CodeQuestion } from "./messages/CodeQuestion";
@@ -109,6 +110,8 @@ export interface ConversationViewProps extends ConversationActions {
   fresh?: Fresh;
   /** The session tab already names a waiting turn above its composer. */
   waitingStatus?: boolean;
+  /** A note the person wrote on a card that is over and that didn't go to the agent: said where the card stood. */
+  leftNote?: { text: string; onSend(): void; onLeave(): void };
   /** The shared clock's now, for deadlines and day labels. */
   now?: SharedTime;
   /** The session this conversation is. */
@@ -526,7 +529,7 @@ export function ConversationView(props: ConversationViewProps) {
     const at = row.getBoundingClientRect(), inset = Number.parseFloat(getComputedStyle(el).scrollPaddingTop) || 0;
     el.scrollTop += at.top - el.getBoundingClientRect().top - (was.top + at.height > inset ? was.top : inset);
   }, [show]);
-  const growth = `${items.length}:${streamingText(items)?.length ?? -1}:${turn?.running ? turn.phase ?? "on" : "off"}`;
+  const growth = `${props.leftNote === undefined ? "" : "note:"}${items.length}:${streamingText(items)?.length ?? -1}:${turn?.running ? turn.phase ?? "on" : "off"}`;
   useLayoutEffect(() => {
     const el = viewport.current;
     if (!el) return;
@@ -853,7 +856,7 @@ export function ConversationView(props: ConversationViewProps) {
             drawn once, here. Read back further up, the stack stays at the view's lower edge, so a card's buttons are always in view (a card whose
             buttons are gone for two seconds is drawn by the app in a window of its own). The stack is as tall as its cards, up to the room; past
             that each card gives up its share by scrolling its words (title and buttons stay). */}
-        {stacked.length > 0 && (
+        {(stacked.length > 0 || props.leftNote !== undefined) && (
           <div
             className="cl-conv__stack"
             data-count={Math.max(1, large.length)}
@@ -864,6 +867,8 @@ export function ConversationView(props: ConversationViewProps) {
               if (key !== undefined) setOpenCard(key);
             }}
           >
+            {/* (As tall as it is, like a card about an app: never squeezed or folded.) */}
+            {props.leftNote !== undefined && <div className="cl-conv__unit" data-unit="left-note" data-keeps="" data-small=""><LeftNote {...props.leftNote} /></div>}
             {stacked.map(renderRow)}
           </div>
         )}

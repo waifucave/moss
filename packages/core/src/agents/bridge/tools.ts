@@ -79,7 +79,14 @@ export interface AgentSessionFacts {
   loaded?: Set<string>;
   /** The plugin texts this session has had (`plugin-texts.ts`): the manager's own set, emptied by a compaction it hears of. */
   told?: Set<string>;
+  /** The bridge's own tools this session has on demand (`Suggest`, `Terminal`, `Panel`, …), so its `Glossary` finds and loads them as any other. */
+  onDemand?: readonly BridgeToolDef[];
 }
+
+/** Whether a tool is still held back from this session's list: with an agent whose list can change (`exposure: "list"`), one that isn't always there
+ *  waits until `Glossary` loads it. Every other agent is listed it at once, and holds it back itself or not at all. The one rule for a plugin's tools and the bridge's own. */
+export const waitsToLoad = (t: Pick<BridgeToolDef, "name" | "preload">, s: AgentSessionFacts | undefined): boolean =>
+  s?.exposure === "list" && t.preload !== true && s.loaded?.has(t.name) !== true;
 
 /** What the bridge's `Glossary` answers: its findings and what each load gave, and the tools it loaded by their bridge names
  *  (`load`: put on the list of an agent whose list can change; named to MOSS's own agent's runtime, which loads them). */
@@ -107,7 +114,7 @@ export interface BridgeToolSource {
   settled?(timeoutMs: number): Promise<void>;
   /** The bots' approval check applied to a call of a core tool this agent's bridge serves itself (a bot's agent's `SendMessage`, which
    *  is judged as the same call in its bot's own session: the computer's level, the card). Absent: none is asked. */
-  judge?(session: AgentSessionFacts, ctx: BridgeCallContext, call: { served: string; input: Record<string, unknown>; callId: string; outsideTab?: { cwd: string }; startsSession?: StartsSession; removesWorktrees?: readonly string[]; makesRoutine?: MakesRoutine }): Promise<{ allowed: true } | { allowed: false; message: string }>;
+  judge?(session: AgentSessionFacts, ctx: BridgeCallContext, call: { served: string; as?: string; input: Record<string, unknown>; callId: string; outsideTab?: { cwd: string }; startsSession?: StartsSession; removesWorktrees?: readonly string[]; makesRoutine?: MakesRoutine }): Promise<{ allowed: true } | { allowed: false; message: string }>;
 }
 
 export const NO_PLUGIN_TOOLS: BridgeToolSource = {

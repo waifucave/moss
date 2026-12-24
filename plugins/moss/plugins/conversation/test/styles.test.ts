@@ -16,6 +16,7 @@ const LEAVES = [
   ".cl-turns__prompt", ".cl-turns__answer",
   // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
   ".cl-conv-thinking__label", ".cl-conv-tools__sentence", ".cl-conv-call__detail", ".cl-conv-call__path",
+  ".cl-conv-left-note__words", // The person's own words of a note that didn't go: text alone, in a card of the window's own that has no sealed frame.
 
   ".cl-code-direction", // An arrow drawing on its own, turned round in a right-to-left reply.
   ".cl-conv-file[data-small]", // A Markdown file's small picture on its card in the library: a file's text, outside any conversation, never a frame.

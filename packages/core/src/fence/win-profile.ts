@@ -94,8 +94,8 @@ function stopHelpers(worker: ProfileThread): void {
   for (const answer of waiting) answer({ code: 1, stdout: "", stderr: "The Windows helper worker stopped." });
 }
 
-/** Runs `argv` to its end off the main thread and answers its exit code and output; a start that fails, or no answer in
- *  time, is code 1 with the reason. `env` is the program's whole environment (the engine's own when left out). */
+/** Runs `argv` to its end off the main thread and answers its exit code and output; a start that fails is code 1 with the
+ *  reason, and one that ran out of time says `timedOut`, whatever its code. `env` is the program's whole environment (the engine's own when left out). */
 export function runHelper(argv: readonly string[], o: { env?: Record<string, string>; stdin?: string; timeoutMs: number }): Promise<ProfileResult> {
   return new Promise((resolve) => {
     clearTimeout(helpersIdle);
@@ -126,7 +126,7 @@ export function runHelper(argv: readonly string[], o: { env?: Record<string, str
       helpersIdle = setTimeout(() => stopHelpers(at), 60_000);
       helpersIdle.unref();
     };
-    const late = setTimeout(() => answer({ code: 1, stdout: "", stderr: `no answer within ${o.timeoutMs} ms` }), o.timeoutMs + HELPER_ANSWER_SLACK_MS);
+    const late = setTimeout(() => answer({ code: 1, stdout: "", stderr: `no answer within ${o.timeoutMs} ms`, timedOut: true }), o.timeoutMs + HELPER_ANSWER_SLACK_MS);
     at.ref();
     asked.set(id, answer);
     const request: HelperRequest = {

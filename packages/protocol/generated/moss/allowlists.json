@@ -906,6 +906,8 @@
       "events.subscribe",
       "events.unsubscribe",
       "library.files",
+      "library.remove",
+      "library.space",
       "main.get",
       "main.set",
       "models.list",
