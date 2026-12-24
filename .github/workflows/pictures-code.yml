@@ -82,7 +82,7 @@ jobs:
       fail-fast: false
       matrix:
         mode: ["before", "after"]
-        scale: [1, 2]
+        scale: [2]
         round: [a, b]
     env:
       MOSS_PINNED_BUN: "0"

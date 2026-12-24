@@ -64,6 +64,31 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
       if (d("RecalcStyleCount") > seconds / 2 || d("TaskDuration") > 0.1) out(`    ${k.split("|")[1]}: styles ${(d("RecalcStyleCount") / seconds).toFixed(1)}/s, layouts ${(d("LayoutCount") / seconds).toFixed(1)}/s, script ${((100 * d("ScriptDuration")) / seconds).toFixed(1)} %, tasks ${((100 * d("TaskDuration")) / seconds).toFixed(1)} %`);
     }
   };
+  // The pictures really put on the screen, counted by the graphics part itself, and what else it did in those seconds.
+  let named = false;
+  const pictures = async (what: string) => {
+    const seen = new Map<string, number>(), T = 6;
+    let ended = false;
+    const hear = (m: { method: string; params: any }) => {
+      if (m.method === "Tracing.dataCollected") for (const e of m.params.value as { name: string; ph: string }[]) if (e.ph !== "E" && e.ph !== "M") seen.set(e.name, (seen.get(e.name) ?? 0) + 1);
+      if (m.method === "Tracing.tracingComplete") ended = true;
+    };
+    cdp.listeners.push(hear);
+    try {
+      await cdp.send("Tracing.start", { transferMode: "ReportEvents", traceConfig: { includedCategories: ["viz", "cc", "gpu", "blink.animations", "devtools.timeline"] } });
+      await sleep(T * 1000);
+      await cdp.send("Tracing.end");
+      for (let i = 0; i < 60 && !ended; i++) await sleep(500);
+    } catch (e) { out(`${what}: no trace: ${e instanceof Error ? e.message : String(e)}`); }
+    cdp.listeners.splice(cdp.listeners.indexOf(hear), 1);
+    const n = (k: string) => ((seen.get(k) ?? 0) / T).toFixed(1);
+    out(`${what}: ${n("Display::DrawAndSwap")} pictures/s drawn; ended ${ended}, ${seen.size} names`);
+    if (!named) { named = true; out(`${what}: ${[...seen].sort((x, y) => y[1] - x[1]).slice(0, 40).map(([k, v]) => `${k} ${(v / T).toFixed(1)}/s`).join(", ")}`); }
+  };
+  /** The pace the window is offered: asked for by each document itself, so after what is counted, never during it. */
+  const offered = async (what: string) => {
+    for (const d of await treeDocs(cdp)) out(`${what}: offered ${String(await cdp.evaluate(d.session, "(async () => { let n = 0; const from = performance.now(); while (performance.now() - from < 2000) { await new Promise((r) => requestAnimationFrame(r)); n++; } return JSON.stringify({ perSecond: n / 2, front: document.hasFocus(), sees: document.visibilityState, held: document.documentElement.hasAttribute('data-moss-paused'), size: [innerWidth, innerHeight] }); })()").catch((e: Error) => e.message))}`);
+  };
   const everywhere = async (js: string) => { for (const d of await cdp.documents()) await cdp.evaluate(d.session, js).catch(() => undefined); };
   const css = (id: string, text: string) => `(() => { let s = document.getElementById(${JSON.stringify(id)}); if (!s) { s = document.createElement("style"); s.id = ${JSON.stringify(id)}; document.documentElement.append(s); } s.textContent = ${JSON.stringify(text)}; })()`;
   const scene = async (what: string) => {
@@ -106,12 +131,14 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; home: string; root: 
   for (const round of [1, 2]) {
     await look("as it is");
     await sample(`${variant}, as it is (${round})`, 60);
+    await pictures(`${variant}, as it is (${round})`);
+    await offered(`${variant} (${round})`);
     await everywhere("(() => { document.documentElement.toggleAttribute('data-moss-resting', true); document.dispatchEvent(new Event('moss:visibilitychange')); })()");
     await sleep(3_000);
-    if (variant === "after") { await look("resting"); await sample(`${variant}, resting (${round})`, 60); }
+    if (variant === "after") { await look("resting"); await sample(`${variant}, resting (${round})`, 60); await pictures(`${variant}, resting (${round})`); }
     await everywhere("(() => { document.documentElement.toggleAttribute('data-moss-resting', false); document.dispatchEvent(new Event('moss:visibilitychange')); })()");
     await everywhere(css("idle-still", "*, *::before, *::after { animation-play-state: paused !important; }"));
-    if (variant === "before") { await sleep(3_000); await sample(`${variant}, its movements held (${round})`, 60); }
+    if (variant === "before") { await sleep(3_000); await sample(`${variant}, its movements held (${round})`, 60); await pictures(`${variant}, its movements held (${round})`); }
     await everywhere(css("idle-still", ""));
     await sleep(3_000);
   }
