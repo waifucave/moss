@@ -34,8 +34,9 @@
 
 /* The first row: the window's own controls draw over its start (`--cl-safe-left`, their reach: the traffic lights on macOS, nothing on
    Windows and Linux), and the window is taken hold of by it wherever no button stands. At least 40 px between its buttons stay free at every
-   width of the sidebar (the reference has 76 at 320): under it the buttons go closer, then the two arrows go (their keys stay), then
-   the switch shows only the side to go to. */
+   width of the sidebar (the reference has 76 at 320), and the bell has its place 98 px after the window's controls, 28 wide, which the app
+   draws it in whatever the sidebar's width: under 290 the buttons go closer; under 262 the two arrows go (their keys stay) and the switch
+   shows only the side to go to, right after the sidebar's button. */
 .cl-sidebar__top {
   display: flex;
   flex: none;
@@ -88,13 +89,14 @@
 }
 
 .cl-sidebar__switch-option[aria-pressed="true"] {
-  background: light-dark(color-mix(in srgb, var(--moss-color-text) 11%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
+  background: light-dark(var(--moss-color-surface), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
+  box-shadow: inset 0 0 0 1px light-dark(var(--moss-color-hairline), transparent);
   color: var(--moss-color-text);
 }
 
 /* The other side has something that waits for the person: a dot at the icon's corner. */
 .cl-sidebar__switch-option[data-waits] {
-  background: radial-gradient(circle at calc(100% - 9px) 8px, var(--moss-color-attention) 2.5px, transparent 3px);
+  background: radial-gradient(circle at calc(50% + 8px) 8px, var(--moss-color-attention) 2.5px, transparent 3px);
 }
 
 .cl-sidebar__row.cl-sidebar__view-all:not(:hover) {
@@ -192,19 +194,22 @@
   }
 
   .cl-sidebar__switch-option {
-    width: 28px;
+    width: 24px;
   }
 }
 
 @container cl-sidebar-top (max-width: 245px) {
-  .cl-sidebar__places {
-    display: none;
-  }
-}
-
-@container cl-sidebar-top (max-width: 195px) {
+  .cl-sidebar__places,
   .cl-sidebar__switch-option[aria-pressed="true"] {
     display: none;
+  }
+
+  .cl-sidebar__switch {
+    margin-left: 2px;
+  }
+
+  .cl-sidebar__switch-option {
+    width: 28px;
   }
 }
 
@@ -694,7 +699,7 @@
 
 .cl-sidebar__menu .cl-menu {
   width: 100%;
-  max-height: min(420px, calc(100vh - 16px));
+  max-height: min(420px, var(--cl-menu-room, 100vh - 53px));
 }
 
 /* The person's stands over their row, as wide as it; a value ends where the row ends. */
@@ -704,6 +709,11 @@
 
 .cl-sidebar__menu[data-row] .cl-menu__value + .cl-menu__end:empty {
   display: none;
+}
+
+/* Nothing waits in the window: the menu may lie over a narrow one's drawer too. */
+.cl-sidebar__menu[data-over] {
+  z-index: 5;
 }
 
 /* A row's own menu beside it, past the sidebar: as wide as its longest line. */

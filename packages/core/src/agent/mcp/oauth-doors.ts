@@ -79,6 +79,8 @@ export interface McpOAuthDoorDeps {
   trust?: { isTrusted(dir: string): boolean };
   /** A sign-in or sign-out finished for this server: reconnect live children, re-probe the status. */
   onSignInChanged?: (serverUrl: string) => Promise<void> | void;
+  /** A sign-in that was started ended: made, failed (a code), or left unfinished (its time ran out, a newer one took its place). */
+  onLoginEnded?: (serverUrl: string, how: "done" | "unfinished" | { failed: string }) => void;
   /** Test seams: the SDK doors, the network under the SDK's auth policy, the CIMD URL, the clock. */
   startLogin?: typeof startMcpOAuthLogin;
   discoverIssuer?: typeof discoverMcpOAuthIssuer;
@@ -358,6 +360,7 @@ export class McpOAuthDoors {
       this.deps.log?.(`mcp: sign-in to '${server.name}' ${entry.state}${entry.error !== undefined ? ` (${entry.error})` : ""}`);
       const forget = setTimeout(() => this.logins.delete(loginId), SETTLED_LOGIN_RETENTION_MS);
       forget.unref?.();
+      this.deps.onLoginEnded?.(server.url, outcome.ok ? "done" : entry.state === "failed" ? { failed: entry.error ?? "failed" } : "unfinished");
       if (outcome.ok) this.track(this.deps.onSignInChanged?.(server.url));
     });
     this.deps.log?.(`mcp: sign-in to '${server.name}' started (authorization server ${login.issuerOrigin})`);

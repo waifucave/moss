@@ -18,6 +18,7 @@ import type { EntryProps, UiComponent } from "../api/ui-api";
 import type { OpenTalk, PluginApi, PointEntry, Unsubscribe } from "../api/plugin-api";
 import { configureLayer, LayerRoot, type ClientModule } from "./index";
 import { pairCardOf } from "@waifucave/moss-protocol";
+import { cardMarks } from "./icons/art";
 import { sealedButtonHtml, shellLinesHtml, CUT_LOOK, QUESTION_STYLE, ROWS_STYLE, TITLED_STYLE, PAIR_WORDS_CSS, pairWordsHtml, ACCESS_CARD_CSS, accessCardHtml, accessCardOf, esc, sealedEscape, SIZE_SCRIPT, sealedPage } from "../sealed-look";
 import type { LayerBridge, LayerMessage, MountContext, MountInfo, SpotEntryView, SpotItem, SpotView, UserSendTarget } from "./bridge";
 import type { StringTable } from "./strings";
@@ -93,7 +94,7 @@ export interface TestRuntime {
   /** What a card's sealed element says (a field's words, a button's label), as the app's sealed page would: each sealed
    *  frame then shows a page with that text (a `data:` URL; `sealedTextOf` reads it back). Undefined: an empty page. */
   sealedText?(cardId: string, element: string): string | undefined;
-  /** The cards that ask with their title (the app draws the no-internet card so). */
+  /** The cards that ask with their title (in the app every card but a tool's). */
   titledCards?: readonly string[];
   /** The app's icon on a card that asks whether it may be used (a small PNG, base64); its first letter without one. */
   /** "browser": the person's own browser, whose app the system hasn't named yet. */
@@ -678,6 +679,8 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       if (pair !== undefined) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<style>${PAIR_WORDS_CSS}</style>${pairWordsHtml({ words: pair.words, device: pair.device, escape: sealedEscape, esc })}`, "seal-what", true, SIZE_SCRIPT))}`;
       const rows = element === "field:detail" || element === "field:source" ? rowsOf(text) : undefined;
       if (rows !== undefined) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${ROWS_STYLE}<dl class="rows">${rows.map((r) => `<dt>${esc(r.label)}</dt><dd>${esc(r.value)}</dd>`).join("")}</dl>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
+      // More than one sentence stands as the list the engine gives.
+      if (element === "field:detail" && text.includes("\n")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<ul class="list">${text.split("\n").map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`, "seal-detail", true, SIZE_SCRIPT))}`;
       if (element.startsWith("field:")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${element === "field:reason" ? CUT_LOOK : ""}${runtime.titledCards?.includes(cardId) === true ? TITLED_STYLE : ""}<p class="text">${esc(text)}</p>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
       // A button: the approve or deny shape of the card's own option (the app's `buttonPage` says its size to the frame as below).
       const option = element.slice(7);
@@ -688,7 +691,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       const says = look === "row" ? runtime.sealedText?.(cardId, "field:always") : look === "next" ? runtime.sealedText?.(cardId, "next:says") : undefined;
       const label = look === "next" ? runtime.sealedText?.(cardId, "next:label") : text;
       if (label === undefined) return "";
-      const button = `${sealedButtonHtml({ option, kind, label, ...(look !== undefined ? { look } : {}), quiet, ...(says !== undefined ? { says } : {}), mac: OS(runtime.os) === "macos" })}\n<p class="state" data-state="waiting" role="status"></p>`;
+      const button = `${sealedButtonHtml({ option, kind, label, ...(look !== undefined ? { look } : {}), ...(look === "check" || look === "cross" || look === "open" ? { glyph: cardMarks[look] } : {}), quiet, ...(says !== undefined ? { says } : {}), mac: OS(runtime.os) === "macos" })}\n<p class="state" data-state="waiting" role="status"></p>`;
       const size = `(() => { const send = () => { const r = document.querySelector(".seal-button"); if (r === null) return; const q = r.getBoundingClientRect(); if (q.width <= 0 || q.height <= 0) return; try { parent.postMessage({ mossSealedSize: { width: Math.ceil(q.width), height: Math.ceil(q.height) } }, "*"); } catch (e) { /* no parent */ } }; addEventListener("DOMContentLoaded", () => { const r = document.querySelector(".seal-button"); if (r !== null) new ResizeObserver(send).observe(r); send(); }); })();`;
       return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, button, `seal-${kind}`, true, size))}`;
     },

@@ -6,6 +6,7 @@
 // The shell hands it where `main` is (`route`) and a way to go elsewhere (`navigate`): B's catalog gives `sidebar` no
 // props, so how the sidebar moves the shell is a question for B and E.
 import type { ActivityView, ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
+import { oneOfEach } from "@waifucave/moss-plugin-sdk/chat-versions";
 type ActivityState = ActivityView["state"];
 import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
@@ -137,8 +138,9 @@ export const LISTING = { tries: 5, delayMs: (attempt: number): number => 1_000 *
 export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const api = usePluginApi();
   const [every, setSessions] = useState<SessionView[]>([]);
-  // A side chat is its session's: no row, no count and no mark of its own.
-  const sessions = useMemo(() => every.filter((s) => s.sideOf === undefined), [every]);
+  const shownId = props.route.route === "agent" ? props.route.params.session : undefined;
+  // A side chat is its session's: no row, no count and no mark of its own. A chat's versions are one chat.
+  const sessions = useMemo(() => oneOfEach(every.filter((s) => s.sideOf === undefined), shownId), [every, shownId]);
   // The shell may hold the state (its own sidebar button toggles it); on its own it is local.
   const [ownCollapsed, setOwnCollapsed] = useState(false);
   const collapsed = props.collapsed ?? ownCollapsed;
@@ -409,7 +411,6 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   projects.sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? a.name.localeCompare(b.name) : 0));
 
   // What a hidden sidebar still has to tell: a session that needs an answer (the one shown has its own card in view, a side chat's may not be) and the link being down.
-  const shownId = props.route.route === "agent" ? props.route.params.session : undefined;
   const notice = projects.reduce((n, p) => n + p.sessions.filter((x) => (x.id !== shownId || x.asksIn !== undefined) && (needsYouCount(x.needsYou) > 0 || x.status === "needs-you")).length, 0) + (link !== undefined && (link.state === "unreachable" || link.state === "offline") ? 1 : 0);
   const told = props.onNotice;
   useEffect(() => { told?.(notice); }, [notice, told]);

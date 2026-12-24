@@ -57,9 +57,11 @@ export interface SessionPanelDeps {
   /** Whether it is being made short now, or will be as its turn ends. */
   compactingOf?(id: string): "now" | "waits" | undefined;
   /** The plugin MCP servers a session gets, with whether each one's plugin waits for a sign-in. */
-  connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; off?: true }[] }>;
+  connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; canSignIn?: true; off?: true; icon?: true; servers?: string[] }[] }>;
   /** The same read on the computer that keeps the session; none: it is kept here. */
   connectorsThere?(view: SessionView): Promise<unknown> | undefined;
+  /** Starts the browser sign-in of a session's connector; rejects with a sentence. */
+  signInConnector?(session: string, plugin: string): Promise<void>;
   /** A coding session another environment keeps: its outputs as that one has them, and one of them opened here as if it were
    *  (sessions/library/, sessions/named-files.ts). */
   keptAway?: {
@@ -214,8 +216,20 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       const v = viewOf(id);
       // Away or older: what this environment knows.
       const there = await deps.connectorsThere?.(v)?.catch(() => undefined);
-      if (there !== undefined) return there as Awaited<ReturnType<NonNullable<SessionPanelDeps["connectorsOf"]>>>;
+      if (there !== undefined) {
+        // Its sign-in runs in that environment's browser, which a press here can't open: it stands as waiting, with no button.
+        const read = there as Awaited<ReturnType<NonNullable<SessionPanelDeps["connectorsOf"]>>>;
+        return read.items === undefined ? read : { ...read, items: read.items.map(({ canSignIn: _there, ...item }) => item) };
+      }
       return deps.connectorsOf === undefined ? { total: 0, needSignIn: 0 } : deps.connectorsOf(v);
+    }),
+
+    [M.sessionConnectorSignIn.name]: handler(M.sessionConnectorSignIn, async ({ id, plugin }, ctx) => {
+      requireUser(ctx, "sign in to a connector");
+      viewOf(id);
+      if (deps.signInConnector === undefined) throw new ContractError("refused", "MOSS's plugins aren't running yet. Try again in a moment.");
+      await deps.signInConnector(id, plugin);
+      return { ok: true as const };
     }),
   };
 }

@@ -69,7 +69,9 @@ describe("the actions (no bots in MOSS Code's window)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     const account = screen.getByRole("button", { name: "Account: Sam" });
     fireEvent.click(account);
-    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.textContent)).toEqual(["Settings", "Usage"]);
+    expect([...document.querySelectorAll("[role=menuitem] .cl-menu__label")].map((e) => e.textContent)).toEqual(["Settings", "Usage"]);
+    // The window's own key stands beside it.
+    expect(["⌘ ,", "Ctrl+,"]).toContain(document.querySelector("[role=menuitem] .cl-menu__end")!.textContent!);
     fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
     expect([h.onOpenSettings.mock.calls.length, document.querySelector("[role=menu]")]).toEqual([2, null]);
     fireEvent.click(account);
@@ -82,7 +84,7 @@ describe("the actions (no bots in MOSS Code's window)", () => {
     setup({ onOpenUsage: () => undefined, accountLinks: links });
     const open = () => fireEvent.click(screen.getByRole("button", { name: "Account: Sam" }));
     open();
-    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.textContent)).toEqual(["Settings", "Usage", "Language", "Help", "Devices", "Keys and sign-ins"]);
+    expect([...document.querySelectorAll("[role=menuitem] .cl-menu__label")].map((e) => e.textContent)).toEqual(["Settings", "Usage", "Language", "Help", "Devices", "Keys and sign-ins"]);
     for (const [name, on] of [["Language", links.onLanguage], ["Help", links.onHelp], ["Devices", links.onDevices], ["Keys and sign-ins", links.onKeys]] as const) {
       if (document.querySelector("[role=menu]") === null) open();
       fireEvent.click(screen.getByRole("menuitem", { name }));

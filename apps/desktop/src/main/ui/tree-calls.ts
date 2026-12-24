@@ -116,7 +116,7 @@ const PICK_USES: Readonly<Record<string, readonly PickUse[]>> = {
 const namesBot = (params: unknown): boolean => obj(params).bot !== undefined;
 
 /** What the Plugins page's calls need: reads `plugins.read`, acts `plugins.manage` (which carries `plugins.read`). */
-const PLUGINS_READS = ["plugin.list", "plugin.get", "plugin.ui", "plugin.index.list", "plugin.index.search", "plugin.auth.list", "plugin.dev.list", "plugin.grant.list", "command.list", "notify.mutes"] as const;
+const PLUGINS_READS = ["plugin.list", "plugin.get", "plugin.ui", "plugin.index.list", "plugin.index.search", "plugin.connector.list", "plugin.auth.list", "plugin.dev.list", "plugin.grant.list", "command.list", "notify.mutes"] as const;
 const PLUGINS_ACTS = [
   "plugin.install", "plugin.remove", "plugin.update", "plugin.pin", "plugin.restart", "plugin.index.add", "plugin.index.remove", "plugin.auth.signIn", "plugin.auth.signOut",
   "plugin.dev.add", "plugin.dev.remove", "plugin.dev.renew", "plugin.grant.remove", "plugin.setScope", "plugin.setComputers", "plugin.confirmAdult", "notify.setMuted", "plugin.setEnabled",
@@ -176,6 +176,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // stopped or cleared (`sessions.work`). A file marked as seen is only the person's place: a reader of the session may.
   "session.switchBranch": press(SESSIONS_WORK),
   "session.createPr": press(SESSIONS_WORK),
+  // "Sign in" on a connector of the session: the engine starts it and has main open the page; the part never sees the address.
+  "session.connectorSignIn": press(SESSIONS_WORK),
   "session.stopTask": press(SESSIONS_WORK),
   // The conversation made short, a waiting message of theirs taken back or sent now: each their own press.
   "session.compact": press(SESSIONS_WORK),
@@ -595,7 +597,7 @@ export function pageParams(method: string, params: unknown, part: string, tokens
       return path === undefined ? { why: "a folder comes from the folder picker (ui.pick), not from the page" } : { params: { source: { from: "folder", path } } };
     }
     case "wrap": {
-      if (typeof src.kind === "string" && TEXT_WRAPS.has(src.kind)) return { params: { source: src } };
+      if (typeof src.kind === "string" && TEXT_WRAPS.has(src.kind)) return { params: { source: src, ...(p.connect === true ? { connect: true } : {}) } };
       if (typeof src.kind === "string" && PATH_WRAPS.has(src.kind)) {
         const path = tokens.redeem(src.value, part, "plugin.install");
         return path === undefined ? { why: "a folder comes from the folder picker (ui.pick), not from the page" } : { params: { source: { from: "wrap", kind: src.kind, value: path } } };
@@ -875,6 +877,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
         throw r.refuse(why);
       }
     }
+    if (r.method === "plugin.auth.signIn") return pluginSignIn(r, part, shaped.params);
     return r.request(r.method, logsCapped(r.method, shaped.params));
   }
   // Who calls is the connection's, never a part's word for it.
@@ -936,6 +939,26 @@ async function accountSignIn(r: TreeRoute, part: string): Promise<{ opened: true
   }
   r.openLink(page);
   return { opened: true };
+}
+
+/** `plugin.auth.signIn` from a part: a sign-in that goes on in the browser answers the page to open, and main opens it on the press that made
+ *  the call (the call used that press, so the part's own link would find none). A page that isn't opened is said, never passed over; the part
+ *  hears the state alone, not the address. */
+async function pluginSignIn(r: TreeRoute, part: string, params: unknown): Promise<unknown> {
+  const got = await r.request("plugin.auth.signIn", params);
+  const { authorizeUrl, ...rest } = obj(got);
+  if (authorizeUrl === undefined) return got;
+  let page: string | undefined;
+  try {
+    const u = new URL(String(authorizeUrl));
+    page = u.protocol === "https:" || (u.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname)) ? u.toString() : undefined;
+  } catch { /* not an address */ }
+  if (page === undefined || r.openLink === undefined) {
+    r.log(`tree: ${part}: plugin.auth.signIn: ${page === undefined ? "the sign-in page isn't a secure web address" : "this app opens no pages"}, not opened`);
+    throw r.refuse(page === undefined ? "The sign-in page wasn't opened, because its address isn't a secure web address." : "This app can't open a sign-in page in your browser.");
+  }
+  r.openLink(page);
+  return rest;
 }
 
 /** The most log lines a part asks for at once. */

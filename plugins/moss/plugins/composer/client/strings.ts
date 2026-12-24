@@ -20,7 +20,7 @@ export const S = {
   nothingFound: "Nothing found",
   addFolderRow: "Add folder",
   signIn: "Sign in",
-  levelRow: "Permissions",
+  levelRow: "Permission mode",
   showFolder: "Show the folder",
   openRepository: "Open repository on GitHub",
   copyPath: "Copy path",
@@ -107,6 +107,7 @@ export const S = {
     automatic: "Never asks; the fences still hold",
   } as const,
   placeholderChat: "Reply",
+  placeholderAgent: "Message this agent",
   interruptHint: (bot: string) => `Sending now interrupts ${bot}.`,
   planWindow: { weekly: "weekly", five_hour: "5-hour" },
   plan: {

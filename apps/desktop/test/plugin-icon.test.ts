@@ -5,7 +5,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ICON_MAX_BYTES, ICON_MAX_SIDE, iconPathOf, iconRequest, pictureAllowed, pluginIconFile, rasterType, readSmallFile, type IconSource } from "../src/main/ui/plugin-icon";
+import { ICON_MAX_BYTES, ICON_MAX_SIDE, pictureAllowed, rasterType } from "@waifucave/moss-protocol/raster-picture";
+import { iconPathOf, iconRequest, pluginIconFile, readSmallFile, type IconSource } from "../src/main/ui/plugin-icon";
 
 const temps: string[] = [];
 afterAll(() => {

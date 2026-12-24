@@ -336,10 +336,12 @@ export class Library {
     const row = (id: string, session: string, f: { name: string; at: number; size?: number }, shown?: Shown): void => {
       rows.push({ id, session, name: f.name, low: f.name.toLowerCase(), kind: libraryKind(f.name), at: f.at, ...(f.size === undefined ? {} : { size: f.size }), ...(shown === undefined ? {} : { shown }) });
     };
+    // What a chat's other version shares with the one it was made from is that one's (`SessionView.chat.version`).
+    const from = new Map(this.o.host.list({ kind: "coding" }).flatMap((v) => (v.chat?.version === undefined ? [] : [[v.id, v.chat.version.at] as const])));
     for (const [id, k] of this.#known) {
       const outputs = k.outputs ?? this.#stayed.get(id) ?? [], made = new Set(outputs.map((m) => `/outputs/${id}/${m.name}`));
       for (const m of outputs) row(outputId(id, m.name), id, m);
-      for (const s of k.shown) if (!made.has(s.path.replace(/\\/g, "/").split("/").slice(-3).map((p) => `/${p}`).join(""))) row(`s.${id}.${s.seq}.${s.n}`, id, s, s);
+      for (const s of k.shown) if (s.seq >= (from.get(id) ?? 0) && !made.has(s.path.replace(/\\/g, "/").split("/").slice(-3).map((p) => `/${p}`).join(""))) row(`s.${id}.${s.seq}.${s.n}`, id, s, s);
     }
     for (const [on, files] of this.#own) for (const f of files) rows.push({ id: ownId(on, f.name), on, name: f.name, low: f.name.toLowerCase(), kind: libraryKind(f.name), at: f.at, size: f.size });
     return this.#rows = rows.sort(order);

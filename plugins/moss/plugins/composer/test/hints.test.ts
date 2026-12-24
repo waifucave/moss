@@ -6,8 +6,8 @@ const run = (can: readonly HintId[], times: number): (HintId | undefined)[] => {
   return Array.from({ length: times }, () => { const h = nextHint(can, seen); if (h !== undefined) seen.push(h); return h; });
 };
 
-test("a session sees each hint in turn, the first of the list first, and none twice in a row", () => {
-  expect(run(["commands", "attach", "rewind"], 5)).toEqual(["commands", "attach", "rewind", "commands", "attach"]);
+test("the way to the commands comes every other time, the others in turn between, and none twice in a row", () => {
+  expect(run(["commands", "attach", "rewind"], 7)).toEqual(["commands", "attach", "commands", "rewind", "commands", "attach", "commands"]);
   expect(run(["queue", "stop"], 3)).toEqual(["queue", "stop", "queue"]);
 });
 

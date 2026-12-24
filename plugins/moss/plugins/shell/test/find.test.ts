@@ -50,6 +50,15 @@ describe("finding", () => {
     expect(groups[1]!.rows.map((r) => [r.thing.id, r.said?.text])).toEqual([["named", undefined], ["spoken", "a terminal, please"]]);
   });
 
+  test("another version of a chat has a row for words that stand in it alone, under the chat's name", () => {
+    const [front, behind] = sessionThings([v("a", { title: "Words", updatedAt: 2 }), v("b", { title: "Words", updatedAt: 1 })], words);
+    const things = [front!, { ...behind!, behind: true as const }];
+    const said = [{ session: "a", at: 1, by: "agent" as const, text: "a quince" }, { session: "b", at: 1, by: "agent" as const, text: "a quince there" }];
+    expect(groupsOf(things, "words", "session")[0]!.rows.map((r) => r.thing.id)).toEqual(["a"]);
+    expect(groupsOf(things, "quince", "session", said)[0]!.rows.map((r) => [r.thing.id, r.said?.text])).toEqual([["a", "a quince"], ["b", "a quince there"]]);
+    expect(groupsOf(things, "", undefined)[0]!.rows).toHaveLength(1);
+  });
+
   test("1,000 sessions are narrowed within a frame", () => {
     const things = sessionThings(Array.from({ length: 1_000 }, (_, i) => v(`s${i}`, { title: `Session ${i} about the ${["lantern", "harbour", "garden", "market"][i % 4]} hall`, root: `home/Studio/projects/p${i % 40}`, updatedAt: i })), words);
     groupsOf(things, "warm", undefined);

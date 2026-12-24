@@ -261,6 +261,28 @@ describe("plugin.* over the registry", () => {
     }
   });
 
+  test("\"Connect\" on one of the list says so once its card is up; an address pasted, one the list doesn't have and a press in a terminal don't", async () => {
+    const home = temp("moss-connect-");
+    const opened = await openPluginRegistry({ mossHome: home, os: "macos", broker: new FakeApprovalBroker({ clock: new FakeClock() }), secrets: new MemorySecretStore(), settleMs: 60_000 });
+    const pressed: string[][] = [];
+    const m = pluginRegistryMethods({ opened, host: { restart: async () => {} }, home, connecting: (id, card) => void pressed.push([id, card]), connectorIcon: (id) => (id === "mcp-linear" ? { folder: "/kept", icon: "mcp-linear.png" } : undefined) });
+    const add = async (value: string, o: Record<string, unknown> = {}, ctx = APP) => (await m["plugin.install"]!({ source: { from: "wrap", kind: "mcp-url", value }, ...o }, ctx)) as { id: string; card: string };
+    try {
+      const listed = await add("https://mcp.linear.app/mcp", { connect: true });
+      expect(pressed).toEqual([[listed.id, listed.card]]);
+      await add("https://mcp.notion.com/mcp");
+      await add("https://mcp.elsewhere.example/mcp", { connect: true });
+      await add("https://mcp.sentry.dev/mcp", { connect: true }, CLI);
+      expect(pressed).toHaveLength(1);
+      // The picture its server gave stands where a manifest's own would.
+      const { plugins } = (await m["plugin.list"]!({}, APP)) as { plugins: { id: string; icon?: string }[] };
+      expect(plugins.filter((p) => p.icon !== undefined).map((p) => [p.id, p.icon])).toEqual([["mcp-linear", "mcp-linear.png"]]);
+      expect(await m["plugin.iconSource"]!({ id: "mcp-linear" }, APP)).toEqual({ folder: "/kept", icon: "mcp-linear.png" });
+    } finally {
+      opened.close();
+    }
+  });
+
   test("a plugin removed while an older read of its folder awaits its tree stays removed (the reverse race)", async () => {
     const home = temp("moss-b2-race-rm-");
     const src = join(temp("moss-b2-src-"), "tarot");

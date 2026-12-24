@@ -87,7 +87,7 @@ import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, deliveryOutcome, sendSlot
 import type { ExchangeDepths } from "../sessions/exchange-depth";
 import { formatSessionMessage, PAGE_MESSAGE_FRAME } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, namesUnlistedPaths } from "./paths";
-import { chatCopyWords, chatDeletes, chatFoldersLine, chatInstructions, chatPolicy, copyChatFolder, freeInChat, makeChatFolder, programPlaces, type ChatPlaces } from "./chat";
+import { chatChangedSince, chatCopyWords, chatDeletes, chatFoldersLine, chatInstructions, chatPolicy, chatVersionWords, copyChatFolder, freeInChat, makeChatFolder, programPlaces, type ChatPlaces } from "./chat";
 import { agentPolicyOf, allInMemory, homeReach, reachesInside, realPathOf, withHomeDenied, withSecretsDenied } from "./memory";
 import { inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
 import type { StartLook, StartPlace } from "./start-check";
@@ -999,17 +999,18 @@ export class AgentManager {
 
   /** The folder of a session made beside a chat (beside.ts), `root` the chat's: a branch works in a copy of it, and what a side chat is sent
    *  lies in one of its own. */
-  async chatBeside(root: string, as: string, side: boolean): Promise<{ root?: string; first?: string; drop(): Promise<void> }> {
+  async chatBeside(root: string, as: string, how: "side" | "branch" | { since: number }): Promise<{ root?: string; first?: string; changed?: true; drop(): Promise<void> }> {
     const userHome = this.#o.userHome ?? homedir();
     const was = await this.startRoot(root);
     const folder = await makeChatFolder({ mossHome: this.#o.home, userHome }, as);
     const drop = () => rm(folder, { recursive: true, force: true });
-    if (side) return { drop };
+    if (how === "side") return { drop };
     try {
+      const changed = typeof how === "object" && await chatChangedSince(was, how.since);
       await copyChatFolder(was, folder);
       const now = homeTreePath({ userHome: await realpath(userHome), computer: this.#o.computer, dir: folder });
       if (now === undefined) throw new ContractError("refused", "This environment has no place for a chat's folder.");
-      return { root: now, first: chatCopyWords(was, folder), drop };
+      return { root: now, first: typeof how === "object" ? chatVersionWords(folder) : chatCopyWords(was, folder), ...(changed ? { changed: true as const } : {}), drop };
     } catch (err) {
       await drop().catch(() => {});
       throw err;

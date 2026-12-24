@@ -3,14 +3,14 @@
 // settings (a key only as saved or not, entered in the app's own key dialog), its sign-ins and its log. Removing it and
 // signing out ask on a sealed card the core raises; the page says so.
 import { useEffect, useState, type ReactNode } from "react";
-import { useKept } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import { PageButton, PageHead, PageIconButton, PageRow, PageSearch } from "@waifucave/moss-plugin-sdk/page";
 import type { MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { moveAmong, Segments, WithMenu } from "./controls";
 import { IconArrow, IconBack, IconMore, IconPlugin, IconSort, MossMark } from "./icons";
 import { withCode, withoutTicks } from "./inline-code";
 import { S } from "./strings";
-import type { AddPart, DetailProps, DetailSetting, InstalledGroup, InstalledPlugin, InstalledProps, PluginSort } from "./types";
+import type { AddPart, DetailProps, DetailSetting, InstalledGroup, InstalledPlugin, InstalledProps, PluginSort, PopularPlugin } from "./types";
 
 const GROUP_OF: Record<InstalledPlugin["state"], InstalledGroup> = {
   found: "attention", refused: "attention", invalid: "attention", stopped: "attention",
@@ -149,6 +149,52 @@ export const FEW = 4;
 /** How many of the rest the line under them names. */
 const NAMED = 3;
 
+/** How many connectors stand under "Popular plugins" before its "Show all". */
+export const FEW_POPULAR = 8;
+/** What a connector is, by the label its plugin has. */
+const CONNECTOR = "Tools";
+
+/** Those a search finds, by name or by what they are for; none where the page is narrowed to another kind. */
+export function popularFor(popular: readonly PopularPlugin[], query: string, kind: string | undefined): PopularPlugin[] {
+  if (kind !== undefined && kind !== CONNECTOR) return [];
+  const q = query.trim().toLowerCase();
+  return popular.filter((c) => q === "" || c.name.toLowerCase().includes(q) || c.about.toLowerCase().includes(q));
+}
+
+/** A connector MOSS knows by itself: a tile with its first letter, or its server's own picture once it is connected, what it is for, its maker's address and the one next step. */
+function Popular({ c, props }: { c: PopularPlugin; props: InstalledProps }) {
+  const [failed, setFailed] = useState<string | undefined>(undefined);
+  const plugin = c.plugin;
+  const next = c.step === undefined || c.step === "asking" ? (
+    <button type="button" className="cl-plugin-index__button" aria-label={S.connectName(c.name)} disabled={c.step === "asking" || props.onConnect === undefined} onClick={() => props.onConnect?.(c.id)}>{S.connect}</button>
+  ) : c.step === "sign-in" || c.step === "signing-in" ? (
+    <button type="button" className={c.step === "sign-in" ? "cl-plugin-index__install" : "cl-plugin-index__button"} aria-label={S.signInName(c.name)} onClick={() => props.onSignIn?.(c.id)}>{S.signIn}</button>
+  ) : plugin !== undefined && (
+    <button type="button" className="cl-plugin-index__button" aria-label={S.open(c.name)} onClick={() => props.onOpen(plugin)}>{S.openButton}</button>
+  );
+  return (
+    <li className="cl-plugin-index__known" data-connector={c.id} data-step={c.step}>
+      {c.icon !== undefined && failed !== c.icon
+        ? <span className="cl-plugin-index__letter" data-picture=""><img src={c.icon} alt="" onError={() => setFailed(c.icon)} /></span>
+        : <span className="cl-plugin-index__letter" aria-hidden="true">{c.name.charAt(0).toUpperCase()}</span>}
+      <span className="cl-plugin-index__text">
+        <span className="cl-plugin-index__first">
+          <span className="cl-plugin-index__name">{c.name}{c.limit !== undefined && <HelpMark text={c.limit} />}</span>
+          {next}
+        </span>
+        {c.failed !== undefined
+          ? <span className="cl-plugin-index__why" data-tone="danger" role="alert">{c.failed}</span>
+          : <span className="cl-plugin-index__line cl-plugin-index__about" title={c.about}>{c.about}</span>}
+        <span className="cl-plugin-index__under">
+          {c.step === "ok" ? <span className="cl-plugin-index__line" data-tone="attention" role="status">{S.stateWords.found}</span>
+            : c.step === "signing-in" ? <span className="cl-plugin-index__line" role="status">{S.signInRuns}</span>
+            : <span className="cl-plugin-index__line">{`${S.popularKind} · ${c.site}`}</span>}
+        </span>
+      </span>
+    </li>
+  );
+}
+
 /** The head row's main button: where a plugin can come from. */
 export function AddMenu({ onAdd }: { onAdd: (part: AddPart) => void }) {
   const item = (part: AddPart): MenuItem => ({ id: part, label: S.addFrom[part], action: true, onPick: () => onAdd(part) });
@@ -173,6 +219,9 @@ export function Installed(props: InstalledProps) {
   const folds = !narrowed && rest.length > FEW + 1;
   const shown = folds && !all ? rest.slice(0, FEW) : rest;
   const hidden = rest.slice(shown.length);
+  const [allPopular, setAllPopular] = useKept<boolean>("plugins.popular.all", false);
+  const popular = popularFor(props.popular ?? [], query, kind);
+  const popularFolds = !narrowed && popular.length > FEW_POPULAR;
   const list = (title: string, plugins: readonly InstalledPlugin[], end?: ReactNode, foot?: ReactNode) => plugins.length > 0 && (
     <section aria-label={title}>
       <div className="cl-plugin-index__section-head">
@@ -208,7 +257,7 @@ export function Installed(props: InstalledProps) {
         </p>
       ) : props.plugins.length === 0 ? (
         <p className="cl-plugin-index__note">{S.installedEmpty}</p>
-      ) : needs.length + rest.length === 0 ? (
+      ) : needs.length + rest.length === 0 ? popular.length === 0 && (
         <p className="cl-plugin-index__note">{query !== "" ? S.installedNone(query) : S.kindNone(kind === undefined ? "" : (S.kinds as Record<string, string>)[kind] ?? kind)}</p>
       ) : (
         <>
@@ -217,6 +266,19 @@ export function Installed(props: InstalledProps) {
             <button type="button" className="cl-plugin-index__show-all" aria-expanded={all} onClick={() => setAll((a) => !a)}>{all ? S.showFewer : S.showAll}{!all && <IconArrow />}</button>
           ), hidden.length > 0 && <p className="cl-plugin-index__rest">{S.andMore(hidden.slice(0, NAMED).map((p) => p.name), hidden.length - Math.min(NAMED, hidden.length))}</p>)}
         </>
+      )}
+      {!props.loading && popular.length > 0 && (
+        <section aria-label={S.popular}>
+          <div className="cl-plugin-index__section-head">
+            <h2 className="cl-plugin-index__subhead">{S.popular}</h2>
+            {popularFolds && (
+              <button type="button" className="cl-plugin-index__more-popular" aria-label={allPopular ? S.showFewerPopular : S.showAllPopular} aria-expanded={allPopular} onClick={() => setAllPopular((a) => !a)}>{allPopular ? S.showFewer : S.showAll}{!allPopular && <IconArrow />}</button>
+            )}
+          </div>
+          <ul className="cl-plugin-index__popular" aria-label={S.popular}>
+            {(popularFolds && !allPopular ? popular.slice(0, FEW_POPULAR) : popular).map((c) => <Popular key={c.id} c={c} props={props} />)}
+          </ul>
+        </section>
       )}
     </>
   );
@@ -478,14 +540,14 @@ export function Detail(props: DetailProps) {
           <ul className="cl-plugin-index__indexes">
             {p.signIns.map((a) => (
               <li key={a.index} className="cl-plugin-index__index" data-sign-in={a.index}>
-                <span className="cl-plugin-index__name">{a.signedIn ? S.signedIn(a.account) : S.signedOut}</span>
+                <span className="cl-plugin-index__name">{a.signedIn ? S.signedIn(a.account) : a.state === "refreshing" ? S.signInRuns : a.state === "expired" ? S.signInEnded : S.signedOut}</span>
                 {a.signedIn ? (
                   <button type="button" className="cl-plugin-index__button" onClick={() => props.onSignOut(a.index)}>
                     {S.signOut}
                   </button>
                 ) : (
                   <button type="button" className="cl-plugin-index__button" onClick={() => (a.method === "api-key" ? props.onKey({ index: a.index }) : props.onSignIn(a.index))}>
-                    {a.method === "api-key" ? S.keyEnter : S.signIn}
+                    {a.method === "api-key" ? S.keyEnter : a.state === "expired" ? S.signInAgain : S.signIn}
                   </button>
                 )}
               </li>
