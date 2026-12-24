@@ -10,6 +10,8 @@ export interface LibraryItem {
   own?: { folder: string; path?: string };
   /** On an environment that can't be reached now, and nowhere else. */
   off?: true;
+  /** The library keeps it, under these ids: it can be deleted from it. `attached`: the person sent it; `bot`: of that bot's conversation. */
+  kept?: { files: readonly string[]; attached?: true; bot?: string };
 }
 export type LibraryFilter = "all" | "page" | "document" | "sheet" | "slides" | "picture" | "video" | "other";
 /** Everything, what the sessions made, or the person's own. */
@@ -56,6 +58,11 @@ export interface LibraryProps {
   preview(item: LibraryItem): Promise<LibraryPreview>;
   /** A text as it reads (Markdown), small on its card; none: the text as it is. */
   draw?(item: LibraryItem, text: string): ReactNode | undefined;
+  /** What the kept files take, and where they lie: said at the end of the list. */
+  space?: { bytes: number; on: string };
+  /** The picked file is deleted from the library after this question. */
+  deleting?: { onKeep(): void; onDelete(): void; busy?: boolean };
+  onAskDelete?(): void;
   selected?: LibraryItem;
   shown?: LibraryShown;
   onSelect(item: LibraryItem | undefined): void;

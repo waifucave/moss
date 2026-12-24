@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { DEFAULT_SHARD } from "@waifucave/moss-plugin-sdk/ui";
+import { copyingOf } from "../client/copying";
 import { LanguageChooser } from "../client/LanguageChooser";
 import { SECTIONS, SettingsModal, sectionsMatching } from "../client/SettingsModal";
 import type { SettingsModalProps } from "../client/types";
@@ -316,6 +317,13 @@ describe("the settings window", () => {
     expect(screen.getAllByText("One phone")).toHaveLength(1);
     expect(screen.getByText(/MOSS · MOSS Code/)).toBeTruthy();
     expect(screen.getAllByRole("button", { name: /Remove One phone/ })).toHaveLength(1);
+  });
+
+  test("devices: files that lie on one environment only are said on its row while they are copied; its buttons stay", () => {
+    setup({ section: "devices", onMakeMain: () => undefined, values: { ...VALUES, devices: [{ id: "d1", name: "Studio", kind: "computer", main: true, here: true }, { id: "d2", name: "Laptop", kind: "computer", ...copyingOf({ on: "Studio", waiting: [{ computer: "laptop", files: 3 }] }, "Laptop") }] } });
+    expect(screen.getByText(/3 files are still being copied to Studio/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Make Laptop the main environment" }) as HTMLButtonElement).disabled).toBe(false);
+    expect([copyingOf({ on: "Studio", waiting: [] }, "Laptop"), copyingOf(undefined, "Laptop")]).toEqual([{}, {}]);
   });
 
   test("devices: make another environment the main one, and pair a device by a code or by joining one", () => {

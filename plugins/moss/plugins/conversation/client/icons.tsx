@@ -20,6 +20,7 @@ export const IconError = iconComponent("alert", 16, "cl-conv-icon");
 export const IconPlug = iconComponent("plug", 16, "cl-conv-icon");
 export const IconFile = iconComponent("file", 16, "cl-conv-icon");
 export const IconSparkles = iconComponent("spark", 16, "cl-conv-icon");
+export const IconDownload = iconComponent("download", 16, "cl-conv-icon");
 export const IconImage = iconComponent("image", 16, "cl-conv-icon");
 export const IconArrowDown = iconComponent("arrow-down", 16, "cl-conv-icon");
 export const IconAgain = iconComponent("refresh", 16, "cl-conv-icon");

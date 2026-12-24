@@ -212,6 +212,11 @@ function sentAs(deps: NamedFilesDeps, id: string, name: Named): Sent | undefined
 /** The original is still what was sent. */
 const unchanged = (sent: Sent, f: { size: number; changedAt: number }): boolean => f.changedAt <= sent.at && (sent.size === undefined || sent.size === f.size);
 
+/** Why a file can't be had now, with what a card shows of it. */
+class NotToHand extends ContractError {
+  constructor(code: "refused" | "computer_offline", message: string, readonly state: "away" | "deleted", readonly on?: string) { super(code, message); }
+}
+
 /** The first of its places where the file is. Undefined: it is nowhere any more. Throws, with the computer's name, when one that may
  *  have it can't be reached. */
 export async function findFile(deps: NamedFilesDeps, id: string, name: Named): Promise<Found | undefined> {
@@ -224,12 +229,12 @@ export async function findFile(deps: NamedFilesDeps, id: string, name: Named): P
     }
     const w = await deps.kept!()!.where(sent.file, sent.source);
     if ("file" in w) return { name: w.file.name, size: w.file.size, changedAt: w.file.at, kept: w };
-    if ("gone" in w) throw new ContractError("refused", `${sent.name} was deleted from the library.`);
+    if ("gone" in w) throw new NotToHand("refused", `${sent.name} was deleted from the library.`, "deleted");
     if ("away" in w) away = w.away;
     else if ("kept" in name) return undefined;
     else sent = undefined; // the library never got it: from its path, as ever
   }
-  if ("kept" in name) throw new ContractError("computer_offline", `That file is on ${away}, which can't be reached now. Try again when it is back.`);
+  if ("kept" in name) throw new NotToHand("computer_offline", `That file is on ${away}, which can't be reached now. Try again when it is back.`, "away", away);
   const at = await look(deps, id, name);
   const asked = new Set<string>();
   for (const p of at.places) {
@@ -249,7 +254,7 @@ export async function findFile(deps: NamedFilesDeps, id: string, name: Named): P
       away ??= p.computer;
     }
   }
-  if (away !== undefined) throw new ContractError("computer_offline", `${at.name} is on ${away}, which can't be reached now. Try again when it is back.`);
+  if (away !== undefined) throw new NotToHand("computer_offline", `${at.name} is on ${away}, which can't be reached now. Try again when it is back.`, "away", away);
   return undefined;
 }
 
@@ -329,7 +334,7 @@ export function namedFilesDeps(door: ReplyFileDoorDeps & Pick<NamedFilesDeps, "o
 
 /** The person's app on a named file: opened as if it were here, shown in its folder where it is here, or only asked after. What the
  *  person should read is answered, not thrown. */
-export async function openNamed(deps: NamedFilesDeps, id: string, name: Named, action: "open" | "reveal" | "stat"): Promise<{ name: string; exists?: boolean; size?: number; why?: string }> {
+export async function openNamed(deps: NamedFilesDeps, id: string, name: Named, action: "open" | "reveal" | "stat"): Promise<{ name: string; exists?: boolean; size?: number; why?: string; on?: string; state?: "away" | "deleted" }> {
   let called = "path" in name ? (slashes(name.path).split("/").at(-1) || "file") : "output" in name ? name.output : "own" in name ? name.own : "file";
   try {
     const f = await findFile(deps, id, name);
@@ -342,9 +347,10 @@ export async function openNamed(deps: NamedFilesDeps, id: string, name: Named, a
       const runs = "path" in name && refusedKind(f.name, await bytes(path, 0, 16)) !== undefined;
       try { await (deps.open ?? osOpen)(path, action === "reveal" || runs); } catch { throw new ContractError("refused", `MOSS couldn't open ${f.name} here.`); }
     }
-    return { name: f.name.slice(0, 255), exists: true, size: f.size };
+    const on = "path" in f ? undefined : "computer" in f ? f.computer : "on" in f.kept ? f.kept.on : undefined;
+    return { name: f.name.slice(0, 255), exists: true, size: f.size, ...(on === undefined ? {} : { on }) };
   } catch (err) {
     if (!(err instanceof ContractError) || (err.code !== "refused" && err.code !== "computer_offline")) throw err;
-    return { name: called.slice(0, 255), why: err.message.slice(0, 500) };
+    return { name: called.slice(0, 255), why: err.message.slice(0, 500), ...(err instanceof NotToHand ? { state: err.state, ...(err.on === undefined ? {} : { on: err.on }) } : {}) };
   }
 }

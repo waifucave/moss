@@ -27,7 +27,7 @@ const TOOLS: ToolsView = {
 };
 
 /** Settings over the gallery's fixtures. A host that draws the cards Settings raises passes their doors. */
-export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = noop, logs, extra, pairing, fixedLevels, tools, paired, cards }: { paired?: boolean; /** The cards Settings places over its body. */ cards?: ReactNode; start: SettingsSection | string; onRequestLevel?: () => void; onRemoveDevice?: () => void; logs?: boolean; extra?: boolean; pairing?: SettingsPairing; /** The levels as MOSS Code's window draws them: no way to change one here. */ fixedLevels?: boolean; tools?: ToolsView }) {
+export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = noop, logs, extra, pairing, fixedLevels, tools, paired, copying, cards }: { copying?: { files: number; to: string }; paired?: boolean; /** The cards Settings places over its body. */ cards?: ReactNode; start: SettingsSection | string; onRequestLevel?: () => void; onRemoveDevice?: () => void; logs?: boolean; extra?: boolean; pairing?: SettingsPairing; /** The levels as MOSS Code's window draws them: no way to change one here. */ fixedLevels?: boolean; tools?: ToolsView }) {
   const [section, setSection] = useState<SettingsSection | string>(start);
   const [showLogs, setShowLogs] = useState(logs === true);
   return (
@@ -39,7 +39,7 @@ export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = no
         setSection(s);
       }}
       onClose={noop}
-      values={paired ? { ...VALUES, devices: [...VALUES.devices, { id: "d4", name: "Pixel", kind: "phone" }] } : VALUES}
+      values={copying ? { ...VALUES, devices: VALUES.devices.map((d) => (d.name === "Laptop" ? { ...d, copying } : d)) } : paired ? { ...VALUES, devices: [...VALUES.devices, { id: "d4", name: "Pixel", kind: "phone" }] } : VALUES}
       onChange={noop}
       onOpenLanguage={noop}
       onOpenFile={noop}
@@ -192,6 +192,7 @@ export const settingsStories: Story[] = [
   { id: "settings/take-over-found", title: "Settings: From other agents, what was found", notes: "Each thing with a box of its own; what refuses stands first under what isn't taken over.", width: 1060, height: 1500, render: () => <CodingDemo whole press={["Open: From other agents", "Look for them", "Instructions, 14 lines", "issues"]} /> },
   { id: "settings/take-over-none", title: "Settings: From other agents, nothing found", notes: "None of the three has anything set up here.", width: 1060, height: 820, render: () => <CodingDemo press={["Open: From other agents", "Look for them"]} others={[]} /> },
   { id: "settings/tools", title: "Settings: Tools", notes: "What each plugin tool may do, and whether bots are offered it (two short lines above the rows).", width: 1060, height: 820, render: () => <SettingsDemo start="tools" tools={TOOLS} /> },
+  { id: "settings/devices-copying", title: "Settings: Devices, files still being copied", notes: "Before the Laptop is removed or another one is made the main: what lies only there is said on its row.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" copying={{ files: 3, to: "Studio" }} /> },
   { id: "settings/devices", title: "Settings: Devices", notes: "The paired devices; removing one asks on a card first. At the foot, how agents reach your other environments: Attached, or By folder (Beta 1), from the one settings list.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" /> },
   { id: "settings/usage", title: "A section a plugin adds: Usage", notes: "Usage is the usage plugin's (`settings.section`), after MOSS's own; a stand-in draws its page here.", width: 1060, height: 820, render: () => <SettingsDemo start="moss-usage#settings" extra /> },
   { id: "settings/pairing", title: "Settings: pairing a device", notes: "Another device is in: a card on this environment draws the four words, and the person compares them with the other screen. The page never has them. Make main asks on a card too.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ checking: true, peerName: "Pixel" }} /> },

@@ -564,6 +564,16 @@
   cursor: pointer;
 }
 
+.cl-conv-reply__picture .cl-conv-reply__gone {
+  display: block;
+  padding-top: 4px;
+  text-align: start;
+}
+
+.cl-conv-reply__chip .cl-conv-icon:last-child {
+  color: var(--moss-color-text-muted);
+}
+
 .cl-conv-reply__chip[data-gone] {
   color: var(--moss-color-text-muted);
   cursor: default;

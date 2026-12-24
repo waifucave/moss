@@ -55,6 +55,9 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   const [dirty, setDirty] = useState(false);
   const [leaving, setLeaving] = useState<(() => void) | undefined>(undefined);
   const [saved, setSaved] = useState(0);
+  const [space, setSpace] = useState<{ bytes: number; on: string } | undefined>(undefined);
+  /** The file the page asks about before it is deleted; `busy`: it is being deleted. */
+  const [deleting, setDeleting] = useState<{ id: string; busy?: true } | undefined>(undefined);
   /** Save, pressed in the question before leaving: its number while the editor saves. */
   const [saving, setSaving] = useState<number | undefined>(undefined);
   const [save, setSave] = useState<number | undefined>(undefined);
@@ -85,6 +88,16 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
     read();
     return () => { live = false; if (timer !== undefined) clearTimeout(timer); };
   }, [core, of, saved]);
+
+  // Asked with the list: when it opens, after a change, and now and then. An engine that keeps no files says nothing.
+  useEffect(() => {
+    if (core === undefined) return;
+    let live = true;
+    const read = () => { if (!document.hidden) (core.call("library.space", {}) as Promise<{ bytes: number; on: string }>).then((s) => { if (live) setSpace({ bytes: s.bytes, on: s.on }); }, () => undefined); };
+    read();
+    const timer = setInterval(read, 3 * AGAIN.open);
+    return () => { live = false; clearInterval(timer); };
+  }, [core, saved]);
 
   const reading = useRef<string | undefined>(undefined);
   const onMore = () => {
@@ -139,7 +152,7 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   /** A viewer that reads the file's text (Markdown's), and one that takes its bytes. */
   const reads = viewers.find((e) => opens(e) && e.fields.text === true);
   const viewer = viewers.find((e) => opens(e) && e.fields.text !== true)?.ref;
-  useEffect(() => { setProblem(undefined); setSource(false); setPiece(undefined); setShown(undefined); }, [at]);
+  useEffect(() => { setProblem(undefined); setSource(false); setPiece(undefined); setShown(undefined); setDeleting(undefined); }, [at, selected?.id]);
   /** A viewer's next piece (`file.view`): only of the file picked now. */
   const newest = useRef(at);
   newest.current = at;
@@ -210,6 +223,13 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
       })}
       {...(edited === undefined ? {} : { editing: { ...(draft === undefined || draft.placed === true ? {} : { name: draft.name }), onName: (name: string) => setDraft((d) => (d === undefined ? d : { ...d, name })) } })}
       {...(leaving === undefined ? {} : { leaving: { onStay: () => { setLeaving(undefined); setSaving(undefined); }, onLeave: leaving, onSave: () => { const n = (save ?? 0) + 1; setProblem(undefined); setSave(n); setSaving(n); }, saving: saving !== undefined } })}
+      {...(space === undefined ? {} : { space })}
+      onAskDelete={() => { if (beside !== undefined) { setProblem(undefined); setDeleting({ id: beside.id }); } }}
+      {...(deleting === undefined || beside?.kept === undefined || deleting.id !== beside.id ? {} : { deleting: { onKeep: () => setDeleting(undefined), busy: deleting.busy === true, onDelete: () => {
+        if (core === undefined) return;
+        setDeleting({ id: beside.id, busy: true });
+        (core.call as (m: string, p: unknown) => Promise<unknown>)("library.remove", { files: beside.kept!.files }).then(() => { setDeleting(undefined); setSelected((was) => (was?.id === beside.id ? undefined : was)); setSaved((n) => n + 1); }, () => { setDeleting(undefined); setProblem(L.removeFailed); });
+      } } })}
       onPlugins={() => leave(() => props.navigate?.({ route: "plugins", params: { tab: "find" } }))}
       onStart={(i) => props.navigate?.({ route: "new", params: { library: i.name } })}
       onSelect={(i) => { if (i === undefined || i.id !== beside?.id) leave(() => setSelected(i)); }}

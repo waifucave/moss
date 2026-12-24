@@ -75,17 +75,21 @@ test("the environment it came from is off: the person opens it on the other one,
   w.off.add("Laptop");
   expect(await read(studio.files(), "s1", 1)).toBe("the report");
   expect(await openNamed(studio.files(), "s1", { seq: 1, n: 1 }, "stat")).toEqual({ name: "report.txt", exists: true, size: 10 });
+  // On the other one again, the original changed since: the card there names the environment a press gets it from.
+  w.off.clear();
+  writeFileSync(join(laptop.userHome, "report.txt"), "written over");
+  expect(await openNamed(laptop.files(), "s1", { seq: 1, n: 1 }, "stat")).toEqual({ name: "report.txt", exists: true, size: 10, on: "Studio" });
 });
 
 test("while neither can be reached it is said in words; deleted from the library is said too, and an old message is opened from its path as ever", async () => {
   const w = world(), { laptop, studio } = w;
   w.off.add("Laptop");
   await laptop.tool("s1").run({ files: [laptop.file("a.txt", "a")] });
-  expect(await openNamed(studio.files(), "s1", { seq: 1, n: 1 }, "open")).toEqual({ name: "file", why: "a.txt is on Laptop, which can't be reached now. Try again when it is back." });
+  expect(await openNamed(studio.files(), "s1", { seq: 1, n: 1 }, "open")).toEqual({ name: "file", why: "a.txt is on Laptop, which can't be reached now. Try again when it is back.", on: "Laptop", state: "away" });
   w.off.delete("Laptop");
   const id = entry(laptop.records("s1")[0]).file!;
   await studio.kept.remove([id]);
-  expect((await openNamed(studio.files(), "s1", { seq: 1, n: 1 }, "open")).why).toBe("a.txt was deleted from the library.");
+  expect(await openNamed(studio.files(), "s1", { seq: 1, n: 1 }, "open")).toEqual({ name: "file", why: "a.txt was deleted from the library.", state: "deleted" });
   const old = studio.file("old.txt", "old");
   studio.say("s2", { type: "driver", event: { type: "reply_files", files: [{ n: 1, written: old, name: "old.txt", kind: "file", state: "ok", size: 3 }] } });
   writeFileSync(old, "changed");

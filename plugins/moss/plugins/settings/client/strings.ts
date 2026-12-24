@@ -184,6 +184,10 @@ export const S = {
   remove: (name: string) => `Remove ${name}`,
   makeMain: (name: string) => `Make ${name} the main environment`,
   makeMainLabel: "Make main",
+  copying: ({ files, to, noRoom }: { files: number; to: string; noRoom?: true }) => {
+    const n = files === 1 ? "1 file" : `${files} files`;
+    return noRoom ? `${n} can't be copied to ${to}: no room there` : `${n} ${files === 1 ? "is" : "are"} still being copied to ${to}`;
+  },
   pairTitle: "Pair a device",
   pairDetail: "Show a code here and enter it on the other device, or enter the code another device shows. No account needed.",
   pairBegin: "Show a code",

@@ -70,6 +70,8 @@ export interface SettingsDevice {
   /** This device. */
   here?: boolean;
   main?: boolean;
+  /** So many sent files lie only there and are still being copied to the main environment, `to`. */
+  copying?: { files: number; to: string; noRoom?: true };
   /** Reached over its link now. */
   online?: boolean;
   /** When it was last seen over its link, in ms (shown when it is not online now). */

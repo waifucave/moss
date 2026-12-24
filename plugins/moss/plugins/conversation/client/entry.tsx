@@ -181,7 +181,7 @@ function pinRefusal(err: unknown): string {
   return (at < 0 ? text.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:Error|LayerError|ContractError):\s*/, "") : text.slice(at + ENGINE_SAID.length)).trim() || S.actionFailed;
 }
 
-interface NamedFile { exists?: boolean; size?: number; why?: string }
+interface NamedFile { exists?: boolean; size?: number; why?: string; on?: string; state?: "away" | "deleted" }
 
 export function ConversationEntry({ props }: { props: ConversationEntryProps }) {
   const api = usePluginApi();
