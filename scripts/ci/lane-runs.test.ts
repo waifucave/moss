@@ -105,7 +105,7 @@ describe("a push ends the lane's older ordinary runs", () => {
   test("an own run and a quick iPhone run of an older head are ended, one in progress too; what was started on purpose for a head is not", () => {
     expect(endedByPush(runs, cur).map((r) => r.id)).toEqual([1, 2]);
   });
-  test("main, lane-int (the twice-daily run's branch) and the merge queue: nothing is ended and nothing is asked", () => {
+  test("main, lane-int (the all-day run's branch) and the merge queue: nothing is ended and nothing is asked", () => {
     for (const ref of ["main", "lane-int/moss", "gh-readonly-queue/main/pr-4-abc"]) {
       expect([ref, endedByPush(runs, { ...cur, ref })]).toEqual([ref, []]);
       const calls: string[][] = [];

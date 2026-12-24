@@ -1,4 +1,4 @@
-// What is red on lane-int/moss: the last finished run of every kind the twice-a-day job starts (full-run.ts TARGETS), its red jobs with the row that
+// What is red on lane-int/moss: the last finished run of every kind the all-day job starts (full-run.ts TARGETS), its red jobs with the row that
 // is red and the first line of why, and since which commit each is red:
 //
 //   scripts/ci/lane reds                                                   prints it (reading only)
@@ -6,10 +6,10 @@
 //                                                                          (.github/workflows/nightly-lane-int.yml, each time it starts the runs)
 //
 // "Finished": a cancelled run is none, as in full-run.ts. "Since": the same row of the same job in the kind's earlier finished runs, newest first, until
-// one passed it. A run in which the job or the row did not run says nothing either way; at most RUNS_BACK runs are looked at.
+// one passed it, with the changes that came in between: one of them made it red. A run in which the job or the row did not run says nothing either way; at most RUNS_BACK runs are looked at.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
-import { BRANCH, type Target, TARGETS } from "./full-run";
+import { BRANCH, isRunOf, type Target, TARGETS } from "./full-run";
 
 export const RUNS_BACK = 12;
 const WHY_MAX = 240;
@@ -18,7 +18,11 @@ export interface Run { id: number; path: string; display_title: string; head_sha
 export interface Job { id: number; name: string; conclusion: string | null; failed: string[] }
 export interface Row { row: string; why: string }
 export interface Red extends Row { job: string; url: string; since: { sha: string; at: string; runs: number }; /** The newest run before it that passed the row; undefined: none was found. */ green?: { sha: string; at: string } }
-export interface Kind { name: string; run?: Run; reds: Red[] }
+/** A change that came onto the branch: a join, or a commit made on it. */
+export interface Change { sha: string; title: string }
+/** What came in after a run that passed something, up to the one that is red for it, the newest first; `changes` undefined: GitHub did not say. */
+export interface Between { green: string; red: string; changes?: Change[] }
+export interface Kind { name: string; run?: Run; reds: Red[]; between?: Between[] }
 export interface Doors { gh(args: string[]): string; sleep(ms: number): void }
 
 /** A log's lines without GitHub's time before each, its colours and its marks. */
@@ -66,8 +70,6 @@ function lastWords(log: string): string {
 }
 
 const nameOf = (t: Target): string => (t.title === undefined ? t.file : `${t.file} (${t.title})`);
-/** A run of this kind, also one started to be kept (`· kept` in its title). */
-const isOf = (t: Target, r: Run): boolean => r.path.replace(/^.*\//, "").replace(/@.*$/, "") === t.file && (t.title === undefined || r.display_title === t.title || r.display_title === `${t.title} · kept`);
 /** A job that only says whether the others passed. */
 const isSum = (j: Job): boolean => j.failed.length > 0 && j.failed.every((s) => /^Every (job|part) passed/.test(s));
 const GREEN = "success", SILENT = ["skipped", "neutral", null];
@@ -95,8 +97,25 @@ export function readReds(d: Doors, repo: string): Kind[] {
     return log;
   };
 
+  const betweens = new Map<string, Between>();
+  /** The branch's own line from the red commit back to the green one: its joins and the commits made on it, not what each join brought. */
+  const betweenOf = (green: string, red: string): Between => {
+    const key = `${green}...${red}`;
+    let b = betweens.get(key);
+    if (b === undefined) {
+      b = { green, red };
+      try {
+        const all = new Map(parsed<Change & { parents: string[] }>(ask(["api", "--paginate", `repos/${repo}/compare/${key}?per_page=100`, "--jq", '.commits[] | {sha, parents: [.parents[].sha], title: (.commit.message | split("\n")[0])}'])).map((c) => [c.sha, c]));
+        b.changes = [];
+        for (let c = all.get(red); c !== undefined; c = all.get(c.parents[0] ?? "")) b.changes.push({ sha: c.sha, title: c.title });
+      } catch { /* said as not known */ }
+      betweens.set(key, b);
+    }
+    return b;
+  };
+
   return TARGETS.map((t): Kind => {
-    const mine = runs.filter((r) => isOf(t, r)), run = mine[0], name = nameOf(t);
+    const mine = runs.filter((r) => isRunOf(t, r)), run = mine[0], name = nameOf(t);
     if (run === undefined) return { name, reds: [] };
     if (run.conclusion === GREEN) return { name, run, reds: [] };
     const own = { sha: run.head_sha, at: run.created_at, runs: 1 };
@@ -124,7 +143,8 @@ export function readReds(d: Doors, repo: string): Kind[] {
       }
     }
     if (reds.length === 0) reds.push({ job: "the run", url: run.html_url, row: "no job", why: `it ended as ${run.conclusion} and no job says why`, since: own });
-    return { name, run, reds };
+    const pairs = new Map(reds.flatMap((r) => (r.green === undefined ? [] : [[`${r.green.sha} ${r.since.sha}`, [r.green.sha, r.since.sha]] as const])));
+    return { name, run, reds, between: [...pairs.values()].map(([green, red]) => betweenOf(green, red)) };
   });
 }
 
@@ -140,6 +160,10 @@ const byJob = (k: Kind): { job: string; url: string; reds: Red[]; after: string[
 });
 const afterWords = (rows: readonly string[]): string => `likely only because of what is above: ${rows.join(", ")}`;
 
+const CHANGES_MAX = 40;
+const betweenWords = (b: Between): string => (b.changes === undefined ? `what came in between ${sha(b.green)} and ${sha(b.red)} could not be read`
+  : `${b.changes.length} change${b.changes.length === 1 ? "" : "s"} came in after ${sha(b.green)}, up to ${sha(b.red)}${b.changes.length > CHANGES_MAX ? ` (the newest ${CHANGES_MAX} here)` : ""}:`);
+
 export function asText(kinds: readonly Kind[]): string {
   const out = [head(kinds), ""];
   for (const k of [...kinds].sort((a, b) => Number(b.reds.length > 0) - Number(a.reds.length > 0))) {
@@ -150,6 +174,7 @@ export function asText(kinds: readonly Kind[]): string {
       for (const r of reds) out.push(`         ${r.row}: ${r.why}`, `           ${sinceWords(r)}`);
       if (after.length > 0) out.push(`         ${afterWords(after)}`);
     }
+    for (const b of k.between ?? []) out.push(`       ${betweenWords(b)}`, ...(b.changes ?? []).slice(0, CHANGES_MAX).map((c) => `         ${sha(c.sha)} ${short(c.title)}`));
   }
   return `${out.join("\n")}\n`;
 }
@@ -165,6 +190,7 @@ export function asSummary(kinds: readonly Kind[]): string {
       for (const r of reds) out.push(`  - ${code(r.row)}: ${code(r.why)}<br>${sinceWords(r)}`);
       if (after.length > 0) out.push(`  - ${afterWords(after)}`);
     }
+    for (const b of k.between ?? []) out.push("", betweenWords(b), "", ...(b.changes ?? []).slice(0, CHANGES_MAX).map((c) => `- ${sha(c.sha)} ${code(short(c.title))}`));
     out.push("");
   }
   const none = kinds.filter((k) => k.run === undefined);

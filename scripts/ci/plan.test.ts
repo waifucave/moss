@@ -90,7 +90,7 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(has(planForFiles(["scripts/acceptance/upgrade-kept-step.ts"], "workflow_dispatch"))).toBe(false);
     expect(has(planForOwn(["scripts/acceptance/upgrade-kept-step.ts"], { parked: "all" }))).toBe(false);
     for (const event of ["push", "pull_request", "merge_group"] as const) expect([event, has(planForFiles(undefined, event))]).toEqual([event, false]);
-    // The twice-a-day workflow dispatches its own list of runs, and this is not one of them.
+    // The all-day workflow dispatches its own list of runs, and this is not one of them.
     expect(JSON.stringify(TARGETS)).not.toContain("acceptance-upgrade");
   });
 
@@ -524,7 +524,7 @@ describe("ios.yml", () => {
     // Pictures jobs behave as before (independent of quick).
     expect(wf.jobs["pictures-before"]!.if).toBe("github.event_name == 'workflow_dispatch' && inputs.pictures");
     expect(wf.jobs["pictures-after"]!.if).toBe("github.event_name == 'workflow_dispatch' && inputs.pictures");
-    // The twice-a-day run still dispatches ios.yml and android.yml without quick (full run).
+    // The all-day run still dispatches ios.yml and android.yml without quick (full run).
     for (const file of ["ios.yml", "android.yml"]) expect([file, TARGETS.filter((t) => t.file === file).map((t) => t.inputs)]).toEqual([file, [undefined]]);
   });
 });
