@@ -802,7 +802,9 @@ export function botApprovalCheck(
         req.words = { act: `start ${start.name ?? "a coding agent"}${model}`, may: `start ${start.name ?? plainOf(start.backend)}`, labels, said,
           title: start.name === undefined ? "Start a coding agent?" : `Start ${start.name}?`,
           // What the bot says it is for; without that, the task itself stands under the sentence.
-          ...(describedAct(input.description) === undefined ? { does: `start ${start.name ?? "a coding agent"}${model.replace(/,$/, "")}`, acts: ["detail", "source"] } : { described: { text: input.description, it: true as const }, acts: ["source"] }),
+          ...(describedAct(input.description) === undefined ? { does: `start ${start.name ?? "a coding agent"}${model.replace(/,$/, "")}`, acts: ["detail", "source"] }
+            // (Its model and the key it uses are always in the sentence: the yes is for them too.)
+            : { described: { text: input.description, it: true as const, ...(model === "" ? {} : { runs: `It runs${model.replace(/,$/, "")}.` }) }, acts: ["source"] }),
         };
         startsOn(req, start.computer, ctx, opts.levelOf);
         // A card shows the whole task, so a task past what one holds is refused where a card would show it. Where none will
@@ -830,8 +832,8 @@ export function botApprovalCheck(
       ...(known.effect === undefined ? {} : { effect: known.effect }), ...(known.contained === true ? { contained: true } : {}),
     });
     if (known.ruleKey !== undefined) req.ruleKey = known.ruleKey;
-    // What a command or a call is for, in the asker's own words: the card's sentence, which says whose they are.
-    if (isBuiltinTool(tool, hostTools) && typeof input.description === "string") req.words = { ...req.words, described: { text: input.description } };
+    // What a command is for, in the asker's own words: the card's sentence, which says whose they are.
+    if (isBuiltinTool(tool, hostTools) && COMMAND_TOOLS.has(tool) && typeof input.description === "string") req.words = { ...req.words, described: { text: input.description } };
     if (known.what !== undefined) req.fields.what = { type: "code", code: plainOf(known.what) };
     if (known.act !== undefined) req.words = { ...req.words, act: known.act, title: "Send a message?", does: "send this message to another session", acts: ["detail", "source"] };
     if (known.source !== undefined && req.fields.source === undefined) req.fields.source = { type: "rows", rows: known.source.map((r) => ({ label: r.label, value: plainOf(r.value.toWellFormed()).slice(0, 4000), ...(r.name === true ? { name: true as const } : {}) })) };

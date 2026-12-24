@@ -1044,19 +1044,20 @@ export class AgentManager {
 
   async start(req: AgentRequest): Promise<StartedAgent> {
     const started = await this.#madeBefore(req) ?? await this.#start(req, undefined, req.id);
-    if (req.caller.kind === "bot") this.#showIn(req.caller.session, req.backend, started);
+    if (req.caller.kind === "bot") this.#showIn(req.caller.session, req, started);
     return started;
   }
 
   /** The card of an agent a bot started, in the conversation that started it, once it is up. One that didn't come up leaves nothing there:
    *  its bot is told. */
-  #showIn(session: string, backend: string, started: StartedAgent): void {
+  #showIn(session: string, req: AgentRequest, started: StartedAgent): void {
     const show = (): void => {
       const v = this.#o.host.get(started.sessionId);
-      if (v === undefined) return;
-      const title = v.title?.trim();
+      const title = (v?.title ?? req.title)?.trim();
+      const folder = this.#o.tree.resolve(req.root);
+      const computer = v?.computer ?? req.computer ?? (folder.area === "home" ? folder.computer : this.#o.computer);
       try {
-        (this.#o.host as Partial<Pick<DurableSessionHost, "recordCore">>).recordCore?.(session, { type: "agent_opened", agent: v.id, backend, computer: v.computer, ...(title ? { title: title.slice(0, 200).toWellFormed() } : {}) });
+        (this.#o.host as Partial<Pick<DurableSessionHost, "recordCore">>).recordCore?.(session, { type: "agent_opened", agent: started.sessionId, backend: req.backend, computer, ...(title ? { title: title.slice(0, 200).toWellFormed() } : {}) });
       } catch { /* the conversation is gone */ }
     };
     if (started.up === undefined) show();

@@ -28,7 +28,8 @@ import { underWish, wantedBy, withWish, type Wish } from "../../src/approvals/wa
 import { pluginRegistryMethods } from "../../src/plugin-host/registry-methods";
 import type { OkCardBroker } from "../../src/registry/ok-cards";
 import { openPluginRegistry } from "../../src/registry/open";
-import { confirmChange } from "../../src/settings-list/bot-tools";
+import { changeSaid, confirmChange } from "../../src/settings-list/bot-tools";
+import { ACTION_ASKS } from "../../src/settings-list/change-words";
 import { verbs } from "../../src/approvals/verbs";
 import { nameInLine } from "../../src/approvals/title-name";
 import { OWN_BROWSER_WORDS } from "../../src/sessions/grants";
@@ -286,8 +287,30 @@ describe("a card in two lines: a short question, and who wants what", () => {
   });
   test("an agent it starts: what the bot wants of it, with its model in view; the whole task where the bot said nothing", async () => {
     const start = (input: Record<string, unknown>) => called("Agent", input, { hostTools: () => ["Agent"], agentStart: async () => ({ kind: "card", backend: "opencode", name: "OpenCode", model: { id: "acme/nova-ember-2" }, text: "Write a poem about pasta." }) }) as unknown as Promise<Card>;
-    expect((await start({ description: "Write a poem about pasta" })).say).toMatchObject({ title: "Start OpenCode?", line: "Cook wants it to write a poem about pasta.", acts: ["command"], words: "The sentence is Cook's own description." });
+    expect((await start({ description: "Write a poem about pasta" })).say).toMatchObject({ title: "Start OpenCode?", line: "Cook wants it to write a poem about pasta. It runs with acme/nova-ember-2.", acts: ["command"], words: "The first sentence is Cook's own description." });
     expect((await start({})).say).toMatchObject({ line: "Cook wants to start OpenCode with acme/nova-ember-2.", acts: ["command", "detail"] });
+    // The model and the key by their plain names, which no field repeats: the engine says them after the bot's sentence.
+    const named = called("Agent", { description: "Write a poem about pasta" }, { hostTools: () => ["Agent"], agentStart: async () => ({ kind: "card", backend: "moss-code", name: "MOSS Code", model: { id: "acme/nova-ember-2", name: "Nova Ember 2", key: { provider: "acme", name: "Acme" } }, text: "Write a poem about pasta." }) }) as unknown as Promise<Card>;
+    expect((await named).say).toMatchObject({ line: "Cook wants it to write a poem about pasta. It runs with Nova Ember 2, with your Acme key.", words: "The first sentence is Cook's own description." });
+  });
+  test("every question our own settings card asks has a short one, a sentence and a yes that is an act", () => {
+    const asks = Object.values(ACTION_ASKS).flatMap((a) => typeof a === "function" ? [{}, { pinned: true }, { order: 1 }, { text: null }, { note: "x" }, { enabled: true }, { permission: "allow" }, { permission: "deny" }, { muted: true }, { on: true }].map((p) => a(p)) : a === "reads" || a === "engine" ? [] : [a]);
+    for (const title of new Set([...asks, "Change this setting?", "Remove this key?", "Raise the approval level?", "Connect this browser?", "Always allow this app?", "Remove this read restriction?", "Delete this saved secret?", "Use this saved secret?"])) {
+      const { words, yes } = changeSaid(title);
+      expect([title, words.title]).toEqual([title, expect.stringMatching(/^\p{Lu}\S*( \S+){1,4}\?$/u)]);
+      expect([title, yes]).toEqual([title, expect.stringMatching(/^(Make|Change|Archive|Bring back|Pin|Unpin|Sign out|Run|Remove|Turn on|Turn off|Stop|Allow|Never allow|Ask first|Start|Add|Take back|Renew|Show|Rename|Mute|Keep them out|Raise|Connect|Delete|Use)$/)]);
+      expect(words.does).toMatch(/^\p{Ll}[^?]*$/u);
+    }
+  });
+  test("the cards this file builds by hand say what their source says", () => {
+    const words: Record<string, readonly string[]> = {
+      "bots/provider-consent.ts": ["Use your key?", "use the model its plugin chose, with your key"], "routines/engine.ts": ["Let a routine do more?", "fully automatic"], "plugin-host/api/settings.ts": ["Change where it sends?"],
+      "runtime-sdk/plugin-auth.ts": ["Sign out of a plugin?"], "plugin-host/registry-methods.ts": ["Update a plugin?", "Remove a plugin index?", "remove this index. The plugins from it get no more updates"], "settings-list/secrets-tool.ts": ["Send a saved secret?"],
+    };
+    for (const [site, said] of Object.entries(words)) for (const w of said) {
+      expect([site, w, readFileSync(join(SRC, site), "utf8").includes(w)]).toEqual([site, w, true]);
+      expect([w, file().engine.some((e) => e.site === site && `${(e.card as unknown as Card).say!.title} ${(e.card as unknown as Card).say!.line}`.includes(w))]).toEqual([w, true]);
+    }
   });
 });
 
