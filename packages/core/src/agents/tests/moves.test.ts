@@ -40,6 +40,7 @@ import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
 import { MOSS_CODE_ID } from "../moss-code/backend";
 import { composerOffersMethods } from "../../sessions/composer-offers";
 import { sessionSearch } from "../../sessions/search-rpc";
+import { proposalMethods, SessionProposals } from "../../sessions/proposals";
 import { wireSessionWork } from "../../sessions/work/rpc";
 import { doored } from "../../links/tests/doored";
 import { sessionDeliveryCheck } from "../../links/bot-relay";
@@ -147,6 +148,8 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
       view: (id) => host.get(id), heldHere: (v) => host.keptHere(v.id), botModel: () => undefined, commands: () => [], filesOpen: true, phoneMay: () => true,
       models: async () => ({ models: [{ id: `${w.computer}/model`, name: `${w.computer}'s model`, efforts: [], signedIn: true }] as never, default: `${w.computer}/model` }),
     }));
+    const proposals = new SessionProposals({ host: () => host, start: ({ title, ...rest }, task) => starts["agent.start"]!({ ...rest, prompt: task }, { caller: { kind: "user", client: "app" }, named: title === undefined ? {} : { title } }) as Promise<{ session: string }> });
+    Object.assign(methods, proposalMethods(proposals, () => true));
     /** This computer's read rules: nothing in `Diary`. */
     const refusal = async (_id: string, real: string) => (real.includes("Diary") ? "that file is one the person's read rules keep this session from reading" : undefined);
     const told: KeptTold = new KeptTold({ host, up: () => (transport.links().some((l) => l.peer === peer && l.up) ? [named(peer).computer] : []), tell: (c, sessions) => place.ask(c, "session.told", { sessions }) });
@@ -205,7 +208,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const call = (method: string, params: unknown) => starts[method]!(params, { caller: { kind: "user", client: "app" } }) as Promise<any>;
     const offs = [place.mount(), transport.watch((v) => { if (v.up) { moves.up(named(peer).computer); there.up(named(peer).computer); void lists.up(named(peer).computer).then(() => told.up(named(peer).computer)); } }), () => lists.close(), () => told.close(), () => moves.close(), () => sync.close(), () => place.close()];
     closers.push(() => { for (const off of offs) off(); });
-    return { host, moves, place, syncOf, call, starts, methods, press, questions, stopSync: () => sync.close() };
+    return { host, moves, place, syncOf, call, proposals, starts, methods, press, questions, stopSync: () => sync.close() };
   };
   const a = side(p.a, STUDIO, LAPTOP);
   const b = side(p.b, LAPTOP, STUDIO);
@@ -763,6 +766,24 @@ describe("a session on another environment", () => {
       expect(inputs(w.host, id)).toHaveLength(3);
     });
   }
+
+  test("a session proposed on Laptop is seen on both, and pressed on both at once it is started there, once; the record says so on both", async () => {
+    const w = world({ b: [[{ say: "Ready." }]] });
+    const { session: id } = await w.call("agent.start", { ...LAPTOPS, prompt: "Begin" });
+    await idle(w, id, 1, w.there.host);
+    w.there.proposals.propose(id, { backend: "fake", computer: "Laptop", root: "home/Laptop/project1", title: "Tests" }, "Write the tests.");
+    const seen = (host: DurableSessionHost) => projectRecords(host.history(id), { kind: "coding" } as never).filter((e) => (e as { type: string }).type === "session_proposal") as unknown as { state: string; proposal: string; task?: string; session?: string }[];
+    await waitFor(() => seen(w.host).length === 1, "the proposal on Studio");
+    expect(seen(w.host)[0]).toMatchObject({ state: "open", task: "Write the tests." });
+    const params = { id, proposal: seen(w.host)[0]!.proposal, start: true };
+    const [a, b] = await Promise.all([w.press("session.answerProposal", params), w.there.press("session.answerProposal", params)]) as { session: string }[];
+    expect(b).toEqual(a!);
+    expect(w.there.host.get(a!.session)).toMatchObject({ title: "Tests", computer: "Laptop", startedBy: { kind: "user" } });
+    expect(w.there.host.list().filter((v) => v.title === "Tests")).toHaveLength(1);
+    expect(inputs(w.there.host, a!.session)).toMatchObject([{ from: "user", text: "Write the tests." }]);
+    await waitFor(() => seen(w.host).length === 2, "what became of it on Studio");
+    for (const host of [w.host, w.there.host]) expect(seen(host).at(-1)).toMatchObject({ state: "started", session: a!.session });
+  });
 
   test("an agent's start is not made where it is judged no, in the whole home, in no folder of the tree, and on a MOSS too old to keep one; it is told why", async () => {
     for (const [input, why, no] of [
