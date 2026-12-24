@@ -131,7 +131,7 @@ struct CodeHome: View {
                             await finish(id)
                         }
                     } label: {
-                        MossGlyph(.upCircle, size: 36).frame(width: 44, height: 44).contentShape(.rect)
+                        CodeSendGlyph()
                     }
                     .accessibilityLabel("Start and send")
                     .disabled(!model.canStart || model.pendingID != nil || model.firstMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

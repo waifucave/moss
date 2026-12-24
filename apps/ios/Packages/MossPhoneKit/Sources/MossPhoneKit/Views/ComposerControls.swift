@@ -143,6 +143,25 @@ struct ModelEffortLabel: View {
     }
 }
 
+/// MOSS Code's Send, in a session and where one begins: the person's own colour, its arrow black or white, whichever reads on it.
+struct CodeSendGlyph: View {
+    @Environment(\.personalShard) private var design
+    static let size: CGFloat = 32
+    var body: some View {
+        let fill = ShardLibrary.shared.accent(for: design)
+        Circle().fill(fill).frame(width: Self.size, height: Self.size)
+            .overlay { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize, weight: 1.2).foregroundStyle(Self.arrow(on: UIColor(fill))) }
+            .dynamicTypeSize(...ComposerMetrics.iconCap)
+            .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
+    }
+    /// White while it stands 3 to 1 against the disc, as a drawing must; else black.
+    nonisolated static func arrow(on fill: UIColor) -> Color {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        fill.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return 1.05 / (PersonColour.luminance([r, g, b]) + 0.05) >= 3 ? .white : .black
+    }
+}
+
 /// The shield uses the shard seam for levels that allow edits without asking.
 struct PermissionButton: View {
     @Environment(\.personalShard) private var design

@@ -57,6 +57,11 @@ final class CodeLookTests: XCTestCase {
         XCTAssertEqual(more.width, 17.7, accuracy: 0.8)
     }
 
+    func testSendsArrowReadsOnThePersonsColour() {
+        XCTAssertEqual(CodeSendGlyph.arrow(on: UIColor(red: 0.93, green: 0.43, blue: 0.18, alpha: 1)), .white)
+        XCTAssertEqual(CodeSendGlyph.arrow(on: UIColor(red: 0.96, green: 0.83, blue: 0.37, alpha: 1)), .black)
+    }
+
     func testAMenusIconsAreAsTallAsItsWords() throws {
         for icon: MossIcon in [.edit, .copy, .archive, .gear] {
             let box = try ink(icon.template(side: CodeMark.menuSide, scale: 3))

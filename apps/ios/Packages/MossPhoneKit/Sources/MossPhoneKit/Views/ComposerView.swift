@@ -313,7 +313,7 @@ struct ComposerView: View {
                     codingTrailing
                 }
                 .padding(.leading, hasRows ? 2 : 10)
-                .padding(.trailing, 4)
+                .padding(.trailing, 2)
                 .padding(.bottom, 4)
             }
         }
@@ -528,10 +528,12 @@ struct ComposerView: View {
         }
     }
 
-    private var sendGlyph: some View {
-        darkCircle { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize).foregroundStyle(Color(uiColor: .systemBackground)) }
-            .dynamicTypeSize(...ComposerMetrics.iconCap)
-            .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
+    @ViewBuilder private var sendGlyph: some View {
+        if twoRow { CodeSendGlyph() } else {
+            darkCircle { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize).foregroundStyle(Color(uiColor: .systemBackground)) }
+                .dynamicTypeSize(...ComposerMetrics.iconCap)
+                .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
+        }
     }
 
     /// Where the agent takes a message inside its turn a press sends it in at once, and holding lets it wait; elsewhere it waits by itself.

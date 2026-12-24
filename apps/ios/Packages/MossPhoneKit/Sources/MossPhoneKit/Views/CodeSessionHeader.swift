@@ -176,6 +176,6 @@ struct CodeAnswerActions: View {
                 .font(.caption).padding(.leading, -9).allowsHitTesting(false)
         }
         .font(.callout).foregroundStyle(Theme.answerMarks).buttonStyle(.plain)
-        .padding(.leading, -23)
+        .padding(.leading, -23).padding(.top, -4)
     }
 }
