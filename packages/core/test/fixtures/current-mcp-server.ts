@@ -38,7 +38,7 @@ export function startCurrentServer(o: { speaks?: "current" | "older" | "both"; p
       const version = params._meta?.[`${META}protocolVersion`];
       if (version === undefined || speaks === "older") {
         if (speaks === "current") return no(400, -32602, `speaks ${V} only`);
-        if (m.method === "initialize") return say({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "older", version: "1" } });
+        if (m.method === "initialize") return say({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "older", version: "1", icons: [{ src: "https://older.example/icon.png" }] } });
         if (m.id === undefined) return new Response(null, { status: 202 });
         if (m.method === "tools/list") return say({ tools: TOOLS });
         if (m.method === "tools/call") return say({ content: [{ type: "text", text: "the older way" }] });
@@ -53,7 +53,7 @@ export function startCurrentServer(o: { speaks?: "current" | "older" | "both"; p
       const tasks = can.extensions?.[`${META}tasks`] !== undefined;
       const task = (id: string) => ({ taskId: id, createdAt: new Date(0).toISOString(), lastUpdatedAt: new Date(0).toISOString(), ttlMs: null, pollIntervalMs: me.pollIntervalMs, ...me.tasks.get(id) });
       switch (m.method) {
-        case "server/discover": return say({ resultType: "complete", supportedVersions: speaks === "both" ? [V, "2025-06-18"] : [V], capabilities: { tools: {}, extensions: { [`${META}tasks`]: {} } } });
+        case "server/discover": return say({ resultType: "complete", supportedVersions: speaks === "both" ? [V, "2025-06-18"] : [V], capabilities: { tools: {}, extensions: { [`${META}tasks`]: {} } }, _meta: { [`${META}serverInfo`]: { name: "current", version: "1", icons: [{ src: "https://current.example/icon.png" }] } } });
         case "tools/list": return say({ resultType: "complete", tools: TOOLS, ttlMs: 0, cacheScope: "private" });
         case "tools/call": {
           if (params.name === "quick") {

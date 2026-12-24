@@ -271,8 +271,8 @@
   border-radius: var(--moss-radius-medium);
 }
 
-/* The kind of step is in its words; its drawing, and where it ran, show in the opened run. */
-.cl-conv__column .cl-conv-tools__summary > .cl-conv-tools__icon,
+/* The kind of step is in its words; its drawing, and where it ran, show in the opened run. A connector's own picture says whose step it is, so it stays. */
+.cl-conv__column .cl-conv-tools__summary > .cl-conv-tools__icon:not([data-own]),
 .cl-conv__column .cl-conv-tools:not([data-open]) .cl-conv-tools__computer {
   display: none;
 }
@@ -462,7 +462,7 @@ button.cl-conv-working__beside:hover {
   font-weight: var(--moss-font-weight-regular);
 }
 
-.cl-conv__column .cl-conv-call__head > .cl-conv-call__toggle > :is(.cl-conv-call__icon, .cl-conv-status:not([data-status="waiting"], [data-status="interrupted"])) {
+.cl-conv__column .cl-conv-call__head > .cl-conv-call__toggle > :is(.cl-conv-call__icon:not([data-own]), .cl-conv-status:not([data-status="waiting"], [data-status="interrupted"])) {
   display: none;
 }
 

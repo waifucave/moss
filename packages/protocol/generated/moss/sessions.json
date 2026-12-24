@@ -5762,6 +5762,19 @@
                 "off": {
                   "type": "boolean",
                   "const": true
+                },
+                "icon": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "servers": {
+                  "maxItems": 32,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
                 }
               },
               "required": [

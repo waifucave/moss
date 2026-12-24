@@ -18,6 +18,7 @@
 // forward from the session's start, a page at a time by its `cursor`, so an old session opens at its start and the
 // next page comes as the reader nears the end (the view's `onLoadLater`), until the whole session is shown.
 import { S } from "./strings";
+import { isConnectorTool } from "./tool-phrases";
 import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { failureEndWhenIdle } from "@waifucave/moss-plugin-sdk/session-words";
@@ -496,6 +497,21 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     [cardsKey],
   );
   const { items, turn, came } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session, waitingAbove: props.sessionKind === "coding" }), [events, cardEvents, names, nameOf, props.sessionKind]);
+  // The connectors' own pictures, for their steps: asked once the session has a step of one, and again when the connectors changed.
+  const usesConnector = !archived && code && items.some((i) => i.kind === "tool" && isConnectorTool(i.call.name));
+  const [connectors, setConnectors] = useState<{ session: string; pictures: Readonly<Record<string, string>> } | undefined>(undefined);
+  useEffect(() => {
+    if (core === undefined || !usesConnector) return;
+    let live = true;
+    const read = () => void core.call("session.connectors", { id: props.session }).then((r) => {
+      if (!live) return;
+      const pictures = Object.fromEntries(((r as { items?: { plugin: string; icon?: true; servers?: string[] }[] }).items ?? []).flatMap((c) => (c.icon === true ? (c.servers ?? []).map((s) => [s, `/_icon/${encodeURIComponent(c.plugin)}`] as const) : [])));
+      setConnectors((was) => (was?.session === props.session && JSON.stringify(was.pictures) === JSON.stringify(pictures) ? was : { session: props.session, pictures }));
+    }, () => undefined);
+    read();
+    const off = core.on("moss.settings.invalidate", read);
+    return () => { live = false; off(); };
+  }, [core, usesConnector, props.session]);
   // How far the person has seen this session, on any device (`SessionView.seen`): once both it and the session's end are here. The bots' conversations have a look of their own.
   const onSeen = useCallback((upTo: number) => void core?.call("session.read", { id: props.session, upTo }).catch(() => undefined), [core, props.session]);
   const fresh = useMemo<Fresh | undefined>(
@@ -580,6 +596,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         onBackAtEnd={backAtEnd}
         {...(goTo !== undefined ? { goTo } : {})}
         {...(kindOf?.session === props.session && kindOf.computer !== undefined ? { environment: kindOf.computer } : {})}
+        {...(connectors?.session === props.session ? { connectors: connectors.pictures } : {})}
         loaded={loadedFor === props.session}
         {...(leads ? { members } : {})}
         {...(props.opening !== undefined ? { opening: props.opening } : {})}

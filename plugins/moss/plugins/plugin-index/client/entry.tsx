@@ -4,10 +4,10 @@
 // OK, a sealed card the core raises; the page says the plugin waits on it. Opened from a placeholder, `params.spot`
 // and `params.key` say what the user is looking for, and the first search is for the key.
 import { useCore, useKept } from "@waifucave/moss-plugin-sdk/ui";
-import { type TypedCore, typedCore } from "./core-answers";
+import { type CoreAnswers, type TypedCore, typedCore } from "./core-answers";
 import type { IndexEntryView, IndexView, PluginDetail, PluginSummary } from "@waifucave/moss-plugin-sdk";
 import { plain } from "./local";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Add } from "./Add";
 import { WithMenu } from "./controls";
 import { IconBack, IconMore } from "./icons";
@@ -16,7 +16,7 @@ import { AddMenu, Detail, Installed } from "./Installed";
 import { Indexes, Updates } from "./Manage";
 import { PluginIndex } from "./PluginIndex";
 import { S } from "./strings";
-import type { AddedSignIn, AddPart, AddSource, AddWay, DetailSetting, DevRow, GrantRow, DetailStatus, IndexResult, IndexRow, InstalledPlugin, InstallState, PickKind, PluginDetailView, PluginsTab, SettingControl, UpdateRow } from "./types";
+import type { AddedSignIn, AddPart, AddSource, AddWay, DetailSetting, DevRow, GrantRow, DetailStatus, IndexResult, IndexRow, InstalledPlugin, InstallState, PickKind, PluginDetailView, PluginsTab, PopularPlugin, SettingControl, UpdateRow } from "./types";
 
 export interface PluginIndexEntryProps {
   route?: string;
@@ -325,13 +325,25 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   const [devPicked, setDevPicked] = useKept<{ token: string; name: string } | undefined>(`plugins.devPicked:${place}`, undefined);
   const [adultConfirmed, setAdultConfirmed] = useState<boolean | undefined>(undefined);
 
+  // The connectors MOSS knows by itself, each with the plugin it is added as; and those connected here, whose sign-in the page offers once their
+  // maker asks for it. A list this core doesn't have is no list, never an error.
+  const [known, setKnown] = useState<CoreAnswers["plugin.connector.list"]["connectors"]>([]);
+  const [connected, setConnected] = useKept<string[]>("plugins.connected", () => []);
+  const [connecting, setConnecting] = useState<Record<string, "asking" | "sent">>({});
+  const [connectFailed, setConnectFailed] = useState<Record<string, string>>({});
+  /** The OK card of each "Connect" pressed here: what its yes couldn't do is said at that connector. */
+  const pressedCards = useRef(new Map<string, string>());
+  const [signIns, setSignIns] = useState<Record<string, { index: number; state: string }>>({});
+
   // What is installed: `plugin.list` alone, never a call per plugin.
   useEffect(() => {
     if (!core) return;
     let live = true;
-    void Promise.all([core.call("plugin.list", {}), core.call("plugin.ui", {}).catch(() => ({ plugins: [] }))]).then(
-      ([r, ui]) => {
+    void Promise.all([core.call("plugin.list", {}), core.call("plugin.ui", {}).catch(() => ({ plugins: [] })), core.call("plugin.connector.list", {}).catch(() => ({ connectors: [] }))]).then(
+      ([r, ui, connectors]) => {
         if (!live) return;
+        setKnown(connectors.connectors);
+        setConnecting((all) => Object.fromEntries(Object.entries(all).filter(([, step]) => step === "asking")));
         const next: Record<string, string> = {};
         for (const v of ui.plugins) if (typeof (v as { icon?: unknown }).icon === "string") next[v.pluginId] = (v as { icon: string }).icon;
         setIcons(next);
@@ -344,6 +356,17 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
       live = false;
     };
   }, [core, revision]);
+
+  // The sign-ins of those connected here, and of no other.
+  useEffect(() => {
+    if (!core || tab !== "installed" || connected.length === 0) return;
+    let live = true;
+    void Promise.all(connected.map((of) => core.call("plugin.auth.list", { id: of }).then((r) => {
+      const a = r.auth.find((x) => x.method === "oauth-pkce");
+      return a === undefined ? [] : [[of, { index: a.index, state: a.state }] as const];
+    }, () => []))).then((all) => { if (live) setSignIns(Object.fromEntries(all.flat())); });
+    return () => { live = false; };
+  }, [core, tab, connected, revision]);
 
   // The one opened: its record, settings, sign-ins and log (each may be refused: what's there is shown).
   useEffect(() => {
@@ -437,7 +460,9 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
       if (note === undefined) return;
       const shown: DetailStatus = { tone: "danger", text: note };
       const change = String(e.change ?? "");
-      if (change === "plugin-update") setUpdateStatus(shown);
+      const connector = pressedCards.current.get(String(e.card ?? ""));
+      if (connector !== undefined) setConnectFailed((all) => ({ ...all, [connector]: S.failed(note) }));
+      else if (change === "plugin-update") setUpdateStatus(shown);
       else if (change === "plugin-index-remove") setIndexStatus(shown);
       else if (change === "dev-folder") {
         setAddStatus(shown);
@@ -484,6 +509,42 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
       (done) => setInstalls((s) => ({ ...s, [r.id]: done.state === "found" ? "waiting" : "installed" })),
       () => setInstalls((s) => ({ ...s, [r.id]: "failed" })),
     );
+  };
+
+  const popular = known.map((c): PopularPlugin => {
+    const plugin = c.plugin;
+    const row = plugin === undefined ? undefined : installed?.find((p) => p.id === plugin);
+    const at = row?.state;
+    const sign = plugin === undefined ? undefined : signIns[plugin]?.state;
+    const step = connecting[c.id] !== undefined ? "asking" : plugin === undefined ? undefined : at === "found" ? "ok"
+      : sign === undefined || sign === "signed-in" || at !== "running" ? "added" : sign === "refreshing" ? "signing-in" : "sign-in";
+    return {
+      id: c.id, name: c.name, about: c.about, site: new URL(c.address).host,
+      ...(c.limit !== undefined ? { limit: c.limit } : {}), ...(plugin !== undefined ? { plugin } : {}), ...(typeof row?.icon === "object" ? { icon: row.icon.url } : {}), ...(step !== undefined ? { step } : {}),
+      ...(connectFailed[c.id] !== undefined ? { failed: connectFailed[c.id]! } : {}),
+    };
+  });
+  /** A press on one: what went wrong the last time goes, and what goes wrong now stands there. */
+  const onKnown = (id: string, run: () => Promise<unknown>, after?: () => void) => {
+    const say = (text?: string) => setConnectFailed(({ [id]: _, ...others }) => (text === undefined ? others : { ...others, [id]: S.failed(text) }));
+    say();
+    run().then(undefined, (err: unknown) => { after?.(); say(why(err)); }).then(() => setRevision((n) => n + 1));
+  };
+  const connect = (id: string) => {
+    const c = known.find((x) => x.id === id);
+    if (!core || c === undefined) return;
+    const step = (to?: "asking" | "sent") => setConnecting(({ [id]: _, ...others }) => (to === undefined ? others : { ...others, [id]: to }));
+    step("asking");
+    onKnown(id, () => core.call("plugin.install", { source: { from: "wrap", kind: "mcp-url", value: c.address }, ...(c.access === "sign-in" ? { connect: true } : {}) }).then((r) => {
+      if (r.card !== undefined) pressedCards.current.set(r.card, id);
+      setConnected((all) => [...all.filter((x) => x !== r.id), r.id]);
+      step("sent");
+    }), step);
+  };
+  const signInTo = (id: string) => {
+    const plugin = known.find((x) => x.id === id)?.plugin;
+    const at = plugin === undefined ? undefined : signIns[plugin];
+    if (core && at !== undefined) onKnown(id, () => core.call("plugin.auth.signIn", { id: plugin, index: at.index }));
   };
 
   // The Updates tab: what is newer (a read), each with why; Apply one at a time; Hold back (a pin).
@@ -719,6 +780,9 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
               onAppParts={(pid, on) => act(() => core!.call("plugin.setEnabled", { id: pid, enabled: on, part: "app" }))}
               onRemove={(pid) => act(() => core!.call("plugin.remove", { id: pid }), S.removeAsked)}
               onAdd={addFrom}
+              popular={popular}
+              onConnect={connect}
+              onSignIn={signInTo}
               {...(status ? { status } : {})}
             />
           ) : tab === "updates" ? (

@@ -2351,6 +2351,96 @@
         "additionalProperties": false
       }
     },
+    "plugin.connector.list": {
+      "doc": "The connectors MOSS knows by itself, the makers' own MCP servers on the web, in the order they are shown. Reading it connects nothing: one is added with `plugin.install`, `{ from: \"wrap\", kind: \"mcp-url\", value: address }`.",
+      "owner": "B",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "connectors": {
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "address": {
+                  "type": "string",
+                  "maxLength": 500,
+                  "format": "uri"
+                },
+                "about": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "access": {
+                  "type": "string",
+                  "enum": [
+                    "sign-in",
+                    "key",
+                    "none"
+                  ]
+                },
+                "limit": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "docs": {
+                  "type": "string",
+                  "maxLength": 500,
+                  "format": "uri"
+                },
+                "read": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                },
+                "plugin": {
+                  "type": "string",
+                  "maxLength": 81,
+                  "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "address",
+                "about",
+                "access",
+                "docs",
+                "read"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "connectors"
+        ],
+        "additionalProperties": false
+      }
+    },
     "plugin.install": {
       "doc": "Downloads or wraps a plugin into the plugins folder, where it is found: its OK is a sealed card, whoever installed it.",
       "owner": "B",
@@ -2466,6 +2556,10 @@
                 ]
               }
             ]
+          },
+          "connect": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -7115,7 +7209,7 @@
       }
     },
     "plugin_card_note": {
-      "doc": "A yes on a plugin change card (a removal, an update, an index, a development folder) couldn't do what the card asked: why, for that card. A layer gets it only with `plugins.watch` (the Plugins page).",
+      "doc": "A yes on a plugin change card (a removal, an update, an index, a development folder, a connector whose sign-in follows) couldn't do what the card asked: why, for that card. A layer gets it only with `plugins.watch` (the Plugins page).",
       "owner": "B",
       "scope": "core",
       "roles": [

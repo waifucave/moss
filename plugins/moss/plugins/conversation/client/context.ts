@@ -37,6 +37,8 @@ export interface MessageContext {
   pinned?: ReadonlySet<number>;
   /** The environment this session runs on: a step says where it ran only when that was another one. */
   environment?: string;
+  /** The connectors with a picture of their own, by the name their tools go by (`mcp__<name>__…`): where the app serves it. */
+  connectors?: Readonly<Record<string, string>>;
   /** Every step stands open at first (the view "all"). */
   stepsOpen?: boolean;
   /** Which replies a new session can go on from: any that is finished (`before`: the message the running turn answers), or the last alone (`only`). */

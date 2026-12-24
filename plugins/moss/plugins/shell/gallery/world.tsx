@@ -46,7 +46,7 @@ import { CHAT_FILES, FILES as LIBRARY_FILES, NOW as LIBRARY_NOW, previewOf as li
 import { SESSION as SESSION_COLUMN, TASK_INSIDE, TASKS } from "../../panel/gallery/fixtures";
 import pluginIndexManifest from "../../plugin-index/moss.json";
 import * as pluginIndexClient from "../../plugin-index/client/index";
-import { ENTRIES as INDEX_ENTRIES, INDEXES } from "../../plugin-index/gallery/fixtures";
+import { CONNECTORS, ENTRIES as INDEX_ENTRIES, INDEXES } from "../../plugin-index/gallery/fixtures";
 import settingsManifest from "../../settings/moss.json";
 import * as settingsClient from "../../settings/client/index";
 import { LOG_LINES, VALUES as SETTINGS } from "../../settings/gallery/fixtures";
@@ -385,6 +385,7 @@ const coreHandlers: Handlers = {
       : [],
   }; },
   "plugin.index.list": () => ({ indexes: INDEXES }),
+  "plugin.connector.list": () => ({ connectors: CONNECTORS }),
   "plugin.index.search": ({ query }) => ({ entries: INDEX_ENTRIES.filter((e) => !query || `${e.id} ${e.name ?? ""} ${e.description ?? ""}`.toLowerCase().includes(query.toLowerCase())) }),
   "plugin.install": ({ source }) => ({ id: source.from === "index" ? source.id : "local", state: "found" }),
   "ui.settings": () => ({ picks: [], lists: [], language: "en-US", globalTheme: "moss/base-theme#base" }),
