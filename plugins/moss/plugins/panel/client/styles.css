@@ -276,6 +276,11 @@ button.cl-session__row[aria-current="true"] {
   font-size: 10px;
 }
 
+.cl-session__tile[data-picture] {
+  background: none;
+  object-fit: contain;
+}
+
 /* The changes row: the name and its counts, then Create PR. When the card is too narrow for both, the button moves under the name
    rather than running past the card's padding. */
 .cl-session__push {
@@ -620,7 +625,7 @@ button.cl-session__row[aria-current="true"] {
 .cl-tasks__row {
   display: flex;
   align-items: center;
-  min-height: 42px;
+  min-height: 44px;
   padding-right: 6px;
   border-radius: var(--moss-radius-large);
 }
@@ -639,7 +644,7 @@ button.cl-session__row[aria-current="true"] {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  min-height: 42px;
+  min-height: 44px;
   padding: 4px 6px 4px 12px;
   border: none;
   border-radius: var(--moss-radius-large);

@@ -288,6 +288,15 @@ describe("lane start", () => {
     expect(lane(["start", "--from", "try-31"]).code).toBe(2);
   });
 
+  test("--only macos starts the macOS job alone, for the core's test files --units names", () => {
+    fixtures({});
+    sh(["git", "push", "-q", "-f", "origin", "HEAD:refs/heads/lane/x"], repo);
+    writeFileSync(join(dir, "gh.log"), "");
+    writeFileSync(join(fixDir, "runlist.json"), "[]");
+    expect(lane(["start", "--only", "macos", "--units", "packages/core/test/platform/keychain.darwin.test.ts"]).code).toBe(0);
+    expect(readFileSync(join(dir, "gh.log"), "utf8")).toContain("workflow run ci.yml --ref lane/x -f only=macos -f scope=all -f units=packages/core/test/platform/keychain.darwin.test.ts");
+  });
+
   test("the usage names the own run as the default, the other scopes, and that the phone apps have workflows of their own", () => {
     const r = lane([]);
     expect(r.code).toBe(2);
@@ -430,17 +439,29 @@ describe("lane gate", () => {
     writeFileSync(join(fixDir, "annotations.json"), JSON.stringify(anns));
   };
 
-  test("a red full run of the integration branch is said before every landing, with the merges since the last green one; a green one says how old it is", () => {
-    const FULL = { title: "CI · all · all" };
+  // One gate to a row: each asks git and the change planner for real, which is most of a row's time.
+  const FULL = { title: "CI · all · all" };
+  const integrationTip = () => sh(["git", "rev-parse", "origin/lane-int/moss"], repo);
+
+  test("a red full run of the integration branch is said before every landing, with the merges since the last green one", () => {
     fx({ conclusion: "success" });
-    const tip = sh(["git", "rev-parse", "origin/lane-int/moss"], repo);
+    const tip = integrationTip();
     put([run(100, gsha, "completed", "success"), run(50, tip, "completed", "failure", FULL), run(40, base, "completed", "success", FULL), run(51, tip, "completed", "cancelled", FULL)]);
     const red = gate();
     expect(red.code).toBe(0); // (said, not refused: whose red it is, is for whoever lands to judge)
     expect(red.out).toContain(`FULL RUN OF lane-int/moss IS RED: 50 on ${tip.slice(0, 10)}`);
     expect(red.out).toContain(`the merges since the last green one (40 on ${base.slice(0, 10)})`);
+  });
+
+  test("a green full run of the integration branch is said with the commit it ran on", () => {
+    fx({ conclusion: "success" });
+    const tip = integrationTip();
     put([run(100, gsha, "completed", "success"), run(50, tip, "completed", "success", FULL)]);
     expect(gate().out).toContain(`full run of lane-int/moss: green (50 on ${tip.slice(0, 10)}`);
+  });
+
+  test("no finished full run of the integration branch: the gate says none can be read", () => {
+    fx({ conclusion: "success" });
     put([run(100, gsha, "completed", "success")]);
     expect(gate().out).toContain("full run of lane-int/moss: none finished that can be read");
   });

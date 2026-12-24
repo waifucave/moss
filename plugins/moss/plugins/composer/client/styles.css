@@ -15,7 +15,7 @@
   width: 100%;
   max-width: calc(var(--cl-input-width, 768px) + 64px);
   margin: 0 auto;
-  padding: 0 var(--moss-space-xxl);
+  padding: 0 var(--cl-composer-edge, var(--moss-space-xxl)) var(--cl-composer-foot, 0px);
   color: var(--moss-composer-text);
   font-family: var(--moss-font-sans);
   font-size: var(--moss-font-size-body);
@@ -209,6 +209,11 @@
   cursor: default;
 }
 
+/* A background agent's box in the tasks: an arrow with no ground until there is something to send. */
+.cl-composer__send[data-rest]:disabled {
+  background: transparent;
+}
+
 /* Stop: a plain square, no ground. Never mistaken for Send. */
 .cl-composer__stop {
   display: inline-flex;
@@ -310,9 +315,9 @@
   position: relative;
   flex-direction: column;
   align-self: flex-end;
-  width: 380px;
+  width: 360px;
   max-width: 100%;
-  max-height: var(--cl-context-height, min(100vh - 170px, 760px));
+  max-height: min(var(--cl-context-height, 760px), var(--cl-menu-room, 100vh - 170px));
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--cl-menu-radius, var(--moss-radius-large));
   outline: none;
@@ -400,10 +405,14 @@
 /* A square of its colour in the bar, its name, its tokens, and its part of the whole. */
 .cl-composer__context-part {
   display: grid;
-  grid-template-columns: 11px 1fr auto 48px;
-  gap: 0 14px;
+  grid-template-columns: 10px 1fr auto 44px;
+  gap: 0 8px;
   align-items: center;
-  min-height: 25px;
+  min-height: 24px;
+}
+
+.cl-composer__context-part > :nth-child(2) {
+  padding-left: 6px;
 }
 
 .cl-composer__context-part > :nth-child(n + 3) {
@@ -416,8 +425,8 @@
 }
 
 .cl-composer__context-square {
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   border-radius: 3px;
 }
 
@@ -519,7 +528,7 @@
   grid-template-columns: 14px 1fr auto;
   gap: 0 11px;
   align-items: center;
-  min-height: 25px;
+  min-height: 24px;
   padding: 0;
   border: none;
   background: transparent;
@@ -727,8 +736,9 @@
   color: var(--moss-color-attention-text);
 }
 
-/* An open menu stands on the box, over the conversation: only its own rectangle covers anything, and nothing else moves (the look reference
-   of 2026-12-22). No menu is ever open while a card waits (Composer.tsx closes it and holds the pills), so none can lie over a sealed one. */
+/* An open menu stands over the word that opened it, partly over the box (MenuPlace.tsx says where): only its own rectangle covers anything, and
+   nothing else moves (the look reference of 2026-12-22). No menu is ever open while a card waits (Composer.tsx closes it and holds the pills),
+   so none can lie over a sealed one. */
 .cl-composer__menu-place {
   position: absolute;
   z-index: 1;
@@ -737,12 +747,38 @@
   left: var(--moss-space-xxl);
   display: flex;
   flex-direction: column;
-  padding-bottom: var(--moss-space-xs);
   pointer-events: none;
 }
 
-.cl-composer__menu-place > * {
+.cl-composer__menu-place > .cl-composer__context,
+.cl-composer__menu-place .cl-menu {
   pointer-events: auto;
+}
+
+/* As wide as its longest row, up to the widest of the owner's pictures; one with a field keeps its width while the list gets shorter. */
+.cl-composer__menu-place .cl-menus > .cl-menu {
+  flex: none;
+  width: max-content;
+  min-width: 154px;
+  max-width: min(386px, 100%);
+}
+
+.cl-composer__menu-place .cl-menus > .cl-menu[data-second],
+.cl-composer__menu-place .cl-menus[data-side="end"] > .cl-menu {
+  min-width: 278px;
+}
+
+.cl-composer__menu-place .cl-menus > .cl-menu:has(> .cl-menu__find) {
+  width: 320px;
+}
+
+.cl-composer__menu-place[data-onward] .cl-menus {
+  flex-direction: row;
+  align-self: flex-start;
+}
+
+.cl-composer__menu-place[data-onward] > .cl-composer__context {
+  align-self: flex-start;
 }
 
 /* The slash menu, over the whole composer without taking its presses: the first menu stands on the box with its left edge on the box's, the
@@ -1182,6 +1218,34 @@
   height: 63px;
   border-radius: 12px;
   object-fit: cover;
+}
+
+/* A part of a page the person pointed at: its picture small, its name, and under it the page. */
+.cl-composer__attachment[data-kind="part"] {
+  max-width: 280px;
+  padding-left: 6px;
+}
+.cl-composer__part {
+  flex: none;
+  width: 72px;
+  height: 49px;
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-hover);
+  object-fit: contain;
+}
+.cl-composer__part-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cl-composer__part-place {
+  overflow: hidden;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
 }
 
 .cl-composer__attachment-name {

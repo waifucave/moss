@@ -16,8 +16,8 @@ import {
  *  session didn't start), and a file of the person's message for a session whose agent runs there. */
 export const AGENT_PLACE_CALLS = ["agent.backends", "agent.options", "agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop", "worktree.make", "worktree.drop", "file.put", "picture.put",
   "move.look", "move.pack", "move.read", "move.same", "move.plan", "move.begin", "move.write", "move.place", "move.keep", "move.drop", "move.session", "move.take", "move.settle", "session.act", "session.told", "session.begin", "session.file", "session.made", "session.delete",
-  "projects.begin", "projects.get", "projects.states", "projects.follow", "projects.finish",
-  "coderoutines.list", "coderoutines.get", "coderoutines.do"] as const;
+  "projects.begin", "projects.get", "projects.states", "projects.finish",
+  "session.offer", "session.cards", "list.changed"] as const;
 export type AgentPlaceCall = (typeof AGENT_PLACE_CALLS)[number];
 
 /** What the account's deletion still has waifucave confirm (services/accounts PROTOCOL.md, "Deleting the account"). */
@@ -34,6 +34,8 @@ import { CommandApprovalNote, SESSION_WORK_CALLS, SESSION_WORK_BRANCHES_MAX, Ses
 export const ADD_CARD_WORDS_LEAD = "Check that these four words are the same on the other device's screen: ";
 /** The add card's rows: what the other device calls itself, what it says it is, and the computer it would join. */
 export const ADD_CARD_ROW_LABELS = { name: "The name it gives itself", kind: "What it says it is", joins: "It would join" } as const;
+/** What a device is, in the words every list of devices says it with (Settings, the phones): a card says it with the same. */
+export const deviceKindWords = (kind: string): string => (kind === "phone" ? "Phone" : kind === "browser" ? "Browser" : "Environment");
 /** The four words of an add card's `what` text, or `undefined` when the text is not the engine's own sentence with four words. */
 export function addCardWordsOf(what: unknown): readonly [string, string, string, string] | undefined {
   if (typeof what !== "string" || !what.startsWith(ADD_CARD_WORDS_LEAD)) return undefined;

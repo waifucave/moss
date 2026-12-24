@@ -44,6 +44,8 @@ interface CardBase {
   source?: CardSource;
   /** The computer the request runs on (what `approvals.watch` tells a plugin besides the id). */
   computer?: string;
+  /** The environment that takes its answer, while it can't be reached from here. */
+  away?: string;
   /** Epoch ms. */
   issuedAt?: number;
 }

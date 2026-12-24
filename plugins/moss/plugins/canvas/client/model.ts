@@ -8,6 +8,7 @@
 // * A small block per subagent row (`SessionView.subagents`), to its session's right. No one can message one.
 // * A line from each block's parent to it (`child`, `bot`). Lines between two main sessions (`peer`) come from links
 //   (links.ts), not from here.
+import { chatOf, oneOfEach } from "@waifucave/moss-plugin-sdk/chat-versions";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { botFaceLook, sessionShardState, type ShardAttention, type ShardMood } from "@waifucave/moss-plugin-sdk/ui";
 import { brandOf, metaLine, modelLabel, motionOf, statusLine, strongest, type BackendLook, type BotState, type Motion } from "./look";
@@ -144,9 +145,13 @@ export function buildModel(
       if (s.bot !== undefined) sessionBlock.set(s.id, botBlockId(s.bot));
     } else sessionBlock.set(s.id, s.id);
   }
+  // A chat has one block, whichever of its versions that is.
+  const own = oneOfEach(all.filter((s) => !isBotKind(s)));
+  const blockOf = new Map(own.map((s) => [chatOf(s), s.id]));
+  for (const s of all) if (s.chat?.version !== undefined || (s.chat !== undefined && blockOf.get(s.id) !== undefined)) sessionBlock.set(s.id, blockOf.get(chatOf(s))!);
 
   // Main blocks, oldest first.
-  const mains = all.filter((s) => !isBotKind(s)).sort((x, y) => x.startedAt - y.startedAt || x.id.localeCompare(y.id));
+  const mains = [...own].sort((x, y) => x.startedAt - y.startedAt || x.id.localeCompare(y.id));
   const parentOf = (s: SessionView): string | undefined => {
     const st = s.startedBy;
     if (st?.kind === "session") return sessionBlock.get(st.session);

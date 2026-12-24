@@ -19,6 +19,8 @@ export interface Thing {
   tags?: readonly string[];
   /** Put away: found when it is asked for, never offered first. */
   away?: true;
+  /** Another version of a chat, whose row stands for it: found only by words said in it. */
+  behind?: true;
 }
 
 /** What was said in a session (`session.search`). */
@@ -115,7 +117,8 @@ export interface Row<T extends Thing> { thing: T; said?: SaidHit }
 export interface Group<T extends Thing> { kind: FoundKind | "recent"; rows: Row<T>[] }
 
 /** The groups the window draws, the one with the best find first; with nothing typed the latest and what is done most, or, `narrowed` by a filter, all it keeps. `said` joins the sessions: one its title found keeps its row. */
-export function groupsOf<T extends Thing>(things: readonly T[], query: string, only: FoundKind | undefined, said: readonly SaidHit[] = [], narrowed = false): Group<T>[] {
+export function groupsOf<T extends Thing>(everything: readonly T[], query: string, only: FoundKind | undefined, said: readonly SaidHit[] = [], narrowed = false): Group<T>[] {
+  const things = everything.filter((t) => t.behind !== true);
   const typed = wordsOf(query).length > 0;
   if (!typed && only === undefined && !narrowed) {
     const latest = things.filter((t) => (t.kind === "session" || t.kind === "file") && t.away !== true).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, RECENTS);
@@ -131,8 +134,8 @@ export function groupsOf<T extends Thing>(things: readonly T[], query: string, o
     const rows: Row<T>[] = found.map((f) => ({ thing: f.thing }));
     if (kind === "session" && typed) {
       const have = new Set(rows.map((r) => r.thing.id));
-      const byId = new Map(all.map((t) => [t.id, t] as const));
-      for (const s of said) { const thing = byId.get(s.session); if (thing !== undefined && !have.has(s.session)) rows.push({ thing, said: s }); }
+      const byId = new Map(everything.filter((t) => t.kind === kind).map((t) => [t.id, t] as const));
+      for (const s of said) { const thing = byId.get(s.session); if (thing !== undefined && !have.has(s.session)) { have.add(s.session); rows.push({ thing, said: s }); } }
     }
     if (rows.length > 0) groups.push({ kind, rows: rows.slice(0, max), best: found[0]?.fit ?? 0.5 });
   }

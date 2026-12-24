@@ -19,7 +19,12 @@ import { TransportError, type CdpEvent, type CdpTransport, type TransportDownloa
 
 export const DOWNLOAD_START_DEFAULT_MS = 60_000;
 export const DOWNLOAD_TOTAL_MAX_MS = 10 * 60_000;
-const IO_CHUNK = 1024 * 1024;
+/** What one read asks for. The browser answers a lone `IO.read` only once all of it is there (or the file ends), so this is also how little has to
+ *  come for a slow download to be seen moving: a whole MiB took a slow line longer than any wait here. */
+const IO_CHUNK = 64 * 1024;
+/** How often a wait looks, and the most one look counts for: what came later than that is a machine that stood still (asleep, stopped), not a wait. */
+const LOOK_MS = 50;
+const LOOK_COUNTS_MAX_MS = 1_000;
 
 export interface CapturedFile {
   stagedPath: string;
@@ -217,7 +222,10 @@ export class FetchCapture {
     try {
       for (;;) {
         if (this.done) throw new AutomationFailure("Cancelled", "the download was cancelled");
-        const chunk = await this.driver.send<{ data?: unknown; base64Encoded?: unknown; eof?: unknown }>("IO.read", { handle, size: IO_CHUNK }, session);
+        // As long as it takes: whether it is too long is the wait's to say (`waitForCapture`), and then this one is left at once.
+        const read = this.driver.send<{ data?: unknown; base64Encoded?: unknown; eof?: unknown }>("IO.read", { handle, size: IO_CHUNK }, session, DOWNLOAD_TOTAL_MAX_MS);
+        read.catch(() => undefined);
+        const chunk = await Promise.race([read, this.result.then(() => ({}) as Awaited<typeof read>)]);
         this.lastProgress = (this.o.now ?? Date.now)();
         const data = typeof chunk.data === "string" ? chunk.data : "";
         const buf = chunk.base64Encoded === true ? Buffer.from(data, "base64") : Buffer.from(data, "utf8");
@@ -358,8 +366,10 @@ export async function waitForCapture(
   capture: { file: Promise<CapturedFile>; started: boolean; fail(e: Error): void; progressAt?(): number; held?(): boolean },
   o: { startMs: number; totalMs: number; signal: AbortSignal; now: () => number; nothing: () => string },
 ): Promise<CapturedFile> {
-  let t0 = o.now();
-  let last = t0;
+  let last = o.now();
+  /** The time waited, and how much of it nothing came in. */
+  let waited = 0, quiet = 0;
+  let seen = capture.progressAt?.();
   let timer: ReturnType<typeof setInterval> | undefined;
   const onAbort = (): void => capture.fail(new AutomationFailure("Cancelled", "the run was cancelled"));
   o.signal.addEventListener("abort", onAbort);
@@ -367,15 +377,19 @@ export async function waitForCapture(
   try {
     timer = setInterval(() => {
       const now = o.now();
-      // The floor is asking about the file's address (a card may be up): the clock stops while it does.
-      if (capture.held?.() === true) t0 += now - last;
+      const step = Math.min(now - last, LOOK_COUNTS_MAX_MS);
       last = now;
+      // The floor is asking about the file's address (a card may be up): the clock stops while it does.
       if (capture.held?.() === true) return;
-      if (!capture.started && now - t0 >= o.startMs) capture.fail(new AutomationFailure("WaitTimeout", o.nothing()));
-      else if (now - t0 >= o.totalMs) capture.fail(new AutomationFailure("WaitTimeout", `the download did not finish within ${Math.round(o.totalMs / 1000)} s`));
+      waited += step;
+      const at = capture.progressAt?.();
+      quiet = at === seen ? quiet + step : 0;
+      seen = at;
+      if (!capture.started && waited >= o.startMs) capture.fail(new AutomationFailure("WaitTimeout", o.nothing()));
+      else if (waited >= o.totalMs) capture.fail(new AutomationFailure("WaitTimeout", `the download did not finish within ${Math.round(o.totalMs / 1000)} s`));
       // Stalled: started, but no bytes for as long as a start may take (the progress of the capture that started).
-      else if (capture.started && capture.progressAt !== undefined && now - capture.progressAt() >= o.startMs) capture.fail(new AutomationFailure("WaitTimeout", "the download stalled — no bytes arrived for a while"));
-    }, 50);
+      else if (capture.started && at !== undefined && quiet >= o.startMs) capture.fail(new AutomationFailure("WaitTimeout", "the download stalled — no bytes arrived for a while"));
+    }, LOOK_MS);
     return await capture.file;
   } finally {
     if (timer !== undefined) clearInterval(timer);

@@ -152,7 +152,7 @@ describe("deleting a session", () => {
 
   test("a session the host refuses to delete stays off the journal: a start never removes its files", async () => {
     const w = world();
-    const failing = { ...w.deps, host: { get: () => ({ id: "c_gggg11112222", kind: "coding" }) as never, remove: async () => { throw new Error("busy"); } } };
+    const failing = { ...w.deps, host: { get: () => ({ id: "c_gggg11112222", kind: "coding" }) as never, goesWith: () => [{ id: "c_gggg11112222", kind: "coding" }] as never, remove: async () => { throw new Error("busy"); } } };
     await expect(deleteSession(failing, "c_gggg11112222")).rejects.toThrow("busy");
     expect(existsSync(join(w.home, "transcripts", "deleting.json"))).toBe(false);
   });

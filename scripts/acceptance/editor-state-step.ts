@@ -277,13 +277,28 @@ async function palette(ctx: ExampleCtx, s: string, command: string): Promise<voi
   fail(`the command palette's row "${command}": not within ${Math.round(scaled(30_000) / 1000)} s (rows seen: ${seen})`);
 }
 
-/** The editor's trust page opened from the palette, its header read (the editor's own word on the folder's trust). */
-async function trustPage(ctx: ExampleCtx, s: string): Promise<string> {
-  await palette(ctx, s, "Workspaces: Manage Workspace Trust");
-  return until("the editor's trust page", 20_000, async () => {
-    const t = await ctx.cdp.evaluate(s, "(() => { const h = document.querySelector('.workspace-trust-editor .workspace-trust-header'); return h ? (h.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 200) : ''; })()").catch(() => "");
-    return typeof t === "string" && t !== "" ? t : undefined;
-  });
+/** The words of the editor's trust page, opened first when it isn't open. The page lies over the workbench as a dialog does (the editor's modal
+ *  editor) and keeps the workbench's keys until it is closed, the palette's F1 among them: who has it open reads it, and asks for no palette
+ *  (runs 51497328108 and 51494668167: the page was open, the status bar spoke first, and the row pressed F1 on it for 90 s). */
+export async function trustPageWords(look: () => Promise<{ page: boolean; header: string }>, open: () => Promise<void>, words: (read: () => Promise<string | undefined>) => Promise<string>): Promise<string> {
+  if (!(await look()).page) await open();
+  return words(async () => { const { header } = await look(); return header === "" ? undefined : header; });
+}
+
+const trustLook = async (ctx: ExampleCtx, s: string): Promise<{ page: boolean; header: string }> => {
+  const p = JSON.parse(String(await ctx.cdp.evaluate(s, TRUST_LOOK_JS).catch(() => "{}"))) as { page?: boolean; header?: string };
+  return { page: p.page === true, header: p.header ?? "" };
+};
+
+/** The editor's trust page open and its header read (the editor's own word on the folder's trust). */
+const trustPage = (ctx: ExampleCtx, s: string): Promise<string> =>
+  trustPageWords(() => trustLook(ctx, s), () => palette(ctx, s, "Workspaces: Manage Workspace Trust"), (read) => until("the editor's trust page", 20_000, read));
+
+/** The trust page closed with Escape, as a person goes back to the workbench under it. */
+async function closeTrustPage(ctx: ExampleCtx, s: string): Promise<void> {
+  if (!(await trustLook(ctx, s)).page) return;
+  await chord(ctx, s, "Escape", "Escape", 27, false);
+  await until("the trust page closed by Escape", 10_000, async () => ((await trustLook(ctx, s)).page ? undefined : true));
 }
 
 export const TRUST_LOOK_JS = "JSON.stringify((() => { const e = document.querySelector('.workspace-trust-editor'), h = e && e.querySelector('.workspace-trust-header'); return { page: !!e, header: h ? (h.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 200) : '' }; })())";
@@ -295,10 +310,12 @@ async function trustSaid(ctx: ExampleCtx, s: string, what: string, page = false)
   let last = "", opened = 0, refused = "";
   const word = await trustWord(async () => {
     const f = await facts(ctx, s).catch(() => undefined);
-    const p = JSON.parse(String(await ctx.cdp.evaluate(s, TRUST_LOOK_JS).catch(() => "{}"))) as { page?: boolean; header?: string };
-    last = `status bar shown ${f?.ready === true}, its Restricted Mode ${f?.restrictedBadge === true}, trust page ${p.page === true ? "open" : "not open"}, its words ${JSON.stringify(p.header ?? "")}`;
-    return { badge: f?.restrictedBadge === true, header: p.header ?? "" };
+    const p = await trustLook(ctx, s);
+    last = `status bar shown ${f?.ready === true}, its Restricted Mode ${f?.restrictedBadge === true}, trust page ${p.page ? "open" : "not open"}, its words ${JSON.stringify(p.header)}`;
+    return { badge: f?.restrictedBadge === true, header: p.header };
   }, async () => {
+    // Open and still without a word: it is waited for, and the palette can't be asked under it.
+    if ((await trustLook(ctx, s)).page) return;
     out(`state_trust_page_opened n=${++opened} after_ms=${Date.now() - t0} before: ${last}`);
     // A palette that doesn't know the command yet is the same silence: asked again.
     await palette(ctx, s, "Workspaces: Manage Workspace Trust").catch((e: unknown) => { refused = e instanceof Error ? e.message : String(e); });
@@ -553,7 +570,8 @@ export async function editorStateSetStep(ctx: ExampleCtx): Promise<string> {
     const word = await trustSaid(ctx, s, "the folder");
     if (word.says !== "restricted") fail(`the folder is trusted before anybody trusted it (the editor's ${word.by}: ${word.text.slice(0, 160)}): the row can't show trust coming back`);
     if (word.by !== "status bar") await badgeFollows(ctx, s, "the folder");
-    // The trust page took the file's place: back to the file, whose breadcrumbs are read.
+    // The trust page lies over the file, whose breadcrumbs are read: closed, and back to the file.
+    if (word.opened > 0) await closeTrustPage(ctx, s);
     if (word.opened > 0) out(`state_file_back_by=${await openFile(ctx, s)}`);
     const f0 = await facts(ctx, s);
     out(`state_before restricted_badge=${f0.restrictedBadge} banner=${f0.restrictedBanner} breadcrumbs=${f0.breadcrumbs} minimap=${f0.minimap} panel=${f0.panel} sidebar=${f0.sidebar}`);
@@ -681,6 +699,17 @@ function holdPort(port: number): Promise<Server | string> {
   });
 }
 
+/** `EDITOR_FILE`'s tab chosen, as a person looks at the file; the answer is the tab that was in front. */
+async function fileInFront(ctx: ExampleCtx, s: string): Promise<string> {
+  const front = async (): Promise<string> => String(await ctx.cdp.evaluate(s, "(() => { const t = document.querySelector('.monaco-workbench .tabs-container .tab.active'); return t ? (t.getAttribute('aria-label') || t.innerText || '').trim().slice(0, 80) : ''; })()").catch(() => ""));
+  const was = await front();
+  if (was.startsWith(EDITOR_FILE)) return was;
+  const tab = await until(`${EDITOR_FILE}'s tab`, 15_000, () => ctx.cdp.centerOf(s, ".monaco-workbench .tabs-container .tab", EDITOR_FILE));
+  await ctx.cdp.click(s, tab.x, tab.y);
+  await until(`${EDITOR_FILE} in front`, 15_000, async () => ((await front()).startsWith(EDITOR_FILE) ? true : undefined), front);
+  return was;
+}
+
 export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   if (st.failed !== undefined) fail(notRun("the row that trusts the folder and sets the setting", st.failed));
   if (st.code === undefined || st.untrusted === undefined) fail("not run: it needs the row that trusts the folder and sets the setting, which wasn't run");
@@ -722,6 +751,9 @@ export async function editorStateBackStep(ctx: ExampleCtx): Promise<string> {
   const s = opened.s;
   await declineStartupQuestion(ctx, s, "trusted_folder_after_restart");
   const tabs = await until(`${EDITOR_FILE}'s tab back`, 20_000, async () => { const f = await facts(ctx, s); return f.tabs.some((t) => t.includes(EDITOR_FILE)) ? f.tabs : undefined; }, async () => JSON.stringify((await facts(ctx, s)).tabs)).catch(() => undefined);
+  // The person left with the untitled file in front, and the editor brings that tab back in front. The setting is of the file, so its tab is chosen first:
+  // an untitled file shows no breadcrumbs whatever the setting says (`breadcrumbs.showInUntitledFiles`, off by default; run 51513789700).
+  if (tabs !== undefined) out(`state_front_after=${JSON.stringify(await fileInFront(ctx, s))} then ${EDITOR_FILE}`);
   const f = await facts(ctx, s);
   out(`state_after tabs=${JSON.stringify(f.tabs)} breadcrumbs=${f.breadcrumbs} minimap=${f.minimap} restricted_badge=${f.restrictedBadge} banner=${f.restrictedBanner} panel=${f.panel} sidebar=${f.sidebar} (set ${st.width}, default ${st.widthDefault})`);
   // A key MOSS's look also writes (the minimap): the person's own setting wins (CE14), held to below.

@@ -428,7 +428,7 @@
       }
     },
     "agent.start": {
-      "doc": "Starts a coding session the user drives directly, with no bot (`moss code`, §9.3). From a plugin part (`sessions.start`, the app's door) it takes the model, the effort and a first message too (§9.5). A projectName starts the project lead in this folder. With `chat` it starts a chat, which has a folder of its own and takes none. From a paired phone (`remote`, the owner's decision of 2026-11-24) it starts one on the computer the phone is linked to and no other, in any folder of that computer's home the desktop's own start accepts, by a phone that is still paired and holds an answer key; the cards the start raises are raised as for the desktop's, and answered on the phone.",
+      "doc": "Starts a coding session the user drives directly, with no bot (`moss code`, §9.3). From a plugin part (`sessions.start`, the app's door) it takes the model, the effort and a first message too (§9.5). A projectName starts the project lead in this folder. With `chat` it starts a chat, which has a folder of its own and takes none. From a paired phone (`remote`, the owner's decision of 2026-11-24) it starts one on the computer the phone is linked to, in any folder of that computer's home the desktop's own start accepts, never in a worktree, by a phone that is still paired and holds an answer key; the cards the start raises are raised as for the desktop's, and answered on the phone. One it names on another of the person's environments is handed on to that one, under the same rules, and kept there.",
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
@@ -1616,7 +1616,40 @@
                 },
                 "chat": {
                   "type": "object",
-                  "properties": {},
+                  "properties": {
+                    "version": {
+                      "type": "object",
+                      "properties": {
+                        "root": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "pattern": "^[A-Za-z0-9._:-]+$"
+                        },
+                        "from": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "pattern": "^[A-Za-z0-9._:-]+$"
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "files": {
+                          "type": "boolean",
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "root",
+                        "from",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
                   "additionalProperties": false
                 },
                 "level": {
@@ -1695,6 +1728,10 @@
                   "maximum": 9007199254740991
                 },
                 "awake": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "listed": {
                   "type": "boolean",
                   "const": true
                 },
@@ -2354,6 +2391,16 @@
                 "state"
               ],
               "additionalProperties": false
+            }
+          },
+          "away": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 63,
+              "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
             }
           }
         },

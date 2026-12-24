@@ -61,7 +61,14 @@ export type SessionView = {
   routine?: string;
   shellMode?: string;
   attachedComputer?: string;
-  chat?: Record<string, never>;
+  chat?: {
+    version?: {
+      root: string;
+      from: string;
+      at: number;
+      files?: true;
+    };
+  };
   level?: string;
   definition?: string;
   queued?: number;
@@ -79,6 +86,7 @@ export type SessionView = {
   unread?: true;
   seen?: number;
   awake?: true;
+  listed?: true;
   turnTokens?: number;
   startedBy?: {
     kind: "user";
@@ -335,6 +343,7 @@ export type CardMeta = {
   id: string;
   kind: "tool" | "agent-permission" | "plugin-ok" | "change" | "confirm" | "elicitation" | "person-browser";
   computer: string | null;
+  away?: string;
   session?: string;
   bot?: string;
   pluginId?: string;

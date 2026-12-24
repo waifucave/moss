@@ -331,6 +331,10 @@ class EngineFlowTests: XCTestCase {
             // A real paired phone, through the generated bindings and the same desktop daemon.
             let folder = try XCTUnwrap(row?.root)
             let environment = try XCTUnwrap(row?.computer)
+            // A chat begun from the phone: the environment gives it a folder of its own.
+            let chatID = try await client.startSession(StartRequest(backend: "moss-code", computer: environment, root: "", chat: true))
+            let withChat = try await client.sessions()
+            XCTAssertEqual(withChat.first { $0.id == chatID }?.chat, true)
             let agents = try await client.backends()
             XCTAssertTrue(agents.contains { $0.id == "fake-agent" && $0.canOrchestrate })
             let projectID = try await client.startSession(StartRequest(backend: "fake-agent", computer: environment,

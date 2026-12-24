@@ -53,7 +53,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
   return {
     retryEngine: async () => {}, view: async () => v, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
     send: async (bot, text) => { sent.push({ bot, text }); return { ok: true }; }, pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: async () => ({ ok: false, why: "no" }), markRead: () => {}, placeBot: (bot, to) => { placed.push({ bot, ...to }); }, pinBot: (bot, pinned) => { placed.push({ bot, pinned }); },
-    routines: async () => [], routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
+    routines: async () => ({ rows: [], away: [] }), routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
     editRoutine: async () => ({ ok: false, why: "no" }), botHome: async () => ({ entries: [] }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
     pictures: async () => [], openPicture: async () => false, closePicture: () => {}, onPictureFrame: none,
     cardFrame: async (id) => frameOf?.(id), onCardHeight: (fn) => { heightTo.push(fn); return () => {}; }, onCardSaid: (fn) => { saidTo.push(fn); return () => {}; }, talk: () => {}, plugins: async () => [], setAvailability: async () => false,
@@ -208,7 +208,7 @@ describe("MOSS's window", () => {
     const bridgeNow = (window as unknown as { moss: MossBridge }).moss;
     const row = (id: string, name: string) => ({ id, name, schedule: "Every day at 9:00", paused: false, state: "active" }) as unknown as import("../src/shared/view").RoutineRow;
     let listed = [row("r1", "Morning notes")];
-    bridgeNow.routines = async () => listed;
+    bridgeNow.routines = async () => ({ rows: listed, away: [] });
     await act(async () => { fireEvent.click(r.container.querySelector('button[aria-label="Open Juniper\'s screen and routines"]')!); await new Promise((res) => setTimeout(res, 30)); });
     expect(r.container.querySelector(".panel [data-routine=r1]")).not.toBeNull();
     await act(async () => { fireEvent.click(r.container.querySelector("[data-bot-settings]")!); await new Promise((res) => setTimeout(res, 30)); });
@@ -766,7 +766,11 @@ describe("MOSS's window", () => {
     expect(r.container.querySelector(".messages [data-card=card_a1b2c3]")).not.toBeNull();
     expect(r.container.querySelector(".strip [data-card=card_d4e5f6]")).not.toBeNull();
     expect(r.container.querySelector(".strip")?.textContent).toContain("Kite needs you");
+    expect(r.container.querySelector("[data-card-away]")).toBeNull();
     r.unmount();
+    const away = await draw(view({ cards: [{ id: "card_a1b2c3", kind: "agent-permission", place: "strip", away: "Laptop" }] }), { bot: "juniper", hasMore: false, messages: [] });
+    expect(away.container.querySelector("[data-card-away]")?.textContent).toBe("Laptop can't be reached now. You can answer once it is back.");
+    away.unmount();
   });
 
   test("the hidden dock edge contributes no negative margins to the card strip", async () => {

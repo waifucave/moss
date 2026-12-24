@@ -26,7 +26,7 @@ export function TasksView({ open, onStop, onBack, navigate, children }: { open?:
             <span className="cl-tasks-one__title" title={open.title}>{open.title}</span>
             {onStop !== undefined && <button type="button" className="cl-tasks-one__back" aria-label={S.stopTask(open.title)} title={S.stopTask(open.title)} onClick={onStop}><span className="cl-tasks-one__square" aria-hidden="true" /></button>}
           </div>
-          <AgentTab key={open.session} props={{ app: "agent", session: open.session, navigate }} />
+          <AgentTab key={open.session} props={{ app: "agent", task: true, session: open.session, navigate }} />
         </div>
       )}
     </>

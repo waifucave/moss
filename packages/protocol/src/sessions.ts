@@ -10,7 +10,7 @@ import { z } from "zod";
 import { LIBRARY_METHODS } from "./library";
 import { utf16 } from "./strings";
 import {
-  AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeviceId, Empty, Level, Ok, SessionId, SessionKind, Text,
+  AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeletionResult, DeviceId, Empty, Level, Ok, SessionId, SessionKind, Text,
   Timestamp, TreePath,
 } from "./common";
 import { canonicalJson } from "./approvals";
@@ -218,7 +218,20 @@ export const SESSION_WORK_BRANCHES_MAX = 10;
 export const SESSION_LABEL_MAX = 40;
 /** A chat (`agent.start` with `chat`): a coding session of MOSS's own agent in an empty folder of its own, which sees that folder and
  *  nothing else of the person's files. `folders`: the ones they added to it (none yet: this version adds none). */
-export const SessionChat = z.object({});
+export const SessionChat = z.object({
+  /** Another version of a chat: a message of the person's was written anew (`session.branch`'s `instead`), and this one goes on from
+   *  there. All versions of a chat are one chat to the person: one row in a list, whose name, pin, archive and deletion are for all of them. */
+  version: z.object({
+    /** The first version, by which they belong together. */
+    root: SessionId,
+    /** The version whose message was written anew, and how many records they share. In each of the two the first message of the person's
+     *  at that place or later is the one with two versions. */
+    from: SessionId,
+    at: z.number().int().nonnegative(),
+    /** Files in the chat's folder were changed after that message, and are here as they are now, not as they were then. */
+    files: z.literal(true).optional(),
+  }).optional(),
+});
 export type SessionChat = z.infer<typeof SessionChat>;
 
 export const SessionView = z.object({
@@ -293,6 +306,8 @@ export const SessionView = z.object({
   seen: z.number().int().nonnegative().optional(),
   /** Its environment stays awake for it (`session.keepAwake`). */
   awake: z.literal(true).optional(),
+  /** Only listed here: it runs on another of the person's environments, and its conversation hasn't come from there yet. */
+  listed: z.literal(true).optional(),
   /** The tokens the running turn's model has written so far, where its agent says so. Gone when the turn ends. */
   turnTokens: z.number().int().positive().optional(),
   // The session graph (spec revision 20, §9.5; session-graph.ts, lane CG). `parent` and `bot` above stay as they are.
@@ -759,8 +774,10 @@ export const SESSIONS_METHODS = {
       reading: z.boolean(),
       /** There are more words than are held at once: the least lately used sessions were not searched. */
       cut: z.boolean(),
+      /** The person's other environments that couldn't be asked now: what was said only there is not found. */
+      away: z.array(ComputerName).max(64).optional(),
     }),
-    doc: "Finds the person's coding sessions by words said in them: the newest message of each that holds every word, the lately used sessions first. What a step printed and an agent's thinking are not searched. Nothing is kept on the disk.",
+    doc: "Finds the person's coding sessions, on every environment of theirs, by words said in them: the newest message of each that holds every word, the lately used sessions first. What a step printed and an agent's thinking are not searched. Nothing is kept on the disk.",
   }),
   sessionAttach: defineMethod({
     name: "session.attach", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
@@ -1032,6 +1049,10 @@ export const SESSIONS_METHODS = {
         canSignIn: z.literal(true).optional(),
         /** Turned off for this session. */
         off: z.literal(true).optional(),
+        /** It has a picture of its own, which the app serves by the plugin's id. */
+        icon: z.literal(true).optional(),
+        /** The names its servers' tools go by (`mcp__<name>__…`). */
+        servers: z.array(utf16(64, 1)).max(32).optional(),
       })).max(100).optional(),
     }),
     doc: "How many plugin MCP servers a session gets, and how many of them belong to a plugin with a sign-in that isn't signed in; and which plugins those are, by name.",
@@ -1228,9 +1249,12 @@ export const SESSIONS_METHODS = {
       seq: z.number().int().nonnegative().optional(),
       /** `folder`: in the session's own folder; `worktree`: in a git worktree of its own, from the last commit. */
       place: z.enum(["folder", "worktree"]),
+      /** In a chat at rest: the person's message, by its place in the log, that is to be written anew. The new session is a version of the
+       *  chat (`SessionView.chat.version`) with what came before that message. */
+      instead: z.number().int().nonnegative().optional(),
     }),
     result: z.object({ id: SessionId }),
-    doc: "A new coding session with the conversation up to an answer, where the session runs. The session itself stays as it is.",
+    doc: "A new coding session with the conversation up to an answer, where the session runs. The session itself stays as it is. With `instead`: another version of a chat, up to a message the person writes anew.",
   }),
   sessionPutFile: defineMethod({
     name: "session.putFile", owner: "K", roles: ["app"], userOnly: true,
@@ -1454,8 +1478,8 @@ export const SESSIONS_METHODS = {
   }),
   routineList: defineMethod({
     name: "routine.list", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "routines.read",
-    params: z.object({ bot: BotId.optional() }), result: z.object({ routines: z.array(RoutineView) }),
-    doc: "The synced list of routines (§8.5).",
+    params: z.object({ bot: BotId.optional() }), result: z.object({ routines: z.array(RoutineView), /** The person's other environments that couldn't be asked now: their routines are not in the list. */ away: z.array(ComputerName).max(64).optional() }),
+    doc: "The routines of every environment of the person's, each asked where it runs (§6.4, one door).",
   }),
   routineRuns: defineMethod({
     name: "routine.runs", owner: "D", roles: ["app", "cli", "remote", "layer"], capability: "routines.read",
@@ -1540,7 +1564,7 @@ export const SESSIONS_METHODS = {
     name: "session.delete", owner: "D", roles: ["app", "cli"], userOnly: true, change: "sensitive",
     chat: { action: "session.delete" },
     params: z.object({ id: SessionId, confirm: z.literal(true).optional() }),
-    result: ChangeResult,
+    result: DeletionResult,
     doc: "Deletes a session or a bot's conversation on this computer, with the sessions it started: its transcript, staged and received files, outputs, agent transcripts, runtime state and logs. `session_removed` follows for each.",
   }),
 } as const;

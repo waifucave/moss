@@ -28,6 +28,7 @@ import { CodeQuestion } from "./messages/CodeQuestion";
 import { RoutineResult } from "./messages/RoutineResult";
 import { TaskNotification } from "./messages/TaskNotification";
 import { askedOf } from "./messages/asked";
+import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { branchableOf, SendMarked } from "./messages/beside";
 import { ThinkingRow } from "./messages/ThinkingRow";
 import { StartedSession } from "./messages/StartedSession";
@@ -139,8 +140,16 @@ export interface ConversationViewProps extends ConversationActions {
   pinned?: ReadonlySet<number>;
   /** The environment the session runs on (`MessageContext.environment`). */
   environment?: string;
+  /** The connectors' own pictures (`MessageContext.connectors`). */
+  connectors?: Readonly<Record<string, string>>;
+  /** It is only listed here: its conversation is with that environment, which couldn't be reached. */
+  notHere?: boolean;
   /** A message to go to, by its event's number, once it is among the items; `ask` tells one asking from the next. */
-  goTo?: { seq: number; ask: number };
+  goTo?: { seq: number; ask: number; /** How far under the view's upper edge; left out: at it. */ top?: number; /** The person's first message there or later. */ later?: true };
+  /** Where the reader stands once they stopped scrolling: the message at the view's upper edge; undefined: at the end. */
+  onPlace?: (at: { seq: number; top: number } | undefined) => void;
+  /** In a chat: its messages with versions. */
+  versions?: readonly MessageVersions[];
   /** Later items exist beyond what the host has handed over (a transcript read from its start, as the archive's is):
    *  the view asks for them as the reader nears the end, or when what it has doesn't fill the view. */
   hasLater?: boolean;
@@ -379,6 +388,7 @@ export function ConversationView(props: ConversationViewProps) {
     onBranch,
     onAgain,
     onEditMessage,
+    onVersion,
     onSendOn,
     onPin,
     agentStatus,
@@ -403,7 +413,7 @@ export function ConversationView(props: ConversationViewProps) {
   }, [items, now, format.locale, format.timeZone, editsLive, show]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef(props);
   latest.current = props;
-  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onAgain, onEditMessage, onSendOn, onPin };
+  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onAgain, onEditMessage, onVersion, onSendOn, onPin };
   const present = (Object.keys(handlers) as (keyof typeof handlers)[]).filter((k) => handlers[k] !== undefined).join(",");
   const actions = useMemo<ConversationActions>(() => {
     const out: Record<string, unknown> = {};
@@ -425,11 +435,11 @@ export function ConversationView(props: ConversationViewProps) {
   const running = turn?.running === true;
   const branchKey = onBranch === undefined ? undefined : JSON.stringify(branchableOf(items, running, props.branchFrom));
   const branchable = useMemo(() => (branchKey === undefined ? undefined : (JSON.parse(branchKey) as NonNullable<MessageContext["branchable"]>)), [branchKey]);
-  const askedKey = onAgain === undefined && onEditMessage === undefined ? undefined : JSON.stringify(askedOf(items, running, props.hasEarlier === true));
+  const askedKey = onAgain === undefined && onEditMessage === undefined && onVersion === undefined ? undefined : JSON.stringify(askedOf(items, running, props.hasEarlier === true, props.versions));
   const asked = useMemo(() => (askedKey === undefined ? undefined : (JSON.parse(askedKey) as NonNullable<MessageContext["asked"]>)), [askedKey]);
   const ctx = useMemo<MessageContext>(
-    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(agents.length > 0 ? { agents } : {}), ...(props.members === undefined ? {} : { members: props.members }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
-    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.pinned, actions, agents, messageActions, mic, keyCard, branchable, props.members, asked],
+    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(asked === undefined ? {} : { asked }), ...(agents.length > 0 ? { agents } : {}), ...(props.members === undefined ? {} : { members: props.members }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), ...(props.environment === undefined ? {} : { environment: props.environment }), ...(props.connectors === undefined ? {} : { connectors: props.connectors }), ...(props.pinned === undefined ? {} : { pinned: props.pinned }), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
+    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, props.environment, props.connectors, props.pinned, actions, agents, messageActions, mic, keyCard, branchable, props.members, asked],
   );
 
   // A finished reply's add-ons go in its actions row when the theme asks: only where that row shows (its last word in a
@@ -545,7 +555,8 @@ export function ConversationView(props: ConversationViewProps) {
     const el = viewport.current;
     const goTo = props.goTo;
     if (!el || goTo === undefined || shown.current === goTo.ask) return;
-    const it = (u: Unit) => u.type === "message" && (u.item as { seq?: number }).seq === goTo.seq;
+    const seq = goTo.later ? items.flatMap((i) => (i.kind === "user" && i.seq !== undefined && i.seq >= goTo.seq ? [i.seq] : []))[0] : goTo.seq;
+    const it = (u: Unit) => u.type === "message" && (u.item as { seq?: number }).seq === seq && seq !== undefined;
     const folded = units.find((u) => u.type === "work" && u.units.some(it));
     // Folded into its turn's line, in the short view: that opens first.
     if (folded?.type === "work" && !isOpen(folded)) return toggle(folded.key);
@@ -556,6 +567,7 @@ export function ConversationView(props: ConversationViewProps) {
     following.current = false;
     pinnedTop.current = -1;
     row.scrollIntoView({ block: "start" });
+    if (goTo.top !== undefined) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - goTo.top;
   }, [props.goTo, units, keys]); // eslint-disable-line react-hooks/exhaustive-deps
   // Content can also grow inside an item already drawn (a code block's last line, a tool run opening, an
   // app page sizing itself): while following, any growth of the column keeps the bottom in view.
@@ -645,7 +657,21 @@ export function ConversationView(props: ConversationViewProps) {
       if (frame !== undefined) cancel(frame);
     };
   }, [pendingKey]);
+  const tellPlace = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const sayPlace = useRef(() => {});
+  sayPlace.current = () => {
+    const el = viewport.current;
+    if (!el || props.onPlace === undefined) return;
+    if (following.current) return props.onPlace(undefined);
+    const seqs = new Map(units.flatMap((u) => { const seq = u.type === "message" ? (u.item as { seq?: number }).seq : undefined; return seq === undefined ? [] : [[u.key, seq] as const]; }));
+    const at = placeOf(el), key = at?.keys.find((k) => seqs.has(k));
+    const row = key === undefined ? undefined : [...el.querySelectorAll<HTMLElement>(".cl-conv__column > .cl-conv__unit")].find((r) => r.dataset.key === key);
+    if (row !== undefined) props.onPlace({ seq: seqs.get(key!)!, top: row.getBoundingClientRect().top - el.getBoundingClientRect().top });
+  };
+  useEffect(() => () => clearTimeout(tellPlace.current), []);
   const onScroll = () => {
+    clearTimeout(tellPlace.current);
+    tellPlace.current = setTimeout(() => sayPlace.current(), 150);
     const el = viewport.current;
     if (!el) return;
     const away = !following.current;
@@ -775,7 +801,7 @@ export function ConversationView(props: ConversationViewProps) {
             </button>
           )}
           {props.opening !== undefined && loaded && !hasEarlier && props.opening()}
-          {units.length === 0 && loaded && props.opening === undefined && <div className="cl-conv__empty">{S.empty(bot.name)}</div>}
+          {units.length === 0 && loaded && props.opening === undefined && <div className="cl-conv__empty">{props.notHere === true && props.environment !== undefined ? S.notHere(props.environment) : S.empty(bot.name)}</div>}
           {units.map((unit, i) =>
             unit.type === "day" ? (i === 0 && (unit.label === S.today || (props.opening !== undefined && !hasEarlier)) ? null : (
               <div key={unit.key} className="cl-conv-day" role="separator" aria-label={unit.label}>

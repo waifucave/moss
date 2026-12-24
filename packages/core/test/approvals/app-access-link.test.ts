@@ -5,7 +5,7 @@ import { LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE, type Card } from 
 import { AccessLink, peerSession, type AccessConversation } from "../../src/approvals/app-access-link";
 import { AccessQuestion, AppAccess, accessRowId, type AccessRow } from "../../src/approvals/app-access";
 import { MossApprovalBroker } from "../../src/approvals/broker";
-import { BlockedQuestion, BrowserChoice, BusyQuestion, type BlockedWhy } from "../../src/approvals/browser-choice";
+import { BlockedQuestion, BrowserChoice, BusyQuestion, type BlockedWhy, type ScreenAccess } from "../../src/approvals/browser-choice";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeLinkNetwork } from "../../src/contracts/fakes/link-transport";
 
@@ -31,10 +31,10 @@ function environment(net: FakeLinkNetwork, device: string, o: { conversations?: 
     store: { load: () => rows, save: (r) => { rows = [...r]; } }, broker: () => broker, computer: () => NAMES[device]!, now: () => 1, agentWaitMs: 200,
     tell: (s, t) => told.push([s, t]),
   });
-  const mac = { allowed: false, guides: 0, closed: (_open: boolean) => {} };
+  const mac = { access: "missing" as ScreenAccess, guides: 0, closed: (_open: boolean) => {} };
   const choice = new BrowserChoice({
     broker: () => broker, computer: () => NAMES[device]!, readOnly: () => false, tell: (s, t) => told.push([s, t]), agentWaitMs: 200,
-    screen: () => ({ allowed: async () => mac.allowed, guide: async () => { mac.guides++; }, watch: (fn) => { mac.closed = fn; return () => {}; } }),
+    screen: () => ({ access: async () => mac.access, guide: async () => { mac.guides++; }, watch: (fn) => { mac.closed = fn; return () => {}; } }),
   });
   const link = new AccessLink({
     choice,
@@ -271,7 +271,7 @@ describe("their browser on another environment", () => {
     expect(await blocked(w, "s_alpha", "permissions")).toBe("cancel");
     await w.studio.answer(w.studio.cards[1]!, "setup");
     expect([w.laptop.mac.guides, w.studio.mac.guides]).toEqual([1, 0]);
-    w.laptop.mac.allowed = true;
+    w.laptop.mac.access = "given";
     w.laptop.mac.closed(false);
     await settle();
     expect(w.studio.told).toEqual([["s_alpha", "Google Chrome on Laptop can be used now. Go on with what you needed it for."]]);

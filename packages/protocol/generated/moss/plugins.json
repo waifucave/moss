@@ -2556,6 +2556,10 @@
                 ]
               }
             ]
+          },
+          "connect": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -7205,7 +7209,7 @@
       }
     },
     "plugin_card_note": {
-      "doc": "A yes on a plugin change card (a removal, an update, an index, a development folder) couldn't do what the card asked: why, for that card. A layer gets it only with `plugins.watch` (the Plugins page).",
+      "doc": "A yes on a plugin change card (a removal, an update, an index, a development folder, a connector whose sign-in follows) couldn't do what the card asked: why, for that card. A layer gets it only with `plugins.watch` (the Plugins page).",
       "owner": "B",
       "scope": "core",
       "roles": [

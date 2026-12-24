@@ -225,7 +225,7 @@ export function inProcessBackend(deps: Omit<InProcessBackendDeps, "pauseGateFor"
  *  them to `createMossServer` as its `bridge`, and its `handlers` among the server's), the watchdog,
  *  the backends and the manager. `close` ends every agent's process (the sessions stay to be reattached), revokes
  *  every token. */
-export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: BridgeMossParts; tokens: BridgeTokens; backends: () => AgentBackend[]; lists: BackendModelLists; codeAgent: CodeAgentDoor; computer: string; close(): Promise<void> } {
+export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: BridgeMossParts; tokens: BridgeTokens; backends: () => AgentBackend[]; lists: BackendModelLists; codeAgent: CodeAgentDoor; computer: string; /** The agents on the person's other computers; none without a link. */ peers?: AgentPeers; close(): Promise<void> } {
   const tokens = new BridgeTokens();
   // A bot's children are drawn by the bot's own builder (agents/bot-child.ts), by construction: both of MOSS's own
   // backends get it here, and refuse a bot's child without it.
@@ -333,6 +333,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
   const codeAgent: CodeAgentDoor = codeAgentDoor(codeAgents);
   return {
     manager, moss, tokens, backends: () => backends(), lists, codeAgent, computer: o.computer,
+    ...(peers === undefined ? {} : { peers }),
     close: async () => {
       peers?.close();
       // The user's coding sessions end with the agents: their relays first, then every agent's process.

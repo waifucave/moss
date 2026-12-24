@@ -20,10 +20,13 @@ import { installedModelPlugins, installModelPlugins, modelCatalogMaybeChanged } 
 import { keychainModelPluginCredentials } from "./keychain-tokens";
 import { modelPluginApiHandlers, secretStoreCredentials, type ModelPluginApiOptions } from "./plugin-api";
 import { ModelPlugins, ModelPluginsStopped } from "./service";
+import type { StartLine } from "../../plugin-host/start-line";
 import { registryMacKey } from "../../registry/open";
 import type { OAuthRenewal } from "./oauth-renewal";
 
 export interface StartModelPluginsOptions {
+  /** The line plugins start in by themselves (`plugin-host/start-line.ts`): the adapters are asked in it. */
+  starts?: Pick<StartLine, "run">;
   registry: PluginRegistry;
   host: PluginHost;
   /** The MOSS home (the catalog file goes in `<home>/run/models/`). */
@@ -137,6 +140,7 @@ export async function startModelPlugins(opts: StartModelPluginsOptions): Promise
     ...(serve ? {} : { serveCodeAdapters: false }),
     // The engine's catalog build that has to read its files in full reads them off the event loop.
     readOffLoop: true,
+    ...(opts.starts !== undefined ? { starts: opts.starts } : {}),
     ...(opts.stopping !== undefined ? { stopping: opts.stopping } : {}),
     ...(keptCatalogKey !== undefined ? { keptCatalogKey } : {}),
     ...(opts.log !== undefined ? { log: opts.log } : {}),

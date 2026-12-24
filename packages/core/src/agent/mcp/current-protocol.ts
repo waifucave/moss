@@ -10,6 +10,8 @@ export const TASKS_EXTENSION = "io.modelcontextprotocol/tasks";
 
 const META = "io.modelcontextprotocol/";
 export const VERSION_META = `${META}protocolVersion`;
+/** Where a server of the current protocol introduces itself, on its results. */
+export const SERVER_INFO_META = `${META}serverInfo`;
 
 /** The protocol's own error codes: an answer with one of them comes from a server that speaks the current protocol. */
 export const HEADER_MISMATCH = -32020;

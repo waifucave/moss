@@ -92,6 +92,12 @@ describe("the view", () => {
     expect(screen.getByRole("log", { name: "Conversation with Alpha" })).toBeTruthy();
   });
 
+  test("a session of another environment that can't be reached now says where its conversation is", () => {
+    renderView({ items: [], environment: "Laptop", notHere: true });
+    expect(screen.getByText("This conversation is on Laptop, which can't be reached now. It shows here once Laptop is back.")).toBeTruthy();
+    expect(screen.queryByText("This is the start of your conversation with Alpha.")).toBeNull();
+  });
+
   test("a transcript not read yet draws no empty state: nothing until the host says it has read it", () => {
     const { rerenderWith } = renderView({ items: [], loaded: false });
     expect(screen.queryByText("This is the start of your conversation with Alpha.")).toBeNull();
@@ -746,7 +752,7 @@ describe("tool runs", () => {
   test("another plugin's tool is named as the plugin serves it with its plugin after, never as the bare `mcp__plugin__Tool` (backlog 360, checked at the tip)", () => {
     const { container } = renderView({ items: [tool(at(0, 1, 0), { name: "mcp__reel-reel__Export", detail: "scene 3" }), tool(at(0, 1, 1), { name: "mcp__reel-reel__Export", detail: "scene 4" })] });
     const rows = [...container.querySelectorAll(".cl-conv-tools")].map((t) => t.textContent ?? "").join("\n");
-    expect(rows).toContain("Used Reel reel's Export 2 times");
+    expect(rows).toContain("Used Reel's Export 2 times");
     expect(rows).not.toContain("mcp__");
     // Collapsed or open: the words, never the id.
     expect(container.textContent).not.toContain("mcp__reel-reel__Export");
@@ -781,6 +787,18 @@ describe("tool runs", () => {
 });
 
 describe("approvals", () => {
+  test("a card whose environment can't be reached says so over its answers, before anyone presses; with it back the card says nothing of it", async () => {
+    const words = async (away: boolean) => {
+      const { container, unmount } = await renderSettled({ items: APPROVAL_PENDING.map((i) => (i.kind === "approval" && away ? { ...i, away: "Laptop" } : i)) });
+      const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!, line = card.querySelector(".cl-conv-approval__away"), answers = card.querySelector('[data-kind="deny"], [data-kind="approve"]') ?? card.querySelector(".cl-conv-approval__card")!.lastElementChild!;
+      const got = [line?.textContent, line === null ? undefined : (line.compareDocumentPosition(answers) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, framesOf(card, "button")];
+      unmount();
+      return got;
+    };
+    expect(await words(true)).toEqual(["Laptop can't be reached now. You can answer once it is back.", true, ["deny", "allow_once"]]);
+    expect(await words(false)).toEqual([undefined, undefined, ["deny", "allow_once"]]);
+  });
+
   test("a pending card places every sealed field it has, Deny and Allow once; what else can be allowed is one press away, in the arrow's menu", async () => {
     const { container } = await renderSettled({ items: APPROVAL_PENDING });
     const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!;

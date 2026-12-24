@@ -88,6 +88,8 @@ export interface FakeAcpConfig {
   takesFolders?: true;
   /** The commands it says it takes, once its session is there (`available_commands_update`). */
   commands?: { name: string; description: string; input?: { hint: string } | null }[];
+  /** Its saved sessions can't be opened now (another program holds them, or it can't find them). */
+  cantReopen?: true;
   /** It takes no pictures in a prompt, as MOSS's own agent doesn't. */
   noPictures?: true;
   /** Variables every MCP server it starts gets, whatever its quirks pass on. A run on a test-marked core gives the
@@ -267,6 +269,10 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
     case "session/load":
     case "session/resume": {
       sessionId = String(params["sessionId"]);
+      if (cfg.cantReopen) {
+        report({ type: "session", how: "refused", sessionId });
+        throw new RpcError(-32603, `fake agent: ${sessionId} is in use`);
+      }
       const replays = method === "session/load" ? q.sessions.load.replays : q.sessions.resume.replays;
       let replayed = 0;
       if (replays) {

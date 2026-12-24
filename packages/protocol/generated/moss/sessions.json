@@ -1218,7 +1218,40 @@
                 },
                 "chat": {
                   "type": "object",
-                  "properties": {},
+                  "properties": {
+                    "version": {
+                      "type": "object",
+                      "properties": {
+                        "root": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "pattern": "^[A-Za-z0-9._:-]+$"
+                        },
+                        "from": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "pattern": "^[A-Za-z0-9._:-]+$"
+                        },
+                        "at": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "files": {
+                          "type": "boolean",
+                          "const": true
+                        }
+                      },
+                      "required": [
+                        "root",
+                        "from",
+                        "at"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
                   "additionalProperties": false
                 },
                 "level": {
@@ -1297,6 +1330,10 @@
                   "maximum": 9007199254740991
                 },
                 "awake": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "listed": {
                   "type": "boolean",
                   "const": true
                 },
@@ -2037,7 +2074,40 @@
               },
               "chat": {
                 "type": "object",
-                "properties": {},
+                "properties": {
+                  "version": {
+                    "type": "object",
+                    "properties": {
+                      "root": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9._:-]+$"
+                      },
+                      "from": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9._:-]+$"
+                      },
+                      "at": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "files": {
+                        "type": "boolean",
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "root",
+                      "from",
+                      "at"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
                 "additionalProperties": false
               },
               "level": {
@@ -2116,6 +2186,10 @@
                 "maximum": 9007199254740991
               },
               "awake": {
+                "type": "boolean",
+                "const": true
+              },
+              "listed": {
                 "type": "boolean",
                 "const": true
               },
@@ -2317,7 +2391,7 @@
       }
     },
     "session.search": {
-      "doc": "Finds the person's coding sessions by words said in them: the newest message of each that holds every word, the lately used sessions first. What a step printed and an agent's thinking are not searched. Nothing is kept on the disk.",
+      "doc": "Finds the person's coding sessions, on every environment of theirs, by words said in them: the newest message of each that holds every word, the lately used sessions first. What a step printed and an agent's thinking are not searched. Nothing is kept on the disk.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -2423,6 +2497,16 @@
           },
           "cut": {
             "type": "boolean"
+          },
+          "away": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 63,
+              "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+            }
           }
         },
         "required": [
@@ -5762,6 +5846,19 @@
                 "off": {
                   "type": "boolean",
                   "const": true
+                },
+                "icon": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "servers": {
+                  "maxItems": 32,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
                 }
               },
               "required": [
@@ -7391,7 +7488,7 @@
       }
     },
     "session.branch": {
-      "doc": "A new coding session with the conversation up to an answer, where the session runs. The session itself stays as it is.",
+      "doc": "A new coding session with the conversation up to an answer, where the session runs. The session itself stays as it is. With `instead`: another version of a chat, up to a message the person writes anew.",
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
@@ -7420,6 +7517,11 @@
               "folder",
               "worktree"
             ]
+          },
+          "instead": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -9736,7 +9838,7 @@
       }
     },
     "routine.list": {
-      "doc": "The synced list of routines (§8.5).",
+      "doc": "The routines of every environment of the person's, each asked where it runs (§6.4, one door).",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -9875,6 +9977,16 @@
                 "state"
               ],
               "additionalProperties": false
+            }
+          },
+          "away": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 63,
+              "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
             }
           }
         },
@@ -10648,6 +10760,14 @@
               "applied": {
                 "type": "boolean",
                 "const": true
+              },
+              "later": {
+                "maxItems": 64,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 256
+                }
               }
             },
             "required": [
@@ -11303,7 +11423,39 @@
               },
               "chat": {
                 "type": "object",
-                "properties": {}
+                "properties": {
+                  "version": {
+                    "type": "object",
+                    "properties": {
+                      "root": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9._:-]+$"
+                      },
+                      "from": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128,
+                        "pattern": "^[A-Za-z0-9._:-]+$"
+                      },
+                      "at": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "files": {
+                        "type": "boolean",
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "root",
+                      "from",
+                      "at"
+                    ]
+                  }
+                }
               },
               "level": {
                 "type": "string",
@@ -11380,6 +11532,10 @@
                 "maximum": 9007199254740991
               },
               "awake": {
+                "type": "boolean",
+                "const": true
+              },
+              "listed": {
                 "type": "boolean",
                 "const": true
               },

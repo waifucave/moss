@@ -2,7 +2,7 @@
 # lane: run CI on GitHub for the branch you are on, so many lanes can be checked at once without queuing on one Mac.
 #
 #   scripts/ci/lane start [--scoped | --all] [--why "<text>"] [--parked] [--keep] [--areas a,b] [--units u,v]
-#                         [--only acceptance|acceptance-linux|acceptance-windows|computers-windows|win-peer-probe|acceptance-upgrade[,...]] [--from <rev>]
+#                         [--only acceptance|acceptance-linux|acceptance-windows|computers-windows|win-peer-probe|acceptance-upgrade|macos[,...]] [--from <rev>]
 #                                               push this branch, start CI on it, print the run's number and address.
 #                                               The run is an OWN run (the default): YOUR checks for your branch's changes since its merge-base
 #                                               with origin/lane-int/moss (scripts/ci-changes.ts ownAreasFor): names and layout, typecheck,
@@ -36,6 +36,9 @@
 #                                               --keep         this own run goes on after a newer push (you want the result of this very head)
 #                                               On Macs an own run takes little (scripts/ci/mac-jobs.ts): the acceptance units run on Linux, on Macs too only
 #                                               your own ones, the ones you name with --units and a standing few; its scope line says how many it left out.
+#                                               And no Mac starts before the quick Linux jobs are done: the typecheck, the workspaces' tests, the core's and
+#                                               the scripts'. One of them red: the Mac jobs show as skipped. Need only a Mac? These start one at once:
+#                                               --only macos [--units <core test files that run on a Mac>], --only acceptance --units <unit>.
 #   scripts/ci/lane own-tests [--run]          the LOCAL half of an own run: the test files that read, import or sit beside a file you changed
 #                                               since the merge-base, by the job that runs them and its systems; --run runs the ones this
 #                                               machine's system runs, with the pinned bun, one at a time (scripts/ci/plan.ts --tests)
@@ -164,9 +167,9 @@ case "$cmd" in
         --units) units="${2:-}"; [ -n "$units" ] || die "--units takes a comma list of acceptance units"; shift 2 ;;
         --from) from="${2:-}"; [ -n "$from" ] || die "--from takes the old build's commit or tag (with --only acceptance-upgrade)"; shift 2 ;;
         --only) onlys="${2:-}"
-          [ -n "${onlys//,/}" ] || die "--only takes acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe or acceptance-upgrade (a comma list: one run each)"
+          [ -n "${onlys//,/}" ] || die "--only takes acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe, acceptance-upgrade or macos (a comma list: one run each)"
           for o in ${onlys//,/ }; do
-            { [ "$o" = acceptance ] || [ "$o" = acceptance-linux ] || [ "$o" = acceptance-windows ] || [ "$o" = computers-windows ] || [ "$o" = win-peer-probe ] || [ "$o" = acceptance-upgrade ]; } || die "--only takes acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe or acceptance-upgrade (a comma list: one run each)"
+            { [ "$o" = acceptance ] || [ "$o" = acceptance-linux ] || [ "$o" = acceptance-windows ] || [ "$o" = computers-windows ] || [ "$o" = win-peer-probe ] || [ "$o" = acceptance-upgrade ] || [ "$o" = macos ]; } || die "--only takes acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe, acceptance-upgrade or macos (a comma list: one run each)"
           done
           shift 2 ;;
         *) die "unknown option $1 (scripts/ci/lane with no arguments prints the usage)" ;;
@@ -186,7 +189,7 @@ case "$cmd" in
         fi ;;
     esac
     # (`--units` adds units to an own run, or picks the units of an --only acceptance run; a scoped or full run takes its own)
-    case ",$onlys," in *,all,*) [ -z "$units" ] || [ "$scope" = own ] || die "--units adds units to an own run (or picks them for --only acceptance): --scoped and --all take theirs from the diff" ;; esac
+    case ",$onlys," in *,all,*) [ -z "$units" ] || [ "$scope" = own ] || die "--units adds units to an own run (or picks them for --only acceptance, or the test files for --only macos): --scoped and --all take theirs from the diff" ;; esac
     [ -z "$(git status --porcelain --untracked-files=no)" ] || say "note: uncommitted changes are not in the run (it runs what is pushed)"
     case "$branch" in
       lane-int/*) say "pushing $branch: a push to an integration branch starts the tip checks only (names and layout, typecheck, lockfiles, protocol codegen), NOT a full run; the full run is the merge queue's and the twice-a-day one's (nightly-lane-int.yml); start one now with: gh workflow run ci.yml --ref $branch -f only=all -f scope=all"
@@ -417,12 +420,13 @@ case "$cmd" in
       top="$(cd "$(dirname "$0")/../.." && pwd)"
       mb="$(git merge-base "$ghead" "$base_ref" 2>/dev/null || true)"
       uerr="$(mktemp 2>/dev/null || echo /dev/null)"
-      units_of() { "$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" "$@" 2>>"$uerr" | sed -n 's/^acceptance_units=//p'; }
+      # The pinned Bun is checked once (`--dir`: the whole binary is hashed), then asked all three questions: a check for each took most of the gate's time.
+      units_of() { "$bun/bun" "$top/scripts/ci-changes.ts" "$@" 2>>"$uerr" | sed -n 's/^acceptance_units=//p'; }
       need=""; wide=""; wneed=""
-      if [ -n "$mb" ]; then
+      if [ -n "$mb" ] && bun="$("$top/scripts/pinned-bun" --dir 2>>"$uerr")"; then
         need="$(units_of --own --base "$mb" --head "$ghead")"
         wide="$(units_of --base "$mb" --head "$ghead")"
-        wneed="$("$top/scripts/pinned-bun" "$top/scripts/ci-changes.ts" --windows-units --base "$mb" --head "$ghead" 2>>"$uerr")"
+        wneed="$("$bun/bun" "$top/scripts/ci-changes.ts" --windows-units --base "$mb" --head "$ghead" 2>>"$uerr")"
       fi
       gid="$(printf '%s\n' "${rrows:-}" | awk -F'\t' '$3 == "lane gate" {print $4; exit}')"
       ranmsg=""; [ -z "$gid" ] || ranmsg="$(gh api "repos/{owner}/{repo}/check-runs/$gid/annotations" --jq '.[] | select(.title == "scope units") | .message' 2>/dev/null | head -1)"

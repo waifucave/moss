@@ -268,8 +268,8 @@ export const AGENTS_METHODS = {
       computer: ComputerName,
       /** A folder in the tree; refused if it contains the MOSS home (§9.3). Every start names one but a chat's. */
       root: TreePath.optional(),
-      /** A chat, in place of a session in a folder of the person's (`SessionView.chat`): MOSS's own agent, on the environment it is
-       *  started on, in a new folder of its own. Never with a root, a worktree, a project or a definition. */
+      /** A chat, in place of a session in a folder of the person's (`SessionView.chat`): MOSS's own agent, on `computer`, in a
+       *  new folder of its own. Never with a root, a worktree, a project or a definition. */
       chat: z.literal(true).optional(),
       model: utf16(200).optional(),
       effort: utf16(32).optional(),
@@ -281,7 +281,7 @@ export const AGENTS_METHODS = {
       prompt: utf16(1_000_000).optional(),
     }),
     result: z.object({ session: SessionId }),
-    doc: "Starts a coding session the user drives directly, with no bot (`moss code`, §9.3). From a plugin part (`sessions.start`, the app's door) it takes the model, the effort and a first message too (§9.5). A projectName starts the project lead in this folder. With `chat` it starts a chat, which has a folder of its own and takes none. From a paired phone (`remote`, the owner's decision of 2026-11-24) it starts one on the computer the phone is linked to and no other, in any folder of that computer's home the desktop's own start accepts, by a phone that is still paired and holds an answer key; the cards the start raises are raised as for the desktop's, and answered on the phone.",
+    doc: "Starts a coding session the user drives directly, with no bot (`moss code`, §9.3). From a plugin part (`sessions.start`, the app's door) it takes the model, the effort and a first message too (§9.5). A projectName starts the project lead in this folder. With `chat` it starts a chat, which has a folder of its own and takes none. From a paired phone (`remote`, the owner's decision of 2026-11-24) it starts one on the computer the phone is linked to, in any folder of that computer's home the desktop's own start accepts, never in a worktree, by a phone that is still paired and holds an answer key; the cards the start raises are raised as for the desktop's, and answered on the phone. One it names on another of the person's environments is handed on to that one, under the same rules, and kept there.",
   }),
   agentFolders: defineMethod({
     name: "agent.folders", owner: "K", roles: ["app", "cli"], userOnly: true,
@@ -364,7 +364,7 @@ export const AGENTS_METHODS = {
   codeRoutineList: defineMethod({
     name: "coderoutines.list", owner: "K", roles: ["app"], userOnly: true,
     chat: "reads",
-    params: Empty, result: z.object({ routines: z.array(CodeRoutineView).max(4_096) }),
+    params: Empty, result: z.object({ routines: z.array(CodeRoutineView).max(4_096), away: z.array(ComputerName).max(64).optional() }),
     doc: "The person's coding routines on every environment. One that is away is said so, with its routines as it last told them.",
   }),
   codeRoutineGet: defineMethod({

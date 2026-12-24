@@ -8,3 +8,9 @@ test("only the page's own ground is positioned", () => {
   const rules = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)];
   expect(rules.filter(([, , body]) => /position:|z-index:/.test(body!)).map(([, name]) => name!.trim())).toEqual([".cl-move"]);
 });
+
+test("its frame, title, cross and foot are the shared window's: the page brings no look of its own for them", () => {
+  const css = readFileSync(join(import.meta.dir, "..", "src", "ui", "move", "move.css"), "utf8");
+  for (const name of ["box", "head", "close", "foot"]) expect(css).not.toContain(`.cl-move__${name}`);
+  expect(readFileSync(join(import.meta.dir, "..", "src", "ui", "move", "MoveSession.tsx"), "utf8")).toContain("<WindowOver");
+});

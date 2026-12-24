@@ -175,9 +175,9 @@ private fun Done(icon: androidx.compose.ui.graphics.vector.ImageVector, title: S
     Text(text, style = MossType.body, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp))
 }
 
-/** MOSS Code's new session: the agent, its model and effort, and the folder. A full-screen dialog, Android's way to make something. */
+/** MOSS Code's new project: its name, the main agent with its model and effort, and the folder. A full-screen dialog, Android's way to make something. */
 @Composable
-fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCancel: () -> Unit) {
+fun NewProjectScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCancel: () -> Unit) {
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     LaunchedEffect(model) { model.load() }
@@ -186,11 +186,11 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
         topBar = {
             CenterAlignedTopAppBar(
                 modifier = Modifier.softTop(),
-                title = { Text(if (model.creatingProject) "New project" else "New session", style = MossType.title) },
+                title = { Text("New project", style = MossType.title) },
                 navigationIcon = { RoundButton(MossIcon.Close.vector, "Cancel", onClick = onCancel) },
                 actions = {
                     TextButton(onClick = { scope.launch { model.start()?.let(onStarted) } }, enabled = model.canStart) {
-                        Text(if (model.creatingProject) "Create" else if (model.prompt.isBlank()) "Start" else "Start and send", fontWeight = FontWeight.SemiBold, color = if (model.canStart) c.text else c.secondary)
+                        Text("Create", fontWeight = FontWeight.SemiBold, color = if (model.canStart) c.text else c.secondary)
                     }
                 },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
@@ -202,14 +202,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                 model.loadFailed -> Group { UnreachableNotice(null, null, { scope.launch { model.load() } }, Modifier.padding(16.dp)) }
                 model.loading -> Loading(Modifier.padding(top = 48.dp)) { model.load() }
                 else -> {
-                    if (model.creatingProject) ProjectFields(model)
-                    else SectionTitle("Agent")
-                    if (!model.creatingProject) Group {
-                        model.backends.forEachIndexed { i, b ->
-                            if (i > 0) Spacer(Modifier.height(2.dp))
-                            ChoiceRow(b.name, model.backend == b.id, { scope.launch { model.chooseBackend(b.id) } }) { AgentMark(b.id, 26.dp) }
-                        }
-                    }
+                    ProjectFields(model)
                     val o = model.options
                     if (o != null && !o.known) Text("This agent shows its models once the session starts.", style = MossType.footnote, color = c.secondary,
                         modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
@@ -260,8 +253,7 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                             colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text),
                         )
                     }
-                    Text(if (model.creatingProject) "Choose a recent folder or enter a path relative to your home folder."
-                        else "Folders of your existing sessions come first. A path is the folder's place on your environment.", style = MossType.footnote,
+                    Text("Choose a recent folder or enter a path relative to your home folder.", style = MossType.footnote,
                         color = c.secondary, modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp))
                     model.errorText?.let { e ->
                         Row(Modifier.padding(horizontal = 32.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {

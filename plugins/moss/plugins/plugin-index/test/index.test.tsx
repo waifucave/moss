@@ -21,6 +21,7 @@ afterEach(() => {
 async function mount(params: { spot?: string; key?: string; tab?: string; id?: string } = { tab: "find" }, installState: "found" | "running" = "found", overrides: Parameters<typeof fakeCore>[0] = {}) {
   const core = fakeCore({
     "plugin.list": () => ({ plugins: INSTALLED, adultConfirmed: false }),
+    "plugin.connector.list": () => ({ connectors: [] }),
     "plugin.ui": () => ({ plugins: Object.entries(INSTALLED_ICONS).map(([pluginId, icon]) => ({ pluginId, icon })) as never }),
     "plugin.get": ({ id }) => ({ plugin: installedDetail(id) }),
     "plugin.settings.get": ({ id }) => ({ settings: (INSTALLED_SETTINGS[id] ?? []) as never }),
@@ -209,7 +210,7 @@ describe("the Plugins page: what is installed", () => {
 
   test("one plugin.list, no call per plugin; what needs the person first, then their plugins, the app's own after what they added", async () => {
     const { core } = await mount({});
-    expect(core.calls.map((c) => c.method)).toEqual(["plugin.list", "plugin.ui"]);
+    expect(core.calls.map((c) => c.method)).toEqual(["plugin.list", "plugin.ui", "plugin.connector.list"]);
     expect(groupNames()).toEqual(["Needs you", "Your plugins"]);
     expect(names("Needs you")).toEqual(["My panel", "Story mode", "Weather routine"]);
     expect(names("Your plugins")).toEqual(["linear", "Tarot panel", "Terminal plus", "MOSS"]);
@@ -238,6 +239,111 @@ describe("the Plugins page: what is installed", () => {
     expect(names("Your plugins")).toEqual(["Plugin 7"]);
     fireEvent.click(screen.getByRole("radio", { name: "All" }));
     expect(names("Your plugins")).toHaveLength(4);
+  });
+
+  const connectorsOf = (n: number, added: Record<string, string> = {}) => ({
+    connectors: Array.from({ length: n }, (_, i) => ({
+      id: `site-${i}`, name: `site ${i}`, address: `https://mcp.site-${i}.example/mcp?login`, about: i === 1 ? "Reads your boards." : "Finds your notes.", access: "sign-in", docs: "https://site.example/docs", read: "2026-12-23",
+      ...(i === 1 ? { limit: "An administrator may have to allow it first." } : {}), ...(added[`site-${i}`] !== undefined ? { plugin: added[`site-${i}`] } : {}),
+    })),
+  });
+  const known = (id: string) => document.querySelector<HTMLElement>(`[data-connector="${id}"]`)!;
+  const hear = async (core: { emit: (type: string, e: never) => void }) => { await act(async () => { core.emit("moss.settings.invalidate", { type: "moss.settings.invalidate" } as never); await settle(); }); };
+
+  test("popular plugins stand under the person's own: a letter, what each is for, its maker's address; a few, then all; a search or Connectors narrows them, another kind has none", async () => {
+    await mount({}, "found", { "plugin.connector.list": () => connectorsOf(10) as never });
+    expect(groupNames()).toEqual(["Needs you", "Your plugins", "Popular plugins"]);
+    expect(names("Popular plugins")).toHaveLength(8);
+    expect([known("site-0").querySelector(".cl-plugin-index__letter")?.textContent, known("site-0").querySelector("img")]).toEqual(["S", null]);
+    expect(known("site-0").textContent).toContain("Finds your notes.Connector · mcp.site-0.example");
+    expect(known("site-0").textContent).not.toContain("login");
+    // What has to be so at the maker's first is behind its question mark.
+    expect([within(known("site-1")).queryByRole("button", { name: "More about this" }) !== null, within(known("site-0")).queryByRole("button", { name: "More about this" })]).toEqual([true, null]);
+    fireEvent.click(screen.getByRole("button", { name: "Show all popular plugins" }));
+    expect(names("Popular plugins")).toHaveLength(10);
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer popular plugins" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Skills" }));
+    expect(screen.queryByRole("list", { name: "Popular plugins" })).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "Connectors" }));
+    expect(names("Popular plugins")).toHaveLength(10);
+    fireEvent.click(screen.getByRole("radio", { name: "All" }));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "boards" } });
+    expect(names("Popular plugins")).toEqual(["site 1"]);
+    // Found among these, it isn't said that nothing matches.
+    expect(screen.queryByText(/None of your plugins/)).toBeNull();
+  });
+
+  test("a core without the list shows the page as it was", async () => {
+    await mount({}, "found", { "plugin.connector.list": () => { throw new Error("unknown method"); } });
+    expect([groupNames(), screen.queryByRole("alert")]).toEqual([["Needs you", "Your plugins"], null]);
+  });
+
+  test("Connect adds it by its maker's address and waits for the card's OK; a sign-in is offered only once its maker asks, and then its page opens it", async () => {
+    let state: "found" | "running" | undefined;
+    let sign: "signed-out" | "refreshing" | "signed-in" | undefined;
+    const { core } = await mount({}, "found", {
+      "plugin.connector.list": () => connectorsOf(2, state === undefined ? {} : { "site-0": "mcp-site" }) as never,
+      "plugin.list": () => ({ plugins: [...INSTALLED, ...(state === undefined ? [] : [{ ...INSTALLED[0]!, id: "mcp-site", name: "site 0", state, children: [] }])] as never, adultConfirmed: false }),
+      "plugin.install": () => { state = "found"; return { id: "mcp-site", state: "found" } as never; },
+      "plugin.auth.list": () => ({ auth: sign === undefined ? [] : [{ index: 3, method: "oauth-pkce", state: sign }] }) as never,
+      "plugin.auth.signIn": () => { sign = "refreshing"; return { state: "refreshing" } as never; },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Connect site 0" }));
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "plugin.install").map((c) => c.params)).toEqual([{ source: { from: "wrap", kind: "mcp-url", value: "https://mcp.site-0.example/mcp?login" }, connect: true }]);
+    expect([known("site-0").dataset.step, known("site-0").textContent?.includes("Waiting for your OK"), screen.queryByRole("button", { name: /^Sign in/ })]).toEqual(["ok", true, null]);
+    state = "running";
+    await hear(core);
+    expect([known("site-0").dataset.step, screen.queryByRole("button", { name: /^Sign in/ })]).toEqual(["added", null]);
+    sign = "signed-out";
+    await hear(core);
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to site 0" }));
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "plugin.auth.signIn").map((c) => c.params)).toEqual([{ id: "mcp-site", index: 3 }]);
+    expect(known("site-0").textContent).toContain("Finish signing in in your browser");
+    sign = "signed-in";
+    await hear(core);
+    fireEvent.click(within(known("site-0")).getByRole("button", { name: "Open site 0" }));
+    await act(() => settle());
+    expect(core.calls.some((c) => c.method === "plugin.get" && (c.params as { id: string }).id === "mcp-site")).toBe(true);
+    // Only what was connected here is asked for its sign-in, never each plugin of the list.
+    expect(new Set(core.calls.filter((c) => c.method === "plugin.auth.list").map((c) => (c.params as { id: string }).id))).toEqual(new Set(["mcp-site"]));
+  });
+
+  /** The pictures asked for from now on: this world serves none, so each has failed already when it is looked for. */
+  const picturesTried = () => {
+    const tried: string[] = [], set = HTMLImageElement.prototype.setAttribute;
+    HTMLImageElement.prototype.setAttribute = function (name: string, value: string) { if (name === "src" && !tried.includes(value)) tried.push(value); set.call(this, name, value); };
+    return { tried, stop: () => { HTMLImageElement.prototype.setAttribute = set; } };
+  };
+
+  test("once it is connected its own picture stands where the letter was, and in the person's list; one that doesn't load leaves the letter", async () => {
+    const { tried, stop } = picturesTried();
+    await mount({}, "found", {
+      "plugin.connector.list": () => connectorsOf(2, { "site-0": "mcp-site" }) as never,
+      "plugin.list": () => ({ plugins: [{ ...INSTALLED[0]!, id: "mcp-site", name: "site 0", state: "running", children: [], icon: "mcp-site.png", treeHash: "sha256:a" }] as never, adultConfirmed: false }),
+    });
+    stop();
+    for (const img of document.querySelectorAll("img")) fireEvent.error(img);
+    // The one that isn't connected asks for none.
+    expect(tried).toEqual(["/_icon/mcp-site?v=sha256%3Aa"]);
+    expect(["site-0", "site-1"].map((id) => known(id).querySelector(".cl-plugin-index__letter")?.textContent)).toEqual(["S", "S"]);
+  });
+
+  test("a sign-in that didn't open after the yes says so at its connector", async () => {
+    const { core } = await mount({}, "found", { "plugin.connector.list": () => connectorsOf(1) as never, "plugin.install": () => ({ id: "mcp-site", state: "found", card: "card_7" }) as never });
+    fireEvent.click(screen.getByRole("button", { name: "Connect site 0" }));
+    await act(() => settle());
+    await act(async () => { core.emit("plugin_card_note", { type: "plugin_card_note", card: "card_7", change: "connector-sign-in", note: "Its sign-in service didn't answer. Try again later." } as never); await settle(); });
+    expect(within(known("site-0")).getByRole("alert").textContent).toBe("That didn't work: Its sign-in service didn't answer. Try again later.");
+  });
+
+  test("one that can't be added says why in its place, and can be tried again", async () => {
+    await mount({}, "found", { "plugin.connector.list": () => connectorsOf(1) as never, "plugin.install": () => Promise.reject(new Error("failed: the network is away")) });
+    fireEvent.click(screen.getByRole("button", { name: "Connect site 0" }));
+    await act(() => settle());
+    expect(within(known("site-0")).getByRole("alert").textContent).toBe("That didn't work: the network is away");
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Connect site 0" }).disabled).toBe(false);
   });
 
   test("each row: its own picture (an image of its files on the app's route), MOSS's mark for the app, else the puzzle; what it brings, else where it came from; no 0.0.0 for a wrapper", async () => {
@@ -325,7 +431,7 @@ describe("the Plugins page: what is installed", () => {
     const { core } = await mount({});
     fireEvent.click(screen.getByRole("button", { name: "Open Tarot panel" }));
     await act(() => settle());
-    expect(core.calls.map((c) => c.method).slice(2).sort()).toEqual(["command.list", "notify.mutes", "plugin.auth.list", "plugin.get", "plugin.grant.list", "plugin.logs", "plugin.settings.get"]);
+    expect(core.calls.map((c) => c.method).slice(3).sort()).toEqual(["command.list", "notify.mutes", "plugin.auth.list", "plugin.get", "plugin.grant.list", "plugin.logs", "plugin.settings.get"]);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Tarot panel");
     expect(screen.getByText("You added it in the app.")).toBeTruthy();
     const what = screen.getByRole("region", { name: "What it may do" }).textContent;

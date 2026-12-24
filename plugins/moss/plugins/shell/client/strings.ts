@@ -24,6 +24,7 @@ export const S = {
   looking: "Your goal and folder are being looked at. Suggestions follow in a moment.",
   looked: "From your goal and folder, this could come first.",
   untitledChat: "New chat",
+  notSent: "It could not be sent. Try again.",
   bell: "Notices",
   bellWaiting: (n: number) => `Needs you (${n})`,
   needsYou: "Needs you",
@@ -68,6 +69,8 @@ export const S = {
   nothingFound: "No results",
   nothingIn: (kind: string) => `No results in ${kind}`,
   stillLooking: "Still looking",
+  /** Environments that can't be asked now: what was said only there isn't among the results. */
+  notSearched: (names: readonly string[]) => `${names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`} can't be reached now, so what was said there may be missing.`,
   keyClose: "Close",
   keyKind: "Change type",
   keyFilters: "Filters",
@@ -100,6 +103,9 @@ export const S = {
   projects: "Projects",
   routines: "Routines",
   library: "Library",
+  /** Under the box that starts a chat: the last files of the library, and the way to all of them. */
+  recentFiles: "Recent files",
+  allFiles: "Show all",
   findSession: "Find a session",
   findSessionAbout: "Search the sessions by name and by what was said in them.",
   dialogHeld: "Answer the waiting card first, then open it again.",

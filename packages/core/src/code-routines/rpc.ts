@@ -8,7 +8,7 @@ export function codeRoutineMethods(routines: () => CodeRoutines | undefined): Re
   const M = AGENTS_METHODS;
   const up = (): CodeRoutines => { const r = routines(); if (r === undefined) throw new MethodError(ERR.RETRY, "MOSS isn't ready for routines yet: try again in a moment"); return r; };
   return {
-    [M.codeRoutineList.name]: handler(M.codeRoutineList, async (_p, ctx) => { requireUser(ctx, "list routines"); return { routines: await up().list() }; }),
+    [M.codeRoutineList.name]: handler(M.codeRoutineList, async (_p, ctx) => { requireUser(ctx, "list routines"); return { routines: up().list() }; }),
     [M.codeRoutineGet.name]: handler(M.codeRoutineGet, async ({ computer, id }, ctx) => { requireUser(ctx, "open a routine"); return up().get(computer, id); }),
     [M.codeRoutineCreate.name]: handler(M.codeRoutineCreate, async ({ computer, ...details }, ctx) => { requireUser(ctx, "make a routine"); return { routine: await up().create(computer, details) }; }),
     [M.codeRoutineEdit.name]: handler(M.codeRoutineEdit, async ({ computer, id, patch }, ctx) => { requireUser(ctx, "change a routine"); return { routine: await up().edit(computer, id, patch) }; }),

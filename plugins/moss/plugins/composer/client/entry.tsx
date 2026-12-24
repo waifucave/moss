@@ -62,6 +62,8 @@ export interface ComposerEntryProps {
   onOpenUsage?: () => void;
   /** Opens the plugins' page, at one of them when it is named (the shell's). */
   onOpenPlugins?: (id?: string) => void;
+  /** Over a background agent's transcript, in the tasks: the box alone, without what it runs in under it. */
+  task?: true;
   /** Words to begin with, in a box that is empty: a new number is a new ask. */
   fill?: { text: string; n: number };
   /** Opens the level's menu (the session's own menu asked for it): a new number is a new ask. */
@@ -75,6 +77,9 @@ export interface ComposerEntryProps {
   /** Asks something in a side chat, and goes on from here in a session of its own (the shell's); `…Off` says why this agent can't. With
    *  neither, the command isn't listed. */
   onSideChat?: (question: string) => void;
+  /** Takes what another part of the window hands over for this session's message: `take` is called with each, and says whether it is in the
+   *  box now. Returns the way to stop. Nothing is ever sent by it. */
+  onHanded?: (take: (part: HandedPart) => boolean) => () => void;
   sideChatOff?: string;
   /** The main conversation of a project: asked for work, and its folder and environment are the project's, shown beside it. */
   lead?: boolean;
@@ -200,7 +205,13 @@ interface HeldFile {
   previewUrl?: string;
   /** Its bytes, read when it was attached (the send itself stays inside its key press or click). */
   bytes: Promise<Uint8Array>;
+  /** A part of a page: the page it is of, and what the page says there, a file of its own that goes along with the picture. */
+  place?: string;
+  words?: { name: string; data: Uint8Array };
 }
+
+/** A part of a page the person pointed at in the browser panel (that panel's `PointedPart`). */
+export interface HandedPart { name: string; place: string; picture: Blob; words: { name: string; text: string } }
 
 /** A session's folder as the person writes it: `~/projects/moss` for one in its computer's home. */
 export const writtenPath = (root: string): string => (root.startsWith("home/") ? `~/${root.split("/").slice(2).join("/")}`.replace(/\/$/, "") : root);
@@ -329,7 +340,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     const say = (line: string): void => { if (!said.includes(line)) said.push(line); };
     const pictures = held.current.filter((f) => f.mediaType !== undefined).length;
     let room = MAX_PICTURES - pictures;
-    let fileRoom = MAX_FILES - (held.current.length - pictures);
+    let fileRoom = MAX_FILES - (held.current.length - pictures) - held.current.filter((f) => f.words !== undefined).length;
     const keep: HeldFile[] = [];
     for (const item of items) {
       const mediaType = pictureMediaType(item.name, item.mediaType);
@@ -371,6 +382,26 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       return { name: f.name, mediaType: f.type, size: f.size, ...(previewUrl !== undefined ? { previewUrl } : {}), bytes: f.arrayBuffer().then((b) => new Uint8Array(b)) };
     }));
   }, [take]);
+  // A part of a page: one picture in the box, its words beside it as a file. It waits for the person's own Send.
+  const takePart = useCallback((part: HandedPart): boolean => {
+    const pictures = held.current.filter((f) => f.mediaType !== undefined).length;
+    const files = held.current.length - pictures + held.current.filter((f) => f.words !== undefined).length;
+    if (!takesFiles) return false;
+    if (pictures >= MAX_PICTURES || files >= MAX_FILES) { setNotice(pictures >= MAX_PICTURES ? S.attachTooManyPictures : S.attachTooManyFiles); return true; }
+    let previewUrl: string | undefined;
+    try { previewUrl = URL.createObjectURL(part.picture); } catch { previewUrl = undefined; }
+    heldSeq.current++;
+    held.current = [...held.current, {
+      id: `attached-${heldSeq.current}`, name: part.name, place: part.place, mediaType: "image/png", ...(previewUrl !== undefined ? { previewUrl } : {}),
+      bytes: part.picture.arrayBuffer().then((b) => new Uint8Array(b)), words: { name: S.numbered(part.words.name, held.current.filter((f) => f.words !== undefined).length), data: new TextEncoder().encode(part.words.text) },
+    }];
+    setHeldFiles(held.current);
+    setNotice(undefined);
+    field.current?.focus();
+    return true;
+  }, [takesFiles]);
+  const { onHanded } = props;
+  useEffect(() => onHanded?.(takePart), [onHanded, takePart]);
   const addGrants = useCallback((grants: readonly unknown[]): void => {
     const now = Date.now();
     const items: { name: string; size?: number; previewUrl?: string; bytes: Promise<Uint8Array> }[] = [];
@@ -844,7 +875,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           const files: { name: string; data: Uint8Array }[] = [];
           for (const f of going) {
             if (f.mediaType !== undefined) images.push({ mediaType: f.mediaType, data: await f.bytes });
-            else files.push({ name: f.name, data: await f.bytes });
+            if (f.words !== undefined) files.push(f.words);
+            if (f.mediaType === undefined) files.push({ name: f.name, data: await f.bytes });
           }
           return { ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}) };
         })();
@@ -862,6 +894,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       whileRunning={kind === "coding" ? (offers === undefined ? null : offers.joins ? "joins" : "waits") : kind === "agent" ? null : "interrupts"}
       waiting={waiting}
       {...(note !== undefined && !isAway(note, planOf!, away) ? { planNote: { note, onAway: () => setAway(putAway(note, planOf!)), ...(props.onOpenUsage !== undefined ? { onOpen: props.onOpenUsage } : {}) } } : {})}
+      {...(props.task === true ? { task: true as const } : {})}
       onStop={host ? () => void host.interrupt().catch(() => undefined) : undefined}
       cardPending={cardPending}
       {...(slash ? { slash } : {})}
@@ -878,7 +911,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
             })),
           }
         : {})}
-      {...(computer && !beside
+      {...(computer && !beside && props.task !== true
         ? {
             level: {
               computer: computer.name,
@@ -893,8 +926,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
             },
           }
         : {})}
-      {...(attached ? { attached } : {})}
-      {...(place && !beside && !lead ? { place } : {})}
+      {...(attached && props.task !== true ? { attached } : {})}
+      {...(place && !beside && !lead && props.task !== true ? { place } : {})}
       {...(full !== undefined && used !== undefined ? { context: {
         used, tokens: full.tokens, limit, ...(reach !== undefined ? { room: reach.room } : {}), ...(full.measured !== undefined ? { measured: full.measured } : {}), ...(full.at !== undefined ? { at: full.at } : {}),
         running: running && compacting !== "now", ...(full.fill !== undefined ? { fill: full.fill } : {}),
@@ -907,12 +940,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(folder && !beside && !lead ? { folder } : {})}
       {...(plugins ? { plugins } : {})}
       {...(folders !== undefined && !beside ? { onAddFolder: addFolder } : {})}
-      {...(lead ? { placeholder: S.placeholderLead(props.bot.name) } : session?.chat !== undefined ? { placeholder: S.placeholderChat } : slash ? { placeholder: S.placeholderCommands } : {})}
+      {...(props.task === true ? { placeholder: S.placeholderAgent } : lead ? { placeholder: S.placeholderLead(props.bot.name) } : session?.chat !== undefined ? { placeholder: S.placeholderChat } : slash ? { placeholder: S.placeholderCommands } : {})}
       {...(kind === "coding" && !lead && hint !== undefined && (session?.chat === undefined || hint === "compact") ? { hint } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session, insert }} fallback={standard} />
       )}
-      attachments={heldFiles.map((p) => ({ id: p.id, kind: p.mediaType !== undefined ? "image" as const : "file" as const, name: p.name, ...(p.previewUrl !== undefined ? { previewUrl: p.previewUrl } : {}) }))}
+      attachments={heldFiles.map((p) => ({ id: p.id, kind: p.mediaType !== undefined ? "image" as const : "file" as const, name: p.name, ...(p.previewUrl !== undefined ? { previewUrl: p.previewUrl } : {}), ...(p.place !== undefined ? { place: p.place } : {}) }))}
       maxAttachments={takesFiles ? MAX_PICTURES + MAX_FILES : MAX_PICTURES}
       takesFiles={takesFiles}
       sending={sending}
