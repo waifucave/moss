@@ -116,6 +116,8 @@ struct ThreadOver: View {
                             .modifier(SeatOf(id: m.id, flight: seats))
                             if m.edited, !m.takenBack { EditedMark() }
                         }
+                        // All its lines, whatever stands under it.
+                        .fixedSize(horizontal: false, vertical: true)
                         .modifier(BubbleColumn(outgoing: m.role == .user))
                         .offset(y: ways[m.id] ?? 0)
                         .padding(.top, ChatRhythm.extra(after: i > 0 ? messages[i - 1].role : nil, before: m.role, followsSeen: false))
