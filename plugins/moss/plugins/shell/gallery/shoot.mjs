@@ -1410,13 +1410,17 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
 }
 await browser.close();
 
-// The top bar, in its own pass: the same windows once more, drawn through the graphics path (SwiftShader on a runner), one shown at a time.
+// The top bar, in its own pass: the same windows once more, drawn through the graphics path, one shown at a time.
+/** Mesa's software graphics, not the SwiftShader the browser brings: of a window that stands still, SwiftShader now and then draws one frame with a tenth
+ *  of the sharp page over a blur that is right (12-24, screen/card-long-1024: 39 of 3,392 photographs, always the same wrong one, and the next frame right
+ *  again; Mesa 0 of 3,976, Windows' own software graphics 0 of 2,404). That is the drawing program's fault, and nobody's screen is drawn by it. */
+const MESA = process.platform === "linux";
 if (bars.length > 0) {
   // `disable-checker-imaging` and `ui-disable-partial-swap`: a picture in the page is never filled in later, and every frame is drawn whole.
   // Without `run-all-compositor-stages-before-draw`, which stood here from 12-23 to 12-24: with it a frame waits for each of its stages for as long as it
   // takes, which is meant for a browser whose every frame is asked for by the caller. Here, now and then a new browser's stages waited for each other and it
   // never drew again (its page still answered, no frame came in 90 s, the drawing process idle), and the photograph with it.
-  const drawing = { args: ["--disable-checker-imaging", "--ui-disable-partial-swap", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] };
+  const drawing = { args: ["--disable-checker-imaging", "--ui-disable-partial-swap", "--use-gl=angle", ...(MESA ? ["--use-angle=gl-egl"] : ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"]), "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] };
   /** One window in a page and a drawing process of its own, as the app draws it. */
   const alone = async (graphics, theme, id) => {
     const real = await openGallery(id, "windows", graphics);
@@ -1434,6 +1438,14 @@ if (bars.length > 0) {
     return real;
   };
   const barsFrom = Date.now();
+  // A browser that found no Mesa draws without any graphics and says nothing: then the bar is not what a person sees.
+  if (MESA) {
+    const asked = await chromium.launch(drawing), page = await asked.newPage();
+    const driver = await page.evaluate(() => { const gl = document.createElement("canvas").getContext("webgl"), of = gl?.getExtension("WEBGL_debug_renderer_info"); return of ? String(gl.getParameter(of.UNMASKED_RENDERER_WEBGL)) : "none"; });
+    await asked.close();
+    console.log(`BAR_DRAWN_BY ${driver}`);
+    if (!/mesa|llvmpipe/i.test(driver)) problems.push(`the top bar is drawn by ${driver}, not by Mesa: libegl1, libgl1-mesa-dri, libegl-mesa0 and libgles2 are needed (scripts/ci/playwright-deps.sh)`);
+  }
   /** The appearances in which the bar without its blur was seen to fail the check, as it must. */
   const seen = new Set();
   // Several at a time: each window has a page and a drawing process of its own and waits for its own pictures to stand still, so what is drawn
@@ -1482,6 +1494,18 @@ if (bars.length > 0) {
     }
   };
   await Promise.all(Array.from({ length: BARS_AT_ONCE }, reader));
+  // Drawn without any graphics (a machine that has none, or after its drawing program kept ending) a blur lets a tenth of the sharp page through, always: the app
+  // says so to its windows, and their bars are opaque. One window of each appearance here, as the app draws it then.
+  for (const theme of new Set(bars.map(([t]) => t))) {
+    const id = bars.find(([t]) => t === theme)[1], plain = await chromium.launch({ args: ["--disable-gpu"] });
+    try {
+      const real = await alone(plain, theme, id), frosted = await checkBarBacking(real, id);
+      await real.evaluate(() => { for (const w of document.querySelectorAll(".cl-window")) w.dataset.opaque = "true"; });
+      const opaque = await checkBarBacking(real, id);
+      console.log(`BAR_PLAIN ${theme}/${id}: without graphics a line under the bar changes ${frosted.worst} of 255 by steps of ${frosted.step} while it is frosted, ${opaque.worst} as the app draws it then`);
+      if (opaque.worst > 0) problems.push(`${theme}/${id}: drawn without graphics, what lies under the bar shows through it (${opaque.worst} of 255 at ${opaque.most})`);
+    } finally { await plain.close(); }
+  }
   for (const theme of themes) {
     if (!seen.has(theme) && bars.some(([t]) => t === theme)) problems.push(`${theme}: no window showed the line under its bar, so the bar's check proved nothing`);
   }
