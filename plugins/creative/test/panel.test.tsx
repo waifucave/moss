@@ -258,6 +258,24 @@ describe("PDF's strip", () => {
     expect(asked).toEqual(["run:print.dialog", "run:export.docx"]);
   });
 
+  test("a secondary click on Undo lists the steps: the one chosen takes the ones above it along, and the line says how many", async () => {
+    const back: number[] = [];
+    const quiet = (id: string, run = () => undefined as unknown) => ({ id, label: id, run });
+    const { container } = render(<QuietTop name="Plan.docx" dirty={false} ready state={{ left: false, right: false, ink: "dark" }} menu={[[quiet("open")]]} undo={quiet("Undo", () => back.push(0))} redo={quiet("Redo")}
+      steps={{ list: async () => ["Typing", "Bold", "Insert Table"], undo: (n) => back.push(n) }} />);
+    const undo = screen.getByRole("button", { name: "Undo" });
+    await act(async () => { fireEvent.click(undo); await settle(); });
+    expect(back).toEqual([0]);
+    await act(async () => { fireEvent.contextMenu(undo); await settle(); });
+    const rows = screen.getAllByRole("option");
+    expect(rows.map((r) => r.textContent)).toEqual(["Typing", "Bold", "Insert Table"]);
+    expect(container.querySelector(".moss-quiet__count")!.textContent).toBe("Undo 1 step");
+    await act(async () => { fireEvent.keyDown(rows[0]!, { key: "ArrowDown" }); await settle(); });
+    expect([container.querySelector(".moss-quiet__count")!.textContent, rows.map((r) => r.getAttribute("aria-selected"))]).toEqual(["Undo 2 steps", ["true", "true", "false"]]);
+    await act(async () => { fireEvent.click(rows[1]!); await settle(); });
+    expect([back, container.querySelector("[data-quiet-steps]")]).toEqual([[0, 2], null]);
+  });
+
   test("Rename… is in the name's menu where the file is known: the name is written in its place, Enter gives it and Escape leaves it", async () => {
     const given: string[] = [];
     const quiet = (id: string) => ({ id, label: id, run: () => undefined });

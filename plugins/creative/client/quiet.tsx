@@ -36,6 +36,8 @@ export interface QuietTopProps {
   right?: { label: string; press: () => unknown };
   undo: QuietItem;
   redo: QuietItem;
+  /** The steps Undo goes back through, the last one first, for an editor that names them: a secondary click on Undo, or holding it, lists them. */
+  steps?: { list: () => Promise<readonly string[]>; undo: (count: number) => unknown };
   /** The black button's card: what stays with the person first. A link online is offered only by an editor that names its
    *  server (`QuietState.online`), with where the file goes; nothing is sent before that is pressed. */
   share?: { keep: readonly QuietItem[]; online: () => unknown };
@@ -96,12 +98,17 @@ export function askQuiet(canvas: HTMLCanvasElement, app: string, what: string): 
 }
 
 export function QuietTop(p: QuietTopProps) {
-  const [open, setOpen] = useState<"file" | "share" | undefined>(undefined);
+  const [open, setOpen] = useState<"file" | "share" | "steps" | undefined>(undefined);
+  const [listed, setListed] = useState<readonly string[]>([]);
+  const undoing = useRef<HTMLButtonElement>(null);
   const toggle = (which: "file" | "share") => setOpen(open === which ? undefined : which);
   // Redo shows while there is something to do again: as the editor says, else after an undo here, once for each.
   const [undone, setUndone] = useState(0);
   const redoes = p.state.redo ?? undone > 0;
   const opener = useRef<HTMLButtonElement>(null);
+  const steps = p.steps;
+  const listSteps = steps === undefined ? undefined : () => void steps.list().then((names) => { if (names.length > 0) { setListed(names); setOpen("steps"); } }, () => undefined);
+  const hold = useHold(listSteps);
   const main = useRef<HTMLButtonElement>(null);
   const [naming, setNaming] = useState(false);
   const share = p.share;
@@ -143,18 +150,78 @@ export function QuietTop(p: QuietTopProps) {
         </button>
       </div>
       <div className="moss-quiet__acts">
-        {button("undo", p.undo.label, () => { setUndone((n) => n + 1); return p.undo.run(); }, { data: p.undo.data, keys: p.undo.keys })}
+        {listSteps !== undefined ? (
+          <button ref={undoing} type="button" className="moss-quiet__button" aria-label={p.undo.label} aria-haspopup="dialog" aria-expanded={open === "steps"} disabled={!p.ready} {...p.undo.data} {...hold}
+            title={`${p.undo.label}${p.undo.keys === undefined ? "" : ` (${p.undo.keys})`}. Hold for several steps`}
+            onContextMenu={(e) => { e.preventDefault(); listSteps(); }}
+            onClick={() => { if (hold.held()) return; setUndone((n) => n + 1); void p.undo.run(); }}>
+            <MossIcon name="undo" size={18} />
+          </button>
+        ) : button("undo", p.undo.label, () => { setUndone((n) => n + 1); return p.undo.run(); }, { data: p.undo.data, keys: p.undo.keys })}
         {redoes ? button("redo", p.redo.label, () => { setUndone((n) => Math.max(0, n - 1)); return p.redo.run(); }, { data: p.redo.data, keys: p.redo.keys }) : null}
         {p.right !== undefined ? button("controls", p.right.label, p.right.press, { on: p.state.right }) : null}
         {p.main !== undefined ? <button type="button" className="moss-quiet__button moss-quiet__main" title={p.main.keys === undefined ? p.main.label : `${p.main.label} (${p.main.keys})`} disabled={!p.ready} data-quiet-main="" {...p.main.data} onClick={() => void p.main?.run()}>{p.main.label}</button> : null}
         {share !== undefined ? <button ref={main} type="button" className="moss-quiet__button moss-quiet__main" aria-haspopup="menu" aria-expanded={open === "share"} disabled={!p.ready} data-quiet-main="" onClick={() => toggle("share")}>Share</button> : null}
       </div>
       {open === "file" ? <Menu label="File" groups={menu} ready={p.ready} opener={opener} close={() => setOpen(undefined)} /> : null}
+      {open === "steps" && steps !== undefined ? <Steps names={listed} opener={undoing} close={() => setOpen(undefined)} undo={(n) => { setUndone((u) => u + n); void steps.undo(n); }} /> : null}
       {open === "share" && share !== undefined ? <Menu label="Share" end groups={[share.keep, online]} ready={p.ready} opener={main} close={() => setOpen(undefined)} /> : null}
       {p.note !== undefined || p.busy !== undefined ? (
         <p key={p.busy !== undefined ? "busy" : said.current.n} data-passing={(p.busy === undefined && p.note?.error !== true) || undefined} className={`moss-quiet__note${p.note?.error === true ? " moss-quiet__note--error" : ""}`} role="status" data-creative-note="" data-busy={p.busy !== undefined || undefined}>{p.busy ?? p.note?.text}</p>
       ) : null}
     </header>
+  );
+}
+
+/** A press held for half a second does `act` instead of its click. */
+function useHold(act: (() => void) | undefined): { onPointerDown: () => void; onPointerUp: () => void; onPointerLeave: () => void; held: () => boolean } {
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const was = useRef(false);
+  const stop = () => clearTimeout(timer.current);
+  useEffect(() => stop, []);
+  return {
+    onPointerDown: () => { was.current = false; stop(); if (act !== undefined) timer.current = setTimeout(() => { was.current = true; act(); }, 500); },
+    onPointerUp: stop,
+    onPointerLeave: stop,
+    held: () => { const h = was.current; was.current = false; return h; },
+  };
+}
+
+/** What Undo goes back through, the last step first: a step takes the ones above it along, and the line below says how many. */
+function Steps({ names, opener, close, undo }: { names: readonly string[]; opener: { current: HTMLButtonElement | null }; close: () => void; undo: (count: number) => void }) {
+  const list = useRef<HTMLDivElement>(null);
+  const [to, setTo] = useState(1);
+  const shut = useRef(close);
+  shut.current = close;
+  useEffect(() => {
+    list.current?.querySelector<HTMLElement>("[role=option]")?.focus();
+    const outside = (e: Event) => {
+      const at = e.target as Node | null;
+      if (at !== null && !list.current?.contains(at) && !opener.current?.contains(at)) shut.current();
+    };
+    document.addEventListener("pointerdown", outside, true);
+    return () => document.removeEventListener("pointerdown", outside, true);
+  }, [opener]);
+  const go = (n: number) => { setTo(n); list.current?.querySelectorAll<HTMLElement>("[role=option]")[n - 1]?.focus(); };
+  const key = (e: KeyboardEvent<HTMLDivElement>) => {
+    const next: Record<string, number> = { ArrowDown: Math.min(names.length, to + 1), ArrowUp: Math.max(1, to - 1), Home: 1, End: names.length };
+    if (next[e.key] !== undefined) go(next[e.key]!);
+    else if (e.key === "Escape" || e.key === "Tab") {
+      shut.current();
+      if (e.key === "Escape") opener.current?.focus();
+    } else return;
+    if (e.key !== "Tab") e.preventDefault();
+    e.stopPropagation();
+  };
+  return (
+    <div ref={list} className="moss-quiet__menu moss-quiet__steps" data-end="" data-quiet-steps="" onKeyDown={key}>
+      <div role="listbox" aria-label="Undo several steps" className="moss-quiet__list">
+        {names.map((name, i) => (
+          <button key={i} type="button" role="option" aria-selected={i < to} tabIndex={-1} className="moss-quiet__row" onPointerEnter={() => setTo(i + 1)} onClick={() => { shut.current(); undo(i + 1); }}><span>{name}</span></button>
+        ))}
+      </div>
+      <p className="moss-quiet__count">{to === 1 ? "Undo 1 step" : `Undo ${to} steps`}</p>
+    </div>
   );
 }
 
@@ -245,6 +312,10 @@ const CSS = `
 .moss-quiet button.moss-quiet__row:hover:not(:disabled), .moss-quiet button.moss-quiet__row:focus-visible { background: var(--moss-color-hover, #efefef); outline: none; }
 .moss-quiet button.moss-quiet__row:has(small) { height: auto; padding: 6px 8px; white-space: normal; }
 .moss-quiet__row small { display: block; margin-top: 1px; font-size: var(--moss-font-size-caption, 12px); color: var(--moss-color-text-muted, #6b6b6b); overflow-wrap: anywhere; }
+.moss-quiet__list { max-height: 260px; overflow: auto; }
+.moss-quiet button.moss-quiet__row[aria-selected="true"] { background: var(--moss-color-hover, #efefef); border-radius: 0; }
+.moss-quiet button.moss-quiet__row[aria-selected="true"]:first-child { border-radius: 8px 8px 0 0; }
+.moss-quiet__count { margin: 5px 0 0; padding: 7px 8px 3px; border-top: 1px solid var(--moss-color-hairline, #e8e8e8); color: var(--moss-color-text-muted, #6b6b6b); }
 .moss-quiet__menu[data-end] { left: auto; right: 16px; }
 .moss-quiet__row kbd { font: inherit; color: var(--moss-color-text-muted, #6b6b6b); }
 .moss-quiet__note { position: absolute; top: 56px; left: 16px; margin: 0; max-width: calc(100% - 32px); box-sizing: border-box; padding: 7px 11px; border-radius: 10px; background: var(--moss-color-float, #fff); color: var(--moss-color-text, #1f1f1f); box-shadow: var(--moss-shadow-raised, 0 1px 2px #1c1b2214); font-size: var(--moss-font-size-caption, 12px); overflow-wrap: anywhere; }

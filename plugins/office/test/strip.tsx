@@ -3,7 +3,7 @@
 import { createRoot } from "react-dom/client";
 import type { Appearance } from "../../../vendor/craft/host-theme";
 import type { EditorLike } from "../client/editor";
-import { QuietBar } from "../client/quiet-bar";
+import { QuietBar, stepNames } from "../client/quiet-bar";
 import { appById } from "../shared/apps";
 
 export function mountStrip(id: string, editor: EditorLike, name: string, appearance: Appearance): void {
@@ -13,5 +13,5 @@ export function mountStrip(id: string, editor: EditorLike, name: string, appeara
   const nothing = () => undefined;
   createRoot(at).render(<QuietBar app={app} canvas={editor.canvas} appearance={appearance}
     view={{ fetched: "ready", size: app.size, editor: "ready", dirty: false, name, target: { kind: "path", path: name } }}
-    act={{ open: nothing, save: nothing, saveAs: nothing, rename: nothing, about: nothing, history: (action) => editor.call("execute", [`edit.${action}`, {}]) }} />);
+    act={{ open: nothing, save: nothing, saveAs: nothing, rename: nothing, about: nothing, steps: async () => stepNames(await editor.call("execute", ["edit.undoHistory", {}])), undoSteps: (count) => editor.call("execute", ["edit.undoTo", { count }]), history: (action) => editor.call("execute", [`edit.${action}`, {}]) }} />);
 }

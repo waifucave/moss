@@ -13,6 +13,9 @@ export interface OfficeActions {
   saveAs(): unknown;
   rename(name: string): unknown;
   history(action: "undo" | "redo"): unknown;
+  /** The names of the steps Undo goes back through, the last one first, and going back several. */
+  steps(): Promise<readonly string[]>;
+  undoSteps(count: number): unknown;
   about(): unknown;
 }
 
@@ -42,6 +45,13 @@ const WORDS: Partial<Record<AppId, Words>> = {
     pages: [["page:export", "Export…"], ["page:print", "Print…"], ["page:info", "About this presentation"]],
   },
 };
+
+/** The steps' names in what the editor answers. */
+export function stepNames(answer: unknown): string[] {
+  const said = answer as { undo?: unknown; result?: { undo?: unknown } } | null | undefined;
+  const names = said?.undo ?? said?.result?.undo;
+  return Array.isArray(names) ? names.filter((n): n is string => typeof n === "string") : [];
+}
 
 export function QuietBar({ app, view, act, canvas, appearance, children }: { app: OfficeApp; view: PanelView; act: OfficeActions; canvas?: HTMLCanvasElement; appearance: Appearance; children?: ReactNode }) {
   const state = useQuiet(canvas, appearance);
@@ -77,6 +87,7 @@ export function QuietBar({ app, view, act, canvas, appearance, children }: { app
         right={{ label: "All options", press: () => ask("right") }}
         undo={{ id: "undo", label: "Undo", run: () => history("undo"), keys: shortcut("Z") }}
         redo={{ id: "redo", label: "Redo", run: () => history("redo"), keys: shortcut("Z", true) }}
+        {...(app.id === "wordcraft" ? { steps: { list: () => act.steps(), undo: (count: number) => { canvas?.focus({ preventScroll: true }); return act.undoSteps(count); } } } : {})}
         main={{ id: "main", label: words.main.label, run: () => ask(words.main.ask) }}
       />
       {children !== undefined ? <div className="office__said">{children}</div> : null}

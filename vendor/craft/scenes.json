@@ -162,6 +162,8 @@
     {"name": "find", "sizes": ["wide"], "steps": [{"key": "Control+f"}]},
     {"name": "comment", "sizes": ["wide"], "steps": [{"x": 420, "y": 262, "double": true}, {"x": 468, "y": 224}, {"type": "Which cup?"}]},
     {"name": "styles", "sizes": ["wide"], "steps": [{"run": ["view.stylesPane", {"value": true}]}]},
+    {"name": "rename", "steps": [{"press": "[data-quiet-file]"}, {"press": "[data-quiet-rename]"}]},
+    {"name": "undo-steps", "steps": [{"x": 420, "y": 262, "double": true}, {"key": "Control+b"}, {"key": "Control+i"}, {"type": "Moss"}, {"press": "[aria-label=Undo]", "button": "right"}, {"key": "ArrowDown"}]},
     {"name": "table", "sizes": ["wide"], "steps": [{"x": 420, "y": 640}]}
   ]
 }

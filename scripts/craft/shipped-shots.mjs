@@ -195,7 +195,7 @@ async function step(page, size, s, base) {
   }
   if (s.key) await page.keyboard.press(s.key);
   else if (s.type) await page.keyboard.type(s.type);
-  else if (s.press) await page.locator(s.press).click();
+  else if (s.press) await page.locator(s.press).click({ button: s.button ?? "left" });
   else if (s.ask) await page.evaluate(([id, [method, params]]) => globalThis[id].request(method, params), [id, s.ask]);
   else if (s.run) await page.evaluate(([id, [command, params]]) => {
     const editor = globalThis[id];
