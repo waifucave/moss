@@ -339,6 +339,14 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     await press("the chat's row", sessionRowSelector(id), 60_000);
     await until("the chat open", 30_000, () => docWith(`[data-session="${id}"][aria-current=page]`));
   };
+  /** What the page that moves a chat says, or the line over the box. */
+  const movePage = async (): Promise<string> => {
+    for (const d of await cdp.documents()) {
+      const t = await cdp.evaluate(d.session, `(document.querySelector(".cl-move") ?? document.querySelector(".cl-move__here"))?.innerText ?? ""`).catch(() => "");
+      if (typeof t === "string" && t !== "") return t.replace(/\s+/g, " ").slice(0, 500);
+    }
+    return "no page";
+  };
   const chatMoves = async (): Promise<void> => {
     await openChat(kept);
     check("a_chat_of_beta_says_where_it_runs", await until("the line over the box", 30_000, () => says("This chat runs on Beta.")).then(() => true, () => false));
@@ -346,9 +354,9 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     await openChat(moved);
     await until("the other chat's line", 30_000, () => says("This chat runs on Beta."));
     await press("Move here", ".cl-move__here .cl-move__button");
-    check("the_page_says_how_large_it_is", await until("the page", 60_000, () => says("The whole chat goes to Alpha, with every file in its folder.")).then(() => true, () => false) && await says("free there"));
+    check("the_page_says_how_large_it_is", await until("the page", 60_000, () => says("The whole chat goes to Alpha, with every file in its folder.")).then(() => true, () => false) && await says("free there"), await movePage());
     await press("Move to Alpha", ".cl-move__foot .cl-answer[data-main]");
-    check("it_is_moved", await until("the end of the move", 120_000, () => says("It is on Alpha now.")).then(() => true, () => false), (await windowText()).match(/wasn't moved[^\n]{0,80}/)?.[0] ?? "");
+    check("it_is_moved", await until("the end of the move", 120_000, () => says("It is on Alpha now.")).then(() => true, () => false), await movePage());
     check("its_file_is_here", existsSync(join(chatFolder(alpha, moved), "list.txt")) && readFileSync(join(chatFolder(alpha, moved), "list.txt"), "utf8") === "eggs");
     await press("Open the chat", ".cl-move__foot .cl-answer[data-main]");
     await until("no line any more", 30_000, async () => !(await says("This chat runs on Beta.")));
