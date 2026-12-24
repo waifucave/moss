@@ -312,7 +312,9 @@ describe("what an environment set aside stays in the person's view until it is c
     await flush();
     await waitFor("the laptop's records at the end of the studio's log", () => conversation(w.host("Studio")).includes("two"));
     await waitFor("one log on both", () => w.host("Laptop").head("b_alpha") === w.host("Studio").head("b_alpha"));
-    // After: the late copies, once, where the conversation shows them.
+    // After: the late copies, once, where the conversation shows them (until the laptop's drive holds them, what waited is shown in their
+    // place: the row below looks at every moment of that).
+    await w.host("Laptop").settled("b_alpha");
     expect(conversation(w.host("Studio"))).toEqual(during);
     expect(conversation(w.host("Laptop"))).toEqual(during);
     expect(w.host("Laptop").shownEarlier?.("b_alpha") ?? []).toEqual([]);
@@ -330,6 +332,16 @@ describe("what an environment set aside stays in the person's view until it is c
     const during = ["one", "three", "four", "note:Earlier on Laptop", "two"];
     await waitFor("the laptop's copy of the studio's turn", () => conversation(w.host("Laptop")).join() === during.join());
     const live = client(w.host("Laptop"));
+    // Looked at in every turn of the engine from here to the end, and a client opened in each: always all of it, each once.
+    const looks = new Set<string>(), opened: ReturnType<typeof client>[] = [];
+    let looking = true;
+    const looked = (async () => {
+      while (looking) {
+        looks.add(conversation(w.host("Laptop"), 500).join());
+        if (opened.length < 400) opened.push(client(w.host("Laptop")));
+        await new Promise((next) => setImmediate(next));
+      }
+    })();
     const drive = Promise.withResolvers<void>();
     stops.push(() => logFlushForTests(), () => drive.resolve());
     logFlushForTests(async (_fd, path) => { if (path.startsWith(w.homes.Laptop)) await drive.promise; });
@@ -337,8 +349,15 @@ describe("what an environment set aside stays in the person's view until it is c
     await waitFor("the late copies written on the laptop", () => conversation(w.host("Studio")).includes("two") && w.host("Laptop").head("b_alpha") === w.host("Studio").head("b_alpha"));
     expect(w.host("Laptop").length("b_alpha")).toBeLessThan(w.host("Laptop").head("b_alpha"));
     expect(conversation(w.host("Laptop"))).toEqual(during);
+    opened.push(...[1, 2, 3].map(() => client(w.host("Laptop"))));
+    opened.splice(0, Math.max(0, opened.length - 200));
     drive.resolve();
     await w.host("Laptop").settled("b_alpha");
+    for (let i = 0; i < 5; i++) { opened.push(client(w.host("Laptop"))); await new Promise((next) => setImmediate(next)); }
+    looking = false;
+    await looked;
+    expect([...looks]).toEqual([during.join()]);
+    expect(new Set(opened.map((c) => c.texts().join()))).toEqual(new Set([during.join()]));
     expect(w.host("Laptop").shownEarlier("b_alpha")).toEqual([]);
     expect(conversation(w.host("Laptop"))).toEqual(during);
     expect(live.texts()).toEqual(during);
