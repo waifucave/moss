@@ -219,7 +219,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [home, folders, bots, path, tools, suite-a, suite-b, suite-c]
+        part: [home, folders, bots, loopback, path, tools, suite-a, suite-b, suite-c]
     defaults:
       run:
         shell: pwsh
@@ -246,7 +246,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [home, folders, bots, path, tools, suite-a, suite-b, suite-c]
+        part: [home, folders, bots, loopback, path, tools, suite-a, suite-b, suite-c]
     defaults:
       run:
         shell: pwsh

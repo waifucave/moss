@@ -208,9 +208,9 @@ describe("own: a lane's own checks", () => {
     expect(p.macos).toBe(0);
     expect(p.windows).toBe(0);
     // The same file in the scoped run started the builds, the Windows fence and parity: 49 checks, 5 on macOS (lane/link-stop-older-test, run 49610655034), and
-    // twenty more since: the link job runs its tests in three parts on each Linux machine, the packages are installed in a job of their own, and the
+    // twenty-two more since: the link job runs its tests in three parts on each Linux machine, the packages are installed in a job of their own, and the
     // Windows fence's rows are shared out over more runners (win-parts.ts).
-    expect(planForFiles(["packages/core/src/links/tests/session-delivery-hosts.test.ts"]).checks).toBe(69);
+    expect(planForFiles(["packages/core/src/links/tests/session-delivery-hosts.test.ts"]).checks).toBe(71);
     // A core test with no other home: the Linux shards alone.
     expect(jobIds(own(["packages/core/test/sessions/rename.test.ts"])).filter((id) => !["changes", "names", "typecheck", "lockfiles", "protocol-codegen", "lane-gate", "gate"].includes(id)).sort()).toEqual(["core-linux-old-bwrap", "core-linux-own"]);
     // The app's UI test runs over the built app, on the machines only: that is its own job (a stand-in text that names no system: Linux and macOS legs).
@@ -297,8 +297,8 @@ describe("own: a lane's own checks", () => {
     for (const id of [...BUILDS, "link", "macos", "cli-windows"]) expect(p.skipped).toContain(id);
     const count = (f: string, force: string[] = []) => own([f], {}, { force }).jobs.find((j) => j.id === "windows-fence")?.checks;
     expect(count("packages/core/src/plugin-host/api/outside-process.ts")).toBe(2);
-    expect(count("packages/core/src/bots/records.ts", ["windows"])).toBe(23);
-    expect(count("scripts/ci/windows-fence/standard-user.ps1")).toBe(23);
+    expect(count("packages/core/src/bots/records.ts", ["windows"])).toBe(25);
+    expect(count("scripts/ci/windows-fence/standard-user.ps1")).toBe(25);
     expect(jobIds(own(["packages/protocol/src/devices.ts"]))).toContain("link");
     expect(jobIds(own(["packages/core/src/bots/records.ts"], {}, { force: ["link"] }))).toContain("link");
     expect(jobIds(own(["scripts/acceptance/computers-step.ts"]))).toContain("computers-windows");

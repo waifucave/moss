@@ -3380,12 +3380,12 @@ jobs:
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'merge_group') && (github.event.inputs.only == 'computers-windows' || ((github.event_name == 'push' || github.event_name == 'merge_group' || github.event.inputs.only == 'all') && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')))
     runs-on: windows-latest
     timeout-minutes: 120
-    # The unit's rows on two runners (scripts/acceptance/computers-parts.ts says which rows a part has, and its test that this list is that one): each
+    # The unit's rows on three runners (scripts/acceptance/computers-parts.ts says which rows a part has, and its test that this list is that one): each
     # pairs its own two engines, and its table is held to its own rows. One runner took 43 to 57 minutes over them all.
     strategy:
       fail-fast: false
       matrix:
-        part: [a, b]
+        part: [a, b, c]
     defaults:
       run:
         shell: bash
