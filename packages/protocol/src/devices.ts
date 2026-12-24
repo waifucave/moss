@@ -16,7 +16,7 @@ import {
  *  session didn't start), and a file of the person's message for a session whose agent runs there. */
 export const AGENT_PLACE_CALLS = ["agent.backends", "agent.options", "agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop", "worktree.make", "worktree.drop", "file.put", "picture.put",
   "move.look", "move.pack", "move.read", "move.same", "move.plan", "move.begin", "move.write", "move.place", "move.keep", "move.drop", "move.session", "move.take", "move.settle", "session.act", "session.told", "session.begin", "session.file", "session.made", "session.delete",
-  "projects.begin", "projects.get", "projects.states", "projects.finish",
+  "projects.begin",
   "session.offer", "session.cards", "list.changed"] as const;
 export type AgentPlaceCall = (typeof AGENT_PLACE_CALLS)[number];
 

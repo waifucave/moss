@@ -5,7 +5,7 @@ import { ProjectDetails, ProjectName, ProjectPatch, PROJECT_FOLDERS_MAX, Session
 import { redeemFolder, refusedOf, type Refused } from "./start-calls";
 import { obj, startParams, type TreeCaller, type TreeRoute } from "./tree-calls";
 
-export const PROJECT_CALLS: ReadonlySet<string> = new Set(["projects.list", "projects.get", "projects.openSession", "projects.create", "projects.edit"]);
+export const PROJECT_CALLS: ReadonlySet<string> = new Set(["projects.list", "projects.get", "projects.openSession", "projects.create", "projects.edit", "projects.tell", "projects.moveSession"]);
 const COMPUTER = /^[^\u0000-\u001f/\\]{1,64}$/;
 const SAID = ProjectDetails.omit({ folders: true }).extend({ icon: SessionIcon.optional() });
 
@@ -30,6 +30,15 @@ export async function projectCall(r: TreeRoute, part: string, c: TreeCaller): Pr
     case "projects.get": return r.request("projects.get", { id: id("id") });
     case "projects.openSession":
       try { return await r.request("projects.openSession", { project: id("project"), session: id("session") }); } catch (err) { return refusedOf(err, "environment", "That environment didn't answer."); }
+    case "projects.tell": {
+      const { text, clientMessageId } = raw;
+      if (typeof text !== "string" || text.trim() === "" || typeof clientMessageId !== "string") throw r.refuse("that isn't a message");
+      try { return await r.request("projects.tell", { id: id("id"), text, clientMessageId }); } catch (err) { return refusedOf(err, "environment", "Nothing was sent."); }
+    }
+    case "projects.moveSession": {
+      const project = raw.project === null ? null : id("project");
+      try { return await r.request("projects.moveSession", { session: id("session"), project }); } catch (err) { return refusedOf(err, "environment", "The session wasn't moved."); }
+    }
     case "projects.edit": {
       const { folders, ...rest } = obj(raw.patch);
       const patch = ProjectPatch.omit({ folders: true }).safeParse(rest);

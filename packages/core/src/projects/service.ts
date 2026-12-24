@@ -1,16 +1,17 @@
 // The person's coding projects on every environment: what the Projects page lists, what a project's page shows, and what is done to one.
 //
-// * **Its record** (`store.ts`) is on every environment. Its sessions are on the one its main agent runs on, which answers for them
-//   (`projects.get`, `projects.states`); that one away, the page has the sessions kept here and says so.
-// * **Reading a session of it here** (`openSession`): it is listed here like every session of that environment, and its conversation comes as it is
-//   opened (sessions/kept-there.ts).
+// * **Its record** (`store.ts`) is on every environment, and so are its sessions as they are listed (sessions/kept-there.ts): the page is read here,
+//   whichever environment a project is on.
+// * **What is done with one** is done where its main agent runs, and a session goes into one or out of it where that session is kept: the engine's one
+//   door carries the call there (links/one-door.ts), so nothing here asks another environment. That one away, a project is shown as it is known here.
+// * **Its main agent is told** in a line of what the person does with its sessions, over the way every message to a session takes.
 // * **Suggestions** are made once, where the folder is, when a project begins; a try that failed is made again only at the engine's next
 //   start, and none once the person has said something.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import {
-  ProjectOpened, ProjectState, ProjectSuggestion, SessionId, SessionView, sessionMotion, type ProjectPatch, type ProjectRecord, type ProjectView,
+  ProjectSuggestion, sessionMotion, type ProjectMissed, type ProjectOpened, type ProjectPatch, type ProjectRecord, type ProjectState, type ProjectToldAll, type ProjectView, type SessionView,
 } from "@waifucave/moss-protocol";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
@@ -18,23 +19,24 @@ import type { DurableSessionHost } from "../sessions/durable-host";
 import { askingWords, lookAt, suggestionsOf } from "./suggest";
 
 const SESSIONS_MAX = 1_000;
-/** How long the list waits for another environment before it shows what it has. */
-const WAIT_MS = 1_500;
-const FRESH_MS = 5_000;
-
-const States = z.object({ states: z.record(SessionId, ProjectState) });
-const Theirs = z.object({ sessions: z.array(SessionView).max(SESSIONS_MAX), suggestions: ProjectOpened.shape.suggestions, looking: ProjectOpened.shape.looking, state: ProjectState });
+/** How long one session's environment has to say that it took the person's words, before it is called unsure. */
+const TELL_MS = 10_000;
+const LATE = Symbol("late");
+/** Words of another place, on one line. */
+const oneLine = (text: string, max: number): string => { const t = text.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}\u2026` : t; };
 const Made = z.record(z.string(), z.object({ at: z.number(), items: z.array(ProjectSuggestion) }));
 
-type Host = Pick<DurableSessionHost, "projects" | "icons" | "list" | "get" | "history" | "watch" | "keptHere" | "length" | "finishProject">;
+type Host = Pick<DurableSessionHost, "projects" | "icons" | "list" | "get" | "history" | "watch" | "keptHere" | "length" | "finishProject" | "setProject" | "deliver">;
 
 export interface ProjectsOptions {
   home: string;
   self(): string;
   host: Host;
   now(): number;
-  /** One question to another of the person's environments (`AnyPlace.ask`): `computer_offline` when it can't be reached. */
-  ask?(computer: string, call: "projects.get" | "projects.states" | "projects.finish", params: Record<string, unknown>): Promise<unknown>;
+  /** The person's message to one session, here or on the environment that runs it. */
+  send?(session: string, message: { text: string; clientMessageId: string }): Promise<unknown>;
+  /** Whether another environment's link is up. */
+  reachable?(computer: string): boolean;
   /** Opens a session another environment keeps (`KeptThere.open`). */
   open?(computer: string, session: string): Promise<void>;
   /** A folder of this environment on its disk. */
@@ -47,15 +49,20 @@ export interface ProjectsOptions {
 
 const offline = (err: unknown): boolean => err instanceof ContractError && err.code === "computer_offline";
 
+/** `offers`: suggestions came or are being made, which only the project's own environment knows. */
+export interface ProjectsChange { offers: boolean }
+
 export class Projects {
-  readonly #changes = new Listeners<void>();
+  readonly #changes = new Listeners<ProjectsChange>();
   readonly #offs: Unsubscribe[] = [];
-  readonly #theirs = new Map<string, { at: number; states: Record<string, ProjectState>; offline: boolean; going?: Promise<void> }>();
+  /** The sessions last seen in a project. */
+  readonly #member = new Set<string>();
   readonly #tried = new Set<string>();
   /** Those whose suggestions are being made now. */
   readonly #looking = new Set<string>();
   #made: z.infer<typeof Made> | undefined;
   #due: ReturnType<typeof setTimeout> | undefined;
+  #offered = false;
   #closed = false;
 
   constructor(private readonly o: ProjectsOptions) {}
@@ -71,9 +78,9 @@ export class Projects {
     }
     this.#offs.push(
       host.projects.watch(() => this.#changed()),
-      host.watch((v) => { if (v.project === undefined && host.projects.get(v.id) === undefined) return; this.#changed(); if (this.#lead(v)) void this.#suggest(v); }),
+      host.watch((v) => { if (!this.#seen(v) && host.projects.get(v.id) === undefined) return; this.#changed(); if (this.#lead(v)) void this.#suggest(v); }),
     );
-    for (const v of host.list()) if (this.#lead(v)) void this.#suggest(v);
+    for (const v of host.list()) { this.#seen(v); if (this.#lead(v)) void this.#suggest(v); }
   }
 
   close(): void {
@@ -83,32 +90,21 @@ export class Projects {
   }
 
   /** Something the Projects page shows changed. */
-  watch(fn: () => void): Unsubscribe { return this.#changes.add(fn); }
+  watch(fn: (c: ProjectsChange) => void): Unsubscribe { return this.#changes.add(fn); }
 
-  async list(): Promise<ProjectView[]> {
+  list(): ProjectView[] {
     const { projects } = this.o.host;
-    const all = projects.list().flatMap((id) => { const r = projects.get(id); return r === undefined ? [] : [{ id, r }]; });
-    const away = [...new Set(all.filter(({ id }) => !this.#here(id)).map(({ r }) => r.computer))];
-    let waiting: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([Promise.all(away.map((c) => this.#askStates(c))), new Promise<void>((r) => { waiting = setTimeout(r, WAIT_MS); })]);
-    clearTimeout(waiting);
-    return all.map(({ id, r }) => this.#view(id, r));
+    return projects.list().flatMap((id) => { const r = projects.get(id); return r === undefined ? [] : [this.#view(id, r)]; });
   }
 
-  async get(id: string): Promise<ProjectOpened> {
-    const r = this.#record(id);
-    if (this.#here(id)) return { project: this.#view(id, r), sessions: this.#sessions(id), ...this.#offers(id) };
-    try {
-      const got = Theirs.parse(await this.#ask(r.computer, "projects.get", { id }));
-      const known = this.#theirs.get(r.computer);
-      this.#theirs.set(r.computer, { at: known?.at ?? 0, states: { ...known?.states, [id]: got.state }, offline: false });
-      return { project: this.#view(id, r), sessions: got.sessions, suggestions: got.suggestions, ...(got.looking ? { looking: true as const } : {}) };
-    } catch (err) {
-      if (!offline(err)) throw err;
-      this.#theirs.set(r.computer, { at: this.o.now(), states: {}, offline: true });
-      return { project: this.#view(id, r), sessions: this.#sessions(id), suggestions: [] };
-    }
+  /** The other environment a project's main agent is on: what is done with the project is done there. */
+  at(id: string): string | undefined {
+    if (this.#here(id)) return undefined;
+    const computer = this.o.host.get(id)?.computer ?? this.o.host.projects.get(id)?.computer;
+    return computer === undefined || this.#same(computer) ? undefined : computer;
   }
+
+  get(id: string): ProjectOpened { return { project: this.#view(id, this.#record(id)), sessions: this.#sessions(id), ...this.#offers(id) }; }
 
   edit(id: string, { icon, ...patch }: ProjectPatch): void {
     this.#record(id);
@@ -116,31 +112,93 @@ export class Projects {
     if (icon !== undefined) this.o.host.icons.set(id, icon ?? undefined);
   }
 
-  async finish(id: string): Promise<void> {
-    if (this.#here(id) || this.o.host.projects.get(id) === undefined) return this.o.host.finishProject(id);
-    await this.#ask(this.#record(id).computer, "projects.finish", { id });
+  async finish(id: string): Promise<void> { await this.o.host.finishProject(id); }
+
+  /** The person's words to every session of a project that isn't archived. */
+  async tell(id: string, text: string, message: string): Promise<ProjectToldAll> {
+    const r = this.#record(id), { host, send } = this.o;
+    if (r.finishedAt !== undefined) throw new ContractError("refused", "This project is finished: its sessions go on by themselves.");
+    if (!this.#here(id)) throw new ContractError("not_found", "That project isn't here.");
+    if (send === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
+    const missed: ProjectMissed[] = [];
+    let told = 0;
+    await Promise.all(this.#sessions(id).filter((v) => !v.archived).map(async (v) => {
+      const miss = (why: ProjectMissed["why"], words?: string) => { missed.push({ session: v.id, ...(v.title === undefined ? {} : { title: v.title.slice(0, 400) }), environment: v.computer, why, ...(words === undefined ? {} : { words: words.slice(0, 1_000) }) }); };
+      if (!this.#reachable(v.computer)) return miss("off");
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<typeof LATE>((done) => { timer = setTimeout(() => done(LATE), TELL_MS); });
+      try {
+        if (await Promise.race([send(v.id, { text, clientMessageId: `${message}:${v.id}`.slice(0, 128) }), late]) === LATE) miss("unsure");
+        else told++;
+      } catch (err) { miss(offline(err) ? "off" : "refused", err instanceof Error ? err.message : undefined); } finally { clearTimeout(timer); }
+    }));
+    if (told > 0) await this.#word(id, `The person wrote to every session of this project themselves (${told} got it${missed.length > 0 ? `, ${missed.length} not for sure` : ""}): ${JSON.stringify(oneLine(text, 1_000))}`).catch(this.#untold(id));
+    return { told, missed };
+  }
+
+  /** Puts a session kept here into a project (`undefined`: out of the one it is in). */
+  async place(session: string, project: string | undefined): Promise<void> {
+    const { host } = this.o;
+    const v = host.get(session);
+    if (v === undefined) throw new ContractError("not_found", "That session isn't here.");
+    if (v.kind !== "coding" || v.bot !== undefined || v.parent !== undefined || v.sideOf !== undefined) throw new ContractError("refused", "Only a coding session of your own goes into a project.");
+    if (!host.keptHere(session)) throw new ContractError("conflict", "This session is on its way to another environment. Try again when it is there.");
+    if (v.project?.id === session) throw new ContractError("refused", "This is a project's main conversation. It stays with its project.");
+    const was = v.project?.id;
+    if (was === project) return;
+    const about = `${JSON.stringify(oneLine(v.title ?? "A session", 120))} (${session})`;
+    if (project !== undefined) {
+      const r = this.#record(project);
+      if (r.finishedAt !== undefined) throw new ContractError("refused", "This project is finished. Choose another one.");
+      if (this.at(project) !== undefined && (!this.#reachable(r.computer) || host.get(project) === undefined)) throw this.#away(r);
+      const before = v.project;
+      host.setProject(session, { id: project, name: r.name });
+      const asked = this.#firstWords(session);
+      try {
+        await this.#word(project, `The person put a session into this project: ${about}, in ${v.root ?? "its folder"} on ${v.computer}.${asked === "" ? "" : ` It began with: ${JSON.stringify(asked)}`} It is a member like the others now.`);
+      } catch (err) {
+        // (Said to it as its link went: it may have it, so the session stays in.)
+        if (err instanceof ContractError && err.detail?.["mayHaveLanded"] === true) return;
+        // The main agent wasn't told: as if it never moved.
+        host.setProject(session, before);
+        throw offline(err) ? this.#away(r) : err;
+      }
+    } else host.setProject(session, undefined);
+    if (was !== undefined) await this.#word(was, `The person took ${about} out of this project. It goes on by itself and reports no more.`).catch(this.#untold(was));
   }
 
   /** Makes a project's session readable here (`KeptThere.open`). */
   async openSession(project: string, session: string): Promise<void> {
-    const { computer } = this.#record(project);
+    // (Listed here, it says where it is; one just begun isn't yet, and is where its main agent started it.)
+    const computer = this.o.host.get(session)?.computer ?? this.#record(project).computer;
     if (this.o.host.get(session) === undefined && this.o.open === undefined) throw new ContractError("not_found", "That session isn't here.");
     await this.o.open?.(computer, session);
   }
 
-  // -- for another of the person's environments --------------------------------------------------------------------------
-
-  /** What another environment asks about the projects whose main agent runs here. */
-  async answer(call: string, raw: unknown): Promise<unknown> {
-    const { host } = this.o;
-    if (call === "projects.states") return { states: Object.fromEntries(host.projects.list().filter((id) => this.#here(id)).map((id) => [id, this.#state(id)])) };
-    const { id } = z.object({ id: SessionId }).parse(raw);
-    if (!this.#here(id)) throw new ContractError("not_found", "That project isn't here.");
-    if (call === "projects.finish") { await host.finishProject(id); return { ok: true }; }
-    return { sessions: this.#sessions(id), ...this.#offers(id), state: this.#state(id) };
+  #same(computer: string): boolean { return computer.toLowerCase() === this.o.self().toLowerCase(); }
+  #reachable(computer: string): boolean { return this.#same(computer) || this.o.reachable?.(computer) === true; }
+  #away(r: ProjectRecord): ContractError { return new ContractError("computer_offline", `${r.computer} can't be reached now, and this project is there. Try again when it is back.`); }
+  /** What the person first asked of a session. */
+  #firstWords(session: string): string {
+    for (const r of this.o.host.history(session, { limit: 200 })) if (r.type === "input" && r.input.from === "user") return oneLine(r.input.text, 300);
+    return "";
   }
+  /** One line for a project's main agent, wherever that runs, read with its next turn; it starts none. */
+  async #word(id: string, text: string): Promise<void> {
+    const said = this.o.host.deliver(id, { from: "note", label: "Project", text, by: { kind: "core" } });
+    // (Here nothing it can't take undoes what the person did.)
+    await (this.#here(id) ? said.catch(this.#untold(id)) : said);
+  }
+  #untold(id: string): (err: unknown) => void { return (err) => this.o.log?.(`projects: ${id} wasn't told: ${err instanceof Error ? err.message : String(err)}`); }
 
   // -- inside --------------------------------------------------------------------------------------------------------------
+
+  /** Whether a session is, or was until now, one of a project's. */
+  #seen(v: SessionView): boolean {
+    const was = this.#member.has(v.id);
+    if (v.project === undefined) this.#member.delete(v.id); else this.#member.add(v.id);
+    return was || v.project !== undefined;
+  }
 
   #lead(v: SessionView): boolean { return v.kind === "coding" && v.project?.id === v.id; }
   /** Its main agent runs here. */
@@ -166,35 +224,17 @@ export class Projects {
   }
 
   #view(id: string, r: ProjectRecord): ProjectView {
-    const lead = this.o.host.get(id), here = this.#here(id), theirs = here ? undefined : this.#theirs.get(r.computer);
-    const state = here ? this.#state(id) : theirs?.states[id], icon = this.o.host.icons.get(id);
-    return { ...r, id, ...(icon === undefined ? {} : { icon }), ...(state === undefined ? {} : { state }), ...(theirs?.offline ? { offline: true as const } : {}), here: lead !== undefined && lead.listed !== true };
-  }
-
-  #ask(computer: string, call: Parameters<NonNullable<ProjectsOptions["ask"]>>[1], params: Record<string, unknown>): Promise<unknown> {
-    if (this.o.ask === undefined) return Promise.reject(new ContractError("computer_offline", `${computer} can't be reached now.`));
-    return this.o.ask(computer, call, params);
-  }
-
-  #askStates(computer: string): Promise<void> {
-    const had = this.#theirs.get(computer);
-    if (had?.going !== undefined) return had.going;
-    if (had !== undefined && this.o.now() - had.at < FRESH_MS) return Promise.resolve();
-    const going = (async () => {
-      let next: { states: Record<string, ProjectState>; offline: boolean };
-      try { next = { states: States.parse(await this.#ask(computer, "projects.states", {})).states, offline: false }; } catch (err) { next = { states: {}, offline: offline(err) }; }
-      const was = this.#theirs.get(computer);
-      this.#theirs.set(computer, { ...next, at: this.o.now() });
-      if (was === undefined || was.offline !== next.offline || !Bun.deepEquals(was.states, next.states)) this.#changed();
-    })();
-    this.#theirs.set(computer, { at: had?.at ?? 0, states: had?.states ?? {}, offline: had?.offline ?? false, going });
-    return going;
+    const off = !this.#reachable(r.computer), icon = this.o.host.icons.get(id);
+    // (Its environment off, or its sessions not listed here yet: how it stands isn't known.)
+    const state = off || this.o.host.get(id) === undefined ? undefined : this.#state(id);
+    return { ...r, id, ...(icon === undefined ? {} : { icon }), ...(state === undefined ? {} : { state }), ...(off ? { offline: true as const } : {}) };
   }
 
   /** Told a little later, once for many changes together. */
-  #changed(): void {
+  #changed(offers = false): void {
+    this.#offered ||= offers;
     if (this.#closed || this.#due !== undefined) return;
-    this.#due = setTimeout(() => { this.#due = undefined; this.#changes.emit(); }, 200);
+    this.#due = setTimeout(() => { this.#due = undefined; const c = { offers: this.#offered }; this.#offered = false; this.#changes.emit(c); }, 200);
   }
 
   // -- suggestions ---------------------------------------------------------------------------------------------------------
@@ -223,6 +263,7 @@ export class Projects {
     this.#tried.add(v.id);
     if (!this.#here(v.id) || this.#offersKept()[v.id] !== undefined || this.#spokenTo(v.id)) return;
     this.#looking.add(v.id);
+    this.#changed(true);
     try {
       const words = askingWords(r, await lookAt(await folder(r.root), this.o.keptBack));
       const items = words === "" ? [] : suggestionsOf(await suggest(words, v.model));
@@ -232,6 +273,6 @@ export class Projects {
       writeJsonAtomic(this.#file, this.#made, { mode: 0o600 });
     } catch (err) { this.o.log?.(`projects: no suggestions for ${v.id}: ${err instanceof Error ? err.message.slice(0, 200) : "failed"}`); }
     this.#looking.delete(v.id);
-    this.#changed();
+    this.#changed(true);
   }
 }

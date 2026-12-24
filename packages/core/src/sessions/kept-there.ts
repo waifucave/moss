@@ -34,8 +34,7 @@ const LIST_WAIT_MS = 3_000;
 const awayWords = (computer: string, thing: string): string => `${computer} can't be reached now${thing === "environment" ? "" : `, and this ${thing} is there`}. Try again when it is back.`;
 
 /** What the keeper of a session is asked over the link (`agents/places.ts`). */
-export type ThereCall = "session.act" | "session.file" | "session.made" | "session.delete" | "picture.put" | "file.put"
-  | "projects.get" | "projects.states" | "projects.finish";
+export type ThereCall = "session.act" | "session.file" | "session.made" | "session.delete" | "picture.put" | "file.put";
 
 export interface KeptThereOptions {
   host: Pick<DurableSessionHost, "get" | "runsElsewhere" | "watch">;
@@ -110,7 +109,7 @@ export class KeptThere {
     }
   }
 
-  /** Asks `computer` about what it keeps: a session, a project (projects/service.ts), a coding routine (code-routines/service.ts). */
+  /** Asks `computer` about a session it keeps. */
   async ask(computer: string, call: ThereCall, params: Record<string, unknown>): Promise<unknown> {
     if (this.o.ask === undefined) throw new ContractError("refused", `This environment has no way to ask ${computer}.`);
     return this.o.ask(computer, call, params);
@@ -143,7 +142,7 @@ export class KeptThere {
 }
 
 /** What another environment tells of a list it is asked for: that it changed, as the event a window here reads it again by. */
-export const ListChanged = z.object({ type: z.enum(["routines_changed", "code_routines_changed"]), bot: z.string().max(128).optional() });
+export const ListChanged = z.object({ type: z.enum(["routines_changed", "code_routines_changed", "projects_changed"]), bot: z.string().max(128).optional() });
 export type ListChanged = z.infer<typeof ListChanged>;
 
 /** The keeper's side: the act on this computer's own method. */
@@ -160,11 +159,12 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
     if (besides === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
     return besideCall(besides, method, params);
   }
-  const lives = carried(method), id = lives?.of === "session" && lives.all === undefined ? params[lives.key] : undefined;
-  if (lives === undefined || (lives.of === "session" && lives.all === undefined && typeof id !== "string")) throw new ContractError("invalid", NOT_CARRIED);
+  // (A project is its main session.)
+  const lives = carried(method), one = lives !== undefined && lives.all === undefined && (lives.of === "session" || lives.of === "project"), id = one ? params[lives.key] : undefined;
+  if (lives === undefined || (one && typeof id !== "string")) throw new ContractError("invalid", NOT_CARRIED);
   const self = o.self?.();
   if (lives.writes === true && self?.level === "read-only") throw new ContractError("refused", `${self.name} is set to read only, so nothing is changed there from another environment.`);
-  if (typeof id === "string" && (o.host.get(id)?.kind !== "coding" || !o.host.keptHere(id))) throw new ContractError("not_found", "That session isn't here.");
+  if (typeof id === "string" && (o.host.get(id)?.kind !== "coding" || !o.host.keptHere(id))) throw new ContractError("not_found", `That ${lives.of} isn't here.`);
   // What a phone can't press at the environment it is paired with, it can't press through it either.
   if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", "This is done on a computer.");
   // A phone this environment knows is judged here as if it were linked here: as itself, by every handler's own rule for it. (One it doesn't know yet, by
@@ -192,7 +192,7 @@ const Told = z.object({
   id: SessionId,
   title: z.string().max(400).optional(), titleBy: z.enum(["user", "spawn", "engine"]).optional(), pinned: z.boolean().optional(), label: z.string().max(200).optional(), transcript: z.enum(["short", "all"]).optional(), pins: z.array(z.number().int().nonnegative()).max(50).optional(), seen: z.number().int().nonnegative().optional(), archived: z.boolean().optional(), archivedWhy: z.string().max(300).optional(),
   at: z.object({ title: At.optional(), pinned: At.optional(), archived: At.optional(), transcript: At.optional(), pins: At.optional(), label: At.optional() }),
-  settings: z.object({ model: z.string().max(256).optional(), effort: z.string().max(128).optional(), level: z.string().max(32).optional(), awake: z.literal(true).optional() }).optional(),
+  settings: z.object({ model: z.string().max(256).optional(), effort: z.string().max(128).optional(), level: z.string().max(32).optional(), awake: z.literal(true).optional(), project: z.object({ id: SessionId, name: z.string().max(400) }).nullable().optional() }).optional(),
 });
 /** Sessions told in one call. */
 const TOLD_MAX = 100;

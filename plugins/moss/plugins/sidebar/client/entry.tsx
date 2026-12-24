@@ -320,6 +320,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       ...(s.pinned ? { pinned: true } : {}), ...(s.label !== undefined ? { label: s.label } : {}), ...(s.archived ? { archived: true, ...(s.archivedWhy ? { why: s.archivedWhy } : {}) } : {}), ...(s.unread ? { unread: true } : {}),
       // What the engine never moves has no such row (a bot's task, a project's session, one that works on another environment); the rest it says itself.
       ...(s.kind === "coding" && s.bot === undefined && s.project === undefined && s.chat === undefined && !s.archived && s.computer === here && reachable.length > 0 ? { moveTo: reachable } : {}),
+      ...(s.kind === "coding" && s.bot === undefined && s.parent === undefined && s.project === undefined ? { joins: true as const } : {}),
       ...(s.kind === "coding" && !s.archived && s.backend !== undefined && branching.has(s.backend) ? { branches: true as const } : {}),
       ...(s.kind === "coding" ? { exports: true as const, ...(s.archived ? {} : { awake: s.awake === true }) } : {}),
     };
@@ -369,7 +370,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     project.sessions.push(rowOf(row));
   }
   // One row per project, with what waits or runs in any of its sessions: the pinned ones first under "Pinned", the others under "Projects".
-  const elsewhere = (known ?? []).filter((p) => p.finishedAt === undefined && !p.here && p.pinned);
+  const elsewhere = (known ?? []).filter((p) => p.finishedAt === undefined && p.computer !== here && p.pinned);
   const rows = [...team].map(([id, all]) => ({ id, all, about: known?.find((p) => p.id === id) }));
   const order = (id: string) => { const at = (known ?? []).findIndex((p) => p.id === id); return at < 0 ? Infinity : at; };
   for (const { id, all, about } of rows.sort((a, b) => order(a.id) - order(b.id)).reverse()) {
@@ -429,6 +430,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     void core.call("projects.openSession", { project: r.agentId, session: r.agentId }).then((got: { refused?: unknown } | undefined) => (got?.refused === undefined ? goes() : props.navigate({ route: "projects", params: {} })), () => props.navigate({ route: "projects", params: {} }));
   };
 
+  const [refused, setRefused] = useState<string | undefined>();
   const settingsAt = (section: string) => props.navigate({ route: "settings", params: { section } });
   // A row's menu. What asks the engine is the person's own press there; a refusal changes nothing in the list.
   const openLink = useOpenLink();
@@ -441,6 +443,13 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     ...(core ? { onOrganize: (id: string, edit: object) => ask("session.organize", { id, edit }), onDelete: (id: string) => ask("session.delete", { id }), onFolder: (id: string, program?: string) => ask("session.folderOpen", { id, ...(program === undefined ? {} : { program }) }),
       programs: () => (core.call as (m: string, p: unknown) => Promise<{ programs: { id: string; name: string }[] }>)("session.programs", {}).then((r) => r.programs) } : {}),
     ...(core ? { onMove: (id: string, title: string, to: string) => move.open(id, title, to), onExport: (id: string) => ask("session.export", { id }), onAwake: (id: string, on: boolean) => ask("session.keepAwake", { id, on }) } : {}),
+    ...(core && (known ?? []).length > 0 ? {
+      projects: (known ?? []).filter((p) => p.finishedAt === undefined).map((p) => ({ id: p.id, name: p.name })),
+      onProject: (session: string, project: string) => {
+        setRefused(undefined);
+        void (core.call as (m: string, p: unknown) => Promise<{ refused?: { why: string } } | undefined>)("projects.moveSession", { session, project }).then((r) => setRefused(r?.refused?.why), (e: unknown) => setRefused(e instanceof Error ? e.message : S.notMoved));
+      },
+    } : {}),
     // A coding session has a level of its own, changed under its box: it opens there. An agent's task has its environment's, changed in Settings.
     onLevel: (id: string) => props.navigate(sessions.find((x) => x.id === id)?.kind === "coding" ? { route: "agent", params: { session: id, wish: "level" } } : { route: "settings", params: { section: "levels" } }),
     onBranchOff: (id: string) => props.navigate({ route: "agent", params: { session: id, wish: "branch" } }),
@@ -518,6 +527,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       windows={windows}
       {...(props.onOpenWindow !== undefined ? { onOpenWindow: props.onOpenWindow } : {})}
       {...(sessionMenu !== undefined ? { sessionMenu } : {})}
+      {...(refused !== undefined ? { refused, onRefusedSeen: () => setRefused(undefined) } : {})}
       archived={archived}
     />
     </>

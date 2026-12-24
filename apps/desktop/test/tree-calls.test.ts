@@ -555,6 +555,8 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "projects.openSession": { needs: ["sessions.read"], gesture: false },
   "projects.create": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "projects.edit": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "projects.tell": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "projects.moveSession": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "coderoutines.list": { needs: ["sessions.read"], gesture: false },
   "coderoutines.get": { needs: ["sessions.read"], gesture: false },
   "coderoutines.openRun": { needs: ["sessions.read"], gesture: false },
@@ -750,6 +752,8 @@ const WORST: Record<string, Worst> = {
   "projects.get": "read",
   "projects.openSession": "read", // a copy here of a session another of the person's environments keeps
   "projects.create": "starts a model turn", // as agent.start, with what the person says about the project
+  "projects.tell": "starts a model turn", // the person's own words to their sessions, right after their press
+  "projects.moveSession": "harmless change", // which project a session of theirs is in
   "projects.edit": "harmless change", // what the person says about a project
   "coderoutines.list": "read", // the person's coding routines; MOSS's own parts only, as each of these
   "coderoutines.get": "read",

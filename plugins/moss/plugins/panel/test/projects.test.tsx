@@ -9,7 +9,7 @@ afterEach(() => cleanup());
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 const s = (id: string, title: string, more: Partial<SessionView> = {}): SessionView => ({ id, kind: "coding", computer: "Studio", title, status: "idle", startedAt: 1, updatedAt: 1, project: { id: "store", name: "Store" }, ...more }) as SessionView;
 const SESSIONS = [s("a", "Checkout", { status: "prompting" }), s("b", "Inventory", { needsYou: { cards: 1, questions: 0 } }), s("c", "Photos", { computer: "Laptop" }), s("d", "Old", { archived: true })];
-const PROJECT = { id: "store", name: "Store", computer: "Studio", root: "home/Studio/code/store", folders: ["home/Laptop/code/photos"], goal: "Sell chairs", instructions: "Small steps.", backend: "moss-code", createdAt: 1, updatedAt: 1, here: true };
+const PROJECT = { id: "store", name: "Store", computer: "Studio", root: "home/Studio/code/store", folders: ["home/Laptop/code/photos"], goal: "Sell chairs", instructions: "Small steps.", backend: "moss-code", createdAt: 1, updatedAt: 1 };
 
 async function mount(Panel: typeof ProjectSessions | typeof ProjectContext, o: { sessions?: SessionView[]; project?: object; props?: ProjectPanelProps } = {}) {
   const core = fakeCore({ "projects.get": () => ({ project: { ...PROJECT, ...o.project }, sessions: o.sessions ?? SESSIONS, suggestions: [] }) });

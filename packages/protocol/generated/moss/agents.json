@@ -1183,9 +1183,6 @@
                 "offline": {
                   "type": "boolean",
                   "const": true
-                },
-                "here": {
-                  "type": "boolean"
                 }
               },
               "required": [
@@ -1195,8 +1192,7 @@
                 "backend",
                 "createdAt",
                 "updatedAt",
-                "id",
-                "here"
+                "id"
               ],
               "additionalProperties": false
             }
@@ -1209,7 +1205,7 @@
       }
     },
     "projects.get": {
-      "doc": "One project with its sessions, asked of the environment its main agent runs on; that one away, with the sessions kept here.",
+      "doc": "One project with its sessions, as the environment its main agent runs on says; that one away, as it is known here.",
       "owner": "K",
       "direction": "to-daemon",
       "roles": [
@@ -1356,9 +1352,6 @@
               "offline": {
                 "type": "boolean",
                 "const": true
-              },
-              "here": {
-                "type": "boolean"
               }
             },
             "required": [
@@ -1368,8 +1361,7 @@
               "backend",
               "createdAt",
               "updatedAt",
-              "id",
-              "here"
+              "id"
             ],
             "additionalProperties": false
           },
@@ -2214,6 +2206,151 @@
         "required": [
           "project",
           "session"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "projects.tell": {
+      "doc": "The person's words as their own message to every session of a project that isn't archived, wherever each runs. One whose environment is off is named and nothing waits for it; the main agent is told in a line. Refused in a sentence while the project's own environment is away.",
+      "owner": "K",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100000
+          },
+          "clientMessageId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "clientMessageId"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "told": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "missed": {
+            "maxItems": 1000,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "session": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 400
+                },
+                "environment": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "why": {
+                  "type": "string",
+                  "enum": [
+                    "off",
+                    "unsure",
+                    "refused"
+                  ]
+                },
+                "words": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "required": [
+                "session",
+                "environment",
+                "why"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "told",
+          "missed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "projects.moveSession": {
+      "doc": "Puts a coding session of the person's own into a project, or with `null` takes it out, on the environment that keeps it. Its folder, level, model and conversation stay; the main agent is told what it is about in a line.",
+      "owner": "K",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "session",
+          "project"
         ]
       },
       "result": {

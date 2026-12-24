@@ -1078,6 +1078,8 @@ const inProject = (panels: string[] | undefined, more: Partial<NonNullable<Scree
     "store-3": { items: [bot(at(0, 15, 3), "Order summary ready")] },
   }, ...more },
 });
+const telling = (now: NonNullable<ShellStart["telling"]>): ScreenConfig => { const at = inProject(undefined); return { ...at, start: { ...at.start, telling: now } }; };
+const MOVE_MENU = ['[data-session-menu="session-docs"]', '[data-menu-item="move"]'] as const;
 const projectsPage = (is: ProjectsAt): ScreenConfig => ({
   start: { route: { route: "projects", params: {} }, tabs: ["session-panels", "session-docs"] },
   world: { projects: SAMPLE_PROJECTS, extra: [{ pluginId: `canvas-projects-${is}`, entries: [{ id: "projects", spot: "main", key: "projects", component: "ProjectsStart" }], components: { ProjectsStart: () => <ProjectsSample at={is} /> } }] },
@@ -1100,6 +1102,9 @@ const PROJECT: { id: string; title: string; notes: string; subject: string[]; co
       { title: "Write the missing tests", text: "Hand the payment form to a session that writes tests for what it does today, before anything changes." },
       { title: "Compare three layouts", text: "Start three sessions, each drawing one layout of the order summary, and tell me how they differ." },
     ] }) },
+  { id: "project-move", title: "A session on its way into a project", notes: "From the row's own menu: the other environments it can move to, and the projects it can go into.", subject: ['.cl-menu[data-second] [data-menu-item^="project:"]'], config: { ...code([]), world: { ...code([]).world, projects: SAMPLE_PROJECTS }, opens: MOVE_MENU } },
+  { id: "project-tell", title: "A word to every session", notes: "One message for all of the project's sessions, over the whole window.", subject: [".cl-tell__text"], config: telling(true) },
+  { id: "project-told", title: "A word that didn't reach one of them", notes: "How many got it, and the one whose environment is off.", subject: [".cl-tell__missed"], config: telling({ told: 2, missed: [{ session: "store-3", title: "Design", environment: "Laptop", why: "off" }] }) },
   { id: "projects", title: "The Projects page", notes: "Pinned ones first; each card says how the project stands, what needs the person, and where it runs.", subject: [".cv-projects__card[data-needs-you]", ".cv-projects__card[data-off]"], config: projectsPage("page") },
   { id: "projects-menu", title: "A project's menu", notes: "Edit and pin.", subject: [".cv-start__menu"], config: projectsPage("menu") },
   { id: "projects-none", title: "No project yet", notes: "What a project is, the button that makes one, and an example.", subject: [".cv-intro__example"], config: projectsPage("none") },

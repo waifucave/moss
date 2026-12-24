@@ -245,6 +245,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
           {...(does.onExport && session.exports ? { onExport: () => does.onExport!(session.id) } : {})}
           {...(does.onAwake && session.awake !== undefined ? { awake: { on: session.awake, onSwitch: (on: boolean) => does.onAwake!(session.id, on) } } : {})}
           {...(does.onBranchOff && session.branches ? { onBranchOff: () => does.onBranchOff!(session.id) } : {})}
+          {...(does.onProject && session.joins && does.projects?.length ? { projects: does.projects, onProject: (to: string) => does.onProject!(session.id, to) } : {})}
           {...(does.onMove && session.moveTo?.length ? { moveTo: session.moveTo, onMove: (to: string) => does.onMove!(session.id, session.title, to) } : {})}
           {...(does.onOrganize ? {
             ...(session.archived ? {} : { onPin: () => does.onOrganize!(session.id, { pinned: !session.pinned }), onRename: () => setNaming("title"), labels: {
@@ -371,6 +372,7 @@ function banners(props: SidebarProps): Banner[] {
       tone: "attention",
     });
   }
+  if (props.refused !== undefined) out.push({ key: "refused", icon: <IconLink />, text: props.refused, ...(props.onRefusedSeen ? { action: { label: S.refusedSeen, onClick: props.onRefusedSeen } } : {}), tone: "attention" });
   const link = props.link;
   if (link && link.state !== "connected") {
     const text = link.state === "running" ? S.running(link.main) : link.state === "unreachable" ? S.unreachable(link.main) : link.state === "takeover" ? S.takeover(link.main, link.here) : S.offline;
