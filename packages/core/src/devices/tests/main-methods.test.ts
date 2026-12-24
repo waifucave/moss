@@ -421,6 +421,20 @@ describe("the methods of the devices' one group", () => {
     for (const d of [a, b, back]) await until("the phone off every list", async () => (await iphones(d)).length === 0);
   }, 90_000);
 
+  test("a key that was said to be one phone with the old one stays when the old one is replaced", async () => {
+    const { a, b, c, net } = await three();
+    const old = await phoneOn(net, a, "iPhone"), now = await phoneOn(net, b, "iPhone");
+    for (const d of [a, b, c]) await until("both keys on every list", async () => (await iphones(d)).length === 2);
+    await b.call("device.samePhone", { publicKey: old.key.publicKeyBase64, sig: toBase64(old.key.sign(samePhoneBytes(idOf(b), now.key.id, old.key.id))) }, as(now));
+    for (const d of [a, b, c]) await until("one phone on every list", async () => (await iphones(d)).length === 1);
+    expect(await anew(b, old, now)).toEqual({ ok: true });
+    for (const d of [a, b, c]) {
+      await until("the old key out", async () => d.links.registry.get(old.key.id)?.revokedAt !== undefined);
+      expect((await iphones(d)).map((x) => x.id)).toEqual([now.key.id]);
+      expect(d.links.registry.get(now.key.id)?.revokedAt).toBeUndefined();
+    }
+  }, 90_000);
+
   test("two phones of one name stay two on every member, each with when it was paired and last seen", async () => {
     const { a, b, c, net } = await three();
     const one = await phoneOn(net, a, "iPhone");
