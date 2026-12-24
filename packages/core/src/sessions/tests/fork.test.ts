@@ -59,6 +59,7 @@ async function forked() {
   await flush();
   // Studio holds the laptop's log so far (the openings both wrote alike are the same record).
   studio.ingest(laptop.get("b_alpha")!, laptop.history("b_alpha"), { from: "laptop-device", late: false });
+  await flush();
   const shared = laptop.head("b_alpha");
   expect(studio.head("b_alpha")).toBe(shared);
   // The lease moves to Studio; the laptop goes on for a while before it hears.
@@ -114,6 +115,7 @@ describe("a fork: the main's log wins, and the other environment's records go af
 
     // The copy follows the main from the fork on.
     laptop.ingest(view, studio.history("b_alpha", { afterSeq: shared - 2 }), { from: "studio-device", late: false });
+    await flush();
     expect(bare(laptop.history("b_alpha"))).toEqual(bare(studio.history("b_alpha")));
 
     // While one of the main's own turns runs, it says try again (review S4); once the turn ends, it takes them.
@@ -123,6 +125,7 @@ describe("a fork: the main's log wins, and the other environment's records go af
     studioDriver.end({ text: "reply busy" });
     await flush();
     laptop.ingest(view, studio.history("b_alpha", { afterSeq: laptop.head("b_alpha") - 2 }), { from: "studio-device", late: false });
+    await flush();
 
     // The main puts them after its own, behind a note; a status record is left out.
     const turnsBefore = studioDriver.turns.length;
@@ -130,6 +133,7 @@ describe("a fork: the main's log wins, and the other environment's records go af
     const head = studio.head("b_alpha");
     const kept = mine.filter((r) => r.type !== "status");
     expect(studio.appendLate("b_alpha", aside, { from: "laptop-device", computer: "Laptop" })).toBe(kept.length);
+    await flush();
     const tail = studio.history("b_alpha", { afterSeq: head - 1 });
     expect(tail).toHaveLength(kept.length + 1);
     expect(tail.every((r) => (r as { late?: boolean }).late === true)).toBe(true);
@@ -159,11 +163,13 @@ describe("a fork: the main's log wins, and the other environment's records go af
     expect(studio.get("b_alpha")!.status).toBe(statusBefore);
     // A resend adds nothing.
     expect(studio.appendLate("b_alpha", aside, { from: "laptop-device", computer: "Laptop" })).toBe(0);
+    await flush();
     expect(studio.head("b_alpha")).toBe(head + kept.length + 1);
     // The laptop marks the run delivered; its copy takes the late records back like any other.
     laptop.ackEarlier("b_alpha", entry!.id);
     expect(laptop.earlier("b_alpha")[0]!.delivered).toBe(clock.now());
     laptop.ingest(view, studio.history("b_alpha", { afterSeq: laptop.head("b_alpha") - 2 }), { from: "studio-device", late: false });
+    await flush();
     expect(bare(laptop.history("b_alpha"))).toEqual(bare(studio.history("b_alpha")));
     // Only the runner takes late records.
     expect(isContractError(await caught(() => laptop.appendLate("b_alpha", aside, { from: "x", computer: "X" })), "refused")).toBe(true);
@@ -174,7 +180,9 @@ describe("a fork: the main's log wins, and the other environment's records go af
     const view = studio.get("b_alpha")!;
     const aside = laptop.setAside("b_alpha", shared, { from: "studio-device" });
     laptop.ingest(view, studio.history("b_alpha", { afterSeq: shared - 2 }), { from: "studio-device", late: false });
+    await flush();
     studio.appendLate("b_alpha", aside, { from: "laptop-device", computer: "Laptop" });
+    await flush();
     const laptopHistory = laptop.history("b_alpha");
     const studioHistory = studio.history("b_alpha");
 
@@ -194,6 +202,7 @@ describe("a fork: the main's log wins, and the other environment's records go af
     expect(studio2.get("b_alpha")!.status).not.toBe("prompting");
     // The once-per-place rule holds across the restart.
     expect(studio2.appendLate("b_alpha", aside, { from: "laptop-device", computer: "Laptop" })).toBe(0);
+    await flush();
   });
 
   test("a second fork from the same device opens its own run, with its own note (review S2)", async () => {
@@ -201,8 +210,11 @@ describe("a fork: the main's log wins, and the other environment's records go af
     const view = studio.get("b_alpha")!;
     const first = laptop.setAside("b_alpha", shared, { from: "studio-device" });
     laptop.ingest(view, studio.history("b_alpha", { afterSeq: shared - 2 }), { from: "studio-device", late: false });
+    await flush();
     studio.appendLate("b_alpha", first, { from: "laptop-device", computer: "Laptop" });
+    await flush();
     laptop.ingest(view, studio.history("b_alpha", { afterSeq: laptop.head("b_alpha") - 2 }), { from: "studio-device", late: false });
+    await flush();
     // Both write again (a second split), then the laptop hears.
     const again = laptop.head("b_alpha");
     runs.laptop = true;
@@ -220,6 +232,7 @@ describe("a fork: the main's log wins, and the other environment's records go af
     const second = laptop.setAside("b_alpha", again, { from: "studio-device" });
     // INT's call names no run: the run is named by its first place, so it gets its own note.
     studio.appendLate("b_alpha", second, { from: "laptop-device", computer: "Laptop" });
+    await flush();
     const notes = studio.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "note");
     expect(notes).toHaveLength(2);
     expect(projectRecords(studio.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "user_message" || e.type === "note").map((e) => (e.type === "note" ? "note" : String(e.text))))
@@ -252,9 +265,12 @@ describe("a fork: the main's log wins, and the other environment's records go af
     // Both runs reach the main: the records go in once, behind one note.
     const head = studio.head("b_alpha");
     const n = studio.appendLate("b_alpha", records1, { from: "laptop-device", computer: "Laptop", earlierId: run1!.id });
+    await flush();
     expect(n).toBe(records1.filter((r) => r.type !== "status").length);
     expect(studio.appendLate("b_alpha", records2, { from: "laptop-device", computer: "Laptop", earlierId: run2!.id })).toBe(0);
+    await flush();
     expect(studio.appendLate("b_alpha", records2, { from: "laptop-device", computer: "Laptop" })).toBe(0);
+    await flush();
     expect(studio.head("b_alpha")).toBe(head + n + 1);
   });
 
@@ -264,11 +280,13 @@ describe("a fork: the main's log wins, and the other environment's records go af
     const fromDesk = aside.filter((r) => r.type !== "status").map((r, i) => ({ ...r, late: true, lateFrom: { device: "desk-device", computer: "Desk", seq: 100 + i, ts: r.ts } })) as SessionRecord[];
     const head = studio.head("b_alpha");
     expect(studio.appendLate("b_alpha", fromDesk, { from: "laptop-device", computer: "Laptop" })).toBe(fromDesk.length);
+    await flush();
     const tail = studio.history("b_alpha", { afterSeq: head - 1 });
     // Not the laptop's own: no "Earlier on Laptop" note opens them, and each keeps the desk's place.
     expect(tail).toHaveLength(fromDesk.length);
     expect(tail.map((r) => (r as { lateFrom?: { device: string; seq: number } }).lateFrom)).toEqual(fromDesk.map((r) => expect.objectContaining({ device: "desk-device", seq: (r as unknown as { lateFrom: { seq: number } }).lateFrom.seq })));
     expect(studio.appendLate("b_alpha", fromDesk, { from: "other-device", computer: "Other" })).toBe(0);
+    await flush();
     expect(studio.head("b_alpha")).toBe(head + fromDesk.length);
   });
 });

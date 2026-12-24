@@ -5,9 +5,13 @@
 //   - Every such file has build provenance: an attestation GitHub keeps for that SHA-256, an SLSA provenance statement whose
 //     subjects include it and whose workflow is the repository's release workflow at that tag.
 // Then each Craft entry of a plugin's moss.build.json becomes a `url` + `sha256` fetch of the matching release file. MOSS's
-// release staging checks each file against that hash again when it fetches it.
+// release staging checks each file against that hash again when it fetches it. An editor a person downloads (the `downloads` of
+// a plugin's moss.json) gets the release file's address, SHA-256 and size there, in the plugin's list of apps and in its test,
+// and the list the names its program files have in that build.
 //
-//   bun scripts/craft/pin-release.ts --tag <tag> [--repo waifucave/moss-craft] [--write]
+//   bun scripts/craft/pin-release.ts --tag <tag> [--editors pdfcraft,wordcraft] [--repo waifucave/moss-craft] [--write]
+//
+// Without --editors every editor is pinned to the release; an editor left out stays on the release it has.
 //
 // Without --write it prints what it would change and writes nothing.
 import { createHash } from "node:crypto";
@@ -15,6 +19,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assetNames, versionOf, type Target } from "./package-release";
 import { readPins, ROOT } from "./prepare";
+import { listEntries } from "../../packages/core/src/browser/headless/unzip";
 
 export const DEFAULT_REPO = "waifucave/moss-craft";
 export const RELEASE_WORKFLOW = ".github/workflows/release.yml";
@@ -95,6 +100,42 @@ export function pinBuildFile(
   return changes;
 }
 
+export interface Download { url: string; sha256: string; size: number }
+
+/** The name, without its ending, that the program file of a web build of `editor` has among the build's files. */
+export function programIn(editor: string, files: readonly string[]): string {
+  const found = files.filter((f) => new RegExp(`^${editor}(-web-[0-9a-f]+|_web)\\.js$`).test(f));
+  if (found.length !== 1) throw new Error(`${editor}: the build has ${found.length === 0 ? "no program file" : found.join(", ")}`);
+  return found[0]!.slice(0, -".js".length);
+}
+
+/** A plugin's texts that name one editor's download, with the new one in place of the old. Throws when one still names the old one. */
+export function pinDownload<T extends Record<string, string>>(texts: T, editor: string, was: Download, now: Download & { program: string }): T {
+  const folder = (url: string) => url.slice(0, url.lastIndexOf("/") + 1);
+  const grouped = (n: number) => n.toLocaleString("en-US");
+  const program = new RegExp(`(?<![\\w-])${editor}(-web-[0-9a-f]+|_web)(?=(_bg\\.wasm|\\.js)")`, "g");
+  const out = Object.fromEntries(Object.entries(texts).map(([name, text]) => [name, text
+    .replaceAll(was.url, now.url)
+    // A plugin's test writes the address with the app's own id.
+    .replaceAll(`${folder(was.url)}\${app.id}`, `${folder(now.url)}\${app.id}`)
+    .replaceAll(was.sha256, now.sha256)
+    .replace(new RegExp(`(?<![\\d,])(${was.size}|${grouped(was.size)})(?![\\d,]\\d)`, "g"), (n) => (n.includes(",") ? grouped(now.size) : String(now.size)))
+    .replace(program, now.program)])) as T;
+  for (const [name, text] of Object.entries(out)) if ((was.sha256 !== now.sha256 && text.includes(was.sha256)) || (was.url !== now.url && text.includes(was.url))) throw new Error(`${name} still names ${editor}'s old download`);
+  return out;
+}
+
+/** The files in a release's zip, from the list at its end: only that end is fetched. */
+async function filesIn(asset: ReleaseAsset): Promise<string[]> {
+  const from = Math.max(0, asset.size - 512 * 1024);
+  const r = await fetch(asset.url, { headers: { Range: `bytes=${from}-${asset.size - 1}` } });
+  const end = new Uint8Array(await r.arrayBuffer());
+  if (!r.ok || end.length !== (r.status === 206 ? asset.size - from : asset.size)) throw new Error(`${asset.name}: HTTP ${r.status}, ${end.length} bytes`);
+  const zip = new Uint8Array(asset.size);
+  zip.set(end, asset.size - end.length);
+  return listEntries(zip).filter((e) => !e.isDir).map((e) => e.name);
+}
+
 function gh(args: string[]): string {
   const r = Bun.spawnSync(["gh", ...args], { stdout: "pipe", stderr: "pipe" });
   if (r.exitCode !== 0) throw new Error(`gh ${args.join(" ")} exited ${r.exitCode}: ${r.stderr.toString().slice(0, 600)}`);
@@ -139,15 +180,33 @@ async function main(argv: string[]): Promise<void> {
     if (!ok) throw new Error(`${name}: no build provenance from ${repo}'s release workflow at ${tag}${why.length > 0 ? ` (${why.join("; ")})` : " (no attestation)"}`);
     console.log(`[pin] ${name}: ${asset.size} bytes, sha256 ${sha} (GitHub's and SHA256SUMS' agree), provenance: ${repo} ${RELEASE_WORKFLOW} at ${tag}`);
   }
-  const pins = readPins();
+  const all = readPins().editors;
+  const asked = flag("--editors")?.split(",").map((s) => s.trim()).filter(Boolean) ?? Object.keys(all);
+  const unknown = asked.filter((e) => !(e in all));
+  if (unknown.length > 0) throw new Error(`no editor ${unknown.join(", ")}; there are ${Object.keys(all).join(", ")}`);
+  const editors = Object.fromEntries(Object.entries(all).filter(([e]) => asked.includes(e)));
   const plugins = join(ROOT, "plugins");
   let changed = 0;
   for (const p of readdirSync(plugins).sort()) {
+    const manifest = join(plugins, p, "moss.json");
+    const downloads = existsSync(manifest) ? (JSON.parse(readFileSync(manifest, "utf8")) as { downloads?: Record<string, Download> }).downloads ?? {} : {};
+    for (const editor of Object.keys(editors).filter((e) => downloads[e]?.url.includes(`github.com/${repo}/releases/download/`))) {
+      const file = assetNames(editor, versionOf(editors[editor]!.tag), "web").zip;
+      const asset = assets.find((a) => a.name === file) ?? (() => { throw new Error(`the release has no ${file}`); })();
+      const names = ["moss.json", "shared/apps.ts", "test/manifest.test.ts"];
+      const texts = Object.fromEntries(names.map((n) => [n, readFileSync(join(plugins, p, n), "utf8")]));
+      const next = pinDownload(texts, editor, downloads[editor]!, { url: asset.url, sha256: sums.get(file)!, size: asset.size, program: programIn(editor, await filesIn(asset)) });
+      const touched = names.filter((n) => next[n] !== texts[n]);
+      if (touched.length === 0) continue;
+      console.log(`[pin] plugins/${p}: ${editor}'s download -> ${file} (${touched.join(", ")})`);
+      if (write) for (const n of touched) writeFileSync(join(plugins, p, n), next[n]!);
+      changed += 1;
+    }
     const path = join(plugins, p, "moss.build.json");
     if (!existsSync(path)) continue;
     const build = JSON.parse(readFileSync(path, "utf8")) as { fetch?: Record<string, Record<string, unknown>[]> };
     if (build.fetch === undefined) continue;
-    const changes = pinBuildFile(build as { fetch: Record<string, Record<string, unknown>[]> }, { editors: pins.editors, assets, sums });
+    const changes = pinBuildFile(build as { fetch: Record<string, Record<string, unknown>[]> }, { editors, assets, sums });
     for (const c of changes) console.log(`[pin] plugins/${p}/moss.build.json ${c}`);
     if (changes.length > 0 && write) writeFileSync(path, `${JSON.stringify(build, null, 2)}\n`);
     changed += changes.length;

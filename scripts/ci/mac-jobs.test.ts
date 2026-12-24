@@ -160,7 +160,7 @@ test("no job or unit is lost: a full run takes every unit on Macs and on Linux, 
 });
 
 test("the run says what it left off the Macs, in one line", () => {
-  expect(macLine(["chain", "window-1"], ["macos-legs"])).toBe(`${ON_GITHUB.length - 2} acceptance units on Macs not run here; the twice-daily run has them`);
+  expect(macLine(["chain", "window-1"], ["macos-legs"])).toBe(`${ON_GITHUB.length - 2} acceptance units on Macs not run here; the all-day run has them`);
   expect(macLine(ON_GITHUB, [])).toBe("nothing was left off the Macs");
-  expect(macLine([], ["machine", "installers"])).toContain("nor the Mac build and its window test, the Mac installer; the twice-daily run has them");
+  expect(macLine([], ["machine", "installers"])).toContain("nor the Mac build and its window test, the Mac installer; the all-day run has them");
 });

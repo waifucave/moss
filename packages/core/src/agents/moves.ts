@@ -57,6 +57,8 @@ const refuse = (why: string) => new ContractError("refused", why);
 export interface MovesHost {
   get(id: string): SessionView | undefined;
   length(id: string): number;
+  /** Once the drive holds the session's log (`DurableSessionHost.settled`). */
+  settled?(id: string): Promise<boolean>;
   history(id: string, o?: { afterSeq?: number; limit?: number }): readonly SessionRecord[];
   deliver(id: string, input: DeliveredInput): Promise<unknown>;
   /** Its agent ends without anybody being told; the notes that waited for its next turn. */
@@ -810,6 +812,7 @@ export class SessionMoves {
       host.duplicate(id, as, `${title === undefined ? (chat === undefined ? "Session" : "Chat") : title.slice(0, 150)} (copy on ${this.o.self()})`, { ...(own?.root === undefined ? {} : { root: own.root }) });
     } catch (err) { await own?.drop().catch(() => {}); throw err; }
     host.setHanding(id, { ...h, copy: as });
+    await host.settled?.(as);
     return as;
   }
 
@@ -827,6 +830,7 @@ export class SessionMoves {
     const own = await record.chatOfWords(v.backend, as, (folder) => chatWordsAlone({ from: v.computer, folder, said }));
     try { host.duplicate(id, as, `${v.title === undefined ? "Chat" : v.title.slice(0, 150)} (copy on ${this.o.self()})`, { root: own.root, upTo: host.length(id) }); }
     catch (err) { await own.drop().catch(() => {}); throw err; }
+    await host.settled?.(as);
     return as;
   }
 

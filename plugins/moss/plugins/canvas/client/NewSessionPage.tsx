@@ -5,6 +5,7 @@
 // The start runs inside the key press or click that sends (`agent.start` is the person's press). What a choice was refused for shows in one
 // line under the row, and the words stay in the box.
 import { CHAT_LEVEL_WORDS, ChoiceMenu, effortName, modelSections, type MenuItem, type MenuModel, type MenuSection } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { useCarried } from "@waifucave/moss-plugin-sdk/carried";
 import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
 import { AgentMark, MossIcon, SessionShard, useDrawing, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react";
@@ -106,7 +107,11 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const [worktree, setWorktree] = useState<{ base?: string } | undefined>();
   const [repositories, setRepositories] = useState<{ signedIn: boolean; repositories: readonly Repository[] } | undefined>();
   const [cloning, setCloning] = useState<{ id: string; repo: string; environment: string; step?: string; percent?: number } | undefined>();
-  const [attached, setAttached] = useState<readonly Attached[]>([]);
+  // There again when the window loads anew, each picture drawn from its own bytes.
+  const held = useRef<readonly Attached[]>([]);
+  const broughtFiles = useCarried<Omit<Attached, "preview">[]>("canvas.new.files", () => (held.current.length === 0 ? undefined : held.current.map(({ preview: _, ...a }) => a)));
+  const [attached, setAttached] = useState<readonly Attached[]>(() => (broughtFiles ?? []).map((a) => ({ ...a, ...(a.mediaType !== undefined ? { preview: URL.createObjectURL(new Blob([a.data as Uint8Array<ArrayBuffer>], { type: a.mediaType })) } : {}) })));
+  held.current = attached;
   usePreviewUrls(attached.map((a) => a.preview));
   const [refusal, setRefusal] = useState<{ about?: Refusal["about"]; why: string } | undefined>();
   const [unsent, setUnsent] = useState<string | undefined>();
@@ -554,7 +559,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
               ))}
             </ul>
           )}
-          <textarea ref={field} className="cv-start__field" rows={2} value={draft} placeholder={chat ? S.chatTask : compose ? S.write : S.task} aria-label={chat ? S.chatTask : compose ? S.write : S.task} autoFocus disabled={busy} onChange={(e) => onDraft(e.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} />
+          <textarea ref={field} data-moss-types-on="start" className="cv-start__field" rows={2} value={draft} placeholder={chat ? S.chatTask : compose ? S.write : S.task} aria-label={chat ? S.chatTask : compose ? S.write : S.task} autoFocus disabled={busy} onChange={(e) => onDraft(e.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} />
           <div className="cv-start__row">
             {compose ? (
               <>

@@ -635,6 +635,11 @@ export class EffectEditor implements EditorLike {
     }
   }
 
+  renamed(name: string): void {
+    this.name = name;
+    this.#tell();
+  }
+
   async saved(name: string): Promise<void> {
     this.name = name;
     try {

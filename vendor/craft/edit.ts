@@ -15,13 +15,17 @@ export interface EditProps {
   onPlace?: (id: string, ask: number, extension: string) => void;
   /** `saved`: the `save` that is through; `dirty` then says whether it was saved. */
   onState?: (id: string, state: { dirty: boolean; saved?: number }) => void;
+  /** The person gave the file another name in the editor: it lies at `path` now, and is the same document still. */
+  onRenamed?: (id: string, path: string) => void;
 }
 
-type Grant = { token: string; name: string; kind: "file"; access: "write" };
+/** `path`: where the file lies, as the page said it. A file from the picker has none. */
+type Grant = { token: string; path: string; name: string; kind: "file"; access: "write" };
 type Picked = { grants: Grant[] } | { cancelled: true };
 interface PickOptions { suggestedName?: string; filters?: { extensions: string[] }[] }
 
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+const grantOf = (path: string, name = nameOf(path)): Grant => ({ token: path, path, name, kind: "file", access: "write" });
 const extOf = (name: string) => (name.lastIndexOf(".") <= 0 ? "" : name.slice(name.lastIndexOf(".") + 1).toLowerCase());
 
 export class EditPlace {
@@ -34,12 +38,18 @@ export class EditPlace {
   /** `overwrites`: the editor saves such a file only through its Save as, which then goes to the same file again. */
   constructor(private readonly props: () => EditProps, private readonly overwrites: (extension: string) => boolean) {
     const path = props().path ?? props().place?.path;
-    if (path !== undefined) this.#file = { token: path, name: nameOf(path), kind: "file", access: "write" };
+    if (path !== undefined) this.#file = grantOf(path);
     this.#written = path !== undefined;
   }
 
   /** The document holds nothing unsaved. */
   saved(): void { if (this.#file !== undefined) this.#written = true; }
+
+  /** The file has another name: saves go there from now on. The page goes along; the document stays open as it is. */
+  renamed(path: string): void {
+    this.#file = grantOf(path);
+    this.props().onRenamed?.(this.props().id, path);
+  }
 
   /** The page's answer. */
   given(place: EditProps["place"]): void {
@@ -47,7 +57,7 @@ export class EditPlace {
     const done = this.#waits;
     this.#waits = undefined;
     if (place.path === undefined) return done({ cancelled: true });
-    this.#file = { token: place.path, name: place.name ?? nameOf(place.path), kind: "file", access: "write" };
+    this.#file = grantOf(place.path, place.name);
     done({ grants: [this.#file] });
   }
 

@@ -27,6 +27,7 @@ import { planFor } from "./ci/plan";
 import { legacyAreasFor } from "./ci/queue-map";
 import { acceptanceUnitsFor, ACCEPTANCE_ALL, unitsWithRowsIn } from "./ci/acceptance-scope";
 import { ON_GITHUB } from "./ci/acceptance-units";
+import { isShort, readTypical, sensitiveParts } from "./ci/short-first";
 import { changedLines, type MacOff, macLine, macReach, STANDING_MAC_UNITS, type Texts } from "./ci/mac-jobs";
 
 export type CiArea =
@@ -152,7 +153,7 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // the fence and the approval checks, and the Windows launcher's own sources: the windows-fence setup and end-to-end jobs as a guard IN the lane gate
   // (`windows-fence-guard`, lane WS11), so a change that weakens the fence or its share refusal never reaches the integration branch green
   // (and the guard's own test file and the list of its parts: weakening the test weakens the guard)
-  fenceguard: ["packages/core/src/fence/", "packages/core/src/approvals/", "packages/core/test/fence/win-fenced.e2e.test.ts", "packages/core/test/fence/win-parts.ts", ".github/workflows/windows-fence.yml", "scripts/build-srt-win.ps1", "vendor/srt-win/patches/",
+  fenceguard: ["packages/core/src/fence/", "packages/core/src/approvals/", "packages/core/test/fence/win-fenced.e2e.test.ts", "packages/core/test/fence/win-parts.ts", "packages/core/test/fence/fails-closed.ts", ".github/workflows/windows-fence.yml", "scripts/build-srt-win.ps1", "vendor/srt-win/patches/",
     "scripts/ci/windows-fence/build-launcher.ps1", "scripts/ci/windows-fence/pinned-msvc.ps1", "scripts/ci/windows-fence/suite.ps1"],
   cli: [...CORE, "packages/cli/"],
   // the repo scripts' tests read the core, the CLI, the app, the release inputs and the workflows; its job also runs the
@@ -215,7 +216,7 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
 export const PARKED: readonly CiArea[] = ["swift", "cowork", "previewdevice"];
 
 /** What a push to an integration branch runs (besides the names and layout checks, which always run): the Linux typecheck, the lockfile check
- *  and the protocol codegen check, a few minutes in all. The full run is the merge queue's and the twice-a-day run's (nightly-lane-int.yml). */
+ *  and the protocol codegen check, a few minutes in all. The full run is the merge queue's and the all-day run's (nightly-lane-int.yml). */
 export const TIP_AREAS: readonly CiArea[] = ["typecheck", "lockfiles", "codegen"];
 
 export const CI_AREA_NAMES = Object.keys(CI_AREAS) as CiArea[];
@@ -377,6 +378,10 @@ export type OwnOutput = (typeof OWN_OUTPUTS)[number];
  *   mac_off    the Mac jobs left out while their Linux legs run, space separated (a job reads it with `contains`, so an empty one leaves nothing out)
  *   mac_units  a JSON list: the acceptance units that run on a Mac (`acceptance`, `acceptance-packaged`); the others read `acceptance_units` as before */
 export const OWN_MAC_OUTPUTS = ["mac_off", "mac_units"] as const;
+/** And two only an own run started with `--at-once` prints (scripts/ci/short-first.ts):
+ *   at_once   'true': the quick Linux jobs the Macs wait for run under ids no Mac waits for, and `short tests` watches the run
+ *   long_too  the sensitive parts the change touches: its long tests come before it goes in */
+export const AT_ONCE_OUTPUTS = ["at_once", "long_too"] as const;
 
 /** What builds, packages or seals, and the workflows an own run takes only for their OWN sources (rule 4). An own run keeps an area of
  *  this list only when the scoped map takes it AND a changed path is in its list here. */
@@ -783,7 +788,7 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
 
 /** Which scope a manual run really gets. A `scoped` or `all` run started by hand on a lane's own branch (`lane/**`) is an OWN run unless the
  *  starter says why (the `why` input, or `areas`): two dozen lanes each starting ~100 jobs by hand is what fills the macOS runners. Never on
- *  main, an integration branch (`lane-int/**`, which the twice-a-day dispatch runs), a merge-queue group or a push; and a run with no base
+ *  main, an integration branch (`lane-int/**`, which the all-day dispatch runs), a merge-queue group or a push; and a run with no base
  *  commit already runs everything (fail closed), so there is nothing to lower. */
 export function effectiveScope(i: { asked: string; ref: string; event: string; why?: string; areas?: string; hasBase: boolean }): { scope: string; lowered?: string } {
   const ref = i.ref.replace(/^refs\/heads\//, "");
@@ -791,6 +796,20 @@ export function effectiveScope(i: { asked: string; ref: string; event: string; w
   const given = (i.why ?? "").trim() !== "" || (i.areas ?? "").trim() !== "";
   if (i.event !== "workflow_dispatch" || !lane || !i.hasBase || given || (i.asked !== "scoped" && i.asked !== "all")) return { scope: i.asked };
   return { scope: "own", lowered: `asked ${i.asked}, ran own: no reason given (why=)` };
+}
+
+/** The Mac jobs beside the acceptance units that are typically short (scripts/ci/short-first.test.ts holds them to its table). */
+export const SHORT_MAC_JOBS: Readonly<Partial<Record<MacOff, string>>> = { "sealed-core": "sealed core · darwin-arm64", mount: "mount · go test (macOS helper)" };
+/** The own run started with `--at-once`: the change's own tests on all systems, as far as they are typically short. What the own run takes is untouched;
+ *  it gains the Windows twins of the jobs it runs, the Windows unit tests for a change to the core or the CLI, and the Mac twins of its acceptance units. */
+export function atOnce(own: OwnScope, changed: readonly string[] | undefined, typical = readTypical()): OwnScope {
+  const areas = { ...own.areas }, outputs = { ...own.outputs };
+  if (areas.link || areas.tree || areas.cli) outputs.windows_legs = true;
+  if (areas.cli || areas.core || (changed ?? []).some((p) => p.startsWith("packages/core/"))) { outputs.windows_fence = true; areas.windows = true; }
+  return { ...own, areas, outputs, mac: {
+    off: own.mac.off.filter((o) => SHORT_MAC_JOBS[o] === undefined || isShort(SHORT_MAC_JOBS[o]!, typical) !== true),
+    units: own.units.filter((u) => own.mac.units.includes(u) || isShort(`acceptance · ${u}`, typical) === true),
+  } };
 }
 
 /** An own run's scope line: what ran, which systems' legs and why, what was left to the merge queue's full run. Never read as a full run. */
@@ -870,6 +889,7 @@ if (import.meta.main) {
       const show = (rev: string, p: string) => { try { return execFileSync("git", ["show", `${rev}:${p}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 }); } catch { return undefined; } };
       const texts: Texts | undefined = base === undefined ? undefined : { base: (p) => show(base, p), head: (p) => show(head ?? "HEAD", p) };
       own = ownAreasFor(changed, { read, ...(texts !== undefined ? { texts } : {}), force: (flag("--areas") ?? "").split(",").map((a) => a.trim()).filter((a) => a !== ""), units: pick, parked });
+      if (argv.includes("--at-once")) own = atOnce(own, changed);
     } catch (e) { console.error((e as Error).message); process.exit(2); }
   }
   const areas: Record<CiArea, boolean> = tip ? (Object.fromEntries(CI_AREA_NAMES.map((a) => [a, TIP_AREAS.includes(a)])) as Record<CiArea, boolean>)
@@ -884,19 +904,21 @@ if (import.meta.main) {
   else if (base !== undefined && !argv.includes("--all") && !onlyAcceptance && changed === undefined) why = `the base ${base.slice(0, 12)} could not be read here: fail closed. ${why}`;
   const baseShort = base !== undefined && changed !== undefined ? { base: base.slice(0, 9) } : {};
   const scoped = own !== undefined ? ownScopeOf({ changed, own, why, ...baseShort }) : scopeOf({ changed, areas, units, why, ...baseShort, onlyAcceptance });
-  if (tip) scoped.scope = `TIP CHECKS ONLY, NOT A FULL RUN: names and layout, ${TIP_AREAS.join(", ")} (${why}); the full run is the merge queue's and the twice-a-day run's`;
+  if (tip) scoped.scope = `TIP CHECKS ONLY, NOT A FULL RUN: names and layout, ${TIP_AREAS.join(", ")} (${why}); the full run is the merge queue's and the all-day run's`;
   const { ran, skipped } = scoped;
   // The workflows this run does not start that the lane's own diff needs (a run of everything still has the lane's diff when lane
   // start passes it as --parked-base): said in the scope line, which the lane gate prints and annotates.
   const also = alsoDispatchFor(changed ?? parkedDiff);
   // (a scope the run lowered to own says so first: which scope really ran)
   const lowered = flag("--lowered") ?? "";
-  const named = lowered === "" ? scoped.scope : `${lowered}; ${scoped.scope}`;
+  const first = own !== undefined && argv.includes("--at-once") ? `SHORT TESTS AT ONCE, on every system (a trial); ${scoped.scope}` : scoped.scope;
+  const named = lowered === "" ? first : `${lowered}; ${first}`;
   const scope = also.length === 0 ? named : `${named}; also dispatch on this head by hand (the diff hits their paths; not part of this run): ${also.join(", ")}`;
   const lines = [
     ...CI_AREA_NAMES.map((a) => `${a}=${areas[a]}`),
     // (an own run's outputs: no other run prints them, so every job reads exactly what it read before)
     ...(own !== undefined ? [...OWN_OUTPUTS.map((o) => `${o}=${own!.outputs[o]}`), `mac_off=${own.mac.off.join(" ")}`, `mac_units=${JSON.stringify(own.mac.units)}`] : []),
+    ...(own !== undefined && argv.includes("--at-once") ? ["at_once=true", `long_too=${sensitiveParts(changed).join(", ")}`] : []),
     `acceptance_units=${JSON.stringify(units)}`,
     `scope=${scope}`,
     `scope_ran=${ran.join(" ")}`,
@@ -904,7 +926,7 @@ if (import.meta.main) {
   ];
   console.log(changed === undefined ? "ci-changes: every area" : `ci-changes: ${changed.length} file(s) changed`);
   if (own) {
-    const plan = planFor({ ...areas, ...own.outputs }, units, "workflow_dispatch", "all", undefined, own.mac);
+    const plan = planFor({ ...areas, ...own.outputs, at_once: argv.includes("--at-once") }, units, "workflow_dispatch", "all", undefined, own.mac);
     const omitted = plan.skipped.map((job) => {
       const reason = ["acceptance-upgrade", "bridge-proof", "transfer-speed", "win-peer-probe", "acceptance-windows"].includes(job) ? "separate manual dispatch"
         : job.includes("computers") || job.endsWith("-packaged") ? "computers unit not selected"

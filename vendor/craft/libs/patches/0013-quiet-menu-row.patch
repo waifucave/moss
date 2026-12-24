@@ -1,0 +1,32 @@
+diff --git a/crates/ui-widgets/src/list/row/style.rs b/crates/ui-widgets/src/list/row/style.rs
+index 956fcf8..ec92edb 100644
+--- a/crates/ui-widgets/src/list/row/style.rs
++++ b/crates/ui-widgets/src/list/row/style.rs
+@@ -136,6 +136,7 @@ pub(super) fn selected_outline(cx: &StyleCx<'_>) -> Rgba {
+ }
+ 
+ /// Which fill a flag rule paints.
++#[allow(dead_code)] // MOSS: no rule fills with the accent any more.
+ #[derive(Clone, Copy)]
+ enum RuleFill {
+     Tinted,
+@@ -147,6 +148,7 @@ enum RuleFill {
+ }
+ 
+ /// The ink paired with a rule's fill.
++#[allow(dead_code)] // MOSS: no rule fills with the accent any more.
+ #[derive(Clone, Copy)]
+ enum RuleInk {
+     Base,
+@@ -172,7 +174,10 @@ fn flag_rules(form: RowForm) -> Vec<FlagRule> {
+     match form {
+         RowForm::Command => {
+             let emphasized = FlagRule { fill: RuleFill::Hover, ..emphasized };
+-            return vec![emphasized, FlagRule { flags: Flags::LEAD, fill: RuleFill::Accent, ink: RuleInk::OnAccent }];
++            // MOSS: a menu's row under the pointer in grey, not in the black of the one main button (newer libraries let an app
++            // choose it: `CommandHighlight::Hover`).
++            let lead = FlagRule { flags: Flags::LEAD, ..emphasized };
++            return vec![emphasized, lead];
+         }
+         RowForm::Option => {
+             return vec![

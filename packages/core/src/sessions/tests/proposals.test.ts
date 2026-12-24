@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
-import { FakeClock } from "../../contracts/fakes/clock";
+import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { SessionStart } from "../../agents/bridge/sessions";
 import { DurableSessionHost } from "../durable-host";
@@ -32,6 +32,7 @@ function world(home = mkdtempSync(join(tmpdir(), "moss-proposals-"))) {
 
 test("proposed, it stands in the conversation with the whole task; Start starts it once, whoever presses, and the record says which session it became", async () => {
   const w = world();
+  await flush();
   expect(w.proposals.propose("s_one", START, "Write the tests.")).toBeUndefined();
   expect(w.shown()).toMatchObject([{ state: "open", title: "Tests", task: "Write the tests.", backend: "moss-code", root: "home/Studio/shop", model: "opus", worktree: true }]);
   expect(w.started).toEqual([]);

@@ -97,6 +97,7 @@ describe("the move on a home that holds another environment's bot conversation",
     const later = await laterFromLaptop(c, held);
     expect(later.length).toBeGreaterThan(0);
     second.host.ingest(c.laptop.host.get(c.session)!, later, { from: "laptop-device", late: false });
+    await flush();
     expect(second.host.head(c.session)).toBe(held + later.length);
     expect(second.host.history(c.session).length).toBe(held + later.length);
     expect(existsSync(sessionMetaPath(c.home, c.made.id, c.session))).toBe(true);

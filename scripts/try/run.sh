@@ -60,7 +60,7 @@
 #   --build-only is the quick install's build (the owner, 2026-11-22: small look and text changes need no two-hour try):
 #   1 and 2 only (the signed real build and its static checks); no test twin, no packaged run, no upgrade pair. What it
 #   does not prove is said in its summary; GitHub's run of the same commit from source is the tests' judge.
-#   A try is cut only from a commit that has a GREEN FULL RUN on GitHub (the twice-a-day run of lane-int/moss's tip, or one started with
+#   A try is cut only from a commit that has a GREEN FULL RUN on GitHub (the all-day run of lane-int/moss's tip, or one started with
 #   `gh workflow run ci.yml --ref <branch> -f only=all -f scope=all`; a push to an integration branch runs only the tip checks, which are not one).
 #   --plan prints what the try would run (the real build's arguments, its notary profile, its folder, verify's mode, the
 #   twin and the runs) and exits before anything is built, locked or checked.

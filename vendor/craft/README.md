@@ -65,6 +65,16 @@ the room the panel names, above its bar.
 `libs/patches/0010-page-grid.patch` (PDF only), in `crates/ui-widgets/src/tile_grid/tile.rs`: the ring of the current page
 stands off its picture, a page being organized has the ordinary check box, and the first plus mark is whole (`grid.rs`).
 
+`libs/patches/0011-progress-card.patch` (PDF only), in `crates/ui-widgets/src/notices/toasts.rs`: a message with progress stands on the
+ordinary card. On the inverse one the bar, its percentage and Cancel had the ordinary surfaces' colours: an empty bar looked full and
+Cancel could not be read.
+
+`libs/patches/0012-signature-paper.patch` (PDF only), in `crates/review/src/ui/signature.rs`: in the dark a signature that is a picture
+lies on paper in its preview, as its ink is black.
+
+`libs/patches/0013-quiet-menu-row.patch` (PDF only), in `crates/ui-widgets/src/list/row/style.rs`: a menu's row under the pointer is grey.
+Documents' newer library lets the app choose that (`CommandHighlight::Hover`, in its `app.rs`).
+
 ### FigCraft
 
 `figcraft/patches/0001-page-palette.patch` adds `crates/ui-egui/src/moss.rs`. It keeps the host's modifier,
@@ -373,6 +383,8 @@ Documents (`wordcraft/patches/0004-quiet.patch`):
 
 | Was | Is |
 | --- | --- |
+| Quick Access Toolbar | At the end of the bar, once the person puts a command there: a secondary click on it in the cards, or "Tools in the bar" under More |
+| The list beside Undo | A secondary click on Undo in the strip, or holding it |
 | Styles, bold, italic, underline, lists, alignment | The bar; the likely ones also in the bubble at the words |
 | Navigation pane | Outline, the left card |
 | Styles, comments, alt text and the other task panes | The right card |
@@ -386,6 +398,7 @@ Slides (`deckcraft/patches/0004-quiet.patch`):
 | Was | Is |
 | --- | --- |
 | Slides at the left | Slides, the left card |
+| Quick Access Toolbar | At the end of the bar, once the person puts a command there: a secondary click on it in the cards, or "Tools in the bar" under More |
 | Text, shape and picture formatting | The bubble for the likely ones; all of them in the options |
 | Transitions, animations, design | The bar for transitions; a tab each in More |
 | Notes, comments, sorter | The row at the bottom left; More |
@@ -406,10 +419,18 @@ PDF (`pdfcraft/patches/0012-quiet.patch`):
 The text of a page is read in the web build too (`canvas/cache.rs`): finding, selecting and copying words did nothing there
 before, because nobody ran the queue that reads it.
 
-Not offered in MOSS's panel yet (`quiet::left_out`), because its work would wait in a web page forever or its models are not in
-the build: Scan & OCR's "In this file", "In multiple files", "Correct recognized text" (it reads the pages anew first) and "Enhance
-scanned file", "Recognize Text…" in a picture's own menu,
-the recognition of a scanned page when Edit opens it, and the Scan tab of a signature (a photo that is cleaned).
+Text recognition is the computer's own, never models in the build: the panel offers a reader as `mossReader`
+(`plugins/creative/client/reader.ts`), the editor speaks to it as to a Web Worker of its own (`workflows/ocr_web.rs`: a page's pixels
+in, lines of words with their boxes back, "stop" at Cancel), and the plugin's half in the engine has the system read the picture
+(`plugins/creative/host/read.ts`; on a Mac Vision, `mac/read-page.swift`). Where a computer has none, Recognize Text is not offered
+(`quiet::left_out`). "In multiple files" is never offered (the panel reads only the document that is open), and "Correct recognized
+text" not yet. The Scan tab of a signature (a photo that is cleaned) and "Enhance scanned file" work: the first queue is run by its
+owner, one job a pass (`tools/fill_sign/scan.rs`), the second takes one stage of one image a frame (`ScanCleanJob::steps`: read it, find the sheet,
+its edges, its paper, its specks, write it), so the card moves and Cancel takes hold also within one large page.
+What lies around the sheet, a table or a copier's border, is found first (`crates/engine/src/camera_clean/around.rs`) and stays as it
+is; before that, the clean-up took it for shadowed paper and drew stripes and white corners into it.
+The layer's own font, for pages with letters beyond Western European ones, is described (`FontDescriptor`, in
+`crates/engine/src/ocr/layer.rs`): without that macOS finds no word on such a page.
 
 Vector (`vectorcraft/patches/0007-quiet.patch`):
 
