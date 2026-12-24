@@ -138,7 +138,7 @@ The row at the foot (Chat, Routines, Files) is the iPad's and the iPhone's alone
 | What | Corner |
 |---|---|
 | Messages, files, pictures, question cards, tables, code, sessions, the box round a choice | 24, continuous |
-| The rows in them (a question's options, a choice's options) and the card's Next and Done | 10 on the Mac, 12 on the iPad and the iPhone, continuous |
+| The rows in them (a question's options, a choice's options) | 10 on the Mac, 12 on the iPad and the iPhone, continuous |
 
 Files and pictures wear the same rim as tables, code, sessions and question cards: 1 wide, 16 % of the text's colour on a bubble's grey (`--card-rim`, `BubbleRim`). A message of one line is a pill, and still Apple's: its ends are half circles that run smoothly into the straight sides, 1.53 times half its height along them (the owner's word, 2026-12-24: as the iPad and the iPhone have it; a squarer end was tried and taken back). On the Mac a message without a rim has that very outline, by CSS's `border-shape` (`outline` in `conversation/corners.ts`). For the rest on the Mac the continuous corner is CSS's `corner-shape: superellipse()`: a corner of 24 reaches 36.7 along the edge at 1.7, and less, nearing a round one, where the piece is too low for that, so a message of one line keeps its round ends (`conversation/corners.ts` follows each piece's size). A browser without `corner-shape` draws round corners of 24 and 10.
 
@@ -177,7 +177,7 @@ A link shows its words alone, underlined, on every surface; no address follows i
 
 ## Sites everybody knows (all devices, the owner's word, 2026-12-24)
 
-A bare web address of a known site shows as the site's sign and a short name in its place, both in the line: YouTube's sign and "YouTube"; for GitHub its sign and the repository's own name ("coast-walks"), with the number for an issue or a pull request ("coast-walks #42"), the owner's name for a profile. The sign is as high as the words, the name underlined as every link. YouTube's is red on a bot's grey; in the person's own bubble both wear the words' colour. A link with words of its own keeps them. The address stays the link's: under the pointer, and what is copied. A link's block (a links form) wears the sign in the globe's place. Every other address stays as it is written.
+A bare web address of a known site shows as the site's sign and a short name in its place, both in the line: YouTube's sign and "YouTube"; for GitHub its sign and the repository's own name ("coast-walks"), with the number for an issue or a pull request ("coast-walks #42") and the first seven letters for a commit ("coast-walks 4f1c9a2"), the owner's name for a profile. The sign is as high as the words, the name underlined as every link. YouTube's is red on a bot's grey; in the person's own bubble both wear the words' colour. A link with words of its own keeps them. The address stays the link's: under the pointer, and what is copied. A link's block (a links form) wears the sign in the globe's place. Every other address stays as it is written.
 
 New with it: web addresses in the person's own bubble open now too, on all three. The rules are twice: `knownSites.ts` and `KnownSite.swift`; another site is one line in each and a sign. Only MOSS's chats: MOSS Code's stay as they were. Android has none of it.
 
@@ -228,7 +228,7 @@ To build: main gives the file for `handFile` / `onHanded`, `openShown` and the `
 | An option's explanation | not shown, its name alone | the same |
 | Two questions | two cards, 4 apart; the answers go once both have one | the same |
 | A press | answers; the pick is in the bot's colour (a little darker on light, lighter on dark) with a check, the others grey, none can be pressed any more | the same |
-| Several may be picked | a press marks, "Done" at the right ends it | the same |
+| Several may be picked | a press marks, "Done" at the right ends it: plain words, no ground (the owner, 2026-12-24), grey until something is marked | the same |
 | Writing something else | in the message box: it is the answer, and every option goes grey | the same |
 | Keys | ⌥ and a number pick in the first card that waits, shown on its rows; Return in the empty box presses Done | with a keyboard attached |
 
@@ -294,6 +294,8 @@ iPad and iPhone: a long press (0.35 s); Mac: the right button. On a bubble, a fi
 | Chosen | the emoji in a small capsule of 30 by 26 on the bubble's lower outer corner, cut out of it; the same emoji again, or a press on it, takes it away. One for each piece |
 
 On the Mac it is a little smaller: the bar 278 by 46 with emojis at 23 in 38, 8 from the piece, and the smile opens more of them in the bar itself; the menu 208 wide with rows of 34 in 15, a corner of 18, the arrow keys and Escape; Copy takes only the words that were selected before, if some were; a file has "Show in folder" as a third row. A press on one's own reaction takes it away.
+
+A link in the words, held (Mac: under the right button), is about the link, not the message (the owner, 2026-12-24): the bubble is lifted the same way, without the reactions, and the menu (264 wide, 248 on the Mac) says the address in grey on one line, then "Open in browser" and "Copy link". Held anywhere else in the bubble it is the message's menu as before. Letting go of a held link opens nothing; a plain tap still opens it. A link's block (a links form) keeps the message's menu.
 
 On the iPad and the iPhone a pull to the left still replies; its arrow stands at the middle of the bubble, whatever line, word or reaction the message has. Photos and questions can't be held. To build: nothing keeps a reaction yet (the engine has no such record), the engine is being built for it. What the bot learns of it (the controlling session's choice, told to the owner, 2026-12-24): one on its latest message reaches it after a few seconds, and it may act on it or not; one on an older message comes with the person's next message; none answers a permission card. Android doesn't have this.
 
