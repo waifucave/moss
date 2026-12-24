@@ -123,9 +123,12 @@ export function BasicReply({ fence, message, bot, replied }: { fence: FenceBlock
         onClick={e => { if (e.nativeEvent.isTrusted) fence.onAction?.(text); }}><span>{text}</span>{i === block.items.indexOf(replied ?? "") && <MossIcon name="check" size={16} />}</button>)}</div>}
     {block.type === "links" && block.items.map(({title,caption,url},i) => {
       const href = safeLink(url);
-      return <button type="button" className="basic-row" key={i} title={href} disabled={live || !href}
+      // A session's block: the site takes the second line only where the bot says nothing of the page.
+      return <button type="button" className="basic-session" key={i} title={href} disabled={live || !href}
         onClick={e => { if (e.nativeEvent.isTrusted && href) fence.onOpenLink?.(href); }}>
-        <span>{title}{caption && <small>{caption}</small>}<small dir="ltr">{href && targetOf(href)}</small></span><MossIcon name="open" size={16} />
+        <span className="basic-session__mark"><MossIcon name="globe" size={20} /></span>
+        <span className="basic-session__words"><span className="basic-session__name">{title}</span><small><span className="basic-session__name">{caption ?? (href && targetOf(href))}</span></small></span>
+        <MossIcon name="open" size={16} />
       </button>;
     })}
     {block.type === "session" && block.items.map((s) => <SessionBlock key={s.id} session={s} />)}

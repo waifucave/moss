@@ -28,13 +28,48 @@ extension SessionRow {
 struct SessionBlocks: View {
     let sessions: [BasicPart.SessionRef]
     let open: (@MainActor (String) async -> Bool)?
+    var body: some View { BlockColumn { ForEach(sessions, id: \.id) { SessionBlock(session: $0, open: open) } } }
+}
+
+/// Blocks one under the other, as wide as code and a wide table: there is room for a name on its one line.
+struct BlockColumn<Content: View>: View {
+    @ViewBuilder let content: Content
     @Environment(\.pageBounds) private var bounds
     var body: some View {
-        VStack(spacing: ChatRhythm.sameSpeaker) {
-            ForEach(sessions, id: \.id) { SessionBlock(session: $0, open: open) }
+        VStack(spacing: ChatRhythm.sameSpeaker) { content }
+            .frame(width: bounds.isEmpty ? 345 : min(420, bounds.width - 2 * ComposerMetrics.chatSide))
+    }
+}
+
+/// A web page a bot points to, drawn as a session is: a globe, its title, and what the bot says of it, or the site where it says nothing.
+struct LinkBlock: View {
+    let title: String, caption: String?, url: URL
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.openURL) private var openURL
+    private var line: String { caption ?? url.host ?? "" }
+    private var globe: some View { MossGlyph(.globe, size: 22).foregroundStyle(Theme.subtle).frame(minWidth: 26) }
+    private var opens: some View { MossGlyph(.open, size: 17).foregroundStyle(Theme.subtle) }
+    var body: some View {
+        let large = size.isAccessibilitySize
+        Button { openURL(url) } label: {
+            HStack(alignment: large ? .top : .center, spacing: 12) {
+                globe
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: title).font(.body.weight(.medium)).foregroundStyle(Color.primary).fadesWhenLong(wrapLines: large ? 2 : 1)
+                    Text(verbatim: line).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: large ? 2 : 1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                opens
+            }
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 11)
+            .frame(minHeight: 60)
         }
-        // As wide as code and a wide table: there is room for a name on its one line.
-        .frame(width: bounds.isEmpty ? 345 : min(420, bounds.width - 2 * ComposerMetrics.chatSide))
+        .buttonStyle(SessionBlockStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([title, caption, url.host].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityAddTraits(.isLink)
+        .accessibilityHint("Opens the website")
     }
 }
 

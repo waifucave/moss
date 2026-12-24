@@ -68,7 +68,11 @@ Not looked at: a very long question, the card over the keys on the screen, a sma
 
 ## A choice in a reply (the owner's word, 2026-12-24)
 
-The same bubble and rows as a question card: the rim, rows 6 apart and 6 inside it, 42 high on the Mac (words 14 from the row's side) and 46 on the iPad and the iPhone, the same greys at rest, under the pointer, pressed and taken. It is only as wide as its longest row. While the bot still works the rows can't be pressed and look the same.
+The same bubble and rows as a question card: the rim, rows 6 apart and 6 inside it, 42 high on the Mac (words 14 from the row's side) and 46 on the iPad and the iPhone, the same greys at rest, under the pointer, pressed and taken. It is always 260 wide, whatever its rows say; longer words take another line. While the bot still works the rows can't be pressed and look the same.
+
+## Links in a reply (the owner's word, 2026-12-24)
+
+Each link of a links form is a block of its own and looks as a coding session does: the bubble's grey, corner and rim, 4 apart (as sessions), 340 wide on the Mac and as wide as a session on the iPad and the iPhone. A grey globe, the title, one line under it, the arrow at the end. The line is what the bot says of the page; the site's name stands there only when it says nothing (on the Mac a hover names the address too).
 
 ## No row of pages on the Mac (the owner's word, 2026-12-24)
 

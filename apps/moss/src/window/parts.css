@@ -263,7 +263,6 @@
 
 /* The bot's five basic parts stand between its bubbles, on the conversation's own ground, from the bubbles' left edge. */
 .basic-reply { max-width: 100%; margin: 0; overflow-wrap: anywhere; font-size: var(--moss-font-size-body, 15px); line-height: 1.4; }
-.basic-reply[data-part="links"] { width: 448px; }
 .basic-reply small { display: block; font-size: var(--moss-font-size-caption); color: var(--muted); line-height: 1.4; }
 .basic-reply .basic-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 0; color: inherit; background: none; border: 0; font: inherit; text-align: left; }
 .basic-row + .basic-row { border-top: 1px solid var(--line); }
@@ -271,11 +270,11 @@
 .basic-row:hover > span, .basic-row[aria-pressed=true] > span, .basic-row > [data-moss-icon] { color: var(--cl-conv-ui-tone); }
 .basic-reply [data-moss-icon] { flex: none; }
 .basic-reply .cl-conv-ui__button:enabled { color: var(--cl-conv-ui-tone); border-color: var(--cl-conv-ui-edge); }
-/* A choice stands in a bubble of its own with a question card's rim and rows (.ask__option above), as wide as the widest. Under the
+/* A choice stands in a bubble of its own with a question card's rim and rows (.ask__option above), always of one width; longer words take another line. Under the
    pointer a row is greyer, pressed a clear step more; the one the person took stays so, with a check. */
 .basic-reply[data-part="choices"] {
   --choice-inset: 6px;
-  box-sizing: border-box; width: fit-content; padding: var(--choice-inset); border: 1px solid var(--card-rim); border-radius: 18px; border-bottom-left-radius: 6px;
+  box-sizing: border-box; width: 260px; padding: var(--choice-inset); border: 1px solid var(--card-rim); border-radius: 18px; border-bottom-left-radius: 6px;
   background: var(--bot-bg); color: var(--bot-text);
 }
 .basic-reply[data-part="choices"] .cl-conv-ui__buttons { display: grid; gap: var(--choice-inset); margin: 0; }
@@ -291,9 +290,9 @@
 .basic-reply[data-part="choices"] .cl-conv-ui__button:is(:enabled:active, [aria-pressed="true"]) { background: color-mix(in srgb, var(--bot-text) 18%, transparent); }
 .basic-reply[data-part="choices"] .cl-conv-ui__button:disabled:not([aria-pressed="true"]) { background: color-mix(in srgb, var(--bot-text) 8%, transparent); color: var(--bot-text); }
 @media (forced-colors: active) { .basic-reply[data-part="choices"] .cl-conv-ui__button { border: 1px solid ButtonText; } }
-/* A session is a block of its own, one under the other as bubbles are and all of one width and one
+/* A session or a link is a block of its own, one under the other as bubbles are and all of one width and one
    height: the bubble's grey and corners, and the rim. */
-.basic-reply[data-part="session"] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: 340px; max-width: 100%; }
+.basic-reply:is([data-part="session"], [data-part="links"]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: 340px; max-width: 100%; }
 .basic-session {
   display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 56px; padding: 9px var(--bubble-x);
   border-radius: 18px; border-bottom-left-radius: 6px;

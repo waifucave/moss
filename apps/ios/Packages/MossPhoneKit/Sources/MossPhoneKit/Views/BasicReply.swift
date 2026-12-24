@@ -70,6 +70,8 @@ enum BasicPart {
 struct ChoiceStyle: ButtonStyle {
     /// The ground is a bot's bubble; the options stand this far inside it.
     static let inset: CGFloat = 6
+    /// A choice in a reply is always this wide; longer words take another line.
+    static let width: CGFloat = 260
     /// The corner of each option, and of the card's Next and Done.
     static let radius: CGFloat = 12
     static let fill = 0.08, taken = 0.18
@@ -94,27 +96,6 @@ struct ChoiceStyle: ButtonStyle {
             .frame(minHeight: 44)
             .background(ink.opacity(pressed || chosen ? ChoiceStyle.taken : ChoiceStyle.fill), in: shape)
             .contentShape(shape)
-        }
-    }
-}
-
-/// Rows one under the other, all as wide as the widest needs, or as there is room.
-struct OneWidth: Layout {
-    var spacing: CGFloat = 6
-    private func width(_ proposal: ProposedViewSize, _ rows: Subviews) -> CGFloat {
-        min(proposal.width ?? .infinity, rows.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0)
-    }
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let w = width(proposal, subviews)
-        let h = subviews.reduce(0) { $0 + $1.sizeThatFits(ProposedViewSize(width: w, height: nil)).height }
-        return CGSize(width: w, height: h + spacing * CGFloat(max(0, subviews.count - 1)))
-    }
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in subviews {
-            let size = ProposedViewSize(width: bounds.width, height: nil)
-            row.place(at: CGPoint(x: bounds.minX, y: y), proposal: size)
-            y += row.sizeThatFits(size).height + spacing
         }
     }
 }
@@ -147,7 +128,7 @@ struct BasicReplyView: View {
             switch part {
             case .choices(let labels):
                 let taken = labels.firstIndex { $0 == replied }
-                OneWidth {
+                VStack(spacing: ChoiceStyle.inset) {
                     ForEach(labels.indices, id: \.self) { i in
                         Button {
                             waiting = true
@@ -163,23 +144,12 @@ struct BasicReplyView: View {
                         .accessibilityAddTraits(i == taken ? .isSelected : [])
                     }
                 }
+                .frame(width: ChoiceStyle.width - 2 * ChoiceStyle.inset)
                 .modifier(ReplyBubble(style: .bubbles, wide: false, horizontal: ChoiceStyle.inset, vertical: ChoiceStyle.inset, rim: true))
             case .links(let rows):
-                ForEach(rows.indices, id: \.self) { i in
-                    if i > 0 { Divider() }
-                    let row = rows[i]
-                    if let url = row.destination {
-                        Button { openURL(url) } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(verbatim: row.title ?? "").font(.body.weight(.medium)).foregroundStyle(Color(uiColor: .label))
-                                    if let caption = row.caption { Text(verbatim: caption).font(.subheadline).foregroundStyle(BasicReplyView.detailColor) }
-                                    Text(verbatim: url.host ?? "").font(.footnote).foregroundStyle(BasicReplyView.detailColor).environment(\.layoutDirection, .leftToRight)
-                                }
-                                Spacer()
-                                MossGlyph(.open, size: 16).accessibilityHidden(true)
-                            }.frame(minHeight: 44).contentShape(Rectangle())
-                        }.multilineTextAlignment(.leading).accessibilityHint("Opens the website")
+                BlockColumn {
+                    ForEach(rows.indices, id: \.self) { i in
+                        if let url = rows[i].destination { LinkBlock(title: rows[i].title ?? "", caption: rows[i].caption, url: url) }
                     }
                 }
             case .session(let all):
