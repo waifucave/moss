@@ -55,15 +55,7 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
   const ordinaryApp = async (): Promise<string> => {
     const windows = process.platform === "win32";
     if (process.env.CI !== "true" || process.platform === "darwin") return "an ordinary app, and with it Allow once: not run here";
-    if (!windows) {
-      if (Bun.which("mousepad") === null) return "an ordinary app, and with it Allow once: not run, Mousepad is not installed";
-      // What a desktop's login does, and this display had none: the person's service manager learns where the desktop is.
-      // It is asked at its own socket: this run's session bus is a private one, which has no service manager on it.
-      const { DBUS_SESSION_BUS_ADDRESS: bus, ...env } = process.env;
-      const names = Object.entries({ DISPLAY: env.DISPLAY, XAUTHORITY: env.XAUTHORITY, DBUS_SESSION_BUS_ADDRESS: bus }).flatMap(([k, v]) => (v ? [`${k}=${v}`] : []));
-      const told = spawnSync("systemctl", ["--user", "set-environment", ...names], { encoding: "utf8", timeout: 10_000, env: { ...env, XDG_RUNTIME_DIR: `/run/user/${process.getuid!()}` } });
-      if (told.status !== 0) fail(`the runner's service manager didn't take the display: ${told.stderr || told.error}`);
-    }
+    if (!windows && Bun.which("mousepad") === null) return "an ordinary app, and with it Allow once: not run, Mousepad is not installed";
     const name = windows ? "Notepad" : "Mousepad";
     const open = `await cua.getApp("${name}");`;
     const refusedOnce = await answer(open, "refuse");
@@ -102,6 +94,15 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
   const before = running();
   const nothingOpened = (what: string) => { const now = running(); if (now !== before) fail(`${what}: Google Chrome was opened (its processes: ${now || "none"}; before: ${before || "none"})`); };
   const lines: string[] = [];
+  if (process.env.CI === "true" && process.platform === "linux") {
+    // What a desktop's login does, and this display had none: the person's service manager learns where the desktop is. Without it
+    // no app can be used here, a browser among them. It is told before OpenSky first looks.
+    // It is asked at its own socket: this run's session bus is a private one, which has no service manager on it.
+    const { DBUS_SESSION_BUS_ADDRESS: bus, ...env } = process.env;
+    const names = Object.entries({ DISPLAY: env.DISPLAY, XAUTHORITY: env.XAUTHORITY, DBUS_SESSION_BUS_ADDRESS: bus }).flatMap(([k, v]) => (v ? [`${k}=${v}`] : []));
+    const told = spawnSync("systemctl", ["--user", "set-environment", ...names], { encoding: "utf8", timeout: 10_000, env: { ...env, XDG_RUNTIME_DIR: `/run/user/${process.getuid!()}` } });
+    if (told.status !== 0) fail(`the runner's service manager didn't take the display: ${told.stderr || told.error}`);
+  }
 
   const old = await answer('const own = await cua.browsers.get("extension"); await own.tabs.new("about:blank"); nodeRepl.write("OPENED");', "refuse");
   if (old.asked.length + old.offered.length > 0) fail(`the browser's old name raised ${old.asked.length + old.offered.length} card(s); js said: ${old.text.slice(0, 300)}`);
@@ -118,7 +119,7 @@ export async function appAccessStep(ctx: ExampleCtx, session: string, bot: strin
   }
   const question = /^Allow .+ to use Google Chrome\?$/;
   const row = refused.asked[0]?.accessRow ?? "";
-  one("the person's own browser", refused.asked, refused.text, row, question);
+  one("the person's own browser", refused.asked, `${refused.text}${refused.offered.length > 0 ? ` (and the card shown: ${refused.offered.map((c) => c.fields?.title?.text ?? "no title").join("; ")})` : ""}`, row, question);
   if (!CHROME.test(row)) fail(`the person's own browser: the card is about ${row}`);
   if (!/does not allow you to use "Google Chrome"/.test(refused.text)) fail(`refused, js said: ${refused.text.slice(0, 300)}`);
   if ((await kept(row))?.value !== "refuse") fail(`Settings lists ${JSON.stringify(await kept(row))} after Refuse`);
