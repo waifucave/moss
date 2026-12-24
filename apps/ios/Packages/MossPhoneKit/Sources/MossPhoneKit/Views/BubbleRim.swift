@@ -17,7 +17,7 @@ enum BubbleRim {
         let ground = parts(UIColor(Theme.botBubble)), ink = parts(.label)
         return UIColor(red: ground.0 + (ink.0 - ground.0) * strength, green: ground.1 + (ink.1 - ground.1) * strength, blue: ground.2 + (ink.2 - ground.2) * strength, alpha: 1)
     })
-    @MainActor static var shape: RoundedRectangle { RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous) }
+    @MainActor static var shape: BubbleShape { BubbleShape(radius: ChatRhythm.radius) }
     /// The line itself, as large as its room.
     @MainActor static var line: some View { shape.strokeBorder(colour, lineWidth: width).allowsHitTesting(false).accessibilityHidden(true) }
 }

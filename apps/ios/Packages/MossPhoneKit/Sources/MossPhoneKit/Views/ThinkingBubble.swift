@@ -89,7 +89,7 @@ struct ThinkingBubble: View {
     private struct Strip: Shape {
         let width: CGFloat?
         func path(in rect: CGRect) -> Path {
-            RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous)
+            BubbleShape(radius: ChatRhythm.radius)
                 .path(in: CGRect(x: rect.minX, y: rect.minY, width: min(rect.width, max(width ?? rect.width, rect.height)), height: rect.height))
         }
     }
