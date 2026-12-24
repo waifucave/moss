@@ -14,6 +14,7 @@ export const IconMoreSmall = iconComponent("more", 16, "cl-sidebar-icon");
 /** A folder on another environment. */
 export const IconElsewhere = iconComponent("monitor", 14, "cl-sidebar-icon");
 /** A session whose environment can't be reached. */
+export const IconTalks = iconComponent("waveform", 16, "cl-sidebar-icon");
 export const IconWaits = iconComponent("clock", 14, "cl-sidebar-icon");
 export const IconOffline = iconComponent("cloud-off", 16, "cl-sidebar-icon");
 export const IconChevronDown = iconComponent("chevron-down", 14, "cl-sidebar-icon");

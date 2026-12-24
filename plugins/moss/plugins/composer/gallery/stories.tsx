@@ -5,7 +5,7 @@ import { IconMic } from "../client/icons";
 import { MOSS_LEVELS, DEFAULT_LEVEL } from "../client/levels";
 import type { SlashCommand } from "../client/slash";
 import type { SlashEntry } from "../client/slash-rows";
-import type { ComposerAttachment, ComposerContext, ComposerLevel, ComposerModelChoice, ComposerProps, ComposerSlash } from "../client/types";
+import type { ComposerAttachment, ComposerContext, ComposerLevel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerTalkNow } from "../client/types";
 import { CURRENT_MODELS } from "./current-models";
 import type { Story } from "./story";
 
@@ -128,6 +128,22 @@ function Demo(props: Partial<ComposerProps> & { initial?: string }) {
     />
   );
 }
+
+const talkNow = (more: Partial<ComposerTalkNow>): ComposerTalkNow => ({ since: 0, now: 134_000, onEnd: noop, onMicrophone: noop, onHush: noop, onAway: noop, ...more });
+const TALKS = [
+  talkNow({ phase: "starting", now: 0 }),
+  talkNow({ phase: "listening", words: { who: "person", text: "Can you split the panel host from the panels" } }),
+  talkNow({ phase: "thinking", words: { who: "person", text: "Can you split the panel host from the panels, and give each panel its own spot?" } }),
+  talkNow({ phase: "speaking", words: { who: "voice", text: "Done. The host now holds at most two views, one above the other, and each panel is a plugin of its own. The tests pass; shall I go on with the title bar?" } }),
+  talkNow({ phase: "listening", muted: true }),
+  talkNow({ phase: "listening", why: "That didn't reach the session. Say it again." }),
+];
+const TALKS_ELSE = [
+  talkNow({ with: { name: "Split the panel host", onGo: noop }, phase: "listening" }),
+  talkNow({ onMicrophone: undefined, onHush: undefined }),
+  talkNow({ phase: "over", why: "Fish Audio didn't take your key.", onSettings: noop }),
+  talkNow({ phase: "over", costUsd: 0.12 }),
+];
 
 /** The composer at the bottom of a frame, where it lives. */
 function Bottom({ children }: { children: ReactNode }) {
@@ -305,6 +321,35 @@ export const stories: Story[] = [
     notes: "Over the box and over the messages that wait. A press opens Usage, the cross puts it away until the next period or a clearly worse state.",
     height: 220,
     render: () => <Bottom><Coding hint="commands" mac mic={MIC} running whileRunning="joins" planNote={{ note: { state: "pace", window: "weekly", used: 25, resetsAt: Date.UTC(2026, 11, 29, 18) }, onOpen: noop, onAway: noop }} waiting={WAITING.slice(0, 1)} /></Bottom>,
+  },
+  {
+    id: "composer/talk-button",
+    title: "A talk can be opened",
+    notes: "The wave beside the microphone, as in the look reference's picture 169.",
+    height: 220,
+    render: () => <Bottom><Coding hint="commands" mac mic={MIC} running whileRunning="joins" talk={{ onOpen: noop }} /></Bottom>,
+  },
+  {
+    id: "composer/talk",
+    title: "A talk with this session, one under the other as it goes",
+    notes: "Starting; the person speaks; the agent works; its answer is spoken (the speaker stops it); the microphone off; a message the session didn't take. End ends it in each, and so does the wave in the box. Typing goes on as before.",
+    height: 860,
+    render: () => (
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {TALKS.map((now, i) => <Coding key={i} hint="commands" mac mic={MIC} running={now.phase === "thinking" || now.phase === "speaking"} whileRunning="joins" talk={{ now }} />)}
+      </div>
+    ),
+  },
+  {
+    id: "composer/talk-else",
+    title: "A talk with another session, one without word from the voice, and its ends",
+    notes: "In every other session the strip says with whom, and ends it too; what the app knows alone (no word from the voice plugin); ended by itself with why, and the way to Settings; ended, with what the voices cost.",
+    height: 620,
+    render: () => (
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {TALKS_ELSE.map((now, i) => <Coding key={i} hint="commands" mac mic={MIC} talk={{ onOpen: noop, now }} />)}
+      </div>
+    ),
   },
   {
     id: "composer/waits-only",

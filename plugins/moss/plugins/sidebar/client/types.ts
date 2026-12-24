@@ -123,6 +123,8 @@ export interface SidebarSession {
   offline?: boolean;
   /** The app the person is using, which it waits for. */
   waitsFor?: string;
+  /** The person speaks with it aloud now. */
+  talks?: true;
 }
 
 /** A project folder and the sessions in it. */
@@ -219,6 +221,8 @@ export interface SidebarProps {
   accountLinks?: { onLanguage?: () => void; onDevices?: () => void; onKeys?: () => void; onHelp?: () => void; onFeedback?: () => void };
   /** What a row's menu does (its three dots, or a secondary click); a part left out has no row there. Deleting asks: the engine's sealed
    *  card names what goes and decides. */
+  /** Ends the talk that is open. */
+  onEndTalk?: () => void;
   sessionMenu?: {
     onWindow?: (id: string) => void;
     onOpenPr?: (id: string, url: string) => void;

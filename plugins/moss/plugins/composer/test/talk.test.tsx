@@ -1,0 +1,85 @@
+// A talk that is open, over the box: what it says in each phase and what a press does; and the wave in the box.
+import { afterEach, expect, mock, test } from "bun:test";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Composer } from "../client/Composer";
+import type { ComposerTalkNow } from "../client/types";
+
+afterEach(cleanup);
+
+function setup(now?: Partial<ComposerTalkNow>, more: { onOpen?: () => void } = {}) {
+  const does = { onEnd: mock(() => undefined), onMicrophone: mock((_on: boolean) => undefined), onHush: mock(() => undefined), onAway: mock(() => undefined), onSettings: mock(() => undefined) };
+  render(
+    <Composer
+      botName="Fix the tabs" value="" onChange={() => undefined} onSend={() => undefined} mic={<button type="button">Dictate</button>}
+      talk={{ ...more, ...(now !== undefined ? { now: { since: 0, now: 134_000, ...does, ...now } } : {}) }}
+    />,
+  );
+  return does;
+}
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+test("each phase says itself, with the newest words and the time; End and the wave in the box end it", () => {
+  for (const [phase, word] of [["starting", "Starting"], ["listening", "Listening"], ["thinking", "Thinking"], ["speaking", "Speaking"]] as const) {
+    const does = setup({ phase, words: { who: "person", text: "Run the tests" } });
+    for (const said of [word, "Run the tests", "2:14"]) expect(screen.getByText(said)).toBeDefined();
+    press("End");
+    press("End the talk");
+    expect(does.onEnd).toHaveBeenCalledTimes(2);
+    // The strip has the microphone; the voice can be stopped while it speaks.
+    expect(screen.queryByText("Dictate")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop speaking" }) !== null).toBe(phase === "speaking");
+    cleanup();
+  }
+});
+
+test("the microphone goes off and on, and the voice stops", () => {
+  const on = setup({ phase: "speaking" });
+  press("Microphone off");
+  press("Stop speaking");
+  expect(on.onMicrophone.mock.calls).toEqual([[false]]);
+  expect(on.onHush).toHaveBeenCalledTimes(1);
+  cleanup();
+  const off = setup({ phase: "listening", muted: true });
+  expect(screen.getByText("Microphone off")).toBeDefined();
+  press("Microphone on");
+  expect(off.onMicrophone.mock.calls).toEqual([[true]]);
+});
+
+test("without a word from the voice plugin it still stands and ends", () => {
+  const does = setup({});
+  expect(screen.getByText("Talking")).toBeDefined();
+  press("End");
+  expect(does.onEnd).toHaveBeenCalledTimes(1);
+});
+
+test("in another session it says with whom and leads there; it ends from here too", () => {
+  const onGo = mock(() => undefined);
+  const does = setup({ phase: "listening", with: { name: "Relay retries", onGo }, words: { who: "person", text: "Not shown here" } });
+  expect(screen.queryByText("Not shown here")).toBeNull();
+  press("Relay retries");
+  press("End");
+  expect([onGo.mock.calls.length, does.onEnd.mock.calls.length]).toEqual([1, 1]);
+});
+
+test("ended by itself it says why and leads to Settings; ended, what it cost; both can be put away, and the microphone is back", () => {
+  const failed = setup({ phase: "over", why: "Fish Audio didn't take your key." });
+  expect(screen.getByText("Fish Audio didn't take your key.")).toBeDefined();
+  expect(screen.getByText("Dictate")).toBeDefined();
+  press("Open Settings");
+  press("Dismiss");
+  expect([failed.onSettings.mock.calls.length, failed.onAway.mock.calls.length]).toEqual([1, 1]);
+  cleanup();
+  setup({ phase: "over", costUsd: 0.12 });
+  expect(screen.getByText("It cost about $0.12")).toBeDefined();
+  expect(screen.queryByRole("button", { name: "Open Settings" })).toBeNull();
+});
+
+test("the wave opens one, and isn't there where none can be opened", () => {
+  setup();
+  expect(screen.queryByRole("button", { name: "Talk with the agent" })).toBeNull();
+  cleanup();
+  const onOpen = mock(() => undefined);
+  setup(undefined, { onOpen });
+  press("Talk with the agent");
+  expect(onOpen).toHaveBeenCalledTimes(1);
+});

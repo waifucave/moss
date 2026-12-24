@@ -25,7 +25,7 @@ import {
   IconOffline,
   IconOutputs,
   IconPause,
-  IconWaits,
+  IconTalks, IconWaits,
   IconPlugins,
   IconPlus,
   IconPlusSmall,
@@ -170,10 +170,12 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
   // At the row's end stands one mark: what asks for the person, else that it can't be reached, else that it waits for them to stop using an app, else that it works or is new.
   const offline = session.offline === true && attention === undefined;
   const waitsFor = attention === undefined && !offline ? session.waitsFor : undefined;
-  const marked = offline || waitsFor !== undefined || attention !== undefined || unread || mood === "thinking" || mood === "working";
+  // One the person talks with says so before anything but what asks for them.
+  const talks = session.talks === true && attention === undefined;
+  const marked = talks || offline || waitsFor !== undefined || attention !== undefined || unread || mood === "thinking" || mood === "working";
   const pr = session.prs?.find((x) => x.state === "open" || x.state === "draft") ?? session.prs?.[0];
   return (
-    <li className="cl-sidebar__agent" data-status={session.status} data-own-window={own || undefined} data-depth={session.depth || undefined} data-attention={attention} data-waits={waitsFor !== undefined || undefined} data-menu={menu || undefined} {...(session.depth ? { style: { "--cl-steps": Math.min(session.depth, MAX_STEPS) } as CSSProperties } : {})}>
+    <li className="cl-sidebar__agent" data-status={session.status} data-own-window={own || undefined} data-depth={session.depth || undefined} data-attention={attention} data-waits={waitsFor !== undefined || talks || undefined} data-menu={menu || undefined} {...(session.depth ? { style: { "--cl-steps": Math.min(session.depth, MAX_STEPS) } as CSSProperties } : {})}>
       {naming && (
         <NameField key={naming} title={naming === "title" ? session.title : session.label ?? ""} {...(naming === "label" ? { label: S.labelName(session.title), max: 40 } : {})} onDone={(words) => {
           setNaming(false);
@@ -214,7 +216,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
         {/* Its pull requests only (the look reference of 2026-12-22): the branch and its lines are in the tooltip, under the box and in the overview. */}
         {session.prs?.length ? <PullRequests prs={session.prs} /> : null}
         <span className="cl-sidebar__end" data-empty={(!marked && fold === undefined && !session.prs?.length) || undefined}>
-          {offline
+          {talks ? <span className="cl-sidebar__talks" role="img" aria-label={S.talks} title={S.talks}><IconTalks /></span> : offline
             ? <span className="cl-sidebar__offline" role="img" aria-label={S.offlineOn(session.computer)} title={S.offlineOn(session.computer)}><IconOffline /></span>
             : waitsFor !== undefined ? <span className="cl-sidebar__waits" role="img" aria-label={S.waitsForApp(waitsFor)} title={S.waitsForApp(waitsFor)}><IconWaits /></span>
             : <span className="cl-sidebar__state" role="img" aria-label={statusLabel} title={statusLabel} data-mood={mood} data-status={attention} data-unread={unread || undefined} />}
@@ -224,6 +226,9 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
         <button type="button" className="cl-sidebar__fold" aria-expanded={!fold.folded} aria-label={fold.folded ? S.unfold(session.title) : S.fold(session.title)} onClick={fold.onFold}>
           {fold.folded ? <IconChevronRight /> : <IconChevronDown />}
         </button>
+      )}
+      {session.talks === true && props.onEndTalk !== undefined && !naming && attention === undefined && (
+        <button type="button" className="cl-sidebar__talk" aria-label={S.endTalk} title={S.endTalk} onClick={props.onEndTalk} />
       )}
       {finished && props.onCloseAgent && (props.canCloseAgent?.(session.id) ?? true) && (
         <button type="button" className="cl-sidebar__close" aria-label={S.close(session.title)} title={S.close(session.title)} onClick={() => props.onCloseAgent?.(session.id)}>
