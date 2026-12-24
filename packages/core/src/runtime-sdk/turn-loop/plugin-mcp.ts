@@ -529,6 +529,8 @@ interface Listed {
   resources?: true;
   /** What its files of now last answered, its plugin not running: asked once it runs, and before a call to one of its tools. */
   kept?: true;
+  /** It said that it asks the person itself, app by app (`asksPerApp`). */
+  asks?: { modules: boolean };
 }
 
 /** A server that runs on the computers that tick it (local): a `stdio` one always, a `host` one marked `perComputer`
@@ -1250,7 +1252,8 @@ export class PluginMcp {
             relisted = true;
           }
           if (listed === undefined || this.#closed || this.#want.get(key) === undefined) return;
-          const published = listed;
+          const published = listed, word = this.#wordOf(key);
+          if (word !== undefined) published.asks = word;
           await this.#onPublishTurn(async () => {
             const onListed = this.#o.prepareListed === undefined ? this.#o.onListed
               : await during("plugin MCP: prepare listing cleanup", this.#o.prepareListed).catch(() => this.#o.onListed);
@@ -1324,7 +1327,7 @@ export class PluginMcp {
   async #keep(key: string, c: Contribution, by: string | undefined, l: Listed): Promise<void> {
     if (by === undefined) return void this.#listedFor.delete(key);
     this.#listedFor.set(key, by);
-    const answer = { tools: l.tools, ...(l.instructions === undefined ? {} : { instructions: l.instructions }), ...(l.resources === undefined ? {} : { resources: l.resources }) };
+    const answer = { tools: l.tools, ...(l.instructions === undefined ? {} : { instructions: l.instructions }), ...(l.resources === undefined ? {} : { resources: l.resources }), ...(l.asks === undefined ? {} : { asks: l.asks }) };
     try {
       const kept = await this.#o.kept?.();
       // (Changed while it was asked: it is asked again, and that answer is kept.)
@@ -1902,12 +1905,17 @@ export class PluginMcp {
   }
 
   /** Whether the server behind `served` (a tool as a session is offered it, by its server's key and name) asks the person itself,
-   *  app by app (`appAccess`): the build's own, and it confirmed that on the channel it was listed on. `modules`: whether its scripts
-   *  have imports and the network. Undefined: it doesn't, and its calls are judged as any tool's. */
+   *  app by app (`appAccess`): the build's own, and it confirmed that on the channel it was listed on; one that rests, when it last answered (the
+   *  same files, and the same words from this side), which its next call holds it to (`call`). `modules`: whether its scripts have imports and the
+   *  network. Undefined: it doesn't, and its calls are judged as any tool's. */
   asksPerApp(server: string, tool: string): { modules: boolean } | undefined {
     const key = this.#resolve(server, tool);
     const l = key === undefined ? undefined : this.#listed.get(key);
     if (key === undefined || l === undefined || !l.bundled || l.stopped !== undefined) return undefined;
+    return this.#wordOf(key) ?? (l.kept === true ? l.asks : undefined);
+  }
+
+  #wordOf(key: string): { modules: boolean } | undefined {
     const said = this.#clients.get(key)?.client.confirmed;
     return said === undefined ? undefined : { modules: said.modules !== false };
   }
@@ -1958,7 +1966,12 @@ export class PluginMcp {
     // A tool the user turned off is refused whoever calls it and however the caller learned its name (a running session's
     // cached list, a bridge's, a remote computer's call), read now and not as the session's list had it.
     if (this.#o.availability?.(this.#exposed(server, l.bundled), tool) === "off") throw new ContractError("refused", toolOffMessage(mcpToolName(this.#exposed(server, l.bundled), tool)));
-    if (l.kept === true) l = await this.#askedNow(server, l, tool, signal);
+    if (l.kept === true) {
+      // Its call may have had no card because it said that it asks app by app: it has to say so again now that it runs.
+      const asks = l.asks;
+      l = await this.#askedNow(server, l, tool, signal);
+      if (asks !== undefined && l.stopped === undefined && this.#wordOf(server)?.modules !== asks.modules) throw new ContractError("refused", `${tool} no longer asks about each app in the way it did. Nothing was done. Call it again: the call itself is asked about now.`);
+    }
     if (l.stopped !== undefined) throw new ContractError("plugin_stopped", l.stopped);
     const meta = { ...(sessionLevel === undefined ? {} : { [LEVEL_META]: sessionLevel }), ...(session ? { [SESSION_META]: session } : {}) };
     const running = session ? this.#calls(server, session, as) : undefined;
