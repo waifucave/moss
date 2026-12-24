@@ -58,8 +58,13 @@ class CardHoldTest {
         val c = open(FakeEngineClient.Scenario.cardAway)
         compose.onNodeWithTag("card-away", useUnmergedTree = true).assertExists()
         compose.onNodeWithText("Laptop can’t be reached now. You can answer once it is back.", useUnmergedTree = true).assertExists()
+        // Longer than a card new to the screen holds its answers back: they rest because nobody is there to take them.
+        compose.mainClock.advanceTimeBy(5_000)
+        compose.onNodeWithContentDescription("Allow").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Deny").assertIsNotEnabled()
         compose.runOnIdle { c.raise(SampleHeldCard.card(away = true).copy(away = null)) }
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("card-away", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasContentDescription("Deny") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun whereThisPhoneCannotAnswerItSaysWhere() {

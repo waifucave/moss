@@ -173,10 +173,10 @@ public struct CardView: View {
                             Text(Sealed.visible(option.label)).frame(maxWidth: .infinity)
                                 .foregroundStyle(primary ? CardPalette.reply(accent, .ink) : quiet ? Theme.subtle : Color.primary)
                         }
-                        .modifier(CardButtonLook(filled: primary))
+                        .modifier(CardButtonLook(filled: primary, rests: card.away != nil))
                         .tint(quiet ? Theme.subtle : CardPalette.reply(accent))
                         .controlSize(.regular)
-                        .disabled(busy || !ready(option) || (!quiet && unopened > 0))
+                        .disabled(busy || card.away != nil || !ready(option) || (!quiet && unopened > 0))
                         .accessibilityLabel(option.rememberAlways ? "\(option.label), and remember" : option.label)
                         .accessibilityHint(option.kind == .approve ? "Approves this request" : quiet ? "Refuses this request" : "Answers this request")
                         // What "Always" keeps belongs to that answer: one plain line right under it.
@@ -422,7 +422,10 @@ public struct CardsScreen: View {
 /// The look of one card button: filled for the one primary approval of a card that has two plain approvals, outlined otherwise.
 struct CardButtonLook: ViewModifier {
     let filled: Bool
-    @ViewBuilder func body(content: Content) -> some View {
+    /// The environment that takes the answer can't be reached: the button is there and rests until it is back.
+    var rests = false
+    func body(content: Content) -> some View { look(content).opacity(rests ? 0.45 : 1) }
+    @ViewBuilder private func look(_ content: Content) -> some View {
         if filled { content.buttonStyle(.borderedProminent) } else { content.buttonStyle(.bordered) }
     }
 }

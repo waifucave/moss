@@ -424,9 +424,10 @@ fun CardView(
         } else {
             val options = if (broken == null) card.options else card.options.filter { it.kind == CardOption.Kind.deny }
             val always = card.alwaysLine()
+            // While the environment that takes the answer is away, every answer rests.
             // Deny waits only the moment a card new to the screen holds back; an approval also waits for every cut part
             // to be opened and the values to have been shown whole.
-            val ready: (CardOption) -> Boolean = { o -> armed && (o.kind == CardOption.Kind.deny || (unopened.isEmpty() && scrolledEnough && boxesOk)) }
+            val ready: (CardOption) -> Boolean = { o -> armed && card.away == null && (o.kind == CardOption.Kind.deny || (unopened.isEmpty() && scrolledEnough && boxesOk)) }
             val buttons: @Composable (CardOption, Modifier) -> Unit = { option, m ->
                 // An answer of a kind of its own looks and waits like an approval: only a refusal is quiet.
                 val approve = option.kind != CardOption.Kind.deny

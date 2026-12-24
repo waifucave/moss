@@ -192,7 +192,7 @@ private fun StartSheets(model: NewSessionModel, sessions: SessionsListModel, cli
                 }
             }
         }
-        StartSheet.Level -> BottomSheet(PermissionLevel.SHEET_TITLE, "start-levels", { show(null) }) {
+        StartSheet.Level -> BottomSheet(PermissionLevel.sheetTitle(model.chat), "start-levels", { show(null) }) {
             Column(block) {
                 SheetRow("Use environment settings", null, model.permission == null, "level-none", MossIcon.ShieldPlain.vector) { model.permission = null; show(null) }
                 PermissionLevel.choices(model.chat, model.permission).forEach { level ->

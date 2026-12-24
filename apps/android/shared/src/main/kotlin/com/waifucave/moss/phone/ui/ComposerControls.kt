@@ -286,7 +286,7 @@ private fun LevelSheet(model: ConversationModel, onConfirm: () -> Unit, onDismis
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val current = PermissionLevel.of(model.level)
-    BottomSheet(PermissionLevel.SHEET_TITLE, "level-sheet", onDismiss) {
+    BottomSheet(PermissionLevel.sheetTitle(model.isChat), "level-sheet", onDismiss) {
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton)) {
             PermissionLevel.choices(model.isChat, current).forEach { level ->
                 SheetRow(level.title(model.isChat), level.detail(model.isChat), selected = level == current, tag = "level-" + level.id, icon = level.icon(), risk = level.needsConfirmation, enabled = current != null) {

@@ -18,4 +18,16 @@ final class CardHoldUITests: XCTestCase {
         XCTAssertTrue(section(3).waitForExistence(timeout: 20))
         XCTAssertEqual(deny.frame.minY, stood.minY, accuracy: 1, "a finger was on it")
     }
+
+    func testTheAnswersRestWhileTheEnvironmentIsAway() {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.code.ios")
+        app.launchArguments = ["-screen", "session", "-open", "c1", "-scenario", "cardAway", "-stillMotion"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Deny"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.descendants(matching: .any)["card-away"].firstMatch.exists)
+        // Longer than a card new to the screen holds its answers back.
+        sleep(3)
+        XCTAssertFalse(app.buttons["Allow"].isEnabled)
+        XCTAssertFalse(app.buttons["Deny"].isEnabled)
+    }
 }

@@ -86,11 +86,8 @@ enum ComposerControls {
         guard let computer, !computer.isEmpty else { return "Follows your environment's level" }
         return "Follows \(computer)'s level"
     }
-    /// The approval sheet's question, and what its "Learn more" opens in place.
-    static func permissionQuestion(chat: Bool = false) -> String { "What may this \(chat ? "chat" : "session") do without asking?" }
-    static func permissionMore(chat: Bool = false) -> String {
-        "The level is this \(chat ? "chat" : "session")'s own: your other \(chat ? "chats and " : "")sessions keep theirs. Cards still come for what a level asks about."
-    }
+    /// The approval sheet's title, in the desktop's words.
+    static func permissionTitle(chat: Bool = false) -> String { "Approval level of this \(chat ? "chat" : "session")" }
     /// The model and effort sheet's title (the desktop's own words for that menu).
     static let modelSheetTitle = "Advanced"
     /// The open composer's hint: where the session's work happens.
@@ -437,28 +434,13 @@ struct PermissionSheet: View {
     var note: String?
     let onDone: () -> Void
     @State private var confirming = false
-    @State private var more = false
 
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                VStack(spacing: 4) {
-                    Text(ComposerControls.permissionQuestion(chat: chat)).font(.headline).multilineTextAlignment(.center)
-                        .accessibilityAddTraits(.isHeader)
-                    // Our link: the text colour, underlined (MOSS has no blue). It opens a short note in place.
-                    Button { withAnimation(.snappy(duration: 0.2)) { more.toggle() } } label: {
-                        Text("Learn more").font(.subheadline).underline().foregroundStyle(Theme.link)
-                            .frame(minHeight: 44).contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("permission-learn-more")
-                    if more {
-                        Text(ComposerControls.permissionMore(chat: chat)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
-                            .padding(.horizontal, 8).padding(.bottom, 8)
-                            .accessibilityIdentifier("permission-more")
-                    }
-                }
-                .padding(.top, 22).padding(.horizontal, 12).padding(.bottom, 6)
+                Text(ComposerControls.permissionTitle(chat: chat)).font(.headline).multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, 26).padding(.horizontal, 12).padding(.bottom, 16)
                 VStack(spacing: 0) {
                     let levels = PermissionLevel.choices(chat: chat, current: current)
                     ForEach(Array(levels.enumerated()), id: \.element.id) { i, level in
