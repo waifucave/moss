@@ -51,7 +51,7 @@ These are open to a paired phone today and were not changed by the later doors:
   no message named after 24 hours; both on a timer, not only at the next call. A phone may name in `session.send` only files and pictures
   that same device staged for that same session.
 - Read what a conversation's composer offers (`session.composerOffers`): changes nothing.
-- Read a conversation's open question (`session.openQuestions`, PH4): for a session or a bot's conversation, the `AskUserQuestion`s it has asked
+- Read a conversation's open question (`session.openQuestions`): for a session or a bot's conversation, the `AskUserQuestion`s it has asked
   and not had answered, in the order asked, each with its call id, its questions and their options and when it was asked, or nothing.
   Before, only a count was on the session (`needsYou.questions`), so a phone had to scan the newest events of the log, and a busy session
   hid its question. Text is bounded (a question 2,000 UTF-16 units, an option's label 200, its description 1,000, its preview 4,000; cut
@@ -217,7 +217,7 @@ that carry the lost phone's name, one of each app, and removes both. Settings' d
 `device.revoke`; Settings closes while the card waits. Removing raises the engine's "Remove this device?" card, which the person answers at
 that computer, in the app's own window.
 
-**The card is answered at a computer, never on a phone** (PH4, `packages/core/src/approvals/broker.ts`, `ApprovalRequest.computersOnly` and
+**The card is answered at a computer, never on a phone** (`packages/core/src/approvals/broker.ts`, `ApprovalRequest.computersOnly` and
 `aboutDevice`):
 
 - A revoke the person starts at a computer is answered at a computer (any of their computers), and no phone, of any app, sees it or may
