@@ -725,7 +725,8 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       } else if (failTag !== undefined) {
         content = [{ type: "text", text: `ACCEPTANCE-REPLY-OK ACCEPTANCE-FAIL-${failTag}` }];
         stop = "end_turn";
-      } else if (/^ACCEPTANCE-SAY "/.test(said.trimStart())) {
+      } else if (/ACCEPTANCE-SAY "(?:[^"\\]|\\.)*"/.test(said)) {
+        // (A request that quotes the message cut short, a title's, is answered as any other.)
         content = [{ type: "text", text: String(JSON.parse(/ACCEPTANCE-SAY ("(?:[^"\\]|\\.)*")/.exec(said)![1]!)) }];
         stop = "end_turn";
       } else if (/ACCEPTANCE-TAG-[A-Z0-9]+/.test(said)) {
