@@ -873,6 +873,48 @@ describe.skipIf(!built || process.platform === "win32" || !serviceReady)("the ma
     expect(w.turnsOf(main, "after the restart")).toBe(1);
   }, 400_000);
 
+  test("the library: a file sent on one environment lies on the main one, opens with the other off, waits while the main is off, follows another main, and is deleted for both", async () => {
+    const w = await rig("lib");
+    const main = (n: "Alpha" | "Beta") => w.engines.get(n)!.daemon.mossParts.links()!.main!;
+    type Space = { on: string; files: number; bytes: number; waiting: { computer: string; files: number }[] };
+    type State = { id: string; state: string; on?: string };
+    const space = (n: "Alpha" | "Beta") => ok<Space>(w.engines.get(n)!.app, "library.space", {});
+    const states = async (n: "Alpha" | "Beta", ids: string[]) => (await ok<{ files: State[] }>(w.engines.get(n)!.app, "library.files", { ids })).files.map((f) => (f.on === undefined ? f.state : `${f.state} ${f.on}`));
+    const send = async (n: "Alpha" | "Beta", name: string, text: string) => {
+      const path = join(w.root, name);
+      writeFileSync(path, text);
+      const got = await w.engines.get(n)!.daemon.mossParts.keptFiles()!.take({ from: { path }, name, by: "session" });
+      if (!("id" in got)) throw new Error(`not kept: ${got.why}`);
+      return got.id;
+    };
+    const kept = (what: string, n: "Alpha" | "Beta", s: { on: string; files: number }) => w.wait(what, async () => { const is = await space(n); lastSeenText = JSON.stringify(is); return is.on === s.on && is.files === s.files && is.waiting.length === 0 ? true : undefined; }, 120_000);
+
+    await main("Alpha").coordinator.chooseSelf();
+    const first = await send("Beta", "first.md", "# The first");
+    await kept("the first file on the main one", "Alpha", { on: "Alpha", files: 1 });
+    expect(await states("Beta", [first])).toEqual(["ready"]);
+    await w.stop("Beta");
+    const listed = await w.wait("it in the list", async () => (await ok<{ items: { id: string; name: string; off?: true }[] }>(w.engines.get("Alpha")!.app, "library.list", {})).items.find((i) => i.name === "first.md"));
+    expect([listed.off, (await ok<{ text?: string }>(w.engines.get("Alpha")!.app, "library.read", { id: listed.id })).text]).toEqual([undefined, "# The first"]);
+
+    // The main one is off: the message goes out at once, and the file waits here, also over a restart.
+    await w.start("Beta");
+    await w.stop("Alpha");
+    const second = await send("Beta", "second.md", "# The second");
+    await w.stop("Beta");
+    await w.start("Beta");
+    await w.wait("one here, one away", async () => { const is = (await states("Beta", [first, second])).join(", "); lastSeenText = is; return is === "away Alpha, ready" ? true : undefined; });
+    await w.start("Alpha");
+    await kept("both files on the main one", "Alpha", { on: "Alpha", files: 2 });
+
+    // Another one becomes the main: everything goes there.
+    await main("Beta").coordinator.chooseSelf();
+    await kept("both files on the new main one", "Alpha", { on: "Beta", files: 2 });
+    expect(await states("Alpha", [first, second])).toEqual(["ready", "ready"]);
+    await ok(w.engines.get("Alpha")!.app, "library.remove", { files: [first] });
+    expect([await states("Alpha", [first, second]), await states("Beta", [first, second]), (await space("Beta")).files]).toEqual([["deleted", "ready"], ["deleted", "ready"], 1]);
+  }, 600_000);
+
   test("row 2: the peer is off for longer than one lease: the main's bot still answers, in the middle of a turn too", async () => {
     const w = await rig("r2");
     const main = w.holder;
