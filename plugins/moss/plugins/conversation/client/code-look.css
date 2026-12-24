@@ -793,9 +793,16 @@ button.cl-conv-working__beside:hover {
   text-decoration: none;
 }
 
+/* When and where, under an open message: with the pointer on it or the keyboard in it, as the time under an answer. Its place is kept. */
 .cl-conv-folded__facts {
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
+}
+
+@media (hover: hover) {
+  .cl-conv-folded:not(:hover, :has(:focus-visible)) .cl-conv-folded__facts {
+    color: transparent;
+  }
 }
 
 .cl-conv-report[data-status="failed"] .cl-conv-folded__row,

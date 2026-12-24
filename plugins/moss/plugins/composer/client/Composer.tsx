@@ -600,7 +600,10 @@ export function Composer(props: ComposerProps) {
           ...(folder.onShow ? [{ id: "show", label: S.showFolder, action: true, onPick: folder.onShow }] : []),
           ...(folder.repository ? [{ id: "repository", label: S.openRepository, detail: folder.repository.name, action: true, onPick: folder.repository.onOpen }] : []),
         ] },
-        { items: folder.onCopyPath ? [{ id: "copy", label: S.copyPath, action: true, onPick: folder.onCopyPath }] : [] },
+        { items: [
+          ...(folder.onCopyPath ? [{ id: "copy", label: S.copyPath, action: true, onPick: folder.onCopyPath }] : []),
+          ...(onAddFolder ? [{ id: "add", label: S.addFolderRow, action: true, onPick: onAddFolder }] : []),
+        ] },
         { items: folder.onTerminal ? [{ id: "terminal", label: S.openTerminal, action: true, onPick: folder.onTerminal }] : [] },
       ].filter((s) => s.items.length > 0)} />
     ) : menu === "branch" && branches && place?.branch !== undefined ? (

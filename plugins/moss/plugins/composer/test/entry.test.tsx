@@ -816,6 +816,10 @@ describe("the composer entry", () => {
       expect(screen.getAllByRole("option").map((o) => o.getAttribute("aria-label"))).toEqual(["Choose a folder…", "~/site, Take back"]);
       await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
       expect(did[1]).toEqual({ id: "code-1", folder: "home/Studio/site" });
+      // The folder's own menu under the box gives it one too.
+      fireEvent.click(screen.getByRole("button", { name: "Folder: moss" }));
+      await tick(() => { fireEvent.click(screen.getByRole("menuitem", { name: "Add folder" })); });
+      expect(did[2]).toEqual({ id: "code-1" });
       cleanup();
       await mount(CODING, { commands: [], calls: { ...live, "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting: [] }) } as Parameters<typeof fakeCore>[0] });
       await type("/add-dir");
