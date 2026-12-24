@@ -7,8 +7,9 @@ import { join } from "node:path";
 const APPLES = "/usr/bin/git", ASKED_AGAIN_MS = 60_000;
 export interface GitWorld { platform: string; /** The first git of the PATH. */ first: string | undefined; developer: string | undefined; runs(file: string): boolean; link(file: string): string | undefined }
 
+// (The PATH in force now, said by name: the engine takes the person's own over as it starts, and `Bun.which` alone looks in the one before it.)
 const here = (): GitWorld => ({
-  platform: process.platform, first: Bun.which("git") ?? undefined, developer: process.env.DEVELOPER_DIR,
+  platform: process.platform, first: Bun.which("git", { PATH: process.env.PATH ?? "" }) ?? undefined, developer: process.env.DEVELOPER_DIR,
   runs: (file) => { try { accessSync(file, constants.X_OK); return true; } catch { return false; } },
   link: (file) => { try { return readlinkSync(file); } catch { return undefined; } },
 });
