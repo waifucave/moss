@@ -452,7 +452,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   library: ".cl-library__cell", "library-file": ".cl-conv-file:not([data-small])", archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
   whole: [".cl-sidebar", ".cl-window__panel .cl-panel-tabs"], "whole-model": ".cl-menu", "whole-session": ".cl-menu",
   "menu-effort": ".cl-menu[data-second]", "menu-models": ".cl-menu[data-second]", "menu-add-level": ".cl-menu[data-second]", "menu-add-plugins": ".cl-menu[data-second]", "menu-folder": ".cl-menu", "menu-branch": ".cl-menu",
-  "menu-session-move": ".cl-menu[data-second]", "menu-session-more": ".cl-menu[data-second]", "task-open": ".cl-tasks__inside", "task-transcript": ".cl-tasks-one",
+  "menu-session-move": ".cl-menu[data-second]", "menu-session-more": ".cl-menu[data-second]", "step-open": ".cl-conv-call__body, .cl-conv-tools__calls, .cl-conv-tools[data-open]", "message-open": ".cl-conv-folded", "task-open": ".cl-tasks__inside", "task-transcript": ".cl-tasks-one",
   "main-unreachable": ".cl-sidebar", "send-refused": ".cl-composer", "choice-refused": ".cl-conv__viewport", addons: ".story-addon-status",
   "own-panels-900": ".cl-panel-toggles--own", "own-panels-1024": ".cl-panel-toggles--own", "own-panels-1440": ".cl-panel-toggles--own", "own-panels-other-900": ".cl-panel-toggles--own",
   "own-panels-menu-1440": ".cl-panel-toggles--own", "own-panels-corner-office-1024": ".cl-panel-toggles--own", "own-panels-corner-creative-1024": ".cl-panel-toggles--own",
@@ -593,6 +593,18 @@ const busy = (more: Partial<ScreenConfig> = {}, panels: string[] = ["diff", "bro
   bell: [{ id: "session-hub", title: "Hub migrations", minutes: 24 }],
   ...more,
 });
+/** One command with a long line and a long answer, and an agent's long message: what a press opens. */
+const STEP_ITEMS: ConversationItem[] = [
+  user(at(0, 15, 2), "Are the two small branches ready?"),
+  bot(at(0, 15, 2), "Their checks are green. I'm reading both in full:"),
+  tool(at(0, 15, 3), { name: "Bash", about: "Read the two small branches in full", detail: "cd ~/projects/moss || exit 1;", command: "cd ~/projects/moss || exit 1;\nfor b in panel-tabs panel-names; do echo \"== ${b}\";\n  git log --no-merges --format='%h %s' \"main..${b}\"; git diff \"$(git merge-base main ${b})\" \"${b}\"; done;\ndate -u +%H:%M", computer: "Studio", output: ["== panel-tabs", "6d0250d The tabs keep their order", "32ac228 A tab's name fades at its end", "", "diff --git a/src/panel/tabs.ts b/src/panel/tabs.ts", "--- a/src/panel/tabs.ts", "+++ b/src/panel/tabs.ts", "@@ -14,6 +14,7 @@ export function tabsOf(views: readonly View[]) {", "-  return views.map((v) => v.name);", "+  return [...views].sort((a, b) => a.at - b.at).map((v) => v.name);", " }", "", "== panel-names", "cb76446 A panel is named after what it shows", "", "15:04"].join("\n") }),
+  bot(at(0, 15, 4), "Both are small and right. The tabs go in first, then the names."),
+];
+const MESSAGE_ITEMS: ConversationItem[] = [
+  user(at(0, 15, 2), "Tell me when the search is ready."),
+  { kind: "agent-report", id: "long-report", at: at(0, 15, 20), folded: true, from: { kind: "agent", id: "agent-search", name: "Search on the orders page", backend: "Codex", computer: "Studio" }, text: "The search's run is finished: everything passed but one job, which ran out of time and is running again. There is one more small change to read, all five checks green.\n\n**The orders page now filters by name, number and day.**\n\n- 105 jobs green. The packages job reached its 50 minutes; the build itself was done and it stood in the last check, on a slow machine. I started that job again and changed nothing.\n- The phone's tabs and the tablet's list are green.\n- The branch joins the main one without a conflict. With the settings branch there are the two files I named before.\n- The list's own test now waits for the first row instead of a time.\n- The old filter stays until the new one is out, then it goes with its three tests.\n\nNext I look at the page with ten thousand orders." } as never,
+  bot(at(0, 15, 21), "The search is ready but for one slow job, which is running again. I read the small change next."),
+];
 const MODEL_PILL = ".cl-composer [data-model]", ADD = '.cl-composer button[aria-label="Add"]', DOTS = '[data-session-menu="session-panels"]';
 /** The whole window at three widths, the last the smallest the app takes; and what opens over its panel. */
 const WHOLE: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
@@ -645,6 +657,8 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "menu-branch", title: "The branch's menu under the box", notes: "1512 × 950.", config: busy({ opens: ['.cl-composer [data-place="branch"]'] }, []) },
   { id: "menu-session-move", title: "A session's menu, Move open", notes: "1512 × 950. The environments it can go on in.", config: busy({ opens: [DOTS, "=Move"] }, []) },
   { id: "menu-session-more", title: "A session's menu, More open", notes: "1512 × 950.", config: busy({ opens: [DOTS, "=More"] }, []) },
+  { id: "step-open", title: "A command opened", notes: "1512 × 950. The command whole, coloured, then what it printed; each with its copy.", config: busy({ opens: [".cl-conv-tools__summary"], world: { ...busy().world, transcripts: { "session-panels": { items: STEP_ITEMS } } } }, []) },
+  { id: "message-open", title: "An agent's message opened", notes: "1512 × 950. Its first lines, the rest behind Show more.", config: busy({ opens: [".cl-conv-folded__toggle"], world: { ...busy().world, transcripts: { "session-panels": { items: MESSAGE_ITEMS } } } }, []) },
   { id: "task-open", title: "A background task opened", notes: "1512 × 950. Its steps, the failed ones first, and the way to its transcript.", config: busy({ opens: [".cl-tasks__toggle"] }, ["tasks"]) },
   { id: "task-transcript", title: "A background agent's transcript in the panel", notes: "1512 × 950.", config: { ...busy({ opens: [".cl-tasks__toggle", ".cl-tasks__link"] }, ["tasks"]), world: { ...busy().world, extraSessions: [...BUSY_SESSIONS, { id: "t1", kind: "agent", parent: "session-panels", title: "Search on the orders page", backend: "Codex", computer: "Studio", root: "home/Studio/projects/moss", startedAt: NOW - 60_000, updatedAt: NOW, status: "prompting" } as SessionView], transcripts: { ...busy().world?.transcripts, t1: { items: SIDE_ITEMS, running: true } } } } },
   {
