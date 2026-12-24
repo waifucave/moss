@@ -17,7 +17,7 @@ use std::{
 use serde_json::{json, Value};
 
 use crate::{
-    belong::{read_on_phone, GroupSet, Own},
+    belong::{is_id, read_on_phone, read_out, without_own, GroupSet, Own, MAX_GEN, MAX_NAMED},
     computers::{self, PairedComputer},
     error::CoreError,
     identity::SecretStorage,
@@ -28,8 +28,6 @@ use crate::{
 pub const GROUP: &str = "group";
 /// The most environments one answer names, and the most this phone keeps.
 pub const MAX_ENVIRONMENTS: usize = 64;
-/// A pairing made here whose stay isn't known yet: the environment it was made with says it, the next time it is asked.
-const NEW: i64 = -1;
 
 /// What the statements changed on this phone.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -54,11 +52,18 @@ pub struct SamePhone {
 #[derive(Default)]
 struct Kept {
     set: GroupSet,
-    /// The environments the person paired this phone with, each with the stays in the group those pairings were made in; one that isn't here was paired
-    /// before there was a group. A pairing that ended stays: what the environment let in before it was removed stands on it.
-    own: BTreeMap<String, Vec<i64>>,
+    /// The pairings the person made on this phone, by environment; one that isn't here was paired before there was a group, and came after no removal.
+    /// A pairing that ended stays: what the environment let in before it was removed stands on it.
+    own: BTreeMap<String, Vec<Opened>>,
     /// The ones that came through the list.
     taken: Vec<String>,
+}
+
+/// The stay a pairing opens for an environment, and the outs about it that the pairing comes after (`stayFor`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Opened {
+    pub stay: i64,
+    pub after: Vec<String>,
 }
 
 /// Held over each read, change and write of the item.
@@ -70,24 +75,49 @@ fn load(storage: &Arc<dyn SecretStorage>) -> Result<Kept, CoreError> {
     let mut kept = Kept::default();
     // Checked again as they are read: nothing counts for being kept here.
     kept.set.merge(&v["set"]);
-    kept.own = v["own"].as_object().into_iter().flatten().map(|(id, n)| (id.clone(), n.as_array().into_iter().flatten().filter_map(Value::as_i64).collect())).collect();
+    let opened = |o: &Value| {
+        let after = o["after"].as_array()?.iter().filter_map(|x| x.as_str().map(str::to_string)).collect();
+        Some(Opened { stay: o["stay"].as_i64()?, after })
+    };
+    kept.own = v["own"].as_object().into_iter().flatten().map(|(id, l)| (id.clone(), l.as_array().into_iter().flatten().filter_map(opened).collect())).collect();
     kept.taken = v["taken"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect();
     Ok(kept)
 }
 fn save(storage: &Arc<dyn SecretStorage>, k: &Kept) -> Result<(), CoreError> {
-    let v = json!({ "set": k.set.to_json(), "own": k.own, "taken": k.taken });
+    let own: BTreeMap<&String, Vec<Value>> = k.own.iter().map(|(id, l)| (id, l.iter().map(|o| json!({ "stay": o.stay, "after": o.after })).collect())).collect();
+    let v = json!({ "set": k.set.to_json(), "own": own, "taken": k.taken });
     storage.save(GROUP.into(), serde_json::to_vec(&v).expect("JSON"))?;
     Ok(())
 }
 
-/// The person paired this phone with an environment, here and now: also one that was out, whose next stay this opens.
-pub fn paired(storage: &Arc<dyn SecretStorage>, id: &str) -> Result<(), CoreError> {
+/// The stay a pairing with an environment opens, as it names it (`says`), and the outs about it the pairing comes after: those it shows (`left`) and
+/// those known here. True: it is known here to be out and didn't say so; it is told the stay to sign in.
+pub fn stay_for(storage: &Arc<dyn SecretStorage>, id: &str, says: Option<f64>, left: &[Value]) -> Result<(Opened, bool), CoreError> {
+    let _held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    let here = load(storage)?.set.outs_of(id);
+    let shown: Vec<String> = left.iter().take(MAX_NAMED).filter_map(read_out).filter(|o| o.device == id).map(|o| o.signed.id).collect();
+    let knows = here.iter().all(|o| shown.contains(o));
+    let mut after = [shown, here].concat();
+    after.sort();
+    after.dedup();
+    let said = says.filter(|n| n.fract() == 0.0 && *n >= 0.0 && *n <= MAX_GEN as f64).map(|n| n as i64);
+    Ok(match said {
+        Some(stay) if knows => (Opened { stay, after }, false),
+        _ => (Opened { stay: if after.is_empty() { 0 } else { fresh_stay() }, after }, said.is_some()),
+    })
+}
+/// A name for the stay a pairing after a removal opens: one the device never had.
+fn fresh_stay() -> i64 {
+    1 + i64::from(u32::from_le_bytes(crate::bytes::random::<4>())) % (MAX_GEN - 1)
+}
+
+/// The person paired this phone with an environment, here and now.
+pub fn paired(storage: &Arc<dyn SecretStorage>, id: &str, opened: Opened) -> Result<(), CoreError> {
     let _held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
     let mut k = load(storage)?;
-    let stays = k.own.entry(id.into()).or_default();
-    if !stays.contains(&NEW) {
-        stays.push(NEW);
-    }
+    let pairings = k.own.entry(id.into()).or_default();
+    pairings.retain(|o| *o != opened);
+    pairings.push(opened);
     k.taken.retain(|t| t != id);
     save(storage, &k)
 }
@@ -114,24 +144,16 @@ pub fn take_in(storage: &Arc<dyn SecretStorage>, me: &str, asked: &PairedCompute
         return Ok(GroupChange { environments: held, added: vec![], gone: vec![], self_out: false });
     }
     let mut k = load(storage)?;
-    let mut changed = k.set.merge(&answer["statements"]);
-    for c in held.iter().filter(|c| !k.taken.contains(&c.id) && !k.own.contains_key(&c.id)).collect::<Vec<_>>() {
-        k.own.insert(c.id.clone(), vec![k.set.stay_of(&c.id).0]);
-        changed = true;
+    for c in held.iter().filter(|c| !k.taken.contains(&c.id) && is_id(&c.id)) {
+        k.own.entry(c.id.clone()).or_insert_with(|| vec![Opened::default()]);
     }
-    // A new pairing's stay is the next one; the environment it was made with, which knows its own best, settles which that is.
-    if let Some(stays) = k.own.get_mut(&asked.id).filter(|s| s.contains(&NEW)) {
-        let next = k.set.stay_of(&asked.id).1;
-        stays.retain(|s| *s != NEW && *s != next);
-        stays.push(next);
-        changed = true;
-    }
-    let own: Vec<Own> = k.own.iter().flat_map(|(id, stays)| stays.iter().map(|s| Own { id: id.clone(), stay: if *s == NEW { k.set.stay_of(id).1 } else { *s } })).collect();
+    let own: Vec<Own> = k.own.iter().flat_map(|(id, l)| l.iter().map(|o| Own { id: id.clone(), stay: o.stay, after: o.after.clone() })).collect();
+    k.set.merge(&answer["statements"]);
+    without_own(&mut k.set, me);
+    k.set.tidy(me, &own);
     let reading = read_on_phone(&k.set, me, &own);
     // What was heard is kept before anything is done by it: an out is never lost to a save that fails after it.
-    if changed {
-        save(storage, &k)?;
-    }
+    save(storage, &k)?;
     if reading.self_out {
         return Ok(GroupChange { environments: held, added: vec![], gone: vec![], self_out: true });
     }

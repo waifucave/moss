@@ -2,7 +2,7 @@
 #![allow(dead_code)]
 
 use moss_phone_core::{
-    belong::{in_bytes, out_bytes, Record},
+    belong::{in_bytes, out_bytes, read_in, read_out, Record},
     bytes::b64,
     keys::{device_id_for, Ed25519Key},
 };
@@ -29,17 +29,30 @@ impl Device {
             has_display: None, app: None, phone_parent: None, answer_key: None,
         }
     }
-    pub fn lets_in(&self, d: &Device, stay: i64, gen: i64) -> Value {
+    /// Signed in this one's stay 0: the device belongs, in its stay `gen`, by a pairing that came after `after`.
+    pub fn lets_in_at(&self, d: &Device, gen: i64, after: &[Value]) -> Value {
         let (r, key) = (d.record(), self.public());
-        let sig = b64(&self.key.sign(&in_bytes(&key, stay, &r, gen, 0)));
-        json!({ "key": key, "stay": stay, "gen": gen, "rev": 0, "sig": sig,
+        let after: Vec<String> = after.iter().map(id_of).collect();
+        let sig = b64(&self.key.sign(&in_bytes(&key, 0, &r, gen, 0, &after)));
+        json!({ "key": key, "stay": 0, "gen": gen, "rev": 0, "sig": sig, "after": after,
             "device": { "id": r.id, "name": r.name, "kind": r.kind, "runsCore": r.runs_core, "publicKey": r.public_key } })
     }
-    pub fn takes_out(&self, d: &Device, known: &[&Device]) -> Value {
-        let mut known: Vec<String> = known.iter().map(|k| k.id()).collect();
-        known.sort();
-        let (id, key) = (d.id(), self.public());
-        let sig = b64(&self.key.sign(&out_bytes(&key, 0, &id, 0, &known, &[])));
-        json!({ "key": key, "stay": 0, "device": id, "gen": 0, "known": known, "heard": [], "sig": sig })
+    pub fn lets_in(&self, d: &Device) -> Value {
+        self.lets_in_at(d, 0, &[])
     }
+    /// The device is out of its stay 0; of what it signed, `keeps` goes on counting.
+    pub fn takes_out(&self, d: &Device, known: &[&Device], keeps: &[Value]) -> Value {
+        let mut known: Vec<String> = known.iter().chain([&self]).map(|k| k.id()).filter(|k| *k != d.id()).collect();
+        known.sort();
+        known.dedup();
+        let mut keeps: Vec<String> = keeps.iter().filter(|k| k["key"] == json!(d.public())).map(id_of).collect();
+        keeps.sort();
+        let (id, key) = (d.id(), self.public());
+        let sig = b64(&self.key.sign(&out_bytes(&key, 0, &id, 0, &known, &keeps)));
+        json!({ "key": key, "stay": 0, "device": id, "gen": 0, "known": known, "keeps": keeps, "sig": sig })
+    }
+}
+/// A statement's own name.
+pub fn id_of(v: &Value) -> String {
+    read_in(v).map(|s| s.signed.id).or_else(|| read_out(v).map(|o| o.signed.id)).expect("a statement")
 }

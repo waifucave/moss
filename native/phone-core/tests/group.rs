@@ -10,12 +10,12 @@ use std::{
 use moss_phone_core::{
     belong::same_phone_bytes,
     computers,
-    group::{self, GroupChange},
+    group::{self, GroupChange, Opened},
     keys::verify_ed25519,
     AnswerKeyHolder, CoreConfig, PairedComputer, PhoneApp, PhoneCore, PhoneOs, RelayChoice, SecretStorage, StorageError,
 };
 use serde_json::{json, Value};
-use signers::Device;
+use signers::{id_of, Device};
 
 #[derive(Default)]
 struct Store(Mutex<HashMap<String, Vec<u8>>>);
@@ -43,7 +43,7 @@ impl Phone {
         let p = Phone { storage: Arc::new(Store::default()), me: Device::new(9, "Phone", "phone") };
         for e in envs {
             p.pair(e);
-            group::paired(&p.storage, &e.id()).unwrap();
+            group::paired(&p.storage, &e.id(), Opened::default()).unwrap();
         }
         p
     }
@@ -73,7 +73,7 @@ fn says(envs: &[&Device], ins: Vec<Value>, outs: Vec<Value>) -> Value {
     json!({ "environments": envs.iter().map(|e| listed(e)).collect::<Vec<_>>(), "statements": { "ins": ins, "outs": outs, "same": [] } })
 }
 fn both(a: &Device, b: &Device) -> Vec<Value> {
-    vec![a.lets_in(b, 0, 0), b.lets_in(a, 0, 0)]
+    vec![a.lets_in(b), b.lets_in(a)]
 }
 fn four() -> (Device, Device, Device, Device) {
     (Device::new(1, "Studio", "desktop"), Device::new(2, "Laptop", "desktop"), Device::new(3, "Server", "server"), Device::new(4, "Other", "desktop"))
@@ -83,7 +83,7 @@ fn four() -> (Device, Device, Device, Device) {
 fn paired_with_one_the_phone_has_them_all_and_the_ones_nobody_signed_for_not() {
     let (studio, laptop, server, other) = four();
     let p = Phone::paired_with(&[&studio]);
-    let mut answer = says(&[&studio, &laptop, &server, &other], [both(&studio, &laptop), both(&laptop, &server), vec![studio.lets_in(&p.me, 0, 0)]].concat(), vec![]);
+    let mut answer = says(&[&studio, &laptop, &server, &other], [both(&studio, &laptop), both(&laptop, &server), vec![studio.lets_in(&p.me)]].concat(), vec![]);
     // The list's own words are not what it is known by.
     answer["environments"][1]["name"] = json!("Not Laptop");
     answer["environments"][1]["publicKey"] = json!(other.public());
@@ -109,10 +109,10 @@ fn a_list_with_no_statements_changes_nothing() {
 fn one_that_is_out_goes_at_once_and_an_older_answer_does_not_bring_it_back() {
     let (studio, laptop, server, _) = four();
     let p = Phone::paired_with(&[&studio]);
-    let ins = [both(&studio, &laptop), both(&laptop, &server), vec![studio.lets_in(&p.me, 0, 0)]].concat();
+    let ins = [both(&studio, &laptop), both(&laptop, &server), vec![studio.lets_in(&p.me)]].concat();
     let before = says(&[&studio, &laptop, &server], ins.clone(), vec![]);
     p.asks(&studio, before.clone());
-    let c = p.asks(&laptop, says(&[&studio, &laptop], ins, vec![laptop.takes_out(&server, &[&studio, &laptop, &p.me])]));
+    let c = p.asks(&laptop, says(&[&studio, &laptop], ins, vec![laptop.takes_out(&server, &[&studio, &laptop, &p.me], &[])]));
     assert_eq!(c.gone, [server.id()]);
     assert_eq!(p.has(), ["Laptop", "Studio"]);
     assert!(p.asks(&studio, before).added.is_empty());
@@ -123,9 +123,9 @@ fn one_that_is_out_goes_at_once_and_an_older_answer_does_not_bring_it_back() {
 fn the_one_he_paired_with_goes_too_when_it_is_out_and_the_rest_stay_until_he_pairs_it_again() {
     let (studio, laptop, server, _) = four();
     let p = Phone::paired_with(&[&studio]);
-    let ins = [both(&studio, &laptop), both(&laptop, &server), vec![studio.lets_in(&p.me, 0, 0)]].concat();
+    let ins = [both(&studio, &laptop), both(&laptop, &server), vec![studio.lets_in(&p.me)]].concat();
     p.asks(&studio, says(&[&studio, &laptop, &server], ins.clone(), vec![]));
-    let out = vec![laptop.takes_out(&studio, &[&laptop, &server, &p.me])];
+    let out = vec![laptop.takes_out(&studio, &[&laptop, &server, &p.me], &ins)];
     let c = p.asks(&laptop, says(&[&laptop, &server], ins.clone(), out.clone()));
     assert_eq!(c.gone, [studio.id()]);
     // The two that came through it are now all the phone has: they stand on what Laptop's removal says of them.
@@ -134,10 +134,37 @@ fn the_one_he_paired_with_goes_too_when_it_is_out_and_the_rest_stay_until_he_pai
     assert_eq!(p.has(), ["Laptop", "Server"]);
     assert!(p.storage.load("pair-key:pair-Studio".into()).unwrap().is_none(), "what its pairing kept went with it");
     p.pair(&studio);
-    group::paired(&p.storage, &studio.id()).unwrap();
-    let c = p.asks(&studio, says(&[&studio], ins, out));
+    // It names its old stay, not having heard of the removal: it is told the one this pairing opens, which comes after what is known here.
+    let (opened, tell) = group::stay_for(&p.storage, &studio.id(), Some(0.0), &[]).unwrap();
+    assert!(tell && opened.stay > 0);
+    assert_eq!(opened.after, [id_of(&out[0])]);
+    group::paired(&p.storage, &studio.id(), opened).unwrap();
+    let c = p.asks(&studio, says(&[&studio], ins.clone(), out.clone()));
     assert!(c.gone.is_empty());
     assert_eq!(p.has(), ["Laptop", "Server", "Studio"]);
+    // Removed once more, it is out once more.
+    let c = p.asks(&laptop, says(&[&laptop], ins.clone(), vec![out[0].clone(), server.takes_out(&studio, &[&laptop, &p.me], &ins)]));
+    assert_eq!(c.gone, [studio.id()]);
+}
+
+#[test]
+fn a_pairing_is_in_the_stay_the_environment_names_and_after_the_removals_it_shows() {
+    let (studio, laptop, server, other) = four();
+    let p = Phone::paired_with(&[]);
+    let stay = |says: Option<f64>, left: &[Value]| group::stay_for(&p.storage, &studio.id(), says, left).unwrap();
+    // The first time, and with an older MOSS that names none.
+    assert_eq!(stay(Some(0.0), &[]), (Opened::default(), false));
+    assert_eq!(stay(None, &[]), (Opened::default(), false));
+    // One that was removed elsewhere names a new stay and shows by what: only what is about it, and signed.
+    let out = laptop.takes_out(&studio, &[&server], &[]);
+    let mut unsigned = server.takes_out(&studio, &[], &[]);
+    unsigned["gen"] = json!(4);
+    let (opened, tell) = stay(Some(77.0), &[out.clone(), laptop.takes_out(&other, &[], &[]), unsigned, json!("no")]);
+    assert_eq!((opened, tell), (Opened { stay: 77, after: vec![id_of(&out)] }, false));
+    // What is no stay's name isn't taken for one.
+    for no in [-1.0, 0.5, 1e12, f64::NAN] {
+        assert_eq!(stay(Some(no), &[]), (Opened::default(), false), "{no}");
+    }
 }
 
 #[test]
@@ -147,7 +174,7 @@ fn a_pairing_from_before_the_group_counts_and_one_already_out_then_does_not() {
     p.pair(&studio);
     p.pair(&server);
     let ins = [both(&studio, &laptop), both(&laptop, &server)].concat();
-    let c = p.asks(&studio, says(&[&studio, &laptop], ins, vec![laptop.takes_out(&server, &[&studio, &laptop])]));
+    let c = p.asks(&studio, says(&[&studio, &laptop], ins, vec![laptop.takes_out(&server, &[&studio, &laptop], &[])]));
     assert_eq!((c.added, c.gone), (vec![laptop.id()], vec![server.id()]));
     assert_eq!(p.has(), ["Laptop", "Studio"]);
 }
@@ -156,8 +183,8 @@ fn a_pairing_from_before_the_group_counts_and_one_already_out_then_does_not() {
 fn a_phone_that_is_out_takes_nothing_in() {
     let (studio, laptop, ..) = four();
     let p = Phone::paired_with(&[&studio]);
-    let ins = [both(&studio, &laptop), vec![studio.lets_in(&p.me, 0, 0)]].concat();
-    let c = p.asks(&studio, says(&[&studio, &laptop], ins, vec![laptop.takes_out(&p.me, &[&studio, &laptop])]));
+    let ins = [both(&studio, &laptop), vec![studio.lets_in(&p.me)]].concat();
+    let c = p.asks(&studio, says(&[&studio, &laptop], ins, vec![laptop.takes_out(&p.me, &[&studio, &laptop], &[])]));
     assert!(c.self_out && c.added.is_empty());
     assert_eq!(p.has(), ["Studio"]);
 }
@@ -177,7 +204,7 @@ fn a_long_list_is_taken_to_its_limit() {
     let studio = Device::new(1, "Studio", "desktop");
     let p = Phone::paired_with(&[&studio]);
     let many: Vec<Device> = (20..110).map(|n| Device::new(n, "Desk", "desktop")).collect();
-    let mut answer = says(&many.iter().collect::<Vec<_>>(), many.iter().map(|d| studio.lets_in(d, 0, 0)).collect(), vec![]);
+    let mut answer = says(&many.iter().collect::<Vec<_>>(), many.iter().map(|d| studio.lets_in(d)).collect(), vec![]);
     answer["environments"][0]["addrs"] = json!((0..40).map(|n| format!("192.0.2.{n}:4000")).chain(["not an address".to_string()]).collect::<Vec<_>>());
     let c = p.asks(&studio, answer);
     assert_eq!(c.environments.len(), group::MAX_ENVIRONMENTS);
