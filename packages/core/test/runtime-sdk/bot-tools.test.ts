@@ -226,14 +226,21 @@ test.skipIf(process.platform === "win32")("a coding session's agent opens a term
   const first = w.api.asked.find((a) => a.text.includes("open-the-session") && a.body.tools !== undefined)!;
   const tool = `mcp__${/mcp__(moss_[0-9a-f]+)__ListSessions/.exec(first.text)![1]}__Terminal`;
 
+  // Its Bash first, in the same folder: the tab runs where it runs.
+  w.api.answer("where-are-you", { call: "Bash", input: { command: "echo kept > from-its-bash.txt; ls" } });
+  await w.ask(id, "where-are-you");
+  await w.until("its Bash's answer", () => said("where-are-you").length === 2);
+  expect(said("where-are-you")[1]!.split("\n")[0]).toBe("from-its-bash.txt");
+  await turnOver(id);
+
   // Inside: no card, as its Bash. It goes on after the turn.
   const line = "printf 'Which colour? '; read c; echo \"painted it $c\"; echo kept > from-the-tab.txt; (echo x > ../outside.txt) 2>/dev/null || echo kept-inside";
   w.api.answer("make-it-ask", { call: tool, input: { do: "open", title: "Colour", command: line } });
   await w.ask(id, "make-it-ask");
-  await w.until("the answer to open", () => said("make-it-ask").length === 2);
+  await w.until("the answer to open", () => said("make-it-ask").length === 3);
   // Below the line that runs: what the program itself said, and that it waits.
   const below = (text: string) => text.slice(text.indexOf("$ ")).split("\n").slice(1).join("\n").trim();
-  const opened = said("make-it-ask")[1]!;
+  const opened = said("make-it-ask")[2]!;
   expect([opened.split("\n")[0]!.split(", ").at(-1), below(opened)]).toEqual(["running.", "Which colour?"]);
   await turnOver(id);
   const [tab] = (await view(id)).terminals;
@@ -245,12 +252,12 @@ test.skipIf(process.platform === "win32")("a coding session's agent opens a term
   w.api.answer("what-did-i-say", { call: tool, input: { do: "read", tab: tab.id, wait_ms: 3_000 } });
   await w.until("its end", async () => (await view(id)).terminals[0].running === false);
   await w.ask(id, "what-did-i-say");
-  await w.until("the read", () => said("what-did-i-say").length === 3);
-  expect(said("what-did-i-say")[2]).toContain("painted it green");
+  await w.until("the read", () => said("what-did-i-say").length === 4);
+  expect(said("what-did-i-say")[3]).toContain("painted it green");
   // What was typed stands on the tab, and the program works in the session's own folder.
-  expect(below(said("what-did-i-say")[2]!)).toContain("Which colour? green");
+  expect(below(said("what-did-i-say")[3]!)).toContain("Which colour? green");
   expect(readFileSync(join(w.work, "from-the-tab.txt"), "utf8")).toBe("kept\n");
-  expect(said("what-did-i-say")[2]).toContain("kept-inside");
+  expect(said("what-did-i-say")[3]).toContain("kept-inside");
   await turnOver(id);
   // The row the conversation draws.
   expect(JSON.stringify(await w.events(id))).toContain('"label":"Opened a terminal","value":"Colour"');

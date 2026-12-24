@@ -45,7 +45,8 @@ import type { TerminalTabs } from "../computers/terminal-tabs";
 import type { MossExecTools } from "../contracts/exec-tools";
 import type { AgentRoutingFactory } from "./moss-code/routing";
 import { attachedInstruction, instructionDoorOf, needsGroupDescription, withInstructionInDescriptions } from "./bridge/attached";
-import { MOSS_CODE_ID } from "./moss-code/backend";
+import { codeSessionSandbox, MOSS_CODE_ID } from "./moss-code/backend";
+import { isLocalModel } from "../local-model/address";
 import { newSessionShellMode, shellModeOf } from "../tree/route";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, rmSync } from "node:fs";
@@ -3351,7 +3352,8 @@ export class AgentManager {
     if (e === undefined || e.peer !== undefined || e.chat === true) return undefined;
     const fence = this.#fenceOf(e);
     if (e.bot === undefined) {
-      return botSandbox({ filesystem: { allowWrite: fence.allowWrite.length > 0 ? [...fence.allowWrite] : [e.rootPath], denyWrite: [...fence.denyWrite], denyRead: [...fence.denyRead] } });
+      // Its notes' folder is open to it as to its Bash (which on Windows keeps the whole home closed, and never opens it to the local model).
+      return codeSessionSandbox(fence, e.rootPath, e.backend.id === MOSS_CODE_ID && hostOsOf() !== "windows" && !isLocalModel(e.model ?? "") ? e.memory : undefined);
     }
     const real = (p: string): string => { try { return realpathSync.native(p); } catch { return p; } };
     return botSandbox(botChildSandboxSettings(fence, { mossHome: real(this.#o.home), userHome: real(this.#o.userHome ?? homedir()), os: hostOsOf(), root: e.rootPath, level: this.#levelOf(e), ...(this.#o.pathFolders === undefined ? {} : { pathFolders: this.#o.pathFolders }) }));

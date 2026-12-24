@@ -260,6 +260,13 @@ const NO_STOP_LOG_MS = 60_000;
 
 export { fileToolRefusal } from "../file-tool-fence";
 
+/** The command sandbox of the person's coding session, for its Bash (below) and for what else runs for it (`AgentManager.execSandboxOf`:
+ *  a terminal tab its agent opened): drawn here alone, so the two are the same. An empty allow list is the runtime's "anywhere": the root then. */
+export function codeSessionSandbox(fence: { allowWrite: readonly string[]; denyWrite: readonly string[]; denyRead: readonly string[] }, root: string, memory?: string): NonNullable<Options["sandbox"]> {
+  const drawn = botSandbox({ filesystem: { allowWrite: fence.allowWrite.length > 0 ? [...fence.allowWrite] : [root], denyWrite: [...fence.denyWrite], denyRead: [...fence.denyRead] } });
+  return memory === undefined ? drawn : withMemoryOpen(drawn, memory);
+}
+
 /** Why a shell call asking to run outside the sandbox may not run, or undefined: the coding agent's commands always
  *  run in the sandbox (`BOT_SANDBOX`: `allowUnsandboxedCommands: false`), so a flagged call of either shell tool is
  *  refused, whatever value the flag carries — never passed through unflagged. The flag on any other tool but a
@@ -798,9 +805,7 @@ export class MossCodeBackend implements AgentBackend {
       // floor for bots and in-process agents, set last so nothing here overrides it; and the runtime's file tools held to
       // these write roots (`botSandbox`, agent SDK 0.0.77).
       // A bot's child: the bot's own builder (`botChildSandboxOf`), never wider than its bot.
-      sandbox: botSandbox(spec.bot !== undefined ? botChildSandboxOf(spec as unknown as AcpStartSpec, deps.botChild, []) : {
-        filesystem: { allowWrite: fence.allowWrite.length > 0 ? [...fence.allowWrite] : [spec.root], denyWrite: [...fence.denyWrite], denyRead: [...fence.denyRead] },
-      }),
+      sandbox: spec.bot !== undefined ? botSandbox(botChildSandboxOf(spec as unknown as AcpStartSpec, deps.botChild, [])) : codeSessionSandbox(fence, spec.root),
       // The sandbox holds Bash; the file tools get the same denials as deny rules (the fenced set and bots' memory).
       ...(denials.length === 0 && base.permissions === undefined ? {} : { permissions: { ...(base.permissions ?? {}), deny: denials } }),
     };

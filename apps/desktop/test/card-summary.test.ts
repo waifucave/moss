@@ -103,6 +103,9 @@ describe("the one line", () => {
   test("a bot with no known name is its id, capitalised; no bot at all is \"A bot\"", () => {
     expect(summarize(card("Read", { file_path: "/a/b.txt" }))!.who).toBe("Alpha");
     expect(summarize({ kind: "tool", fields: card("Read", {}).fields })!.who).toBe("A bot");
+    // A coding session's own card is the session's, a bot's agent's its bot's.
+    expect(summarize({ kind: "tool", session: "agent_1", fields: card("Bash", { command: "ls" }).fields })!.who).toBe("This coding session");
+    expect(summarize({ kind: "tool", session: "agent_1", bot: "alpha", fields: card("Bash", { command: "ls" }).fields }, "Alpha")!.who).toBe("Alpha");
     expect(nameFromId("b_my-helper")).toBe("My helper");
   });
   test("a card that is not a tool call, or names no tool, has no summary", () => {
