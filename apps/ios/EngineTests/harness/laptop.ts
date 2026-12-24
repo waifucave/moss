@@ -16,8 +16,8 @@ export async function startLaptop(o: { port: number; begin(): Promise<{ pairingI
         said += new TextDecoder().decode(chunk);
         if (!said.includes("\n")) return;
         const a = JSON.parse(said.slice(0, said.indexOf("\n"))) as { ok: boolean; result?: unknown; error?: string };
-        s.end();
         if (a.ok) yes(a.result); else no(new Error(`Laptop: ${a.error}`));
+        s.end();
       },
       close() { no(new Error("Laptop closed its control")); },
       connectError(_s, err) { no(err); },
