@@ -29,14 +29,14 @@ export const TALK_METHODS = {
     name: "talk.open", owner: "D", roles: ["app"], userOnly: true, windowOnly: true, chat: NOT_A_SETTING.talk,
     params: z.object({
       session: SessionId,
-      /** Where it runs; absent, on this environment. */
+      /** Where the window shows it to run. The engine knows itself where it does. */
       environment: ComputerName.optional(),
       plugin: AnyPluginId,
       /** The app's own name for the window the press was in. */
       window: utf16(64, 1),
     }),
     result: z.object({ talk: OpenTalk }),
-    doc: "Opens a talk to one session: while it is open, this plugin sends that session what it hears the person say, as their messages. It ends the talk that was open.",
+    doc: "Opens a talk to one session, on whichever of the person's environments it runs: while it is open, this plugin sends that session what it hears the person say, as their messages. It ends the talk that was open.",
   }),
   talkEnd: defineMethod({
     name: "talk.end", owner: "D", roles: ["app", "cli"], userOnly: true, chat: NOT_A_SETTING.talk,
@@ -57,7 +57,11 @@ export const TALK_METHODS = {
   }),
 } as const;
 
-export const TalksChangedEvent = coreEvent("talks_changed", { talks: z.array(OpenTalk).max(8), on: z.boolean() });
+/** Why a talk ended that nobody ended: its session's environment can't be reached any more, say. */
+export const TalkEnded = z.object({ id: utf16(64, 1), session: SessionId, why: utf16(300, 1) });
+export type TalkEnded = z.infer<typeof TalkEnded>;
+
+export const TalksChangedEvent = coreEvent("talks_changed", { talks: z.array(OpenTalk).max(8), on: z.boolean(), ended: TalkEnded.optional() });
 
 export const TALK_EVENTS = {
   talksChanged: defineEvent({
@@ -66,6 +70,6 @@ export const TALK_EVENTS = {
       type: "talks_changed", ts: 1781270000000, on: true,
       talks: [{ id: "talk_1", session: "s_code_1", environment: "Studio", plugin: "moss/speaker", since: 1781270000000, until: 1781273900000 }],
     },
-    doc: "A talk began or ended, or the switch was turned: all that are open now, and whether one can be opened. The window shows on the session that it listens, and a press there ends it.",
+    doc: "A talk began or ended, or the switch was turned: all that are open now, and whether one can be opened. `ended`: one ended by itself just now, and why, in a sentence for the person. The window shows on the session that it listens, and a press there ends it.",
   }),
 } as const;

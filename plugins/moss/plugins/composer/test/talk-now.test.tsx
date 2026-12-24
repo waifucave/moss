@@ -91,3 +91,19 @@ test("over: a reason stays until it is closed, a cost shows, and one with neithe
   await w.tell({ talk: "talk_1", session: "s_2", phase: "over", why: "Not here." });
   expect(document.querySelector(".cl-talk")).toBeNull();
 });
+
+test("one that ended by itself says why, in the engine's words, until it is closed or the next one begins", async () => {
+  const w = await mount({ talks: [TALK("s_1")] });
+  const over = (id: string, why: string) => act(async () => { w.core.emit("talks_changed", { talks: [], on: true, ended: { id, session: "s_1", why } }); await settle(); });
+  await over("talk_1", "Laptop can't be reached any more, so the talk ended.");
+  await w.tell({ talk: "talk_1", session: "s_1", phase: "over", costUsd: 0.12 });
+  expect([screen.getByText("Laptop can't be reached any more, so the talk ended."), document.querySelectorAll(".cl-talk").length]).toEqual([expect.anything(), 1]);
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  await act(() => settle());
+  expect(screen.queryByText(/can't be reached/)).toBeNull();
+  await w.tell(undefined);
+  await over("talk_2", "The session moved to Laptop, so the talk ended.");
+  await w.changed([TALK("s_1", "talk_3")]);
+  await w.changed([]);
+  expect(document.querySelector(".cl-talk")).toBeNull();
+});
