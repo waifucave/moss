@@ -222,6 +222,8 @@ public struct Card: Identifiable, Hashable, Sendable {
             return name == "computer" && footerComputer != nil
         }
     }
+    /// A command, a file or folder says what it is; any other field that stands open keeps its heading (a `command` may be a model, or a bot's instructions).
+    func saysItself(_ name: String) -> Bool { (name == "command" || name == "paths") && ["Command", "Files", "Folder", "File"].contains(label(name)) }
     /// What stands open on the card: the engine's own list, else the command to run or the one file or folder to change, without which the
     /// sentence says too little to answer. (Without the list only on a card for a tool: elsewhere a field of that name is something longer, a bot's instructions.)
     var acts: [String] {

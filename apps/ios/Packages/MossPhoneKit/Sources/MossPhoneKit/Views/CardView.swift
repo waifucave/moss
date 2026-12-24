@@ -138,7 +138,7 @@ public struct CardView: View {
             }
             // What it is done to stands on the card, everything else behind Details.
             ForEach(card.acts, id: \.self) { name in
-                if let value = card.shown(name) { field(name, value, open: opened.contains(name), labelled: card.acts.count > 1) }
+                if let value = card.shown(name) { field(name, value, open: opened.contains(name), labelled: !card.saysItself(name)) }
             }
             if hasDetails { details }
             if let kids = card.children, !kids.isEmpty { checkboxes(kids) }

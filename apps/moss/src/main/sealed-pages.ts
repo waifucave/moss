@@ -548,6 +548,8 @@ export function ownCardPage(input: {
   const present = new Set<string>(fields);
   if (said !== undefined) present.delete("what");
   const mains = say?.acts !== undefined && input.stands !== undefined ? say.acts.filter((name) => present.has(name)) : input.summary !== undefined ? [] : [...mainFieldNames((name) => present.has(name)), ...unknown];
+  // A command, a file or folder says what it is; any other open field keeps its heading (a `command` may be a model, or a bot's instructions).
+  const saysItself = (name: string): boolean => (name === "command" || name === "paths") && ["Command", "Files", "Folder", "File"].includes(headingOf(name, at(name)));
   const views = new Map(mains.map((name) => [name, unknown.includes(name) ? { value: at(name), cut: false } : mainView(name, at(name))] as const));
   const anyCut = [...views.values()].some((v) => v.cut);
   const behind = fields.filter((name) => !views.has(name) || views.get(name)!.cut);
@@ -555,7 +557,7 @@ export function ownCardPage(input: {
   const saidInHead = (name: string): boolean => (name === "title" && titleField?.type === "text") || (name === "what" && said !== undefined) || (name === "computer" && input.computer != null && textOfField(input.fields.computer) === input.computer);
   const worthOpening = behind.some((name) => !saidInHead(name) || views.has(name));
   const shortenedNote = anyCut && input.stands === undefined ? `<p class="more shortened">Shortened here. Show everything to see all of it before you decide.</p>` : "";
-  const main = mains.length === 0 ? "" : `${shortenedNote}<div class="mainitem">${mains.map((name) => bit(name, views.get(name)!.value, " main")).join("\n")}</div>`;
+  const main = mains.length === 0 ? "" : `${shortenedNote}<div class="mainitem">${mains.map((name) => bit(name, views.get(name)!.value, ` main${input.stands !== undefined && saysItself(name) ? " bare" : ""}`)).join("\n")}</div>`;
   // Something cut short has to be read before the card is allowed: its details stand open from the start.
   const cutNow = anyCut || (input.summary?.shortened === true && say?.acts === undefined);
   const always = input.say?.always ?? input.always;
@@ -779,7 +781,7 @@ const STANDS_CSS = `
 .line-said { margin: 4px 0 0 }
 .line-said:first-child { margin-top: 0 }
 .own .code, .own .codeblock, .own .diff, .own .mainitem .list { box-sizing: border-box; padding: 9px 12px; border-radius: 12px; background: color-mix(in srgb, var(--seal-text) 6%, transparent); font-size: 13px; line-height: 1.5 }
-.own .mainitem .field:only-child .fname { display: none }
+.own .mainitem .bare .fname { display: none }
 .own .mainitem .field { margin: 0 }
 .own details.all { border: 0; padding: 0 }
 .own details.all > summary { display: inline-flex; align-items: center; gap: 4px; box-sizing: border-box; height: 28px; margin: 0; padding: 0 10px 0 12px; border-radius: 14px; list-style: none; background: color-mix(in srgb, var(--seal-text) 8%, transparent); color: var(--seal-muted); font-size: 13px }

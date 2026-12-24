@@ -22,6 +22,8 @@ final class CardSayTests: XCTestCase {
         XCTAssertEqual(c.say?.words, "The sentence is Luna's own description.")
         XCTAssertEqual(c.acts, ["command"])
         XCTAssertEqual(c.lines, [], "the sentence stands for them")
+        XCTAssertTrue(c.saysItself("command"))
+        XCTAssertFalse(c.saysItself("reason"))
         XCTAssertEqual(Set(c.bodyFields), ["command", "reason"])
         XCTAssertEqual(Set(c.saidNames), ["computer", "title", "what"])
     }

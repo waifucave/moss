@@ -38,6 +38,13 @@ describe("the card's page in the message box", () => {
     expect(html).toContain('<p class="line-said">Luna wants to run a command on Studio</p>');
     expect(html).toContain("git push");
   });
+  test("a command says what it is; any other field that stands open keeps its heading", () => {
+    const bare = (html: string) => /class="field main( bare)?" data-name="command"/.exec(html)?.[1];
+    expect(bare(page({ stands: "box", say }))).toBe(" bare");
+    const model = page({ stands: "box", say: { ...say, labels: { command: "Which model" } } });
+    expect(bare(model)).toBeUndefined();
+    expect(model).toContain("Which model");
+  });
   test("the answers: yes first, Deny last", () => {
     const html = page({ stands: "box", say });
     expect([...html.matchAll(/data-option="([a-z]+)"/g)].map((m) => m[1])).toEqual(["allow", "always", "deny"]);
