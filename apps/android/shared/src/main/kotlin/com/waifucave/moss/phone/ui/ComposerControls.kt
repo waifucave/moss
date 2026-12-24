@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone.ui
 
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -76,7 +77,7 @@ fun PermissionLevel.icon(): ImageVector = when (this) {
     PermissionLevel.Ask -> MossIcon.Hand.vector
     PermissionLevel.AskRisky -> MossIcon.Shield.vector
     PermissionLevel.AcceptEdits -> MossIcon.Clipboard.vector
-    PermissionLevel.Automatic -> MossIcon.Bolt.vector
+    PermissionLevel.Automatic -> MossIcon.ShieldAlert.vector
 }
 
 /** The model and its effort, as the lower row shows them: the model plain (faded at its end when it is too long), the effort beside it in grey. */
@@ -253,8 +254,11 @@ internal fun SheetSection(title: String, content: @Composable ColumnScope.() -> 
 }
 
 @Composable
-internal fun SheetRow(title: String, detail: String?, selected: Boolean, tag: String, icon: ImageVector? = null, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+internal fun SheetRow(title: String, detail: String?, selected: Boolean, tag: String, icon: ImageVector? = null, enabled: Boolean = true, leading: (@Composable () -> Unit)? = null,
+                      /** The widest level is drawn as a risk. */
+                      risk: Boolean = false, onClick: () -> Unit) {
     val c = MossTheme.colors
+    val ink = if (risk) c.waitingText else c.text
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -262,17 +266,37 @@ internal fun SheetRow(title: String, detail: String?, selected: Boolean, tag: St
             .padding(horizontal = 16.dp, vertical = 8.dp).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) { Icon(icon, null, tint = c.text, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(14.dp)) }
+        if (icon != null) { Icon(icon, null, tint = ink, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(14.dp)) }
         if (leading != null) { leading(); Spacer(Modifier.width(14.dp)) }
         Column(Modifier.weight(1f)) {
-            Text(title, style = MossType.body, color = c.text)
-            if (detail != null) Text(detail, style = MossType.line, color = c.secondary)
+            Text(title, style = MossType.body, color = ink)
+            if (detail != null) Text(detail, style = MossType.line, color = if (risk) ink else c.secondary)
         }
         if (selected) Icon(MossIcon.Check.vector, null, tint = c.text, modifier = Modifier.padding(start = 8.dp).size(22.dp))
     }
 }
 
 // MARK: The approval level
+
+/** The question over the levels, in the middle, and "Learn more", which opens a short note in place. */
+@Composable
+internal fun LevelsTop(chat: Boolean) {
+    val c = MossTheme.colors
+    val accent = codeAccent()
+    var more by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, start = 12.dp, end = 12.dp, bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(PermissionLevel.question(chat), style = MossType.title, color = c.text, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
+        Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { more = !more }.padding(horizontal = 12.dp).testTag("level-learn-more"), contentAlignment = Alignment.Center) {
+            Text("Learn more", style = MossType.line.copy(textDecoration = TextDecoration.Underline), color = remember(accent, c.card) { readableOn(accent, c.card) })
+        }
+        if (more) Text(PermissionLevel.more(chat), style = MossType.footnote, color = c.secondary, textAlign = TextAlign.Center,
+            modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp).testTag("level-more"))
+    }
+}
+
+/** Between two rows of a sheet, from where their words begin. */
+@Composable
+internal fun RowLine() = HorizontalDivider(Modifier.padding(start = 54.dp), color = MossTheme.colors.stroke)
 
 /**
  * The five levels, each with its words and a tick on the one in force. A session with no level this phone knows (an older engine,
@@ -283,10 +307,12 @@ private fun LevelSheet(model: ConversationModel, onConfirm: () -> Unit, onDismis
     val c = MossTheme.colors
     val scope = rememberCoroutineScope()
     val current = PermissionLevel.of(model.level)
-    BottomSheet(PermissionLevel.SHEET_TITLE, "level-sheet", onDismiss) {
+    BottomSheet(null, "level-sheet", onDismiss) {
+        LevelsTop(model.isChat)
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton)) {
-            PermissionLevel.choices(model.isChat, current).forEach { level ->
-                SheetRow(level.title(model.isChat), level.detail(model.isChat), selected = level == current, tag = "level-" + level.id, icon = level.icon(), enabled = current != null) {
+            PermissionLevel.choices(model.isChat, current).forEachIndexed { i, level ->
+                if (i > 0) RowLine()
+                SheetRow(level.title(model.isChat), level.detail(model.isChat), selected = level == current, tag = "level-" + level.id, icon = level.icon(), risk = level.needsConfirmation, enabled = current != null) {
                     when {
                         level == current -> {}
                         level.needsConfirmation -> onConfirm()
@@ -310,7 +336,7 @@ internal fun ConfirmSheet(chat: Boolean, confirm: () -> Unit, back: () -> Unit) 
     val c = MossTheme.colors
     BottomSheet(null, "confirm-sheet", back) {
         Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Icon(MossIcon.Bolt.vector, null, tint = c.text, modifier = Modifier.size(40.dp))
+            Icon(MossIcon.ShieldAlert.vector, null, tint = c.waitingText, modifier = Modifier.size(40.dp))
             Text(PermissionLevel.CONFIRM_TITLE, style = MossType.title, color = c.text, textAlign = TextAlign.Center, modifier = Modifier.semantics { heading() })
             Text(if (chat) PermissionLevel.CONFIRM_CHAT else PermissionLevel.CONFIRM_BODY, style = MossType.line, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 8.dp).testTag("confirm-body"))
             Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

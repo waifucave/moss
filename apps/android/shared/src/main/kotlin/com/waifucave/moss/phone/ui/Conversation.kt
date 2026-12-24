@@ -104,6 +104,8 @@ private sealed class Item {
     data class Msg(val m: ChatMessage, val gapAbove: Dp) : Item()
     data class CardItem(val card: Card) : Item()
     data class Private(val prompt: SecretPrompt) : Item()
+    /** Its card is answered on that environment. */
+    data class There(val environment: String) : Item()
     data object Status : Item()
     /** Before the first thing that came since the person last saw the session's end. */
     data object New : Item()
@@ -117,6 +119,7 @@ private fun rowKey(item: Item): String = when (item) {
     is Item.Private -> "private-" + item.prompt.request
     Item.Status -> "status"
     Item.New -> "new-line"
+    is Item.There -> "there"
 }
 
 /** Where a message on the screen stands while earlier ones go in above it (`at` right before, `put` with the rows that hold them). The second one on the screen: the first
@@ -135,6 +138,12 @@ private class KeptPlace {
         val index = rows.indexOfFirst { rowKey(it) == key }
         if (index >= 0) list.requestScrollToItem(index + before, -offset)
     }
+}
+
+/** Whether a card with live buttons is on screen. */
+private fun liveCard(list: LazyListState, cards: CardsModel): Boolean = list.layoutInfo.visibleItemsInfo.any { info ->
+    (info.key as? String)?.takeIf { it.startsWith("c-") }?.removePrefix("c-")
+        ?.let { id -> cards.cards.firstOrNull { it.id == id }?.let { cards.note(it) == null } } == true
 }
 
 /**
@@ -206,7 +215,6 @@ fun ConversationScreen(
         }
     }
     var expandedActions by remember(model) { mutableStateOf(emptySet<String>()) }
-    val visible = remember(model.messages, expandedActions) { visibleActions(model.messages, expandedActions) }
     val bot = botRow?.bot ?: (model.source as? ConversationModel.Source.OfBot)?.bot
     val requests = LocalPrivateRequests.current
     val privatePrompts = requests?.pending.orEmpty().filter { it.bot == bot?.id }
@@ -221,10 +229,20 @@ fun ConversationScreen(
     }
     val busy = model.turnLine != null || (bot != null && (mood == FaceMood.thinking || mood == FaceMood.working))
     // A bot's answer, a card or a question stands instead of its line.
-    val writing = busy && (bot == null || (model.stepLine != null && model.question == null && privatePrompts.isEmpty() && waitingCards.none { cards.note(it) == null }))
+    val writes = busy && (bot == null || (model.stepLine != null && model.question == null && privatePrompts.isEmpty() && waitingCards.none { cards.note(it) == null }))
+    // What is drawn: as it was when a finger came down on a card, else what there is.
+    val hold = remember(model) { CardHold() }
+    val live = rememberUpdatedState(Drawn(model.messages, waitingCards, privatePrompts, model.question, writes, model.sentRevision))
+    val drawn = hold.drawn(live.value) { cards.note(it) == null }
+    LaunchedEffect(hold, hold.leaving) { if (hold.leaving) hold.leaves() }
+    val writing = drawn.writing
+    val visible = remember(drawn.messages, expandedActions) { visibleActions(drawn.messages, expandedActions) }
     val newestUser = model.messages.lastOrNull { it.role == MessageRole.user }?.id
     val fresh = model.fresh
     val firstNew = fresh?.shown?.line
+    val linkedTo = LocalLinkedEnvironment.current
+    val there = (model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session)
+        ?.takeIf { cards.loaded }?.let { current -> answerThere(sessions?.sessions?.firstOrNull { it.id == current.id } ?: current, linkedTo, cards.cards) }
     val rows = buildList<Item> {
         visible.forEachIndexed { i, m ->
             val prev = visible.getOrNull(i - 1)
@@ -239,9 +257,10 @@ fun ConversationScreen(
             val mark = m.delivery?.visible(model.kind, m.id == newestUser)
             add(Item.Msg(if (mark == m.delivery) m else m.copy(delivery = mark), gap))
         }
-        waitingCards.forEach { add(Item.CardItem(it)) }
+        drawn.cards.forEach { add(Item.CardItem(it)) }
+        there?.let { add(Item.There(it)) }
         if (writing) add(Item.Status)
-        privatePrompts.forEach { add(Item.Private(it)) }
+        drawn.private.forEach { add(Item.Private(it)) }
     }
     // How many bubbles stand between each row and the end.
     val below = remember(rows) {
@@ -265,7 +284,18 @@ fun ConversationScreen(
     // Earlier messages went in above: one that was on the screen is put back where it stood, in the same layout that shows them. Without it the list
     // stays at its topmost item, the button, and the reader is at the start of what came in.
     val keep = remember(model) { KeptPlace() }
-    SideEffect { keep.put(list, rows, before = if (model.hasEarlier) 1 else 0) }
+    // What came in above the cards doesn't push them down either: the first one in sight is put back where it stood.
+    val arrived = Triple(rows.size, drawn.messages.lastOrNull()?.id, model.answerRevision)
+    val stood = remember(model) { arrayOf<Any?>(arrived) }
+    SideEffect {
+        keep.put(list, rows, before = if (model.hasEarlier) 1 else 0)
+        if (stood[0] == arrived) return@SideEffect
+        stood[0] = arrived
+        if (list.isScrollInProgress || drawn.messages.lastOrNull()?.role == MessageRole.user || !liveCard(list, cards)) return@SideEffect
+        val first = list.layoutInfo.visibleItemsInfo.firstOrNull { (it.key as? String)?.startsWith("c-") == true } ?: return@SideEffect
+        val at = rows.indexOfFirst { rowKey(it) == first.key }
+        if (at >= 0) list.requestScrollToItem(at + (if (model.hasEarlier) 1 else 0), -first.offset)
+    }
     var following by rememberSaveable(model) { mutableStateOf(!startsAtTop && scrollTo == null) }
     var seenAnswer by rememberSaveable(model) { mutableStateOf(model.answerRevision) }
     var handledSend by remember(model) { mutableLongStateOf(model.sentRevision) }
@@ -289,10 +319,7 @@ fun ConversationScreen(
     }
     val imeOpen = WindowInsets.isImeVisible
     /** Whether a card with live buttons is on screen: it holds the list still. */
-    fun liveCardShown(): Boolean = list.layoutInfo.visibleItemsInfo.any { info ->
-        (info.key as? String)?.removePrefix("c-")?.takeIf { (info.key as String).startsWith("c-") }
-            ?.let { id -> cards.cards.firstOrNull { it.id == id }?.let { cards.note(it) == null } } == true
-    }
+    fun liveCardShown(): Boolean = liveCard(list, cards)
     suspend fun scrollToEnd() {
         val count = latest.value
         if (count == 0) return
@@ -325,7 +352,7 @@ fun ConversationScreen(
     }
     // A search target or a picture's initial position applies once, never again on an incoming answer.
     // An answer that gains a bubble is followed like a new message.
-    LaunchedEffect(rows.size, scrollTo, model.messages.lastOrNull()?.id, model.answerRevision, writing, model.sentRevision, cardPlaces) {
+    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, model.answerRevision, writing, model.sentRevision, cardPlaces) {
         // The card list and history can arrive in either order. When the first card arrives
         // after history, the previous end is still above it. Follow once before the newly
         // drawn buttons accept a tap. Never move an existing card to follow a later arrival.
@@ -510,11 +537,12 @@ fun ConversationScreen(
                                 changed = item.card.id in cards.changed, wait = cards.waitLeft(item.card), waitKey = cards.armedAt[item.card.id], onOpen = { f -> cards.open(item.card, f) }, onScrolled = { o, e -> cards.scrolled(item.card, o, e) }, refusal = cards.refusals[item.card.id],
                             ticked = { cards.isTicked(it, item.card) }, onTick = { cards.toggle(it, item.card) },
                             boxesSeen = cards.boxesSeen[item.card.id + "#" + item.card.hash] ?: emptySet(), onBoxSeen = { cards.boxSeen(it, item.card) }, accent = replyAccent,
-                                icons = cards.icons, onOpened = { scope.launch { showWhole(item.card.id) } }, modifier = Modifier.testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
+                                icons = cards.icons, onOpened = { scope.launch { showWhole(item.card.id) } }, modifier = Modifier.fingers(item.card.id, { if (cards.note(item.card) == null) hold.down(item.card, live.value) }, hold::up).testTag("transcript-card-" + item.card.id).padding(top = 6.dp))
                             is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
                                 PrivateEntryCard(item.prompt, bot.name, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
                             }
                             Item.New -> NewLine()
+                            is Item.There -> CardLine(MossIcon.Hand, "Answer this on ${item.environment}.", "answer-there", Modifier.padding(vertical = 8.dp))
                             Item.Status -> {
                                 val afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user
                                 if (bot != null) ThinkingBubble(model.stepLine ?: "Thinking", room, Modifier.padding(top = if (afterUser) 12.dp else 0.dp).moves(room, 0, comes = room?.makes == true))
@@ -542,7 +570,7 @@ fun ConversationScreen(
                             }
                         }
                     }
-                    val q = model.question
+                    val q = drawn.question
                     // Deleted on the computer: nothing to send to.
                     if (model.gone) {
                         Spacer(Modifier.height(4.dp))

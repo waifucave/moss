@@ -122,6 +122,8 @@ struct BotTopBar: View {
 /// Register the actual glass surfaces with the scroll view underneath them.
 @MainActor
 final class TranscriptEdges {
+    /// Where fingers come down on the conversation and lift.
+    let touches = TouchWatch()
     let top = UIScrollEdgeElementContainerInteraction()
     let bottom = UIScrollEdgeElementContainerInteraction()
     init() {

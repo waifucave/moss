@@ -109,6 +109,8 @@ public actor FakeEngineClient: EngineClient {
         case newReplies, newRepliesDone
         /// Paired; two chats among the sessions, one still without a title.
         case chats
+        /// Paired; a session waits with a card, and answers keep coming in above it. Its environment is away. It can be answered only there.
+        case heldCard, cardAway, answerThere
         /// Paired; the coding session c1 works, and two messages wait for its turn's end.
         case messageBox
         case longNames
@@ -459,6 +461,19 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             sessionList = SampleData.sessions.map { var r = $0; r.needsYou = nil; return r } + SampleData.sideChats
             for chat in SampleData.sideChats { conversations[chat.id] = SampleData.sideChatMessages(for: chat.id) }
+        case .heldCard, .cardAway, .answerThere:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            sessionList = SampleData.heldSessions(there: scenario != .heldCard)
+            cardList = scenario == .answerThere ? [] : [SampleData.heldCard(away: scenario == .cardAway)]
+            conversations["c1"] = SampleData.newReplies
+            if scenario == .heldCard {
+                Task { [weak self] in
+                    for n in 1...12 {
+                        try? await Task.sleep(for: .seconds(3))
+                        await self?.hear("c1", ChatMessage(id: "c1#\(100 + n)", role: .agent, text: "Section \(n) is done, and its tests pass. It saves by itself now, so the old button has nothing left to do there.", at: SampleData.now))
+                    }
+                }
+            }
         case .chats:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []

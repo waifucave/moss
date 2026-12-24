@@ -29,6 +29,8 @@ class FakeEngineClient(
         newReplies, newRepliesDone,
         /** Paired; two chats among the sessions, one still without a title. */
         chats,
+        /** Paired; a session waits with a card. Its environment is away. It can be answered only there. */
+        heldCard, cardAway, answerThere,
         /** Paired; the coding session c1 works, and two messages wait for its turn's end. */
         messageBox,
         /** Paired, and nothing waits for the person (no cards): the plain list. */
@@ -214,6 +216,12 @@ class FakeEngineClient(
                     ChatMessage("update", MessageRole.agent, "Pairing is running 50 checks. Settings needs approval to remove the old form folder. The review is complete.", clock() - 60_000),
                 )
                 conversations["c3"] = mutableListOf(ChatMessage("review", MessageRole.agent, "Reviewed the new settings form.", clock() - 120_000))
+            }
+            Scenario.heldCard, Scenario.cardAway, Scenario.answerThere -> {
+                cardList = if (scenario == Scenario.answerThere) mutableListOf() else mutableListOf(SampleHeldCard.card(away = scenario == Scenario.cardAway))
+                sessionList.clear()
+                sessionList.addAll(SampleHeldCard.sessions(there = scenario != Scenario.heldCard))
+                conversations["c1"] = SampleNewReplies.messages.toMutableList()
             }
             Scenario.chats -> {
                 cardList = mutableListOf()

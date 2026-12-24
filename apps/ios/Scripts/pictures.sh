@@ -49,6 +49,8 @@ code_pictures() {
     args+=("-only-testing:MOSSCodeUITests/CodeLayoutPictures/$test")
   done
   log="$DD/code-layout-$ap.log"
+  # End the picture drawn last before XCTest takes over the app: it can't always end one that simctl started.
+  xcrun simctl terminate "$SIM" "$CODE" 2>/dev/null || true
   xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "id=$SIM" \
     -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
     -parallel-testing-enabled NO "${args[@]}" > "$log" 2>&1 || {
@@ -287,6 +289,9 @@ for AP in light dark; do
   shoot $AP code $CODE project-lead -screen session -open c5 -scenario projects
   shoot $AP code $CODE project-approval -screen session -open c2 -scenario projects
   shoot $AP code $CODE project-canvas -screen canvas -scenario projects
+  shoot $AP code $CODE card-held -screen session -open c1 -scenario heldCard
+  shoot $AP code $CODE card-away -screen session -open c1 -scenario cardAway
+  shoot $AP code $CODE card-there -screen session -open c1 -scenario answerThere
   shoot $AP code $CODE chats-list -screen sessions -scenario chats
   shoot $AP code $CODE chats-open -screen session -open chat1 -scenario chats
   shoot $AP code $CODE chats-start -screen home -scenario chats
@@ -392,6 +397,8 @@ for AP in light dark; do
   shoot $AP moss $MOSS host-secret-new -screen settings -scenario quiet -settingsTab 'keys|new'
   shoot $AP moss $MOSS host-secret -screen settings -scenario quiet -settingsTab 'keys|calendar'
   shoot $AP moss $MOSS host-device -screen settings -scenario quiet -settingsTab 'devices|laptop0000000002'
+  shoot $AP moss $MOSS host-device-main -screen settings -scenario quiet -settingsTab 'devices|studio0000000001'
+  shoot $AP moss $MOSS host-device-phone -screen settings -scenario quiet -settingsTab 'devices|phone00000000003'
   shoot $AP moss $MOSS host-voice -screen settings -scenario quiet -settingsTab 'plugin:moss/voice'
   shoot $AP moss $MOSS settings-tab-alpha -screen conversation -open alpha -settingsTab bot
   for sample in idle-a idle-b thinking-a thinking-b asleep-a asleep-b idle-ink asleep-ink done-ink; do
@@ -471,6 +478,8 @@ for AP in light dark; do
   shoot $AP code $CODE host-keys -screen settings -scenario quiet -settingsTab 'keys'
   shoot $AP code $CODE host-add-provider -screen settings -scenario quiet -settingsTab 'keys|provider'
   shoot $AP code $CODE host-device -screen settings -scenario quiet -settingsTab 'devices|laptop0000000002'
+  shoot $AP code $CODE host-device-main -screen settings -scenario quiet -settingsTab 'devices|studio0000000001'
+  shoot $AP code $CODE host-device-phone -screen settings -scenario quiet -settingsTab 'devices|phone00000000003'
   shoot $AP code $CODE host-voice -screen settings -scenario quiet -settingsTab 'plugin:moss/voice'
   shoot $AP code $CODE new-session -screen newSession
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply

@@ -6,7 +6,7 @@ import Foundation
 struct FakeHostSettings {
     struct Tool { var name: String; var title: String; var permission = "ask"; var availability = "on-demand"; var declared = "on-demand"; var isNew = false; var rules: [(bot: String, computers: [String])] = [] }
     struct Plugin { var id: String; var name: String; var source = "bundled"; var enabled = true; var state = "running"; var reason: String?; var labels: [String] = []; var keys: [(secret: String, stored: Bool)] = [] }
-    struct Device { var id: String; var name: String; var kind: String; var apps: [String] = []; var isThis = false; var isMain = false; var online = false; var lastSeenAt: Int64? }
+    struct Device { var id: String; var name: String; var kind: String; var apps: [String] = []; var isThis = false; var isMain = false; var online = false; var lastSeenAt: Int64?; var isCaller = false }
     struct Refused: Error { var words: String }
 
     var plugins: [Plugin]
@@ -56,7 +56,7 @@ struct FakeHostSettings {
             devices: [
                 Device(id: "studio0000000001", name: name, kind: "desktop", isThis: true, isMain: true, online: true),
                 Device(id: "laptop0000000002", name: "Laptop", kind: "desktop", lastSeenAt: now - 7_200_000),
-                Device(id: "phone00000000003", name: "My phone", kind: "phone", apps: ["moss", "code"], online: true),
+                Device(id: "phone00000000003", name: "My phone", kind: "phone", apps: ["moss", "code"], online: true, isCaller: true),
             ],
             rules: ["Read(~/Private/**)", "Read(~/Documents/taxes.pdf)"],
             secrets: [("calendar", "Read the calendar", now - 86_400_000), ("home-hub", "Turn lights on and off", nil)])
@@ -154,6 +154,7 @@ struct FakeHostSettings {
                 var o: [String: Any] = ["id": d.id, "name": d.name, "kind": d.kind, "runsCore": d.kind == "desktop", "isThis": d.isThis, "isMain": d.isMain, "online": d.online]
                 if !d.apps.isEmpty { o["apps"] = d.apps }
                 if let at = d.lastSeenAt { o["lastSeenAt"] = at }
+                if d.isCaller { o["isCaller"] = true }
                 return o
             }]))
         case "device.rename":
@@ -162,6 +163,7 @@ struct FakeHostSettings {
             return .json(done)
         case "main.set": return .card(["title": .text("Make this the main environment?"), "detail": .rows([.init(label: "This environment", value: devices.first { $0.id == p["device"] as? String }?.name ?? "")])])
         case "device.revoke": return .card(["title": .text("Remove this device?"), "detail": .rows([.init(label: "The device", value: devices.first { $0.id == id }?.name ?? "")])])
+        case "device.leave": return .card(["title": .text("Leave your devices?"), "detail": .rows([.init(label: "The device", value: devices.first(where: \.isCaller)?.name ?? "")])])
         default: throw Refused(words: "no such method \(method)")
         }
     }
@@ -173,6 +175,7 @@ struct FakeHostSettings {
         case "plugin.remove": plugins.removeAll { $0.id == p["id"] as? String }; tools.removeAll { $0.plugin == p["id"] as? String }
         case "main.set": for i in devices.indices { devices[i].isMain = devices[i].id == p["device"] as? String }
         case "device.revoke": devices.removeAll { $0.id == p["id"] as? String }
+        case "device.leave": devices.removeAll(where: \.isCaller)
         default: break
         }
     }

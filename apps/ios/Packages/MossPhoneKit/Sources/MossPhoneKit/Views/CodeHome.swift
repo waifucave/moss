@@ -193,7 +193,7 @@ struct CodeHome: View {
                     ForEach(model.backends) { item in Button(item.name) { model.backend = item.id } }
                 } label: { chip(model.backends.first { $0.id == model.backend }?.name ?? "Agent", .chip) }
                 Menu {
-                    ForEach(names, id: \.self) { name in Button(name) { model.environment = name } }
+                    ForEach(names, id: \.self) { name in Button(name) { model.environment = name == host.name ? nil : name } }
                 } label: { chip(model.environment ?? host.name, .monitor) }
             }
                 Menu {

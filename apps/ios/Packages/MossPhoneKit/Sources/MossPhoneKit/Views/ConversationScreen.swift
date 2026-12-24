@@ -12,6 +12,7 @@ public struct ConversationScreen: View {
     @Environment(\.conversationScrollBy) private var scrollBy
     @Environment(\.botControls) private var botControls
     @Environment(\.sessionControls) private var sessionControls
+    @Environment(\.linkedEnvironment) private var linkedEnvironment
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var edges = TranscriptEdges()
     @Environment(\.colorScheme) private var scheme
@@ -56,6 +57,14 @@ public struct ConversationScreen: View {
     @State private var leftInitialPosition = false
     /// The place asked for (`scrollTarget`) was gone to: until then what passes by isn't read.
     @State private var atTarget = false
+    /// A permission card under a finger stays where it is.
+    @State private var hold = CardHold()
+    private var live: CardHold.Look { .init(messages: model.messages, cards: waitingCards, question: model.question, writing: writes) }
+    /// What is drawn: as it was when a finger came down on a card, else what there is.
+    private var drawn: CardHold.Look { hold.look ?? live }
+    private var writing: Bool { drawn.writing }
+    /// Tells one newest message from the next, a bubble it gained included.
+    private var newest: String { drawn.messages.last.map { "\($0.id) \($0.cameAt ?? 0) \($0.text.utf16.count)" } ?? "" }
     private var followsEnd: Bool {
         atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil)) && waitingCards.isEmpty
     }
@@ -80,7 +89,7 @@ public struct ConversationScreen: View {
     /// A turn is running: the bot thinks or works (a coding session: its status line is up).
     private var busy: Bool { model.turnLine != nil || (topBot != nil && (botMood == .thinking || botMood == .working)) }
     /// The turn's own bubble is drawn: a bot's answer, a card or a question stands instead of its line.
-    private var writing: Bool {
+    private var writes: Bool {
         guard busy, topBot != nil else { return busy }
         return model.stepLine != nil && model.question == nil && privateRequests.isEmpty && !waitingCards.contains { cards.note(for: $0) == nil }
     }
@@ -88,26 +97,27 @@ public struct ConversationScreen: View {
     /// stands over the row.
     private func bubblePlaces() -> [String: (end: BubblePlace, top: BubblePlace)] {
         guard topBot != nil else { return [:] }
+        let messages = drawn.messages
         let now = ProcessInfo.processInfo.systemUptime
         var place = BubblePlace(moves: room.awake && followsEnd && !reduceMotion && !Motion.stillForTests && now >= gliding && now - model.movedAt < 1.2)
         var below: CGFloat = 0, sight = CGFloat.infinity
         var out: [String: (end: BubblePlace, top: BubblePlace)] = [:]
         if writing {
             place.after = 1
-            below = (room.heights[ChatRoom.thinking] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: model.messages.last?.role, before: .bot)
+            below = (room.heights[ChatRoom.thinking] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: messages.last?.role, before: .bot)
         }
-        for i in model.messages.indices.reversed() where below < sight {
-            let m = model.messages[i]
+        for i in messages.indices.reversed() where below < sight {
+            let m = messages[i]
             place.below = below
             let end = place, bubbles = MessageRow.bubbles(of: m)
             for n in 0..<bubbles { below += (room.heights[ChatRoom.piece(m.rowID, n)] ?? 0) + ChatRhythm.sameSpeaker }
             place.after += bubbles
             place.below = below
             // What stood at the top of the screen before the newest message came still goes out of it.
-            if i == model.messages.count - 1 { sight = room.sight + below + 80 }
+            if i == messages.count - 1 { sight = room.sight + below + 80 }
             out[m.rowID] = (end, place)
             if let day = room.heights["day/" + m.rowID] { below += day + ChatRhythm.sameSpeaker }
-            else if i > 0 { below += ChatRhythm.extra(after: model.messages[i - 1].role, before: m.role) }
+            else if i > 0 { below += ChatRhythm.extra(after: messages[i - 1].role, before: m.role) }
         }
         return out
     }
@@ -118,7 +128,7 @@ public struct ConversationScreen: View {
     /// What the marks of what is new go by (`SessionFresh`).
     private struct FreshLook: Equatable { var count: Int, first, last: String?, earlier, running, here, atEnd: Bool }
     private var freshLook: FreshLook {
-        FreshLook(count: model.messages.count, first: model.messages.first?.id, last: model.messages.last?.id, earlier: model.hasEarlier, running: model.isRunning,
+        FreshLook(count: drawn.messages.count, first: drawn.messages.first?.id, last: drawn.messages.last?.id, earlier: model.hasEarlier, running: model.isRunning,
                   here: scene == .active && (scrollTarget == nil || atTarget || leftInitialPosition) && model.loaded && cards.loaded && !composerCovering && watching == nil && linked == nil && shareFile == nil,
                   atEnd: atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil)))
     }
@@ -144,10 +154,12 @@ public struct ConversationScreen: View {
     }
 
     public var body: some View {
-        let lastAnswer = model.kind == .codingSession ? model.messages.last { $0.role == .agent || $0.role == .bot }?.id : nil
+        let _ = hold.live = live
+        let drawn = self.drawn, messages = drawn.messages
+        let lastAnswer = model.kind == .codingSession ? messages.last { $0.role == .agent || $0.role == .bot }?.id : nil
         let seenID = model.seenMessageID
         let places = bubblePlaces()
-        let messages = model.messages, blocks = rows.of(messages, whole: topBot == nil), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
+        let blocks = rows.of(messages, whole: topBot == nil), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
         // The blocks that hold the mark and the last answer: both are near the end.
         let seenIn = seenID.flatMap { id in Set(blocks.reversed().first { $0.rows.contains { $0.id == id } }.map { b in [b.id] + blocks.drop { $0.id != b.id }.dropFirst().prefix(1).map(\.id) } ?? []) } ?? []
         let answerIn = lastAnswer.flatMap { id in blocks.last { $0.rows.contains { $0.id == id } }?.id }
@@ -177,7 +189,7 @@ public struct ConversationScreen: View {
                         }
                             .font(.footnote).frame(maxWidth: .infinity)
                     }
-                    if model.messages.isEmpty, model.errorText == nil {
+                    if messages.isEmpty, model.errorText == nil {
                         Text(emptyText).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                     }
                     ForEach(blocks) { block in
@@ -191,13 +203,19 @@ public struct ConversationScreen: View {
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
                         }).equatable()
                     }
-                    let pending = waitingCards
+                    let pending = drawn.cards, newest = newest
                     ForEach(pending) { card in
                         CardView(card: card, in: cards, accent: CardPalette.customPin(topBot?.face?.color) ?? replyInterface.accent)
                             .environment(\.cardOpened) { showWhole(card.id == pending.last?.id ? "end" : card.id, proxy, movement) }
-                            .padding(.top, card.id == pending.first?.id ? ChatRhythm.extra(after: model.messages.last?.role, before: .bot) : 0)
+                            .padding(.top, card.id == pending.first?.id ? ChatRhythm.extra(after: messages.last?.role, before: .bot) : 0)
+                            .onGeometryChange(for: CardHold.Stand.self) {
+                                .init(content: $0.frame(in: .named(cardContentSpace)).minY, screen: $0.frame(in: .global))
+                            } action: { was, now in
+                                hold.stands(card.id, was, now, newest: newest, goes: messages.last?.role == .user, in: edges.top.scrollView)
+                            }
                             .id(card.id)
                     }
+                    if cards.loaded, let place = AnswerThere.place(of: sessionControls?.row, linked: linkedEnvironment, cards: cards.cards) { AnswerThere(environment: place) }
                     if let topBot {
                         PrivateEntryCards(bot: topBot, entries: cards.privateEntries)
                     }
@@ -222,7 +240,7 @@ public struct ConversationScreen: View {
                             Spacer(minLength: 0)
                         }
                         .transition(.identity)
-                        .padding(.top, pending.isEmpty ? ChatRhythm.extra(after: model.messages.last?.role, before: .bot) : 0)
+                        .padding(.top, pending.isEmpty ? ChatRhythm.extra(after: messages.last?.role, before: .bot) : 0)
                         .id("status")
                     }
                     // The newest row ends just above the composer (the system's edge effect softens only what passes under it).
@@ -327,8 +345,13 @@ public struct ConversationScreen: View {
             // Never scrolled by itself while a card's buttons are on screen: nothing moves under the person's finger.
             // The person's own message always brings the end into view; anything else (an answer, a status line) only when
             // they were at the end already, so reading further up is never pulled away.
-            .onChange(of: model.messages.last?.id) { old, _ in
-                guard let last = model.messages.last, old != nil || model.loaded && !startsAtTop && scrollTarget == nil else { return }
+            // Their own message takes them to the end; it is drawn at once.
+            .onChange(of: model.messages.last?.id) { if model.messages.last?.role == .user { hold.drop() } }
+            .onChange(of: waitingCards.filter { cards.note(for: $0) == nil }.map(\.id), initial: true) { _, open in hold.open = open }
+            .onAppear { edges.touches.changed = { [hold] in hold.touched($0) } }
+            .onDisappear { hold.drop() }
+            .onChange(of: drawn.messages.last?.id) { old, _ in
+                guard let last = drawn.messages.last, old != nil || model.loaded && !startsAtTop && scrollTarget == nil else { return }
                 if last.role == .user {
                     if topBot != nil, followsEnd { withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }; return }
                     gliding = ProcessInfo.processInfo.systemUptime + 0.6
@@ -343,7 +366,7 @@ public struct ConversationScreen: View {
                 }
             }
             // The next bubble of an answer being written: the end is followed as for a new message.
-            .onChange(of: model.messages.last?.cameAt) { old, _ in
+            .onChange(of: drawn.messages.last?.cameAt) { old, _ in
                 if old != nil, followsEnd { withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) } }
             }
             // Opened and drawn: from now on what comes moves in.
@@ -414,7 +437,7 @@ public struct ConversationScreen: View {
                             if model.gone {
                                 // Deleted on the computer: nothing to send to.
                                 EmptyView()
-                            } else if let q = model.question {
+                            } else if let q = drawn.question {
                                 // A bot's question can always be skipped; an agent's where its environment takes a skip.
                                 QuestionComposerView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
                                                      onSkip: model.canSkipQuestion ? { drawn in await model.skipQuestion(drawn) } : nil)
@@ -489,7 +512,7 @@ public struct ConversationScreen: View {
         .onDisappear { if topBot == nil { model.stopListening() } }
         // On the whole screen: the conversation itself takes the loading picture's place, which leaves then.
         .onChange(of: freshLook, initial: true) { _, now in
-            model.fresh?.look(model.messages, hasEarlier: now.earlier, running: now.running, here: now.here, atEnd: now.atEnd)
+            model.fresh?.look(drawn.messages, hasEarlier: now.earlier, running: now.running, here: now.here, atEnd: now.atEnd)
         }
         // The list was read again after a gap: what another device saw meanwhile.
         .onChange(of: sessionControls?.row.seen) { _, upTo in model.fresh?.saw(upTo) }

@@ -162,6 +162,28 @@ final class HostSettingsTests: XCTestCase {
         XCTAssertEqual(host.devices.count, 3, "a no changes nothing")
     }
 
+    func testEachDevicesPageOffersWhatThatDeviceCanDo() async throws {
+        let main = HostDevice(id: "a", name: "Studio", isMain: true, online: true), here = HostDevice(id: "b", name: "Laptop", isSelf: true, online: true)
+        let other = HostDevice(id: "c", name: "Server"), phone = HostDevice(id: "p", name: "Phone", kind: .phone, isCaller: true), old = HostDevice(id: "p", name: "Phone", kind: .phone)
+        let group = [main, here, other, phone]
+        XCTAssertEqual(group.map { $0.offers(in: group) }, [[.transferMain], [], [.remove], [.leave]])
+        // An environment from before the group doesn't say which row is this phone's.
+        let before = [main, here, other, old]
+        XCTAssertEqual(before.map { $0.offers(in: before) }, [[.remove], [.makeMain], [.makeMain, .remove], [.remove]])
+    }
+
+    func testThisPhoneLeavesOnItsOwnRowOnceTheCardIsAnswered() async throws {
+        let (client, model) = await make(.code)
+        let host = model.host
+        let phone = try XCTUnwrap(host.devices.first(where: \.isCaller))
+        await host.leave(phone)
+        XCTAssertEqual(host.notes["device:" + phone.id], HostSettingsModel.cardNote)
+        XCTAssertEqual(host.devices.count, 3, "the card is not answered yet")
+        try await answer(client, .approve)
+        await host.refresh()
+        XCTAssertFalse(host.devices.contains(where: \.isCaller))
+    }
+
     func testASearchFindsTheEnvironmentsOwnRows() async {
         let (_, model) = await make()
         XCTAssertTrue(model.search("saved secrets").contains { $0.tabTitle == "Keys and sign-ins" })

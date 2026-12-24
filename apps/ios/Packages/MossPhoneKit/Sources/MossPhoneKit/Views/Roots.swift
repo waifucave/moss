@@ -76,6 +76,9 @@ public struct AppLaunch {
             case "deviceAway": l.scenario = .deviceAway
             case "sideChats", "sideChatOpen": l.scenario = .sideChats; l.sideChat = args[i + 1] == "sideChatOpen" ? "side2" : nil
             case "chats": l.scenario = .chats
+            case "heldCard": l.scenario = .heldCard
+            case "cardAway": l.scenario = .cardAway
+            case "answerThere": l.scenario = .answerThere
             case "newReplies": l.scenario = .newReplies
             case "newRepliesDone": l.scenario = .newRepliesDone
             case "messageBox": l.scenario = .messageBox
@@ -751,7 +754,7 @@ public struct MossCodeRoot: View {
         guard !row.chat else { return }
         newSession.typedFolder = ""
         newSession.pickedFolder = row.root
-        newSession.environment = row.computer
+        newSession.environment = row.computer == paired?.name ? nil : row.computer
     }
 
     private func openRow(_ row: SessionRow) {
@@ -823,6 +826,7 @@ public struct MossCodeRoot: View {
     @ViewBuilder private func conversation(_ s: SessionRow) -> some View {
         let model = s.id == path.last?.id ? bar.conversation(for: s, autoSend: launch.sendsOnOpen) : (bar.keptConversation(s.id) ?? bar.conversation(for: s))
         ConversationScreen(model: model, cards: cards)
+            .environment(\.linkedEnvironment, paired?.name)
             .accessibilityElement(children: sidebarOpen ? .ignore : .contain)
             .accessibilityHidden(sidebarOpen)
             .id("\(paired?.id ?? "")::\(s.id)")

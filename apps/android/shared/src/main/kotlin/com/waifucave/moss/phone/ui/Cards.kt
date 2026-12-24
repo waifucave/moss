@@ -400,6 +400,7 @@ fun CardView(
             }, style = MossType.footnote, color = c.secondary)
         }
         refusal?.let { Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.semantics { contentDescription = it }) }
+        if (note == null) CardAway(card)
         if (changed) Text("This card changed while it was shown. Read it again before you answer.", style = MossType.footnote, color = c.secondary)
         val broken = card.broken
         if (note == null && broken != null) {
@@ -423,9 +424,10 @@ fun CardView(
         } else {
             val options = if (broken == null) card.options else card.options.filter { it.kind == CardOption.Kind.deny }
             val always = card.alwaysLine()
+            // While the environment that takes the answer is away, every answer rests.
             // Deny waits only the moment a card new to the screen holds back; an approval also waits for every cut part
             // to be opened and the values to have been shown whole.
-            val ready: (CardOption) -> Boolean = { o -> armed && (o.kind == CardOption.Kind.deny || (unopened.isEmpty() && scrolledEnough && boxesOk)) }
+            val ready: (CardOption) -> Boolean = { o -> armed && card.away == null && (o.kind == CardOption.Kind.deny || (unopened.isEmpty() && scrolledEnough && boxesOk)) }
             val buttons: @Composable (CardOption, Modifier) -> Unit = { option, m ->
                 // An answer of a kind of its own looks and waits like an approval: only a refusal is quiet.
                 val approve = option.kind != CardOption.Kind.deny

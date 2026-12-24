@@ -137,6 +137,8 @@ class CardsModel(
                         notes = notes - event.card.id
                         changed = changed + event.card.id
                     }
+                    // The same card, with its environment gone or back.
+                    old != event.card -> show(cards.map { if (it.id == event.card.id) event.card else it })
                 }
             }
             is EngineEvent.CardResolved -> {

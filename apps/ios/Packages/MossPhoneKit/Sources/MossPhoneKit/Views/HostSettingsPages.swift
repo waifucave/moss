@@ -461,9 +461,15 @@ struct DevicesTab: View {
     var body: some View {
         Section {
             ForEach(model.host.devices) { d in
-                PageRow(page: .device(d.id), title: d.name, line: Self.line(d, now: now), value: d.isMain ? "Main" : "", id: "settings-device-\(d.id)")
+                PageRow(page: .device(d.id), title: d.name, line: Self.line(d, now: now), value: d.isMain ? "Main" : d.isCaller ? "This device" : "", id: "settings-device-\(d.id)")
             }
-        } header: { HelpHeader(title: "Paired devices", help: "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first.") }
+        } header: {
+            if model.host.devices.contains(where: \.isCaller) {
+                HelpHeader(title: "Your devices", help: "Your devices are one group: pair a new one with any of them and all have it. A device you remove, or that leaves, is out on all of them. The main environment runs your bots. Each change asks you on a card first.")
+            } else {
+                HelpHeader(title: "Paired devices", help: "Every device sees every bot. The main environment runs them. Removing a device or choosing another main environment asks you on a card first.")
+            }
+        }
     }
     static func line(_ d: HostDevice, now: Int64) -> String {
         let seen = d.online ? "Online now" : d.lastSeen.map { "Last seen " + TimeText.divider(at: $0, now: now) } ?? "Not seen yet"
@@ -476,6 +482,7 @@ struct DevicePage: View {
     let id: String
     let now: Int64
     @State private var draft: String?
+    @State private var passing = false
     private var host: HostSettingsModel { model.host }
     var body: some View {
         let device = host.devices.first { $0.id == id }
@@ -495,12 +502,24 @@ struct DevicePage: View {
                     }
                     Text(DevicesTab.line(device, now: now) + (device.isMain ? " · Main" : "")).font(.footnote).foregroundStyle(Theme.subtle)
                 } header: { FormHeader("Name") }
+                let offers = device.offers(in: host.devices), busy = host.busy.contains("device:" + id)
                 Section {
-                    if device.kind == .environment, !device.isMain {
-                        PressRow(title: "Make main", disabled: host.busy.contains("device:" + id), id: "settings-device-main") { Task { await host.makeMain(device) } }
-                    }
-                    if !device.isSelf { PressRow(title: "Remove", destructive: true, disabled: host.busy.contains("device:" + id), id: "settings-device-remove") { Task { await host.remove(device) } } }
+                    if offers.contains(.makeMain) { PressRow(title: "Make main", disabled: busy, id: "settings-device-main") { Task { await host.makeMain(device) } } }
+                    if offers.contains(.transferMain) { PressRow(title: "Transfer main", disabled: busy, id: "settings-device-transfer") { passing.toggle() } }
+                    if offers.contains(.remove) { PressRow(title: "Remove", destructive: true, disabled: busy, id: "settings-device-remove") { Task { await host.remove(device) } } }
+                    if offers.contains(.leave) { PressRow(title: "Leave", destructive: true, disabled: busy, id: "settings-device-leave") { Task { await host.leave(device) } } }
                     HostNote(text: host.notes["device:" + id])
+                }
+                if passing, offers.contains(.transferMain) {
+                    Section {
+                        // One that is off can't be asked.
+                        ForEach(host.devices.filter { $0.kind == .environment && !$0.isMain }) { next in
+                            PressRow(title: next.online ? next.name : "\(next.name) · Off", disabled: busy || !next.online, id: "settings-device-to-\(next.id)") {
+                                passing = false
+                                Task { await host.makeMain(next, from: device) }
+                            }
+                        }
+                    } header: { FormHeader("Which environment becomes the main one?") }
                 }
             } else { Text("This device was removed.").foregroundStyle(Theme.subtle) }
         }

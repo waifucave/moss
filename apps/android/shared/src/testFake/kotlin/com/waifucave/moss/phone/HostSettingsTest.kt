@@ -208,6 +208,30 @@ class HostSettingsTest {
         assertEquals("a no changes nothing", 3, host.devices.size)
     }
 
+    @Test fun eachDevicesPageOffersWhatThatDeviceCanDo() {
+        val main = HostDevice("a", "Studio", isMain = true, online = true)
+        val here = HostDevice("b", "Laptop", isSelf = true, online = true)
+        val other = HostDevice("c", "Server")
+        val phone = HostDevice("p", "Phone", HostDevice.Kind.Phone, isCaller = true)
+        val group = listOf(main, here, other, phone)
+        assertEquals(listOf(listOf(HostDevice.Offer.TransferMain), emptyList(), listOf(HostDevice.Offer.Remove), listOf(HostDevice.Offer.Leave)), group.map { it.offers(group) })
+        // An environment from before the group doesn't say which row is this phone's.
+        val before = listOf(main, here, other, phone.copy(isCaller = false))
+        assertEquals(listOf(listOf(HostDevice.Offer.Remove), listOf(HostDevice.Offer.MakeMain), listOf(HostDevice.Offer.MakeMain, HostDevice.Offer.Remove), listOf(HostDevice.Offer.Remove)), before.map { it.offers(before) })
+    }
+
+    @Test fun thisPhoneLeavesOnItsOwnRowOnceTheCardIsAnswered() = runTest {
+        val (client, model) = made(PhoneApp.code)
+        val host = model.host
+        val phone = host.devices.first { it.isCaller }
+        host.leave(phone)
+        assertEquals(HostSettingsModel.CARD_NOTE, host.notes["device:${phone.id}"])
+        assertEquals("the card is not answered yet", 3, host.devices.size)
+        client.settle(CardOption.Kind.approve)
+        host.refresh()
+        assertTrue(host.devices.none { it.isCaller })
+    }
+
     @Test fun theEnginesTwoAnswersToAChange() {
         for (json in listOf("""{"applied":true}""", """{"ok":true}""")) assertEquals(HostOutcome.Applied, HostCalls.removePlugin("weather").answer(json) { it })
         assertEquals(HostOutcome.Card("card_0a1b2c3d"), HostCalls.removePlugin("weather").answer("""{"applied":false,"card":"card_0a1b2c3d"}""") { it })

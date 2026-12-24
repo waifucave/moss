@@ -17,6 +17,13 @@ class UIParts(unittest.TestCase):
             self.assertEqual(sorted(t for p in parts for t in p), sorted(self.TESTS))
             self.assertLess(max(load) - min(load), 60)
 
+    def test_the_audits_have_the_first_part_to_themselves(self):
+        audits = ["U/UAudits/test%d" % i for i in range(9)]
+        parts, _ = ui.deal(self.TESTS + audits, self.TIMES, 4)
+        self.assertEqual(parts[0], sorted(audits))
+        self.assertEqual(sorted(t for p in parts[1:] for t in p), sorted(self.TESTS))
+        self.assertEqual(ui.deal(self.TESTS + audits, self.TIMES, 1)[0], [sorted(self.TESTS + audits)])
+
     def test_the_order_the_tests_are_listed_in_changes_nothing(self):
         self.assertEqual(ui.deal(self.TESTS, self.TIMES, 4), ui.deal(list(reversed(self.TESTS)), self.TIMES, 4))
 
