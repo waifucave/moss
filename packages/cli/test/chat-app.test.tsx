@@ -118,6 +118,11 @@ test("Ctrl+C stops a turn, and twice leaves; with nothing running the first one 
   expect(idle.now()).toContain("Ctrl+C again leaves.");
   expect(idle.did).toEqual(["open alpha"]);
   idle.ui.unmount();
+  const list = world([ALPHA, BETA]);
+  await rest();
+  await list.type("\u0003");
+  expect(list.now()).toContain("Ctrl+C again leaves.");
+  list.ui.unmount();
 });
 
 /** A keyboard nobody types on. */

@@ -156,7 +156,7 @@ export function ChatApp({ door, style, leave, now = Date.now }: { door: Door; st
         <Text dimColor={style}>{question.options.length === 0 ? plain(question.placeholder ?? "Write your answer, or /skip.") : question.multiSelect ? "Numbers with commas, or your own words, or /skip." : "A number, or your own words, or /skip."}</Text>
       </Box>}
       <Box marginTop={1}><Text>{`${label === undefined ? "" : `${label} `}> `}</Text><Text>{long}{style ? <Text inverse>{cursor.at}</Text> : `_${cursor.at === " " ? "" : cursor.at}`}{cursor.after}</Text></Box>
-      {said !== undefined && <Text dimColor={style}>{said}</Text>}
     </>}
+    {said !== undefined && <Text dimColor={style}>{said}</Text>}
   </Box>;
 }
