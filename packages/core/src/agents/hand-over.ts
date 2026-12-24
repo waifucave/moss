@@ -3,7 +3,7 @@
 // at which who keeps it changes; asked again later, `kept` says whether it did.
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
-import { SessionChat, SessionView, utf16 } from "@waifucave/moss-protocol";
+import { ProjectDetails, ProjectName, SessionChat, SessionIcon, SessionView, utf16 } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import type { SessionRecord } from "../contracts/session-host";
 import type { DurableSessionHost, HandedMeta } from "../sessions/durable-host";
@@ -30,8 +30,10 @@ export const Begin = z.object({
   start: z.string().regex(/^[0-9a-f]{24}$/),
   backend: z.string().min(1).max(128), root: z.string().min(1).max(4096), model: upTo(200), effort: upTo(32), title: upTo(120),
   definition: z.object({ pluginId: z.string().max(128), id: z.string().max(128) }).optional(), visual: z.literal(true).optional(),
+  /** It is a project's main agent (`projects.begin`, which an older MOSS doesn't know: there it would start as a plain session). */
+  projectName: ProjectName.optional(), project: ProjectDetails.extend({ icon: SessionIcon.optional() }).optional(),
 });
-const Began = z.object({ view: SessionView, meta: Meta, records: z.array(z.record(z.string(), z.unknown())).max(1_000) });
+export const Began = z.object({ view: SessionView, meta: Meta, records: z.array(z.record(z.string(), z.unknown())).max(1_000) });
 /** Starts a session on another computer, which keeps it: its id. Undefined where that computer's MOSS is too old to. */
 export type StartThere = (computer: string, p: Omit<z.input<typeof Begin>, "start">) => Promise<string | undefined>;
 type Begun = { view: SessionView; meta: HandedMeta; records: SessionRecord[] };

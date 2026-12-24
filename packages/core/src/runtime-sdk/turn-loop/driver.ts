@@ -74,6 +74,7 @@ import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, 
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
 import { formatTurnInput, TASK_NOTIFICATION_FRAME } from "./input";
+import { besideMessage } from "../../bots/basic-replies";
 import { botPageCalls, type PageCallDoors } from "./page-calls";
 import { embeddedSessionOptions, fillProvider } from "./embedded-session";
 import { mergedHooks } from "./hook-merge";
@@ -3065,10 +3066,10 @@ export class BotSessionDriver implements SessionDriver {
     const offFold = ctl.onFold((folded) => {
       try { this.#d.observe?.input?.(this.#ctx, folded); } catch { /* an observer never fails the turn */ }
       const index = ++book.given;
-      this.#messageIn(this.#inputText(folded), ctl.signal, (text) => this.#foldIn(book, { text, index }), () => book.closed);
+      this.#messageIn(this.#inputText(folded), ctl.signal, (text) => this.#foldIn(book, { text: this.#beside(folded, text), index }), () => book.closed);
     });
     try {
-      return await this.#hostTurn(ctl, inc, book, notes, await firstIn, loading);
+      return await this.#hostTurn(ctl, inc, book, notes, this.#beside(input, await firstIn), loading);
     } finally {
       book.closed = true;
       offFold();
@@ -3259,6 +3260,11 @@ export class BotSessionDriver implements SessionDriver {
     if (small === undefined || input.from !== "user" || input.images === undefined || input.images.length === 0) return formatTurnInput(input, this.#ctx.kind, line);
     const { images, ...rest } = input;
     return [formatTurnInput(rest, this.#ctx.kind, line), ...images.map((img) => small.picture(img.n, img.path))].join("\n");
+  }
+
+  /** What the engine itself says beside a person's message to a bot: after the hooks, which see the person's words alone. The local model isn't told. */
+  #beside(input: TurnInput, text: string): string {
+    return input.from === "user" && this.#ctx.kind === "bot" && this.#d.small === undefined ? besideMessage(input.text, text) : text;
   }
 
   /** The device line due before this input, or none; a failing lookup says nothing. */
