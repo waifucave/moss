@@ -5,9 +5,12 @@ import type { OpenedReplyFile } from "../src/shared/view";
 
 GlobalRegistrator.register();
 afterAll(async () => { await GlobalRegistrator.unregister(); });
-const { act, fireEvent, render, waitFor } = await import("@testing-library/react");
+const { act, fireEvent, render } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { BotReplyFiles } = await import("../src/window/conversation/Conversation");
+
+/** What was asked is answered, and drawn. */
+const settled = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
 
 test("a file on another environment is got at a press; one that is off or deleted says so", async () => {
   const asked: string[] = [];
@@ -16,14 +19,16 @@ test("a file on another environment is got at a press; one that is off or delete
   const files = ["plan.pdf", "soil.xlsx", "draft.md", "beds.svg"].map((name, i) => ({ name, kind: "file" as const, n: i + 1, seq: 9, state: "ok" }));
   const r = render(h(BotReplyFiles, { files, bot: "maple", seq: 9 }));
   const chips = () => [...r.container.querySelectorAll<HTMLButtonElement>(".reply-files__chip")];
-  await waitFor(() => expect(chips()[2]!.disabled).toBe(true));
+  await settled();
+  expect(chips()[2]!.disabled).toBe(true);
   expect(chips().map((c) => c.querySelector(".attachment__kind")!.textContent)).toEqual([expect.any(String), "on Laptop, which is off", "deleted from the library", expect.any(String)]);
   expect(chips().map((c) => c.querySelector(".reply-files__get") !== null)).toEqual([true, false, false, false]);
   expect([chips()[0]!.getAttribute("aria-label"), chips()[3]!.getAttribute("aria-label")]).toEqual(["Get plan.pdf from Studio and open it", "Open beds.svg"]);
   expect(asked.filter((a) => a.startsWith("open"))).toEqual([]);
   await act(async () => { fireEvent.click(chips()[0]!); });
   await act(async () => { fireEvent.click(chips()[1]!); });
-  await waitFor(() => expect(r.container.querySelector("[role=status]")!.textContent).toBe("It is off."));
+  await settled();
+  expect(r.container.querySelector("[role=status]")!.textContent).toBe("It is off.");
   expect([asked.filter((a) => a.startsWith("open")), chips()[1]!.disabled]).toEqual([["open 1", "open 2"], false]);
   r.unmount();
 });
