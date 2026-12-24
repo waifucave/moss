@@ -3,10 +3,10 @@
 // on its own (the first view, a block brought into view, the + panel) keeps clear of it. It pans (drag the background,
 // two-finger scroll) and zooms (pinch, or the control key with the wheel). Nothing in it ticks: what moves is CSS, only on a block that runs or waits and on a line a message is
 // crossing, and it all pauses while the window is hidden.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { BlockView, type BlockReaction, type Port } from "./Block";
 import { LINE_LIGHT, lightPieces, planMessage, ringStartAt, type MessagePlan, type Reaction } from "./message";
-import { bounds, EMPTY_LAYOUT, nearestFree, OPEN_GROW, openRoom, place, rectOf, settle, SIZE, type Layout, type Point, type Rect } from "./layout";
+import { anyInView, backTo, bounds, EMPTY_LAYOUT, nearestFree, OPEN_GROW, openRoom, place, rectOf, reveal, settle, SIZE, type Layout, type Point, type Rect, type Room, type View } from "./layout";
 import { livePeers, type LinkState, type Wave } from "./links";
 import type { BackendLook, BotState } from "./look";
 import { buildModel, type Block, type BotFacePins, type CanvasModel, type Edge } from "./model";
@@ -16,8 +16,11 @@ import type { BackendRow, FolderToken, RecentStart } from "./preselect";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { S } from "./strings";
 
-export interface View { x: number; y: number; k: number }
+export type { View } from "./layout";
 
+/** After the person's own pan or zoom left no session in view, how long it rests there before the nearest comes back: time enough to
+ *  go on over a gap between two of them. */
+export const BACK_AFTER_MS = 400;
 export const ZOOM_MIN = 0.3;
 export const ZOOM_MAX = 1.6;
 /** The smallest zoom the canvas opens at on its own: the blocks' text still reads. */
@@ -38,6 +41,8 @@ export interface CanvasProps {
   offlineComputers?: ReadonlySet<string>;
   rows: readonly BackendRow[] | undefined;
   here?: string;
+  /** False until the sessions and the places the person gave them are known: nothing is drawn before, so what happens to come first
+   *  doesn't get the first place. Left out: they are. */
   loaded?: boolean;
   onWaveDone(id: number): void;
   onSend(session: string, text: string): Promise<void>;
@@ -117,9 +122,12 @@ export function curveLength(from: Point, fp: Port, to: Point, tp: Port): number 
 }
 
 export function Canvas(p: CanvasProps) {
+  const sessions = p.loaded === false ? NO_SESSIONS : p.sessions;
+  // A message crossing waits with its blocks: with neither end drawn it would count as over.
+  const waves = p.loaded === false ? NO_WAVES : p.links.waves;
   const model = useMemo<CanvasModel>(
-    () => buildModel(p.sessions, p.backends, p.botNames, p.botStates, p.botFaces, p.sessionStates, p.offlineComputers),
-    [p.sessions, p.backends, p.botNames, p.botStates, p.botFaces, p.sessionStates, p.offlineComputers],
+    () => buildModel(sessions, p.backends, p.botNames, p.botStates, p.botFaces, p.sessionStates, p.offlineComputers),
+    [sessions, p.backends, p.botNames, p.botStates, p.botFaces, p.sessionStates, p.offlineComputers],
   );
 
   // Ended blocks fold into a count, but one that ended while the canvas was open stays until it is opened again: the
@@ -162,6 +170,7 @@ export function Canvas(p: CanvasProps) {
   /** Every shown block in view (the Fit control: down to `ZOOM_MIN`, the whole picture). `floor`: no smaller than that,
    *  from the top left when it doesn't all fit (the first view of many sessions: readable, the rest a pan away). */
   const inset = Math.max(0, p.barHeight ?? 0);
+  const room = (): Room => ({ ...size(), inset });
   const fit = useCallback((floor = ZOOM_MIN) => {
     const box = bounds([...rects.values()]);
     const { w, h: whole0 } = size();
@@ -196,11 +205,47 @@ export function Canvas(p: CanvasProps) {
   // The wheel: pinch (the browser's ctrl+wheel) and ctrl+wheel zoom about the pointer; plain scroll pans.
   const viewRef = useRef(v);
   viewRef.current = v;
+  // The canvas never stands empty while there are sessions: when none is in view, whatever the reason (a kept view from another layout, a
+  // block that ended or was put away, a smaller window), the nearest is brought back; after the person's own move, once it rests.
+  const personMoved = useRef(-Infinity);
+  const [released, setReleased] = useState(0);
+  const [boxSize, setBoxSize] = useState("");
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    if (el === null || typeof ResizeObserver === "undefined") return;
+    const o = new ResizeObserver(() => setBoxSize(`${el.clientWidth}x${el.clientHeight}`));
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
+  const seenRects = [...rects.values()];
+  useLayoutEffect(() => {
+    if (view === undefined || gesture.current !== undefined || seenRects.length === 0 || anyInView(seenRects, v, room())) return;
+    const back = () => setView(backTo(seenRects, viewRef.current, room()));
+    const rest = personMoved.current + BACK_AFTER_MS - performance.now();
+    if (rest <= 0) return back();
+    const t = setTimeout(back, rest);
+    return () => clearTimeout(t);
+  }, [v.x, v.y, v.k, seenRects.map((r) => `${r.x},${r.y}`).join(" "), boxSize, released]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What gets the focus is shown: a block the keyboard goes to, an opened one's composer. Never under a press, which is on what is seen.
+  const pressing = useRef(false);
+  const onFocusIn = (e: ReactFocusEvent<HTMLDivElement>) => {
+    const node = (e.target as Element).closest?.<HTMLElement>(".cv-node");
+    const el = viewport.current;
+    if (pressing.current || el === null || !node) return;
+    const cur = viewRef.current;
+    const box = el.getBoundingClientRect();
+    const boxOf = (x: Element): Rect => { const r = x.getBoundingClientRect(); return { x: (r.left - box.left - cur.x) / cur.k, y: (r.top - box.top - cur.y) / cur.k, w: r.width / cur.k, h: r.height / cur.k }; };
+    if (node.getBoundingClientRect().width === 0) return;
+    // The whole block, and in one larger than the room what has the focus.
+    const to = reveal(boxOf(e.target as Element), reveal(boxOf(node), cur, room()), room());
+    if (to.x !== cur.x || to.y !== cur.y) setView(to);
+  };
   useEffect(() => {
     const el = viewport.current;
     if (el === null) return;
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
+      personMoved.current = performance.now();
       const cur = viewRef.current;
       if (e.ctrlKey) {
         const box = el.getBoundingClientRect();
@@ -271,6 +316,7 @@ export function Canvas(p: CanvasProps) {
     const g = gesture.current;
     if (g === undefined || g.pointer !== e.pointerId) return;
     gesture.current = undefined;
+    if (g.moved) { personMoved.current = performance.now(); setReleased((n) => n + 1); }
     // Where the pointer let go, which on a slow frame isn't drawn yet; a gesture the system ends has no place of its own.
     const at = e.type === "pointercancel" ? drag?.at : { x: Math.round(g.from.x + (e.clientX - g.x) / v.k), y: Math.round(g.from.y + (e.clientY - g.y) / v.k) };
     if (g.kind === "block" && g.moved && at !== undefined) {
@@ -321,7 +367,7 @@ export function Canvas(p: CanvasProps) {
     if (b.motion === "running") { if (!runningSince.current.has(b.id)) runningSince.current.set(b.id, now); }
     else { runningSince.current.delete(b.id); handovers.current.delete(b.id); }
   }
-  for (const w of p.links.waves) {
+  for (const w of waves) {
     let planned = messages.current.get(w.id);
     if (planned === undefined) {
       const ends = waveEnds({ wave: w, edges, ports, rects });
@@ -344,10 +390,10 @@ export function Canvas(p: CanvasProps) {
       handovers.current.set(w.to, { start: ringStartAt(planned.ends.to.port), delay: Math.max(0, planned.plan.arrive - elapsed), id: w.id });
     }
   }
-  for (const id of [...messages.current.keys()]) if (!p.links.waves.some((w) => w.id === id)) messages.current.delete(id);
+  for (const id of [...messages.current.keys()]) if (!waves.some((w) => w.id === id)) messages.current.delete(id);
   // Each block's reactions to the messages crossing now: its own colour, or the sender's turning into its own.
   const reacts = new Map<string, BlockReaction[]>();
-  for (const w of p.links.waves) {
+  for (const w of waves) {
     const m = messages.current.get(w.id);
     if (m === undefined) continue;
     const add = (id: string, list: readonly Reaction[], from: boolean) => {
@@ -394,6 +440,10 @@ export function Canvas(p: CanvasProps) {
         className="cv-viewport"
         ref={viewport}
         style={{ backgroundSize: `${22 * v.k}px ${22 * v.k}px`, backgroundPosition: `${v.x}px ${v.y}px` }}
+        onPointerDownCapture={() => { pressing.current = true; }}
+        onPointerUpCapture={() => { pressing.current = false; }}
+        onPointerCancelCapture={() => { pressing.current = false; }}
+        onFocus={onFocusIn}
         onPointerDown={onViewportDown}
         onPointerMove={onMove}
         onPointerUp={onUp}
@@ -437,7 +487,7 @@ export function Canvas(p: CanvasProps) {
             ))}
           </ul>
           <svg className="cv-over" width={worldW} height={worldH} aria-hidden="true">
-            {p.links.waves.map((w) => {
+            {waves.map((w) => {
               const m = messages.current.get(w.id);
               return m === undefined ? <Gone key={w.id} id={w.id} onDone={p.onWaveDone} /> : <MessageView key={w.id} wave={w} m={m} onDone={p.onWaveDone} />;
             })}
@@ -450,6 +500,8 @@ export function Canvas(p: CanvasProps) {
 }
 
 const NONE: ReadonlySet<Port> = new Set();
+const NO_SESSIONS: Readonly<Record<string, SessionView>> = {};
+const NO_WAVES: readonly Wave[] = [];
 
 /** A wave whose blocks aren't shown: it ends at once. */
 function Gone({ id, onDone }: { id: number; onDone(id: number): void }) {

@@ -544,7 +544,7 @@ async function focusFarBlock(s: Ctx, canvas: Doc): Promise<string> {
   for (let i = 0; i < 20; i++) {
     const { top } = await ends();
     if (Math.abs(top - (height - 170)) <= 2) break;
-    await s.cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...vp, deltaX: 0, deltaY: Math.max(-400, Math.min(400, Math.round(top - (height - 170)))) }, doc);
+    await s.cdp.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: vp.x, y: vp.y, deltaX: 0, deltaY: Math.max(-400, Math.min(400, Math.round(top - (height - 170)))) }, doc);
     await sleep(150);
   }
   const { last, rows } = await ends();

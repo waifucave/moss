@@ -71,9 +71,10 @@ export function CanvasStart({ props }: { props: CanvasStartProps }) {
 
   // Where the person dragged blocks: read once, written at each drag's end.
   const [places, setPlaces] = useState<Record<string, Point>>({});
+  const [placesRead, setPlacesRead] = useState(false);
   useEffect(() => {
     let live = true;
-    void Promise.resolve(apiRef.current.settings?.get?.("places")).then((raw) => live && setPlaces((was) => ({ ...decodePlaces(raw), ...was })), () => undefined);
+    void Promise.resolve(apiRef.current.settings?.get?.("places")).then((raw) => live && setPlaces((was) => ({ ...decodePlaces(raw), ...was })), () => undefined).then(() => { if (live) setPlacesRead(true); });
     return () => { live = false; };
   }, []);
   const known = useMemo(() => {
@@ -127,7 +128,7 @@ export function CanvasStart({ props }: { props: CanvasStartProps }) {
       offlineComputers={graph.offlineComputers}
       rows={graph.rows}
       here={graph.here}
-      loaded={graph.loaded}
+      loaded={graph.loaded && placesRead}
       onWaveDone={graph.waveDone}
       onSend={(session, text) => (send === undefined ? Promise.reject(new Error("This page can't send")) : send({ session }, { text }))}
       onOpenTab={openTab}
