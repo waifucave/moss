@@ -76,7 +76,7 @@ export const MESSAGES_METHODS = {
     doc: "The person reacts to a message of a bot's conversation, or to one piece of it, or takes the reaction back. A reaction to the bot's latest message reaches the bot by itself after a few seconds, unless it was changed or taken back by then; one to an older message goes with the person's next message. It is the person's word in the chat like a short message, never an answer to a card.",
   }),
   sessionThread: defineMethod({
-    name: "session.thread", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.read",
+    name: "session.thread", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.read", chat: "reads",
     params: z.object({ id: SessionId, /** Any message of it. */ message: MessageId }),
     result: z.object({ thread: MessageId, events: z.array(z.record(z.string(), z.unknown())), /** Replies between the first message and the newest ones were left out. */ more: z.boolean() }),
     doc: "A thread of replies in a bot's conversation, found from any message in it: the first message and every reply, oldest first, as the events a page of the conversation has them.",
