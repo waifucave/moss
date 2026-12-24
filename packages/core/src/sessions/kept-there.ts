@@ -1,17 +1,23 @@
 // What the person does here with a coding session that another of their computers keeps (it moved there): their stop, model, level,
 // answer and the like are done on that computer, and what the session is called and set to is the same on both.
 //
+// * **Here or there** (`KeptThere`): the one part that knows which of the person's environments keeps a session, and takes what the person does
+//   with it there: an act, a message, a picture, a file, a question about a file. Every door of theirs asks it, a phone's too.
 // * **Acts** (`KEPT_ACTS`): the person's own call, already checked here as theirs, runs on the keeper's own method, with that
 //   computer's checks. A plugin's or a bot's call never crosses. That computer away, the person is told so in a sentence.
 // * **Told**: the keeper's settings reach the others as they change and when a link comes up. Name, pin and archive are changed on
 //   whichever computer the person is at, reachable or not, and go both ways: each with its time, the last change wins.
 import { z } from "zod";
-import { SESSIONS_METHODS, SessionId } from "@waifucave/moss-protocol";
+import { SESSIONS_METHODS, SessionId, type UserMessageInput } from "@waifucave/moss-protocol";
 import { CONTRACT_ERROR_CODES, ContractError, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
 import { MethodError, type MethodHandler } from "../rpc/handler";
 import { composerModes, type ComposerOffersDeps } from "./composer-offers";
 import type { DurableSessionHost, ToldSession } from "./durable-host";
 import { besideCall, isBesideCall, type Besides } from "../agents/beside";
+import { putThere, type PutFile } from "../agents/sent-files";
+import type { StageImageMediaType } from "../agent/stage-image";
+import type { UserInput } from "../contracts/session-host";
+import type { FileAsk } from "./named-files";
 import { isMoveCall, moveCall, type SessionMoves } from "../agents/moves";
 
 const M = SESSIONS_METHODS;
@@ -29,9 +35,67 @@ export type KeptAct = z.infer<typeof KeptAct>;
 
 const awayWords = (computer: string): string => `${computer} can't be reached now, and this session is there. Try again when it is back.`;
 
-/** This side: the act done on `computer`, or a sentence saying it can't be reached. */
-export const actThere = (ask: (computer: string, act: KeptAct) => Promise<unknown>) => (computer: string, act: KeptAct): Promise<unknown> =>
-  ask(computer, act).catch((err: unknown) => { throw err instanceof ContractError && err.code === "computer_offline" ? new ContractError("computer_offline", awayWords(computer)) : err; });
+/** What the keeper of a session is asked over the link (`agents/places.ts`). */
+export type ThereCall = "session.act" | "session.file" | "session.made" | "session.delete" | "picture.put" | "file.put";
+
+export interface KeptThereOptions {
+  host: Pick<DurableSessionHost, "get" | "runsElsewhere">;
+  /** Asks another of the person's environments (`AnyPlace.ask`). Without it nothing but a message goes there. */
+  ask?(computer: string, call: ThereCall, params: Record<string, unknown>): Promise<unknown>;
+  /** The person's message, taken to the environment that runs the session (`BotService.sendUserToSession`). */
+  send(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }>;
+  /** Waits out the moment in which a session is handed over to the environment that runs it (`SessionMoves.settled`). */
+  settled?(id: string): Promise<void>;
+  /** The person opened a session (`SessionMoves.opened`). */
+  opened?(id: string): void;
+}
+
+/** This side: which environment keeps a session, and what the person does with it, done there. */
+export class KeptThere {
+  constructor(private readonly o: KeptThereOptions) {}
+
+  /** Whether another environment can be asked anything from here. */
+  get asks(): boolean { return this.o.ask !== undefined; }
+
+  /** The other environment that keeps and runs this session; undefined for one kept here. */
+  keeper(id: string): string | undefined { return this.o.host.runsElsewhere(id) ? this.o.host.get(id)?.computer : undefined; }
+
+  /** The same for a coding session alone, whose acts are done where it is kept; undefined too where no environment can be asked. */
+  acts(id: string): string | undefined { return this.asks && this.o.host.get(id)?.kind === "coding" ? this.keeper(id) : undefined; }
+
+  async settled(id: string): Promise<void> { await this.o.settled?.(id); }
+  opened(id: string): void { this.o.opened?.(id); }
+
+  async #ask(computer: string, call: ThereCall, params: Record<string, unknown>): Promise<unknown> {
+    if (this.o.ask === undefined) throw new ContractError("refused", `This environment has no way to ask ${computer}.`);
+    return this.o.ask(computer, call, params);
+  }
+
+  /** The act done on `computer`, or a sentence saying it can't be reached. */
+  act(computer: string, act: KeptAct): Promise<unknown> {
+    return this.#ask(computer, "session.act", act).catch((err: unknown) => { throw err instanceof ContractError && err.code === "computer_offline" ? new ContractError("computer_offline", awayWords(computer)) : err; });
+  }
+
+  /** The person's message to a session `computer` runs. */
+  send(computer: string, id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> { return this.o.send(computer, id, input, message); }
+
+  /** A picture kept beside the session there; its place there. */
+  async picture(computer: string, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): Promise<string> { return (await this.#ask(computer, "picture.put", p) as { path: string }).path; }
+
+  /** A file that lies here, taken to the session there; its place there. */
+  file(computer: string, id: string, file: { path: string; name: string }): Promise<string> {
+    return putThere((p: PutFile) => this.#ask(computer, "file.put", p) as Promise<{ upload: string; path?: string }>, id, file);
+  }
+
+  /** What `computer` says of a file the session's conversation names. */
+  askFile(computer: string, q: FileAsk): Promise<unknown> { return this.#ask(computer, "session.file", q); }
+
+  /** What `computer` says of the outputs of sessions it keeps (sessions/library/). */
+  made(computer: string, q: Record<string, unknown>): Promise<unknown> { return this.#ask(computer, "session.made", q); }
+
+  /** A session `computer` keeps, deleted there; the person was asked here (deletion/session-rpc.ts). */
+  async delete(computer: string, id: string): Promise<void> { await this.#ask(computer, "session.delete", { id }); }
+}
 
 /** The keeper's side: the act on this computer's own method. */
 export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; methods: Readonly<Record<string, MethodHandler>>; models?: ComposerOffersDeps["models"]; moves?: () => SessionMoves | undefined; besides?: () => Besides | undefined }, raw: unknown): Promise<unknown> {
