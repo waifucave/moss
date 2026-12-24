@@ -356,8 +356,8 @@ fun ConversationScreen(
         }
     }
     // A search target or a picture's initial position applies once, never again on an incoming answer.
-    // An answer that gains a bubble is followed like a new message.
-    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, model.answerRevision, writing, model.sentRevision, cardPlaces) {
+    // An answer that gains a bubble is followed like a new message; so are the lines of its files, which the library says a moment later.
+    LaunchedEffect(rows.size, scrollTo, drawn.messages.lastOrNull()?.id, model.answerRevision, writing, model.sentRevision, cardPlaces, model.keptFiles.states) {
         // The card list and history can arrive in either order. When the first card arrives
         // after history, the previous end is still above it. Follow once before the newly
         // drawn buttons accept a tap. Never move an existing card to follow a later arrival.
