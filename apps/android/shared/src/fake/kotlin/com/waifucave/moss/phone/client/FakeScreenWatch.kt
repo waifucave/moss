@@ -35,10 +35,10 @@ object FakeScreenSamples {
     }
 
     /** The pointer in the middle of the main display, as an arrow. */
-    fun cursorEvents(): List<ScreenCursorEvent> = listOf(
+    fun cursorEvents(relayed: Boolean = false): List<ScreenCursorEvent> = listOf(
         ScreenCursorEvent.Shape("arrow", arrowPNG(), Pt.zero),
         ScreenCursorEvent.Cursor(720.0, 450.0, "arrow"),
-        ScreenCursorEvent.Session(ScreenSession(sound = true, clip = true, path = ScreenPath.direct)),
+        ScreenCursorEvent.Session(ScreenSession(sound = true, clip = true, path = if (relayed) ScreenPath.relay else ScreenPath.direct)),
     )
 
     val away: List<String> = listOf(
@@ -71,7 +71,7 @@ class FakeScreens {
     suspend fun start(): FakeScreenWatch {
         // The gate stays set while the call waits on it, so [releaseWatch] finds it; a call after the release does not wait.
         gate?.await()
-        val w = FakeScreenWatch(script ?: FakeScreenSamples.pieces(), cursor ?: FakeScreenSamples.cursorEvents(), relayed, control)
+        val w = FakeScreenWatch(script ?: FakeScreenSamples.pieces(), cursor ?: FakeScreenSamples.cursorEvents(relayed), relayed, control)
         watches.add(w)
         return w
     }

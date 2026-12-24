@@ -29,8 +29,9 @@ public enum FakeScreenSamples {
                 .frame(key: true, timestamp: 1_000, data: still), .frame(key: true, timestamp: 2_000, data: still)]
     }
 
-    public static var cursorEvents: [ScreenCursorEvent] {
-        [.shape(id: "arrow", png: arrowPNG, hotspot: .zero), .cursor(x: 720, y: 450, shapeId: "arrow"), .session(ScreenSession(sound: true, clip: true, path: .direct))]
+    public static var cursorEvents: [ScreenCursorEvent] { cursorEvents(relayed: false) }
+    public static func cursorEvents(relayed: Bool) -> [ScreenCursorEvent] {
+        [.shape(id: "arrow", png: arrowPNG, hotspot: .zero), .cursor(x: 720, y: 450, shapeId: "arrow"), .session(ScreenSession(sound: true, clip: true, path: relayed ? .relay : .direct))]
     }
 
     public static let away = ["After a restart someone has to sign in there first.", "It sleeps when its lid is closed, and can't be reached then.",
