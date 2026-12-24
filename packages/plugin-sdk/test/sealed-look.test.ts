@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
-import { PAGE_CSS, SIZE_SCRIPT, commandLineHtml, commandLinesHtml, esc, sealedEscape, sealedPage, tokenCss } from "../src/sealed-look";
+import { PAGE_CSS, SIZE_SCRIPT, commandLineHtml, commandLinesHtml, esc, sealedEscape, sealedPage, shellLinesHtml, tokenCss } from "../src/sealed-look";
 
 const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 
@@ -49,6 +49,11 @@ describe("a command on a card", () => {
     const lines = ["git commit -m 'one", "", "<b>\u202etwo' && ls"];
     expect(commandLinesHtml(lines).map(plain)).toEqual(lines.map((l) => plain(commandLineHtml(l))));
     expect(commandLinesHtml(lines)[2]).toStartWith('<span data-code="string">&lt;b&gt;');
+    // A shown command draws them the same: one row to a line, the prompt's mark on the first only.
+    const rows = shellLinesHtml(lines);
+    expect(rows.split('<div class="line">').length - 1).toBe(lines.length);
+    for (const l of commandLinesHtml(lines)) expect(rows).toContain(`<span class="text">${l}</span>`);
+    expect(rows.split(">$</span>").length - 1).toBe(1);
     expect(commandLinesHtml(["a\nb", "c"])).toEqual([commandLineHtml("a\nb"), commandLineHtml("c")]);
   });
   test("a command's word, a string and a variable are told apart", () => {
