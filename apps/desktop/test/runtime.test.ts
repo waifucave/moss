@@ -1260,6 +1260,30 @@ describe("the E-M1 review's fixes", () => {
     expect(s.rt.mountForDocument(again!).layers).toEqual(["alpha", "fixture-composer", "moss"]);
   });
 
+  test("a plugin's document inside a window that isn't seen yet is told so, and once the window stands there", () => {
+    const s = setup(composerFixture());
+    const shell = mountShell(s);
+    const inner = (at: typeof shell.shellFrame) => {
+      const tab = s.rt.resolve(at, shell.info.mount, "main", "agent").items[0]!;
+      const url = (s.rt.resolve(at, tab.mount, "composer").items[0] as { url: string }).url, token = new URL(url).searchParams.get("mount")!;
+      s.rt.serveDocument("fixture-composer", token);
+      const f = frame(url, at);
+      return { at: `${f.processId}:${f.routingId}`, info: s.rt.describe(f, WIN, token) };
+    };
+    expect(inner(shell.shellFrame).info.unseen).toBeUndefined();
+    const rt = s.rt as unknown as { refreshDocument(m: unknown): void; mounts: Map<string, unknown> };
+    rt.refreshDocument(rt.mounts.get(shell.info.mount));
+    const url = (s.sent.filter((x) => x.m.type === "child-reload").at(-1)!.m as { url: string }).url, token = new URL(url).searchParams.get("mount")!;
+    s.rt.serveDocument("moss", token);
+    const at = frame(url, s.rootFrame);
+    s.rt.describe(at, WIN, token);
+    const part = inner(at);
+    const seen = () => s.sent.filter((x) => x.m.type === "seen").map((x) => x.to);
+    expect([part.info.unseen, seen()]).toEqual([true, []]);
+    s.rt.reportDrawn(at);
+    expect(seen()).toEqual([part.at]);
+  });
+
   test("a window's old document is replaced once the new one says it has drawn; a second load before that changes the window once, within the first one's time; one that never says so takes the place all the same, and the log says it", () => {
     const later: { fn: () => void; ms: number }[] = [], lines: string[] = [];
     const s = setup([], { later: (fn, ms) => later.push({ fn, ms }), log: (l) => lines.push(l) });
@@ -1271,7 +1295,7 @@ describe("the E-M1 review's fixes", () => {
       const token = new URL(url).searchParams.get("mount")!;
       s.rt.serveDocument("moss", token);
       at = frame(url, s.rootFrame);
-      s.rt.describe(at, WIN, token);
+      return s.rt.describe(at, WIN, token);
     };
     const refresh = () => (s.rt as unknown as { refreshDocument(m: unknown): void; mounts: Map<string, unknown> }).refreshDocument((s.rt as unknown as { mounts: Map<string, unknown> }).mounts.get(shell.info.mount));
     // Said with no load on its way (the window's first document): nobody waits for it.
@@ -1280,8 +1304,8 @@ describe("the E-M1 review's fixes", () => {
     refresh();
     // The old one is told first, while it can still be reached.
     expect(s.sent.slice(-2).map((x) => [x.to, x.m.type])).toEqual([[`${at.processId}:${at.routingId}`, "leaving"], [`${s.rootFrame.processId}:${s.rootFrame.routingId}`, "child-reload"]]);
-    // Its size comes with the first thing it draws: not yet.
-    bind();
+    // Its size comes with the first thing it draws: not yet. It isn't seen, so nothing in it takes the keyboard.
+    expect([shell.info.unseen, bind().unseen]).toEqual([undefined, true]);
     s.rt.reportSize(at, 820);
     expect(swaps()).toEqual([]);
     // Loaded again meanwhile: no second wait.

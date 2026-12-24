@@ -62,6 +62,8 @@ export interface MountInfo {
   /** How long a frame of this document's stays away from the screen before it sleeps, when the app sets it (a test or
    *  acceptance build's seam only; the layer's own `SLEEP_AFTER_MS` otherwise). */
   sleepAfterMs?: number;
+  /** The window's document, or the one this one is in, is loaded again and isn't seen yet: nothing in here takes the keyboard until it is. */
+  unseen?: true;
 }
 
 /** A question a bot asked (`AskUserQuestion`), with its text (lane B's `PendingQuestion`). */
@@ -230,6 +232,8 @@ export type LayerMessage =
   | { type: "child-drawn"; child: string; late?: true }
   /** This document is loaded again in another: it stays on the screen until that one has drawn, and only the field the person types in goes on. */
   | { type: "leaving" }
+  /** The window this document is in stands on the screen now (`MountInfo.unseen`). */
+  | { type: "seen" }
   /** A child frame holds unsaved work (`useHoldAwake`), or has none now: while it holds, or a frame under it does, the parent
    *  doesn't put it to sleep (§5.5). `survivesQuit`: every hold at or under it is one whose work comes back by itself, so
    *  nothing is asked before it closes. */

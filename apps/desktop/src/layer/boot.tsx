@@ -39,7 +39,7 @@ async function boot(): Promise<void> {
     return fail(`This part couldn't start: its client module failed — ${err instanceof Error ? err.message : String(err)}`);
   }
   const modules = (mod.modules as Record<string, ClientModule> | undefined) ?? { [info.pluginId]: mod as ClientModule };
-  configureLayer({ bridge, modules, ...(info.sleepAfterMs !== undefined ? { sleepAfterMs: info.sleepAfterMs } : {}) });
+  configureLayer({ bridge, modules, ...(info.unseen === true ? { unseen: true as const } : {}), ...(info.sleepAfterMs !== undefined ? { sleepAfterMs: info.sleepAfterMs } : {}) });
   createRoot(document.getElementById("moss-root")!).render(<LayerRoot info={info} />);
 }
 

@@ -770,7 +770,7 @@ export class UiRuntime {
     m.drawing = wait;
     const over = () => {
       if (this.mounts.get(m.id) !== m || m.drawing !== wait) return;
-      delete m.drawing;
+      this.seen(m);
       this.log(`layers: ${m.id} loaded again, but hasn't drawn all it shows after ${DRAWN_WITHIN_MS / 1_000} s: it takes the window all the same`);
       this.post(parentDoc.id, { type: "child-drawn", child: m.id, late: true });
     };
@@ -778,11 +778,24 @@ export class UiRuntime {
     else { const t = setTimeout(over, DRAWN_WITHIN_MS); t.unref?.(); }
   }
 
+  /** Whether the window's document this one is (in) is loaded again and still waited for. */
+  private unseen(m: Mount): boolean {
+    for (let at: Mount | undefined = m; at !== undefined; at = at.parent === undefined ? undefined : this.mounts.get(at.parent)) if (at.drawing !== undefined) return true;
+    return false;
+  }
+
+  /** The window's document stands on the screen from here on: those inside it hear so (it hears it from its root, with the keyboard). */
+  private seen(m: Mount): void {
+    delete m.drawing;
+    const inside = (at: Mount | undefined): boolean => at !== undefined && (at.id === m.id || (at.parent !== undefined && inside(this.mounts.get(at.parent))));
+    for (const d of this.mounts.values()) if (d.id !== m.id && d.kind === "frame" && d.frame !== undefined && inside(d)) this.post(d.id, { type: "seen" });
+  }
+
   /** A frame's document has drawn all it shows first. Told on only while its window's root waits for it. */
   reportDrawn(frame: FrameRef): void {
     const m = this.requireDoc(frame);
     if (m.drawing === undefined || m.parent === undefined) return;
-    delete m.drawing;
+    this.seen(m);
     const parentDoc = this.docOf(this.mounts.get(m.parent)!);
     if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-drawn", child: m.id });
   }
@@ -822,7 +835,7 @@ export class UiRuntime {
     // The questions waiting, for a plugin that may read them.
     const heard = this.questionsFor(m);
     if (heard.length > 0) queueMicrotask(() => this.post(m.id, { type: "questions", questions: heard }));
-    return { ...this.info(m), sheets, strings };
+    return { ...this.info(m), sheets, strings, ...(this.unseen(m) ? { unseen: true as const } : {}) };
   }
 
   private context(m: Mount): MountContext {

@@ -4,7 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, beforeEach, expect, test } from "bun:test";
 
 GlobalRegistrator.register();
-const { follow, GIVEN_UP_MS, HERE, KEYBOARD, leave, leavingDoc, TAKEN } = await import("../../../packages/plugin-sdk/src/ui/hand-over");
+const { follow, freeFocus, GIVEN_UP_MS, holdFocus, HERE, KEYBOARD, leave, leavingDoc, TAKEN } = await import("../../../packages/plugin-sdk/src/ui/hand-over");
 const realParent = Object.getOwnPropertyDescriptor(window, "parent");
 afterAll(async () => {
   if (realParent !== undefined) Object.defineProperty(window, "parent", realParent);
@@ -28,7 +28,7 @@ const word = (data: string, source: unknown = window.parent) => { const e = new 
 const anew = () => { document.body.innerHTML = PAGE("Half a sen"); return box(); };
 const forget = () => { delete (globalThis as { __mossLeaving?: string }).__mossLeaving; document.body.inert = false; };
 let n = 0, from = "";
-beforeEach(() => { answers = []; sessionStorage.clear(); forget(); document.body.innerHTML = PAGE("Half a sen"); from = `old-${++n}`; beside({ __mossLeaving: from }); });
+beforeEach(() => { freeFocus(); answers = []; sessionStorage.clear(); forget(); document.body.innerHTML = PAGE("Half a sen"); from = `old-${++n}`; beside({ __mossLeaving: from }); });
 
 test("typed during the change, with an emoji and a composed letter: in order, exactly once, the cursor in the middle; then the note is gone", async () => {
   box().focus();
@@ -79,6 +79,30 @@ test("the keyboard is taken at once in a pause, and never while a letter is bein
   put({ composing: undefined, value: "Half a sené" });
   await Bun.sleep(60);
   expect([now.value, document.activeElement === now, answers, note()]).toEqual(["Half a sené", true, [TAKEN], null]);
+});
+
+test("in a window not seen yet nothing takes the keyboard; the box typed in has it at the change, or, with nobody typing, what asked last once the window has the keyboard", async () => {
+  box().focus();
+  leave(from);
+  const now = anew(), wanted: Element[] = [];
+  const f = follow((el) => wanted.push(el));
+  holdFocus();
+  $<HTMLElement>("button").focus();
+  expect(document.activeElement === $("button")).toBe(false);
+  word(KEYBOARD);
+  await Bun.sleep(30);
+  expect([document.activeElement === now, answers]).toEqual([true, [TAKEN]]);
+  $<HTMLElement>("button").focus();
+  expect(document.activeElement === $("button")).toBe(true);
+  // Nobody typing.
+  $<HTMLElement>("button").blur();
+  beside({});
+  const g = follow((el) => wanted.push(el));
+  holdFocus();
+  $<HTMLElement>("aside textarea").focus();
+  g.arrived(true);
+  expect([document.activeElement === document.body, wanted.at(-1) === $("aside textarea"), freeFocus()]).toEqual([true, true, undefined]);
+  expect(f.ready()).toBe(true);
 });
 
 test("with nobody typing there is nothing to take: the root hears so at once", () => {

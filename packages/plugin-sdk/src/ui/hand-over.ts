@@ -50,6 +50,25 @@ export function leavingDoc(): Leaving | undefined {
   return undefined;
 }
 
+// In a window that isn't seen yet no part takes the keyboard: the browser would take it from the field being typed in, though nothing of this one can be
+// used. Whoever asks for the focus (a field that opens ready to type in) is remembered, and has it when the window stands there and nothing else does.
+let ask: typeof HTMLElement.prototype.focus | undefined;
+let asked: HTMLElement | undefined;
+export function holdFocus(): void {
+  if (ask !== undefined) return;
+  ask = HTMLElement.prototype.focus;
+  HTMLElement.prototype.focus = function (this: HTMLElement) { asked = this; };
+}
+/** From here on a call for the focus gets it again; the element that asked last. */
+export function freeFocus(): HTMLElement | undefined {
+  if (ask === undefined) return undefined;
+  HTMLElement.prototype.focus = ask;
+  ask = undefined;
+  const last = asked?.isConnected === true ? asked : undefined;
+  asked = undefined;
+  return last;
+}
+
 const goesOn = (el: Element | null): el is HTMLTextAreaElement => el?.tagName === "TEXTAREA" && el.hasAttribute(TYPES_ON);
 const named = (name: string): HTMLTextAreaElement | undefined => [...document.querySelectorAll(`textarea[${TYPES_ON}]`)].filter(goesOn).find((el) => el.getAttribute(TYPES_ON) === name);
 
@@ -135,6 +154,8 @@ export function follow(focus: (el: HTMLElement) => void): { /** False while the 
   };
   const arrived = (keyboard: boolean): void => {
     if (over) return;
+    const wanted = freeFocus();
+    if (wanted !== undefined) focus(wanted);
     const el = take();
     over = true;
     if (noteOf(from) !== undefined) dropNote();
@@ -150,12 +171,15 @@ export function follow(focus: (el: HTMLElement) => void): { /** False while the 
     const seen = before ?? n.at;
     if (n.composing !== true && (n.at !== seen || Date.now() - n.at > PAUSE_MS)) {
       const el = take();
+      freeFocus();
       el?.focus({ preventScroll: true });
       if (el !== undefined && document.activeElement === el) {
         over = true;
         dropNote();
         return answer();
       }
+      // The root's leave to be used hasn't reached this document yet.
+      holdFocus();
     }
     setTimeout(() => takeOver(seen), 4);
   };
