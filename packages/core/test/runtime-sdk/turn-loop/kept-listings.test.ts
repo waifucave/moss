@@ -9,7 +9,7 @@ import { Listeners } from "../../../src/contracts/common";
 import type { HostedStatus, McpChannel } from "../../../src/contracts/plugin-host";
 import type { Contribution, RegistryChange } from "../../../src/contracts/plugin-registry";
 import { KeptListings } from "../../../src/runtime-sdk/turn-loop/kept-listings";
-import { hostServersOf, PluginMcp } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
+import { hostServersOf, PluginMcp, toolsNotAnsweredNote } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
 
 const homes: string[] = [];
 afterAll(() => { for (const d of homes) rmSync(d, { recursive: true, force: true }); });
@@ -17,7 +17,7 @@ const newHome = (): string => { const d = mkdtempSync(join(tmpdir(), "moss-kept-
 const BOT = { kind: "session", sessionId: "s1" } as unknown as Caller, KEY = new Uint8Array(32).fill(7);
 const until = async (what: string, ok: () => boolean): Promise<void> => { for (let i = 0; i < 300; i++) { if (ok()) return; await new Promise((r) => setTimeout(r, 10)); } throw new Error(`${what}: not in time`); };
 
-type Plugin = { tools: string[]; tree?: string; version?: string; granted?: string[]; dev?: true; fails?: true; /** Its server is a program of its own, started so. */ program?: [string, ...string[]] };
+type Plugin = { tools: string[]; tree?: string; version?: string; granted?: string[]; dev?: true; fails?: true; /** It answers no question about its tools until then. */ waits?: Promise<void>; /** Its server is a program of its own, started so. */ program?: [string, ...string[]] };
 /** One start of the engine on `home`, with one plugin whose program is asleep until something starts it. */
 function started(home: string, plugin: Plugin, o: { self?: string; key?: Uint8Array; /** Its settings and sign-ins. */ besides?: () => string; awake?: boolean } = {}) {
   const watchers = new Listeners<HostedStatus>(), changes = new Listeners<RegistryChange>(), woken: string[] = [], ran: string[] = [];
@@ -37,7 +37,7 @@ function started(home: string, plugin: Plugin, o: { self?: string; key?: Uint8Ar
           // (Somebody's own server is asked first which protocol it speaks: this one knows no such question.)
           if (m.method === "server/discover") queueMicrotask(() => out.emit({ jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "Method not found" } }));
           else if (m.method === "initialize") reply(m.id, { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "x", version: "1" } });
-          else if (m.method === "tools/list") reply(m.id, { tools: plugin.tools.map((name) => ({ name, description: `Does ${name}.`, inputSchema: { type: "object" } })) });
+          else if (m.method === "tools/list") void (plugin.waits ?? Promise.resolve()).then(() => reply(m.id, { tools: plugin.tools.map((name) => ({ name, description: `Does ${name}.`, inputSchema: { type: "object" } })) }));
           else if (m.method === "tools/call") { const { name } = m.params as { name: string }; ran.push(name); reply(m.id, { content: [{ type: "text", text: `ran ${name}` }] }); }
         },
         onMessage: (fn: (m: Record<string, unknown>) => void) => out.add(fn), close() { if (!closed && plugin.program !== undefined) running--; closed = true; }, get closed() { return closed; },
@@ -225,4 +225,28 @@ test("a setting being written gathers for a moment: a turn sent meanwhile waits,
   await waits;
   expect([next.names(), next.woken]).toEqual([["search", "post"], ["acme"]]);
   next.mcp.close();
+});
+
+test("a plugin asked anew that never answers holds a turn once and no longer than its bound: it keeps the tools it had, and the turn is told; its answer still counts when it comes", async () => {
+  let signedIn = false;
+  const plugin: Plugin = { tools: ["search"], tree: "t1" }, o = { besides: () => JSON.stringify({ signedIn }) };
+  const next = started(await before(plugin, o), plugin, o);
+  await next.mcp.refresh();
+  signedIn = true;
+  plugin.tools = ["search", "post"];
+  let answer = (): void => {};
+  plugin.waits = new Promise<void>((r) => { answer = r; });
+  const asked = next.mcp.askAgain("acme");
+  const held = async (): Promise<number> => { const from = performance.now(); expect((await next.mcp.settled(150)).map((p) => p.id)).toEqual(["acme"]); return performance.now() - from; };
+  const first = await held();
+  expect(first).toBeGreaterThanOrEqual(140);
+  expect(first).toBeLessThan(1_500);
+  expect(next.names()).toEqual(["search"]);
+  // The next message is not held again, and is told as well.
+  expect(await held()).toBeLessThan(140);
+  answer();
+  await asked;
+  expect([next.names(), await next.mcp.settled(150)]).toEqual([["search", "post"], []]);
+  next.mcp.close();
+  expect(toolsNotAnsweredNote(["Acme"])).toBe("Asked for their tools again after a change, no answer yet: Acme. You have their tools as they last were, if there were any; what is new comes with a later turn.");
 });
