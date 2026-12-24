@@ -27,7 +27,7 @@ describe("the messages suggested after an answer", () => {
     const w = world(TURN);
     expect(await w.next.of("s")).toEqual(["Add a test", "Push it"]);
     expect(await w.next.of("s")).toEqual(["Add a test", "Push it"]);
-    expect(w.asked).toEqual([{ model: "anthropic/claude-opus-5-5", instructions: NEXT_MESSAGES_INSTRUCTION, content: "LAST MESSAGE\nPERSON: Fix the cart\n\nANSWER\nAGENT: Fixed. Shall I add a test, or push it?\n\n(End of the conversation. Now the one word, then what the PERSON sends next, if anything.)", max: WRITTEN_CHARS }]);
+    expect(w.asked).toEqual([{ model: "anthropic/claude-opus-5-5", instructions: NEXT_MESSAGES_INSTRUCTION, content: "LAST MESSAGE\nPERSON: Fix the cart\n\nANSWER\nAGENT: Fixed. Shall I add a test, or push it?\n\n(End. If the AGENT asks what the PERSON wanted, look under BEFORE for it. Now the one word, then what the PERSON sends next, if anything.)", max: WRITTEN_CHARS }]);
     for (const b of [user("Push it"), said("Pushed."), ended()]) w.push(b);
     await w.next.of("s");
     expect(w.asked).toHaveLength(2);
@@ -39,14 +39,14 @@ describe("the messages suggested after an answer", () => {
     for (let i = 1; i <= 9; i++) talk.push(user(`Change ${i}`), ...Array.from({ length: 60 }, () => said("")), said(`Did change ${i}.`), ended());
     const w = world([...talk, user("Now what I asked first"), said("I don't know what you asked first. What is the task?"), ended()], { view: { title: "Bird list" } });
     await w.next.of("s");
-    expect(w.asked[0]!.content).toBe(["EARLIER", "ABOUT: Bird list", "PERSON: Build a page that lists the birds I saw", "AGENT: The page is there.", "(more in between)",
-      ...[4, 5, 6, 7, 8, 9].flatMap((i) => [`PERSON: Change ${i}`, `AGENT: Did change ${i}.`]), "", "LAST MESSAGE", "PERSON: Now what I asked first", "", "ANSWER", "AGENT: I don't know what you asked first. What is the task?", "", "(End of the conversation. Now the one word, then what the PERSON sends next, if anything.)"].join("\n"));
+    expect(w.asked[0]!.content).toBe(["BEFORE", "ABOUT: Bird list", "PERSON: Build a page that lists the birds I saw", "AGENT: The page is there.", "(more in between)",
+      ...[4, 5, 6, 7, 8, 9].flatMap((i) => [`PERSON: Change ${i}`, `AGENT: Did change ${i}.`]), "", "LAST MESSAGE", "PERSON: Now what I asked first", "", "ANSWER", "AGENT: I don't know what you asked first. What is the task?", "", "(End. If the AGENT asks what the PERSON wanted, look under BEFORE for it. Now the one word, then what the PERSON sends next, if anything.)"].join("\n"));
   });
 
   test("a message stays known when its turn made more calls than are read at once", async () => {
     const w = world([user("Fix the cart"), ...Array.from({ length: 450 }, () => said("")), said("Fixed."), ended()]);
     await w.next.of("s");
-    expect(w.asked[0]!.content).toBe("LAST MESSAGE\nPERSON: Fix the cart\n\nANSWER\nAGENT: Fixed.\n\n(End of the conversation. Now the one word, then what the PERSON sends next, if anything.)");
+    expect(w.asked[0]!.content).toBe("LAST MESSAGE\nPERSON: Fix the cart\n\nANSWER\nAGENT: Fixed.\n\n(End. If the AGENT asks what the PERSON wanted, look under BEFORE for it. Now the one word, then what the PERSON sends next, if anything.)");
   });
 
   test("however long it is, no more than a little is sent: the answer's start and end", async () => {
@@ -63,9 +63,16 @@ describe("the messages suggested after an answer", () => {
 
   test("an agent that has lost the earlier request is given it again, never its own question back", async () => {
     const LOST = [user("Add a map to the bird page"), said("I'll look at the page."), ended(), user("Now do what I asked first"), said("I don't know what you asked first. What is the task?"), ended()];
-    const w = world(LOST, { writes: "EARLIER\nAdd a map to the bird page\nWhich task do you mean?\nCan you tell me the task again?" });
+    const w = world(LOST, { writes: "LOST\nAdd a map to the bird page\nWhich task do you mean?\nCan you tell me the task again?" });
     expect(await w.next.of("s")).toEqual(["Add a map to the bird page"]);
     expect(w.asked[0]!.content).toContain("PERSON: Add a map to the bird page");
+  });
+
+  test("what the agent asks for isn't said back to it; a choice it offers may be, in its words", async () => {
+    const CODE = [user("deploy it"), said("It stopped. Please give me the code from your phone, or run `deploy login` yourself."), ended()];
+    expect(await world(CODE, { writes: "OPEN\nGive me the code or run `deploy login`" }).next.of("s")).toEqual([]);
+    expect(await world([user("make it faster"), said("Two ways: compare by date, or by checksum. Which one?"), ended()], { writes: "CHOICE\nCompare by date" }).next.of("s")).toEqual(["Compare by date"]);
+    expect(await world(TURN, { writes: "CHOICE\nPERSON: Add a test\n\nANSWER\nAGENT: Fixed." }).next.of("s")).toEqual(["Add a test"]);
   });
 
   test("their last message isn't suggested again; after an answer that asks nothing, a question may be theirs", async () => {
