@@ -28,12 +28,12 @@ function useChange(id: string) {
 }
 
 /** A press that can't be taken back: the first turns the button into its two answers. */
-export function Sure({ label, name, onYes }: { label: string; name: string; onYes: () => void }) {
+export function Sure({ label, name, yes = S.removeForGood, onYes }: { label: string; name: string; yes?: string; onYes: () => void }) {
   const [asked, setAsked] = useState(false);
   if (!asked) return <button type="button" className="cl-settings__button" aria-label={name} onClick={() => setAsked(true)}>{label}</button>;
   return (
     <>
-      <button type="button" className="cl-settings__button cl-settings__button--danger" onClick={() => { setAsked(false); onYes(); }}>{S.removeForGood}</button>
+      <button type="button" className="cl-settings__button cl-settings__button--danger" onClick={() => { setAsked(false); onYes(); }}>{yes}</button>
       <button type="button" className="cl-settings__button" autoFocus onClick={() => setAsked(false)}>{S.cancel}</button>
     </>
   );
@@ -161,6 +161,18 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
     case "toggle":
       return row(<Toggle label={title} on={value === true} path={entry.id} onChange={set} />);
     case "choice": {
+      // Where it stands isn't something to pick: it is said, and what can be done about it are buttons.
+      if (entry.id === "model.localFiles") {
+        const all = entry.choices ?? [];
+        return row(
+          <>
+            {failed}
+            <span className="cl-settings__value" role="status">{all.find((c) => c.value === entry.value)?.title}</span>
+            {all.filter((c) => c.value !== entry.value).map((c) => c.value === "removed"
+              ? <Sure key="removed" label={c.title} name={`${c.title}: ${title}`} yes={S.removeIt} onYes={() => set(c.value)} />
+              : <button key={String(c.value)} type="button" className="cl-settings__button" aria-label={`${c.title}: ${title}`} disabled={busy} onClick={() => set(c.value)}>{c.title}</button>)}
+          </>);
+      }
       if (entry.choicesFrom !== undefined || (entry.choices ?? []).length > PICK_SHOWN) {
         return (
           <Pick entry={change.state.value !== undefined ? { ...entry, value } : entry} computer={computer} door={door} busy={busy} onPick={set}>

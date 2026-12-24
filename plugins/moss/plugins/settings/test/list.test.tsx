@@ -19,7 +19,7 @@ const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwA
 const ENTRIES: ListedSetting[] = [
   entry("model.default", { title: "Default model", kind: "choice", choicesFrom: "models", value: "a/one", belongs: "person" }),
   entry("model.local", { title: "Local model", kind: "toggle", value: true, belongs: "computer" }),
-  entry("model.localFiles", { title: "Local model download", kind: "choice", choices: [{ value: "coming", title: "Downloading, 42% of 1.2 GB" }, { value: "paused", title: "Pause" }], value: "coming", belongs: "computer" }),
+  entry("model.localFiles", { title: "Local model download", kind: "choice", choices: [{ value: "coming", title: "Downloading, 42% of 1.2 GB" }, { value: "paused", title: "Pause" }, { value: "removed", title: "Remove" }], value: "coming", belongs: "computer" }),
   entry("model.offline", { title: "When there is no internet", kind: "choice", choices: [{ value: "ask", title: "Ask" }, { value: "never", title: "Never" }], value: "ask", belongs: "computer" }),
   entry("model.routinesOffline", { title: "Routines with no internet", kind: "choice", choices: [{ value: "wait", title: "Wait" }, { value: "skip", title: "Skip" }], value: "wait", belongs: "computer", apps: ["moss"] }),
   entry("plugin:moss/composer.nextMessages", { title: "Suggested messages", kind: "toggle", value: true, belongs: "person" }),
@@ -253,6 +253,21 @@ describe("OpenSky's apps", () => {
 });
 
 describe("the rows", () => {
+  test("the local model's download is said, not picked: what can be done about it are buttons, and removing it is asked twice", async () => {
+    const { of } = mount("models");
+    await settle();
+    const line = document.querySelector<HTMLElement>("[data-item='model.localFiles']")!;
+    expect(line.querySelector("[role=status]")!.textContent).toBe("Downloading, 42% of 1.2 GB");
+    expect(line.querySelector("[role=radiogroup]")).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove: Local model download" })); });
+    expect(of("settings.set")).toEqual([]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Pause: Local model download" })); });
+    expect(of("settings.set")).toEqual([{ computer: "Studio", id: "model.localFiles", value: "paused" }]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Remove it" })); });
+    expect(of("settings.set")).toHaveLength(2);
+    expect(of("settings.set")[1]).toMatchObject({ id: "model.localFiles", value: "removed" });
+  });
+
   test("the default model is said by its name; Change opens a search over the models, and a pick goes back as the entry's", async () => {
     const { of } = mount("models");
     await settle();
