@@ -404,6 +404,17 @@ test("lane start --keep asks for a run a newer push does not end; only an own ru
   expect(lane(["start", "--all", "--why", "x", "--keep"]).err).toContain("--keep is for an own run");
 });
 
+test("lane start --at-once asks for the short tests at once; only an own run takes it, and none does unasked", () => {
+  fixtures({});
+  writeFileSync(join(fixDir, "runlist.json"), "[]");
+  writeFileSync(join(dir, "gh.log"), "");
+  expect(lane(["start"]).code).toBe(0);
+  expect(readFileSync(join(dir, "gh.log"), "utf8")).not.toContain("at_once");
+  expect(lane(["start", "--at-once"]).code).toBe(0);
+  expect(readFileSync(join(dir, "gh.log"), "utf8")).toContain("-f at_once=true");
+  expect(lane(["start", "--all", "--why", "x", "--at-once"]).err).toContain("--at-once is for an own run");
+});
+
 describe("lane gate", () => {
   const OWN = "CI · all · own";
   const run = (id: number, headSha: string, status: string, conclusion: string | null, over: { event?: string; title?: string; createdAt?: string } = {}) => ({

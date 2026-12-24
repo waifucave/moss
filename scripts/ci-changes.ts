@@ -27,6 +27,7 @@ import { planFor } from "./ci/plan";
 import { legacyAreasFor } from "./ci/queue-map";
 import { acceptanceUnitsFor, ACCEPTANCE_ALL, unitsWithRowsIn } from "./ci/acceptance-scope";
 import { ON_GITHUB } from "./ci/acceptance-units";
+import { isShort, readTypical, sensitiveParts } from "./ci/short-first";
 import { changedLines, type MacOff, macLine, macReach, STANDING_MAC_UNITS, type Texts } from "./ci/mac-jobs";
 
 export type CiArea =
@@ -377,6 +378,10 @@ export type OwnOutput = (typeof OWN_OUTPUTS)[number];
  *   mac_off    the Mac jobs left out while their Linux legs run, space separated (a job reads it with `contains`, so an empty one leaves nothing out)
  *   mac_units  a JSON list: the acceptance units that run on a Mac (`acceptance`, `acceptance-packaged`); the others read `acceptance_units` as before */
 export const OWN_MAC_OUTPUTS = ["mac_off", "mac_units"] as const;
+/** And two only an own run started with `--at-once` prints (scripts/ci/short-first.ts):
+ *   at_once   'true': the quick Linux jobs the Macs wait for run under ids no Mac waits for, and `short tests` watches the run
+ *   long_too  the sensitive parts the change touches: its long tests come before it goes in */
+export const AT_ONCE_OUTPUTS = ["at_once", "long_too"] as const;
 
 /** What builds, packages or seals, and the workflows an own run takes only for their OWN sources (rule 4). An own run keeps an area of
  *  this list only when the scoped map takes it AND a changed path is in its list here. */
@@ -791,6 +796,20 @@ export function effectiveScope(i: { asked: string; ref: string; event: string; w
   return { scope: "own", lowered: `asked ${i.asked}, ran own: no reason given (why=)` };
 }
 
+/** The Mac jobs beside the acceptance units that are typically short (scripts/ci/short-first.test.ts holds them to its table). */
+export const SHORT_MAC_JOBS: Readonly<Partial<Record<MacOff, string>>> = { "sealed-core": "sealed core · darwin-arm64", mount: "mount · go test (macOS helper)" };
+/** The own run started with `--at-once`: the change's own tests on all systems, as far as they are typically short. What the own run takes is untouched;
+ *  it gains the Windows twins of the jobs it runs, the Windows unit tests for a change to the core or the CLI, and the Mac twins of its acceptance units. */
+export function atOnce(own: OwnScope, changed: readonly string[] | undefined, typical = readTypical()): OwnScope {
+  const areas = { ...own.areas }, outputs = { ...own.outputs };
+  if (areas.link || areas.tree || areas.cli) outputs.windows_legs = true;
+  if (areas.cli || areas.core || (changed ?? []).some((p) => p.startsWith("packages/core/"))) { outputs.windows_fence = true; areas.windows = true; }
+  return { ...own, areas, outputs, mac: {
+    off: own.mac.off.filter((o) => SHORT_MAC_JOBS[o] === undefined || isShort(SHORT_MAC_JOBS[o]!, typical) !== true),
+    units: own.units.filter((u) => own.mac.units.includes(u) || isShort(`acceptance · ${u}`, typical) === true),
+  } };
+}
+
 /** An own run's scope line: what ran, which systems' legs and why, what was left to the merge queue's full run. Never read as a full run. */
 export function ownScopeOf(input: { changed: readonly string[] | undefined; own: OwnScope; why: string; base?: string }): { scope: string; ran: string[]; skipped: string[] } {
   const { own } = input;
@@ -868,6 +887,7 @@ if (import.meta.main) {
       const show = (rev: string, p: string) => { try { return execFileSync("git", ["show", `${rev}:${p}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 }); } catch { return undefined; } };
       const texts: Texts | undefined = base === undefined ? undefined : { base: (p) => show(base, p), head: (p) => show(head ?? "HEAD", p) };
       own = ownAreasFor(changed, { read, ...(texts !== undefined ? { texts } : {}), force: (flag("--areas") ?? "").split(",").map((a) => a.trim()).filter((a) => a !== ""), units: pick, parked });
+      if (argv.includes("--at-once")) own = atOnce(own, changed);
     } catch (e) { console.error((e as Error).message); process.exit(2); }
   }
   const areas: Record<CiArea, boolean> = tip ? (Object.fromEntries(CI_AREA_NAMES.map((a) => [a, TIP_AREAS.includes(a)])) as Record<CiArea, boolean>)
@@ -889,12 +909,14 @@ if (import.meta.main) {
   const also = alsoDispatchFor(changed ?? parkedDiff);
   // (a scope the run lowered to own says so first: which scope really ran)
   const lowered = flag("--lowered") ?? "";
-  const named = lowered === "" ? scoped.scope : `${lowered}; ${scoped.scope}`;
+  const first = own !== undefined && argv.includes("--at-once") ? `SHORT TESTS AT ONCE, on every system (a trial); ${scoped.scope}` : scoped.scope;
+  const named = lowered === "" ? first : `${lowered}; ${first}`;
   const scope = also.length === 0 ? named : `${named}; also dispatch on this head by hand (the diff hits their paths; not part of this run): ${also.join(", ")}`;
   const lines = [
     ...CI_AREA_NAMES.map((a) => `${a}=${areas[a]}`),
     // (an own run's outputs: no other run prints them, so every job reads exactly what it read before)
     ...(own !== undefined ? [...OWN_OUTPUTS.map((o) => `${o}=${own!.outputs[o]}`), `mac_off=${own.mac.off.join(" ")}`, `mac_units=${JSON.stringify(own.mac.units)}`] : []),
+    ...(own !== undefined && argv.includes("--at-once") ? ["at_once=true", `long_too=${sensitiveParts(changed).join(", ")}`] : []),
     `acceptance_units=${JSON.stringify(units)}`,
     `scope=${scope}`,
     `scope_ran=${ran.join(" ")}`,
@@ -902,7 +924,7 @@ if (import.meta.main) {
   ];
   console.log(changed === undefined ? "ci-changes: every area" : `ci-changes: ${changed.length} file(s) changed`);
   if (own) {
-    const plan = planFor({ ...areas, ...own.outputs }, units, "workflow_dispatch", "all", undefined, own.mac);
+    const plan = planFor({ ...areas, ...own.outputs, at_once: argv.includes("--at-once") }, units, "workflow_dispatch", "all", undefined, own.mac);
     const omitted = plan.skipped.map((job) => {
       const reason = ["acceptance-upgrade", "bridge-proof", "transfer-speed", "win-peer-probe", "acceptance-windows"].includes(job) ? "separate manual dispatch"
         : job.includes("computers") || job.endsWith("-packaged") ? "computers unit not selected"

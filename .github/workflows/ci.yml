@@ -57,6 +57,12 @@ on:
         description: "true: a newer push to the branch does not end this own run (started for this very head on purpose)"
         type: boolean
         default: false
+      # A trial (scripts/ci/short-first.ts): the own run's short tests start immediately on every system, no Mac waits for Linux, and `short tests` says when
+      # they are through. The longer ones run as before.
+      at_once:
+        description: "with scope=own: true starts every job that typically takes under 15 minutes at once, on all systems, and shows when those are through (a trial)"
+        type: boolean
+        default: false
       # The old build of the upgrade pair (`only: acceptance-upgrade`): a commit or tag after the rename; the default is the job's own.
       from:
         description: "with only=acceptance-upgrade: the old build the pair starts from (a commit or tag after the rename); empty is the MOSS a person has installed (the job's UPGRADE_FROM)"
@@ -178,6 +184,9 @@ jobs:
       # and an empty one leaves nothing out.
       mac_off: ${{ steps.areas.outputs.mac_off }}
       mac_units: ${{ steps.areas.outputs.mac_units }}
+      # Only an own run started with `at_once` prints these (ci-changes.ts AT_ONCE_OUTPUTS).
+      at_once: ${{ steps.areas.outputs.at_once }}
+      long_too: ${{ steps.areas.outputs.long_too }}
       # The acceptance units this run starts (a JSON list: the matrix of `acceptance` and `acceptance-linux`) and what the run says
       # about its own size (printed by `lane gate`, so a green gate is never mistaken for a full run).
       acceptance_units: ${{ steps.areas.outputs.acceptance_units }}
@@ -202,6 +211,7 @@ jobs:
           SCOPE: ${{ github.event.inputs.scope }}
           BASE: ${{ github.event.inputs.base }}
           PARKED_IN: ${{ github.event.inputs.parked }}
+          AT_ONCE: ${{ github.event.inputs.at_once == 'true' && '--at-once' || '' }}
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           ACCEPT_UNITS: ${{ github.event.inputs.units }}
           AREAS: ${{ github.event.inputs.areas }}
@@ -247,17 +257,17 @@ jobs:
                    fi
                  fi
                  if [ -z "$BASE" ]; then
-                   bun scripts/ci-changes.ts --own --parked --areas "$AREAS" --why "no merge base: fail closed"
+                   bun scripts/ci-changes.ts --own $AT_ONCE --parked --areas "$AREAS" --why "no merge base: fail closed"
                    exit 0
                  fi
                  # The lane's own checks for its changes since its merge-base (ci-changes.ts ownAreasFor); a base this runner cannot fetch runs everything.
                  if [[ "$BASE" =~ ^[0-9a-fA-F]{40}$ ]] && git fetch --no-tags --depth=1 origin "$BASE"; then
                    echo "diff_base=$BASE" >> "$GITHUB_OUTPUT"
                  else
-                   bun scripts/ci-changes.ts --own --parked --areas "$AREAS" --why "unreadable merge base: fail closed"
+                   bun scripts/ci-changes.ts --own $AT_ONCE --parked --areas "$AREAS" --why "unreadable merge base: fail closed"
                    exit 0
                  fi
-                 bun scripts/ci-changes.ts --own --refuse-empty --base "$BASE" --areas "$AREAS" --lowered "$lowered" $parked --why "a lane's own run${WHY_IN:+: $WHY_IN}"
+                 bun scripts/ci-changes.ts --own $AT_ONCE --refuse-empty --base "$BASE" --areas "$AREAS" --lowered "$lowered" $parked --why "a lane's own run${WHY_IN:+: $WHY_IN}"
                elif [ "$SCOPE" = scoped ] && [ -n "$BASE" ]; then
                  # The lane's own changes since its merge-base with the integration branch; a base this runner cannot fetch runs everything.
                  git fetch --no-tags --depth=1 origin "$BASE" || true
@@ -687,10 +697,10 @@ jobs:
     name: workspaces · linux-x64 (pull request)
     needs: changes
     # (and a lane's own run: its workspaces' tests on linux-x64, the machines only when a changed file names their system)
-    if: (github.event_name == 'pull_request' && needs.changes.outputs.workspaces == 'true') || needs.changes.outputs.workspaceslinux == 'true'
+    if: ((github.event_name == 'pull_request' && needs.changes.outputs.workspaces == 'true') || needs.changes.outputs.workspaceslinux == 'true') && needs.changes.outputs.at_once != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    steps:
+    steps: &workspaces-pr-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -1774,10 +1784,10 @@ jobs:
   typecheck:
     name: typecheck
     needs: changes
-    if: needs.changes.outputs.typecheck == 'true'
+    if: needs.changes.outputs.typecheck == 'true' && needs.changes.outputs.at_once != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    steps:
+    steps: &typecheck-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -2223,7 +2233,7 @@ jobs:
   core-linux-own:
     name: core · linux ${{ needs.changes.outputs.corelinux_reads == 'true' && 'the tests that read the change' || format('{0}/3', matrix.shard) }}
     needs: changes
-    if: needs.changes.outputs.own == 'true' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true')
+    if: needs.changes.outputs.own == 'true' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true') && needs.changes.outputs.at_once != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy: *core-linux-strategy
@@ -2448,10 +2458,10 @@ jobs:
   scripts:
     name: scripts · linux
     needs: changes
-    if: needs.changes.outputs.scripts == 'true'
+    if: needs.changes.outputs.scripts == 'true' && needs.changes.outputs.at_once != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    steps:
+    steps: &scripts-steps
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -2478,6 +2488,73 @@ jobs:
       - name: Source scans · anti-wiring
         working-directory: packages/core
         run: bun test test/cowork/native/anti-wiring.test.ts
+
+  # The four quick Linux jobs once more, for an own run started with `at_once` alone (scripts/ci/short-first.ts): the same jobs under ids that no job with a
+  # Mac waits for, so the Macs start beside them. In such a run the four above are skipped, in every other run these are.
+  typecheck-at-once:
+    name: typecheck
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.typecheck == 'true' && needs.changes.outputs.at_once == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps: *typecheck-steps
+
+  workspaces-at-once:
+    name: workspaces · linux-x64 (pull request)
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.workspaceslinux == 'true' && needs.changes.outputs.at_once == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps: *workspaces-pr-steps
+
+  core-linux-at-once:
+    name: core · linux ${{ needs.changes.outputs.corelinux_reads == 'true' && 'the tests that read the change' || format('{0}/3', matrix.shard) }}
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.own == 'true' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true') && needs.changes.outputs.at_once == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy: *core-linux-strategy
+    env: *core-linux-env
+    steps: *core-linux-steps
+
+  scripts-at-once:
+    name: scripts · linux
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.scripts == 'true' && needs.changes.outputs.at_once == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps: *scripts-steps
+
+  # Says when the short ones are through, red if one of them is, and names the long ones still going. In no gate: `lane gate` counts every job itself.
+  short-tests:
+    name: short tests${{ needs.changes.outputs.long_too != '' && format(' (wait for the long ones too - {0})', needs.changes.outputs.long_too) || '' }}
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.at_once == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60 # not measured: only an own run started with `at_once` has it
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            .bun-version
+          sparse-checkout-cone-mode: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Until the short tests are through
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          LONG_TOO: ${{ needs.changes.outputs.long_too }}
+        run: bun scripts/ci/short-first.ts --repo "$REPO" --run "$RUN_ID" --wait 50
 
   # The protocol package generates a JSON schema and its fixtures. If a schema
   # change landed without re-running the generator, the tree is dirty here — which is exactly the
@@ -3903,7 +3980,7 @@ jobs:
     name: lane gate
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     # (the last five count only in an own run: there a Linux job the queue adds can be the lane's own check; see "Every job passed")
-    needs: [changes, names, machine, sealed-core, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard, cli-linux, mount-tests, acceptance-packaged, acceptance-linux, acceptance-linux-packaged]
+    needs: [changes, names, machine, sealed-core, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, typecheck-at-once, workspaces-at-once, core-linux-at-once, scripts-at-once, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard, cli-linux, mount-tests, acceptance-packaged, acceptance-linux, acceptance-linux-packaged]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -4111,7 +4188,7 @@ jobs:
   gate:
     name: gate
     if: always()
-    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard, parity, cli-linux, cli-windows, mount-tests, acceptance, acceptance-packaged, acceptance-linux, acceptance-linux-packaged, computers-windows, computers-windows-packaged]
+    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-own, typecheck-at-once, workspaces-at-once, core-linux-at-once, scripts-at-once, parity-mac, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard, parity, cli-linux, cli-windows, mount-tests, acceptance, acceptance-packaged, acceptance-linux, acceptance-linux-packaged, computers-windows, computers-windows-packaged]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

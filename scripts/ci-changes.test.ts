@@ -7,7 +7,7 @@ import { NOT_ON_GITHUB, ON_GITHUB } from "./ci/acceptance-units";
 import { COVERED } from "./ci/lane-runs";
 import { TARGETS } from "./ci/full-run";
 import { fullInclude, planFor, planForFiles, planForOwn } from "./ci/plan";
-import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, effectiveScope, isKnown, matches, matchesAny, OWN_MAC_OUTPUTS, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea, windowsUnitsFor } from "./ci-changes";
+import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, effectiveScope, isKnown, matches, matchesAny, AT_ONCE_OUTPUTS, OWN_MAC_OUTPUTS, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea, windowsUnitsFor } from "./ci-changes";
 
 const on = (changed: string[]): CiArea[] => CI_AREA_NAMES.filter((a) => areasFor(changed)[a]);
 /** Every area but the PARKED ones: what a run of everything takes (the parked ones only for their own sources). */
@@ -149,7 +149,7 @@ describe("ci-changes", () => {
     const QUEUE_FULL = ["cli-linux", "cli-windows", "mount-tests", "acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
     // What a queue group never runs: the lane gate (a push's and a manual run's), the Windows acceptance, the peer probe and the device preview (manual runs by design).
     // (`core-linux-own` and `parity-mac` are an own run's: the core's Linux shards and the parity rows' macOS leg under ids of their own)
-    const OWN_ONLY = ["core-linux-own", "parity-mac"];
+    const OWN_ONLY = ["core-linux-own", "parity-mac", "typecheck-at-once", "workspaces-at-once", "core-linux-at-once", "scripts-at-once", "short-tests"];
     const LANE_ONLY = ["lane-gate", "acceptance-windows", "win-peer-probe", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade"];
     expect(on("pull_request")).toEqual(["changes", "core-linux", "lockfiles", "names", "protocol-codegen", "scripts", "test-extension", "typecheck", "workspaces-pr"]);
     for (const id of on("pull_request")) expect([id, runners(jobs[id]!).every((r) => r.startsWith("ubuntu-24.04") && !r.endsWith("-arm"))]).toEqual([id, true]);
@@ -181,7 +181,7 @@ describe("ci-changes", () => {
     const gate = jobs.gate!;
     expect(gate.if).toBe("always()");
     const needs = new Set(Array.isArray(gate.needs) ? gate.needs : [gate.needs]);
-    const ran = new Set([...on("pull_request"), ...on("merge_group"), ...on("workflow_dispatch")].filter((id) => !["swift-cowork-launcher", "libkrun-queue", ...LANE_ONLY].includes(id)));
+    const ran = new Set([...on("pull_request"), ...on("merge_group"), ...on("workflow_dispatch")].filter((id) => !["swift-cowork-launcher", "libkrun-queue", "short-tests", ...LANE_ONLY].includes(id)));
     expect([...ran].filter((id) => !needs.has(id))).toEqual([]);
     // Everything the queue's full run adds is in `gate`, so a red one holds the landing.
     for (const id of QUEUE_FULL) expect([id, needs.has(id)]).toEqual([id, true]);
@@ -294,9 +294,9 @@ describe("ci-changes", () => {
     // A job may serve several areas (`… == 'true' || … == 'true'`), each step taking its own.
     const gated = Object.values(jobs).flatMap((j) => [...(j.if ?? "").matchAll(/needs\.changes\.outputs\.(\w+) == 'true'/g)].map((m) => m[1]!));
     // (and what an own run prints to turn a job ON: `workspaces-pr` on a manual run, the parity workflow for its own sources, the jobs only an own run has)
-    expect([...new Set(gated)].sort()).toEqual([...CI_AREA_NAMES, "workspaceslinux", "parity_rows", "own"].sort());
+    expect([...new Set(gated)].sort()).toEqual([...CI_AREA_NAMES, "workspaceslinux", "parity_rows", "own", "at_once"].sort());
     const gateNeeds = jobs.gate?.needs;
-    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade"].includes(id));
+    const all = Object.keys(jobs).filter((id) => !["gate", "acceptance-windows", "win-peer-probe", "lane-gate", "swift-cowork-launcher", "libkrun-queue", "preview-device", "bridge-proof", "transfer-speed", "acceptance-upgrade", "short-tests"].includes(id));
     expect([...(Array.isArray(gateNeeds) ? gateNeeds : [])].sort()).toEqual(all.sort());
   });
 });
@@ -313,7 +313,7 @@ describe("CI on a merge-queue group", () => {
     // A job keyed to an area the outputs leave out reads an empty string, is skipped every time, and the gate passes.
     const outputs = ci.jobs.changes?.outputs ?? {};
     // …and the acceptance units the run starts and its scope, which the acceptance jobs' matrix and the lane gate read, and an own run's outputs.
-    expect(Object.keys(outputs).sort()).toEqual([...CI_AREA_NAMES, ...OWN_OUTPUTS, ...OWN_MAC_OUTPUTS, "diff_base", "acceptance_units", "scope", "scope_ran", "scope_skipped"].sort());
+    expect(Object.keys(outputs).sort()).toEqual([...CI_AREA_NAMES, ...OWN_OUTPUTS, ...OWN_MAC_OUTPUTS, ...AT_ONCE_OUTPUTS, "diff_base", "acceptance_units", "scope", "scope_ran", "scope_skipped"].sort());
     for (const [name, value] of Object.entries(outputs)) expect(value, name).toBe(`\${{ steps.areas.outputs.${name} }}`);
   });
 
@@ -359,7 +359,7 @@ describe("CI for the lanes", () => {
     expect(ci.concurrency.group).toContain("github.event.inputs.only");
     // A re-run (attempt 2 on) is a group of its own, one per run: it never takes the branch's waiting place or cancels the newer run in it.
     expect(ci.concurrency.group).toEndWith("${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}");
-    expect(Object.keys(ci.on.workflow_dispatch?.inputs ?? {})).toEqual(["only", "units", "scope", "areas", "base", "parked", "keep", "from", "why"]);
+    expect(Object.keys(ci.on.workflow_dispatch?.inputs ?? {})).toEqual(["only", "units", "scope", "areas", "base", "parked", "keep", "at_once", "from", "why"]);
     // The scope input defaults to everything: only `scripts/ci/lane start` asks for an own or a scoped run, with the base it counts from.
     expect((ci.on.workflow_dispatch!.inputs!.scope as { default: string }).default).toBe("all");
     expect((ci.on.workflow_dispatch!.inputs!.scope as { options: string[] }).options).toEqual(["all", "scoped", "own"]);
@@ -1009,7 +1009,7 @@ describe("own runs", () => {
   test("only an own run prints the own outputs; every other kind prints exactly what it did", () => {
     for (const args of [["--all"], ["--tip"], ["--only-acceptance"], ["--refuse-empty", "--base", "HEAD"], ["--all", "--queue"]]) {
       const out = run(args).stdout.toString();
-      for (const o of [...OWN_OUTPUTS, ...OWN_MAC_OUTPUTS]) expect([args.join(" "), o, keys(out).includes(o)]).toEqual([args.join(" "), o, false]);
+      for (const o of [...OWN_OUTPUTS, ...OWN_MAC_OUTPUTS, ...AT_ONCE_OUTPUTS]) expect([args.join(" "), o, keys(out).includes(o)]).toEqual([args.join(" "), o, false]);
     }
     // A base that counts no file is every job (as a scoped run's), said as an own run that is not a full run, every leg on.
     const out = run(["--own", "--refuse-empty", "--base", "HEAD", "--why", "a lane's own run"]).stdout.toString();

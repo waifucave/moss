@@ -4,7 +4,7 @@
 // areas to the jobs behind them.
 //
 //   bun scripts/ci/plan.ts [--base <rev> | --all | --files a,b] [--event workflow_dispatch|push|pull_request|merge_group] [--only all|acceptance|acceptance-linux] [--list]
-//                          [--own [--areas a,b] [--units u,v]]
+//                          [--own [--areas a,b] [--units u,v] [--at-once]]
 //   bun scripts/ci/plan.ts --core-reads (--base <rev> | --files a,b)
 //                                   the core test files an own run's one `core · linux` job runs (corelinux_reads): ownTests' core files that Linux runs,
 //                                   one repo path per line
@@ -19,7 +19,7 @@ import { dirname } from "node:path";
 import { ownersOf, readsOf, runsOnMacos, tracked } from "./test-reads";
 import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
-import { acceptanceUnits, alsoDispatchFor, areasFor, CI_AREA_NAMES, OWN_OUTPUTS, ownAreasFor, ownScopeOf, type CiArea, type OwnScope, type ReadFile } from "../ci-changes";
+import { acceptanceUnits, alsoDispatchFor, areasFor, CI_AREA_NAMES, OWN_OUTPUTS, atOnce, ownAreasFor, ownScopeOf, type CiArea, type OwnScope, type ReadFile } from "../ci-changes";
 import { ON_GITHUB } from "./acceptance-units";
 import type { Texts } from "./mac-jobs";
 
@@ -27,6 +27,7 @@ export type PlanEvent = "pull_request" | "merge_group" | "workflow_dispatch" | "
 
 interface Job {
   name?: string;
+  needs?: string | string[];
   if?: string;
   uses?: string;
   "runs-on"?: string;
@@ -162,12 +163,13 @@ export function planFor(areas: Record<CiArea, boolean> & Partial<Record<string, 
 
 /** The plan of a lane's OWN run for the files changed (ci-changes.ts ownAreasFor; `read` gives a changed file's text, by default the
  *  working tree's), with the areas and units the lane names. */
-export function planForOwn(changed: readonly string[] | undefined, opts: { read?: ReadFile; force?: readonly string[]; units?: readonly string[]; parked?: readonly string[] | "all"; root?: string; texts?: Texts } = {}): Plan & { areas: CiArea[]; units: string[]; own: OwnScope } {
+export function planForOwn(changed: readonly string[] | undefined, opts: { read?: ReadFile; force?: readonly string[]; units?: readonly string[]; parked?: readonly string[] | "all"; root?: string; texts?: Texts; atOnce?: boolean } = {}): Plan & { areas: CiArea[]; units: string[]; own: OwnScope } {
   const root = opts.root ?? ROOT;
   const read: ReadFile = opts.read ?? ((p) => { try { return readFileSync(join(root, p), "utf8"); } catch { return undefined; } });
-  const own = ownAreasFor(changed, { read, root, ...(opts.force !== undefined ? { force: opts.force } : {}), ...(opts.units !== undefined ? { units: opts.units } : {}), ...(opts.parked !== undefined ? { parked: opts.parked } : {}), ...(opts.texts !== undefined ? { texts: opts.texts } : {}) });
+  const asked = ownAreasFor(changed, { read, root, ...(opts.force !== undefined ? { force: opts.force } : {}), ...(opts.units !== undefined ? { units: opts.units } : {}), ...(opts.parked !== undefined ? { parked: opts.parked } : {}), ...(opts.texts !== undefined ? { texts: opts.texts } : {}) });
+  const own = opts.atOnce === true ? atOnce(asked, changed) : asked;
   const outputs = Object.fromEntries(OWN_OUTPUTS.map((o) => [o, own.outputs[o]]));
-  return { ...planFor({ ...own.areas, ...outputs }, own.units, "workflow_dispatch", "all", root, own.mac), areas: CI_AREA_NAMES.filter((a) => own.areas[a]), units: own.units, own };
+  return { ...planFor({ ...own.areas, ...outputs, ...(opts.atOnce === true ? { at_once: true } : {}) }, own.units, "workflow_dispatch", "all", root, own.mac), areas: CI_AREA_NAMES.filter((a) => own.areas[a]), units: own.units, own };
 }
 
 /** A test file a change reaches, why, the job that runs it and that job's systems. */
@@ -289,7 +291,7 @@ if (import.meta.main) {
     let own: ReturnType<typeof planForOwn>;
     try {
       const show = (rev: string, p: string) => { try { return execFileSync("git", ["show", `${rev}:${p}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 }); } catch { return undefined; } };
-      own = planForOwn(changed, { ...(base !== undefined ? { texts: { base: (p: string) => show(base, p), head: (p: string) => show("HEAD", p) } } : {}), force: list("--areas"), units: list("--units"), ...(parked !== undefined ? { parked } : {}) });
+      own = planForOwn(changed, { ...(base !== undefined ? { texts: { base: (p: string) => show(base, p), head: (p: string) => show("HEAD", p) } } : {}), force: list("--areas"), units: list("--units"), atOnce: argv.includes("--at-once"), ...(parked !== undefined ? { parked } : {}) });
     } catch (e) { console.error((e as Error).message); process.exit(2); }
     p = own;
     console.log(ownScopeOf({ changed, own: own.own, why: "plan.ts", ...(base !== undefined && changed !== undefined ? { base: base.slice(0, 9) } : {}) }).scope);
