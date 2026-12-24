@@ -295,6 +295,8 @@ iPad and iPhone: a long press (0.35 s); Mac: the right button. On a bubble, a fi
 
 On the Mac it is a little smaller: the bar 278 by 46 with emojis at 23 in 38, 8 from the piece, and the smile opens more of them in the bar itself; the menu 208 wide with rows of 34 in 15, a corner of 18, the arrow keys and Escape; Copy takes only the words that were selected before, if some were; a file has "Show in folder" as a third row. A press on one's own reaction takes it away.
 
+A link in the words, held (Mac: under the right button), is about the link, not the message (the owner, 2026-12-24): the bubble is lifted the same way, without the reactions, and the menu (264 wide, 248 on the Mac) says the address in grey on one line, then "Open in browser" and "Copy link". Held anywhere else in the bubble it is the message's menu as before. Letting go of a held link opens nothing; a plain tap still opens it. A link's block (a links form) keeps the message's menu.
+
 On the iPad and the iPhone a pull to the left still replies; its arrow stands at the middle of the bubble, whatever line, word or reaction the message has. Photos and questions can't be held. To build: nothing keeps a reaction yet (the engine has no such record), the engine is being built for it. What the bot learns of it (the controlling session's choice, told to the owner, 2026-12-24): one on its latest message reaches it after a few seconds, and it may act on it or not; one on an older message comes with the person's next message; none answers a permission card. Android doesn't have this.
 
 ## Search on the iPhone (the owner's word, 2026-12-24)

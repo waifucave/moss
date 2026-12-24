@@ -5,7 +5,7 @@ import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { bridge } from "../bridge";
 
 /** What was pressed: which message it is of, which piece of it, and what of it is copied. */
-export interface Held { message: string; key: string; words: string; mine: boolean; piece: HTMLElement; file?: { name: string; n: number; seq: number } }
+export interface Held { message: string; key: string; words: string; mine: boolean; piece: HTMLElement; /** The link under the pointer: what can be done with that, not with the message. */ link?: string; file?: { name: string; n: number; seq: number } }
 
 const PIECE = ".bubble, .reply-files__chip, .basic-reply:not([data-part=photos])";
 /** Every piece of a message, in order: the place of one is its name. */
@@ -18,9 +18,9 @@ export function heldAt(target: EventTarget, chosen: string): Held | undefined {
   if (row === null || message === undefined) return undefined;
   const pieces = piecesOf(row), piece = pieces.find((p) => p.contains(target));
   if (piece === undefined) return undefined;
-  const { n, seq } = piece.dataset;
+  const { n, seq } = piece.dataset, link = target.closest<HTMLAnchorElement>("a.cl-conv-md__link[title], a.bubble__link[title]")?.getAttribute("href");
   const words = piece.matches(".reply-files__chip") ? piece.title : piece.innerText.replace(/\n{3,}/g, "\n\n").trim();
-  return { message, key: `${message}/${pieces.indexOf(piece)}`, words: chosen !== "" && words.includes(chosen) ? chosen : words, mine: row.matches(".bubble-row--user"), piece,
+  return { message, key: `${message}/${pieces.indexOf(piece)}`, words: chosen !== "" && words.includes(chosen) ? chosen : words, mine: row.matches(".bubble-row--user"), piece, ...(typeof link === "string" && /^https?:/i.test(link) ? { link } : {}),
     ...(n !== undefined && seq !== undefined ? { file: { name: piece.title, n: Number(n), seq: Number(seq) } } : {}) };
 }
 
@@ -70,15 +70,21 @@ export function MessageMenu({ held, bot, chosen, onReact, onReply, onClose }: { 
     <div ref={layer} popover="manual" className="held" role="dialog" aria-label="Message" data-mine={held.mine || undefined} data-leaving={leaving}
       onPointerDown={(e) => { if (!(e.target instanceof Element) || e.target.closest(".held__bar, .held__menu") === null) close(); }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
       <div ref={slot} className={`held__piece bubble-row bubble-row--${held.mine ? "user" : "bot"}`} aria-hidden="true" style={{ left: held.mine ? from.right - from.width * scale : from.left, top: from.top, translate: `0 ${y - from.top}px`, scale: String(scale) }} />
-      <div className="held__bar" data-more={more || undefined} role="group" aria-label="Reactions" style={{ ...edge, bottom: innerHeight - y + GAP, maxHeight: Math.max(BAR, y - GAP - SIDE) }}>
+      {held.link === undefined ? <div className="held__bar" data-more={more || undefined} role="group" aria-label="Reactions" style={{ ...edge, bottom: innerHeight - y + GAP, maxHeight: Math.max(BAR, y - GAP - SIDE) }}>
         {FIRST.map(emoji)}
         <button type="button" className="held__other" aria-label="Another reaction" title="Another reaction" aria-expanded={more} onClick={() => setMore((m) => !m)}><MossIcon name="smile" size={22} /></button>
         {more ? MORE.map(emoji) : null}
-      </div>
+      </div> : null}
       <div ref={menu} className="held__menu" role="menu" style={{ ...edge, top: y + from.height * scale + GAP + markOf(held.piece) }}>
+        {held.link !== undefined ? <>
+          <p title={held.link}>{held.link.replace(/^https?:\/\//, "")}</p>
+          <button type="button" role="menuitem" onClick={act(() => void bridge().openLink(held.link!))}><MossIcon name="browser" size={18} />Open in browser</button>
+          <button type="button" role="menuitem" onClick={act(() => void navigator.clipboard.writeText(held.link!))}><MossIcon name="copy" size={18} />Copy link</button>
+        </> : <>
         <button type="button" role="menuitem" onClick={() => { onReply(y - from.top); close("over"); }}><MossIcon name="reply" size={18} />Reply</button>
         <button type="button" role="menuitem" onClick={act(() => void navigator.clipboard.writeText(held.words))}><MossIcon name="copy" size={18} />Copy</button>
         {held.file !== undefined && (bridge().openReplyFile ?? bridge().openShown) !== undefined ? <button type="button" role="menuitem" onClick={act(() => reveal(held.file!))}><MossIcon name="folder" size={18} />Show in folder</button> : null}
+        </>}
       </div>
     </div>
   );

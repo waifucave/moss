@@ -360,6 +360,7 @@
 .held__bar { box-sizing: border-box; overflow-y: auto; scrollbar-width: none; display: grid; grid-template-columns: repeat(7, 38px); padding: 4px 6px; border-radius: 23px; transform-origin: 0 100%; }
 .held__menu { display: grid; width: 208px; box-sizing: border-box; padding: 6px; border-radius: 27.5px; corner-shape: superellipse(1.65); transform-origin: 0 0; }
 .held[data-mine] > .held__bar { transform-origin: 100% 100%; }
+.held__menu > p { margin: 0; padding: 6px 12px 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 13px; } .held__menu:has(> p) { width: 248px; }
 .held[data-mine] > .held__menu { transform-origin: 100% 0; }
 @starting-style { .held__bar, .held__menu { opacity: 0; scale: 0.5; } }
 .held[data-leaving] > :is(.held__bar, .held__menu) { opacity: 0; scale: 0.9; transition-duration: 0.16s; }

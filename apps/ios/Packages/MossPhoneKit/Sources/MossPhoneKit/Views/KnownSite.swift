@@ -1,5 +1,22 @@
 import SwiftUI
 
+/// Where a link in a text goes, on the letters themselves.
+struct HeldLink: TextAttribute { let url: URL }
+/// Where the links of a bubble stand in it.
+@MainActor final class LinkPlaces {
+    private var all: [(url: URL, place: CGRect)] = []
+    /// The bubble is held: the finger that lets go opens nothing.
+    var holding = false
+    func read(_ texts: Text.LayoutKey.Value, in room: GeometryProxy) {
+        all = texts.flatMap { text in
+            let at = room[text.origin]
+            return text.layout.flatMap { line in line.compactMap { run in run[HeldLink.self].map { ($0.url, run.typographicBounds.rect.offsetBy(dx: at.x, dy: at.y)) } } }
+        }
+    }
+    /// The one under a finger, with a little room round it.
+    func at(_ point: CGPoint) -> URL? { all.first { $0.place.insetBy(dx: -4, dy: -5).contains(point) }?.url }
+}
+
 /// A bare web address of a site everybody knows is shown as the site's sign and a short name in its place: YouTube, or a GitHub repository by
 /// its own name (the desktop's `knownSites.ts` holds the same rules). A link that has words of its own keeps them; what is copied is the address.
 struct KnownSite {
@@ -37,9 +54,9 @@ struct KnownSite {
     /// YouTube's sign is red on a bot's grey; on the person's own bubble both wear the words' colour.
     func ink(own: Bool) -> Color? { site == .youtube && !own ? Color(red: 1, green: 0, blue: 0.2) : nil }
 
-    /// Words with their links, the bare addresses of known sites as signs and names.
+    /// Words with their links, the bare addresses of known sites as signs and names. Each link carries where it goes, so a hold on it finds it.
     static func text(_ words: AttributedString, own: Bool = false) -> Text {
-        guard words.runs.contains(where: { $0.link.flatMap(KnownSite.init) != nil }) else { return Text(words) }
+        guard words.runs.contains(where: { $0.link != nil }) else { return Text(words) }
         var all = Text(verbatim: "")
         for run in words.runs {
             let piece = AttributedString(words[run.range])
@@ -47,8 +64,10 @@ struct KnownSite {
                 var name = piece
                 name.characters.replaceSubrange(name.startIndex..<name.endIndex, with: Array(known.name))
                 let sign = Text("\(known.mark)").baselineOffset(-2.5)
-                all = Text("\(all)\(known.ink(own: own).map { sign.foregroundStyle($0) } ?? sign)\u{00A0}\(Text(name))")
-            } else { all = Text("\(all)\(Text(piece))") }
+                let inked = known.ink(own: own).map { sign.foregroundStyle($0) } ?? sign
+                all = Text("\(all)\(inked.customAttribute(HeldLink(url: url)))\u{00A0}\(Text(name).customAttribute(HeldLink(url: url)))")
+            } else if let url = run.link { all = Text("\(all)\(Text(piece).customAttribute(HeldLink(url: url)))") }
+            else { all = Text("\(all)\(Text(piece))") }
         }
         return all
     }
