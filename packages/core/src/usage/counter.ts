@@ -233,7 +233,7 @@ export class MossUsageCounter {
     if (record.type === "turn_started") {
       this.#turnHasUsage.delete(record.sessionId);
       const { takes, inputSeq } = record as { takes?: unknown; inputSeq?: unknown };
-      const mine = (Array.isArray(takes) ? takes : [inputSeq]).every((s) => this.#ownInputs.delete(`${record.sessionId}:${String(s)}`));
+      const mine = (Array.isArray(takes) && takes.length > 0 ? takes : [inputSeq]).every((s) => this.#ownInputs.delete(`${record.sessionId}:${String(s)}`));
       if (mine) this.#ownTurn.add(record.sessionId); else this.#ownTurn.delete(record.sessionId);
       return [];
     }
