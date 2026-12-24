@@ -13,11 +13,14 @@ import { type ApprovalRequest, deviceMayHaveCard } from "../../contracts/approva
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
+import { toBase64 } from "../../identity/bytes";
+import { generateEd25519 } from "../../identity/keys";
 import { HandshakeClient } from "../../links/handshake";
 import { startFakeHandshake } from "../../links/handshake-fake";
 import { MemoryNetwork } from "../../links/memory-wire";
 import { type DeviceLinks, startDeviceLinks } from "../../links/node";
-import { samePhoneBytes } from "../belong";
+import { deviceIdOf, replacesPhoneBytes, samePhoneBytes } from "../belong";
+import { answerKeyStatement } from "../registry";
 import { brokerCardOpener, devicesEvents, devicesMethods, mountMainChoiceRequests, withHeldBy } from "../rpc";
 import { TerminalChanges } from "../terminal-changes";
 
@@ -338,25 +341,32 @@ describe("the methods of the devices' one group", () => {
     expect((await listed(b)).removedHere).toBeUndefined();
   }, 90_000);
 
+  /** The person pairs a phone with `d`. */
+  const phoneOn = async (net: MemoryNetwork, d: D, name: string) => {
+    const p = await startDeviceLinks({
+      home: mkdtempSync(join(tmpdir(), "moss-h-phone-")), store: new MemorySecretStore(), clock, self: { name, kind: "phone", app: "moss" }, wire: (k) => net.endpoint(k.publicKey),
+      mainComputer: false, driver: false, memory: false, oneGroup: false,
+    });
+    stops.push(() => p.close());
+    const answer = generateEd25519(), pub = toBase64(answer.publicKey);
+    await p.registry.setOwnAnswerKey(pub, "none", answer.sign(answerKeyStatement(p.key.id, pub, "none")));
+    const view = await d.links.pairing.begin();
+    const joined = await p.pairing.join(view.qr!);
+    await waitFor(() => d.links.pairing.get(view.pairingId)?.status === "words");
+    await Promise.all([d.links.pairing.confirm(view.pairingId, joined.words!, { terminal: true }), p.pairing.confirm(view.pairingId, joined.words!, { terminal: true })]);
+    return Object.assign(p, { answer });
+  };
+  const as = (p: DeviceLinks): Caller => ({ kind: "user", client: "ios", device: p.key.id });
+  const iphones = async (d: D) => (await listed(d)).devices.filter((x) => x.name === "iPhone");
+  /** What a phone says to `d` once it is paired anew as `now`: that `old` was its key before. */
+  const anew = (d: D, old: DeviceLinks, now: DeviceLinks, to: D = d) => d.call("device.replacesPhone", { publicKey: old.key.publicKeyBase64, sig: toBase64(old.key.sign(replacesPhoneBytes(idOf(to), now.key.id, old.key.id))) }, as(now));
+
   test("a phone paired twice with two keys is one device on every member once it says so; removing it takes both, and a removed key is refused", async () => {
     const { a, b, c, net } = await three();
-    const phoneAt = async (d: D, name: string) => {
-      const p = await startDeviceLinks({
-        home: mkdtempSync(join(tmpdir(), "moss-h-phone-")), store: new MemorySecretStore(), clock, self: { name, kind: "phone", app: "moss" }, wire: (k) => net.endpoint(k.publicKey),
-        mainComputer: false, driver: false, memory: false, oneGroup: false,
-      });
-      stops.push(() => p.close());
-      const view = await d.links.pairing.begin();
-      const joined = await p.pairing.join(view.qr!);
-      await waitFor(() => d.links.pairing.get(view.pairingId)?.status === "words");
-      await Promise.all([d.links.pairing.confirm(view.pairingId, joined.words!, { terminal: true }), p.pairing.confirm(view.pairingId, joined.words!, { terminal: true })]);
-      return p;
-    };
-    const one = await phoneAt(a, "iPhone");
-    const two = await phoneAt(b, "iPhone");
-    const phones = async (d: D) => (await listed(d)).devices.filter((x) => x.name === "iPhone");
+    const one = await phoneOn(net, a, "iPhone");
+    const two = await phoneOn(net, b, "iPhone");
+    const phones = iphones;
     for (const d of [a, b, c]) await until("both keys on every list", async () => (await phones(d)).length === 2);
-    const as = (p: DeviceLinks): Caller => ({ kind: "user", client: "ios", device: p.key.id });
     const say = (d: D, to: D = d) => d.call("device.samePhone", { publicKey: two.key.publicKeyBase64, sig: Buffer.from(two.key.sign(samePhoneBytes(idOf(to), one.key.id, two.key.id))).toString("base64") }, as(one));
     // Said to one environment, it counts for no other.
     await expect(say(a, b)).rejects.toThrow("refused");
@@ -376,6 +386,76 @@ describe("the methods of the devices' one group", () => {
     }
     await expect(say(a)).rejects.toThrow("was removed");
     for (const d of [a, b, c]) expect(await phones(d)).toEqual([]);
+  }, 90_000);
+
+  test("a phone paired anew says which key it had: one device on every member, the old key refused, its other app beside the new one", async () => {
+    const { a, b, c, net, hs } = await three();
+    const old = await phoneOn(net, a, "iPhone");
+    // MOSS Code on it, let in by the first app's keys.
+    const code = { link: generateEd25519(), answer: generateEd25519() };
+    const codeId = deviceIdOf(toBase64(code.link.publicKey));
+    await a.links.registry.add({ id: codeId, name: "iPhone", kind: "phone", runsCore: false, app: "code", publicKey: toBase64(code.link.publicKey), answerKey: { publicKey: toBase64(code.answer.publicKey), held: "none" } }, { via: "code", phoneParent: old.key.id });
+    await a.links.oneGroup!.paired(codeId);
+    const both = async (d: D) => { const l = await iphones(d); return l.length === 1 && JSON.stringify((l[0] as { apps?: string[] }).apps) === '["moss","code"]' ? l[0]!.id : undefined; };
+    for (const d of [a, b, c]) await until("one phone with both apps on every list", async () => (await both(d)) === old.key.id);
+    // Paired anew, with another environment; Server is off meanwhile.
+    await c.links.close();
+    const now = await phoneOn(net, b, "iPhone");
+    for (const d of [a, b]) await until("the new key on both lists", async () => (await iphones(d)).length === 2);
+    await expect(anew(b, old, now, a)).rejects.toThrow("didn't sign this");
+    expect(await anew(b, old, now)).toEqual({ ok: true });
+    const back = await daemon(net, hs, "Server", { kept: c.kept });
+    const said = new TextEncoder().encode("yes to this card");
+    for (const d of [a, b, back]) {
+      await until("one phone with both apps again", async () => (await both(d)) !== undefined && d.links.registry.get(old.key.id)?.revokedAt !== undefined);
+      const { registry } = d.links;
+      expect([await registry.verifyAnswer(old.key.id, said, old.answer.sign(said)), await registry.verifyAnswer(now.key.id, said, now.answer.sign(said)), await registry.verifyAnswer(codeId, said, code.answer.sign(said))]).toEqual([false, true, true]);
+      expect((await listed(d)).removedHere).toBeUndefined();
+    }
+    // Said once more, it is done already; and what was removed doesn't say it of another.
+    expect(await anew(b, old, now)).toEqual({ ok: true });
+    await expect(anew(b, now, old)).rejects.toThrow("aren't one phone");
+    // The phone is still one: removing it takes both apps.
+    const r = (await a.call("device.revoke", { id: await both(a) }, app)) as { card?: string };
+    await press(a, r.card!);
+    for (const d of [a, b, back]) await until("the phone off every list", async () => (await iphones(d)).length === 0);
+  }, 90_000);
+
+  test("a key that was said to be one phone with the old one stays when the old one is replaced", async () => {
+    const { a, b, c, net } = await three();
+    const old = await phoneOn(net, a, "iPhone"), now = await phoneOn(net, b, "iPhone");
+    for (const d of [a, b, c]) await until("both keys on every list", async () => (await iphones(d)).length === 2);
+    await b.call("device.samePhone", { publicKey: old.key.publicKeyBase64, sig: toBase64(old.key.sign(samePhoneBytes(idOf(b), now.key.id, old.key.id))) }, as(now));
+    for (const d of [a, b, c]) await until("one phone on every list", async () => (await iphones(d)).length === 1);
+    expect(await anew(b, old, now)).toEqual({ ok: true });
+    for (const d of [a, b, c]) {
+      await until("the old key out", async () => d.links.registry.get(old.key.id)?.revokedAt !== undefined);
+      expect((await iphones(d)).map((x) => x.id)).toEqual([now.key.id]);
+      expect(d.links.registry.get(now.key.id)?.revokedAt).toBeUndefined();
+    }
+  }, 90_000);
+
+  test("two phones of one name stay two on every member, each with when it was paired and last seen", async () => {
+    const { a, b, c, net } = await three();
+    const one = await phoneOn(net, a, "iPhone");
+    await waitFor(() => a.links.registry.get(one.key.id)?.lastSeenAt !== undefined);
+    // Another one; or the same after its app was removed with all its keys, which nothing can show.
+    const two = await phoneOn(net, b, "iPhone");
+    await waitFor(() => b.links.registry.get(two.key.id)?.lastSeenAt !== undefined);
+    const paired = [a.links.registry.get(one.key.id)!.addedAt, b.links.registry.get(two.key.id)!.addedAt];
+    for (const d of [a, b, c]) {
+      await until("both with their times", async () => { const l = await iphones(d); return l.length === 2 && l.every((x) => (x as { lastSeenAt?: number }).lastSeenAt !== undefined); });
+      const l = await iphones(d);
+      expect([one, two].map((p) => (l.find((x) => x.id === p.key.id) as unknown as { addedAt: number }).addedAt)).toEqual(paired);
+    }
+    // The card that removes one says which.
+    const r = (await c.call("device.revoke", { id: two.key.id }, app)) as { card?: string };
+    const rows = (c.broker.cards().find((x) => x.id === r.card)!.fields.detail as { rows: { label: string; value: string }[] }).rows;
+    expect(rows.map((x) => x.label)).toEqual(["The device", "What it is", "The app", "Paired", "Last seen"]);
+    // Neither speaks for a key nobody paired.
+    const stranger = generateEd25519(), key = toBase64(stranger.publicKey);
+    await expect(a.call("device.replacesPhone", { publicKey: key, sig: toBase64(stranger.sign(replacesPhoneBytes(idOf(a), one.key.id, deviceIdOf(key)))) }, as(one))).rejects.toThrow("doesn't know that key");
+    for (const d of [a, b, c]) expect((await iphones(d)).length).toBe(2);
   }, 90_000);
 
   test("a paired phone reads every environment it may link with, and a phone that leaves is off every list", async () => {

@@ -43,6 +43,8 @@ export interface ProjectsOptions {
   reachable?(computer: string): boolean;
   /** Whether it was one of the person's environments and isn't any more. */
   out?: OutOf;
+  /** Whether the person took it off their lists: one of an environment that is out (`PutAway`). */
+  putAway?(id: string): boolean;
   /** Opens a session another environment keeps (`KeptThere.open`). */
   open?(computer: string, session: string): Promise<void>;
   /** A folder of this environment on its disk. */
@@ -101,7 +103,7 @@ export class Projects {
 
   list(): ProjectView[] {
     const { projects } = this.o.host;
-    return projects.list().flatMap((id) => { const r = projects.get(id); return r === undefined ? [] : [this.#view(id, r)]; });
+    return projects.list().filter((id) => this.o.putAway?.(id) !== true).flatMap((id) => { const r = projects.get(id); return r === undefined ? [] : [this.#view(id, r)]; });
   }
 
   /** The other environment a project's main agent is on: what is done with the project is done there. */

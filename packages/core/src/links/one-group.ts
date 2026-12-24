@@ -19,8 +19,8 @@ import { ContractError, Listeners, type Unsubscribe } from "../contracts/common"
 import type { DeviceRecord } from "../contracts/device-registry";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { SecretStore } from "../contracts/secret-store";
-import { type BelongRecord, belongRecordOf, deviceIdOf, freshStay, type GroupReading, type GroupSet, MAX_GEN, MAX_STATEMENTS, mergeSets, outsOf, type OutStatement, readGroup, readOut, signIn, signOut, signSame, statementId, tidy } from "../devices/belong";
-import type { BelongState, FileDeviceRegistry, Whereabouts } from "../devices/registry";
+import { type BelongRecord, belongRecordOf, deviceIdOf, freshStay, type GroupReading, type GroupSet, MAX_GEN, MAX_SAME, MAX_STATEMENTS, mergeSets, outsOf, type OutStatement, readGroup, readOut, signIn, signOut, signSame, statementId, tidy } from "../devices/belong";
+import type { BelongState, FileDeviceRegistry, Seen, Whereabouts } from "../devices/registry";
 import { fromBase64Url, randomBytes, toBase64, toBase64Url } from "../identity/bytes";
 import type { DeviceKey } from "../identity/device-key";
 import { isStrictEd25519Point } from "../identity/ed25519-strict";
@@ -109,6 +109,8 @@ export class OneGroup {
       }).then(() => this.#makePair(peer)).catch((e: unknown) => this.#log(`a computer linked: ${errText(e)}`));
     };
     this.#offs.push(t.watch((v) => {
+      // A phone is on or off here: the others hear when it was seen (once an hour: `#tell`).
+      if (o.registry.get(v.peer)?.kind === "phone") void this.#serial(async () => this.tellAll()).catch(() => undefined);
       if (!v.up) up.delete(v.peer);
       else if (!up.has(v.peer)) linked(v.peer, v.features ?? []);
     }));
@@ -174,6 +176,42 @@ export class OneGroup {
       await this.#settle();
       this.tellAll();
       this.#changed.emit();
+    });
+  }
+
+  /** A phone paired anew said with its key `old` that its key `now` stands in its place (the caller checked its signature): `old` is out for
+   *  all, as when the person removes it, and the phone's other keys and its other app go on, one phone with `now`. Nobody comes in by it:
+   *  `now` and each of those belong already. */
+  replacesPhone(old: string, now: string): Promise<void> {
+    return this.#serial(async () => {
+      const s = this.#state();
+      const r = this.#read(s);
+      const [was, is] = [r.members.get(old), r.members.get(now)];
+      if (was === undefined) {
+        // Out already: nothing is left to do.
+        if (r.gone.has(old) || this.#o.registry.get(old)?.revokedAt !== undefined) return;
+        throw new ContractError("not_found", "this environment doesn't know that key");
+      }
+      const ofAccount = this.#ofAccount();
+      if (old === now || is === undefined || was.kind !== "phone" || is.kind !== "phone" || was.os !== is.os || was.app !== is.app || ofAccount.has(old) || ofAccount.has(now)) throw new ContractError("refused", "these two aren't one phone");
+      const keys = phoneKeys(r, old).filter((id) => id !== old);
+      if (keys.length + 1 > MAX_SAME || s.ins.length + keys.length > MAX_STATEMENTS || s.outs.length >= MAX_STATEMENTS || (s.same?.length ?? 0) >= MAX_STATEMENTS) throw new ContractError("refused", "too many");
+      // What is one phone with a key goes out with it, in the stays it was said in (`readGroup`): so each of those is given a new stay here,
+      // the new key too where it was said to be one with the old one already.
+      const phones = keys.includes(now) ? [] : [{ device: now, gen: r.stays.get(now)! }];
+      for (const id of keys) {
+        const { phoneParent, ...record } = r.members.get(id)!;
+        const gen = freshStay(), after = r.from.get(id)!.after;
+        s.ins.push(signIn(this.#o.key, s.stay, phoneParent === undefined || phoneParent === old ? record : { ...record, phoneParent }, gen, 0, after));
+        if (s.opened[id] !== undefined) s.opened[id] = { gen, after };
+        phones.push({ device: id, gen });
+      }
+      if (phones.length > 1) (s.same ??= []).push(signSame(this.#o.key, s.stay, phones));
+      const known = [...r.members.keys(), ...this.#o.registry.list().map((d) => d.id)].filter((x) => x !== old);
+      const gens = new Set(s.ins.filter((i) => i.device.id === old && r.counts.has(statementId(i))).map((i) => i.gen));
+      for (const gen of gens) s.outs.push(signOut(this.#o.key, s.stay, old, gen, known, []));
+      this.#save(s);
+      await this.#settle();
     });
   }
 
@@ -357,6 +395,26 @@ export class OneGroup {
     },
   };
 
+  // ---- since when, and last seen ----
+
+  /** Since when a device is one of the person's and when it was last seen, as far as any of the group knows. */
+  seen(id: string): { since?: number; at?: number } {
+    const { gen: _gen, ...seen } = this.#seenNow(this.#state())[id] ?? { gen: 0 };
+    return seen;
+  }
+
+  /** What was heard, with what this computer knows itself: of the members alone, each in the stay it is in. */
+  #seenNow(s: BelongState): Record<string, Seen> {
+    const r = this.#read(s), all: Record<string, Seen> = {};
+    for (const [id, gen] of r.stays) {
+      const d = this.#o.registry.get(id), here = d !== undefined && d.revokedAt === undefined ? d : undefined, had = s.seen?.[id]?.gen === gen ? s.seen[id] : undefined;
+      const own = here !== undefined && here.addedBy !== "group" && here.addedBy !== "account" ? here.addedAt : undefined;
+      const since = [own, had?.since].filter((x) => x !== undefined), at = [here?.lastSeenAt, had?.at].filter((x) => x !== undefined);
+      all[id] = { gen, ...(since.length === 0 ? {} : { since: Math.min(...since) }), ...(at.length === 0 ? {} : { at: Math.max(...at) }) };
+    }
+    return all;
+  }
+
   // ---- where the others are ----
 
   /** Where a member is reached, as it said itself: for a dial with no address of its own to go on. */
@@ -436,7 +494,10 @@ export class OneGroup {
     let news = took.news;
     if (news) this.#again(s);
     if (member && mergeWhere(s.where, (raw as { where?: unknown } | null)?.where, this.#o.key.id)) news = true;
-    if (news) this.#save(s);
+    // (Nothing is passed on for it: each member tells the others itself.)
+    const seen = member ? mergeSeen(this.#seenNow(s), (raw as { seen?: unknown } | null)?.seen) : undefined;
+    if (seen !== undefined) s.seen = seen;
+    if (news || seen !== undefined) this.#save(s);
     return news;
   }
 
@@ -496,7 +557,7 @@ export class OneGroup {
       cut.cut = [...new Set([...cut.cut, ...out])];
       for (const id of out) delete cut.opened[id];
       this.#save(cut);
-      for (const id of out) if (reg.get(id)?.revokedAt === undefined) await reg.revoke(id, "removed from your devices");
+      for (const id of out) if (reg.get(id)?.revokedAt === undefined) await reg.revokeAlone(id, "removed from your devices");
       this.#o.onOut?.(out);
       this.#log(`${out.length} device(s) removed from the group were removed here`);
     }
@@ -567,11 +628,13 @@ export class OneGroup {
     if (this.#closed || !this.#isComputer(peer)) return;
     const s = this.#state();
     if (s.parted) return;
-    const digest = JSON.stringify([digestOf(s), Object.entries(s.where).map(([id, w]) => [id, w.n])]);
+    const seen = this.#seenNow(s);
+    // (When one was seen is news once an hour.)
+    const digest = JSON.stringify([digestOf(s), Object.entries(s.where).map(([id, w]) => [id, w.n]), Object.entries(seen).map(([id, x]) => [id, x.since, Math.floor((x.at ?? 0) / 3_600_000)]).sort()]);
     if (this.#told.get(peer) === digest) return;
     this.#told.set(peer, digest);
     void this.#o.transport.connect(peer)
-      .then((l) => l.request(ONE_GROUP_LINK.tell, { ins: s.ins, outs: s.outs, same: s.same ?? [], where: s.where }))
+      .then((l) => l.request(ONE_GROUP_LINK.tell, { ins: s.ins, outs: s.outs, same: s.same ?? [], where: s.where, seen }))
       .catch((e: unknown) => {
         if (this.#told.get(peer) === digest) this.#told.delete(peer);
         this.#log(`telling ${peer} who belongs: ${errText(e)}`);
@@ -708,6 +771,32 @@ const shownOuts = (device: string, left: unknown): OutStatement[] =>
 
 /** A phone's first app before its second. */
 const parentsFirst = (a: BelongRecord, b: BelongRecord): number => (a.phoneParent === undefined ? 0 : 1) - (b.phoneParent === undefined ? 0 : 1);
+
+/** `mine` with what another says of the same stays; undefined when nothing of it is new. */
+function mergeSeen(mine: Record<string, Seen>, more: unknown): Record<string, Seen> | undefined {
+  if (typeof more !== "object" || more === null) return undefined;
+  const time = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+  let changed = false;
+  for (const [id, had] of Object.entries(mine)) {
+    const x = Object.hasOwn(more, id) ? (more as Record<string, Partial<Seen> | null>)[id] : undefined;
+    if (typeof x !== "object" || x === null || x.gen !== had.gen) continue;
+    if (time(x.since) && (had.since === undefined || x.since < had.since)) { had.since = x.since; changed = true; }
+    if (time(x.at) && (had.at === undefined || x.at > had.at)) { had.at = x.at; changed = true; }
+  }
+  return changed ? mine : undefined;
+}
+
+/** Every key of the phone `id` is of: its two apps, and what it said is its own too. */
+function phoneKeys(r: GroupReading, id: string): string[] {
+  const all = new Set([id]);
+  for (let grew = true; grew;) {
+    const before = all.size;
+    for (const m of r.members.values()) if (m.phoneParent !== undefined && r.members.has(m.phoneParent) && (all.has(m.id) || all.has(m.phoneParent))) all.add(m.id).add(m.phoneParent);
+    for (const row of r.phones) if (row.some((x) => all.has(x))) for (const x of row) all.add(x);
+    grew = all.size > before;
+  }
+  return [...all].sort();
+}
 
 /** Takes the newer word of each computer on where it is reached. */
 function mergeWhere(into: Record<string, Whereabouts>, more: unknown, self: string): boolean {

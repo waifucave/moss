@@ -46,9 +46,14 @@ export interface BelongState extends GroupSet {
   aware: string[];
   /** Where each computer last said it is reached. Only hints for a dial, which proves the key. */
   where: Record<string, Whereabouts>;
+  /** Since when each device is paired and when it was last seen, on any of them: what the list tells two of the same name apart by. */
+  seen?: Record<string, Seen>;
   /** This device is out: the outs that said so, told at its door to a member that hasn't heard, and the members it had. */
   parted?: { outs: OutStatement[]; from: string[] };
 }
+
+/** `gen`: the stay it is about. `since`: from the one it was paired with. */
+export interface Seen { gen: number; since?: number; at?: number }
 
 export interface Whereabouts {
   relay?: string;
@@ -582,6 +587,16 @@ export class FileDeviceRegistry implements DeviceRegistry {
       d.revokedAt = this.#clock.now();
     }
     await Promise.all(active.map((member) => this.#finishRevoke(member, reason)));
+  }
+
+  /** The group says who is out, each one by itself: a phone's other app goes on where it does, by itself from now on. */
+  async revokeAlone(id: string, reason?: string): Promise<void> {
+    const d = this.#find(id);
+    if (d === undefined || d.revokedAt !== undefined) return;
+    if (id === this.#state.self) throw new ContractError("refused", "this device can't revoke itself");
+    d.revokedAt = this.#clock.now();
+    for (const x of this.#state.devices) if (x.phoneParent === id && x.revokedAt === undefined) delete x.phoneParent;
+    await this.#finishRevoke(id, reason);
   }
 
   async #finishRevoke(id: string, reason?: string, parted = false): Promise<void> {
