@@ -33,6 +33,7 @@ import { botSandboxLookOffLoop, botSandboxSettings, runLaterByName, sweepRemoteR
 import type { SandboxPolicy } from "./contracts/fence";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
 import { botPaths } from "./bots/paths";
+import { syncedPause } from "./bots/gate";
 import { isLocalModel, localModel } from "./local-model/address";
 import { withLocalModel } from "./local-model/bot-driver";
 import { noInternetCard } from "./local-model/card";
@@ -324,7 +325,7 @@ import { defaultPlace, ReleaseService, releaseHandlers } from "./update/release-
 import { UPDATE_RESTART_EXIT_CODE } from "./platform/login/supervise";
 import { appPeerRequirement } from "./platform/peer-signature";
 import { DEVELOPER_ID_CLAUSES } from "./bundled-identities";
-import { AGENTS_METHODS, APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
+import { AGENTS_METHODS, BROWSER_METHODS, SCREEN_METHODS, APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
 import { SecretPrompts } from "./settings-list/secret-prompts";
 import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
 import { fencedPath } from "./computers/fenced-executor";
@@ -1850,6 +1851,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let settingsWatcher: SettingsWatcher | null = null;
   /** Told after each settled change of settings.json (the settings sync's look at its keys, lead L12). */
   const settingsChangeListeners = new Set<() => void>();
+  const pauseListeners = new Set<() => void>();
   // WS-21: the two claude-format files in `sdk/`. Feature code reads them live (`sdk-files.ts`); these
   // watchers add the same debounce + keep-last-good notification the settings watcher gives
   // `settings.json`, for the one reaction a moved key still drives here (the memory importer).
@@ -4745,7 +4747,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   }), laneMethodHandlers(agentCalls));
   const mossTokens = new MossTokens({ ...(pairSide ? { appToken: pairSide.appToken } : {}), verifyCli: (t) => authority.verify("harness", t) });
   const movesThere = movedThere(moving);
-  const oneDoor = new OneDoor({ done: { ...startedThere({ startOptions, there: () => daemonParts?.there }), ...movesThere.done }, where: movesThere.where, listed: (id) => daemonParts?.bots?.host.get(id) !== undefined, along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }) }, there: () => daemonParts?.there, library: () => daemonParts?.keptFiles?.keeper(), environment: (word) => (word === ownDevices?.self().id ? undefined : ownDevices?.get(word)?.computer), routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
+  // (What the environment that shows a page or a screen can't see: how the phone is linked to this one.)
+  const viewersLink = (caller: { device?: string }) => (daemonLinks?.links?.transport.links().some((l) => l.up && l.peer === caller.device && l.path === "relay") === true ? { relayed: true } : {});
+  const oneDoor = new OneDoor({ done: { ...startedThere({ startOptions, there: () => daemonParts?.there }), ...movesThere.done }, where: movesThere.where, listed: (id) => daemonParts?.bots?.host.get(id) !== undefined, along: { [AGENTS_METHODS.agentFolders.name]: () => ({ recent: recentFolders({ startOptions }) }), [BROWSER_METHODS.browserStream.name]: viewersLink, [SCREEN_METHODS.screenWatch.name]: viewersLink }, there: () => daemonParts?.there, library: () => daemonParts?.keptFiles?.keeper(), environment: (word) => (word === ownDevices?.self().id ? undefined : ownDevices?.get(word)?.computer), routineHere: (id) => daemonParts?.bots?.routines?.get(id) !== undefined, projectAt: (id) => daemonParts?.projects?.at(id),
     routines: { read: () => readJsonFile(join(mossHome, "devices", "routines-there.json")), write: (lists) => writeJsonFile(join(mossHome, "devices", "routines-there.json"), lists) }, log: (line) => console.error(line), phoneMay: (device) => mayStartSessions(ownDevices?.get(device)) });
   mossServer = createMossServer({
     handlers: mossLaneHandlers, door: (method, params, caller, here) => oneDoor.through(method, params, caller, here),
@@ -5211,6 +5215,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // `storage.synced.watch` and its layer's `plugin_store_changed` hear it; its own writes are told to the sync at once.
       stores: host.stores,
       onSettingsChanged: (fn) => { settingsChangeListeners.add(fn); return () => void settingsChangeListeners.delete(fn); },
+      pause: {
+        ...syncedPause({ home: mossHome, now: () => links.clock.now(), bots: () => daemonParts?.bots?.bots }),
+        watch: (fn) => { pauseListeners.add(fn); return () => void pauseListeners.delete(fn); },
+      },
       notices: engineNotices,
       stream: {
         home: dirs.home, self: links.key.id, key: links.key, store: contractSecrets, transport: links.transport, registry: links.registry,
@@ -5572,7 +5580,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             return pluginListSync.list.updateHeld(pluginId);
           },
         },
-        computerNames: ownComputerNames,
+        computerNames: ownComputerNames, self: () => daemonParts?.node?.registry.self().name ?? "",
         deviceOfComputer: (name) => computerDeviceOf(ownDevices?.list() ?? [], name),
         onRemoved: (id) => {
           pluginListSync?.removed(id);
@@ -7293,7 +7301,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
         // The MOSS server's core events: the terminal panel's output (owner-scoped: the opener only), and the broker's
         // cards to the app, remote clients and plugins with `approvals` (C-M3 item 2), from before the bot side starts.
-        coreEvent: (event, o) => mossServer?.coreEvent(event, o) ?? 0,
+        coreEvent: (event, o) => { if (event.type === "bots_paused") for (const fn of [...pauseListeners]) fn(); return mossServer?.coreEvent(event, o) ?? 0; },
         // Lane RT: program-named answers verify with their program's key; the broker's cards go to the router.
         programKeys,
         phonesAnswer: () => settings?.phoneAlerts?.approvals !== false,

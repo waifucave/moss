@@ -28,7 +28,7 @@ import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { CHAT_LEVEL_WORDS, effortName, LEVEL_WORDS, modelName, type WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { MoveHere, useMoveSession } from "@waifucave/moss-plugin-sdk/move";
 import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
-import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useFill, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useApprovals, useComposerHost, useDrawing, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useFill, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Composer } from "./Composer";
@@ -105,20 +105,26 @@ export const LOAD_RETRY_MS: readonly number[] = [300, 900, 2700];
  *    a second on a busy core, and the session's status changes in that second, so throwing the first answer away doubled
  *    the wait (and kept doing so for as long as the status kept changing). Once a value is held, only the newest read counts.
  *  - A read that fails is tried again (LOAD_RETRY_MS), not swallowed into a picker that stays empty. */
-function useLoad<T>(load: () => Promise<T> | undefined, deps: readonly unknown[]): T | undefined {
+function useLoad<T>(load: () => Promise<T> | undefined, deps: readonly unknown[], /** The box has nothing in its place until it is read. */ inSight = false): T | undefined {
   const [value, setValue] = useState<T | undefined>(undefined);
+  const [first, setFirst] = useState<"asked" | "over" | undefined>(undefined);
+  useDrawing(inSight && first === "asked");
   const held = useRef(false);
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const attempt = (n: number): void => {
-      load()?.then(
+      const read = load();
+      if (read !== undefined) setFirst((f) => f ?? "asked");
+      read?.then(
         (v) => {
+          setFirst("over");
           if (!live && held.current) return;
           held.current = true;
           setValue(v);
         },
         () => {
+          setFirst("over");
           const wait = LOAD_RETRY_MS[n];
           if (live && wait !== undefined) timer = setTimeout(() => attempt(n + 1), wait);
         },
@@ -300,7 +306,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const addedEntries = added.filter((e) => e.key === undefined || (!isMicKey(e.key) && e.key !== "conversation"));
   // A pick changes the session's own model: the session is read again after it, so the label says what the next turn runs on.
   const [rev, setRev] = useState(0);
-  const loadedSession = useLoad(() => api.sessions?.get?.(props.session), [api, props.session, rev]);
+  const loadedSession = useLoad(() => api.sessions?.get?.(props.session), [api, props.session, rev], true);
   // The session's own changes arrive live (`sessions.watch`): an attach mid-conversation moves the pill at once.
   const [liveSession, setLiveSession] = useState<SessionView | undefined>(undefined);
   useEffect(() => {
@@ -312,9 +318,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // Read again as one of them comes, goes or changes.
   const [computersRev, setComputersRev] = useState(0);
   useEffect(() => api.computers?.watch?.(() => setComputersRev((n) => n + 1)), [api]);
-  const computers = useLoad(() => api.computers?.list?.(), [api, computersRev]);
+  const computers = useLoad(() => api.computers?.list?.(), [api, computersRev], true);
   // Read again after a pick and when the session's state changes: its agent reports its options once it has started.
-  const catalog = useLoad(() => host?.models(), [host, rev, session?.status]);
+  const catalog = useLoad(() => host?.models(), [host, rev, session?.status], true);
   // The draft is the user's: it outlives a reload of the window's document (installing or turning on a plugin with
   // its own layer loads it again), per conversation.
   const [draft, setDraft] = useKept<string>(`composer.draft:${props.session}`, "");
@@ -735,7 +741,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // opened. While the conversation is made short it is looked at again until that is done.
   const [filling, setFilling] = useState(0);
   const [looked, setLooked] = useState(0);
-  const context = useLoad<ContextRead>(() => (host && kind === "coding" ? core?.call("session.context", { id: props.session, ...(filling > 0 ? { parts: true } : {}) }) as Promise<ContextRead> | undefined : undefined), [core, props.session, kind, session?.status, filling, looked]);
+  const context = useLoad<ContextRead>(() => (host && kind === "coding" ? core?.call("session.context", { id: props.session, ...(filling > 0 ? { parts: true } : {}) }) as Promise<ContextRead> | undefined : undefined), [core, props.session, kind, session?.status, filling, looked], true);
   const full = context && "used" in context ? context : undefined;
   const [pressed, setPressed] = useState<"now" | "waits" | undefined>(undefined);
   const compacting = full?.compacting ?? pressed;

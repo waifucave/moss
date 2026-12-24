@@ -141,6 +141,9 @@ export async function talkStep(ctx: ExampleCtx): Promise<string> {
     await says("Listening");
     await press(".cl-talk .cl-talk__press");
     await until("no talk open after End", 10_000, async () => ((await open()).length === 0 ? true : undefined));
+    // Its last line comes a moment after the engine's word that it is over. The microphone is back in the box by then, where the wave stood while the
+    // talk was open: a press aimed in between, before that line, landed on the microphone and opened no talk (runs 51586816112 and 51592041645).
+    await says(COST);
     await none(25_000);
     done.push("the row's mark and End each ended it, and its cost went by itself");
 

@@ -10,7 +10,7 @@ import { oneOfEach } from "@waifucave/moss-plugin-sdk/chat-versions";
 type ActivityState = ActivityView["state"];
 import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
-import { type AgentMarkProps, sessionShardState, Spot, useCore, useOpenLink, needsYouWords, runTitle, useCodeRoutines, useProjects, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { type AgentMarkProps, sessionShardState, Spot, useCore, useDrawing, useOpenLink, needsYouWords, runTitle, useCodeRoutines, useProjects, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
@@ -140,6 +140,9 @@ export const LISTING = { tries: 5, delayMs: (attempt: number): number => 1_000 *
 export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const api = usePluginApi();
   const [every, setSessions] = useState<SessionView[]>([]);
+  /** The list, and the name at the foot, have been read once (or can't be). */
+  const [listedOnce, setListedOnce] = useState(false), [namedOnce, setNamedOnce] = useState(false);
+  useDrawing(!listedOnce || !namedOnce);
   const shownId = props.route.route === "agent" ? props.route.params.session : undefined;
   // A side chat is its session's: no row, no count and no mark of its own. A chat's versions are one chat.
   const sessions = useMemo(() => oneOfEach(every.filter((s) => s.sideOf === undefined), shownId), [every, shownId]);
@@ -258,6 +261,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       const here = computers?.find((c) => c.link === "self");
       const name = a?.user?.name ?? here?.name ?? "";
       setAccount({ name, ...(here && name !== here.name ? { detail: here.name } : {}) });
+      setNamedOnce(true);
     });
     // What the watch has said since the window opened: it is newer than any listing, so a listing that lands later (a retry) never puts an older
     // view of a session over one the watch delivered. (The watch has no removal event: a deleted session is archived or simply absent from
@@ -267,11 +271,12 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     // A listing that fails (the engine busy at the window's first paint) is asked again, 5 tries in all, instead of leaving the list empty.
     const load = (attempt: number): void => {
       const asked = api.sessions?.list?.();
-      if (asked === undefined) return;
+      if (asked === undefined) return setListedOnce(true);
       asked.then(
-        (listed) => { if (live) setSessions([...listed.map((x) => watched.get(x.id) ?? x), ...[...watched.values()].filter((w) => !listed.some((x) => x.id === w.id))]); },
+        (listed) => { if (live) setListedOnce(true); if (live) setSessions([...listed.map((x) => watched.get(x.id) ?? x), ...[...watched.values()].filter((w) => !listed.some((x) => x.id === w.id))]); },
         (err: unknown) => {
           console.warn(`sidebar: the sessions listing failed (attempt ${attempt + 1} of ${LISTING.tries}): ${err instanceof Error ? err.message : String(err)}`);
+          if (live) setListedOnce(true);
           if (live && attempt + 1 < LISTING.tries) timer = setTimeout(() => { if (live) load(attempt + 1); }, LISTING.delayMs(attempt));
         },
       );
