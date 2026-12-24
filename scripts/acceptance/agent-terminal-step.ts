@@ -48,6 +48,8 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
     return at.doc;
   };
   const screen = async () => (await seen("document.querySelector('.cl-term__screen')?.innerText ?? ''")).map((x) => x.says).join(" | ");
+  /** The names of the panel's tabs, or of the one in front. In a narrow window the row draws a tab as its icon: its name is then the button's label. */
+  const tabNames = async (which = " [role=tab]") => (await seen(`[...document.querySelectorAll(${JSON.stringify(`[data-panel-tab]${which}`)})].map((t) => t.getAttribute('aria-label') ?? t.textContent).join(', ')`)).map((x) => x.says).join(" | ");
   const idle = () => until("the session at rest", 90_000, async () => ((await view()).status === "idle" ? true : undefined));
   const say = (text: string) => rpc.request("session.send", { id: session, message: { text, clientMessageId: crypto.randomUUID() } });
 
@@ -133,13 +135,12 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
       if (await signed()) since++;
     }
     if ((await wrote()) !== before + letters) fail(`the box has ${JSON.stringify((await wrote()).slice(-80))}, not ${JSON.stringify(before)} and the ${letters.length} letters after it`);
-    // (In a narrow window the row draws a tab as its icon: its name is then the button's label.)
-    if (!(await screen()).includes("painted it green") || (await seen("(() => { const t = document.querySelector('[data-panel-tab] [aria-selected=true]'); return t !== null && (t.getAttribute('aria-label') ?? t.textContent).includes('Colour'); })()")).length === 0) fail("the page took the place of the terminal the person looked at");
+    if (!(await screen()).includes("painted it green") || !(await tabNames(" [aria-selected=true]")).includes("Colour")) fail("the page took the place of the terminal the person looked at");
     await picture(ctx, "agent-page-beside");
     await press("the page's tab", "[data-panel-tab]:has(.cl-panel-tabs__news) [role=tab]");
     const address = async () => (await seen("document.querySelector('.cl-browser__address')?.value ?? ''")).map((x) => x.says).join(" | ");
     await until("the page's address in the panel", 60_000, async () => ((await address()).includes(url) ? true : undefined), async () => `the address line: ${await address()}`);
-    await until("the page's title on its tab", 60_000, async () => ((await seen("document.querySelector('.cl-panel-tabs')?.innerText.includes('The shop')")).length > 0 ? true : undefined), async () => (await seen("document.querySelector('.cl-panel-tabs')?.innerText ?? ''")).map((x) => x.says).join(" | "));
+    await until("the page's title on its tab", 60_000, async () => ((await tabNames()).includes("The shop") ? true : undefined), () => tabNames());
     if (await signed()) fail("the sign stayed after the page was looked at");
     await idle();
     const drawn = await pageDrawn(ctx, url);
