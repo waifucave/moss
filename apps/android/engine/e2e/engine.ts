@@ -126,7 +126,15 @@ type App = { request(method: string, params?: unknown): Promise<Record<string, u
 let daemon: any;
 let app: App;
 
+/** The app's answers to `app.ping`: two of them further apart than a real engine waits are said, so a hang isn't taken for a slow runner. */
+let answered = 0;
+const pinged = (): void => {
+  const t = Date.now(), apart = t - answered;
+  if (answered !== 0 && apart > 15_000) console.log(`[engine] SLOW PING: ${(apart / 1_000).toFixed(1)} s from one answer to app.ping to the next, until ${new Date(t).toISOString()}; a real engine ends its app after 15 s`);
+  answered = t;
+};
 async function connectApp(): Promise<App> {
+  answered = 0;
   const decoder = new LineDecoder();
   const pending = new Map<number, (m: Record<string, unknown>) => void>();
   let next = 1;
@@ -135,6 +143,7 @@ async function connectApp(): Promise<App> {
       for (const l of decoder.push(chunk)) {
         const m = JSON.parse(l) as Record<string, unknown>;
         // The engine's own requests to its app (`app.ping`): answered, or it takes the app for gone.
+        if (m.method === "app.ping") pinged();
         if (typeof m.method === "string" && m.id !== undefined) writer.enqueue(encodeLine({ jsonrpc: "2.0", id: m.id, result: {} }));
         else if (typeof m.id === "number") { pending.get(m.id)?.(m); pending.delete(m.id); }
       }
@@ -160,6 +169,9 @@ const fakeAgent = () => new FakeAgentBackend({ id: "fake-agent", clock: new Syst
 async function boot(): Promise<void> {
   daemon = await startDaemon({
     home, secrets: new FileSecretStore(join(home, "secrets.json")), contractSecrets, agentProvider: null, appPeer: "none",
+    // The runner stands still for seconds at a time while a simulator or an emulator starts, and this harness with it: a real engine's 15 s would end
+    // it, with nobody here to start it again. (That limit is held by packages/core/test/ipc/moss-connections.test.ts; an answer later than it is said.)
+    heartbeatTimeoutMs: 60_000,
     links: {
       binary: BIN, sidecar: { relay: RELAY, n0Lookup: false, bind: `127.0.0.1:${LINK_PORT}` }, handshake: null, publicTime: null,
       mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name: "Studio", os: "linux" },

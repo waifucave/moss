@@ -240,6 +240,8 @@ test("a window that loads anew has the reader where they were, far back too; one
   const words = /question \d+\./.exec(at.textContent!)![0], top = placeOf(words);
   await kept(true);
   await anew();
+  // (However long the new one takes to draw on a busy computer; where it stands then is what counts.)
+  for (let i = 0; i < 200 && rowOf(words) === undefined; i++) await beat();
   await beat();
   expect([words, rowOf(words) !== undefined && placeOf(words)]).toEqual([words, top]);
   await scrollTo(whole());

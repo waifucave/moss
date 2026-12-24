@@ -1,0 +1,21 @@
+diff --git a/crates/review/src/ui/signature.rs b/crates/review/src/ui/signature.rs
+index 5127d33..1ff76fb 100644
+--- a/crates/review/src/ui/signature.rs
++++ b/crates/review/src/ui/signature.rs
+@@ -372,7 +372,15 @@ impl Component for DrawPad<'_> {
+                 );
+             }
+             PadContent::Typed(text) => paint_typed(&cx.ctx, &draw, inner, text.trim(), DataColor::new(ink.egui())),
+-            PadContent::Image(Some(image)) => paint_image(&cx.ctx, &draw, inner, image),
++            PadContent::Image(Some(image)) => {
++                // MOSS: a picture keeps the ink it has on the page, so in the dark it lies on paper: black on the dark
++                // pad could not be seen.
++                if ink.egui().r() > 0x80 {
++                    let paper = PaintShape::Rect(inner, egui::CornerRadius::same(4));
++                    draw.data_fill(&paper, DataColor::new(egui::Color32::WHITE));
++                }
++                paint_image(&cx.ctx, &draw, inner, image);
++            }
+             PadContent::Image(None) => {}
+         }
+     }

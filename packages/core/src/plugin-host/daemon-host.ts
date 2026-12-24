@@ -620,6 +620,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
         throw err;
       }
       processes.set(key, started);
+      log(`[plugin-host] ${key} runs in process ${started.pid ?? "?"}, started for ${pluginId}`);
       if (process === "own") startedFence.set(key, { key: fenceKey(programs, pluginId), programs });
       started.peer.onClose(() => {
         lease?.release();

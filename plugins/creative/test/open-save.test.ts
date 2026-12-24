@@ -34,6 +34,22 @@ describe.each([["vectorcraft", "svg", svgFile], ["pdfcraft", "pdf", pdfFile]] as
     expect(w.ctl.state().target).toBe(A);
   });
 
+  test("Rename… gives the open document's file another name: unsaved changes stay unsaved, and what is saved later is the renamed document", async () => {
+    const w = await world(appId, { [A]: a0, [B]: b0 });
+    await w.tool("CreativeOpen", { path: A, app: appId });
+    w.craft.edit("+kept");
+    await w.editor.refresh();
+    expect(await w.ctl.rename("B")).toBe(false);
+    expect(w.ctl.view.note).toMatchObject({ error: true, text: `Not renamed: there is already a B.${ext} here` });
+    expect(await w.ctl.rename("Renamed")).toBe(true);
+    const now = `home/S/Renamed.${ext}`;
+    expect([w.fs.store.has(A), w.fs.store.get(now)]).toEqual([false, a0]);
+    expect(w.ctl.view).toMatchObject({ name: `Renamed.${ext}`, target: { kind: "path", path: now }, dirty: true });
+    expect((await saveStep(w)).error).toBe(false);
+    expect(new TextDecoder().decode(w.fs.store.get(appId === "vectorcraft" ? OUT : now))).toContain("A-original+kept");
+    expect([w.fs.store.has(A), w.ctl.view.name]).toEqual([false, appId === "vectorcraft" ? w.ctl.view.name : `Renamed.${ext}`]);
+  });
+
   test("an open the editor ignores answers 'not opened' and moves nothing; nothing is written", async () => {
     const w = await world(appId, { [A]: a0, [B]: b0 });
     await w.tool("CreativeOpen", { path: A, app: appId });

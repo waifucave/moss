@@ -15,7 +15,9 @@ public struct NewSessionScreen: View {
     public var body: some View {
         NavigationStack {
             PhoneList {
-                if model.loadFailed {
+                if let note = model.note {
+                    Section { Text(note).accessibilityIdentifier("start-note") }
+                } else if model.loadFailed {
                     Section { UnreachableNotice(onRetry: { Task { await model.load() } }) }
                 } else if model.loading {
                     Section { DaybreakConnecting(loading: "Loading agents", compact: true, retry: { await model.load() }) }
@@ -93,11 +95,15 @@ public struct NewSessionScreen: View {
             .navigationTitle(model.creatingProject ? "New project" : "New session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel).disabled(model.creatingProject && model.starting) }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(model.creatingProject ? "Create" : "Start") {
-                        Task { if let id = await model.start() { onStarted(id) } }
-                    }.disabled(!model.canStart)
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(model.note == nil ? "Cancel" : "Close") { model.noted(); onCancel() }.disabled(model.creatingProject && model.starting)
+                }
+                if model.note == nil {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(model.creatingProject ? "Create" : "Start") {
+                            Task { if let id = await model.start() { onStarted(id) } }
+                        }.disabled(!model.canStart)
+                    }
                 }
             }
             .task {

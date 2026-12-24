@@ -172,6 +172,7 @@ describe("the Routine tool and the engine on the bot side", () => {
     expect(plugin instanceof MethodError && plugin.code).toBe(MOSS_ERR.NOT_THE_USER);
     const { session } = (await methods[M.routineRunNow.name]!({ id: routines[0]!.id }, { caller: theUser })) as { session: string };
     expect(b.host.get(session)!.kind).toBe("side-thread");
+    await flush();
     b.drivers.for(session).end({ text: "Tidied." });
     await flush();
     const runs = (await methods[M.routineRuns.name]!({ id: routines[0]!.id }, { caller: theUser })) as { runs: { outcome: string }[] };

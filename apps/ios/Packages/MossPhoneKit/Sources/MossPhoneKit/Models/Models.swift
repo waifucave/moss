@@ -598,6 +598,12 @@ public struct StartRequest: Hashable, Sendable {
     }
 }
 
+/// Started on an environment that can't be reached now, so it can't be opened yet; `words`: what the person is told.
+public struct StartedElsewhere: Error, Equatable, Sendable {
+    public var session: String
+    public var words: String
+    public init(session: String, words: String) { self.session = session; self.words = words }
+}
 /// An environment said why it didn't do it, in words for the person.
 public struct EnvironmentRefused: Error, Equatable, Sendable {
     public var words: String

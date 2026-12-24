@@ -56,6 +56,8 @@ export interface EditorLike {
   exportAs(kind: ExportKind, o?: { resolution?: string }): Promise<{ name: string; bytes: Uint8Array }>;
   /** The project was stored under `name`: the editor's report is read again and its own file is that. */
   saved(name: string): Promise<void>;
+  /** The document's file has another name now; what is open, and whether it is saved, stays as it is. */
+  renamed(name: string): void;
   /** Takes the shown project as the one the panel's saves are of (after a Save as…). */
   bindActive(): Promise<void>;
   refresh(): Promise<void>;
@@ -641,6 +643,11 @@ export class FilmEditor implements EditorLike {
       const bytes = await this.#produce([file], run, (a) => ((a as { path?: unknown } | null)?.path as string | undefined) ?? at);
       return { name: file, bytes };
     });
+  }
+
+  renamed(name: string): void {
+    this.name = name;
+    this.#tell();
   }
 
   async saved(name: string): Promise<void> {

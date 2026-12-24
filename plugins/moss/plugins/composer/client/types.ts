@@ -278,6 +278,8 @@ export interface ComposerProps {
   /** Its keys as a Mac writes them; the computer it runs on when absent. */
   mac?: boolean;
   autoFocus?: boolean;
+  /** The box's name, under which typing goes on in it while the window loads anew (the SDK's hand-over.ts). */
+  typesOn?: string;
   /** The text box, for its host: where the cursor is. */
   fieldRef?: RefObject<HTMLTextAreaElement | null>;
   /** The `composer.action` spot: draw one button another way, or not at all (null). */

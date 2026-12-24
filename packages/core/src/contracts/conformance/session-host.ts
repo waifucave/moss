@@ -318,6 +318,7 @@ export function runSessionHostConformance(make: SessionHostFactory): void {
 
     test("history pages, subscribers hear records live, watchers hear views", async () => {
       const { host } = setup();
+      await flush();
       const live: SessionRecord[] = [];
       host.subscribe("s_alpha", (r) => live.push(r));
       const views: string[] = [];

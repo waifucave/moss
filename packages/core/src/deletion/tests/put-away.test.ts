@@ -50,6 +50,8 @@ function group(...names: string[]) {
   return { all, on, laptop, of: (n: string) => all.get(n)! };
 }
 const [ONE, TWO] = ["c_aaaa11112222", "c_bbbb11112222"];
+/** Something goes on by itself after the answer, as long as the drive takes: waited for until it is so, ten seconds at most. */
+const until = async (is: () => boolean): Promise<void> => { for (const end = Date.now() + 10_000; !is() && Date.now() < end;) await Bun.sleep(5); };
 
 test("the person's yes takes it off every environment's list, also of one that was off; the others' sessions stay, and it is back once its environment is paired again", async () => {
   const g = group("Studio", "Server", "Tower");
@@ -59,7 +61,7 @@ test("the person's yes takes it off every environment's list, also of one that w
   mkdirSync(outdirPath(home, ONE), { recursive: true });
   writeFileSync(join(outdirPath(home, ONE), "report.md"), "kept");
   expect(await g.of("Studio").methods()["session.delete"]!({ id: ONE, confirm: true }, CLI)).toEqual({ applied: true });
-  await Bun.sleep(20);
+  await until(() => !g.of("Studio").has(ONE) && !g.of("Server").has(ONE));
   expect([...g.all.values()].map((e) => [e.has(ONE), e.has(TWO)])).toEqual([[false, true], [false, true], [true, true]]);
   expect(removed).toEqual([ONE]);
   // Nothing of it is deleted: no file here, and nothing is written down that would keep it from coming again.
@@ -67,7 +69,7 @@ test("the person's yes takes it off every environment's list, also of one that w
   // Tower is on again, and hears it.
   g.on.add("Tower");
   g.of("Server").away.up("Tower");
-  await Bun.sleep(20);
+  await until(() => !g.of("Tower").has(ONE));
   expect(g.of("Tower").has(ONE)).toBe(false);
   // Another one's copy doesn't bring it back, also after a start.
   g.of("Studio").restart();
@@ -110,6 +112,6 @@ test("the card says what happens, with no word of deleting; a project's main ses
   await Bun.sleep(10);
   expect([e.has(ONE), e.has(TWO)]).toEqual([true, true]);
   await e.methods(card(true))["session.delete"]!({ id: ONE }, APP);
-  await Bun.sleep(20);
+  await until(() => !e.has(ONE) && !e.has(TWO));
   expect([e.has(ONE), e.has(TWO)]).toEqual([false, false]);
 });
