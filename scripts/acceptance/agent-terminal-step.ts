@@ -5,6 +5,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import { picture } from "./code-voice-step";
 import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { readPng } from "./ui-steps";
@@ -21,7 +22,7 @@ const PROGRAM = process.platform === "win32"
 const OUTSIDE = "echo outside-the-sandbox";
 
 /** The band the page paints: no colour of MOSS's own, in either look. */
-const BAND = [32, 140, 96] as const;
+export const BAND = [32, 140, 96] as const;
 const PAGE = `<!doctype html><title>The shop</title><body style="margin:0;background:#fff;color:#111;font:16px system-ui"><div style="height:160px;background:rgb(${BAND.join(",")})"></div><div style="padding:24px 40px"><h1>The shop</h1><p>Three lamps and a chair.</p></div></body>`;
 
 interface Tab { id: string; title: string; running: boolean }
@@ -173,9 +174,10 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
   }
 }
 
-/** What a person sees in the page's tab, light and dark: the page itself has its heading, and the colour it paints stands in the panel. The window is
- *  taken by its own capture (`moss-core app screenshot`), which lays the browser's view over the window as it is shown; DevTools' picture of the window
- *  leaves that view out. The pictures go to the log, as `picture`'s. */
+/** What a person sees in the page's tab, light and dark: the page has its heading; the browser's view lies over the panel's frame, shown; and what that
+ *  view has drawn holds the colour the page paints. The view is a layer of its own over the window, so DevTools' picture of the window leaves it out, and in
+ *  a run whose window is drawn offscreen MOSS's own capture (`moss-core app screenshot`) can only say where it lies: the picture is laid together here, the
+ *  view's drawing at the place the app gives it. The pictures go to the log, as `picture`'s. */
 async function pageDrawn(ctx: ExampleCtx, url: string): Promise<string> {
   const { cdp } = ctx;
   const appCli = ctx.appCli ?? fail("this run has no `moss-core app` command");
@@ -189,8 +191,17 @@ async function pageDrawn(ctx: ExampleCtx, url: string): Promise<string> {
   await until("the page's own heading", 30_000, async () => ((await heading()) === "The shop" ? true : undefined), async () => `it says ${JSON.stringify(await heading())}`);
   const frame = async () => {
     for (const d of await treeDocs(cdp)) {
-      const at = await cdp.evaluate(d.session, "(() => { const f = document.querySelector('.cl-browser__frame'); if (!f) return ''; const r = f.getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y, w: r.width, h: r.height, wide: innerWidth, waits: f.querySelector('.cl-browser__placeholder')?.innerText ?? '' }); })()").catch(() => "");
-      if (typeof at === "string" && at !== "") return JSON.parse(at) as { x: number; y: number; w: number; h: number; wide: number; waits: string };
+      const at = await cdp.evaluate(d.session, "(() => { const f = document.querySelector('.cl-browser__frame'); if (!f) return ''; const r = f.getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y, width: r.width, height: r.height, wide: innerWidth, waits: f.querySelector('.cl-browser__placeholder')?.innerText ?? '' }); })()").catch(() => "");
+      if (typeof at === "string" && at !== "") return JSON.parse(at) as Box & { wide: number; waits: string };
+    }
+    return undefined;
+  };
+  /** The drawing of the browser's view: where in the view it stands, and its pixels. */
+  const drawing = async () => {
+    for (const f of await cdp.documents()) {
+      if (!/viewport\.html$/.test(f.url)) continue;
+      const at = await cdp.evaluate(f.session, "(() => { const c = document.getElementById('frame'); if (!c || c.width < 50) return ''; const r = c.getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y, width: r.width, height: r.height, png: c.toDataURL('image/png').slice(22) }); })()").catch(() => "");
+      if (typeof at === "string" && at !== "") { const { png, ...box } = JSON.parse(at) as Box & { png: string }; return { box, png: Buffer.from(png, "base64") }; }
     }
     return undefined;
   };
@@ -199,32 +210,61 @@ async function pageDrawn(ctx: ExampleCtx, url: string): Promise<string> {
     for (const scheme of ctx.setAppearance !== undefined ? (["light", "dark"] as const) : (["light"] as const)) {
       ctx.setAppearance?.(scheme);
       await sleep(1_500);
-      let last = "no picture", png: Buffer | undefined, share = 0;
-      await until(`the page's colour in the panel, ${scheme}`, 40_000, async () => {
+      let last = "nothing read yet";
+      const png = await until(`the page drawn in the panel, ${scheme}`, 40_000, async () => {
         const dir = mkdtempSync(join(ctx.root, "page-shot-"));
         const r = await appCli(["screenshot", "--window", "main", "--out", dir]);
-        const at = await frame();
-        if (r.code !== 0 || at === undefined) { last = `the screenshot ended ${r.code}, the frame ${at === undefined ? "isn't there" : "is"}: ${(r.stdout || r.stderr).replace(/\s+/g, " ").slice(0, 300)}`; return undefined; }
-        png = readFileSync(join(dir, "main.png"));
-        const { rows, width, bpp } = readPng(png), scale = width / at.wide;
-        let seen = 0, all = 0;
-        for (let y = Math.ceil(at.y * scale); y < Math.min(rows.length, (at.y + at.h) * scale - 1); y += 4) {
-          for (let x = Math.ceil(at.x * scale); x < Math.min(width, (at.x + at.w) * scale - 1); x += 4) {
-            all++;
-            // (A display's own profile moves a colour a little.)
-            if (BAND.every((c, i) => Math.abs(rows[y]![x * bpp + i]! - c) <= 40)) seen++;
-          }
-        }
-        share = all === 0 ? 0 : seen / all;
-        last = `${Math.round(share * 1000) / 10}% of the panel's page has it, a frame of ${Math.round(at.w)}x${Math.round(at.h)}${at.waits === "" ? "" : `, which says ${JSON.stringify(at.waits.slice(0, 120))}`}; the capture's views: ${/"views":\s*\[[^\]]*\]/.exec(r.stdout)?.[0].replace(/\s+/g, " ").slice(0, 300) ?? "not said"}`;
-        return share > 0.1 ? true : undefined;
+        const at = await frame(), drew = await drawing();
+        if (r.code !== 0 || at === undefined || drew === undefined) { last = `the screenshot ended ${r.code}, the panel's frame ${at === undefined ? "isn't there" : "is there"}, the browser's view has ${drew === undefined ? "drawn nothing" : "drawn"}`; return undefined; }
+        const views = (JSON.parse(r.stdout.slice(r.stdout.indexOf("{"))) as { windows: { views: { bounds: Box; visible: boolean }[] }[] }).windows[0]?.views ?? [];
+        const view = views.find((v) => v.visible && (["x", "y", "width", "height"] as const).every((k) => Math.abs(v.bounds[k] - at[k]) <= 2));
+        const share = shareOf(drew.png);
+        last = `the browser's view ${view === undefined ? `isn't over the panel's frame (${JSON.stringify(at)}; the views: ${JSON.stringify(views).slice(0, 300)})` : "lies over the panel's frame"}; ${Math.round(share * 1000) / 10}% of its drawing (${Math.round(drew.box.width)}x${Math.round(drew.box.height)}) has the page's colour${at.waits === "" ? "" : `; the panel says ${JSON.stringify(at.waits.slice(0, 120))}`}`;
+        if (view === undefined || at.waits !== "" || share < 0.1) return undefined;
+        shares.push(`${scheme} ${Math.round(share * 100)}%`);
+        return laidOver(readFileSync(join(dir, "main.png")), at.wide, drew.png, { ...drew.box, x: view.bounds.x + drew.box.x, y: view.bounds.y + drew.box.y });
       }, async () => last);
       const name = `agent-page-${scheme}.png`;
-      console.error([`@@BEGIN code-voice ${name} ${png!.length} ${createHash("sha256").update(png!).digest("hex")}`, ...(png!.toString("base64").match(/.{1,3000}/g) ?? []).map((l) => `@@D ${l}`), "", `@@END code-voice ${name}`].join("\n"));
-      shares.push(`${scheme} ${Math.round(share * 100)}%`);
+      console.error([`@@BEGIN code-voice ${name} ${png.length} ${createHash("sha256").update(png).digest("hex")}`, ...(png.toString("base64").match(/.{1,3000}/g) ?? []).map((l) => `@@D ${l}`), "", `@@END code-voice ${name}`].join("\n"));
     }
   } finally {
     ctx.setAppearance?.("system");
   }
-  return `its heading read, its own colour in the window's picture: ${shares.join(", ")}`;
+  return `its heading read; the browser's view over the panel's frame, the page's own colour in what it drew: ${shares.join(", ")}`;
+}
+
+interface Box { x: number; y: number; width: number; height: number }
+
+/** How much of a drawing has the page's band. (A display's own profile moves a colour a little.) */
+export function shareOf(png: Buffer): number {
+  const { rows, width, bpp } = readPng(png);
+  let seen = 0, all = 0;
+  for (let y = 0; y < rows.length; y += 4) for (let x = 0; x < width; x += 4) { all++; if (BAND.every((c, i) => Math.abs(rows[y]![x * bpp + i]! - c) <= 40)) seen++; }
+  return all === 0 ? 0 : seen / all;
+}
+
+/** The window's picture with a drawing over it, at its place in the window (CSS pixels; the window is `wide` across). */
+export function laidOver(window: Buffer, wide: number, top: Buffer, at: Box): Buffer {
+  const under = readPng(window), over = readPng(top), scale = under.width / wide;
+  const rows = under.rows.map((row, y) => {
+    const out = Buffer.alloc(under.width * 3);
+    const oy = Math.floor(((y + 0.5) / scale - at.y) / at.height * over.height);
+    for (let x = 0; x < under.width; x++) {
+      const ox = Math.floor(((x + 0.5) / scale - at.x) / at.width * over.width);
+      const on = oy >= 0 && oy < over.height && ox >= 0 && ox < over.width;
+      (on ? over.rows[oy]! : row).copy(out, x * 3, (on ? ox * over.bpp : x * under.bpp), (on ? ox * over.bpp : x * under.bpp) + 3);
+    }
+    return Buffer.concat([Buffer.from([0]), out]);
+  });
+  const chunk = (kind: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(kind, "latin1"), data]), len = Buffer.alloc(4), crc = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(under.width, 0);
+  head.writeUInt32BE(under.height, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([window.subarray(0, 8), chunk("IHDR", head), chunk("IDAT", deflateSync(Buffer.concat(rows))), chunk("IEND", Buffer.alloc(0))]);
 }
