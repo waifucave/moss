@@ -523,7 +523,12 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
     const log: string[] = [];
     let changed = 0;
     const plugins = new ModelPlugins({ registry, host, home: o.home, clock, log: (l) => log.push(l), changed: () => { changed += 1; }, ...(o.describeLimitMs !== undefined ? { describeLimitMs: o.describeLimitMs } : {}) });
-    return { clock, plugins, log, registry, gates, asked: () => asked, changed: () => changed };
+    return { clock, plugins, log, registry, gates, asked: () => asked, changed: () => changed, state: () => host.status(GOOGLE_PLUGIN).state, wake: () => { void host.ensureStarted(GOOGLE_PLUGIN).catch(() => undefined); } };
+  }
+  /** Until what a plugin's own answer sets off (a rebuild, a moment later) is there. */
+  async function untilSaid(w: { clock: FakeClock }, ok: () => boolean): Promise<void> {
+    for (let i = 0; i < 100 && !ok(); i++) { await new Promise((r) => setTimeout(r, 20)); await advanceAndSettle(w.clock, 10, 10); }
+    expect(ok()).toBe(true);
   }
 
   /** A first start on `home` whose describe answers: its answer is remembered. */
@@ -566,7 +571,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
     }
   });
 
-  test("an ordinary start: the same installed tree is served on its remembered answer before its worker is up; it is still asked, and an unchanged answer moves nothing", async () => {
+  test("an ordinary start: the same installed tree is served on its remembered answer and its plugin isn't started for it; it is asked once it runs, and an unchanged answer moves nothing", async () => {
     const home = tempDir("moss-su2-ordinary-");
     await remembered(home);
     const w = await googleWorld({ home, startMs: 25_000 });
@@ -577,10 +582,17 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
       expect(first.describing).toEqual([]);
       expect(w.plugins.sessionOption({ caller: { kind: "core" } })!.hostAdapters!.map((a) => a.id)).toContain(GOOGLE);
       const key = w.plugins.sessionKey();
-      expect(w.asked()).toBe(1);
       await advanceAndSettle(w.clock, 30_000, 1_000);
       const snap = await settled;
       expect(snap.served.has(GOOGLE)).toBe(true);
+      // Built again (a plugin was added, say), it is left asleep all the same.
+      await w.plugins.refresh();
+      expect([w.asked(), w.state()]).toEqual([0, "idle"]);
+      // A turn on it starts it.
+      w.wake();
+      await advanceAndSettle(w.clock, 30_000, 1_000);
+      await untilSaid(w, () => w.asked() === 1 && !w.plugins.rebuilding);
+      expect(w.plugins.snapshot!.served.has(GOOGLE)).toBe(true);
       expect(w.plugins.sessionKey()).toBe(key);
     } finally {
       w.plugins.stop();
@@ -597,13 +609,17 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
       // A session opened meanwhile is on the plugin's adapter.
       expect(w.plugins.providerKey("google")).toStartWith(`host:${GOOGLE}@`);
       const meanwhile = w.plugins.sessionOption({ caller: { kind: "core" } })!;
+      await advanceAndSettle(w.clock, 1_000, 1_000);
+      await settled;
+      const told = w.changed();
+      w.wake();
       await advanceAndSettle(w.clock, 30_000, 1_000);
-      const snap = await settled;
-      expect(snap.served.has(GOOGLE)).toBe(false);
+      await untilSaid(w, () => w.plugins.snapshot!.served.has(GOOGLE) === false);
+      const snap = w.plugins.snapshot!;
       expect(snap.refused.find((r) => r.pluginId === GOOGLE_PLUGIN)).toMatchObject({ code: "adapter-unavailable", retryable: false });
       expect(snap.refused.find((r) => r.pluginId === GOOGLE_PLUGIN)!.message).toContain("its adapter says it is acme.someone-else");
       // The sessions were told, and the provider's key moved: a session on it is replaced, onto this build's own adapter.
-      expect(w.changed()).toBe(2);
+      expect(w.changed()).toBeGreaterThan(told);
       expect(w.plugins.providerKey("google")).toStartWith(`compiled:${GOOGLE}:`);
       expect(w.plugins.catalog!.providers.find((p) => p.id === "google")?.adapterId).toBe(sdk.providers.find((p) => p.id === "google")!.adapterId);
       expect(w.plugins.providerAdapterFor("google", { caller: { kind: "core" } })).toBeUndefined();
@@ -633,6 +649,8 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
     await remembered(home);
     const w = await googleWorld({ home, startMs: 40_000, describeLimitMs: 10_000 });
     try {
+      // (Something else has just started it, and it is slow to come up: one that isn't at rest is asked.)
+      w.wake();
       const settled = w.plugins.start();
       expect((await w.plugins.whenPublished()).served.has(GOOGLE)).toBe(true);
       await advanceAndSettle(w.clock, 11_000, 1_000);
