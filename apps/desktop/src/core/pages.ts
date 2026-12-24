@@ -283,9 +283,9 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       all = providers;
       show();
     };
-    // The ways in, as one small line under a provider's name: "Sign in", "API key", both, or "No key needed" for a server with none.
+    // The ways in, as one small line under a provider's name: "Sign in", "API key", both, or "No key needed" for a server on this computer.
     const how = (p: ProviderView): string => {
-      if (p.auth.length === 0) return t("welcome.how-none");
+      if (p.auth.length === 0) return p.local !== undefined ? t("welcome.how-none") : "";
       const ways = [p.auth.some((a) => a.method === "core") ? t("welcome.how-account") : undefined, p.auth.some((a) => a.method !== "api-key" && a.method !== "core") ? t("welcome.how-sign-in") : undefined, p.auth.some((a) => a.method === "api-key") ? t("welcome.how-api-key") : undefined];
       return ways.filter((w) => w !== undefined).join(" · ");
     };

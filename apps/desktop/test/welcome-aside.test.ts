@@ -100,7 +100,7 @@ describe("the guide's provider step says when the default model's provider is si
 });
 
 describe("the guide's provider step counts a local server the engine counts (it answers), with no key (2026-11-24)", () => {
-  const OLLAMA: { id: string; name: string; providers: string[]; auth: never[]; local?: { running: boolean; models: number } } = { id: "moss/model-ollama-local", name: "Ollama (local)", providers: ["ollama-local"], auth: [] };
+  const OLLAMA: { id: string; name: string; providers: string[]; auth: never[]; local: { running: boolean; models: number } } = { id: "moss/model-ollama-local", name: "Ollama (local)", providers: ["ollama-local"], auth: [], local: { running: true, models: 2 } };
   const draw = async (setup: Record<string, unknown>) => {
     const host = document.createElement("div");
     host.id = "moss-page";
@@ -142,7 +142,8 @@ describe("the guide's provider rows say how to get in", () => {
       { id: "a", name: "Alpha", auth: [{ index: 0, method: "oauth-pkce", state: "signed-out" }] },
       { id: "b", name: "Beta", auth: [{ index: 0, method: "api-key", state: "signed-out" }] },
       { id: "c", name: "Gamma", auth: [{ index: 0, method: "oauth-pkce", state: "signed-out" }, { index: 1, method: "api-key", state: "signed-out" }] },
-      { id: "d", name: "Delta", auth: [] },
+      { id: "d", name: "Delta", auth: [], local: { running: true, models: 1 } },
+      { id: "e", name: "Epsilon", auth: [] },
     ];
     const host = document.createElement("div");
     host.id = "moss-page";
@@ -154,6 +155,8 @@ describe("the guide's provider rows say how to get in", () => {
     await new Promise(r => setTimeout(r, 20));
     const how = (id: string) => host.querySelector(`[data-moss-how="${id}"]`)?.textContent;
     expect([how("a"), how("b"), how("c"), how("d")]).toEqual(["Sign in", "API key", "Sign in · API key", "No key needed"]);
+    // No way in and no server here: not listed.
+    expect(host.querySelector('[data-moss-open="e"]')).toBeNull();
     host.remove();
   });
 });

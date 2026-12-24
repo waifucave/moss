@@ -11,13 +11,15 @@ export function recommendations<T extends Orderable>(rows: readonly T[]): T[] {
   return [...new Set([...first, ...ordered])].slice(0, first.some(row => providerIdOf(row.id) === "moss-cloud") ? 4 : 3);
 }
 
-export function ProviderChoices<T extends Orderable>({ rows, added, renderRow, repair }: {
+/** Only what a person can use is listed: a provider with a way in, a server on their computer, or one they have already. */
+export function ProviderChoices<T extends Orderable>({ rows: all, added, renderRow, repair }: {
   rows: T[]; added(row: T): boolean; renderRow(row: T, alone: boolean): ReactNode; repair?: string;
 }) {
   const [more, expand] = useState(false);
   const [query, search] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const rows = all.filter(r => r.auth.length > 0 || r.local !== undefined || added(r));
   const featured = recommendations(rows);
   const extra = rows.filter(r => added(r) && !featured.includes(r));
   const visible = more ? orderProviders(rows, query) : featured;

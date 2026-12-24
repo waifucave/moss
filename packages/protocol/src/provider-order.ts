@@ -9,6 +9,8 @@ export interface Orderable {
   id: string;
   name: string;
   auth: readonly { state: string; method?: string }[];
+  /** There for a server on this computer, which needs no way in. */
+  local?: unknown;
 }
 
 /** Searching is offered once the list is long enough to need it. */

@@ -976,7 +976,7 @@ describe("the setup guide (2026-11-20)", () => {
     r.unmount();
   });
 
-  test("a provider row says how it is added: Sign in, API key, both, No key needed, and nothing when it has none", async () => {
+  test("a provider row says how it is added: Sign in, API key, both, No key needed; one with no way in that isn't a local server isn't listed", async () => {
     const row = (pluginId: string, auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string }[], local?: { running: boolean; models: number }) => ({ pluginId, name: pluginId, auth, ...(local !== undefined ? { local } : {}) });
     const r = await withGuide(view({ setup: NOT_SET }), {
       setupProviders: async () => [
@@ -998,9 +998,7 @@ describe("the setup guide (2026-11-20)", () => {
     expect(ways("p/key")).toBe("API key");
     expect(ways("p/both")).toBe("Sign in or API key");
     expect(ways("p/local")).toBe("No key needed");
-    // Nothing to say: no label at all.
-    expect(r.container.querySelector("[data-setup-provider='p/none']")).not.toBeNull();
-    expect(ways("p/none")).toBeNull();
+    expect(r.container.querySelector("[data-setup-provider='p/none']")).toBeNull();
     r.unmount();
   });
 
@@ -1039,7 +1037,7 @@ describe("the setup guide (2026-11-20)", () => {
   });
 
   test("a local server the engine counts (it answers) is added, with no key: Next on; one that doesn't answer is not; one with no model says so (2026-11-24)", async () => {
-    const OLLAMA = { pluginId: "moss/model-ollama-local", name: "Ollama (local)", providers: ["ollama-local"], auth: [] };
+    const OLLAMA = { pluginId: "moss/model-ollama-local", name: "Ollama (local)", providers: ["ollama-local"], auth: [], local: { running: true, models: 2 } };
     // Only Ollama answers: the engine counts it, so the guide does.
     const has = { ...NOT_SET, missing: [] as ("provider" | "model")[], ready: true, providers: ["ollama-local"], local: { "ollama-local": 2 }, default: { model: "ollama-local/qwen3:8b", source: "chosen" as const } };
     const r = await withGuide(view({ setup: NOT_SET }), { setupProviders: async () => [OLLAMA], setup: async () => has });
