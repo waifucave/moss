@@ -8,9 +8,9 @@ A model gets a **path**, never the bytes. The message's text keeps a placeholder
 
 | From | How | Where it lies until it is read |
 |---|---|---|
-| A desktop app, a picture | `session.stageImage`, then `session.send` names the path | The session's own staging folder |
+| A desktop app, a picture | `session.stageImage`, then `session.send` names the path | A folder of the session's own, on the environment that holds it |
 | A desktop app, a file for a coding session on another environment | `session.putFile`, in pieces | A folder of the session's own beside MOSS's home |
-| A phone | `session.stagePicture` and `session.stageFile`, in chunks | For a bot, its scratch folder; for a coding session, `~/.moss-received/<session>/` |
+| A phone | `session.stagePicture` and `session.stageFile`, in chunks | For a bot, `scratch/<bot>/attachments/`; for a coding session, `~/.moss-received/<session>/` |
 
 - A client may name only what it staged itself, for that same session (`bots/staged-images.ts`, `bots/staged-files.ts`).
 - The bytes decide what a picture is, never its name. A program, or anything that starts by being opened, is refused.
@@ -20,7 +20,7 @@ A model gets a **path**, never the bytes. The message's text keeps a placeholder
 
 ## What a reply gives back
 
-A bot or an agent shows a file with its `send_file` tool (`sessions/send-file-tool.ts`) or by naming it in a reply (`sessions/reply-files.ts`). Every open or preview goes through the engine, which checks that the reply really listed that file and that the person's read rules allow it (`sessions/reply-file-door.ts`). Previews are shrunk copies (`sessions/picture-previews.ts`).
+An agent shows a file with its `send_file` tool (`sessions/send-file-tool.ts`). A bot has no such tool: it names the file in its message (`bots/basic-replies.ts`, `sessions/reply-files.ts`). Every open or preview goes through the engine, which checks that the reply really listed that file and that the person's read rules allow it (`sessions/reply-file-door.ts`). Previews are shrunk copies (`sessions/picture-previews.ts`).
 
 ## The older protocol
 

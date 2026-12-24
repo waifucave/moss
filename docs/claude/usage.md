@@ -27,7 +27,7 @@ The engine knows no program by name. A source is an entry of the point `usage.so
 - Sources are called only by an engine on the person's own home. A test has none unless it names them; both test preloads switch them off.
 - Reading happens when someone looks, not all the time. Plans are also read every half hour, and more often while an alarm is set.
 
-How each program is read, with its traps, is at the top of its reader: Codex's running totals, OpenCode's days, Claude Code's `stats-cache.json` for days whose transcripts are gone.
+How each program is read, with its traps, is at the top of its reader: Codex's running totals, OpenCode's days, Claude Code's `stats-cache.json` for days whose transcripts are gone. How this was first built, in much more detail and partly overtaken: [the older page](../archive/old-app/usage.md).
 
 ## The numbers
 

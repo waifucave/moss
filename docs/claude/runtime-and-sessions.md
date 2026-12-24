@@ -20,7 +20,7 @@ The first three are hosted by `sessions/durable-host.ts`: [bots-and-routines.md]
 ## The embedded runtime
 
 - `create.ts`'s `spawnHookFor(mode)` is the only place that decides how a session's runtime starts. It never falls back to a separate program: if the embedded runtime can't be used, the session is refused with `embedded_runtime_unavailable`.
-- The Worker's entry, `packages/cli/src/embedded-worker.ts`, is a second entry of `compile:core`. The compiled binary reaches it by the plain string `"./embedded-worker.ts"`; a `new URL(…)` hangs there. It imports only its own bundle, built from `src/embedded-worker.source.ts` (`packages/cli/test/compile-core.test.ts` holds this).
+- The Worker's entry, `packages/cli/src/embedded-worker.ts`, is a second entry of `compile:core`. The compiled binary reaches it by the plain string `"./embedded-worker.ts"`; a `new URL(…)` hangs there. It imports only its own bundle, built from `packages/cli/src/embedded-worker.source.ts` (`packages/cli/test/compile-core.test.ts` holds this).
 - The runtime, its wrapper and the versions pinned in `runtime-sdk/versions.ts` must agree, at the engine's start and at every session's.
 - A workflow of such a session runs in the engine's own binary as `__runtime-workflow-worker --bridge`, inside the system's sandbox, which is its only boundary.
 
@@ -28,7 +28,7 @@ The first three are hosted by `sessions/durable-host.ts`: [bots-and-routines.md]
 
 - `daemon.stop()` first calls the driver table's `beginShutdown()`: create/resume refuse `daemon_shutting_down`, an opening incarnation refuses just before it would spawn (`spawnRefusal`) — no child outlives the daemon.
 - A `MossSession.end()` landing mid-open makes that open spawn nothing; a send that joined it is refused `session_replaced`, nothing appended; the caller waits only 2 × `MOSS_SESSION_END_GRACE_MS` (120 ms).
-- Every send door retries such a send ONCE on the next driver (`runtime-sdk/session-replaced.ts`'s `withReplacementRetry`: `session.send`, `session.steer`, SendMessage delivery in `agent/session-messaging.ts`). If it still escapes: RPC `ERR.RETRY` (-32007, `data: {code: "session_replaced", retryable: true}`), never `INTERNAL`; SendMessage `unavailable` + `retryable: true`; the TUI notes it and restores the composer text. `test/e2e/spawn-during-stop-e2e.test.ts` pins it.
+- Every send door retries such a send ONCE on the next driver (`runtime-sdk/session-replaced.ts`'s `withReplacementRetry`: `session.send`, `session.steer`, SendMessage delivery in `agent/session-messaging.ts`). If it still escapes: RPC `ERR.RETRY` (-32007, `data: {code: "session_replaced", retryable: true}`), never `INTERNAL`; SendMessage `unavailable` + `retryable: true`; the TUI notes it and restores the composer text. `packages/core/test/e2e/spawn-during-stop-e2e.test.ts` pins it.
 
 ## Two outside programs
 

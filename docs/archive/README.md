@@ -20,6 +20,11 @@ What these describe is still in the tree (`apple/ComputerUse`, `packages/core/sr
 - [computer-use-browsers](old-app/computer-use-browsers.md): the same for browsers, and its extension
 - [headless](old-app/headless.md): its windowless Chromium
 - [live-computer-use-suite](old-app/live-computer-use-suite.md): its suite on a real screen
+- [usage](old-app/usage.md): how the retired app read, priced and showed usage: the sources' rules in detail, and its window
+- [images](old-app/images.md): pictures and files in its composer, its pill and its transcript
+- [dispatch-and-messaging](old-app/dispatch-and-messaging.md): Dispatch, its cards, and the pill's command mode and terminal
+- [protocol-and-remote](old-app/protocol-and-remote.md): its protocol steps and the phone's mirror of a Mac session
+- [runtime-and-sessions](old-app/runtime-and-sessions.md): how it found and started the runtime's program
 - [plugin-cli](release-notes/plugin-cli.md) and [sp3-os-floor](release-notes/sp3-os-floor.md): notes for releases of the older apps
 
 ## Cowork

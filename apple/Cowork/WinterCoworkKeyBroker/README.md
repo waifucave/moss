@@ -116,7 +116,7 @@ unimplemented. No source/policy DB encryption is implied. Do not enable Cowork
 from this fixture or treat the key/storage gate as passed.
 
 The 96-byte profile is selected only as the bounded encryption candidate in
-the independent review.
+[the independent review](../../../docs/research/2026-10-12-cowork-encryption-format-review.md).
 No LUKS volume, header/geometry record binding, guest unlock transport or
 production key-lifetime/migration policy is implemented by this package.
 The draft-informed 1 TiB recommendation has not become a production budget.

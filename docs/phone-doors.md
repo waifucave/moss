@@ -5,13 +5,13 @@ The facts here come from the remote role's list
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
-client taken from the device registry, never from what the phone says). The doors added for phones (PH2, PH3) also ask the registry, at
+client taken from the device registry, never from what the phone says). The doors added for phones in November 2026 also ask the registry, at
 each call, whether this device is still paired, not revoked and holding an answer key (`mayStartSessions`), so a revocation that races a
 call ends it.
 
-## What a phone could already do before PH2 and PH3 (its 47 older calls)
+## What a phone could do from the start (its 47 oldest calls)
 
-These are open to a paired phone today and were not changed by PH2 or PH3:
+These are open to a paired phone today and were not changed by the later doors:
 
 - Answer every card (`card.answer`), including the cards a start from that same phone raises (a start in a new folder, an unsandboxed agent,
   a tool's OK). A card a phone answers is answered with that phone's own answer key, so a stolen phone holds the key that answers it.
@@ -35,7 +35,7 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
 - Rename devices (`device.rename`) and revoke them (`device.revoke`), its own and any other paired device's but this computer's own: a revoke
   from outside the terminal raises a card for it, applied when the card is approved (`devices/rpc.ts`), which the same phone (never another phone), or a computer, can answer.
 
-## What PH2 and PH3 added
+## What was added for phones
 
 - Start a coding session in any folder under this computer's home, with any installed backend (`agent.start`, and the three reads of the
   start sheet). The start raises the same cards the desktop's does, answered on the phone.
@@ -265,7 +265,7 @@ What bounds a lost phone before then, in order:
 
 1. The phone's own lock and the app's lock, which are outside the engine.
 2. The removal above, from any computer's Settings or from another paired phone.
-3. The limits on the doors PH2 and PH3 added: five bots a day, 500 MiB and 200 files a day, four uploads open, nothing executable, no file
+3. The limits on the added doors: five bots a day, 500 MiB and 200 files a day, four uploads open, nothing executable, no file
    outside a folder the engine picks, a name and a model for a bot and never its instructions. A picture, once whole, leaves the sweep's
    ledger (like a picture the desktop stages, it stays in the session's temp folder); only the daily cap bounds the pictures a phone sends
    and no message names. None of these limits bounds messaging, model choice, browser watching or what a bot relays.

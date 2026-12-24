@@ -7,7 +7,7 @@
 1. **The value** goes in `<home>/settings.json` through `settings.ts`, optional, with its default in one reader. A plugin's own setting is declared in its manifest instead.
 2. **The row people see** goes in the one settings list, `settings-list/entries.ts`. The desktop pages, the phones and MOSS's own settings tools all read it from there. `settings-list/who.ts` decides who may change it, and from where.
 3. **Whether it follows the person** to their other computers: `SYNCED_SETTINGS_KEYS` in `settings.ts`. A setting about this computer stays off that list.
-4. **Its words** are for a person who doesn't know the code. `settings-list/chat-reach.test.ts` fails when a control on a page has no way through MOSS's settings tools.
+4. **Its words** are for a person who doesn't know the code. `packages/core/test/settings-list/chat-reach.test.ts` fails when a control on a page has no way through MOSS's settings tools.
 
 **Changing a stored format is hard to undo.** An older engine may read the file after you, on this computer after a step back or on another one that hasn't updated. Add a field, and keep reading the old form. Never change what a field means.
 

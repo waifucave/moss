@@ -60,7 +60,7 @@ scripts/ci/lane rerun       # only the failed jobs, once
 - A push ends the branch's older own runs. Start one with `--keep` to let it go on.
 - A job that fails twice is a fault to find, not one to run again. `lane rerun` refuses a second time.
 
-**When you change which tests run** (`scripts/ci-changes.ts`): an area lists what its tests *read*, not only where its code is. `scripts/ci/test-reads.test.ts` finds a path that a test names but that doesn't start its job. The core's tests are two areas: `core` also starts the macOS jobs, which run only the `*.darwin.test.ts` files and tests marked with the darwin helper (`scripts/platform-tests.ts`); `corelinux` is what only the Linux jobs read. Three topic files here are held to the code by tests: `usage.md`, `release.md` and `settings-and-migrations.md`.
+**When you change which tests run** (`scripts/ci-changes.ts`): an area lists what its tests *read*, not only where its code is. `scripts/ci/test-reads.test.ts` finds a path that a test names but that doesn't start its job. The core's tests are two areas: `core` also starts the macOS jobs, which run only the `*.darwin.test.ts` files and tests marked with the darwin helper (`scripts/platform-tests.ts`); `corelinux` is what only the Linux jobs read. Tests hold `release.md` and `settings-and-migrations.md` here to the code; a change to either, or to `usage.md`, starts the core's Linux tests.
 
 ## Acceptance units
 
