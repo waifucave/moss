@@ -54,6 +54,8 @@ That also turns off [WebFetch](/docs/web-fetch/). Your environment contacts the 
 
 Both apps check MOSS releases on GitHub when they start and every 4 hours, download a new version on their own, and install it when MOSS has nothing running. There is no setting to turn this off. GitHub sees your IP address, and from the files asked for, the version you have.
 
+The small model MOSS runs on your environment comes from MOSS's releases on GitHub too: 1.2 GB, downloaded once, by itself, some minutes after MOSS first starts. GitHub sees your IP address then. You can pause the download or remove the model in Settings, under **Models**.
+
 ## Paired devices
 
 When you pair your environments and phones:

@@ -46,7 +46,7 @@ What it does on its own depends on the level you set for each environment. At th
 
 ## Your model, and what leaves your environment
 
-MOSS comes with a small model of its own. Where your computer can run it, it answers with no account and no internet. For everything else you need an account or an API key with a model provider, or a model running on your own environment. Sign in to a subscription you already have, paste an API key from one of the many providers MOSS knows, or point it at a model server such as Ollama or LM Studio. The [setup guide](/docs/install/#when-you-first-open-moss) asks for one when you first open MOSS.
+MOSS has a small model of its own, which it downloads once, by itself, some minutes after it first starts. From then on, where your environment can run it, it answers with no account and no internet. For everything else you need an account or an API key with a model provider, or a model running on your own environment. Sign in to a subscription you already have, paste an API key from one of the many providers MOSS knows, or point it at a model server such as Ollama or LM Studio. The [setup guide](/docs/install/#when-you-first-open-moss) asks for one when you first open MOSS.
 
 MOSS keeps your conversations, memory, settings and logs in `~/.moss`, on your environment. What leaves it:
 
