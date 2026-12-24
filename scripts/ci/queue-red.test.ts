@@ -116,8 +116,8 @@ describe("the workflows", () => {
     const name = steps[0]!;
     expect([name.name, name["continue-on-error"], name.if!.startsWith("${{ github.event_name == 'merge_group' && ")]).toEqual(["What is red, by name", true, true]);
     const said = bash(name.run, { "agent-adapters": "failure", acceptance: "cancelled", names: "success" }, ["2026-12-24T14:45:10Z cancelled acceptance · plugin-app", "2026-12-24T14:43:00Z failure agent adapters · ubuntu-24.04"]);
-    expect(said.out).toContain("::error title=red in the queue::agent-adapters: agent adapters · ubuntu-24.04\n");
+    expect(said.out).toContain("::error title=red in the queue::agent-adapters. The run's failed jobs, the first one first: agent adapters · ubuntu-24.04\n");
     // A job cut off by its own time limit, before the others were ended for it.
-    expect(bash(name.run, { typecheck: "cancelled", acceptance: "cancelled" }, ["2026-12-24T14:45:10Z cancelled acceptance · plugin-app", "2026-12-24T14:30:00Z cancelled typecheck"]).out).toContain("::error title=red in the queue::cancelled: typecheck\n");
+    expect(bash(name.run, { typecheck: "cancelled", acceptance: "cancelled" }, ["2026-12-24T14:45:10Z cancelled acceptance · plugin-app", "2026-12-24T14:30:00Z cancelled typecheck"]).out).toContain("::error title=red in the queue::a job cut off. The run's failed jobs, the first one first: typecheck\n");
   });
 });

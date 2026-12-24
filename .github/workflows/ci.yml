@@ -4118,8 +4118,8 @@ jobs:
           names="$(sort ended.txt | grep -v '^[^ ]* cancelled ' | cut -d' ' -f3- | paste -sd ';' - | sed 's/;/; /g' || true)"
           # None failed by itself: the first that ended without passing (a job cut off by its own time limit).
           [ -n "$names" ] || names="$(sort ended.txt | head -1 | cut -d' ' -f3-)"
-          echo "::error title=red in the queue::${ids:-cancelled}: ${names:-no list of its jobs}"
-          echo "### Red in the queue: ${ids:-cancelled} (${names:-no list of its jobs})" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=red in the queue::${ids:-a job cut off}. The run's failed jobs, the first one first: ${names:-no list of them}"
+          echo "### Red in the queue: ${ids:-a job cut off} (the run's failed jobs, the first one first: ${names:-no list of them})" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Every job passed, or was not needed
         env:
