@@ -3336,7 +3336,12 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # The simulator tool's own code against a real simulator and a small app built here; its simulator is off again before the desktop starts.
+      - name: The simulator tool on a real simulator
+        run: bun scripts/acceptance/simulator-real.ts
+
       - name: Acceptance · preview-device
+        if: ${{ !cancelled() }}
         run: bun scripts/ci/acceptance-unit.ts preview-device "$RUNNER_TEMP/acceptance-preview-device"
 
       # The unit's evidence again, together, for a reader of the log: its ROW lines (the progress file holds every line the unit printed).
