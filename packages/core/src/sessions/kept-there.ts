@@ -215,8 +215,8 @@ export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptH
   if (phone === true && MOSS_METHODS.get(method)?.roles.includes("remote") !== true) throw new ContractError("refused", phoneLacks(method) ?? "This is done on a computer.");
   if (lives.paired !== undefined) requirePairedPhone(as, (id) => mayStartSessions(o.record?.(id)), lives.paired);
   const run = o.method(method);
-  // (Still starting: as one that can't be reached yet.)
-  if (run === undefined) throw new ContractError("computer_offline", "This environment isn't ready yet. Try again in a moment.");
+  // (Still starting: asked again until it is up, `AnyPlace.ask`; an older one takes it as one that can't be reached yet.)
+  if (run === undefined) throw new ContractError("computer_offline", "This environment isn't ready yet. Try again in a moment.", { reason: "starting" });
   try {
     return await doneOnce(o.host).run(once, async () => run(params, {
       caller: as, ...(device === undefined ? {} : { from: { device, ...(phone === true ? { phone: true as const } : {}) } }),
