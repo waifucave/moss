@@ -111,9 +111,7 @@ val PICTURES = listOf(
     host("settings", code = true),
     Picture("code-project-create", true, FakeLaunch.of(scenario = Scenario.projects).still(), press = "New project"),
     Picture("code-project-finish", true, FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5").still(), press = "finish-project"),
-    Picture("code-tab-canvas", true, FakeLaunch.of(scenario = Scenario.tabBar).still(), path = listOf("tab-Canvas")),
-    Picture("code-tab-environments", true, FakeLaunch.of(scenario = Scenario.tabBar).still(), path = listOf("tab-Environments")),
-    Picture("moss-tab-routines", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(), path = listOf("tab-Routines")),
+    moss("tab-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Routines"),
     code("new-replies-line", FakeLaunch.of(Screen.session, Scenario.newRepliesDone, openID = "c1")),
     code("new-replies-count", FakeLaunch.of(Screen.session, Scenario.newReplies, scrollTo = "c1#2", openID = "c1")),
     code("new-replies-done", FakeLaunch.of(Screen.session, Scenario.newRepliesDone, scrollTo = "c1#2", openID = "c1")),
@@ -596,7 +594,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.mainClock.advanceTimeBy(300)
                 }
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-                "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Canvas", "Environments" -> {
+                "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Routines", "Canvas", "Environments" -> {
                     // The page is there once the environment has answered, which idle doesn't wait for.
                     compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(it).fetchSemanticsNodes().isNotEmpty() }
                     compose.onNodeWithContentDescription(it).performClick()
