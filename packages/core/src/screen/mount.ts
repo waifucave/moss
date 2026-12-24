@@ -10,7 +10,9 @@ import { screenMethodHandlers, type ScreenMethodOptions } from "./methods";
 import { ScreenRemote, type ScreenRemoteOptions } from "./remote";
 import { screenRemoteHandlers } from "./remote-methods";
 
-export interface MountScreenOptions extends Omit<ScreenHostOptions, "helper"> {
+export interface MountScreenOptions extends Omit<ScreenHostOptions, "helper" | "watched"> {
+  /** A live screen is watched here now, or none any more: this computer's own by somebody, or another's in a window of this one. */
+  live?(on: boolean): void;
   /** The helper this computer has (`screenHelperFor`), or why it has none. */
   helper?: ScreenHelperChoice;
   transport: ScreenHostOptions["transport"] & { onStream: (label: string, fn: (stream: LinkStream, meta: unknown, from: string) => void) => () => void };
@@ -33,12 +35,14 @@ export interface MountedScreen {
 }
 
 export function mountScreen(o: MountScreenOptions): MountedScreen {
-  const { helper, transport, deviceOf, away, self, relayed, remote: remoteOpts, ...rest } = o;
+  const { live, helper, transport, deviceOf, away, self, relayed, remote: remoteOpts, ...rest } = o;
   const start = helper ?? screenHelperFor();
   const copy = "unavailable" in start ? undefined : start.copy;
-  const host = new ScreenHost({ ...rest, transport, helper: start });
+  const counts = { here: 0, there: 0 };
+  const watched = (side: keyof typeof counts) => (n: number) => { counts[side] = n; live?.(counts.here + counts.there > 0); };
+  const host = new ScreenHost({ ...rest, watched: watched("here"), transport, helper: start });
   const offStream = transport.onStream(SCREEN_CONTROL_LABEL, (stream, meta, from) => host.attachControl(stream, meta, from));
-  const remote = remoteOpts === undefined ? undefined : new ScreenRemote({ transport, ...(copy !== undefined ? { copy } : {}), deviceOf: remoteOpts.deviceOf, call: remoteOpts.call, ...(remoteOpts.attachMs !== undefined ? { attachMs: remoteOpts.attachMs } : {}), ...(o.log !== undefined ? { log: o.log } : {}) });
+  const remote = remoteOpts === undefined ? undefined : new ScreenRemote({ transport, watched: watched("there"), ...(copy !== undefined ? { copy } : {}), deviceOf: remoteOpts.deviceOf, call: remoteOpts.call, ...(remoteOpts.attachMs !== undefined ? { attachMs: remoteOpts.attachMs } : {}), ...(o.log !== undefined ? { log: o.log } : {}) });
   return {
     host,
     handlers: screenMethodHandlers({ host, ...(away !== undefined ? { away } : {}), ...(deviceOf !== undefined ? { deviceOf } : {}), ...(self !== undefined ? { self } : {}), ...(relayed !== undefined ? { relayed } : {}) }),

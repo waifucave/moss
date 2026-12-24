@@ -424,6 +424,7 @@ describe("the Plugins page: what is installed", () => {
   test("a state's own word is said once", () => {
     expect(stateText("stopped", "Stopped after three crashes in two minutes")).toBe("Stopped after three crashes in two minutes");
     expect(stateText("stopped", "plugin stopped: it crashed three times")).toBe("Stopped: it crashed three times");
+    expect(stateText("stopped", "crashed 3 times in 10 minutes: its program didn't start within 30 seconds")).toBe("Stopped: crashed 3 times in 10 minutes: its program didn't start within 30 seconds");
     expect(stateText("found", "waiting for your OK")).toBe("Waiting for your OK");
   });
 

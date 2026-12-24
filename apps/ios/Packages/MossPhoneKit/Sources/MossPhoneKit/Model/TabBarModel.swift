@@ -118,7 +118,7 @@ public final class TabBarModel {
     // MARK: What is on the bar
 
     /// The sessions the bar may hold: not archived, not a bot's thread, not a child.
-    private var eligible: [SessionRow] { sessions.rows.filter { $0.archived != true && $0.bot == nil && $0.parent == nil } }
+    private var eligible: [SessionRow] { sessions.rows.filter { $0.archived != true && $0.isListed } }
 
     /// Fixed destination tabs only follow the conversation open in Home.
     @ObservationIgnored var fixedDestinations = false

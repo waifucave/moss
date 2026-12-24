@@ -347,7 +347,13 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     [AGENTS_METHODS.agentListOutside.name]: async (raw, ctx) => {
       if (ctx.caller.kind !== "user" || ctx.caller.client !== "app") throw new ContractError("refused", "List saved sessions in MOSS Code.");
       const { backend } = parse(AGENTS_METHODS.agentListOutside, raw);
-      return { sessions: await o.manager.listOutside(backend) };
+      if (backend !== undefined) return { sessions: await o.manager.listOutside(backend) };
+      // Those installed here, each on its own: one that can't be asked keeps nothing back of the others.
+      const all = o.manager.outsideBackends(), here = await Promise.all(all.map((b) => b.detect().then((d) => d.installed, () => false)));
+      const asked = all.filter((_, n) => here[n]);
+      const got = await Promise.allSettled(asked.map((b) => o.manager.listOutside(b.id)));
+      const failed = asked.filter((_, n) => got[n]!.status === "rejected").map((b) => b.id);
+      return { sessions: got.flatMap((g, n) => (g.status === "fulfilled" ? g.value.map((row) => ({ ...row, backend: asked[n]!.id })) : [])), ...(failed.length > 0 ? { failed } : {}) };
     },
     [AGENTS_METHODS.agentAdoptOutside.name]: async (raw, ctx) => {
       if (ctx.caller.kind !== "user" || ctx.caller.client !== "app") throw new ContractError("refused", "Open saved sessions in MOSS Code.");

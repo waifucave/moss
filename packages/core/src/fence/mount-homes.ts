@@ -32,9 +32,11 @@ let others: readonly string[] = [];
 /** The other MOSS homes on this account whose live folders this engine's profiles deny too (the security review: a
  *  development and a release install on one account, each one's bots at accept edits writing the user's home): the two
  *  profiles' default homes always (`defaultMossHomeSpellings`: as the disk resolves them, and as written), and every home whose engine recorded a start since boot
- *  (`engine-records.ts`), set at this engine's start. */
-export function setOtherMossHomes(homes: readonly string[]): void {
-  others = [...new Set(homes)];
+ *  (`engine-records.ts`), set at this engine's start. Hands back how to let them go, for its stop: a test process outlives the engines it
+ *  starts, and what is drawn there later isn't theirs. It leaves what another engine set since. */
+export function setOtherMossHomes(homes: readonly string[]): () => void {
+  const set = others = [...new Set(homes)];
+  return () => { if (others === set) others = []; };
 }
 
 /** The most MOSS homes whose live folders a profile denies (its own and the two defaults always among them): each adds

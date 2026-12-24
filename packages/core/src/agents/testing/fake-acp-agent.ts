@@ -92,6 +92,8 @@ export interface FakeAcpConfig {
   commands?: { name: string; description: string; input?: { hint: string } | null }[];
   /** Its saved sessions can't be opened now (another program holds them, or it can't find them). */
   cantReopen?: true;
+  /** It can't begin a session. */
+  cantBegin?: true;
   /** It takes no pictures in a prompt, as MOSS's own agent doesn't. */
   noPictures?: true;
   /** Variables every MCP server it starts gets, whatever its quirks pass on. A run on a test-marked core gives the
@@ -244,6 +246,7 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
       return cfg.outsidePages?.[cursor] ?? { sessions: [] };
     }
     case "session/new": {
+      if (cfg.cantBegin === true) throw new RpcError(-32603, "fake agent: no session can begin");
       if (cfg.signedIn === false) throw new RpcError(q.auth.requiredError.code ?? -32603, "Authentication required. Run 'cursor-agent login' first.");
       sessionId = `fake-session-${cfg.ownIds === true ? `${process.pid}-` : ""}${++sessionSeq}`;
       report({ type: "session", how: "new", sessionId, meta: params["_meta"] ?? null, servers: names(params["mcpServers"]), cwd: params["cwd"] ?? null, ...(params["additionalDirectories"] === undefined ? {} : { folders: params["additionalDirectories"] }) });

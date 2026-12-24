@@ -7,6 +7,8 @@ import { SecretName } from "@waifucave/moss-protocol";
 import { confirmChange, wisher, type SettingsTools } from "./bot-tools";
 import { changePolicy } from "./change-policy";
 import type { FencedRunResult } from "../fence/spawn";
+import { nameInLine } from "../approvals/title-name";
+import { verbs } from "../approvals/verbs";
 
 const name = SecretName;
 const fields = z.strictObject({
@@ -97,7 +99,9 @@ export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse):
             effect: shell ? "execute" : "fetch", contained: shell,
             fields: { title: { type: "text", text: shell ? "Run a command with a saved secret?" : "Send a saved secret to this address?" },
               detail: { type: "rows", rows: [{ label: "Secret", value: n }] }, command: { type: "code", code: shell ? p.command! : p.url! } },
-            words: { act: shell ? "run a command with a saved secret" : "send a saved secret to a web address", said: ["title"], labels: { detail: "Which secret", ...(shell ? {} : { command: "Address" }) } },
+            words: { act: shell ? "run a command with a saved secret" : "send a saved secret to a web address", said: ["title"], labels: { detail: "Which secret", ...(shell ? {} : { command: "Address" }) },
+              title: shell ? "Use a saved secret?" : "Send a saved secret?", does: shell ? `run this command with ${nameInLine(n) === undefined ? "a saved secret" : `your secret ${n}`}` : `send ${nameInLine(n) === undefined ? "a saved secret" : `your secret ${n}`} to this address`, acts: nameInLine(n) === undefined ? ["detail"] : [] },
+            ...(shell ? {} : { options: verbs("Send", "Don't send") }),
           }, signal);
           if (!allowed) return failed;
         }

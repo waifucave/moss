@@ -169,6 +169,8 @@ export interface DaemonPluginHost {
   readonly triggers: {
     arm(type: string, routine: string, fields: Record<string, unknown>): Promise<void>;
     disarm(type: string, routine: string): Promise<void>;
+    /** An enabled routine here uses a type the core keeps itself (a schedule, a webhook), or no longer does: nothing is armed through its plugin. */
+    uses(type: string, routine: string, on: boolean): void;
   };
   /** The plugins' pinned downloads (`downloads.*`, the manifest's `downloads`): what the app's views name to serve. */
   readonly downloads: PluginDownloads;
@@ -836,6 +838,9 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   /** The tree each plugin the crash rules stopped was on: a different one, applied, starts it again. */
   const crashedOn = new Map<string, string | undefined>();
   const offHost = host.watch((s) => {
+    // The Plugins page reads it again: it says that the plugin stopped and why (`registry-methods.ts`), or that it runs again.
+    const stops = s.state === "stopped" && isCrashStop(s.reason), r = o.registry.get(s.pluginId);
+    if (r !== undefined && stops !== crashedOn.has(s.pluginId)) o.emit?.({ type: "plugin_changed", id: r.id, state: r.state, enabled: r.enabled });
     if (s.state === "running") startedFrom.set(s.pluginId, o.registry.get(s.pluginId)?.treeHash);
     if (s.state === "stopped" && isCrashStop(s.reason)) crashedOn.set(s.pluginId, o.registry.get(s.pluginId)?.treeHash);
     else if (s.state !== "stopped") crashedOn.delete(s.pluginId);
@@ -896,13 +901,16 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   // computers the user ticks, where a new plugin starts ticked on the computer it was added on. Ticking others waits for
   // the synced plugin list between the user's computers (parked), so `chosen` is the computer it was added on: this one.
   // One stopped (by the user, or the crash rules) stays stopped; one waiting out a crash's delay restarts on its own.
+  // One that adds a routine's trigger starts at once too where an enabled routine uses its type, and only there.
+  // What the routine engine wants armed (§7), by type and routine, with the fields; and who uses the types it keeps itself.
+  const wanted = new Map<string, Map<string, Record<string, unknown>>>(), used = new Map<string, Set<string>>();
+  const routineUses = (pluginId: string): boolean =>
+    (o.registry.get(pluginId)?.manifest?.contributes?.triggers ?? []).some(({ type }) => (wanted.get(type)?.size ?? 0) > 0 || (used.get(type)?.size ?? 0) > 0);
   let main: MainHere | undefined | "later" = o.main;
   let offMain: (() => void) | undefined;
   const startsHere = (pluginId: string): boolean => {
-    const m = o.registry.get(pluginId)?.manifest;
-    // Triggers start at once on each computer (§5.2's table), whatever `host.start` says.
-    if ((m?.contributes?.triggers?.length ?? 0) > 0) return true;
-    const start = m?.host?.start;
+    if (routineUses(pluginId)) return true;
+    const start = o.registry.get(pluginId)?.manifest?.host?.start;
     if (start === undefined) return false;
     if (start !== "main") return true;
     return main === undefined || (main !== "later" && main.runsHere());
@@ -910,7 +918,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   const startDue = (pluginId: string): void => {
     if (closed || !startsHere(pluginId) || hostedRecordOf(o.registry, o.home, pluginId, o.bundledDigests) === undefined) return;
     if (host.status(pluginId).state !== "idle") return;
-    log(`[plugin-host] ${pluginId}: its host.start says it starts here at once`);
+    log(`[plugin-host] ${pluginId}: ${routineUses(pluginId) ? "a routine here uses its trigger, so it starts" : "its host.start says it starts here at once"}`);
     const start = () => host.ensureStarted(pluginId);
     void (o.starts === undefined ? start() : o.starts.run(`service:${pluginId}`, START_RANK.service, start, pluginId)).catch((err: unknown) => log(`[plugin-host] ${pluginId}: ${(err as Error).message}`));
   };
@@ -941,9 +949,8 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   };
   followMain(main);
 
-  // Routine triggers (§7): what the routine engine wants armed, by type and routine, with the fields. A plugin's worker
-  // keeps what it was armed with only while it runs, so each start of a trigger's host half arms its routines again.
-  const wanted = new Map<string, Map<string, Record<string, unknown>>>();
+  // Routine triggers (§7), from `wanted`: a plugin's worker keeps what it was armed with only while it runs, so each start
+  // of a trigger's host half arms its routines again.
   const triggerOf = (type: string): { pluginId: string; handler: string } | undefined => {
     const c = o.registry.entries("triggers").find((e) => e.state === "active" && (e.entryId === type || (e.value as { type?: unknown }).type === type));
     const handler = (c?.value as { handler?: unknown } | undefined)?.handler;
@@ -983,6 +990,13 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       wanted.get(type)?.delete(routine);
       const t = triggerOf(type);
       if (t !== undefined && host.status(t.pluginId).state === "running") await callTrigger(t, "disarm", { routine, type });
+    },
+    uses(type, routine, on) {
+      if (!on) return void used.get(type)?.delete(routine);
+      used.set(type, (used.get(type) ?? new Set()).add(routine));
+      // (One no plugin here adds yet starts with that plugin.)
+      const t = triggerOf(type);
+      if (t !== undefined) startDue(t.pluginId);
     },
   };
 
