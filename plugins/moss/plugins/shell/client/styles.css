@@ -28,6 +28,8 @@
   --cl-tab-hover-max: 320px;
   /* This window's one line, a step stronger than the theme's: the theme's own stays as it is for every other window. */
   --moss-color-hairline: var(--moss-plugin-moss-line);
+  /* And its one quiet grey: in light a step darker than the theme's. */
+  --moss-color-text-muted: var(--moss-plugin-moss-quiet);
 }
 
 .cl-window[data-panel="open"] {
@@ -46,10 +48,10 @@
   background: var(--moss-plugin-moss-sidebar-solid);
 }
 
-/* Quiet words on glass stand on whatever desktop shows through: a step nearer the text's colour, so they read at 4.5:1 over a red and a bright
-   one in both schemes (measured in a real window: apps/desktop/scripts/glass-probe.ts). */
+/* Quiet words on glass stand on whatever desktop shows through: a little nearer the text's colour, as in the reference, and as far as it takes to
+   read at 4.5:1 over a red and a bright one in both schemes (measured in a real window: apps/desktop/scripts/glass-probe.ts). */
 .cl-window[data-translucent] {
-  --cl-quiet-on-glass: color-mix(in srgb, var(--moss-color-text-muted) 72%, var(--moss-color-text));
+  --cl-quiet-on-glass: color-mix(in srgb, var(--moss-color-text-muted) 90%, var(--moss-color-text));
 }
 
 .cl-window[data-translucent] .cl-window__sidebar {
@@ -85,9 +87,9 @@
   align-items: center;
   gap: var(--moss-space-s);
   height: var(--moss-plugin-moss-bar-height);
-  /* The bar's content row stands 1px higher than its middle (2px below it): the window's own top edge sits above the bar, so the tab's shape
-     is centred between the window's visible top and the bar's bottom line. The bar's height and its line stay. */
-  padding: 0 var(--moss-space-s) 2px 14px;
+  /* One middle line for the whole first row, 22 from the window's top: the window's own buttons, the sidebar's half, the tabs, the signs at the
+     end and the panel's row. It is the middle of the 44 over the bar's line. */
+  padding: 0 var(--moss-space-s) 0 14px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   overflow: hidden;
   /* Frosted: what scrolls beneath comes through blurred, at about a seventh of its strength. One blur under one tint; the stock second
@@ -646,18 +648,22 @@ button.cl-tab--start[data-selected] {
   display: none;
 }
 
-/* This window's tabs, the sessions' and the panel's alike, measured from the owner's reference of 2026-12-22: corners of 8, and 31 high where the
-   reference has 32 (in a bar of 45 a tab of 32 can't have the same room above and below). The open one has a quiet ground, a rim of one line and
+/* This window's tabs, the sessions' and the panel's alike, measured from the owner's reference: corners of 8 and 32 high, 6 over and 6 under them in
+   the 44 over the bar's line. The open one has a quiet ground, a rim of one line and
    its close mark; the others are an icon and a name, with nothing between them. MOSS's window draws its own tabs from the rules above, so all of
    this hangs on `.cl-window`, as do the corners its Settings share. */
 .cl-window {
   --moss-control-tab-radius: var(--moss-radius-medium);
-  /* A window over the window is a step rounder than what lies in it; a button or a part of a row of choices has the fields' corner. */
+  --moss-control-tab-height: 32px;
+  /* A window over the window is a step rounder than what lies in it; a button has the fields' corner, and one of 24 high (what stands
+     in a line of small words) a step less. */
   --cl-over-radius: calc(var(--moss-radius-large) + 4px);
-  --cl-button-radius: calc(var(--moss-radius-medium) - 1px);
-  /* Read again from his pictures of 2026-12-23, by drawing corners at their scale over his: the box 16, a menu and a card 14, the row marked in
-     a question 11, a button 7; a bubble, a code block and a task stay 12, a row and a tab 8. */
-  --moss-composer-radius: calc(var(--moss-radius-large) + 4px);
+  --cl-button-radius: var(--moss-radius-medium);
+  --cl-small-button-radius: var(--moss-radius-small);
+  /* Read from his pictures by fitting a drawn corner to the pixels (2026-12-24; our own reads as its style says): the box, a menu and a card 14 (in
+     light the box's rim lies outside it, so its outer edge is 15), the row marked in a question 11, a button 8, a small one 6; a bubble, a code
+     block and a task 12, a row and a tab 8. */
+  --moss-composer-radius: calc(var(--moss-radius-large) + 2px);
   --cl-menu-radius: calc(var(--moss-radius-large) + 2px);
   --cl-option-radius: calc(var(--moss-radius-large) - 1px);
   /* Under the box in light: soft all round, strongest below. In dark there is none. */
@@ -706,6 +712,7 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-window .cl-tab__close {
+  margin: 0 6px 0 3px;
   color: inherit;
 }
 
@@ -720,8 +727,21 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-window .cl-tab__close > svg.cl-tab__icon {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
+}
+
+/* The signs at the end of the first row, the panel's among them, are as strong as the words; the two halves of a window are drawn a little larger, so
+   beside the others they weigh the same. */
+.cl-window .cl-panel-toggle,
+.cl-window .cl-panel-tabs__new,
+.cl-window .cl-panel-tabs__expand:not(:disabled) {
+  color: var(--moss-color-text);
+}
+
+.cl-window .cl-panel-toggle > svg:is([data-moss-icon="panel"], [data-moss-icon="show-panel"]) {
+  width: 19.5px;
+  height: 19.5px;
 }
 
 .cl-window .cl-tab__dot[data-status="running"] {
@@ -1850,8 +1870,8 @@ button.cl-tab--start[data-selected] {
 
 .cl-window__places {
   position: absolute;
-  top: calc((var(--moss-plugin-moss-bar-height) - 2px - 28px) / 2);
-  left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 30px);
+  top: calc((var(--moss-plugin-moss-bar-height) - 1px - 28px) / 2);
+  left: calc(max(var(--moss-space-s), var(--cl-safe-left, 0px) + 4px) + 28px);
   z-index: 3;
   display: flex;
   -webkit-app-region: no-drag;
@@ -1877,14 +1897,15 @@ button.cl-tab--start[data-selected] {
 
 /* Nowhere to go that way. */
 .cl-window__place:disabled {
-  color: color-mix(in srgb, var(--moss-color-text) 26%, transparent);
+  color: color-mix(in srgb, var(--moss-color-text) 50%, transparent);
   cursor: default;
 }
 
 .cl-window__reveal {
   position: absolute;
-  top: calc((var(--moss-plugin-moss-bar-height) - 2px - 28px) / 2);
-  left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s));
+  top: calc((var(--moss-plugin-moss-bar-height) - 1px - 28px) / 2);
+  /* Where the sidebar's own button stands while it is shown. */
+  left: max(var(--moss-space-s), var(--cl-safe-left, 0px) + 4px);
   z-index: 3;
   display: inline-flex;
   align-items: center;
@@ -1911,7 +1932,7 @@ button.cl-tab--start[data-selected] {
 
 .cl-bell__button {
   position: absolute;
-  top: 8.5px;
+  top: 8px;
   left: calc(var(--cl-safe-left, 0px) + 90px);
   z-index: 3;
   display: grid;

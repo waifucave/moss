@@ -76,6 +76,33 @@ describe("as in the owner's pictures", () => {
   });
 });
 
+describe("the sidebar's places, as measured in the look reference (points)", () => {
+  const rules = parseCss(css);
+  const decl = (selector: string, property: string) => rules.find((r) => r.context.length === 0 && r.prelude.split(",").map((x) => x.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
+
+  test("a row's words stand in its middle: its line is a whole number of points", () => {
+    const line = Number.parseFloat(decl(".cl-sidebar__row", "line-height")!), row = Number.parseFloat(decl(".cl-sidebar__row", "min-height")!);
+    expect([line, row, Number.isInteger((row - line) / 2)]).toEqual([18, 32, true]);
+  });
+
+  test("an action's sign stands a point further out, its words where they were; a row's dots end 16 from the sidebar's edge", () => {
+    expect(decl(".cl-sidebar__action > svg", "margin")).toBe("0 1px 0 -1px");
+    expect([decl(".cl-sidebar__agent > .cl-sidebar__close", "margin-right"), decl(".cl-sidebar__close", "width")]).toEqual(["4px", "24px"]);
+  });
+
+  test("both halves of the switch are drawn in the words' colour, and an arrow with nowhere to go at half of it", () => {
+    expect(decl(".cl-sidebar__switch-option", "color")).toBe("var(--moss-color-text)");
+    expect(decl(".cl-sidebar__places > .cl-sidebar__icon-button:disabled", "color")).toBe("color-mix(in srgb, var(--moss-color-text) 50%, transparent)");
+  });
+
+  test("the foot is 44 under its line, and the plan's ring is 14 across", () => {
+    expect([decl(".cl-sidebar__footer", "height"), decl(".cl-sidebar__footer", "border-top")]).toEqual(["45px", "1px solid var(--moss-color-hairline)"]);
+    const ring = readFileSync(join(import.meta.dir, "../client/AccountMenu.tsx"), "utf8");
+    const r = [...ring.matchAll(/<circle [^>]* r="([\d.]+)"/g)].map((m) => Number(m[1]));
+    expect(r.map((x) => 2 * x + Number.parseFloat(decl(".cl-sidebar__plan circle", "stroke-width")!))).toEqual([14, 14]);
+  });
+});
+
 describe("the account row keeps the gear in view", () => {
   test("this environment's name takes the room left, gives way first and fades; the gear keeps its size", () => {
     const rules = parseCss(css);

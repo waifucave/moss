@@ -42,14 +42,18 @@
   flex: none;
   align-items: center;
   align-self: stretch;
+  box-sizing: border-box;
   height: var(--moss-plugin-moss-bar-height);
+  /* The bar beside it keeps its last pixel for its line: both rows have one middle. */
+  padding-bottom: 1px;
   container: cl-sidebar-top / inline-size;
   -webkit-app-region: drag;
 }
 
 .cl-sidebar__controls {
   flex: none;
-  width: max(0px, calc(var(--cl-safe-left, 80px) - var(--moss-space-s)));
+  /* 4 more where there are such controls: the sidebar's button and the two after it stand 28 apart from there. */
+  width: max(0px, calc(var(--cl-safe-left, 80px) - var(--moss-space-s) + min(4px, var(--cl-safe-left, 80px))));
 }
 
 .cl-sidebar__brand {
@@ -80,18 +84,18 @@
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
-  color: var(--moss-color-text-muted);
+  color: var(--moss-color-text);
   cursor: pointer;
 }
 
-.cl-sidebar__switch-option:hover {
-  color: var(--moss-color-text);
+/* Drawn at 20, with the pen of the signs beside them. */
+.cl-sidebar__switch-option [data-moss-icon] path {
+  stroke-width: 1.45;
 }
 
 .cl-sidebar__switch-option[aria-pressed="true"] {
   background: light-dark(var(--moss-color-surface), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
   box-shadow: inset 0 0 0 1px light-dark(var(--moss-color-hairline), transparent);
-  color: var(--moss-color-text);
 }
 
 /* The other side has something that waits for the person: a dot at the icon's corner. */
@@ -124,8 +128,16 @@
   border-radius: var(--moss-radius-medium);
   background: transparent;
   color: var(--moss-color-text);
+  /* A whole number: with half a point left over the words stand half a point under the row's middle. */
+  line-height: 18px;
   text-align: left;
   cursor: pointer;
+}
+
+/* An action's sign stands over the headings' and names' edge, its words where they were. */
+.cl-sidebar__action > svg {
+  flex: none;
+  margin: 0 1px 0 -1px;
 }
 
 .cl-sidebar__row:hover {
@@ -179,12 +191,11 @@
 .cl-sidebar__places {
   display: inline-flex;
   flex: none;
-  margin-left: 2px;
 }
 
 .cl-sidebar__places > .cl-sidebar__icon-button:disabled {
   background: transparent;
-  color: color-mix(in srgb, var(--moss-color-text) 26%, transparent);
+  color: color-mix(in srgb, var(--moss-color-text) 50%, transparent);
   cursor: default;
 }
 
@@ -523,7 +534,7 @@
 .cl-sidebar__agent > .cl-sidebar__close {
   grid-row: 1;
   z-index: 1;
-  margin-right: 5px;
+  margin-right: 4px;
 }
 
 .cl-sidebar__agent > .cl-sidebar__close:nth-last-child(1) { grid-column: 3; }
@@ -804,7 +815,7 @@
   display: inline-flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
   min-height: 32px;
   padding: 0 10px;
@@ -921,7 +932,7 @@
   align-items: center;
   align-self: stretch;
   gap: var(--moss-space-xs);
-  height: 44px;
+  height: 45px;
   margin: 0 calc(-1 * var(--moss-space-s));
   padding: 0 var(--moss-space-s);
   border-top: 1px solid var(--moss-color-hairline);
@@ -975,11 +986,11 @@
   white-space: nowrap;
 }
 
-/* What is used of the plan: a ring of 13 that fills, in the attention colour near its end. */
+/* What is used of the plan: a ring of 14 that fills, in the attention colour near its end. */
 .cl-sidebar__plan circle {
   fill: none;
   stroke: color-mix(in srgb, var(--moss-color-text) 22%, transparent);
-  stroke-width: 2.5;
+  stroke-width: 2;
 }
 
 .cl-sidebar__plan .cl-sidebar__plan-part {

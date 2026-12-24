@@ -333,7 +333,7 @@ button.cl-session__row[aria-current="true"] {
   margin-left: auto;
   padding: 0 10px;
   border: none;
-  border-radius: var(--cl-button-radius, var(--moss-radius-medium));
+  border-radius: var(--cl-small-button-radius, var(--moss-radius-small));
   background: var(--moss-color-selected);
   color: var(--moss-color-text);
   cursor: pointer;
@@ -352,7 +352,7 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-session__create > .cl-session__button {
   margin: 0;
-  border-radius: var(--cl-button-radius, var(--moss-radius-medium)) 0 0 var(--cl-button-radius, var(--moss-radius-medium));
+  border-radius: var(--cl-small-button-radius, var(--moss-radius-small)) 0 0 var(--cl-small-button-radius, var(--moss-radius-small));
 }
 
 .cl-session__create > .cl-session__button--arrow {
@@ -361,7 +361,7 @@ button.cl-session__row[aria-current="true"] {
   justify-content: center;
   width: 26px;
   padding: 0;
-  border-radius: 0 var(--cl-button-radius, var(--moss-radius-medium)) var(--cl-button-radius, var(--moss-radius-medium)) 0;
+  border-radius: 0 var(--cl-small-button-radius, var(--moss-radius-small)) var(--cl-small-button-radius, var(--moss-radius-small)) 0;
 }
 
 /* A menu hangs under the button at its row's end. */

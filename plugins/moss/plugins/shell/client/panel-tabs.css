@@ -15,8 +15,8 @@
   align-items: center;
   gap: 2px;
   height: var(--moss-plugin-moss-bar-height);
-  /* The panel's row and the window's bar read as one line: the same height, the same 2px lift of the content row (styles.css,
-     .cl-window__bar) and the same ground. */
+  /* The panel's row and the window's bar read as one line: the same height, the same ground
+     and, in MOSS Code's window, the same middle. */
   padding: 0 var(--moss-space-s) 2px;
   overflow-x: auto;
   /* What is brought into view (a tab the keyboard reaches) stands clear of + and the signs, which lie over the row's end. */
@@ -24,6 +24,11 @@
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   background: var(--moss-plugin-moss-bar-tint);
   scrollbar-width: none;
+}
+
+/* This window's bar has its content in the middle of the 44 over its line (styles.css, .cl-window__bar): so has the panel's row. */
+.cl-window .cl-panel-tabs {
+  padding-bottom: 0;
 }
 
 /* With the panel open its row is the one beside the window's own buttons (Windows and Linux). */

@@ -72,8 +72,11 @@
   flex-direction: column;
   gap: var(--moss-space-s);
   padding: 7px;
-  border: 1px solid var(--moss-composer-rim);
+  /* Its rim: in dark the box's own first line, in light a line round the box. */
+  --cl-box-edge: var(--moss-composer-rim);
+  border: 1px solid light-dark(var(--moss-composer-background), var(--cl-box-edge));
   border-radius: var(--moss-composer-radius);
+  outline: 1px solid light-dark(var(--cl-box-edge), transparent);
   box-shadow: var(--cl-box-shadow, none);
   z-index: 0;
 }
@@ -91,7 +94,7 @@
 
 /* The field shows its focus on the box around it. */
 .cl-composer__box:focus-within {
-  border-color: var(--cl-field-edge, var(--moss-composer-rim));
+  --cl-box-edge: var(--cl-field-edge, var(--moss-composer-rim));
 }
 
 .cl-composer__row {
@@ -134,7 +137,7 @@
   min-height: 28px;
   max-height: 240px;
   margin: 0;
-  padding: 3px 5px;
+  padding: 3.5px 4px;
   overflow-y: auto;
   border: none;
   outline: none;
@@ -148,8 +151,13 @@
   outline: none;
 }
 
+/* The hint in the empty box: in dark as quiet as the reference's, a step under the theme's. */
+.cl-composer {
+  --cl-hint: light-dark(var(--moss-composer-placeholder), color-mix(in srgb, var(--moss-composer-text) 48%, var(--moss-composer-background)));
+}
+
 .cl-composer__field::placeholder {
-  color: var(--moss-composer-placeholder);
+  color: var(--cl-hint);
 }
 
 .cl-composer__icon-button {
@@ -178,6 +186,16 @@
 
 .cl-composer__under [data-moss-icon] path {
   stroke-width: 1.9;
+}
+
+/* A narrow drawing: as tall as the signs beside it look. */
+.cl-composer__row [data-moss-icon="microphone"] {
+  width: 19.5px;
+  height: 19.5px;
+}
+
+.cl-composer__row [data-moss-icon="microphone"] path {
+  stroke-width: 1.55;
 }
 
 /* Send: an arrow on the person's own colour (the shell's `--cl-person`), a rounded square. Off, it is quiet. */
@@ -247,7 +265,7 @@
   display: flex;
   align-items: center;
   min-height: 28px;
-  padding: 1px 7px 7px;
+  padding: 2px 7px 6px 6px;
 }
 
 /* Keep the permission and model labels above the transcript's soft edge. */
@@ -565,7 +583,7 @@
   height: 25px;
   padding: 0 8px;
   border: none;
-  border-radius: var(--cl-button-radius, var(--moss-radius-medium));
+  border-radius: var(--cl-small-button-radius, var(--moss-radius-small));
   background: color-mix(in srgb, var(--moss-composer-text) 13%, transparent);
   color: var(--moss-color-text);
   font: inherit;
@@ -691,7 +709,7 @@
 .cl-composer__level[data-own] {
   height: 24px;
   margin-left: 5px;
-  border-radius: var(--cl-button-radius, var(--moss-radius-medium));
+  border-radius: var(--cl-small-button-radius, var(--moss-radius-small));
   background: color-mix(in srgb, var(--moss-composer-text) 6%, transparent);
 }
 
@@ -924,11 +942,11 @@
 /* The hint in the empty box, where its first word would stand. Its keys are signs: no caps around them. */
 .cl-composer__hint {
   position: absolute;
-  bottom: 10px;
-  left: calc(7px + 28px + var(--moss-space-xs) + 5px);
+  bottom: 10.5px;
+  left: calc(7px + 28px + var(--moss-space-xs) + 4px);
   right: 84px;
   overflow: hidden;
-  color: var(--moss-composer-placeholder);
+  color: var(--cl-hint);
   white-space: nowrap;
   pointer-events: none;
 }
