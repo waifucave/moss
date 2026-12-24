@@ -124,7 +124,7 @@ import { APP_EVENT_AREAS, focusedWindowOf, MAIN_WINDOW, previewMainState, mossFr
 import { bringWindowForward, isOwnChangeCard, needsYouSwitch, OwnChangeNotifier } from "./own-change";
 import { afterTap, afterTray, appIsRegular, mainWindowFront, surfaceShown, type MainWindowState, type PutAway } from "./front-rules";
 import { sealedTermsText } from "./sealed-terms";
-import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowsHasAcrylic } from "./window";
+import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, TITLE_BAR_HEIGHT, webPreferences, windowButtons, windowColours, windowsHasAcrylic } from "./window";
 
 // First of all, before any window or daemon connection: a debugging switch on the signed app would drive its renderer
 // around the daemon's check of who connects (debug-guard.ts).
@@ -3024,6 +3024,9 @@ function syncAppearance(): void {
   nativeMark("before syncAppearance");
   const raw = process.platform === "darwin" || process.platform === "win32" ? systemPreferences.getAccentColor() : "";
   runtime?.setAppearance(nativeTheme.shouldUseDarkColors ? "dark" : "light", raw === "" ? undefined : systemAccentFromOs(raw));
+  // The window's own buttons keep the colour they were given: a window that was open when the look changed is told the new one.
+  const buttons = windowButtons({ platform: process.platform, acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()), wayland: session_ === "wayland", ...windowColours(nativeTheme.shouldUseDarkColors) });
+  if (buttons !== undefined) for (const win of appWindows()) win.setTitleBarOverlay(buttons);
   nativeMark("after syncAppearance");
 }
 
@@ -3130,8 +3133,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()),
     title: previewBanner !== undefined ? `${identity.productName} · ${previewBanner}` : devCopyTitle(identity.productName, devCopy),
     dark,
-    solid: dark ? "#262626" : "#ECECEC",
-    symbol: dark ? "#F2F2F2" : "#1F1F1F",
+    ...windowColours(dark),
     wayland: session_ === "wayland",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
   });
@@ -3278,8 +3280,7 @@ async function openSessionWindow(session: string, bounds: Rect | undefined, focu
     acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()),
     title: sessionWindowTitle(undefined, identity.productName),
     dark,
-    solid: dark ? "#262626" : "#ECECEC",
-    symbol: dark ? "#F2F2F2" : "#1F1F1F",
+    ...windowColours(dark),
     wayland: session_ === "wayland",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
   });
