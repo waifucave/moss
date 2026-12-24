@@ -324,8 +324,11 @@ export function execArgs(o: {
   /** The session's loopback mode, which srt-win checks against the install's (`wfp_loopback_mismatch`): true for a pool account
    *  (installed `--allow-loopback`), false for the escape account. */
   allowLoopback?: boolean;
+  /** The command's input is kept open for it (`FencedRun.stdinPort`): what the launcher reads on its own goes on to it, and its end too
+   *  (patched launcher, 0014). Without it the command finds its input at its end. */
+  forwardStdin?: boolean;
 }): readonly string[] {
-  const a: string[] = [o.launcher, "exec", "--quiet", "--user", o.user, ...(o.allowLoopback === true ? ["--allow-loopback"] : []), "--write-restricted-token"];
+  const a: string[] = [o.launcher, "exec", "--quiet", ...(o.forwardStdin === true ? ["--forward-stdin"] : []), "--user", o.user, ...(o.allowLoopback === true ? ["--allow-loopback"] : []), "--write-restricted-token"];
   for (const p of o.denyRead) a.push("--deny-read", p);
   for (const p of o.denyWrite) a.push("--deny-write", p);
   for (const r of o.writeRoots) a.push("--write-root", r);
