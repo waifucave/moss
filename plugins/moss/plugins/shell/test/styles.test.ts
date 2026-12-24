@@ -462,6 +462,10 @@ describe("the sidebar hidden", () => {
     expect(decl('.cl-window[data-sidebar="hidden"][data-panel-full] .cl-window__panel', "grid-column")).toBe("1 / -1");
   });
 
+  test("a small sign keeps a line of 1.2 points whatever its size", () => {
+    for (const [size, pen] of [["12", "2.4"], ["13", "2.2"], ["14", "2"]] as const) expect(decl(`.cl-window svg[data-moss-icon][width="${size}"] path`, "stroke-width")).toBe(pen);
+  });
+
   test("the show button starts after the window's own controls, and the bar's content after it", () => {
     expect(decl(".cl-window__reveal", "left")).toBe("max(var(--moss-space-s), var(--cl-safe-left, 0px) + 4px)");
     expect(decl(".cl-window__reveal", "-webkit-app-region")).toBe("no-drag");

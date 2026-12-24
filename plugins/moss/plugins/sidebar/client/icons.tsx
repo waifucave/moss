@@ -12,13 +12,13 @@ export const IconPlugins = iconComponent("plugin", 18, "cl-sidebar-icon");
 export const IconMore = iconComponent("more", 18, "cl-sidebar-icon");
 export const IconMoreSmall = iconComponent("more", 16, "cl-sidebar-icon");
 /** A folder on another environment. */
-export const IconElsewhere = iconComponent("monitor", 14, "cl-sidebar-icon");
+export const IconElsewhere = iconComponent("monitor", 16, "cl-sidebar-icon");
 /** A session whose environment can't be reached. */
 export const IconTalks = iconComponent("waveform", 16, "cl-sidebar-icon");
 export const IconWaits = iconComponent("clock", 14, "cl-sidebar-icon");
 export const IconOffline = iconComponent("cloud-off", 16, "cl-sidebar-icon");
-export const IconChevronDown = iconComponent("chevron-down", 13, "cl-sidebar-icon");
-export const IconChevronRight = iconComponent("chevron-right", 13, "cl-sidebar-icon");
+export const IconChevronDown = iconComponent("chevron-down", 12, "cl-sidebar-icon");
+export const IconChevronRight = iconComponent("chevron-right", 12, "cl-sidebar-icon");
 export const IconPullRequest = iconComponent("pull-request", 14, "cl-sidebar-icon");
 export const IconBranch = iconComponent("branch", 14, "cl-sidebar-icon");
 export const IconGear = iconComponent("gear", 18, "cl-sidebar-icon");

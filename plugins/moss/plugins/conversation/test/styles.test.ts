@@ -340,7 +340,8 @@ const said = (prelude: string) => Object.fromEntries(parseCss(look).filter((r) =
 
 test("the transcript has the look reference's measures: 11 between passages, an arrow of 4 by 7 as strong as its words, signs 24 apart from the words' edge", () => {
   expect(said(".cl-conv__column .cl-conv-md > :is(p, blockquote):not(:last-child)")).toEqual({ "margin-bottom": "11px" });
-  expect(said(".cl-conv__column .cl-conv-chevron > svg")).toEqual({ width: "12px", height: "12px", "stroke-width": "2.4px" });
+  expect(said(".cl-conv__column .cl-conv-chevron > svg")).toEqual({ width: "12px", height: "12px" });
+  expect(said(".cl-conv__column .cl-conv-chevron > svg[data-moss-icon][width] path")).toEqual({ "stroke-width": "2.4" });
   const signs = said(".cl-conv__column .cl-conv-bot__actions");
   expect([signs.gap, signs.margin]).toEqual(["0", "8px 0 0 -2px"]);
 });

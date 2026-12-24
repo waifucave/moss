@@ -134,6 +134,11 @@
   cursor: pointer;
 }
 
+/* A place's sign beside a heading: as strong as its words. */
+.cl-sidebar__project-toggle [data-moss-icon="monitor"] path {
+  stroke-width: 1.8;
+}
+
 /* An action's sign stands over the headings' and names' edge, its words where they were. */
 .cl-sidebar__action > svg {
   flex: none;
@@ -272,6 +277,7 @@
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
   font-weight: var(--moss-font-weight-medium);
+  line-height: 16px;
 }
 
 /* Looking for sessions started outside MOSS: after the folders, quiet. */
@@ -832,6 +838,8 @@
   font-weight: var(--moss-font-weight-medium);
   text-align: left;
   cursor: pointer;
+  /* Even, so the words stand in the row's middle to the half point. */
+  line-height: 16px;
 }
 
 .cl-sidebar__project-toggle:hover {
