@@ -157,7 +157,8 @@ describe("a plugin's http MCP server", () => {
     const w = await world({ remote: { type: "http", url: `${r.url}/mcp`, headers: { Authorization: "Bearer ${secret:token}" } } });
     try {
       await until("its tool listed", 20_000, () => (w.mcp.servers("bot").some((s) => s.server === "remote-tools-remote" && s.tools.some((t) => t.name === "echo")) ? true : undefined));
-      expect(r.seen.map((s) => s.method)).toEqual(["initialize", "notifications/initialized", "tools/list"]);
+      // First it is asked which protocol it knows; this one knows only the older.
+      expect(r.seen.map((s) => s.method)).toEqual(["server/discover", "initialize", "notifications/initialized", "tools/list"]);
       expect(w.lines.filter((l) => l.includes("before initialized"))).toEqual([]);
     } finally {
       await w.ph.close();
