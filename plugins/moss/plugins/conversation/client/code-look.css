@@ -1346,15 +1346,37 @@ button.cl-conv-working__beside:hover {
 .cl-conv-left-note__words {
   max-height: 9lh;
   margin: 0;
-  padding: 12px 16px;
+  padding: 12px 16px 8px;
   overflow-y: auto;
+  animation: cl-fade-below linear both;
+  animation-timeline: scroll(self block);
   color: var(--moss-color-text-secondary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .cl-conv-left-note__answers {
-  padding: 4px 16px 14px;
+  padding: 8px 16px 14px;
+}
+
+/* While more of the note is below, its last lines fade; read to its end it is whole. Words that fit have no scroll, so no fade. */
+@keyframes cl-fade-below {
+  0%, 90% {
+    -webkit-mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - 2lh), transparent);
+    mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - 2lh), transparent);
+  }
+
+  100% {
+    -webkit-mask-image: linear-gradient(to bottom, var(--moss-color-text) 100%, transparent);
+    mask-image: linear-gradient(to bottom, var(--moss-color-text) 100%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-conv .cl-conv-left-note__words {
+    animation: cl-fade-below linear both !important;
+    animation-timeline: scroll(self block) !important;
+  }
 }
 
 /* A card that asks no question has no strip: an empty one says nothing. */

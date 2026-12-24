@@ -28,7 +28,7 @@ export function CardAnswers({ item, session, first, folded, lead, more, onMore }
   const denies = options.filter((o) => o.kind === "deny");
   const answer = useCardAnswer(item.cardId);
   // What they had written is there again when the card is drawn anew (they looked at another session meanwhile): it still goes with their answer.
-  const [note, setNote] = useState(() => noteOn(item.cardId));
+  const [note, setNote] = useState(() => noteOn(session, item.cardId));
   const [noting, setNoting] = useState(note !== "");
   const [kept, setKept] = useState(true);
   const box = useRef<HTMLDivElement>(null);
@@ -36,7 +36,7 @@ export function CardAnswers({ item, session, first, folded, lead, more, onMore }
   const keyed = first && answer.press !== undefined;
   // This only tells the app that the person pressed the key here. The app goes by the press it saw itself, and the sealed button by its own checks.
   useAnswerKey(box, keyed, () => void answer.press?.().catch(() => false), ".cl-conv-approval");
-  // The cursor stands in the note as it is first drawn, and nothing is scrolled for it: the card stands at the view's lower edge and grows upwards.
+  // The cursor stands in the note as it is first drawn, and nothing is scrolled for it: it stands where it came, and the card brings itself into view.
   const opened = useRef(-Infinity);
   useLayoutEffect(() => { if (noting && opened.current > 0) noteField.current?.focus({ preventScroll: true }); }, [noting]);
   /** A press beside the note just after it came (it was aimed at the note, or at the button that opened it) doesn't take the cursor out of it. */
