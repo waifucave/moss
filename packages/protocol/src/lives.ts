@@ -4,15 +4,21 @@
 // works from every environment by its line here. A call without a line fails the tests, on every door (test/lives.test.ts, and the plugins' API in
 // packages/plugin-sdk/src/catalogs/api-lives.ts).
 //
-// `by` names the way of its own a call still has, until the door takes it over (docs/moss-spec.md §6.4). The list only gets shorter.
+// `by` names the way of its own a call still has, until the door takes it over (`OTHER_WAYS`, docs/moss-spec.md §6.4: that list only gets shorter), or that
+// every environment has the thing itself (`ON_EVERY_ONE`, which stays).
 
 /** What a call may be about. `library`: the files the library keeps, on the main environment. `here`: this device alone. */
 export type LivesWhere = "session" | "project" | "routine" | "bot" | "environment" | "card" | "library" | "here";
 
-/** The ways beside the door, each with what it is and why it is still there. */
-export const OTHER_WAYS = {
+/** What every environment has itself, and is meant to: it works the same while the others are off. No call is carried for these; what keeps them alike is the
+ *  sync of the records and of the sessions' copies. */
+export const ON_EVERY_ONE = {
   copy: "Read from the copy kept here, which follows where it lives; a session that is only listed gets its conversation when it is opened.",
   told: "Changed on whichever environment the person is at and told to the others: the newest change wins, also when one was off.",
+} as const;
+
+/** The ways beside the door, each with what it is and why it is still there. */
+export const OTHER_WAYS = {
   message: "The person's message, peer.session.send: only to a MOSS that is older.",
   end: "The session store's own way, link.session.stop: only to a MOSS that is older, and for what an agent ends (TaskStop).",
   work: "The folder and the tasks of a session, link.session.work: only to a MOSS that is older, and for an agent that runs there for a session kept here (step 8).",
@@ -23,15 +29,15 @@ export const OTHER_WAYS = {
   settings: "A setting, a level, a name and the choice of the main one, each by a link request of its own: only to a MOSS that is older.",
   tree: "Files and terminals by their place in the tree, home/<Environment>/…: a stream of its own.",
   live: "A browser's page or a screen, live: a stream of its own; the press that starts it follows in step 7.",
-  main: "The bots' own relay to the main environment. Step 8.",
 } as const;
 export type OtherWay = keyof typeof OTHER_WAYS;
+export type OnEveryOne = keyof typeof ON_EVERY_ONE;
 
 export interface Lives {
   of: LivesWhere;
   /** The param that names it. */
   key?: string;
-  by?: OtherWay;
+  by?: OtherWay | OnEveryOne;
   /** The way of its own that an environment whose MOSS is older still answers, until two released versions know the door: the handler here takes it then. */
   older?: OtherWay;
   /** Changes or starts something there: not from another environment while that one is set to read only. */
@@ -123,8 +129,8 @@ const LINES: Lines = [
   // ---- bots ----
   [{ of: "bot", key: "id", by: "told" }, "bot.get bot.edit bot.remove bot.delete bot.restore bot.instructions.get bot.instructions.set bot.markRead bot.pluginSettings bot.setUserLayer"],
   [{ of: "bot", by: "told" }, "bot.list bot.records bot.create bot.archived bot.summaries bot.order bot.setOrder bot.home bot.move.status memory.list memory.read"],
-  [{ of: "bot", key: "id", by: "main" }, "bot.conversation"],
-  [{ of: "bot", by: "main" }, "bots.pause"],
+  [{ of: "bot", key: "id", by: "copy" }, "bot.conversation"],
+  [{ of: "bot", by: "told" }, "bots.pause"],
   // ---- cards ----
   // (Judged where it was raised; shown on the others too, by approvals/cards-there.ts.)
   [{ of: "card", key: "id", first: "press", older: "cards" }, "card.answer"],

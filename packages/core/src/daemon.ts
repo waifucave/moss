@@ -33,6 +33,7 @@ import { botSandboxLookOffLoop, botSandboxSettings, runLaterByName, sweepRemoteR
 import type { SandboxPolicy } from "./contracts/fence";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
 import { botPaths } from "./bots/paths";
+import { syncedPause } from "./bots/gate";
 import { isLocalModel, localModel } from "./local-model/address";
 import { withLocalModel } from "./local-model/bot-driver";
 import { noInternetCard } from "./local-model/card";
@@ -1848,6 +1849,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let settingsWatcher: SettingsWatcher | null = null;
   /** Told after each settled change of settings.json (the settings sync's look at its keys, lead L12). */
   const settingsChangeListeners = new Set<() => void>();
+  const pauseListeners = new Set<() => void>();
   // WS-21: the two claude-format files in `sdk/`. Feature code reads them live (`sdk-files.ts`); these
   // watchers add the same debounce + keep-last-good notification the settings watcher gives
   // `settings.json`, for the one reaction a moved key still drives here (the memory importer).
@@ -5208,6 +5210,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // `storage.synced.watch` and its layer's `plugin_store_changed` hear it; its own writes are told to the sync at once.
       stores: host.stores,
       onSettingsChanged: (fn) => { settingsChangeListeners.add(fn); return () => void settingsChangeListeners.delete(fn); },
+      pause: {
+        ...syncedPause({ home: mossHome, now: () => links.clock.now(), bots: () => daemonParts?.bots?.bots }),
+        watch: (fn) => { pauseListeners.add(fn); return () => void pauseListeners.delete(fn); },
+      },
       notices: engineNotices,
       stream: {
         home: dirs.home, self: links.key.id, key: links.key, store: contractSecrets, transport: links.transport, registry: links.registry,
@@ -7286,7 +7292,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
         // The MOSS server's core events: the terminal panel's output (owner-scoped: the opener only), and the broker's
         // cards to the app, remote clients and plugins with `approvals` (C-M3 item 2), from before the bot side starts.
-        coreEvent: (event, o) => mossServer?.coreEvent(event, o) ?? 0,
+        coreEvent: (event, o) => { if (event.type === "bots_paused") for (const fn of [...pauseListeners]) fn(); return mossServer?.coreEvent(event, o) ?? 0; },
         // Lane RT: program-named answers verify with their program's key; the broker's cards go to the router.
         programKeys,
         phonesAnswer: () => settings?.phoneAlerts?.approvals !== false,

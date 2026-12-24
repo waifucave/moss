@@ -1,6 +1,6 @@
 // Every call a person can make says where its thing lives (src/lives.ts), so none is left out of the one door by forgetting it.
 import { describe, expect, test } from "bun:test";
-import { carried, LIVES, LIVES_NAMES, MOSS_METHODS, OTHER_WAYS } from "../src/index";
+import { carried, LIVES, LIVES_NAMES, MOSS_METHODS, ON_EVERY_ONE, OTHER_WAYS } from "../src/index";
 
 const PERSON = ["app", "cli", "remote", "layer"];
 const persons = [...MOSS_METHODS.values()].filter((m) => m.direction === "to-daemon" && m.roles.some((r) => PERSON.includes(r)));
@@ -25,21 +25,21 @@ describe("where a call's thing lives", () => {
   // The ways beside the door, by how many calls each still has: a number here goes down, and a way goes with its last one.
   test("no call takes a way beside the door that isn't counted here", () => {
     const n: Record<string, number> = {};
-    for (const l of LIVES.values()) { const way = l.by ?? l.older; if (way !== undefined) n[way] = (n[way] ?? 0) + 1; }
+    const every: Record<string, number> = {};
+    for (const l of LIVES.values()) { const way = l.by ?? l.older; if (way !== undefined) { const at = way in ON_EVERY_ONE ? every : n; at[way] = (at[way] ?? 0) + 1; } }
+    // (What every environment has itself is no way beside the door, and stays.)
+    expect(every).toEqual({ copy: 16, told: 65 });
     expect(Object.keys(n).sort()).toEqual(Object.keys(OTHER_WAYS).sort());
     expect(n).toMatchInlineSnapshot(`
       {
         "cards": 3,
-        "copy": 15,
         "end": 1,
         "files": 6,
         "library": 9,
         "live": 17,
-        "main": 2,
         "message": 1,
         "settings": 6,
         "start": 9,
-        "told": 64,
         "tree": 22,
         "work": 18,
       }
