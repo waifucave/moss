@@ -2,35 +2,28 @@
 //
 // * **Its record** (`store.ts`) is on every environment. Its sessions are on the one its main agent runs on, which answers for them
 //   (`projects.get`, `projects.states`); that one away, the page has the sessions kept here and says so.
-// * **Reading a session of it here** (`openSession`): the environment that keeps it hands this one a copy, which follows from then on as
-//   that of any session started from here does (agents/hand-over.ts).
+// * **Reading a session of it here** (`openSession`): it is listed here like every session of that environment, and its conversation comes as it is
+//   opened (sessions/kept-there.ts).
 // * **Suggestions** are made once, where the folder is, when a project begins; a try that failed is made again only at the engine's next
 //   start, and none once the person has said something.
-import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import {
   ProjectOpened, ProjectState, ProjectToldAll, ProjectSuggestion, SessionId, SessionView, sessionMotion, type ProjectMissed, type ProjectPatch, type ProjectRecord, type ProjectView,
 } from "@waifucave/moss-protocol";
-import { Began } from "../agents/hand-over";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
-import type { SessionRecord } from "../contracts/session-host";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
-import type { DurableSessionHost, HandedMeta } from "../sessions/durable-host";
+import type { DurableSessionHost } from "../sessions/durable-host";
 import { askingWords, lookAt, suggestionsOf } from "./suggest";
 
 const SESSIONS_MAX = 1_000;
-const PAGE_RECORDS = 500;
-const PAGE_BYTES = 2 * 1024 * 1024;
 /** How long the list waits for another environment before it shows what it has. */
 const WAIT_MS = 1_500;
 const FRESH_MS = 5_000;
 
 const States = z.object({ states: z.record(SessionId, ProjectState) });
 const Theirs = z.object({ sessions: z.array(SessionView).max(SESSIONS_MAX), suggestions: ProjectOpened.shape.suggestions, looking: ProjectOpened.shape.looking, state: ProjectState });
-const Page = Began.extend({ more: z.boolean() });
-const Follow = z.object({ session: SessionId, after: z.number().int().min(-1) });
 const Tell = z.object({ id: SessionId, text: z.string().min(1), message: z.string().min(1).max(64) });
 const Place = z.object({ session: SessionId, project: SessionId.nullable() });
 const Word = z.object({ id: SessionId, session: SessionId, joins: z.boolean(), line: z.string().min(1).max(2_000) });
@@ -41,7 +34,7 @@ const LATE = Symbol("late");
 const oneLine = (text: string, max: number): string => { const t = text.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}\u2026` : t; };
 const Made = z.record(z.string(), z.object({ at: z.number(), items: z.array(ProjectSuggestion) }));
 
-type Host = Pick<DurableSessionHost, "projects" | "icons" | "list" | "get" | "history" | "watch" | "keptHere" | "keepHere" | "handed" | "handedMeta" | "follow" | "ingest" | "length" | "finishProject" | "setProject" | "deliver">;
+type Host = Pick<DurableSessionHost, "projects" | "icons" | "list" | "get" | "history" | "watch" | "keptHere" | "length" | "finishProject" | "setProject" | "deliver">;
 
 export interface ProjectsOptions {
   home: string;
@@ -49,11 +42,13 @@ export interface ProjectsOptions {
   host: Host;
   now(): number;
   /** One question to another of the person's environments (`AnyPlace.ask`): `computer_offline` when it can't be reached. */
-  ask?(computer: string, call: "projects.get" | "projects.states" | "projects.follow" | "projects.finish" | "projects.tell" | "projects.place" | "projects.told", params: Record<string, unknown>): Promise<unknown>;
+  ask?(computer: string, call: "projects.get" | "projects.states" | "projects.finish" | "projects.tell" | "projects.place" | "projects.told", params: Record<string, unknown>): Promise<unknown>;
   /** The person's message to one session, here or on the environment that runs it. */
   send?(session: string, message: { text: string; clientMessageId: string }): Promise<unknown>;
   /** Whether another environment's link is up. */
   reachable?(computer: string): boolean;
+  /** Opens a session another environment keeps (`KeptThere.open`). */
+  open?(computer: string, session: string): Promise<void>;
   /** A folder of this environment on its disk. */
   folder?(root: string): Promise<string>;
   /** Whether the person's read rules keep a file back. */
@@ -71,7 +66,6 @@ export class Projects {
   readonly #tried = new Set<string>();
   /** Those whose suggestions are being made now. */
   readonly #looking = new Set<string>();
-  readonly #opening = new Map<string, Promise<void>>();
   #made: z.infer<typeof Made> | undefined;
   #due: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
@@ -183,8 +177,6 @@ export class Projects {
     if (project !== undefined) {
       const r = this.#record(project);
       if (r.finishedAt !== undefined) throw new ContractError("refused", "This project is finished. Choose another one.");
-      // Its turns are told to the main conversation, so that one has to be known here.
-      try { if (host.get(project) === undefined) await this.follow(r.computer, project); } catch (err) { throw offline(err) ? this.#away(r) : err; }
       const before = v.project;
       host.setProject(session, { id: project, name: r.name });
       const asked = this.#firstWords(session);
@@ -199,30 +191,11 @@ export class Projects {
     if (was !== undefined) await this.#word(was, session, false, `The person took ${about} out of this project. It goes on by itself and reports no more.`).catch((err: unknown) => this.o.log?.(`projects: ${was} wasn't told that ${session} left: ${err instanceof Error ? err.message : String(err)}`));
   }
 
-  /** Makes a project's session readable here. */
-  openSession(project: string, session: string): Promise<void> {
-    if (this.o.host.get(session) !== undefined) return Promise.resolve();
-    return this.follow(this.#record(project).computer, session);
-  }
-
-  /** The same for a session of that environment's which a routine there started (`code-routines/`). */
-  follow(computer: string, session: string): Promise<void> {
-    let going = this.#opening.get(session);
-    if (going === undefined) this.#opening.set(session, (going = this.#copy(computer, session).finally(() => this.#opening.delete(session))));
-    return going;
-  }
-
-  async #copy(computer: string, session: string): Promise<void> {
-    const { host } = this.o;
-    for (let after = -1; ;) {
-      const page = Page.parse(await this.#ask(computer, "projects.follow", { session, after }));
-      const records = page.records as unknown as SessionRecord[];
-      if (after === -1) host.follow(page.view, page.meta as HandedMeta, records, { from: computer, by: page.view.computer, start: host.handed(session)?.move ?? randomBytes(12).toString("hex") });
-      // (What it wrote meanwhile may have come by itself already.)
-      else if (host.length(session) <= records.at(-1)!.seq) host.ingest(host.get(session)!, records, { from: computer, late: false });
-      if (!page.more) return;
-      after = records.at(-1)!.seq;
-    }
+  /** Makes a project's session readable here (`KeptThere.open`). */
+  async openSession(project: string, session: string): Promise<void> {
+    const { computer } = this.#record(project);
+    if (this.o.host.get(session) === undefined && this.o.open === undefined) throw new ContractError("not_found", "That session isn't here.");
+    await this.o.open?.(computer, session);
   }
 
   // -- for another of the person's environments --------------------------------------------------------------------------
@@ -236,33 +209,15 @@ export class Projects {
       const p = Word.parse(raw);
       this.#mine(p.id);
       // A new member of another environment is readable here, as one the main agent started there.
-      if (p.joins && from !== undefined && !this.#same(from) && !host.keptHere(p.session)) await this.follow(from, p.session);
+      if (p.joins && from !== undefined && !this.#same(from) && !host.keptHere(p.session)) await this.o.open?.(from, p.session);
       await this.#note(p.id, p.line);
       return { ok: true };
     }
     if (call === "projects.states") return { states: Object.fromEntries(host.projects.list().filter((id) => this.#here(id)).map((id) => [id, this.#state(id)])) };
-    if (call === "projects.follow") return this.#hand(Follow.parse(raw));
     const { id } = z.object({ id: SessionId }).parse(raw);
     this.#mine(id);
     if (call === "projects.finish") { await host.finishProject(id); return { ok: true }; }
     return { sessions: this.#sessions(id), ...this.#offers(id), state: this.#state(id) };
-  }
-
-  #hand({ session, after }: z.infer<typeof Follow>): z.infer<typeof Page> {
-    const { host } = this.o;
-    const v = host.get(session);
-    if (v?.kind !== "coding" || (v.project === undefined && host.projects.get(session) === undefined && v.startedBy?.kind !== "routine") || !host.keptHere(session)) throw new ContractError("not_found", "That session isn't here.");
-    if (v.computer.toLowerCase() !== this.o.self().toLowerCase()) throw new ContractError("refused", `This session's agent works on ${v.computer} for ${this.o.self()}. Open it on ${this.o.self()}.`);
-    if (host.handed(session) === undefined) host.keepHere(session, randomBytes(12).toString("hex"));
-    const records: SessionRecord[] = [];
-    let bytes = 0, more = false;
-    for (const r of host.history(session, { afterSeq: after, limit: PAGE_RECORDS })) {
-      bytes += JSON.stringify(r).length;
-      if (records.length > 0 && bytes > PAGE_BYTES) break;
-      records.push(r);
-    }
-    if (records.length > 0) more = records.at(-1)!.seq < host.length(session) - 1;
-    return { view: host.get(session)!, meta: host.handedMeta(session) as z.infer<typeof Page>["meta"], records: records as unknown as Record<string, unknown>[], more };
   }
 
   #mine(id: string): void { if (!this.#here(id)) throw new ContractError("not_found", "That project isn't here."); }
@@ -309,9 +264,9 @@ export class Projects {
   }
 
   #view(id: string, r: ProjectRecord): ProjectView {
-    const here = this.#here(id), theirs = here ? undefined : this.#theirs.get(r.computer);
+    const lead = this.o.host.get(id), here = this.#here(id), theirs = here ? undefined : this.#theirs.get(r.computer);
     const state = here ? this.#state(id) : theirs?.states[id], icon = this.o.host.icons.get(id);
-    return { ...r, id, ...(icon === undefined ? {} : { icon }), ...(state === undefined ? {} : { state }), ...(theirs?.offline ? { offline: true as const } : {}), here: this.o.host.get(id) !== undefined };
+    return { ...r, id, ...(icon === undefined ? {} : { icon }), ...(state === undefined ? {} : { state }), ...(theirs?.offline ? { offline: true as const } : {}), here: lead !== undefined && lead.listed !== true };
   }
 
   #ask(computer: string, call: Parameters<NonNullable<ProjectsOptions["ask"]>>[1], params: Record<string, unknown>): Promise<unknown> {

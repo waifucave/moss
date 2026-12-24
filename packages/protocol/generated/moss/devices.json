@@ -1864,6 +1864,12 @@
                       }
                     ]
                   },
+                  "away": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
                   "session": {
                     "type": "string",
                     "minLength": 1,
@@ -2899,14 +2905,15 @@
               "projects.begin",
               "projects.get",
               "projects.states",
-              "projects.follow",
               "projects.finish",
               "projects.tell",
               "projects.place",
               "projects.told",
               "coderoutines.list",
               "coderoutines.get",
-              "coderoutines.do"
+              "coderoutines.do",
+              "session.offer",
+              "session.cards"
             ]
           },
           "params": {

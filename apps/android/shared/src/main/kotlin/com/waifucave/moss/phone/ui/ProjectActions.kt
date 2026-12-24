@@ -24,7 +24,7 @@ internal fun ProjectStartScreen(model: NewSessionModel, sessions: SessionsListMo
     val id = created
     BackHandler(enabled = model.starting) {}
     if (id == null) {
-        NewSessionScreen(model, onStarted = { created = it }, onCancel = { if (!model.starting) close(null) })
+        NewProjectScreen(model, onStarted = { created = it }, onCancel = { if (!model.starting) close(null) })
         return
     }
     LaunchedEffect(id, refresh) {

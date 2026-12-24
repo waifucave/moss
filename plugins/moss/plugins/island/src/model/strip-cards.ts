@@ -14,6 +14,8 @@ export interface CardMeta {
   subject?: string;
   bot?: string;
   computer: string | null;
+  /** The environment that takes its answer, while it can't be reached from here. */
+  away?: string;
   issuedAt: number;
   /** It asks whether an app, or the mouse and keyboard, may be used. */
   access?: "app" | "foreground";
@@ -28,8 +30,8 @@ export interface StripBotInfo {
 
 /** A pending card as the island draws it: a subset of the island's `IslandCard`, kept in sync by the layer build. */
 export type IslandStripCard =
-  | { id: string; kind: "approval"; tool?: boolean; titled?: true; access?: "app" | "foreground"; source?: StripBotInfo; computer?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always"; more?: true }[] }
-  | { id: string; kind: "link"; source?: StripBotInfo; computer?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[] };
+  | { id: string; kind: "approval"; tool?: boolean; titled?: true; access?: "app" | "foreground"; source?: StripBotInfo; computer?: string; away?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always"; more?: true }[] }
+  | { id: string; kind: "link"; source?: StripBotInfo; computer?: string; away?: string; issuedAt?: number; options?: readonly { id: string; kind: "approve" | "deny"; remember?: "always" }[] };
 
 /** Pairing words belong in a local window. */
 export function isOwnChange(c: { kind: string; origin?: string; subject?: string }): boolean {
@@ -49,6 +51,7 @@ export function islandCards(cards: readonly CardMeta[], bots: readonly StripBotI
       id: c.id,
       ...(source !== undefined ? { source } : {}),
       ...(c.computer !== null ? { computer: c.computer } : {}),
+      ...(c.away !== undefined ? { away: c.away } : {}),
       issuedAt: c.issuedAt,
       ...options,
     };

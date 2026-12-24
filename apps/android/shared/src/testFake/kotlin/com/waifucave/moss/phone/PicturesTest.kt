@@ -114,6 +114,14 @@ val PICTURES = listOf(
     moss("tab-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Routines"),
     code("chats-list", FakeLaunch.of(Screen.search, Scenario.chats)),
     code("chats-open", FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1")),
+    code("chats-start", FakeLaunch.of(scenario = Scenario.chats)),
+    code("chats-start-session", FakeLaunch.of()),
+    Picture("code-chats-choose", true, FakeLaunch.of(scenario = Scenario.chats).still(), press = "Chat"),
+    Picture("code-chats-model", true, FakeLaunch.of(scenario = Scenario.chats).still(), press = "Model, Kimi K3 Medium"),
+    Picture("code-chats-start-level", true, FakeLaunch.of(scenario = Scenario.chats).still(), press = "Approval level"),
+    Picture("code-chats-start-agent", true, FakeLaunch.of().still(), press = "Agent, Claude Code"),
+    Picture("code-chats-menu", true, FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1").still(), press = "Session actions"),
+    code("chats-level", FakeLaunch.of(Screen.session, Scenario.chats, openID = "chat1", composer = FakeComposer(controls = "level"))),
     Picture("code-chats-environments", true, FakeLaunch.of(scenario = Scenario.chats).still(), press = "Environments"),
     code("new-replies-line", FakeLaunch.of(Screen.session, Scenario.newRepliesDone, openID = "c1")),
     code("new-replies-count", FakeLaunch.of(Screen.session, Scenario.newReplies, scrollTo = "c1#2", openID = "c1")),
@@ -605,7 +613,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.mainClock.advanceTimeBy(300)
                 }
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-                "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Routines", "Canvas", "Environments" -> {
+                "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Routines", "Canvas", "Environments", "Chat", "Model, Kimi K3 Medium", "Approval level", "Agent, Claude Code" -> {
                     // The page is there once the environment has answered, which idle doesn't wait for.
                     compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(it).fetchSemanticsNodes().isNotEmpty() }
                     compose.onNodeWithContentDescription(it).performClick()

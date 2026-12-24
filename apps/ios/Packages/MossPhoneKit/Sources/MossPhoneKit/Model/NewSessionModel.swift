@@ -38,6 +38,31 @@ public final class NewSessionModel {
     public var effort: String?
     var firstMessage = ""
     var environment: String?
+    /// A chat is begun, with MOSS's own agent on the environment this phone is linked to, not a session in a folder.
+    public private(set) var chat = false
+    /// The agent chosen before the chat, for a session again.
+    @ObservationIgnored private var agentBefore: String?
+    @ObservationIgnored private let places: BarStore?
+    /// An environment without MOSS's own agent has no chats.
+    var canChat: Bool { !creatingProject && backends.contains { $0.id == AgentLook.mossCode } }
+
+    /// The person chose a chat, or a session in its place.
+    func begin(chat on: Bool) {
+        places?.chatLast = on
+        guard on != chat, !starting, pendingID == nil else { return }
+        // Before the agents are there, `load` settles the agent.
+        guard !backends.isEmpty else { chat = on; return }
+        guard !on || canChat else { return }
+        chat = on
+        let ids = backends.map(\.id)
+        if on { agentBefore = backend; backend = AgentLook.mossCode }
+        else { backend = agentBefore?.nilIfMissing(in: ids) ?? recent.last?.backend.nilIfMissing(in: ids) ?? ids[0] }
+        errorText = nil
+    }
+    /// The person opened this one: a new one begins as what they were in last. Words already written stay for what they were for.
+    func opened(_ row: SessionRow) {
+        if firstMessage.isEmpty { begin(chat: row.chat) } else { places?.chatLast = row.chat }
+    }
     var permission: PermissionLevel?
     var pendingID: String?
     var opening = false
@@ -56,7 +81,9 @@ public final class NewSessionModel {
     /// The agent the person picked on this opening of the screen: a reload of the list keeps it while it is listed.
     @ObservationIgnored private var chosen: String?
 
-    public init(client: EngineClient, computer: String, creatingProject: Bool = false) {
+    public init(client: EngineClient, computer: String, creatingProject: Bool = false, places: BarStore? = nil) {
+        self.places = places
+        chat = places?.chatLast == true
         self.client = client
         self.computer = computer
         self.creatingProject = creatingProject
@@ -64,7 +91,7 @@ public final class NewSessionModel {
 
     public var folder: String { let t = typedFolder.trimmingCharacters(in: .whitespacesAndNewlines); return t.isEmpty ? (pickedFolder ?? "") : t }
     public var canStart: Bool {
-        guard !backend.isEmpty && !folder.isEmpty && !starting && !loading && !loadFailed else { return false }
+        guard !backend.isEmpty && (chat ? backend == AgentLook.mossCode : !folder.isEmpty) && !starting && !loading && !loadFailed else { return false }
         if !creatingProject { return true }
         return !cleanName.isEmpty && cleanName.utf16.count <= 120 && !cleanName.contains(where: { $0.isNewline })
             && backends.contains { $0.id == backend && $0.canOrchestrate }
@@ -77,6 +104,7 @@ public final class NewSessionModel {
     /// The screen opens afresh: an earlier pick is forgotten, so it starts on the last used agent.
     public func open() async {
         chosen = nil
+        chat = false
         pickedFolder = nil
         model = nil
         effort = nil
@@ -94,7 +122,8 @@ public final class NewSessionModel {
             pickedFolder = pickedFolder ?? folders.first
             // The person's pick while it is listed, else the last used agent, else the first one.
             let ids = all.map(\.id)
-            let start = chosen?.nilIfMissing(in: ids) ?? recent.last?.backend.nilIfMissing(in: ids) ?? all.first?.id ?? ""
+            if chat, !all.contains(where: { $0.id == AgentLook.mossCode }) { chat = false }
+            let start = chat ? AgentLook.mossCode : chosen?.nilIfMissing(in: ids) ?? recent.last?.backend.nilIfMissing(in: ids) ?? all.first?.id ?? ""
             loadFailed = false
             let keep = start == backend
             internalChange = true; backend = start; internalChange = false
@@ -130,15 +159,20 @@ public final class NewSessionModel {
         guard canStart else { return nil }
         starting = true; defer { starting = false }
         do {
+            if chat {
+                let id = try await client.startSession(StartRequest(backend: backend, computer: computer, root: "", model: model, effort: effort, chat: true))
+                errorText = nil
+                return id
+            }
             let path = creatingProject && !folder.hasPrefix("home/") ? "home/\(computer)/" + folder : folder
             let id = try await client.startSession(StartRequest(backend: backend, computer: creatingProject ? computer : (environment ?? computer),
                                                             root: path, model: model, effort: effort, projectName: creatingProject ? cleanName : nil))
             errorText = nil
             return id
         } catch StartError.folderRefused {
-            errorText = creatingProject ? "Choose a folder inside your home on \(computer)." : "That folder can't be used. Pick a folder of your environment's, not MOSS's own."
+            errorText = chat ? "Update MOSS on your environment to begin a chat from here." : creatingProject ? "Choose a folder inside your home on \(computer)." : "That folder can't be used. Pick a folder of your environment's, not MOSS's own."
         } catch is MayHaveReached {
-            errorText = creatingProject ? "Check Projects before trying again. The environment did not confirm the start." : "Your environment didn't answer, so the session may have started. Check your sessions before trying again."
+            errorText = creatingProject ? "Check Projects before trying again. The environment did not confirm the start." : "Your environment didn't answer, so the \(chat ? "chat" : "session") may have started. Check your \(chat ? "chats" : "sessions") before trying again."
         } catch StartError.notInstalled {
             errorText = "That agent isn't installed on \(computer)."
         } catch {

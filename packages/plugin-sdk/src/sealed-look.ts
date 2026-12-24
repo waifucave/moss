@@ -151,7 +151,7 @@ export function commandLinesHtml(lines: readonly string[]): string[] {
 }
 
 /** A shown command's lines in their box: the prompt's mark before the first, and what wraps under the line's own first letter. */
-export const shellLinesHtml = (lines: readonly string[]): string => lines.map((l, i) => `<div class="line"><span class="prompt" aria-hidden="true">${i === 0 ? "$" : ""}</span><span class="text">${commandLineHtml(l)}</span></div>`).join("");
+export const shellLinesHtml = (lines: readonly string[]): string => commandLinesHtml(lines).map((l, i) => `<div class="line"><span class="prompt" aria-hidden="true">${i === 0 ? "$" : ""}</span><span class="text">${l}</span></div>`).join("");
 
 /** The sealed pages' look: the card's own tokens first (a part's), then MOSS's own base theme (light and dark) where
  *  a token is not given, so a frame or the fallback card reads like the rest of the app. A diff's colours are the text

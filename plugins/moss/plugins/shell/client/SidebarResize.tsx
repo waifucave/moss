@@ -18,15 +18,17 @@ export const SIDEBAR_DEFAULT = 323;
 export const SIDEBAR_DEFAULT_LEAST = 264;
 export const defaultSidebarWidth = (win: number): number =>
   win > 0 ? Math.round(SIDEBAR_DEFAULT_LEAST + (SIDEBAR_DEFAULT - SIDEBAR_DEFAULT_LEAST) * Math.max(0, Math.min(1, (win - 1280) / (1512 - 1280)))) : SIDEBAR_DEFAULT;
-/** The least and the most a kept width may be (moss.json holds the same range), and the most the window's room allows. */
-export const SIDEBAR_MIN = 200;
+/** The least and the most a kept width may be (moss.json holds the same range). */
+const KEPT_MIN = 200;
 export const SIDEBAR_MAX = 480;
+/** The least it is drawn at, whatever is kept: the bell and its dot (98 to 126 after the window's own 80) stand inside its edge. */
+export const SIDEBAR_MIN = 208;
 /** The sidebar never takes more than this share of the window. */
 export const SIDEBAR_MAX_SHARE = 0.4;
 
 /** A stored value as a width, or undefined when it is none (absent, not a number, outside the range). */
 export function keptSidebarWidthOf(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value >= SIDEBAR_MIN && value <= SIDEBAR_MAX ? Math.round(value) : undefined;
+  return typeof value === "number" && Number.isFinite(value) && value >= KEPT_MIN && value <= SIDEBAR_MAX ? Math.round(value) : undefined;
 }
 
 /** What the window leaves for the sidebar, `win` wide. */

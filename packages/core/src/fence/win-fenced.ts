@@ -3250,7 +3250,7 @@ export async function leasePoolAccount(deps: WinFencedDeps, leases: LeaseStore, 
     if (Date.now() >= deadline) {
       return { ok: false, reason: stale > 0
         ? "no sandbox account was reset since its last command (the reset task didn't run, or couldn't remake its profile); set Bash up again in MOSS's Settings"
-        : `the sandbox pool is busy; all ${marker.members.length} accounts run a command` };
+        : `the sandbox pool is busy; each of its ${marker.members.length} accounts runs a command or is being made ready. Try again in a moment` };
     }
     point("win fence: lease: waiting for an account");
     await Bun.sleep(deps.leasePollMs ?? 500);
