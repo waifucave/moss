@@ -7,6 +7,7 @@
 // tool call. A session's log keeps the inherited `SessionEvent` stream (events.ts); the MOSS kinds below join it when
 // lane D wires them through the inherited checklist (docs/claude/protocol-and-remote.md).
 import { z } from "zod";
+import { LIBRARY_METHODS } from "./library";
 import { utf16 } from "./strings";
 import {
   AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeviceId, Empty, Level, Ok, SessionId, SessionKind, Text,
@@ -213,6 +214,8 @@ export const PUT_FILES_MAX = 8;
 /** The branches of a session's work the engine keeps with it. */
 export const SESSION_WORK_BRANCHES_MAX = 10;
 
+/** The longest label a person sets on a session. */
+export const SESSION_LABEL_MAX = 40;
 /** A chat (`agent.start` with `chat`): a coding session of MOSS's own agent in an empty folder of its own, which sees that folder and
  *  nothing else of the person's files. `folders`: the ones they added to it (none yet: this version adds none). */
 export const SessionChat = z.object({});
@@ -277,6 +280,8 @@ export const SessionView = z.object({
   /** Why MOSS put it in the archive itself, in a sentence for the person (`session.moveCopy`). Absent: they did. */
   archivedWhy: utf16(300, 1).optional(),
   pinned: z.boolean().optional(),
+  /** The person's own word for it: the sidebar gathers the sessions that share one. */
+  label: utf16(SESSION_LABEL_MAX, 1).optional(),
   /** How much of its work its conversation shows, as the person chose it for this session: `short` (its answers, and one line for the
    *  work before each) or `all` (every step open). Absent: the usual (each run of steps on a line that opens). */
   transcript: z.enum(["short", "all"]).optional(),
@@ -523,6 +528,27 @@ export const SessionServer = z.object({
 });
 export type SessionServer = z.infer<typeof SessionServer>;
 export const SESSION_SERVERS_MAX = 20;
+const Tokens = z.number().int().nonnegative();
+export const SessionContextItem = z.object({ name: utf16(300), tokens: Tokens, /** The MCP server a tool is of. */ server: utf16(300).optional() });
+export type SessionContextItem = z.infer<typeof SessionContextItem>;
+const ContextItems = z.array(SessionContextItem).max(1_000);
+/** What fills a coding session's context, part by part, as its agent said it. The parts together are `tokens`. */
+export const SessionContextFill = z.object({
+  /** The model it was said of, as the session names it: its `window` holds for that one. */
+  model: utf16(256, 1).optional(),
+  window: z.number().int().positive(), tokens: Tokens,
+  /** Counted by the model's provider, but for what came after its last count; false: all of it about, as after the conversation was made short
+   *  and until its next turn. */
+  measured: z.boolean(),
+  parts: z.object({ messages: Tokens, systemPrompt: Tokens, systemTools: Tokens, mcpTools: Tokens, memoryFiles: Tokens, skills: Tokens, mcpInstructions: Tokens, agents: Tokens }),
+  /** Tools loaded only when they are needed: not in `tokens`. */
+  deferred: z.object({ systemTools: Tokens, mcpTools: Tokens }),
+  items: z.object({ mcpTools: ContextItems, deferredMcpTools: ContextItems, memoryFiles: ContextItems, agents: ContextItems, skills: ContextItems }),
+});
+export type SessionContextFill = z.infer<typeof SessionContextFill>;
+/** Where a conversation is made short: at `limit - room`, with `limit` what counts as full. In tokens. */
+export const SessionCompactPlace = z.object({ limit: z.number().int().positive(), room: Tokens });
+export type SessionCompactPlace = z.infer<typeof SessionCompactPlace>;
 /** A coding session's files as they were before one message of the person's (`session.points`). */
 export const SessionPoint = z.object({ id: utf16(32, 1), at: Timestamp, /** The message's first line. */ text: utf16(200) });
 export type SessionPoint = z.infer<typeof SessionPoint>;
@@ -674,6 +700,7 @@ export const OpenQuestion = z.object({
 export type OpenQuestion = z.infer<typeof OpenQuestion>;
 
 export const SESSIONS_METHODS = {
+  ...LIBRARY_METHODS,
   botList: defineMethod({
     name: "bot.list", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "bots.read",
     params: Empty, result: z.object({ bots: z.array(BotView) }),
@@ -874,8 +901,10 @@ export const SESSIONS_METHODS = {
   sessionOutputs: defineMethod({
     name: "session.outputs", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
     params: z.object({ id: SessionId, limit: z.number().int().min(1).max(100).optional() }),
-    result: z.object({ items: z.array(z.object({ id: utf16(255, 1), name: utf16(255, 1), kind: z.enum(["page", "file", "image"]) })).max(100), more: z.number().int().nonnegative() }),
-    doc: "The files a session delivered to its outputs folder (`<home>/outputs/<session>`), newest first: names and kinds only, never their content.",
+    result: z.object({ items: z.array(z.object({ id: utf16(255, 1), name: utf16(255, 1), kind: z.enum(["page", "file", "image"]) })).max(100), more: z.number().int().nonnegative(),
+      /** The environment that has the session, when it can't be reached: the list is as it was last known. */
+      away: ComputerName.optional() }),
+    doc: "The files a session delivered to its outputs folder (`<home>/outputs/<session>`), newest first: names and kinds only, never their content. A coding session kept on another environment is asked there.",
   }),
   sessionPrograms: defineMethod({
     name: "session.programs", owner: "D", roles: ["app"], userOnly: true,
@@ -893,7 +922,7 @@ export const SESSIONS_METHODS = {
     name: "session.outputOpen", owner: "D", roles: ["app"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, output: utf16(255, 1), action: z.enum(["open", "reveal"]) }), result: Ok,
-    doc: "The person's own app opens one of the files `session.outputs` lists (`output`: its id there) in its usual app, or shows it in its folder, on this computer. Only a file that stands in that session's outputs folder itself.",
+    doc: "The person's own app opens one of the files `session.outputs` lists (`output`: its id there) in its usual app, or shows it in its folder, on this computer. Only a file that stands in that session's outputs folder itself; one of a session kept on another environment is copied here at the press.",
   }),
   sessionNextMessages: defineMethod({
     name: "session.nextMessages", owner: "D", roles: ["app"], userOnly: true,
@@ -904,17 +933,23 @@ export const SESSIONS_METHODS = {
   }),
   sessionContext: defineMethod({
     name: "session.context", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
-    params: SessionParams.extend({ /** Also what fills it, by kind: a coding session's only. */ kinds: z.literal(true).optional() }),
+    params: SessionParams.extend({ /** Also what fills it, part by part: a coding session's only, where its agent says it. */ parts: z.literal(true).optional() }),
     result: z.union([
       z.object({
         used: z.number().min(0).max(1), tokens: z.number().int().nonnegative(), window: z.number().int().positive(),
-        /** In tokens, together `tokens`; about right, by length. `rest`: the agent's instructions and its tools' descriptions, and with
-         *  `summarized` the summary of what was said before. */
-        kinds: z.object({ messages: z.number().int().nonnegative(), answers: z.number().int().nonnegative(), tools: z.number().int().nonnegative(), rest: z.number().int().nonnegative(), summarized: z.boolean() }).optional(),
+        /** Where the conversation is made short, when it isn't the window's end. */
+        place: SessionCompactPlace.optional(),
+        /** When this was read, and whether the model's provider counted it (`SessionContextFill.measured`; absent: it did). */
+        at: Timestamp.optional(), measured: z.boolean().optional(),
+        fill: SessionContextFill.pick({ parts: true, deferred: true, items: true }).optional(),
+        /** It is being made short now, or will be as the running turn ends. */
+        compacting: z.enum(["now", "waits"]).optional(),
+        /** When it was last made short, while no turn has run since. */
+        compactedAt: Timestamp.optional(),
       }),
       z.object({ reported: z.literal(false) }),
     ]).nullable(),
-    doc: "How full a session's context is: its last turn's measured prompt (`turn_completed.contextTokens`, for an agent the context it reported) against its model's context window; `{ reported: false }` for a coding session or an agent whose agent has reported none; null when neither is known. With `kinds`, about how much of it each kind takes: the messages, the answers, what the tools read and wrote, and the rest.",
+    doc: "How full a session's context is: its last turn's measured prompt (`turn_completed.contextTokens`, for an agent the context it reported) against its model's context window; `{ reported: false }` for a coding session or an agent whose agent has reported none; null when neither is known. `place` says where the conversation is made short; `compacting` and `compactedAt` that it is, or was. With `parts`, what fills it: the messages, the prompt, the tools, memory files, skills and agents, with their names, as the agent last said it.",
   }),
   sessionOffers: defineMethod({
     name: "session.offers", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
@@ -931,9 +966,9 @@ export const SESSIONS_METHODS = {
       folders: z.array(TreePath).max(20).optional(),
       /** The answer style it has, and those there are; absent: none can be chosen. */
       style: z.object({ now: utf16(128, 1), list: z.array(z.object({ name: utf16(128, 1), description: Text })).max(100) }).optional(),
-      /** Where its agent makes the conversation short by itself, as a part of the context's window: now, and unless one is chosen; absent: it
-       *  takes no such limit. */
-      compactAt: z.object({ now: z.number().gt(0).lt(1), usual: z.number().gt(0).lt(1) }).optional(),
+      /** The size its agent lets the conversation reach before it makes it short: the one chosen (null: its own place, `auto`) and those to
+       *  choose from, the model's whole window first; absent: it takes no such size. */
+      compactAt: z.object({ size: z.number().int().positive().nullable(), auto: SessionCompactPlace, sizes: z.array(SessionCompactPlace).max(8) }).optional(),
       /** What its agent takes after a `/`, as it last said: empty until it has run. A `skill` is one MOSS's plugins bring. */
       commands: z.array(z.object({ name: utf16(128, 1), description: Text, hint: Text.optional(), kind: z.enum(["command", "skill"]) })).max(1_000),
       /** The person's messages that wait for the next turn, in the order they go. */
@@ -962,8 +997,8 @@ export const SESSIONS_METHODS = {
   sessionSetCompactAt: defineMethod({
     name: "session.setCompactAt", owner: "D", roles: ["app", "cli"], userOnly: true,
     chat: NOT_A_SETTING.session,
-    params: z.object({ id: SessionId, /** null: where it does it unless one is chosen. */ at: z.number().min(0.3).max(0.95).nullable() }), result: Ok,
-    doc: "Where a coding session's agent makes its conversation short by itself, as a part of the context's window, from its next turn on. Only for an agent whose `session.offers` names `compactAt`.",
+    params: z.object({ id: SessionId, /** One of `session.offers`' sizes, in tokens; null: its own place. */ size: z.number().int().min(1_000).max(100_000_000).nullable() }), result: Ok,
+    doc: "The size a coding session's conversation may reach before its agent makes it short by itself, from its next turn on; with a smaller model it is that one's whole window. Only for an agent whose `session.offers` names `compactAt`.",
   }),
   sessionTakeBack: defineMethod({
     name: "session.takeBack", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
@@ -1078,11 +1113,13 @@ export const SESSIONS_METHODS = {
       z.object({ title: utf16(200, 1) }).strict(),
       z.object({ pinned: z.boolean() }).strict(),
       z.object({ archived: z.boolean() }).strict(),
+      /** `null` takes it off. */
+      z.object({ label: utf16(SESSION_LABEL_MAX, 1).nullable() }).strict(),
       z.object({ transcript: z.enum(["short", "standard", "all"]) }).strict(),
       z.object({ unread: z.literal(true) }).strict(),
     ]) }),
     result: Ok,
-    doc: "Rename, pin, archive or mark as unread a coding session in the person's list, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
+    doc: "Rename, pin, label, archive or mark as unread a coding session in the person's list, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
   }),
   sessionPin: defineMethod({
     name: "session.pin", owner: "D", roles: ["app"], userOnly: true,

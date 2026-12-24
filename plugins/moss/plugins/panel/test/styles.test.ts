@@ -11,7 +11,11 @@ const LEAVES: string[] = [
   // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
   ".cl-session__name",
   ".cl-tasks__name",
-  ".cl-panel-icon"
+  ".cl-panel-icon",
+  ".cl-library__name",
+  ".cl-library__from",
+  ".cl-library__beside-name",
+  ".cl-library__paper",
 ];
 
 /** Nothing in the panel leaves the flow. */

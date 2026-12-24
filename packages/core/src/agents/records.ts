@@ -36,7 +36,9 @@ export interface DaemonAgentRecord {
   style?: string;
   /** It changed since the agent last heard from them. */
   styleUntold?: true;
-  /** Where the agent makes the conversation short by itself, where the person chose it (`session.setCompactAt`). */
+  /** The size, in tokens, at which the agent makes the conversation short, where the person chose one (`session.setCompactAt`). */
+  compactSize?: number;
+  /** The same as it was kept before 2026-12-23, a share of the model's window: it becomes the size it meant. */
   compactAt?: number;
   /** A routine's raised level the delegation runs at (§7). */
   level?: Level;

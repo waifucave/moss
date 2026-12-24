@@ -70,7 +70,7 @@ import { join } from "node:path";
 import {
   clampSentAt, pluginIdToSegment, SessionChat, SessionView as SessionViewSchema, STOPPED_BEFORE_RUN_WHY, TRANSIENT_EVENT_TYPES,
   FILE_EDIT_PATH_MAX, FILE_EDITS_MAX, PICTURE_PREVIEW_B64_MAX_LENGTH,
-  type Caller, type ReplyFile, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type SessionWork, type TurnOrigin,
+  type Caller, type ReplyFile, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type SessionWork, type TurnOrigin, SESSION_LABEL_MAX,
 } from "@waifucave/moss-protocol";
 import type { TitleSource } from "../contracts/session-titles";
 import type { ApprovalBroker } from "../contracts/approval-broker";
@@ -82,6 +82,7 @@ import {
   DELIVERY_ID_MAX, RESUMABLE_STOP_REASONS,
   type AgentStopReason, type DeliveredInput, type Disposition, type SessionDriver, type SessionHost, type SessionRecord,
   type SessionRecordBody, type SessionSpec, type TurnControl, type TurnEnd, type TurnInput, type UserInput,
+  type Compacted,
 } from "../contracts/session-host";
 import { blocking } from "../loop-watch";
 import { readJson, writeJsonAtomic } from "./atomic-file";
@@ -89,6 +90,7 @@ import { MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } f
 import { ReplyBubbles } from "../bots/reply-bubbles";
 import { TurnTimes } from "../bots/turn-times";
 import { endsAnswer, type LiveEvent } from "../sync/live-turns";
+import { CONTEXT_EVENT, keepContext } from "./context-kept";
 import { copyEditLines, EDIT_LINES_EVENT, keepEditLines } from "../diffs/edit-lines";
 import { fileNameOf, pictureReadBy, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
@@ -156,8 +158,8 @@ export const CATCH_UP_SCAN_MAX = 20_000;
  *  context window is full; `user`, the user's `session.compact`. */
 export type CompactReason = "cache" | "full" | "user";
 /** What a compaction came to. `dropped`: a cache-timed one the user's message or interrupt stopped; `skipped`: one not
- *  run, since a turn ran or something waited; `unsupported`: the driver can't compact (an ACP agent compacts itself). */
-export type CompactOutcome = "compacted" | "dropped" | "failed" | "skipped" | "unsupported";
+ *  run, since a turn ran or something waited; `nothing`: there was nothing to summarize yet; `unsupported`: the driver can't compact (an ACP agent compacts itself). */
+export type CompactOutcome = "compacted" | "nothing" | "dropped" | "failed" | "skipped" | "unsupported";
 
 /** A driver that compacts its conversation on the host's word (lane A's embedded runtime). It summarizes the
  *  conversation so far, rebuilds the system prompt's harness blocks (§6.1: the MCP block and the bot's instructions
@@ -165,7 +167,7 @@ export type CompactOutcome = "compacted" | "dropped" | "failed" | "skipped" | "u
  *  may compact on its own when the context fills; it says so with `compaction` events (`{ type: "compaction", phase:
  *  "started" | "ended", reason: "full" }`) through `TurnControl.record`. */
 export interface CompactingDriver extends SessionDriver {
-  compact(req: { reason: CompactReason; signal: AbortSignal }): Promise<{ compacted: boolean }>;
+  compact(req: { reason: CompactReason; signal: AbortSignal }): Promise<Compacted>;
 }
 
 export function canCompact(driver: SessionDriver): driver is CompactingDriver {
@@ -267,6 +269,8 @@ export interface SessionMeta {
    *  never replaced by the engine. */
   titleBy?: TitleSource;
   pinned?: boolean;
+  /** The person's own word for it. */
+  label?: string;
   /** How much its conversation shows (`SessionView.transcript`); absent: the usual. */
   transcript?: "short" | "all";
   /** The answers the person pinned, by their records' numbers, the oldest pin first. */
@@ -280,8 +284,8 @@ export interface SessionMeta {
   archived?: boolean;
   /** Why MOSS put it in the archive itself, for the person. */
   archivedWhy?: string;
-  /** When its name, pin, archive and view were last changed: of a session on two computers, the last change wins (`hearTold`). */
-  organizedAt?: { title?: number; pinned?: number; archived?: number; transcript?: number; pins?: number };
+  /** When its name, pin, label, archive and view were last changed: of a session on two computers, the last change wins (`hearTold`). */
+  organizedAt?: { title?: number; pinned?: number; archived?: number; transcript?: number; pins?: number; label?: number };
   /** This computer's records set aside when its copy forked from the computer running the session (`setAside`). */
   earlier?: EarlierLog[];
   /** Set when the session ends, so a start needn't read its log. */
@@ -306,11 +310,11 @@ const PIN_TEXT = 160;
 
 export interface SessionHanding { to: string; move: string; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
 /** What of a session's settings goes with it when it is handed over; the rest is its computer's own. */
-export const HANDED_META = ["title", "titleBy", "pinned", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "chat", "pluginsOff", "workBranches", "tasksClearedAt", "startedBy", "branchOf", "wroteBy", "moved"] as const;
+export const HANDED_META = ["title", "titleBy", "pinned", "label", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "chat", "pluginsOff", "workBranches", "tasksClearedAt", "startedBy", "branchOf", "wroteBy", "moved"] as const;
 export type HandedMeta = Partial<Pick<SessionMeta, (typeof HANDED_META)[number]>>;
 /** What the computers that have a handed-over session tell each other of it (`kept-there.ts`); `settings` only from its keeper. */
 export interface ToldSession {
-  id: string; title?: string; titleBy?: TitleSource; pinned?: boolean; transcript?: "short" | "all"; pins?: number[]; seen?: number; archived?: boolean; archivedWhy?: string;
+  id: string; title?: string; titleBy?: TitleSource; pinned?: boolean; label?: string; transcript?: "short" | "all"; pins?: number[]; seen?: number; archived?: boolean; archivedWhy?: string;
   at: NonNullable<SessionMeta["organizedAt"]>;
   settings?: { model?: string; effort?: string; level?: string; awake?: true };
 }
@@ -2096,7 +2100,7 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** List changes never stop a driver or discard a conversation. Publish only after the write succeeds. */
-  organize(id: string, edit: { title: string } | { pinned: boolean } | { transcript: "short" | "standard" | "all" } | { archived: boolean; why?: string } | { unread: true }): void {
+  organize(id: string, edit: { title: string } | { pinned: boolean } | { label: string | null } | { transcript: "short" | "standard" | "all" } | { archived: boolean; why?: string } | { unread: true }): void {
     const s = this.#sessions.get(id);
     if (!s) throw new ContractError("not_found", "No such session");
     if (s.meta.kind !== "coding" && s.meta.kind !== "agent") throw new ContractError("refused", "Choose a coding session");
@@ -2108,6 +2112,11 @@ export class DurableSessionHost implements SessionHost {
       next.title = title;
       next.titleBy = "user";
     } else if ("pinned" in edit) next.pinned = edit.pinned;
+    else if ("label" in edit) {
+      const label = edit.label === null ? "" : titleText(edit.label, SESSION_LABEL_MAX);
+      if (edit.label !== null && !label) throw new ContractError("refused", "Enter a label");
+      if (label) next.label = label; else delete next.label;
+    }
     else if ("transcript" in edit) {
       if (edit.transcript === "standard") delete next.transcript;
       else next.transcript = edit.transcript;
@@ -2116,7 +2125,7 @@ export class DurableSessionHost implements SessionHost {
       delete next.archivedWhy;
       if (edit.archived && edit.why !== undefined) next.archivedWhy = edit.why.slice(0, 300);
     }
-    next.organizedAt = { ...next.organizedAt, ["title" in edit ? "title" : "pinned" in edit ? "pinned" : "transcript" in edit ? "transcript" : "archived"]: this.#clock.now() };
+    next.organizedAt = { ...next.organizedAt, ["title" in edit ? "title" : "pinned" in edit ? "pinned" : "label" in edit ? "label" : "transcript" in edit ? "transcript" : "archived"]: this.#clock.now() };
     writeJsonAtomic(sessionMetaPath(this.#home, next.bot, id), next);
     s.meta = next;
     s.view = viewOfMeta(next, s.view.status, s.view.updatedAt, s.view.failure);
@@ -2635,9 +2644,9 @@ export class DurableSessionHost implements SessionHost {
 
   told(id: string): ToldSession {
     const { meta } = this.#must(id);
-    const { title, titleBy, pinned, transcript, pins, seen, archived, archivedWhy, model, effort, level, awake } = meta;
+    const { title, titleBy, pinned, label, transcript, pins, seen, archived, archivedWhy, model, effort, level, awake } = meta;
     const plain = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
-    return { id, ...plain({ title, titleBy, pinned, transcript, pins, seen, archived, archivedWhy }), at: { ...meta.organizedAt }, ...(this.keptHere(id) ? { settings: plain({ model, effort, level, awake }) } : {}) };
+    return { id, ...plain({ title, titleBy, pinned, label, transcript, pins, seen, archived, archivedWhy }), at: { ...meta.organizedAt }, ...(this.keptHere(id) ? { settings: plain({ model, effort, level, awake }) } : {}) };
   }
 
   /** What `from` told of a session both have: the keeper's settings on its copy, and each of name, pin and archive that was changed
@@ -2649,15 +2658,18 @@ export class DurableSessionHost implements SessionHost {
     const keeper = s.copy && by.toLowerCase() === from.toLowerCase();
     if (!keeper && !this.keptHere(t.id)) return;
     const now = s.meta.organizedAt ?? {};
-    const later = (k: "title" | "pinned" | "transcript" | "pins" | "archived"): boolean => { const a = t.at[k] ?? 0, b = now[k] ?? 0; return keeper ? a >= b : a > b; };
+    const later = (k: "title" | "pinned" | "label" | "transcript" | "pins" | "archived"): boolean => { const a = t.at[k] ?? 0, b = now[k] ?? 0; return keeper ? a >= b : a > b; };
     const patch: Partial<SessionMeta> = {};
     const at = { ...now };
-    const take = (k: "title" | "pinned" | "transcript" | "pins" | "archived", p: Partial<SessionMeta>) => { if (!later(k)) return; Object.assign(patch, p); if (t.at[k] !== undefined) at[k] = t.at[k]; };
+    const take = (k: "title" | "pinned" | "label" | "transcript" | "pins" | "archived", p: Partial<SessionMeta>) => { if (!later(k)) return; Object.assign(patch, p); if (t.at[k] !== undefined) at[k] = t.at[k]; };
     const title = t.title === undefined ? undefined : titleText(t.title, 200) || undefined;
     if (title !== undefined) take("title", { title, titleBy: t.titleBy });
     take("pinned", { pinned: t.pinned });
     // Only from a computer that says when it was chosen: one of an older version knows no such choice.
     if (t.at.transcript !== undefined) take("transcript", { transcript: t.transcript });
+    const label = t.label === undefined ? undefined : titleText(t.label, SESSION_LABEL_MAX) || undefined;
+    // Never set or taken off there, and nothing here: nothing to take.
+    if (label !== undefined || t.at.label !== undefined) take("label", { label });
     if (t.at.pins !== undefined) take("pins", { pins: t.pins });
     take("archived", { archived: t.archived, archivedWhy: t.archivedWhy });
     if (Object.keys(at).length > 0) patch.organizedAt = at;
@@ -2766,7 +2778,7 @@ export class DurableSessionHost implements SessionHost {
   duplicate(id: string, as: string, title: string | undefined, o: { upTo?: number; root?: string; side?: true } = {}): void {
     const s = this.#must(id);
     if (this.#computer === undefined || this.#sessions.has(as)) throw new ContractError("conflict", `session ${as} is there already`);
-    const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, title: _t, titleBy: _b, awake: _w, unread: _u, seen: _s, ...rest } = structuredClone(s.meta);
+    const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, label: _l, title: _t, titleBy: _b, awake: _w, unread: _u, seen: _s, ...rest } = structuredClone(s.meta);
     const at = this.#clock.now();
     const apart = o.upTo !== undefined || o.side === true;
     if (apart) {
@@ -2870,10 +2882,18 @@ export class DurableSessionHost implements SessionHost {
     return s !== undefined && (s.compacting !== undefined || s.turnCompaction);
   }
 
+  /** Whether the session is being compacted at the person's word or by itself, or will be as its turn ends. */
+  compactingOf(id: string): "now" | "waits" | undefined {
+    return this.isCompacting(id) ? "now" : (this.#sessions.get(id)?.deferredCompact.length ?? 0) > 0 ? "waits" : undefined;
+  }
+
   /** Compacts the session (§6.3). While it is idle, the driver compacts now and what arrives meanwhile waits; a
    *  cache-timed one gives way to the user's message or interrupt (`dropped`). While a turn runs, a cache-timed one is
    *  `skipped` (the turn refreshes the cache), and a forced one runs as the turn ends, before what waits. */
   async compact(id: string, reason: CompactReason): Promise<CompactOutcome> {
+    // The person's word to a stopped agent takes it up again, as a message of theirs does.
+    const stopped = this.#sessions.get(id);
+    if (reason === "user" && stopped !== undefined && stopped.meta.handing === undefined && this.#resumable(stopped)) await this.#resume(stopped);
     const s = this.#live(id);
     const driver = s.driver;
     if (!driver || !canCompact(driver)) return "unsupported";
@@ -2960,7 +2980,10 @@ export class DurableSessionHost implements SessionHost {
     void Promise.resolve()
       .then(() => driver.compact({ reason, signal: abort.signal }))
       .then(
-        (r): CompactOutcome => (r.compacted ? "compacted" : abort.signal.aborted ? "dropped" : "failed"),
+        (r): CompactOutcome => {
+          if (r.compacted && r.fill !== undefined) this.#keepContext(s, r.fill);
+          return r.compacted ? "compacted" : abort.signal.aborted ? "dropped" : r.nothing === true ? "nothing" : "failed";
+        },
         (err: unknown): CompactOutcome => {
           if (abort.signal.aborted) return "dropped";
           this.#warn(`session ${s.meta.id}: compacting failed: ${errorText(err)}`);
@@ -3886,6 +3909,7 @@ export class DurableSessionHost implements SessionHost {
     // more: a late call or delta after its end would read as a turn still running.
     if (s.running !== running) return;
     if (event.type === EDIT_LINES_EVENT) return this.#keepLines(s, event);
+    if (event.type === CONTEXT_EVENT) return this.#keepContext(s, event["fill"]);
     // A call the core already closed as interrupted (before a restart, most often: an agent resumed reporting the
     // call it was cut off in) stays closed: what the driver says of it later is dropped.
     const callId = callIdOf(event);
@@ -3918,6 +3942,12 @@ export class DurableSessionHost implements SessionHost {
       this.#trackSubagent(s, event, this.#clock.now());
       if (s.running === running) this.#trackTurnCompaction(s, event);
     }
+  }
+
+  /** What fills the session's context, beside the log (`context-kept.ts`). */
+  #keepContext(s: Hosted, fill: unknown): void {
+    try { keepContext(this.#home, s.meta.id, fill, this.#clock.now()); }
+    catch (err) { this.#warn(`session ${s.meta.id}: what fills its context wasn't kept: ${errorText(err)}`); }
   }
 
   /** The lines one edit changed, beside the log (`diffs/edit-lines.ts`): what can't be kept is only not shown. */
@@ -4163,6 +4193,7 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.parent === undefined ? {} : { parent: meta.parent }),
     ...(meta.title === undefined ? {} : { title: meta.title }),
     ...(meta.pinned === undefined ? {} : { pinned: meta.pinned }),
+    ...(meta.label === undefined ? {} : { label: meta.label }),
     ...(meta.transcript === undefined ? {} : { transcript: meta.transcript }),
     ...(meta.pins === undefined ? {} : { pins: meta.organizedAt?.pins ?? 0 }),
     ...(meta.unread === undefined ? {} : { unread: meta.unread }),

@@ -40,7 +40,7 @@ import { chatLevels, MOSS_LEVELS } from "./levels";
 import { isAway, planNote, type PlanReading, putAway, readAway } from "./plan-note";
 import { useHint, type HintId } from "./hints";
 import { S } from "./strings";
-import type { ComposerActionId, ComposerBranches, ComposerContext, ComposerFolders, ComposerGoBack, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting } from "./types";
+import type { ComposerActionId, ComposerBranches, ComposerFolders, ComposerGoBack, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting, ContextFill } from "./types";
 
 /** An environment's folders as one-use tokens and names (`agent.folders`): inside one, or its home with the ones used last. */
 interface FolderList {
@@ -203,12 +203,20 @@ interface HeldFile {
 /** A session's folder as the person writes it: `~/projects/moss` for one in its computer's home. */
 export const writtenPath = (root: string): string => (root.startsWith("home/") ? `~/${root.split("/").slice(2).join("/")}`.replace(/\/$/, "") : root);
 
+/** What counts as full, and the room under it where the conversation is made short, in tokens. */
+interface Place { limit: number; room: number }
+
+/** `session.context`. */
+type ContextRead = { used: number; tokens: number; window: number; place?: Place; at?: number; measured?: boolean; fill?: ContextFill; compacting?: "now" | "waits"; compactedAt?: number } | { reported: false } | null;
+/** How often a conversation being made short is looked at. */
+const COMPACTING_MS = 2_000;
+
 /** What a coding session's box can do now (`session.offers`), read defensively. */
 interface Offers {
   joins: boolean;
   compacts: boolean;
-  /** Where its agent makes the conversation short by itself; absent where nobody can say so. */
-  compactAt?: { now: number; usual: number };
+  /** The size it may reach before its agent makes it short; absent where nobody can say so. */
+  compactAt?: { size: number | null; auto: Place; sizes: Place[] };
   /** Its folders beside its own; absent where it can't be given any. */
   folders?: string[];
   style?: { now: string; list: { name: string; description: string }[] };
@@ -657,11 +665,41 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         }
       : undefined;
 
-  // What fills it is counted from the whole conversation: only as the card opens.
-  const [kindsAsked, setKindsAsked] = useState(0);
-  const filled = useLoad<ComposerContext | null>(() => (kindsAsked > 0 && kind === "coding" ? core?.call("session.context", { id: props.session, kinds: true }) : undefined), [core, props.session, kind, kindsAsked]);
-  // How full the context is, read again as a turn begins and ends; an agent that reports none has no meter.
-  const full = useLoad<{ used: number; tokens: number; window: number } | { reported: false } | null>(() => (host && kind === "coding" ? core?.call("session.context", { id: props.session }) : undefined), [core, props.session, kind, session?.status]);
+  // How full the context is, read again as a turn begins and ends; an agent that reports none has no meter. What fills it only once the card was
+  // opened. While the conversation is made short it is looked at again until that is done.
+  const [filling, setFilling] = useState(0);
+  const [looked, setLooked] = useState(0);
+  const context = useLoad<ContextRead>(() => (host && kind === "coding" ? core?.call("session.context", { id: props.session, ...(filling > 0 ? { parts: true } : {}) }) as Promise<ContextRead> | undefined : undefined), [core, props.session, kind, session?.status, filling, looked]);
+  const full = context && "used" in context ? context : undefined;
+  const [pressed, setPressed] = useState<"now" | "waits" | undefined>(undefined);
+  const compacting = full?.compacting ?? pressed;
+  useEffect(() => {
+    if (compacting === undefined) return;
+    const t = setInterval(() => setLooked((n) => n + 1), COMPACTING_MS);
+    return () => clearInterval(t);
+  }, [compacting === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The size chosen counts at once in the card; the turn that runs goes on as it began.
+  const [chosen, setChosen] = useState<{ size: number | null } | undefined>(undefined);
+  const [chosenLate, setChosenLate] = useState(false);
+  useEffect(() => { if (!running) setChosenLate(false); }, [running]);
+  const sizes = beside ? undefined : offers?.compactAt;
+  const size = chosen !== undefined ? chosen.size : sizes?.size ?? null;
+  const reach = sizes === undefined ? full?.place : size === null ? sizes.auto : sizes.sizes.find((p) => p.limit === size) ?? full?.place;
+  const limit = reach?.limit ?? full?.window ?? 0;
+  const used = full === undefined || limit <= 0 ? undefined : Math.min(1, full.tokens / limit);
+  const choose = (next: number | null): void => {
+    setChosen({ size: next });
+    setChosenLate(running);
+    setSlashResult(undefined);
+    core?.call("session.setCompactAt", { id: props.session, size: next }).catch((err: unknown) => said("context", refusalText(err), true)).finally(() => { again(); setLooked((n) => n + 1); });
+  };
+  // What the engine says after it holds.
+  useEffect(() => { setChosen(undefined); }, [offers]);
+  const compactHere = (): void => {
+    setPressed(running ? "waits" : "now");
+    setSlashResult(undefined);
+    core?.call("session.compact", { id: props.session }).catch((err: unknown) => said("compact", refusalText(err), true)).finally(() => { setPressed(undefined); setLooked((n) => n + 1); });
+  };
   const branches: ComposerBranches | undefined = core && kind === "coding" && session?.branch !== undefined ? {
     read: () => core.call("session.branches", { id: props.session }).then((b) => b.branches),
     onSwitch: (branch, create) => { setNotice(undefined); core.call("session.switchBranch", { id: props.session, branch, ...(create ? { create } : {}) }).catch((err: unknown) => setNotice(refusalText(err))); },
@@ -733,7 +771,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // The box's hint: what this session, its agent and this window can do now, in the order a new session sees them.
   const joining = useRef(0);
   const has = (id: string) => entries.some((e) => e.id === id && e.unavailable === undefined);
-  const cramped = full !== undefined && full !== null && "used" in full && percent(full.used) >= FULL && has("compact");
+  const cramped = used !== undefined && percent(used) >= FULL && has("compact");
   // While a card waits nothing of what the agent does just now holds for long: the way to the commands alone.
   const can: HintId[] = kind !== "coding" || host === undefined ? [] : cardPending ? (slash ? ["commands"] : []) : [
     ...(cramped ? ["compact" as const] : []),
@@ -851,10 +889,14 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         : {})}
       {...(attached ? { attached } : {})}
       {...(place && !beside ? { place } : {})}
-      {...(full && "used" in full ? { context: {
-        ...full, ...(filled?.kinds !== undefined && filled.tokens === full.tokens ? { kinds: filled.kinds } : {}), ...(compactNow !== undefined ? { onCompact: compactNow } : {}),
-        ...(offers?.compactAt !== undefined && !beside ? { compactAt: { ...offers.compactAt, onChange: (at: number | null) => does("context", () => core?.call("session.setCompactAt", { id: props.session, at }).finally(again)) } } : {}),
-      }, onContextOpen: () => setKindsAsked((n) => n + 1) } : kind === "coding" && host ? { contextLater: true } : {})}
+      {...(full !== undefined && used !== undefined ? { context: {
+        used, tokens: full.tokens, limit, ...(reach !== undefined ? { room: reach.room } : {}), ...(full.measured !== undefined ? { measured: full.measured } : {}), ...(full.at !== undefined ? { at: full.at } : {}),
+        running: running && compacting !== "now", ...(full.fill !== undefined ? { fill: full.fill } : {}),
+        ...(sizes !== undefined ? { compactAt: { size, sizes: sizes.sizes, later: chosenLate, onChange: choose } } : {}),
+        ...(compactNow !== undefined ? { onCompact: offers?.compacts ? compactHere : compactNow } : {}),
+        ...(compacting !== undefined ? { compacting } : {}), ...(full.compactedAt !== undefined ? { compactedAt: full.compactedAt } : {}),
+        leads: { ...(props.onOpenMemory !== undefined ? { memoryFiles: props.onOpenMemory } : {}), ...(props.onOpenPlugins !== undefined ? { skills: () => props.onOpenPlugins!(), agents: () => props.onOpenPlugins!() } : {}) },
+      }, onContextOpen: () => setFilling((n) => n + 1) } : sizes !== undefined && context && host ? { context: { used: 0, limit, compactAt: { size, sizes: sizes.sizes, later: chosenLate, onChange: choose } } } : kind === "coding" && host ? { contextLater: true } : {})}
       {...(branches && !beside ? { branches } : {})}
       {...(folder && !beside ? { folder } : {})}
       {...(plugins ? { plugins } : {})}

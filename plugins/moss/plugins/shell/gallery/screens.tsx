@@ -301,6 +301,11 @@ const addedPanels = (pluginId: string, manifest: PanelManifest, order: number): 
 });
 /** The window has the browser plugin's panel, as the app has (a stand-in under the stock `browser` key): its button is in the bar, and the picker and
  *  the + menu list it. */
+/** What the library's New makes: the editors' entries, without the editors. */
+const LIBRARY_EDITORS: NonNullable<WorldOptions["extra"]>[number] = {
+  pluginId: "office", capabilities: ["files"], components: { Edit: () => null },
+  entries: ([["Documents", "docx"], ["Sheets", "xlsx"], ["Slides", "pptx"], ["Vector", "svg"], ["Design", "figcraft"]] as const).map(([title, makes]) => ({ id: `edit-${makes}`, spot: "file.edit", component: "Edit", fields: { title, extensions: [makes], makes } })),
+};
 const BROWSER_PLUGIN: NonNullable<WorldOptions["extra"]>[number] = {
   pluginId: "moss/browser-view",
   components: { PanelStub },
@@ -444,7 +449,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-answer": ".cl-conv-bot", "look-edits": ".cl-conv-edits", "look-edits-many": ".cl-conv-edits", "look-edits-panel": ".cl-conv-edits", "look-edits-turn": ".cl-conv-edits", "look-short": ".cl-conv-tools", "look-new-running": ".cl-conv", "look-new-done": ".cl-conv", "look-new-line": ".cl-conv-new", "look-pins": ".cl-session__pin", "look-next": ".cl-composer__next", "look-question-menu": ".cl-conv-ask", "look-every-step": ".cl-conv-tools__calls", "look-nested": ".cl-sidebar__scroll", "look-account": ".cl-sidebar__scroll", "look-changes-files": ".cl-diff", "look-changes-menu": ".cl-diff", "look-panel-start": "[data-panel-option=diff]", "look-bell-card": ".cl-bell__button", "look-ring": ".cl-tab[data-selected]", "look-level": ".cl-composer__level[data-own]", "side-chat": ".cl-side .cl-conv-send-on", "side-chat-marked": ".cl-side .cl-conv-md", "side-chat-new": ".cl-conv__viewport", "side-chat-answer": ".cl-conv-bot", "side-chat-options": "[data-panel-option=side-chat]", "branch-place": ".cl-conv-bot", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]", "look-float": "[data-panel-float]:not(:disabled)", "look-float-empty": "[data-panel-float]:disabled",
   "settings-plugins": ".cl-settings", "settings-keys": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-device-away": ".cl-settings__card", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
   "plugins-installed": ".cl-plugin-index", "plugins-detail": ".cl-plugin-index", "plugin-index": ".cl-plugin-index", "plugin-index-for-panel": ".cl-plugin-index",
-  archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
+  library: ".cl-library__cell", "library-file": ".cl-conv-file:not([data-small])", archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
   whole: [".cl-sidebar", ".cl-window__panel .cl-panel-tabs"], "whole-model": ".cl-menu", "whole-session": ".cl-menu",
   "menu-effort": ".cl-menu[data-second]", "menu-models": ".cl-menu[data-second]", "menu-add-level": ".cl-menu[data-second]", "menu-add-plugins": ".cl-menu[data-second]", "menu-folder": ".cl-menu", "menu-branch": ".cl-menu",
   "menu-session-move": ".cl-menu[data-second]", "menu-session-more": ".cl-menu[data-second]", "task-open": ".cl-tasks__inside", "task-transcript": ".cl-tasks-one",
@@ -663,6 +668,8 @@ const M2: { id: string; title: string; notes: string; config: ScreenConfig }[] =
   { id: "plugins-detail", title: "The Plugins page: one plugin opened", notes: "Its source, what its OK lets it do, its tools, settings, sign-ins and log; Remove asks on a sealed card.", config: { start: { route: { route: "plugins", params: { id: "alpha" } } } } },
   { id: "plugin-index", title: "The plugin index", notes: "Search the indexes you added: what's installed, what has a newer version, what isn't reviewed. Install asks for the plugin's OK on a sealed card.", config: { start: { route: { route: "plugins", params: { tab: "find" } } } } },
   { id: "plugin-index-for-panel", title: "The plugin index, from a panel no plugin fills", notes: "Find a plugin, from the terminal panel's placeholder: the page says what it's looking for and searches for it.", config: { start: { route: { route: "plugins", params: { spot: "panel", key: "terminal" } } } } },
+  { id: "library", title: "The library", notes: "What all the sessions made, on a page of its own; the sidebar's Library button leads to it.", config: { world: { extra: [LIBRARY_EDITORS] }, start: { route: { route: "library", params: { title: "Library" } } } } },
+  { id: "library-file", title: "The library, a file shown", notes: "Beside the list: the way to its session, the ways to open it, and what is in it.", config: { world: { extra: [LIBRARY_EDITORS] }, start: { route: { route: "library", params: { title: "Library", item: "o.s1.garden-plan.md" } } } } },
   { id: "archive", title: "The archive of old sessions", notes: "Readable, never a bot's history; it has its own button in the sidebar.", config: { start: { route: { route: "archive", params: {} } } } },
   { id: "archive-session", title: "An old session, read", notes: "The conversation part draws it, read only. Its approvals read as notes, since no sealed card exists for them.", config: { start: { route: { route: "archive", params: { session: "w-1" } } } } },
   { id: "agent-tab", title: "An agent's live tab", notes: "Opened from the sidebar: watch it, type to it, interrupt it, stop it. Its column and the browser are its panels.", config: { start: { route: { route: "agent", params: { session: "agent-export" } }, panels: ["session"] }, world: { transcripts: { "agent-export": { items: AGENT_ITEMS, running: true } } } } },

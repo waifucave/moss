@@ -1,6 +1,6 @@
 // MCP Apps view documents (`ui/app-page.ts`): the host page, its relay, and what a view may navigate to or fetch.
 import { describe, expect, test } from "bun:test";
-import { HOST_CSP, HOST_SCRIPT, appNavigationAllowed, appAllowedOrigins, appRequestAllowed, mayPlaceAppView, hostDocument, pageHeaders } from "../src/main/ui/app-page";
+import { HOST_CSP, HOST_SCRIPT, appNavigationAllowed, appAllowedOrigins, appRequestAllowed, mayPlaceAppView, hostDocument, MADE_PAGE_CSP, madePageOf, pageHeaders, readMadePage } from "../src/main/ui/app-page";
 
 describe("the host page", () => {
   test("holds the page in a sandboxed frame with no same-origin right, and nothing else", () => {
@@ -123,5 +123,22 @@ describe("who may place an app view", () => {
     expect(mayPlaceAppView(new Set(["conversation.read"]))).toBe(true);
     expect(mayPlaceAppView(new Set(["browser", "user.send", "approvals"]))).toBe(false);
     expect(mayPlaceAppView(new Set())).toBe(false);
+  });
+  test("a page a session made is placed only by a part that may read files too, and read whole from the library, piece by piece", async () => {
+    const callId = "page:1781270000000:o.s_code_1.site.html";
+    expect([madePageOf(callId), madePageOf("toolu_1"), madePageOf("page:x:o.s.a.html")]).toEqual(["o.s_code_1.site.html", undefined, undefined]);
+    expect([mayPlaceAppView(new Set(["sessions.read"]), callId), mayPlaceAppView(new Set(["sessions.read", "files"]), callId)]).toEqual([false, true]);
+    const whole = Buffer.from("<h1>Gr\u00fc\u00dfe</h1>"), asked: unknown[] = [];
+    const page = await readMadePage("o.s_code_1.site.html", async (p) => { asked.push(p); const next = p.offset + 7; return { size: whole.length, dataBase64: whole.subarray(p.offset, next).toString("base64"), ...(next < whole.length ? { next } : {}) }; });
+    expect([page.html, page.csp, asked[0], asked.length]).toEqual(["<h1>Gr\u00fc\u00dfe</h1>", MADE_PAGE_CSP, { id: "o.s_code_1.site.html", whole: true, offset: 0 }, 3]);
+    await expect(readMadePage("o.s.gone.html", async () => ({ why: "gone.html isn't there any more." }))).rejects.toThrow("gone.html isn't there any more.");
+    await expect(readMadePage("o.s.big.html", async () => ({ size: 17 * 1024 * 1024, dataBase64: "AA==", next: 1 }))).rejects.toThrow("the page can't be shown");
+  });
+  test("a made page runs its own scripts and reaches nothing: no network, no frame, no form, nothing of the app's", () => {
+    const rules = new Map(MADE_PAGE_CSP.split("; ").map((r) => [r.split(" ")[0]!, r.split(" ").slice(1).join(" ")]));
+    expect([rules.get("default-src"), rules.get("connect-src"), rules.get("frame-src"), rules.get("form-action"), rules.get("script-src")]).toEqual(["'none'", "'none'", "'none'", "'none'", "'unsafe-inline'"]);
+    expect(MADE_PAGE_CSP).not.toMatch(/https?:|moss|'self'|\*/);
+    expect([appAllowedOrigins(MADE_PAGE_CSP), appRequestAllowed("https://example.com/a.js", appAllowedOrigins(MADE_PAGE_CSP)), appRequestAllowed("file:///Users/me/a.txt", [])]).toEqual([[], false, false]);
+    expect(pageHeaders(MADE_PAGE_CSP)["Content-Security-Policy"]).toBe(MADE_PAGE_CSP);
   });
 });

@@ -250,8 +250,11 @@ export interface SessionDriver {
    *  user's message or interrupt, which abort it. A driver without it (an ACP agent, which compacts itself) is never
    *  asked. While a turn runs a driver may compact on its own when the context fills, and says so with `compaction`
    *  records (`{ type: "compaction", phase: "started" | "ended", reason: "full" }`). */
-  compact?(req: { reason: CompactReason; signal: AbortSignal }): Promise<{ compacted: boolean }>;
+  compact?(req: { reason: CompactReason; signal: AbortSignal }): Promise<Compacted>;
 }
+
+/** What came of it. `nothing`: there was nothing to summarize yet. `fill`: what fills the context now (`context-kept.ts`), or null for not known. */
+export interface Compacted { compacted: boolean; nothing?: true; fill?: unknown }
 
 /** Why a session compacts (§6.3): `cache`, just before the cached prompt expires; `full`, the context window is full;
  *  `user`, the user's `session.compact`. */

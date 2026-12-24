@@ -39,7 +39,7 @@ export function browserRpcHandlers(
 ): Record<string, MossHandler> {
   const svc = (): BrowserService => {
     const s = getService();
-    if (s === undefined) throw new MossRpcError(ERR.RETRY, "the browser isn't up yet");
+    if (s === undefined) throw new MossRpcError(ERR.RETRY, "the browser isn't up yet", { code: "not_yet" });
     return s;
   };
   const guard = async <T>(work: () => Promise<T>): Promise<T> => {

@@ -9,6 +9,8 @@ export interface Frame {
   readonly app: AppId;
   readonly session?: string;
   readonly documentId?: string;
+  /** The person's own file, in no session: only an open that names its `documentId` reaches it. */
+  readonly aside?: true;
   state?: PanelState;
 }
 
@@ -37,13 +39,13 @@ export class Frames {
   constructor(private readonly o: { send?: (event: string, data: unknown) => void; now?: () => number; claimWaitMs?: number } = {}) {}
 
   /** A frame's channel, from `acceptChannels`: kept until it closes. */
-  add(channel: Channel, meta: { app?: unknown; session?: unknown; documentId?: unknown }): Frame | undefined {
+  add(channel: Channel, meta: { app?: unknown; session?: unknown; documentId?: unknown; aside?: unknown }): Frame | undefined {
     const app = typeof meta.app === "string" ? appById(meta.app) : undefined;
     if (app === undefined) {
       void channel.close("not an Office panel").catch(() => undefined);
       return undefined;
     }
-    const frame: Frame = { channel, app: app.id, ...(typeof meta.documentId === "string" ? { documentId: meta.documentId } : {}), ...(typeof meta.session === "string" ? { session: meta.session } : {}) };
+    const frame: Frame = { channel, app: app.id, ...(typeof meta.documentId === "string" ? { documentId: meta.documentId } : {}), ...(meta.aside === true ? { aside: true as const } : {}), ...(typeof meta.session === "string" ? { session: meta.session } : {}) };
     this.#frames.set(channel.id, frame);
     channel.onClose(() => this.#frames.delete(channel.id));
     channel.on((msg, _bytes, reply) => {
@@ -60,7 +62,7 @@ export class Frames {
   }
 
   list(app?: AppId): Frame[] {
-    return [...this.#frames.values()].filter((f) => app === undefined || f.app === app);
+    return [...this.#frames.values()].filter((f) => f.aside !== true && (app === undefined || f.app === app));
   }
 
   #now(): number {
@@ -80,7 +82,7 @@ export class Frames {
     // A preview opens a new frame. Never send its bytes to the old foreground
     // editor while the new frame mounts, even if the old editor is clean.
     const key = documentId ? app.id + ":" + documentId : app.id;
-    const target = documentId ? this.list(app.id).find(f => f.documentId === documentId) : frame ?? this.mostRecent(app.id, true);
+    const target = documentId ? [...this.#frames.values()].find((f) => f.app === app.id && f.documentId === documentId) : frame ?? this.mostRecent(app.id, true);
     for (const id of this.#pending.keys()) this.pending(id);
     // A panel that isn't showing can't confirm an open (its editor answers only while it shows): the file waits for it.
     if (target?.state?.ready === true && target.state.hidden !== true) {
