@@ -93,6 +93,9 @@ describe("the new session page", () => {
     // Folders only: no repository to clone, and no other kind of session.
     expect(screen.queryByRole("menuitem", { name: /repositories/i })).toBeNull();
     expect(screen.queryByRole("menuitemradio", { name: /^Chat/ })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "Search folders" })).not.toBeNull();
+    // Nor the branch a folder is on.
+    expect(screen.getByRole("menuitemradio", { name: /^docs-site/ }).textContent).toBe("docs-site");
     fireEvent.click(screen.getByRole("menuitemradio", { name: /^docs-site/ }));
     fireEvent.click(await pill(/^Folder: docs-site/));
     fireEvent.click(screen.getByRole("menuitem", { name: "No folder" }));

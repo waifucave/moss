@@ -69,6 +69,8 @@ export const S = {
   folderPill: (name: string) => `Folder: ${name}`,
   folderMenu: "Folder",
   findFolder: "Search folders and repositories",
+  /** In a chat, which has no repositories. */
+  findFolderOnly: "Search folders",
   recentFolders: "Recent",
   folders: "Folders",
   filterFolders: "Search folders",

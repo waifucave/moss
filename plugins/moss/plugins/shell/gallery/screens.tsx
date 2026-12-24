@@ -772,8 +772,8 @@ const CHAT_CODE: ConversationItem[] = [
   bot(at(0, 16, 1), "Then a few lines of Python do it. They read the file and add up what stands under one heading:\n\n```python\nimport csv\n\n\ndef total(path, column):\n    with open(path) as file:\n        return sum(float(row[column]) for row in csv.DictReader(file))\n\n\nprint(total(\"trip.csv\", \"amount\"))\n```\n\nPut the name of your file and of the column in the last line."),
 ];
 const inChat = (id: string, items: readonly ConversationItem[], chats = CHATS): ScreenConfig => ({ start: { route: { route: "agent", params: { session: id } }, tabs: [id] }, world: { transcripts: { [id]: { items } }, extraSessions: chats } });
-// The last message was written anew: this is the second of its two versions.
-const CHAT_VERSIONS: SessionView[] = [...MANY_CHATS.map((s) => (s.id === "chat-trip" ? { ...s, chat: { version: { root: "chat-trip-first", from: "chat-trip-first", at: CHAT_CODE[2]!.seq! } } } : s)), chatSession("chat-trip-first", "Costs of the trip", { startedAt: NOW - 3_600_000, updatedAt: NOW - 3_000_000 })];
+// The last message, the third record of the pretend log, was written anew: this is the second of its two versions.
+const CHAT_VERSIONS: SessionView[] = [...MANY_CHATS.map((s) => (s.id === "chat-trip" ? { ...s, chat: { version: { root: "chat-trip-first", from: "chat-trip-first", at: 3 } } } : s)), chatSession("chat-trip-first", "Costs of the trip", { startedAt: NOW - 3_600_000, updatedAt: NOW - 3_000_000 })];
 const chatCode: ScreenConfig = (() => { const c = inChat("chat-trip", CHAT_CODE, CHAT_VERSIONS); return { ...c, world: { ...c.world, beside: { id: "MOSS's coding agent", branches: "answer" } } }; })();
 const CHAT_SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "chat-folder", title: "A folder for a chat", notes: "Under a chat's box stands Folder: one of the person's, added to the chat's own. No repositories here, and no worktree.", config: chatStart("folder", { chat: true, menu: "folder" }) },

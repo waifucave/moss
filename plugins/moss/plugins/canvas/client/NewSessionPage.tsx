@@ -365,7 +365,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
 
   // The menus. Each section is there only when it leads somewhere.
   const folderItem = (f: StartFolder, id: string): MenuItem => ({
-    id, label: f.name, icon: <MossIcon name="folder" size={16} />, ...(f.branch !== undefined ? { value: f.branch } : {}), checked: f.name === folder?.name && id.startsWith("recent"), onPick: () => choose(f, on),
+    id, label: f.name, icon: <MossIcon name="folder" size={16} />, ...(f.branch !== undefined && !chat ? { value: f.branch } : {}), checked: f.name === folder?.name && id.startsWith("recent"), onPick: () => choose(f, on),
   });
   const repositoryItem = (r: Repository): MenuItem => ({
     id: `repo-${r.repo}`, label: r.repo, ...(r.folder !== undefined ? { tag: S.cloned } : r.private ? { tag: S.privateRepository } : {}), action: true,
@@ -475,7 +475,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
     const m = drawn[which];
     return (
       <div className="cv-start__menu" data-side={m.side} data-of={menu}>
-        <ChoiceMenu label={m.label} side={m.side} place="below" sections={m.sections} opener={pills[which]} onClose={close} {...(m.keys ? { keys: true } : {})} {...(m.find ? { find: { label: S.findFolder, value: find, onChange: setFind } } : {})} />
+        <ChoiceMenu label={m.label} side={m.side} place="below" sections={m.sections} opener={pills[which]} onClose={close} {...(m.keys ? { keys: true } : {})} {...(m.find ? { find: { label: (chat ? S.findFolderOnly : S.findFolder), value: find, onChange: setFind } } : {})} />
       </div>
     );
   };
