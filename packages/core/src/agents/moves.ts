@@ -17,11 +17,18 @@
 // * A session that does anything while it is copied (a message came, a command ended) isn't moved: what was copied would be old.
 // * Now only MOSS's own agent: another's memory lies in its own program's folders.
 //
+// **A project** (its main session is the one that is moved) goes with every session of its own that is kept and runs here, one after another,
+// the main one last. Everything is copied and in its place before the first of them is let go of. Sessions that share a folder come into one
+// copy of it, which the first of them brings; that one is handed over first, so what the others work in is never taken back. Nobody's agent
+// is asked or starts a turn: each hears with its next message. One that breaks off halfway leaves each session whole on one side, still in the
+// project, and the same press takes the rest, into the same folder while the one here is as it was.
+//
 // A session kept here whose agent runs on another computer already is handed over to that one quietly (`settleIn`): its folder and
 // its agent's memory are there, so nothing is copied but what MOSS keeps beside it, and its agent hears nothing. Only at rest,
 // the latest used first, one after another, never while the person or an agent uses the link; an archived one when it is opened; and
 // what the person sends in that moment waits for it (`settled`).
 import { chatWordsAlone } from "./chat";
+import { relative, sep } from "node:path";
 import { wordsOf } from "./beside";
 import type { z } from "zod";
 import { SESSIONS_METHODS, type AgentPlaceCall, type MoveState, type MoveThing, type SessionView } from "@waifucave/moss-protocol";
@@ -50,7 +57,8 @@ export interface MovesHost {
   length(id: string): number;
   history(id: string, o?: { afterSeq?: number; limit?: number }): readonly SessionRecord[];
   deliver(id: string, input: DeliveredInput): Promise<unknown>;
-  stop(id: string, reason?: string): Promise<void>;
+  /** Its agent ends without anybody being told; the notes that waited for its next turn. */
+  letGo(id: string): Promise<DeliveredInput[]>;
   list(): readonly SessionView[];
   watch?(fn: (v: SessionView) => void): () => void;
   keptHere(id: string): boolean;
@@ -61,6 +69,7 @@ export interface MovesHost {
   duplicate(id: string, as: string, title: string, o?: { root?: string; upTo?: number }): void;
   addMoved(id: string, moved: Moved): void;
   organize(id: string, edit: { archived: boolean; why?: string }): void;
+  projects?: { get(id: string): { folders?: readonly string[] | undefined } | undefined };
   /** The other versions of a chat that this computer has. */
   versionsOf(id: string): string[];
 }
@@ -103,7 +112,19 @@ interface Move {
   /** Of a chat, whose versions go one after another: what went before, and all of it. */
   whole?: { before: number; all: number };
   chat?: true;
+  /** Of a project's main session, and once it is known what goes. */
+  lead?: true; project?: Group;
 }
+
+/** One session of a project on its way, and where its folder lies here (of a chat, whose folder is its own and goes whole, none). */
+interface Part { chat?: true; id: string; title: string; root: string; looked: Looked; at: { path: string; top: string } }
+/** A project on its way: its sessions, the main one last, and what stays. `goes`: with those whose folder is gone. */
+interface Group { parts: Part[]; goes: string[]; stays: Stays[] }
+type Stays = NonNullable<Extract<MoveState, { state: "ready" }>["project"]>["stays"][number];
+/** Some of a project's sessions are there, and the rest here. */
+class Halfway extends ContractError {}
+/** A folder one of a project's sessions brought: its pack here, which knows whether the folder is still as it was, and where it lies there. */
+interface Brought { pack: string; now: { tree: string; path: string }; /** The session it came with is there to stay. */ stands?: true }
 
 const CALLS = {
   [M.sessionMove.name]: { params: M.sessionMove.params, run: (m: SessionMoves, p: z.output<typeof M.sessionMove.params>) => { m.start(p.id, p.computer, p.ask !== false); return { ok: true }; } },
@@ -228,7 +249,7 @@ export class SessionMoves {
   /** Kept here, run elsewhere, and nothing going on in it. */
   #atRest(v: SessionView): boolean {
     const { host } = this.o;
-    return v.kind === "coding" && v.bot === undefined && v.project === undefined && v.sideOf === undefined && v.root !== undefined && (v.archived !== true || this.#opened.has(v.id)) && v.computer.toLowerCase() !== this.o.self().toLowerCase()
+    return v.kind === "coding" && v.bot === undefined && v.project?.id !== v.id && v.sideOf === undefined && v.root !== undefined && (v.archived !== true || this.#opened.has(v.id)) && v.computer.toLowerCase() !== this.o.self().toLowerCase()
       && host.keptHere(v.id) && host.handing(v.id) === undefined && (v.status === "idle" || v.status === "stopped") && (v.waiting?.tasks ?? 0) + (v.waiting?.children ?? 0) === 0
       && !["packing", "ready", "moving"].includes(this.#moves.get(v.id)?.state.state ?? "") && this.o.agent(v.id) !== undefined;
   }
@@ -238,6 +259,7 @@ export class SessionMoves {
     const { host } = this.o;
     const m: Move = { from: this.o.self(), to: v.computer, root: v.root!, stop: new AbortController(), state: { state: "moving", computer: v.computer, step: "reading" } };
     const calm = () => this.#calm(m.to);
+    if (v.project !== undefined && (await this.o.ask<{ project?: true }>(m.to, "move.plan", { name: v.id, project: true })).project !== true) throw new OlderPlace("refused", `MOSS on ${m.to} is too old to keep a project's session.`);
     const files = await this.o.ask<PackedHalf>(m.from, "move.pack", { stays: true, root: m.root, session: v.id, take: [] });
     let move: string | undefined;
     try {
@@ -290,17 +312,18 @@ export class SessionMoves {
   }
 
   /** Why the session can't be moved now; undefined when it can. */
-  #cannot(v: SessionView, idle = true): string | undefined {
+  #cannot(v: SessionView, idle = true, whole = false): string | undefined {
     const agent = this.o.agent(v.id);
     if (this.o.host.handing(v.id) !== undefined) return "This session is being moved already.";
     if (!this.o.host.keptHere(v.id)) return `This session is on ${v.computer}. Move it there.`;
     if (v.kind !== "coding" || v.bot !== undefined || v.root === undefined || agent === undefined) return "This session can't be moved.";
     if (v.sideOf !== undefined) return "A side chat stays beside its session.";
-    if (v.project !== undefined) return "A project's sessions can't be moved yet.";
+    if (v.project !== undefined && !whole && v.project.id !== v.id) return "This session belongs to a project. Move the project, or take the session out of it first.";
     if (!agent.movable) return `Only sessions of MOSS's own agent can be moved yet: ${agent.name} keeps its memory in its own program's folders.`;
-    // (A chat's agent isn't asked anything, and one that has ended goes over as it is.)
-    if (v.chat === undefined && (v.status === "stopped" || v.status === "failed")) return "This session has ended. Send it a message first, then move it.";
-    if (idle && v.status !== "idle" && v.status !== "stopped" && v.status !== "failed") return "This session is working. Move it when it is done, or stop it first.";
+    // (A chat's agent isn't asked anything, nor a project's, and one that has ended goes over as it is.)
+    if (v.chat === undefined && v.project === undefined && (v.status === "stopped" || v.status === "failed")) return "This session has ended. Send it a message first, then move it.";
+    // (`ready`: nobody has said anything to it yet.)
+    if (idle && !["ready", "idle", "stopped", "failed"].includes(v.status)) return "This session is working. Move it when it is done, or stop it first.";
     if (idle && (v.waiting?.tasks ?? 0) + (v.waiting?.children ?? 0) > 0) return "Something still runs in this session. Stop it first, then move it.";
     return undefined;
   }
@@ -312,17 +335,41 @@ export class SessionMoves {
     return undefined;
   }
 
+  /** A project's sessions that go, the main one last, and those that stay (`to`: what runs there already is neither). */
+  #members(id: string, to: string): { goes: SessionView[]; stays: (Stays & { v: SessionView })[] } {
+    const goes: SessionView[] = [], stays: (Stays & { v: SessionView })[] = [], self = this.o.self().toLowerCase();
+    for (const v of this.o.host.list()) {
+      if (v.id === id || v.project?.id !== id || v.kind !== "coding" || v.sideOf !== undefined || v.computer.toLowerCase() === to.toLowerCase()) continue;
+      const agent = this.o.agent(v.id), own = this.o.host.keptHere(v.id) || this.o.host.handing(v.id) !== undefined;
+      if (v.computer.toLowerCase() !== self || !own) stays.push({ v, ...staysOf(v, "elsewhere") });
+      else if (agent === undefined || !agent.movable) stays.push({ v, ...staysOf(v, "program", agent?.name ?? v.backend) });
+      else goes.push(...(v.chat === undefined ? [] : this.#versions(v.id).slice(0, -1).flatMap((x) => this.o.host.get(x) ?? [])), v);
+    }
+    return { goes: [...goes, this.o.host.get(id)!], stays };
+  }
+  #cannotProject(id: string, to: string): string | undefined {
+    for (const v of this.#members(id, to).goes) {
+      const why = this.#cannot(v, true, true);
+      if (why === undefined) continue;
+      if (v.id === id) return why;
+      const name = JSON.stringify((v.title ?? "A session").slice(0, 120));
+      return this.o.host.handing(v.id) !== undefined ? `${name} of this project is on its way already. Try again when it is there.` : `${name} of this project is still at work. Move the project when that is done, or stop it first.`;
+    }
+    return undefined;
+  }
+
   start(id: string, to: string, ask: boolean): void {
     const v = this.o.host.get(id);
     if (v === undefined) throw new ContractError("not_found", "That session isn't here.");
     // A chat's agent isn't asked: its folder goes whole.
-    if (v.chat !== undefined) ask = false;
-    const why = (v.chat !== undefined ? this.#cannotAny(id) : undefined) ?? this.#cannot(v, !ask) ?? (v.status !== "idle" && v.chat === undefined ? "This session is working. Move it when it is done, or stop it first." : undefined);
+    // (Nor a project's: each of their answers would be a turn, and a report to its main agent.)
+    if (v.chat !== undefined || v.project !== undefined) ask = false;
+    const why = (v.chat !== undefined ? this.#cannotAny(id) : v.project?.id === id ? this.#cannotProject(id, to) : undefined) ?? this.#cannot(v, !ask) ?? (v.status !== "idle" && v.status !== "ready" && v.chat === undefined && v.project === undefined ? "This session is working. Move it when it is done, or stop it first." : undefined);
     if (why !== undefined) throw refuse(why);
     if (v.computer.toLowerCase() === to.toLowerCase()) throw refuse(`This session is on ${v.computer} already.`);
     const running = this.#moves.get(id)?.state.state;
     if (running === "packing" || running === "moving") throw refuse("This session is being moved already.");
-    const m: Move = { ...(v.chat === undefined ? {} : { chat: true as const }), from: v.computer, to, root: v.root!, stop: new AbortController(), state: { state: "packing", computer: to, asking: ask } };
+    const m: Move = { ...(v.chat === undefined ? {} : { chat: true as const }), ...(v.project === undefined ? {} : { lead: true as const }), from: v.computer, to, root: v.root!, stop: new AbortController(), state: { state: "packing", computer: to, asking: ask } };
     this.#moves.set(id, m);
     void this.#prepare(id, m, ask).catch((err: unknown) => this.#failed(m, err));
   }
@@ -333,7 +380,7 @@ export class SessionMoves {
     const offered = new Set(m.state.things.map((t) => t.id));
     if (take.some((t) => !offered.has(t))) throw refuse("One of these wasn't offered.");
     m.state = { state: "moving", computer: m.to, step: "reading" };
-    void (this.o.host.get(id)?.chat === undefined ? this.#move(id, m, take) : this.#moveChat(id, m)).catch((err: unknown) => this.#failed(m, err));
+    void (m.project !== undefined ? this.#moveProject(id, m, m.project, take) : this.o.host.get(id)?.chat === undefined ? this.#move(id, m, take) : this.#moveChat(id, m)).catch((err: unknown) => this.#failed(m, err));
   }
 
   /** All versions of a chat, the shown one last. One that broke off leaves those that went where they are: asked again, the rest follow. */
@@ -351,7 +398,8 @@ export class SessionMoves {
     if (m.stop.signal.aborted) { m.state = { state: "stopped", computer: m.to }; return; }
     const why = err instanceof ContractError ? err.message : "Something went wrong.";
     if (!(err instanceof ContractError)) this.o.log?.(`moves: ${err instanceof Error ? err.message : String(err)}`);
-    m.state = { state: "failed", computer: m.to, why: `${why.slice(0, 380)} ${m.chat === true ? "The chat" : "The session"} wasn't moved; it goes on on ${m.from}.` };
+    if (err instanceof Halfway) { m.state = { state: "failed", computer: m.to, why: why.slice(0, 500) }; return; }
+    m.state = { state: "failed", computer: m.to, why: `${why.slice(0, 380)} ${m.chat === true ? "The chat" : m.lead === true ? "The project" : "The session"} wasn't moved; it goes on on ${m.from}.` };
   }
 
   async #prepareChat(id: string, m: Move): Promise<void> {
@@ -366,6 +414,7 @@ export class SessionMoves {
 
   async #prepare(id: string, m: Move, ask: boolean): Promise<void> {
     if (this.o.host.get(id)?.chat !== undefined) return this.#prepareChat(id, m);
+    if (this.o.host.get(id)?.project !== undefined) return this.#prepareProject(id, m);
     const agent = this.o.agent(id)!;
     const where = { root: m.root, session: id, ...(agent.agentSession === undefined ? {} : { agentSession: agent.agentSession }) };
     // Both are asked first: an environment that is off, or too old for this, is said before the agent is put to work.
@@ -383,12 +432,140 @@ export class SessionMoves {
     const at = await plan();
     m.stop.signal.throwIfAborted();
     m.looked = looked;
-    const by: Record<NamedBy, MoveThing["by"]> = { agent: "agent", person: "attached", wrote: "wrote", read: "read", words: "guess", command: "guess" };
-    const thing = (i: MoveItem, as: MoveThing["by"] = by[i.by]): MoveThing => ({ id: i.path, name: i.name.slice(0, 255), kind: i.kind, size: i.size, by: as, ...(i.where === "" ? {} : { where: i.where }), ...(i.why === undefined ? {} : { why: i.why }), ticked: i.ticked });
     m.state = {
       state: "ready", computer: m.to, agent: m.packed !== undefined ? "answered" : ask && spoke ? "silent" : "unasked", ...(m.packed?.note ? { note: m.packed.note } : {}),
-      place: at.place, worktree: at.worktree, size: looked.size, free: at.free, things: [...looked.items.map((i) => thing(i)), ...(looked.large ?? []).map((i) => thing(i, "scratch")), ...looked.ignored.map((i) => thing(i, "ignored"))].slice(0, 1_000),
+      place: at.place, worktree: at.worktree, size: looked.size, free: at.free, things: thingsOf(looked),
     };
+  }
+
+  async #prepareProject(id: string, m: Move): Promise<void> {
+    const { host } = this.o;
+    const look = async (v: SessionView): Promise<Part> => {
+      if (v.chat !== undefined) return { id: v.id, title: v.title ?? "", root: v.root!, chat: true, looked: await this.o.ask<Looked>(m.from, "move.look", { chat: true, session: v.id }), at: { path: v.id, top: v.id } };
+      const sid = this.o.agent(v.id)?.agentSession;
+      const looked = await this.o.ask<Looked>(m.from, "move.look", { root: v.root!, session: v.id, ...(sid === undefined ? {} : { agentSession: sid }), named: together(undefined, recordOf(host.history(v.id))) });
+      if (looked.at === undefined) throw refuse("Its folder couldn't be read.");
+      return { id: v.id, title: v.title ?? "", root: v.root!, looked, at: looked.at };
+    };
+    const { goes, stays } = this.#members(id, m.to);
+    const all = goes.map((v) => v.id), lead = await look(goes.pop()!), parts: Part[] = [];
+    const at = await this.o.ask<{ place: string; worktree: boolean; free: number; project?: true }>(m.to, "move.plan", { name: lead.looked.name, project: true, ...(lead.looked.repository === undefined ? {} : { repository: lead.looked.repository }) });
+    if (at.project !== true) throw refuse(`MOSS on ${m.to} is too old to take a project. Update it there first.`);
+    for (const v of goes) {
+      m.stop.signal.throwIfAborted();
+      // One whose folder is gone holds nobody back.
+      const part = await look(v).catch((err: unknown) => { if (!(err instanceof ContractError)) throw err; return undefined; });
+      if (part === undefined) stays.push({ v, ...staysOf(v, "folder") }); else parts.push(part);
+    }
+    parts.push(lead);
+    m.stop.signal.throwIfAborted();
+    const tops = new Map(parts.map((p) => [p.at.top, p] as const));
+    const goAlong = parts.filter((p) => p.id !== id && host.get(p.id)?.project !== undefined).length;
+    // (What one of them named in a folder that goes along needs no line.)
+    const inFolder = (path: string) => [...tops.keys()].some((t) => path === t || path.startsWith(t + sep));
+    const looked: Looked = { ...lead.looked, items: [], ignored: [], large: [] };
+    const items = new Map<string, MoveItem>();
+    for (const i of parts.flatMap((p) => p.looked.items)) if (!inFolder(i.path) && (!items.has(i.path) || i.ticked)) items.set(i.path, i);
+    looked.items = [...items.values()];
+    looked.large = parts.flatMap((p) => p.looked.large ?? []);
+    looked.ignored = [...tops.values()].flatMap((p) => p.looked.ignored);
+    looked.size = [...tops.values()].reduce((n, p) => n + p.looked.size, 0);
+    m.looked = looked;
+    const stay = stays.map(({ v: _v, ...x }) => x);
+    m.project = { parts, goes: all, stays: stay };
+    m.state = {
+      state: "ready", computer: m.to, agent: "unasked", place: at.place, worktree: at.worktree, size: looked.size, free: at.free, things: thingsOf(looked),
+      project: { sessions: goAlong, stays: stay.slice(0, 1_000), folders: [...(host.projects?.get(id)?.folders ?? [])].slice(0, 20) },
+    };
+  }
+
+  /** What a broken-off move of a project left there, by its main session: the folders, into which the rest go. */
+  readonly #brought = new Map<string, { to: string; tops: Map<string, Brought> }>();
+
+  async #moveProject(id: string, m: Move, group: Group, take: readonly string[]): Promise<void> {
+    const { host } = this.o;
+    const lengths = new Map(group.parts.map((p) => [p.id, host.length(p.id)] as const));
+    const check = (): void => {
+      const why = this.#cannotProject(id, m.to);
+      if (why !== undefined) throw refuse(why);
+      const now = this.#members(id, m.to).goes.map((v) => v.id).sort().join();
+      if (now !== [...group.goes].sort().join() || group.parts.some((p) => host.get(p.id)?.root !== p.root)) throw refuse("The project was changed meanwhile.");
+      if (group.parts.some((p) => host.length(p.id) !== lengths.get(p.id))) throw refuse("It went on working while it was copied.");
+    };
+    check();
+    const signal = m.stop.signal, same = async (b: Pick<Brought, "pack">) => (await this.o.ask<{ same: boolean }>(m.from, "move.same", { pack: b.pack })).same;
+    const tops = new Map<string, Brought>(), had = this.#brought.get(id);
+    this.#brought.delete(id);
+    for (const [top, b] of had?.tops ?? []) if (had!.to.toLowerCase() === m.to.toLowerCase() && await same(b)) tops.set(top, b); else await this.o.ask(m.from, "move.drop", { move: b.pack }).catch(() => {});
+    // The one a folder comes with goes before those that come into it, and the main session last.
+    const first = new Map<string, Part>();
+    for (const p of group.parts) if (!first.has(p.at.top)) first.set(p.at.top, p);
+    const rank = (p: Part) => (p.id === id ? 2 : first.get(p.at.top) === p && p.chat === undefined ? 0 : 1);
+    const order = [...group.parts].sort((a, b) => rank(a) - rank(b)), carrier = order.find((p) => p.chat === undefined)!;
+    const large = (p: Part) => (p.looked.large ?? []).map((i) => i.path), ignored = (p: Part) => (first.get(p.at.top) === p ? p.looked.ignored.map((i) => i.path) : []);
+    const inOne = new Set(order.flatMap((p) => [...large(p), ...ignored(p)]));
+    const going: { part: Part; pack: PackedHalf; move?: string; there?: Awaited<ReturnType<MoveHalves["place"]>> }[] = [];
+    let went = 0, halfway = false;
+    m.whole = { before: 0, all: m.looked!.size };
+    try {
+      for (const part of order) {
+        const sid = this.o.agent(part.id)?.agentSession, own = [...large(part), ...ignored(part)], brought = tops.get(part.at.top);
+        const with_ = sid === undefined ? {} : { agentSession: sid };
+        const pack = await this.o.ask<PackedHalf>(m.from, "move.pack", part.chat === true ? { chat: true, session: part.id, ...with_ } : {
+          root: part.root, session: part.id, ...with_, scratchLeft: large(part).filter((p) => !take.includes(p)).slice(0, NAMED_MAX), ...(brought === undefined ? {} : { joins: true }),
+          // What lies elsewhere comes with the first of them, for all.
+          take: take.filter((t) => own.includes(t) || (part === carrier && !inOne.has(t))),
+        });
+        const go: (typeof going)[number] = { part, pack };
+        going.push(go);
+        if (!pack.spoke && this.#hasMemory(part.id)) throw refuse(`The memory of ${named(part)} wasn't found.`);
+        signal.throwIfAborted();
+        const inside = relative(part.at.top, part.at.path).split(sep).join("/");
+        ({ move: go.move } = await this.o.ask<{ move: string }>(m.to, "move.begin", {
+          session: part.id, files: pack.files, ...(pack.spoke ? with_ : {}), ...(part.looked.repository === undefined ? {} : { repository: part.looked.repository }),
+          ...(part.chat === true ? { chat: true } : brought === undefined ? { carried: pack.carried } : { joins: brought.now.tree, stays: inside === "" ? brought.now.tree : `${brought.now.tree}/${inside}` }),
+        }));
+        await this.#carry(m, pack, go.move);
+        m.state = { state: "moving", computer: m.to, step: "placing" };
+        go.there = await this.o.ask<Awaited<ReturnType<MoveHalves["place"]>>>(m.to, "move.place", { move: go.move });
+        if (brought === undefined && part.chat === undefined) tops.set(part.at.top, { pack: pack.pack, now: { tree: inside === "" ? go.there.root : go.there.root.slice(0, -(inside.length + 1)), path: go.there.lies!.top } });
+      }
+      for (const b of [...tops.values(), ...going.filter((g) => g.part.chat === true).map((g) => ({ pack: g.pack.pack }))]) if (!await same(b)) throw refuse("Files in its folders changed while they were copied.");
+      signal.throwIfAborted();
+      check();
+      const bearer = going.find((g) => g.part === carrier)!, outside = { files: bearer.there!.files, list: bearer.pack.outside };
+      const folders = [...tops].map(([was, b]) => ({ was, now: b.now.path }));
+      // From here on it is a matter of moments, and a Stop between two of them would leave them apart.
+      const over: Move = { ...m, stop: new AbortController(), get state() { return m.state; }, set state(s) { m.state = s; } };
+      for (const go of going) {
+        const { part, pack, there } = go;
+        const heard = { label: `Moved to ${m.to}`, text: projectArrivedWords(m, group, part, there!, outside, take, part.id === id), later: true as const, ...(["stopped", "failed"].includes(host.get(part.id)?.status ?? "") ? { rests: true as const } : {}) };
+        const came = movedOf(m, { outside: outside.list, ...(pack.lies === undefined ? {} : { lies: pack.lies }) }, { ...(outside.files === undefined ? {} : { files: outside.files }), ...(there!.lies === undefined ? {} : { lies: there!.lies }) }, host.length(part.id), folders);
+        const its = go.move!;
+        delete go.move;
+        try { await this.#handOver(part.id, over, its, heard, pack.spoke, -1, came); } catch (err) {
+          if (went === 0) throw err;
+          halfway = true;
+          throw new Halfway("refused", halfWords(m, err instanceof ContractError ? err.message : "Something went wrong.", went));
+        }
+        if (host.handing(part.id) !== undefined) {
+          // (The main session's own page says that it waits.)
+          if (part.id === id) return;
+          halfway = went > 0;
+          throw new Halfway("computer_offline", halfWords(m, `${m.to} can't be reached now.`, went));
+        }
+        went++;
+        const b = tops.get(part.at.top);
+        if (b?.pack === pack.pack) b.stands = true;
+      }
+    } finally {
+      for (const go of [...going].reverse()) {
+        if (go.move !== undefined) await this.o.ask(m.to, "move.drop", { move: go.move }).catch(() => {});
+      }
+      const stand = halfway ? new Map([...tops].filter(([, b]) => b.stands === true)) : new Map<string, Brought>(), kept = new Set([...stand.values()].map((b) => b.pack));
+      if (stand.size > 0) this.#brought.set(id, { to: m.to, tops: stand });
+      for (const pack of new Set([...going.map((g) => g.pack.pack), ...[...tops.values()].map((b) => b.pack)])) if (!kept.has(pack)) await this.o.ask(m.from, "move.drop", { move: pack }).catch(() => {});
+    }
   }
 
   /** The agent's own turn; undefined when it couldn't answer in time, or wrote no list. */
@@ -490,8 +667,9 @@ export class SessionMoves {
     if (!spoke) delete its.agentSessionId;
     // (A reason a message may start it again after: if it stays, a message reopens it here.)
     const ended = ["stopped", "failed"].includes(host.get(id)?.status ?? "");
-    if (!ended) await host.stop(id, "stopped");
-    host.setHanding(id, { to: m.to, move, ...(ended ? { ended: true as const } : {}), ...(heard === undefined ? { quiet: true as const } : {}), ...(moved === undefined ? {} : { moved }) });
+    const notes = ended ? [] : await host.letGo(id);
+    if (heard !== undefined && notes.length > 0) heard = { ...heard, text: withNotes(heard.text, notes) };
+    host.setHanding(id, { to: m.to, move, ...(notes.length === 0 ? {} : { notes }), ...(ended ? { ended: true as const } : {}), ...(heard === undefined ? { quiet: true as const } : {}), ...(moved === undefined ? {} : { moved }) });
     let why: unknown;
     try {
       await this.o.ask(m.to, "move.session", { move, handed: { from: this.o.self(), view: host.get(id), meta: host.handedMeta(id), record: its }, records: [], after: sent });
@@ -538,6 +716,8 @@ export class SessionMoves {
       host.handOver(id, root);
       record.dropRecord(id);
       if (h.quiet === true && h.ended !== true) await this.o.ask(h.to, "move.keep", { move: h.move, session: id }).catch(() => {});
+      // (The person's move brought them with what its agent hears first.)
+      if (h.quiet === true) await this.#again(id, h.notes);
       if (m !== undefined) m.state = { state: "done", computer: h.to, root };
       return "there";
     }
@@ -549,8 +729,14 @@ export class SessionMoves {
       // (While it is still being moved, the move itself says why.)
       if (m !== undefined && m.state.state !== "moving") m.state = { state: "failed", computer: h.to, why: `${h.to} doesn't have it. The session wasn't moved; it goes on on ${this.o.self()}.` };
       if (ended !== true) record.reopen(id);
+      await this.#again(id, h.notes);
     }
     return "here";
+  }
+
+  /** The notes that waited for a session's next turn wait again, wherever it is. */
+  async #again(id: string, notes: readonly DeliveredInput[] | undefined): Promise<void> {
+    for (const n of notes ?? []) await this.o.host.deliver(id, n).catch((err: unknown) => this.o.log?.(`moves: a note of ${id} was lost: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   /** A computer is there (again), or this engine started: what waited for its answer is asked. */
@@ -605,18 +791,49 @@ export class SessionMoves {
 }
 
 /** What a move leaves in the session's record: a path from before leads to where it is now, or to the computer it stayed on. */
-function movedOf(m: { from: string; to: string }, pack: Pick<PackedHalf, "outside" | "lies">, there: { files?: string; lies?: Lies }, at: number): Moved | undefined {
+function movedOf(m: { from: string; to: string }, pack: Pick<PackedHalf, "outside" | "lies">, there: { files?: string; lies?: Lies }, at: number, more: readonly { was: string; now: string }[] = []): Moved | undefined {
   const was = pack.lies, now = there.lies;
   if (was === undefined || now === undefined) return undefined;
   const sep = now.root.includes("\\") ? "\\" : "/";
   return {
     from: m.from, to: m.to, at, root: { was: was.root, now: now.root }, home: { was: was.home, now: now.home },
     places: [
-      { was: was.top, now: now.top }, { was: was.beside.received, now: now.beside.received }, { was: was.beside.outputs, now: now.beside.outputs },
+      { was: was.top, now: now.top }, { was: was.beside.received, now: now.beside.received }, { was: was.beside.outputs, now: now.beside.outputs }, ...more.filter((x) => x.was !== was.top),
       ...(was.scratch === undefined || now.scratch === undefined ? [] : [{ was: was.scratch, now: now.scratch }]),
       ...(there.files === undefined ? [] : pack.outside.slice(0, 1_000).map((f) => ({ was: f.path, now: [there.files, ...f.rel.split("/")].join(sep) }))),
     ],
   };
+}
+
+const named = (p: { title?: string | undefined }): string => JSON.stringify((p.title || "A session").slice(0, 120));
+const staysOf = (v: SessionView, why: Stays["why"], agent?: string): Stays => ({ session: v.id, ...(v.title === undefined ? {} : { title: v.title.slice(0, 400) }), environment: v.computer, why, ...(agent === undefined ? {} : { agent: agent.slice(0, 200) }) });
+const halfWords = (m: { from: string; to: string }, why: string, went: number): string =>
+  `${why.slice(0, 280)} ${went === 0 ? "The project" : `${went} of its sessions ${went === 1 ? "is" : "are"} on ${m.to} now, and the rest`} goes on on ${m.from}. Move it again to take ${went === 0 ? "it" : "the rest"}.`;
+const BY: Record<NamedBy, MoveThing["by"]> = { agent: "agent", person: "attached", wrote: "wrote", read: "read", words: "guess", command: "guess" };
+/** What the page lists to choose from. */
+function thingsOf(looked: Looked): MoveThing[] {
+  const thing = (i: MoveItem, as: MoveThing["by"] = BY[i.by]): MoveThing => ({ id: i.path, name: i.name.slice(0, 255), kind: i.kind, size: i.size, by: as, ...(i.where === "" ? {} : { where: i.where }), ...(i.why === undefined ? {} : { why: i.why }), ticked: i.ticked });
+  return [...looked.items.map((i) => thing(i)), ...(looked.large ?? []).map((i) => thing(i, "scratch")), ...looked.ignored.map((i) => thing(i, "ignored"))].slice(0, 1_000);
+}
+const withNotes = (text: string, notes: readonly DeliveredInput[]): string =>
+  `${text}\n\n[This waited for you:\n${notes.map((n) => `- ${"label" in n && typeof n.label === "string" ? `${n.label}: ` : ""}${"text" in n && typeof n.text === "string" ? n.text : ""}`).join("\n")}]`.slice(0, 60_000);
+
+/** What the agent of one of a project's sessions is told with the next message there. */
+export function projectArrivedWords(
+  m: { from: string; to: string; looked?: Looked }, group: Pick<Group, "stays">, part: Pick<Part, "looked">, there: { path: string; branch?: string; scratch?: string; sent?: string },
+  outside: { files?: string | undefined; list: readonly { path: string; rel: string }[] }, take: readonly string[], lead: boolean,
+): string {
+  const by = there.path.includes("\\") ? "\\" : "/";
+  const stayed = [...(m.looked?.items ?? []), ...(part.looked.large ?? []), ...part.looked.ignored].filter((i) => !take.includes(i.path));
+  return `[${[
+    `The user moved this project from ${m.from} to ${m.to}, and this session with it. You run on ${m.to} now, and paths from before are ${m.from}'s.`,
+    `Your folder is now ${there.path}${there.branch === undefined ? "" : `, on the branch ${there.branch}`}. Everything that was in it is at the same place inside it, except what is named below.`,
+    ...(there.scratch === undefined ? [] : [`Your scratch folder is now ${there.scratch}.`]),
+    ...(there.sent === undefined ? [] : [`The files and pictures the user sent you are in ${there.sent} now, under the same names.`]),
+    ...(outside.list.length === 0 ? [] : ["Files from elsewhere lie here now:", ...outside.list.slice(0, 200).map((f) => `- ${f.path} -> ${[outside.files, ...f.rel.split("/")].join(by)}`)]),
+    ...(stayed.length === 0 ? [] : [`These stayed on ${m.from}:`, ...stayed.slice(0, 50).map((i) => `- ${i.path}`), ...(stayed.length > 50 ? [`- and ${stayed.length - 50} more`] : [])]),
+    ...(!lead ? [] : ["Its sessions moved with you, and the ids are the same.", ...(group.stays.length === 0 ? [] : ["These did not. They are still members, and you reach them as before:", ...group.stays.slice(0, 50).map((s) => `- ${named(s)} (${s.session}) on ${s.environment}`)])]),
+  ].join("\n")}]`;
 }
 
 /** What a chat's agent is told with the person's next message there. */
@@ -630,14 +847,14 @@ export function chatArrivedWords(m: { from: string; to: string }, there: { path:
 
 /** What the agent reads first on the other side: where each thing lies now, what stayed, and its own note. */
 export function arrivedWords(m: { from: string; to: string; root: string; packed?: Packed; looked?: Looked }, pack: Pick<PackedHalf, "outside">, there: { path: string; branch?: string; files?: string; scratch?: string; sent?: string }, take: readonly string[]): string {
-  const sep = there.path.includes("\\") ? "\\" : "/";
+  const by = there.path.includes("\\") ? "\\" : "/";
   const stayed = (m.looked?.items ?? []).concat(m.looked?.large ?? [], m.looked?.ignored ?? []).filter((i) => !take.includes(i.path));
   const lines = [
     `This session moved from ${m.from} to ${m.to}. You run on ${m.to} now, and paths from before are ${m.from}'s.`,
     `Its folder is now ${there.path}${there.branch === undefined ? "" : `, on the branch ${there.branch}`}. Everything that was in it is at the same place inside it, except what is named below.`,
     ...(there.scratch === undefined ? [] : [`Your scratch folder is now ${there.scratch}.`]),
     ...(there.sent === undefined ? [] : [`The files and pictures the user sent you are in ${there.sent} now, under the same names.`]),
-    ...(pack.outside.length === 0 ? [] : ["Files from elsewhere lie here now:", ...pack.outside.slice(0, 200).map((f) => `- ${f.path} -> ${[there.files, ...f.rel.split("/")].join(sep)}`)]),
+    ...(pack.outside.length === 0 ? [] : ["Files from elsewhere lie here now:", ...pack.outside.slice(0, 200).map((f) => `- ${f.path} -> ${[there.files, ...f.rel.split("/")].join(by)}`)]),
     ...(stayed.length === 0 ? [] : [`These stayed on ${m.from}:`, ...stayed.slice(0, 50).map((i) => `- ${i.path}`), ...(stayed.length > 50 ? [`- and ${stayed.length - 50} more`] : [])]),
     ...(m.packed?.note ? ["Your note to yourself:", m.packed.note] : []),
     `Check quickly now that what you need is here, change nothing, and tell the user in a sentence or two. If something you need stayed on ${m.from}, name it.`,

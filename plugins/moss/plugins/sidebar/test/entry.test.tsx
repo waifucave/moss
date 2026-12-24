@@ -257,6 +257,24 @@ describe("the sidebar entry", () => {
       expect(moves(core)[1]).toEqual(["session.moveGo", { id: "chat-1", take: [] }]);
     });
 
+    test("a project: who goes, who stays and why stand before the yes, no agent is asked, and one of its sessions has no such row", async () => {
+      let stand: unknown = null;
+      const project = { id: "store", name: "Store" };
+      const { core } = await mount(undefined, { computers: TWO, list: async () => [s("store", { kind: "coding", title: "Store", project }), s("ui", { kind: "coding", title: "Design", project })], calls: {
+        "session.moveStatus": () => stand, "session.move": () => { stand = { state: "ready", computer: "Laptop", agent: "unasked", place: "home/Laptop/MOSS/store", worktree: false, size: 2_000_000, free: 80_000_000_000, things: [], project: { sessions: 2, folders: ["home/Studio/Pictures/shop"], stays: [
+          { session: "a", title: "Check the prices", environment: "Studio", why: "program", agent: "Codex" }, { session: "b", title: "Photos", environment: "Attic", why: "elsewhere" }, { session: "c", environment: "Studio", why: "folder" }] } }; return { ok: true }; },
+        "session.moveGo": () => { stand = { state: "done", computer: "Laptop", root: "home/Laptop/MOSS/store" }; return { ok: true }; } } as never });
+      await open("store", "Laptop");
+      const page = screen.getByRole("dialog", { name: "Move Store to Laptop" });
+      expect(moves(core)).toEqual([["session.move", { id: "store", computer: "Laptop", ask: false }]]);
+      for (const words of ["The project goes to Laptop with its 2 sessions. Its folder will lie there in MOSS/store.", "The project's other folder, shop, stays too.", "The folders here stay as they are."]) expect(page.textContent).toContain(words);
+      expect(within(within(page).getByRole("list", { name: "Stay where they are, and in the project" })).getAllByRole("listitem").map((l) => l.title)).toEqual([
+        "Check the prices · Codex keeps its memory in its own program", "Photos · Runs on Attic", "Its folder isn't there any more"]);
+      fireEvent.click(within(page).getByRole("button", { name: "Move to Laptop" }));
+      await act(() => settle());
+      expect(screen.getByRole("button", { name: "Open the project" })).toBeTruthy();
+    });
+
     test("a chat's press asks by itself; refused, the page says why and offers it again", async () => {
       let works = true;
       const { core } = await mount(undefined, { computers: TWO, props: { side: "chat", onSide: () => undefined }, list: async () => [s("chat-1", { kind: "coding", chat: {}, root: "home/Studio/.moss-chats/chat-1", title: "Trip ideas" })], calls: {

@@ -198,6 +198,13 @@ export const MoveState = z.discriminatedUnion("state", [
     /** Bytes: the folder's, and the room there is there. */
     size: z.number().int().nonnegative(), free: z.number().int().nonnegative(),
     things: z.array(MoveThing).max(1_000),
+    /** A project, which goes whole: how many sessions go with the main one, those that stay (`elsewhere`: they run on another environment;
+     *  `program`: that agent, `agent`, keeps its memory in its own program; `folder`: theirs isn't there any more), and its further folders, which stay. */
+    project: z.object({
+      sessions: z.number().int().nonnegative(),
+      stays: z.array(z.object({ session: SessionId, title: utf16(400).optional(), environment: ComputerName, why: z.enum(["elsewhere", "program", "folder"]), agent: utf16(200).optional() })).max(1_000),
+      folders: z.array(TreePath).max(20),
+    }).optional(),
   }),
   z.object({ state: z.literal("moving"), computer: ComputerName, step: z.enum(["reading", "copying", "placing"]), percent: z.number().int().min(0).max(100).optional() }),
   /** Everything went there, and then it couldn't be reached: whether it has the session is known when it is back. Until then the

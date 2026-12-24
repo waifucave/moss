@@ -472,12 +472,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const lead = props.lead === true;
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
   const cardPending = cards.some((c) => c.session === props.session);
-  // Where the session can go on: the engine moves a coding session of the person's own that works here (no bot's task, no project's; a chat goes from its menu), so only that one's
+  // Where the session can go on: the engine moves a coding session of the person's own that works here (no bot's task, no project's session without its project; a chat goes from its menu), so only that one's
   // environment name opens a menu. The page itself is the one the sidebar's menu opens.
   const call = useCallback((method: string, params: unknown) => (core!.call as (m: string, p: unknown) => Promise<unknown>)(method, params), [core]);
   const goTo = props.onOpenSession;
   const move = useMoveSession({ call: core ? call : undefined, aside: cardPending, onOpen: (id) => { if (id !== props.session) goTo?.(id); } });
-  const own = core && goTo !== undefined && kind === "coding" && session !== undefined && session.bot === undefined && session.project === undefined && session.chat === undefined && session.archived !== true && computer?.link === "self";
+  const own = core && goTo !== undefined && kind === "coding" && session !== undefined && session.bot === undefined && (session.project === undefined || session.project.id === session.id) && session.chat === undefined && session.archived !== true && computer?.link === "self";
   // A chat another environment runs says so over its box, with the button that brings it here.
   const self = computers?.find((c) => c.link === "self")?.name;
   const runsThere = core && goTo !== undefined && session?.chat !== undefined && !beside && session.archived !== true && self !== undefined && where !== undefined && where !== self;
@@ -496,7 +496,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const moves = own === true && others.length > 0;
   const environments: ComposerProps["environments"] = !moves && begin === undefined ? undefined : {
     others,
-    ...(moves ? { onContinue: (name: string) => move.open(props.session, session?.title?.trim() || S.thisSession, name) } : {}),
+    ...(moves ? { onContinue: (name: string) => move.open(props.session, session?.title?.trim() || S.thisSession, name, session?.project !== undefined ? "project" : false) } : {}),
     ...(begin !== undefined ? { onNew: begin } : {}),
   };
   const current = session?.model;
