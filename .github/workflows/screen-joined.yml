@@ -192,9 +192,9 @@ jobs:
         if: ${{ inputs.only == 'looks' }}
         timeout-minutes: 15
         run: |
-          mkdir -p /private/tmp/sl && export TMPDIR=/private/tmp/sl JOINED_LOGS="$RUNNER_TEMP/joined-looks-logs"
+          mkdir -p /private/tmp/sl && export TMPDIR=/private/tmp/sl
           for way in "" --relay; do
-            bun scripts/acceptance/screen-joined.ts --looks $way --helper native/screen/macos/.build/release/moss-screen --harness native/screen/macos/.build/release/screen-harness --link native/link/target/release/moss-link
+            JOINED_LOGS="$RUNNER_TEMP/joined-looks$way-logs" bun scripts/acceptance/screen-joined.ts --looks $way --helper native/screen/macos/.build/release/moss-screen --harness native/screen/macos/.build/release/screen-harness --link native/link/target/release/moss-link
           done
       - name: The same through the relay, with no direct way
         if: ${{ inputs.only == '' || inputs.only == 'relay' }}

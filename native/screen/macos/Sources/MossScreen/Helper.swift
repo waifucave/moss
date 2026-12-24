@@ -96,7 +96,6 @@ final class Helper: @unchecked Sendable {
             // A Mac whose only display sleeps may list none: it is woken for the list.
             if DisplayInfo.list().isEmpty { awake.ensureAwake() }
             send(event: ["ev": "displays", "displays": DisplayInfo.list().map { $0.json }])
-            readyEncoder()
         case "encoders":
             let list = H264Encoder.list().filter { $0.codec == "avc1" }
             send(event: ["ev": "encoders", "encoders": list.map { ["id": $0.id, "name": $0.name, "codec": $0.codec, "hardware": $0.hardware] as [String: Any] },
@@ -176,18 +175,6 @@ final class Helper: @unchecked Sendable {
     }
 
     // MARK: stream
-
-    /// Somebody who lists the displays is about to look at one: the encoder's own start (the first one in a process is slow) is behind them by then.
-    /// The capture isn't touched before a watch: macOS may ask its question at one.
-    private func readyEncoder() {
-        guard !encoderReadied, let d = DisplayInfo.list().first else { return }
-        encoderReadied = true
-        DispatchQueue.global(qos: .userInitiated).async {
-            let (w, h) = OutputSize.fit(pixelWidth: d.pixelWidth, pixelHeight: d.pixelHeight, scale: nil, maxWidth: nil)
-            _ = try? H264Encoder(width: w, height: h, bitrate: Pacer.startKbps * 1000, fps: 60, encoderID: H264Encoder.list().first(where: { $0.codec == "avc1" && $0.hardware })?.id)
-        }
-    }
-    private var encoderReadied = false
 
     private func start(_ m: [String: Any]) {
         stopStream(reason: "restarted")

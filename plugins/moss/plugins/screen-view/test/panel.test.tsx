@@ -61,18 +61,6 @@ function rig(watch: Record<string, unknown> = {}, computers = [computerView("Lap
 const acks = (w: Uint8Array[]) => w.filter((b) => b[1] === 4).map((b) => new DataView(b.buffer, b.byteOffset).getBigInt64(4));
 const inputs = (w: Uint8Array[]) => w.filter((b) => b[1] === 6).map((b) => JSON.parse(new TextDecoder().decode(b.slice(16))));
 
-test("the pointer on an environment's name gets its capture program ready, once in a while, and shows nothing", async () => {
-  const r = rig(), view = render(r.tree), asked = () => r.core.calls.filter((c) => c.method === "screen.remote.displays").length;
-  await sleep();
-  expect(asked()).toBe(0);
-  const row = view.container.querySelector("[data-computer=Studio]")!;
-  await act(async () => { fireEvent.pointerEnter(row); fireEvent.focus(row); fireEvent.pointerEnter(row); });
-  await sleep();
-  expect(asked()).toBe(1);
-  expect(r.core.calls.some((c) => c.method === "screen.remote.watch")).toBe(false);
-  expect(view.container.querySelector("[data-screen-view]")).toBeNull();
-});
-
 async function watching(r: ReturnType<typeof rig>) {
   const view = render(r.tree);
   await sleep();
