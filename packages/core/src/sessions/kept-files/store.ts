@@ -29,6 +29,7 @@ export type Kept = z.infer<typeof Kept>;
 const Copying = Kept.omit({ sha: true }).extend({ /** None: it was being brought from another environment, and isn't begun again. */ of: z.object({ path: z.string(), mtimeMs: z.number() }).optional() });
 type Copying = z.infer<typeof Copying>;
 const Gone = z.object({ id: KeptFileId, at: z.number() });
+const COPY_LOOKED_FOR_MS = 30 * 86_400_000;
 const Line = z.union([z.object({ kept: Kept }), z.object({ copying: Copying }), z.object({ gone: Gone }), z.object({ drop: KeptFileId }),
   /** A content that isn't what its record says any more, and one that is again. */ z.object({ damaged: Sha }), z.object({ mended: Sha })]);
 
@@ -181,7 +182,7 @@ export class KeptStore {
     try { const buf = Buffer.alloc(Math.max(0, Math.min(max, k.size - offset))); return buf.subarray(0, (await h.read(buf, 0, buf.length, offset)).bytesRead); } finally { await h.close(); }
   }
 
-  async close(): Promise<void> { await this.#turn; await this.#writing; }
+  async close(): Promise<void> { await this.ready; await this.#turn; await this.#writing; }
 
   #inTurn<T>(fn: () => Promise<T>): Promise<T> {
     const done = this.#turn.then(fn);
@@ -278,9 +279,11 @@ export class KeptStore {
       await writeFile(`${file}.new`, now.map((l) => `${JSON.stringify(l)}\n`).join(""), { mode: 0o600 });
       await rename(`${file}.new`, file);
     }
-    // One whose copy the engine's end cut off: made again while the original is what it was at the sending.
+    // One whose copy the engine's end cut off: made again while the original is what it was at the sending. An original that isn't there now can be on
+    // a disk or an environment that isn't connected yet: it is looked for again at the next start, for a month.
     for (const c of copying.values()) {
       const st = c.of === undefined ? undefined : await stat(c.of.path).catch(() => undefined);
+      if (c.of !== undefined && st === undefined && this.o.now() - c.at < COPY_LOOKED_FOR_MS) continue;
       if (st?.isFile() && st.size === c.size && st.mtimeMs === c.of!.mtimeMs) void this.#copy(c); else await this.#write({ drop: c.id });
     }
   }

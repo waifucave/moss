@@ -110,12 +110,12 @@ fn what_the_person_attached_comes_with_their_message() {
     let v = json!({
         "type": "user_message", "seq": 4, "sessionId": "s1", "ts": 5, "threadId": "main", "text": "Look at [Image #1] and [File #1] [File #2]",
         "images": [{ "n": 1, "path": "cat.png", "file": id }],
-        "files": [{ "n": 1, "path": "report.pdf", "file": "somewhere" }, { "n": 2, "path": " " }]
+        "files": [{ "n": 1, "path": "home/Studio/.moss-received/s1/phone-0/report.pdf", "file": "somewhere" }, { "n": 2, "path": " " }, { "n": 3, "path": "C:\\Users\\a\\b\\plan.txt" }]
     });
     let ItemKind::User { files, .. } = engine::session_item(&v).expect("decodes").kind else { panic!("a user message") };
     let as_is = |n, name: &str, picture, file: Option<String>| ReplyFile { n, name: name.into(), picture, state: "attached".into(), size: None, preview: None, file };
-    // One whose id isn't one is shown by its name; one without a name isn't shown.
-    assert_eq!(files, vec![as_is(1, "cat.png", true, Some(id)), as_is(2, "report.pdf", false, None)]);
+    // As it happens it comes with its whole path, in a page read later with its name. One whose id isn't one is shown by its name; one without a name isn't shown.
+    assert_eq!(files, vec![as_is(1, "cat.png", true, Some(id)), as_is(2, "report.pdf", false, None), as_is(3, "plan.txt", false, None)]);
 }
 
 #[test]

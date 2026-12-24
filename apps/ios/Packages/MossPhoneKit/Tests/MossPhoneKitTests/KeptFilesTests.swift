@@ -174,6 +174,18 @@ final class KeptFilesTests: XCTestCase {
         XCTAssertEqual(model.items.map(\.name), ["Budget 2027.xlsx"])
     }
 
+    /// The library couldn't take it when it was sent: its card says so, and no press waits for it. A reply's opens from its place.
+    func testAFileTheLibraryHasNotSaysItWasNotKept() async {
+        let kept = KeptFiles(client: FakeEngineClient(scenario: .keptFiles)), id = "file_" + String(repeating: "9", count: 32)
+        await kept.ask([id])
+        var sent = ChatReplyFile(n: 1, name: "huge.bin", picture: false, state: "attached", file: id)
+        XCTAssertEqual(kept.word(sent), "This file wasn't kept")
+        XCTAssertTrue(kept.shut(sent))
+        sent.state = "ok"
+        XCTAssertNil(kept.word(sent))
+        XCTAssertFalse(kept.shut(sent))
+    }
+
     func testANameNeverMakesAPath() {
         XCTAssertEqual(["../../x.txt", "a\\b.txt", "..", ""].map(FetchedFiles.safe), ["x.txt", "b.txt", "file", "file"])
     }

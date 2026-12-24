@@ -663,9 +663,16 @@ pub async fn library_remove(c: &impl Caller, files: Vec<String>) -> Result<(), C
     Ok(())
 }
 
+/// A sent file's name: the last part of its path. (A Windows path is told by its drive or its share; elsewhere a backslash may be part of a name.)
+fn attachment_name(path: &str) -> String {
+    let windows = path.starts_with("\\\\") || (path.as_bytes().get(1) == Some(&b':') && path.as_bytes()[0].is_ascii_alphabetic());
+    let name = path.split(|c| c == '/' || (windows && c == '\\')).rfind(|p| !p.trim().is_empty()).unwrap_or("file");
+    sealed_escape(&name.chars().take(255).collect::<String>(), false)
+}
+
 /// What the person's message carried (`images`, then `files`, at most 20 together), by its name; `n` is only its place here.
 fn attached(v: &Value) -> Vec<ReplyFile> {
-    let of = |k: &str, picture: bool| arr(v, k).iter().filter_map(move |f| Some((text(f, "path", 255).filter(|t| !t.trim().is_empty())?, picture, raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string)))).collect::<Vec<_>>();
+    let of = |k: &str, picture: bool| arr(v, k).iter().filter_map(move |f| Some((attachment_name(raw_str(f, "path").filter(|t| !t.trim().is_empty())?), picture, raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string)))).collect::<Vec<_>>();
     of("images", true)
         .into_iter()
         .chain(of("files", false))

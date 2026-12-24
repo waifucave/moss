@@ -155,7 +155,9 @@ public final class KeptFiles {
         switch kept.state {
         case .deleted: return "Deleted from the library"
         case .away: return here.contains(kept.id) ? nil : kept.on.map { "On \($0), which is off" } ?? "On an environment that is off"
-        case .ready, .none: return nil
+        case .ready: return nil
+        // (A reply's is opened from its place, as ever; what the person attached has only the library's copy.)
+        case .none: return file.state == "attached" ? "This file wasn't kept" : nil
         }
     }
 
