@@ -645,6 +645,35 @@ async fn a_phone_paired_with_one_environment_has_them_all_and_a_removed_device_i
     server.stop().await;
 }
 
+/// Paired anew while it still has its old key, as an app does whose link didn't come up: the person sees the phone once, on all of their environments.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_paired_anew_with_its_old_key_there_is_one_entry_everywhere() {
+    if !enabled() {
+        return;
+    }
+    let named = |n: &str| ["--name".to_string(), n.to_string()];
+    let mut studio = Engine::start_with(&named("Studio")).await;
+    let mut laptop = Engine::start_with(&named("Laptop")).await;
+    pair_engines(&mut studio, &mut laptop).await;
+    let (old, new) = (phone(Arc::new(MemStorage::default())), phone(Arc::new(MemStorage::default())));
+    let (before, now) = (old.identity().device_id, new.identity().device_id);
+    pair(&mut studio, &old, None, true).await.0.expect("the first pairing");
+    laptop.ok(json!({ "cmd": "waitDevice", "device": before })).await;
+
+    let studio_id = pair(&mut studio, &new, None, true).await.0.expect("paired anew").id;
+    new.keep_replaced(studio_id.clone(), old.replaced_by(studio_id.clone(), now.clone()).unwrap()).unwrap();
+    let conn = new.clone().connect(studio_id, ConnectOptions { client_name: "paired anew".into(), areas: vec!["devices".into()], call_timeout_ms: 30_000 }).await.unwrap();
+    until_event(&conn, "Studio", |e| matches!(e, ConnEvent::Up)).await;
+    conn.say_replaced().await.expect("said");
+    for e in [&mut studio, &mut laptop] {
+        e.ok(json!({ "cmd": "waitDevice", "device": now })).await;
+        e.ok(json!({ "cmd": "waitNoDevice", "device": before })).await;
+    }
+    // Said once; the new key goes on.
+    conn.say_replaced().await.expect("nothing left to say");
+    conn.call("bot.list".into(), "{}".into()).await.expect("a call to Studio");
+}
+
 /// A phone whose app knows nothing of the group, as the ones people have: it asks for no other environment, and all it had goes on.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_paired_before_the_group_goes_on_where_it_was_paired_and_is_paired_anew_after_a_removal() {

@@ -197,7 +197,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     levels: computers.map((c) => ({ computer: c.name, ...(c.self === true ? { here: true } : {}), level: c.level, ...(c.screenUnavailable ? { screenUnavailable: c.screenUnavailable } : {}) })),
     devices: s === undefined || s.devices === "waiting" ? [] : [...s.devices.map((d) => ({
       id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : d.kind === "browser" ? "web" as const : "computer" as const, ...(d.apps ? { apps: d.apps } : {}), ...(d.here ? { here: true } : {}), ...(d.main ? { main: true } : {}),
-      ...(d.online ? { online: true } : {}), ...(d.lastSeen !== undefined ? { lastSeen: d.lastSeen } : {}),
+      ...(d.online ? { online: true } : {}), ...(d.lastSeen !== undefined ? { lastSeen: d.lastSeen } : {}), ...(d.since !== undefined ? { since: d.since } : {}),
     })), ...(s.removedHere ?? []).map((d) => ({ id: d.id, name: d.name, kind: d.kind === "phone" ? "phone" as const : "computer" as const, removedHere: true }))],
     plugins: listed.plugins,
     ...(props.botsRun ? { botsRun: props.botsRun.state === "paused" ? `Bots paused. Can't reach ${props.botsRun.name ?? "the other environment"}` : `Bots running on ${props.botsRun.name ?? "another environment"}` } : {}),

@@ -319,6 +319,12 @@ export const DEVICES_METHODS = {
     params: z.object({ publicKey: Base64Key, sig: Base64Key }), result: Ok,
     doc: "A paired phone says that another of its keys here is its own too (`sig`: that key's, over this environment and both ids): one device in every list, removed and left as one. It lets no key in and gives none anything.",
   }),
+  deviceReplacesPhone: defineMethod({
+    name: "device.replacesPhone", owner: "H", roles: ["remote"], userOnly: true, change: "core",
+    chat: NOT_A_SETTING.programs,
+    params: z.object({ publicKey: Base64Key, sig: Base64Key }), result: Ok,
+    doc: "A phone paired anew says which key it had before (`sig`: that key's, over this environment and both ids): the old entry is removed for all of the person's devices, and the phone's other app goes on beside the new one. It lets no key in.",
+  }),
   deviceLeave: defineMethod({
     name: "device.leave", owner: "H", roles: ["app", "cli", "remote"], userOnly: true, change: "sensitive",
     chat: { action: "device.leave" },
