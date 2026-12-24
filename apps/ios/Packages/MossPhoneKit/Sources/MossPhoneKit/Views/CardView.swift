@@ -30,6 +30,9 @@ public struct CardView: View {
     /// The app's own icon, on a card about an app, and asking for it (`AppIcons`).
     var icon: Data?
     var wantIcon: () async -> Void = {}
+    /// It stands under a line that says its title (`NotificationsSheet`): no title, and no ground of its own.
+    private var under = false
+    func underItsTitle() -> Self { var copy = self; copy.under = true; return copy }
     /// "Show everything": the fields the sentence already says, and a title it stands for.
     @State private var everything = false
     @Environment(\.nowMs) private var nowOverride
@@ -62,13 +65,11 @@ public struct CardView: View {
     public var body: some View {
         Group {
             if let about = card.about {
-                AccessCard(card: card, about: about, icon: icon, busy: busy, note: note, ready: ready, waitReason: waitReason, onSighted: onSighted, onAnswer: onAnswer, onSettle: onSettle, accent: accent)
+                AccessCard(card: card, about: about, icon: icon, busy: busy, note: note, ready: ready, waitReason: waitReason, onSighted: onSighted, onAnswer: onAnswer, onSettle: onSettle, accent: accent, titled: !under)
                     .task(id: card.id) { await wantIcon() }
             } else { whole }
         }
-        .padding(14)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .cardRim(18)
+        .modifier(CardGround(bare: under))
         // A settled card keeps its full contrast: its note says it is settled (a faded card failed the contrast audit).
         .accessibilityElement(children: .contain)
     }
@@ -78,8 +79,10 @@ public struct CardView: View {
             VStack(alignment: .leading, spacing: 4) {
                 // The heading counts as seen by its first line, wholly inside what the bars leave visible: what follows
                 // down to the buttons is passed on the way to them.
-                Text(Sealed.visible(card.heading)).font(.headline).fixedSize(horizontal: false, vertical: true)
-                    .overlay(alignment: .top) { Color.clear.frame(height: 12).whenSeen(onSighted).id(card.hash) }
+                if !under {
+                    Text(Sealed.visible(card.heading)).font(.headline).fixedSize(horizontal: false, vertical: true)
+                        .overlay(alignment: .top) { Color.clear.frame(height: 12).whenSeen(onSighted).id(card.hash) }
+                }
                 ForEach(card.lines, id: \.self) { name in
                     if case .text(let t)? = card.fields[name] { cutText(t, name: name, limit: Card.Cut.text).font(.subheadline).foregroundStyle(Theme.subtle) }
                 }
@@ -341,6 +344,18 @@ public struct CardView: View {
         if card.expiresAt == Int64.max { return nil }   // never expires: says nothing
         let s = (card.expiresAt - now) / 1000
         return s > 0 ? "Expires in \(max(1, s / 60)) min" : nil
+    }
+}
+
+/// A card's own ground, or none.
+private struct CardGround: ViewModifier {
+    let bare: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if bare { content } else {
+            content.padding(14)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .cardRim(18)
+        }
     }
 }
 

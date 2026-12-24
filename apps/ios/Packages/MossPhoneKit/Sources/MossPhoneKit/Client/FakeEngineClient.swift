@@ -201,6 +201,10 @@ public actor FakeEngineClient: EngineClient {
             settingsEnvironments[0].entries[i].value = .text("glow")
             botList[0].face?.material = "glow"
         }
+        #if DEBUG
+        // For pictures: what the engine has to say, beside whatever the scenario holds.
+        if ProcessInfo.processInfo.arguments.contains("-withNotices") { noticeList = SampleData.notices }
+        #endif
         switch scenario {
         case .paleRail:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)

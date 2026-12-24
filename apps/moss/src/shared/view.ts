@@ -49,6 +49,8 @@ export interface CardRow {
   small?: true;
   /** In the conversation of the bot it belongs to, or in the window's own strip. */
   place: "conversation" | "strip";
+  /** Its question in a few words, for its line behind the bell; left out, the line says whose it is. */
+  title?: string;
 }
 
 /** One of the engine's notices (`notices.list`), as the window's list shows it: the sentence, where it is about as one plain

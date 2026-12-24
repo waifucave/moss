@@ -197,3 +197,18 @@ To build: bots are no longer told of `choices` in a moss-bot block (one in an ol
 ## A file's card (all devices, the owner's word, 2026-12-24)
 
 Its kind's sign in red on a pale red square (Mac: 20 in 36, corner 12; iPad and iPhone: 22 in 40, corner 13), beside it the name, semibold in the messages' size, and under it the type, small and grey ("PDF", "Image"). As wide as the name needs, 220 at least; the ground and rim above ("Links in a reply"). No arrow at its end. One too big to be sent to a phone (over 64 MB) is the same card in grey, "Too large for this device" under its name, and a press does nothing. Android still says "Too large to fetch".
+
+## Behind the bell (all devices, the owner's word, 2026-12-24)
+
+One list, "Notifications": first what waits for the person (a bot's request), in the order it came, then what MOSS has to say. Each is a line: the bot's face (MOSS's own: a sign in a grey circle), its title on one line that fades at its end, an arrow down. Nothing else.
+
+| What | How |
+|---|---|
+| A press | opens the line in place: the whole title, then the details and the answers (a notice: where, when, Dismiss); the arrow turns. One is open at a time |
+| A line | Mac: 48 high, face 28, corner 18 continuous, 4 apart. iPad and iPhone: 56, face 30, a message's corner, 6 apart. The card's ground and the rim |
+| Answers | round-ended, 36 high: approvals in the bot's colour, pale; the refusal grey |
+| Where | iPad: a sheet; iPhone: a sheet; Mac: under the bell, 400 wide, its corner 26 |
+
+On the Mac another bot's request no longer stands as a strip over the conversation: it is behind the bell, and its bot wears the orange dot.
+
+To build: the Mac's window doesn't know a request's words (they live in the sealed page). Its line needs a short title from the main process (`CardRow.title`), or says "Alpha needs you"; and the sealed page needs a form without its title and ground. MOSS Code's list on the iPad and iPhone stays as it was.

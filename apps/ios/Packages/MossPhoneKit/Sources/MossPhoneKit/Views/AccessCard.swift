@@ -100,6 +100,8 @@ struct AccessCard: View {
     let onAnswer: (CardOption) -> Void
     let onSettle: () -> Void
     var accent: String?
+    /// Its question stands on it; false: over it, on the line it was opened from.
+    var titled = true
     @State private var pressed: Bool?
     /// It just moved as its other answers opened: the second tap of two never lands on an answer.
     @State private var moved = false
@@ -118,8 +120,10 @@ struct AccessCard: View {
             HStack(spacing: 12) {
                 AppMark(icon: icon, mark: about.mark, letter: about.letter)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(Sealed.visible(about.question)).font(.headline).fixedSize(horizontal: false, vertical: true)
-                        .overlay(alignment: .top) { Color.clear.frame(height: 12).whenSeen(onSighted).id(card.hash) }
+                    if titled {
+                        Text(Sealed.visible(about.question)).font(.headline).fixedSize(horizontal: false, vertical: true)
+                            .overlay(alignment: .top) { Color.clear.frame(height: 12).whenSeen(onSighted).id(card.hash) }
+                    }
                     ForEach(about.lines, id: \.self) { line in
                         Text(Sealed.visible(line)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                     }

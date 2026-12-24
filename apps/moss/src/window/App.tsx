@@ -235,7 +235,8 @@ export function App() {
   const inConversation = bot === undefined ? [] : shownView.cards.filter(c =>
     (c.place === "conversation" && c.bot === bot.id) || (c.own && view.pairing?.bot === bot.id));
   // The strip: every card the router placed in this window that this conversation doesn't draw.
-  const stripCards = shownView.cards.filter((c) => !inConversation.includes(c));
+  // On the Mac another bot's stands behind the bell, as on the iPad.
+  const stripCards = shownView.cards.filter((c) => !inConversation.includes(c) && !(MAC && c.bot !== undefined && c.own !== true));
   const guideAside = shownView.cards.length > 0 || shownView.setupWaits === true;
   // Settings and a bot's panel step aside only for a card that arrived while they were open (most often one they asked
   // for: a level, a device, a deletion), never for the cards already waiting when the person opened them.
@@ -278,7 +279,7 @@ export function App() {
   const onListening = useCallback((on: boolean) => {
     setListeningBot((cur) => (on ? botId : cur === botId ? undefined : cur));
   }, [botId]);
-  const corner = <><Bell notices={shownView.notices} waiting={shownView.cards.length} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>;
+  const corner = <><Bell notices={shownView.notices} cards={shownView.cards} bots={shownView.bots} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>;
   if (typeof __MOSS_TEST_BUILD__ === "string" && menuScene) {
     return <MenuPreview key={menuScene} scene={menuScene} />;
   }

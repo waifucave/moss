@@ -389,8 +389,8 @@ public struct MossRoot: View {
                         .environment(\.conversationScrollTo, searchTarget ?? launch.scrollTo)
                         .environment(\.botControls, BotControls(bot: bot, activity: bots.activity[bot.id],
                             routines: { botTab = .routines }, settings: { settingsBot = bot }, look: { lookBot = bot }, open: { railOpen = true },
-                            bell: { if cards.waitingCount > 0 { showCards = true } else { showNotices = true } },
-                            notices: { showNotices = true }, count: cards.waitingCount, hasNotices: !notices.notices.isEmpty, side: { sideOpen.toggle() },
+                            bell: { showCards = true },
+                            notices: { showCards = true }, count: cards.waitingCount + notices.unseen, hasNotices: !notices.notices.isEmpty, side: { sideOpen.toggle() },
                             showFile: { file, message in sideFile = BotSideStrip.File(file: file, message: message); sideEntry = .files; sideOpen = true }))
                 } else if !bots.loaded || !bots.rows.isEmpty {
                     DaybreakConnecting(loading: "Opening your bots", retry: { await bots.load() })
@@ -484,8 +484,7 @@ public struct MossRoot: View {
                     )
                 }
                 .sheet(isPresented: $showCards) {
-                    NeedsYouSheet(cards: cards, who: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id }?.name } ?? "A bot" },
-                                  accent: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id } }.flatMap { CardPalette.customPin($0.face?.color) ?? CardPalette.botAccent(name: $0.name, face: $0.face) } }, onDone: { showCards = false })
+                    NotificationsSheet(cards: cards, notices: notices, bot: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id } } }, onDone: { showCards = false })
                 }
                 .sheet(isPresented: $showNewBot) {
                     NewBotSheet(model: newBot, computer: paired.name, onCreated: { bot in

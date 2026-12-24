@@ -1,0 +1,109 @@
+import SwiftUI
+
+/// Behind MOSS's bell: what waits for the person, then what the engine has to say, a line each. A press opens a line in place: what it
+/// is about, and its answers. One is open at a time.
+struct NotificationsSheet: View {
+    @Bindable var cards: CardsModel
+    let notices: NoticesModel
+    let bot: (Card) -> Bot?
+    let onDone: () -> Void
+    @State private var open: String?
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 6) {
+                    if cards.loadFailed { UnreachableNotice(onRetry: { Task { await cards.load() } }).padding(14).modifier(NotificationGround()) }
+                    // In the order they came: a new one never moves the list under the person's finger.
+                    ForEach(cards.cards) { card in
+                        let whose = bot(card), id = "card-" + card.id
+                        NotificationRow(title: Sealed.visible(card.about?.question ?? card.heading), whose: whose?.name ?? "A bot", isOpen: open == id, onPress: { press(id) },
+                                        titled: { cards.sighted(card, on: $0) }, seenKey: card.hash) {
+                            if let whose { BotFaceView(name: whose.name, face: whose.face, mood: .idle, size: 30) } else { NotificationSign(.hand) }
+                        } more: {
+                            CardView(card: card, in: cards, accent: whose.flatMap { CardPalette.customPin($0.face?.color) ?? CardPalette.botAccent(name: $0.name, face: $0.face) }).underItsTitle()
+                        }
+                    }
+                    ForEach(notices.notices) { n in
+                        let id = "notice-" + n.id
+                        NotificationRow(title: n.text, whose: "MOSS", isOpen: open == id, onPress: { press(id) }) { NotificationSign(.info) } more: {
+                            VStack(alignment: .leading, spacing: 12) {
+                                if let detail = n.detail { Text(detail).font(.subheadline).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
+                                Button { move { Task { await notices.dismiss(n.id) } } } label: { Text(NoticeWords.dismiss).frame(maxWidth: .infinity).foregroundStyle(Theme.subtle) }
+                                    .buttonStyle(.bordered).tint(Theme.subtle)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
+                .cardContent()
+            }
+            .cardViewport(cards)
+            .background(Color(uiColor: .systemGroupedBackground))
+            .overlay {
+                if !cards.loaded { DaybreakConnecting(loading: "Checking requests", retry: { await cards.load() }) }
+                else if cards.cards.isEmpty, notices.notices.isEmpty, !cards.loadFailed {
+                    ContentUnavailableView { Label("Nothing new", moss: .checkCircle, size: 48) } description: { Text("When a bot needs your answer, it shows here.") }
+                }
+            }
+            .navigationTitle("Notifications")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", action: onDone) } }
+        }
+        .task { cards.start(); await notices.openedList() }
+        .onChange(of: notices.unseen) { _, now in if now > 0 { Task { await notices.openedList() } } }
+    }
+
+    private func press(_ id: String) { move { open = open == id ? nil : id } }
+    private func move(_ change: () -> Void) { withAnimation(still || Motion.stillForTests ? nil : .smooth(duration: 0.3), change) }
+}
+
+/// One line: whose it is, what it is, and an arrow. Open, the whole of its title, and the rest under it.
+private struct NotificationRow<Sign: View, More: View>: View {
+    let title: String
+    let whose: String
+    let isOpen: Bool
+    let onPress: () -> Void
+    /// The report that the open row's title has been on screen (a card's answers wait for it).
+    var titled: ((String) -> Void)?
+    var seenKey = ""
+    @ViewBuilder let sign: () -> Sign
+    @ViewBuilder let more: () -> More
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button(action: onPress) {
+                HStack(spacing: 12) {
+                    sign().frame(width: 32, height: 32).accessibilityHidden(true)
+                    Group {
+                        if isOpen { Text(title).fixedSize(horizontal: false, vertical: true) } else { Text(title).fadesWhenLong(wrapLines: 1) }
+                    }
+                    .font(.body).foregroundStyle(Color.primary).multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(alignment: .top) { if isOpen, let titled { Color.clear.frame(height: 12).whenSeen(titled).id(seenKey) } }
+                    MossGlyph(.chevronDown, size: 18).foregroundStyle(Theme.subtle).rotationEffect(.degrees(isOpen ? 180 : 0))
+                }
+                .padding(.leading, 12).padding(.trailing, 16).padding(.vertical, 12)
+                .frame(minHeight: 56).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(whose): \(title)").accessibilityValue(isOpen ? "Open" : "Closed")
+            if isOpen { more().padding(.horizontal, 16).padding(.bottom, 16).transition(.opacity) }
+        }
+        .modifier(NotificationGround())
+    }
+}
+
+private struct NotificationSign: View {
+    let icon: MossIcon
+    init(_ icon: MossIcon) { self.icon = icon }
+    var body: some View { MossGlyph(icon, size: 20).foregroundStyle(Theme.subtle).frame(width: 32, height: 32).background(Theme.softButton, in: Circle()) }
+}
+
+private struct NotificationGround: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous)
+        content.background(Color(uiColor: .secondarySystemGroupedBackground), in: shape).clipShape(shape).cardRim(ChatRhythm.radius)
+    }
+}

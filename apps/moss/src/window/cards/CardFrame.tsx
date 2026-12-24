@@ -14,7 +14,7 @@ export const CARD_SHORT_HEIGHT = 120;
 export const CARD_SMALL_HEIGHT = 96;
 export const startHeight = (card: { small?: true; short?: true }): number => (card.small === true ? CARD_SMALL_HEIGHT : card.short === true ? CARD_SHORT_HEIGHT : CARD_DEFAULT_HEIGHT);
 
-export function CardFrame(props: { card: CardRow; room?: number; /** The frame's last known height: a card opened again draws at it (the engine reports a height only when it grows). */ height?: number }) {
+export function CardFrame(props: { card: CardRow; bare?: boolean; room?: number; /** The frame's last known height: a card opened again draws at it (the engine reports a height only when it grows). */ height?: number }) {
   const [src, setSrc] = useState<string | undefined>(undefined);
   const [painted, setPainted] = useState(false);
   const [measured, setMeasured] = useState(false);
@@ -39,8 +39,9 @@ export function CardFrame(props: { card: CardRow; room?: number; /** The frame's
   // the frame and let the sealed page scroll under its sticky actions.
   const fit = props.card.own ? Math.max(180, Math.min(456, Math.floor(props.room ?? 456)))
     : props.room === undefined ? height : Math.min(height, Math.max(CARD_DEFAULT_HEIGHT, Math.floor(props.room - ITEM_EXTRA)));
+  // Behind the bell it stands in the line it was opened from; the conversation under it stays as it is.
   return (
-    <div className="card" data-device-confirmation={props.card.own || undefined} data-card-painted={painted && measured || undefined} data-card={props.card.id} data-card-place={props.card.place}>
+    <div className={props.bare === true ? "bell-card" : "card"} data-device-confirmation={props.card.own || undefined} data-card-painted={painted && measured || undefined} data-card={props.card.id} data-card-place={props.card.place}>
       {src !== undefined
         ? <iframe data-card-frame={props.card.id} src={src} title="A card that needs you" style={{ height: fit }} />
         : <p className="card__wait">Opening the card…</p>}

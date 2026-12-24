@@ -5,7 +5,8 @@ import { daemonEndpoint, dial } from "../src/main/client";
 import { mossHello } from "../src/main/connection";
 import { SealedFrames } from "../src/main/sealed";
 import { settingsParams } from "../src/main/settings-calls";
-import type { Attached, MossBridge, ShownFile } from "../src/shared/view";
+import type { Attached, MossBridge, MossView, ShownFile } from "../src/shared/view";
+import { SAMPLE_CARDS } from "./cards";
 import { sampleFile } from "./files";
 import { startFakeEngine, type FakeEngine } from "../test/fake-engine/engine";
 import { components, PICTURES } from "./components";
@@ -134,7 +135,7 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
 
 /** The window's bridge over that engine, as the main process wires it; what needs a real computer (a file dialog, a browser, the
  *  microphone) does nothing here. */
-export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): MossBridge & { copyOf: (file: ShownFile) => Promise<string> } {
+export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): MossBridge & { copyOf: (file: ShownFile) => Promise<string>; cardSaid: (id: string, what: string, words: string) => void } {
   let turn = 0;
   const attached = new Map<string, { path: string; preview?: string }>();
   const handed = new Set<(bot: string, items: Attached[]) => void>();
@@ -169,8 +170,12 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
     mood("done");
   };
   const none = () => () => {};
+  // What waits behind the bell: answered on its page, it is gone from the list.
+  const waiting = [...SAMPLE_CARDS], views = new Set<(v: MossView) => void>(), heights = new Set<(id: string, height: number) => void>();
+  const withCards = (v: MossView): MossView => ({ ...v, cards: waiting.map((c) => ({ id: c.id, bot: c.bot, kind: "permission", place: "strip", title: c.title })) });
+  engine.onView((v) => { for (const fn of views) fn(withCards(v)); });
   return {
-    view: async () => engine.view(), onView: (fn) => engine.onView(fn), showing: () => {}, pendingShow: async () => undefined, onShow: none,
+    view: async () => withCards(engine.view()), onView: (fn) => { views.add(fn); return () => views.delete(fn); }, showing: () => {}, pendingShow: async () => undefined, onShow: none,
     conversation: (bot, before) => engine.conversation(bot, before), onMessage: (fn) => engine.onMessage(fn), onConversationReset: (fn) => engine.onConversationReset(fn),
     copyOf,
     handFile: async (bot, file) => { const item = keep(file); for (const fn of handed) fn(bot, [item]); },
@@ -206,7 +211,11 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine, home: string): 
       return path === "" && "entries" in home ? { entries: [...home.entries, { name: "Packing list.md", folder: false }, { name: LONG, folder: false }] } : home;
     }, memory: (bot) => engine.memory(bot), memoryFile: (bot, path) => engine.memoryFile(bot, path),
     pictures: (bot) => engine.pictures(bot), openPicture: (id) => engine.openPicture(id), closePicture: (id) => engine.closePicture(id), onPictureFrame: none,
-    cardFrame: async () => undefined, onCardHeight: none, onCardSaid: none, talk: () => {}, pictureInput: () => {},
+    cardFrame: async (id) => `/card/${id}`, onCardHeight: (fn) => { heights.add(fn); return () => heights.delete(fn); },
+    cardSaid: (id: string, what: string, words: string) => {
+      if (what === "height") for (const fn of heights) fn(id, Number(words));
+      else { const i = waiting.findIndex((c) => c.id === id); if (i >= 0) waiting.splice(i, 1); for (const fn of views) fn(withCards(engine.view())); }
+    }, onCardSaid: none, talk: () => {}, pictureInput: () => {},
     plugins: () => engine.plugins(), setAvailability: (server, tool, to) => engine.setAvailability(server, tool, to), setPermission: (server, tool, to) => engine.setPermission(server, tool, to), addPlugin: async () => ({ ok: false, why: "The mockup adds no plugins." }),
     settings: () => engine.settings(), settingsCall: (method, params) => engine.settingsCall(method, settingsParams(method, params)), botSettings: (bot) => engine.botSettings(bot), setBotSetting: (bot, plugin, key, value) => engine.setBotSetting(bot, plugin, key, value),
     retryEngine: async () => {}, appearance: () => engine.appearance(), setAppearance: (theme) => engine.setAppearance(theme), appIcon: async () => "auto", setAppIcon: async () => true,

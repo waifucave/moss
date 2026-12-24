@@ -10,6 +10,7 @@ import { join } from "node:path";
 import type { Server, ServerWebSocket } from "bun";
 import app from "./app.html";
 import stage from "./stage.html";
+import { cardPage, SAMPLE_CARDS } from "./cards";
 import { decode, encode, type FromPage, type ToPage } from "./wire";
 
 const port = Number(process.argv[2] ?? 4178);
@@ -68,6 +69,16 @@ const server = Bun.serve<{ ends: (() => void)[] }>({
       const name = decodeURIComponent(new URL(req.url).pathname.slice("/copy/".length));
       return /[\/]|^\./.test(name) ? new Response("Not here.", { status: 403 }) : new Response(Bun.file(join(home, "shown", name)));
     },
+    "/card/:id": (req: Request) => {
+      const c = SAMPLE_CARDS.find((x) => x.id === new URL(req.url).pathname.split("/")[2]);
+      return c === undefined ? new Response("Not here.", { status: 404 }) : new Response(cardPage(c), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+    },
+    "/card/:id/:what": async (req: Request) => {
+      if (req.method !== "POST" || req.headers.get("origin") !== `http://127.0.0.1:${port}`) return new Response("Not here.", { status: 403 });
+      const [, , id, what] = new URL(req.url).pathname.split("/");
+      bridge.cardSaid!(id, what, await req.text());
+      return new Response("");
+    },
     "/bridge": (req: Request, s: Server<{ ends: (() => void)[] }>) => {
       // Only this mockup's own page speaks here.
       if (req.headers.get("origin") !== `http://127.0.0.1:${s.port}`) return new Response("Not here.", { status: 403 });
@@ -78,7 +89,7 @@ const server = Bun.serve<{ ends: (() => void)[] }>({
     open(page) {
       pages.add(page);
       tell([page], { hello: Object.keys(bridge) });
-      for (const name of ["onView", "onMessage", "onConversationReset", "onHanded"]) {
+      for (const name of ["onView", "onMessage", "onConversationReset", "onHanded", "onCardHeight"]) {
         page.data.ends.push(bridge[name]!((...args: unknown[]) => tell([page], { event: name, args })) as () => void);
       }
     },
