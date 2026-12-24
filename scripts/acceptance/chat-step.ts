@@ -10,7 +10,7 @@ export const CHAT_STEP = "a chat in MOSS Code: started with the switch at the to
 
 const START_BOX = ".cv-start__field";
 const MADE = "eggs and flour";
-const FIRST = "ACCEPTANCE-TAG-plainbread", ANEW = "ACCEPTANCE-TAG-sweetbread";
+const FIRST = "ACCEPTANCE-TAG-PLAINBREAD", ANEW = "ACCEPTANCE-TAG-SWEETBREAD";
 
 export async function chatStep(ctx: ExampleCtx): Promise<string> {
   const { cdp, rpc } = ctx;
