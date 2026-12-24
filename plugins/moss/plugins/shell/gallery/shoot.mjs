@@ -1400,10 +1400,11 @@ await browser.close();
 
 // The top bar, in its own pass: the same windows once more, drawn through the graphics path (SwiftShader on a runner), one shown at a time.
 if (bars.length > 0) {
-  // `run-all-compositor-stages-before-draw`: a frame is put on the screen, and so photographed, only when every stage of it is done; none is shown with
-  // a part of the one before. `disable-checker-imaging` and `ui-disable-partial-swap`: a picture in the page is never filled in later, and
-  // every frame is drawn whole.
-  const drawing = { args: ["--run-all-compositor-stages-before-draw", "--disable-checker-imaging", "--ui-disable-partial-swap", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] };
+  // `disable-checker-imaging` and `ui-disable-partial-swap`: a picture in the page is never filled in later, and every frame is drawn whole.
+  // Without `run-all-compositor-stages-before-draw`, which stood here from 12-23 to 12-24: with it a frame waits for each of its stages for as long as it
+  // takes, which is meant for a browser whose every frame is asked for by the caller. Here, now and then a new browser's stages waited for each other and it
+  // never drew again (its page still answered, no frame came in 90 s, the drawing process idle), and the photograph with it.
+  const drawing = { args: ["--disable-checker-imaging", "--ui-disable-partial-swap", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] };
   /** One window in a page and a drawing process of its own, as the app draws it. */
   const alone = async (graphics, theme, id) => {
     const real = await openGallery(id, "windows", graphics);
