@@ -11,6 +11,7 @@ import { SentFiles } from "../../agents/sent-files";
 import { closePair, LAPTOP, make, STUDIO } from "../../agents/tests/pair";
 import { waitFor, type World } from "../../agents/tests/world";
 import { Projects } from "../../projects/service";
+import { listing } from "../../sessions/tests/listing";
 import type { DurableSessionHost } from "../../sessions/durable-host";
 import { hostOs } from "../../tree/names";
 import { codeRoutineMethods } from "../rpc";
@@ -29,7 +30,7 @@ async function world(script: unknown[][] = [[{ say: "Read the pages. The prices 
     const host = w.host as unknown as DurableSessionHost, transport = p.net.endpoint(self);
     let routines: CodeRoutines | undefined;
     const place: AnyPlace = new AnyPlace({
-      projects: () => projects, codeRoutines: () => routines, self: () => w.computer, files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
+      kept: { offered: (from: string, raw: unknown) => lists.hear(from, raw) } as never, projects: () => projects, codeRoutines: () => routines, self: () => w.computer, files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r: string) => w.manager.startRoot(r), reads: () => undefined, memory: async () => ({ projects: w.mossHome }) } as never),
       here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (r: string) => w.manager.startRoot(r) }),
       link: { transport, registry: registry as never, level: () => "ask" },
@@ -38,14 +39,16 @@ async function world(script: unknown[][] = [[{ say: "Read the pages. The prices 
     const engine = async () => {
       const made = new CodeRoutines({
         home: w.mossHome, self: () => w.computer, clock: w.clock, host, manager: w.manager, level: () => "ask", watchFiles: false, others: () => [named(peer).computer],
-        ask: (c, call, params) => place.ask(c, call, params), follow: (c, s) => projects.follow(c, s),
+        ask: (c, call, params) => place.ask(c, call, params), open: (c, s) => there.open(c, s),
       });
       closers.push(() => made.close());
       await made.start();
       return (routines = made);
     };
+    const off = place.mount();
+    const { there, lists, close } = listing({ host, transport, registry, self, computer: () => w.computer, peer, other: named(peer).computer, place: () => place });
     await engine();
-    closers.push(place.mount(), () => projects.close());
+    closers.push(off, close, () => projects.close());
     const methods = codeRoutineMethods(() => routines);
     const call = (method: string, params: unknown = {}, caller: object = { kind: "user", client: "app" }) => methods[`coderoutines.${method}`]!(params, { caller } as never) as Promise<any>;
     return { w, host, call, again: async () => { routines!.close(); await engine(); } };
@@ -222,7 +225,9 @@ test("another environment's routine is made, run and read from here; that one of
   expect(await only(a)).toMatchObject({ id: routine.id, computer: "Studio" });
   const { session } = await b.call("runNow", at);
   await ended(b, routine.id, 1);
-  expect(b.host.get(session)).toBeUndefined();
+  // Listed here like every session of that environment, without its conversation until it is opened.
+  await waitFor(() => b.host.get(session)?.listed === true, "listed");
+  expect(b.host.length(session)).toBe(0);
   await b.call("openRun", { computer: "Studio", session });
   expect(b.host.history(session).length).toBe(a.host.history(session).length);
   expect(b.host.get(session)?.startedBy).toEqual({ kind: "routine", routine: routine.id });

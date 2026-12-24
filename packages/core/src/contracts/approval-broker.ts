@@ -405,6 +405,7 @@ export function cardMetaOf(card: Card): CardMeta {
     id: card.id,
     kind: card.kind,
     computer: card.computer,
+    ...(card.away === undefined ? {} : { away: card.away }),
     ...(card.session === undefined ? {} : { session: card.session }),
     ...(card.bot === undefined ? {} : { bot: card.bot }),
     ...(card.pluginId === undefined ? {} : { pluginId: card.pluginId }),

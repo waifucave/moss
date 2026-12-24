@@ -55,6 +55,8 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
   const plan = sealedButtons(card);
   // More than one plain approve (the card's order rule): each sits on a row of its own width (a long label wraps in its frame), never past the card.
   const multi = (card.options ?? []).filter((o) => o.kind === "approve" && o.remember !== "always").length > 1 || titled ? "" : undefined;
+  // Before the answers: the environment that takes them can't be reached now.
+  const away = card.away === undefined ? null : <p className="clv-away" role="status">{t("moss.island.environmentAway", { environment: card.away })}</p>;
   const buttons = plan.map((button) => (
     <SealedSlot
       key={button.option ?? (button.approve ? "approve" : "deny")}
@@ -72,6 +74,7 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
       <div ref={ref} className="clv-card-frame">
         <kit.Card id={card.id} tokens={tokens} className="clv-card-parts" onReady={gated ? onReady : undefined}>
           <kit.Field name="summary" className="clv-summary" />
+          {away}
           <div className="clv-tool-actions" data-multi="">
             {answers.more.length > 0 ? (
               <button type="button" className="clv-show-all" aria-expanded={all} onClick={() => setAll((v) => !v)}>
@@ -113,6 +116,7 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
               </>
             ) : null}
             <kit.Field name="always" className="clv-always" />
+            {away}
             <div className="clv-tool-actions" data-multi={multi}>
               <button type="button" className="clv-show-all" aria-expanded={all} onClick={() => setAll((v) => !v)}>
                 {all ? t("moss.island.showLess") : t("moss.island.showEverything")}
@@ -122,6 +126,7 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
           </>
         ) : (
           <>
+            {away}
             <div className="clv-answer-line" data-multi={multi}>
               <div className="clv-answer-words">
                 {titled ? <kit.Field name="title" lines={lines} /> : null}

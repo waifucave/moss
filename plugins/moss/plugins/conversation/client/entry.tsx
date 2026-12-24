@@ -224,13 +224,13 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   const archived = props.archived === true;
   // The kind of the session shown, from the session itself (never from what the placing part says): a live session's own
   // view says it; an archived one's can't be told, so its spots need both reads.
-  const [kindOf, setKindOf] = useState<{ session: string; kind: string; computer?: string } | undefined>(undefined);
+  const [kindOf, setKindOf] = useState<{ session: string; kind: string; computer?: string; /** Only listed here (`SessionView.listed`). */ listed?: boolean } | undefined>(undefined);
   useEffect(() => {
     if (archived) return;
     let live = true;
     conv?.get?.(props.session).then((v) => {
       if (!live) return;
-      setKindOf({ session: props.session, kind: String(v.kind), ...(v.computer === undefined ? {} : { computer: v.computer }) });
+      setKindOf({ session: props.session, kind: String(v.kind), ...(v.computer === undefined ? {} : { computer: v.computer }), listed: v.listed === true });
       setChosen({ session: props.session, view: viewOf(v), ...(v.chat !== undefined ? { chat: true } : {}) });
       setSeen({ session: props.session, upTo: v.seen });
     }, () => undefined);
@@ -462,6 +462,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       const me = (e as { session?: SessionView }).session;
       if (me?.id !== props.session) return;
       setChosen({ session: me.id, view: viewOf(me), ...(me.chat !== undefined ? { chat: true } : {}) });
+      setKindOf((k) => (k?.session !== me.id || k.listed === (me.listed === true) ? k : { ...k, listed: me.listed === true }));
       setSeen({ session: me.id, upTo: me.seen });
     });
   }, [core, archived, props.session]);
@@ -582,7 +583,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         onLoadEarlier={() => void loadEarlier()}
         onBackAtEnd={backAtEnd}
         {...(goTo !== undefined ? { goTo } : {})}
-        {...(kindOf?.session === props.session && kindOf.computer !== undefined ? { environment: kindOf.computer } : {})}
+        {...(kindOf?.session === props.session && kindOf.computer !== undefined ? { environment: kindOf.computer, notHere: kindOf.listed === true } : {})}
         loaded={loadedFor === props.session}
         {...(leads ? { members } : {})}
         {...(props.opening !== undefined ? { opening: props.opening } : {})}
