@@ -48,7 +48,7 @@ import type { Clock } from "../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { DELIVERY_ID_MAX, type DeliveredInput, type Disposition, type SessionDriver, type TurnEnd, type UserInput } from "../contracts/session-host";
-import type { DurableSessionHost } from "../sessions/durable-host";
+import type { DurableSessionHost, PersonsInput } from "../sessions/durable-host";
 import type { BotGate } from "./gate";
 import { memoryBlock } from "./prompt";
 import { visualAnswersOn } from "./visual-answers";
@@ -194,7 +194,7 @@ export interface BotRelay {
 }
 
 /** The person's message as it goes to the environment that runs the session: as its device sent it, with what a talk says beside it. */
-const relayed = (input: Omit<UserInput, "from">, message: UserMessageInput) => ({ message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt, ...(input.spoken !== undefined ? { spoken: input.spoken } : {}) });
+const relayed = (input: PersonsInput, message: UserMessageInput) => ({ message: { ...message, sentAt: input.sentAt }, device: input.device, sentAt: input.sentAt, ...(input.spoken !== undefined ? { spoken: input.spoken } : {}) });
 
 export type DriverFactory = (ctx: BotSessionContext) => SessionDriver;
 
@@ -697,7 +697,7 @@ export class BotService {
 
   /** The user's message to a bot's conversation, wherever it runs (§6.4): here, or relayed to the runner with the
    *  message as its device sent it (`message`, signature and all). */
-  async sendUserTo(id: string, input: Omit<UserInput, "from">, message: UserMessageInput): Promise<{ seq: number }> {
+  async sendUserTo(id: string, input: PersonsInput, message: UserMessageInput): Promise<{ seq: number }> {
     const live = this.#must(id);
     const runner = this.#remoteRunner();
     // No computer runs the bots at this moment (this one is the main but has not started them yet, or the main is not known): said in words
@@ -1270,6 +1270,12 @@ export class BotService {
     this.#emitSummary(live);
   }
 
+  /** Up to when the person has read the bot's conversation, as far as this environment knows; undefined: never opened here. */
+  readUpTo(id: string): number | undefined {
+    const at = (readJsonFile(readMarkFile(this.#o.home, id)) as { at?: unknown } | undefined)?.at;
+    return typeof at === "number" ? at : undefined;
+  }
+
   #movedJson: string | undefined;
 
   /** The move, at each start: what the journal doesn't settle yet (records.ts `move`). */
@@ -1416,10 +1422,10 @@ export class BotService {
     const host = this.#o.host;
     const id = live.mainSession;
     let last: BotSummary["last"];
-    const length = host.length(id);
+    const length = host.length(id), stands = host.standing(id);
     for (let end = length, scanned = 0; end > 0 && last === undefined && scanned < SUMMARY_SCAN; end -= SUMMARY_PAGE, scanned += SUMMARY_PAGE) {
       const start = Math.max(0, end - SUMMARY_PAGE);
-      const events = projectRecords(host.history(id, { afterSeq: start - 1, limit: end - start }), { kind: "bot", sealed: true });
+      const events = projectRecords(host.history(id, { afterSeq: start - 1, limit: end - start }), { kind: "bot", sealed: true, ...(stands === undefined ? {} : { stands }) });
       for (let i = events.length - 1; i >= 0 && last === undefined; i--) {
         const e = events[i] as { type: string; text?: unknown; ts?: unknown };
         const from = SUMMARY_FROM[e.type];

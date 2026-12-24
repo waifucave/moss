@@ -237,14 +237,17 @@ describe("who answers a bot's turn", () => {
   });
 
   test("a turn that had already said or done something is never begun again elsewhere", async () => {
-    const mine = own(async (_i, ctl) => {
-      ctl.record({ type: "assistant_delta", threadId: "b_luna", delta: "Let me" });
-      ctl.record({ type: "provider_retry", threadId: "b_luna", attempt: 1, maxRetries: 1, retryDelayMs: 1, status: null, message: "unknown" });
-      return { reason: "failed", failure: "error", text: "Unable to connect" };
-    });
-    const { driver, small } = aware({ own: mine, home: temp(), ctx: context(temp(), "anthropic/claude"), reach: () => false });
-    expect((await driver.turn(user("hello"), control())).reason).toBe("failed");
-    expect(small).toEqual([]);
+    // By an event, or in a bot's own thread, where its words and its messages are none.
+    for (const begins of [(ctl: TurnControl) => { ctl.record({ type: "assistant_delta", threadId: "b_luna", delta: "Let me" }); }, (ctl: TurnControl) => { ctl.alive!(); }]) {
+      const mine = own(async (_i, ctl) => {
+        begins(ctl);
+        ctl.record({ type: "provider_retry", threadId: "b_luna", attempt: 1, maxRetries: 1, retryDelayMs: 1, status: null, message: "unknown" });
+        return { reason: "failed", failure: "error", text: "Unable to connect" };
+      });
+      const { driver, small } = aware({ own: mine, home: temp(), ctx: context(temp(), "anthropic/claude"), reach: () => false });
+      expect((await driver.turn(user("hello"), control())).reason).toBe("failed");
+      expect(small).toEqual([]);
+    }
   });
 
   test("turned off or not possible here: a bot with its own model fails as before, and one on the local model says why", async () => {

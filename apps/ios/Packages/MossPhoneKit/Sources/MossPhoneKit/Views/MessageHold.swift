@@ -1,13 +1,19 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A bubble that can be held: which one it is, and what of it is quoted and copied.
+/// A bubble that can be held: which one it is (`ChatMessage.reactions`), what of it is quoted and copied, and the reactions to it.
 struct HeldPiece: Equatable {
-    let key: String
+    let name: String
     let words: String
-    var outgoing = false
-    /// The other side's reaction to it.
-    var theirs: String?
+    let outgoing: Bool
+    /// The other side's reaction, and the person's own.
+    let theirs, own: String?
+    /// The environment keeps reactions to it and what answers it.
+    let kept: Bool
+    init(_ message: ChatMessage, _ name: String, words: String, outgoing: Bool = false, theirs: String? = nil) {
+        self.name = name; self.words = words; self.outgoing = outgoing; self.theirs = theirs
+        own = message.reactions[name]; kept = message.message != nil
+    }
 }
 private struct HeldPieceKey: EnvironmentKey { static let defaultValue: HeldPiece? = nil }
 private struct HeldMessageKey: EnvironmentKey { static let defaultValue = "" }
@@ -37,7 +43,7 @@ struct Holds<Content: View>: View {
 
     var body: some View {
         if let piece, let model, !piece.words.isEmpty {
-            let reaction = model.reactions[piece.key], threads = model.keepsReplies
+            let reaction = piece.own, threads = piece.kept && model.keepsReplies(to: message)
             content
                 // Lifted, it is drawn over the page; its place stays.
                 .opacity(held == nil ? 1 : 0)
@@ -54,6 +60,7 @@ struct Holds<Content: View>: View {
                     .offset(x: piece.outgoing ? -8 : 8, y: 14)
                 }
                 .padding(.bottom, reaction == nil && piece.theirs == nil ? 0 : 16)
+                .animation(values.accessibilityReduceMotion ? nil : .snappy(duration: 0.3, extraBounce: 0.2), value: reaction)
                 .accessibilityAction(named: "Copy") { copy(piece) }
                 .sheet(isPresented: $selecting) { SelectText(words: piece.words) }
                 .background {
@@ -77,7 +84,7 @@ struct Holds<Content: View>: View {
         held = frame
     }
     private func react(_ emoji: String?, _ piece: HeldPiece, _ model: ConversationModel) {
-        withAnimation(values.accessibilityReduceMotion ? nil : .snappy(duration: 0.3, extraBounce: 0.2)) { model.reactions[piece.key] = emoji }
+        Task { await model.react(emoji, to: message, piece: piece.name, words: piece.words) }
     }
     private func copy(_ piece: HeldPiece) { UIPasteboard.general.setItems([piece.outgoing ? [UTType.utf8PlainText.identifier: piece.words] : Markdown.copied(piece.words)]) }
 }
@@ -109,7 +116,7 @@ private struct HoldPress: UIGestureRecognizerRepresentable {
 }
 
 /// The reaction a message has, on its lower outer corner.
-private struct ReactionMark: View {
+struct ReactionMark: View {
     let emoji: String
     var yours = true
     var body: some View {

@@ -91,6 +91,14 @@ interface EngineClient {
 
     /** `session.send` with a `UserMessageInput` (the client id makes a resend one message). */
     suspend fun send(session: String, text: String, clientMessageId: String, images: List<String> = emptyList(), files: List<String> = emptyList())
+    /** The same message, as an answer to a message of a bot's conversation ([ChatMessage.message]). */
+    suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>, replyTo: String?): Unit =
+        send(session, text, clientMessageId, images, files)
+    /** `session.react`: the person's reaction to one piece of a message of a bot's conversation; [emoji] `null` takes it back. [words]: what the piece says, so
+     *  the bot is told what was meant. Throws [MessageBoxNotOffered] on an older MOSS, as [thread] does. */
+    suspend fun react(session: String, message: String, piece: String, emoji: String?, words: String): Unit = throw MessageBoxNotOffered()
+    /** `session.thread`: the whole thread of replies a message is in, oldest first, also what isn't loaded. */
+    suspend fun thread(session: String, message: String): MessagePage = throw MessageBoxNotOffered()
     /** The same message, but it waits for the running turn's end even where the agent would take it now (`wait`). */
     suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String> = emptyList(), files: List<String> = emptyList()) { throw MessageBoxNotOffered() }
     /** `session.offers`: what a coding session's message box can do now. Throws [MessageBoxNotOffered] on an older MOSS. */

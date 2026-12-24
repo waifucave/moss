@@ -58,6 +58,12 @@ export type UserInput = {
   files?: { n: number; path: string; file?: string }[];
   /** The person said it aloud in a talk (`talks/service.ts`): told to the agent beside the message, by the engine (`talks/spoken-line.ts`). */
   spoken?: SpokenWords;
+  /** To a bot: the message it answers (`bots/messages/`), with that one's words as they were then, for the bot. */
+  replyTo?: { message: string; thread: string; by: "person" | "bot"; at: number; text: string; files?: string[] };
+  /** To a bot: what the person reacted to since the bot heard from them last. */
+  reactions?: { message: string; piece?: string; emoji: string | null; quoted: string }[];
+  /** To a bot, set as it is handed to its driver and never recorded: its id. */
+  id?: string;
   /** Set when another computer relayed it (`peer.session.send`): the relaying computer's device, and whether the
    *  sending device's signature held (`verifyUserMessage`). Unsigned, its turn's origin is `peer` (review N3). */
   relayed?: { by: string; signed: boolean };
@@ -80,6 +86,10 @@ type DeliveredBody =
    *  still queued across a restart starts its turn at the depth it was sent with. */
   | { from: "bot"; bot: string; session: string; text: string; depth?: number }
   | { from: "agent"; agent: string; text: string; depth?: number }
+  /** The person's reaction to the bot's latest message, a few seconds after it (`DurableSessionHost.react`): their word in the chat, like a short message, so
+   *  the turn it starts is theirs. `emoji: null`: taken back. `quoted`: how the message it is on begins, never
+   *  the person's words. */
+  | { from: "reaction"; message: string; piece?: string; emoji: string | null; quoted: string; at: number; device: string }
   /** Another session's `SendMessage` to a session the person started (spec revision 20, §9.5, lane CM), from any session, a
    *  bot's too: the sending session is recorded (`session_message`); its turn is never the person's. */
   | { from: "session"; session: string; text: string; depth?: number }
@@ -117,6 +127,8 @@ export function originOf(input: TurnInput): TurnOrigin {
   switch (input.from) {
     case "user":
       return input.relayed && !input.relayed.signed ? "peer" : "user";
+    case "reaction":
+      return "user";
     case "bot":
       return "bot";
     case "agent":
@@ -212,6 +224,8 @@ export interface TurnControl {
   takeNotes?(): TurnInput[];
   /** Adds the driver's own event to the session's log. */
   record(event: { type: string; [key: string]: unknown }): void;
+  /** The model answers, in a way that is no event of this turn's: a bot's own words, which stay with it, and its messages (`bots/messages/`). */
+  alive?(): void;
   /** For a driver with `acksInputs`: how many of this turn's inputs its model has really taken, counted from the turn's
    *  start: the input that started the turn is #1, then each fold in the order `onFold` handed them. A count never goes
    *  down; one past what was handed is read as all of it. The host records it durably; the inputs not taken when the turn

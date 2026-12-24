@@ -915,13 +915,31 @@ class FakeEngineClient(
 
     // Sending
 
-    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>) {
+    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = send(session, text, clientMessageId, images, files, null)
+    /** (The sample's messages are named by their own `id`.) */
+    private fun at(session: String, message: String) = conversations[session]?.firstOrNull { it.message == message || it.id == message }
+    val reacted = mutableListOf<List<String?>>()
+    override suspend fun react(session: String, message: String, piece: String, emoji: String?, words: String) {
+        maybeFail()
+        val m = at(session, message) ?: throw Failure("no such message")
+        reacted.add(listOf(message, piece, emoji, words))
+        conversations[session]?.replaceAll { if (it.id == m.id) it.reacted(true, piece, emoji) else it }
+        emit(EngineEvent.Reacted(session, m.id, true, piece, emoji))
+    }
+    override suspend fun thread(session: String, message: String): MessagePage {
+        maybeFail()
+        val m = at(session, message) ?: throw Failure("no such message")
+        val first = m.thread ?: m.id
+        return MessagePage(session, conversations[session].orEmpty().filter { (it.thread ?: it.id) == first }, false)
+    }
+    override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>, replyTo: String?) {
         maybeFail()
         if (scenario == Scenario.sendFails) throw Failure("send failed")
         // A resend with the same client id is not a second message.
         if (sent.any { it.third == clientMessageId }) return
         sent.add(Triple(session, text, clientMessageId))
-        val m = ChatMessage(clientMessageId, MessageRole.user, text, clock())
+        val to = replyTo?.let { at(session, it) }
+        val m = ChatMessage(clientMessageId, MessageRole.user, text, clock()).answers(to?.let { ReplyLink(it.id, it.thread ?: it.id, ReplyLink.Said(it.role == MessageRole.user, it.text)) })
         conversations.getOrPut(session) { mutableListOf() }.add(m)
         emit(EngineEvent.Message(session, m))
         val bot = botList.firstOrNull { it.mainSession == session }

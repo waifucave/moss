@@ -161,7 +161,7 @@ public struct ConversationScreen: View {
         let lastAnswer = model.kind == .codingSession ? messages.last { $0.role == .agent || $0.role == .bot }?.id : nil
         let seenID = model.seenMessageID
         let places = bubblePlaces()
-        let blocks = rows.of(messages, whole: topBot == nil, replies: model.replies), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
+        let blocks = rows.of(messages, whole: topBot == nil), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
         // The blocks that hold the mark and the last answer: both are near the end.
         let seenIn = seenID.flatMap { id in Set(blocks.reversed().first { $0.rows.contains { $0.id == id } }.map { b in [b.id] + blocks.drop { $0.id != b.id }.dropFirst().prefix(1).map(\.id) } ?? []) } ?? []
         let answerIn = lastAnswer.flatMap { id in blocks.last { $0.rows.contains { $0.id == id } }?.id }
@@ -332,7 +332,7 @@ public struct ConversationScreen: View {
                 leftInitialPosition = false
                 atEnd = false
                 let row = model.messages.first { $0.id == target }?.rowID ?? target
-                sight.want(rows.of(model.messages, whole: topBot == nil, replies: model.replies).first { $0.rows.contains { $0.rowID == row } }?.id)
+                sight.want(rows.of(model.messages, whole: topBot == nil).first { $0.rows.contains { $0.rowID == row } }?.id)
                 await FrameClock.presented()
                 proxy.scrollTo(row, anchor: .top)
                 await FrameClock.presented()
@@ -824,7 +824,7 @@ struct MessageRow: View, Equatable {
                     case .part(let part): BasicReplyView(part: part, context: context, files: message.files, openFile: onOpenReplyFile, message: message.id).holds()
                     }
                     }
-                    .environment(\.heldPiece, HeldPiece(key: ChatRoom.piece(message.rowID, i), words: pieces[i].said))
+                    .environment(\.heldPiece, HeldPiece(message, String(i), words: pieces[i].said))
                 }
             }
             if filesStand {
@@ -968,7 +968,7 @@ struct MessageRow: View, Equatable {
                     // a coding session has no face colour and keeps the neutral bubble.
                     .foregroundStyle(visual?.accent.map { CardPalette.bubbleInk($0) } ?? Theme.userBubbleText)
                     .background(visual?.accent.map { CardPalette.bubble($0) } ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: style.hasBubble ? ChatRhythm.radius : 20, style: .continuous))
-                    .holds().environment(\.heldPiece, HeldPiece(key: message.rowID, words: parts.body, outgoing: true, theirs: message.reaction))
+                    .holds().environment(\.heldPiece, HeldPiece(message, "0", words: parts.body, outgoing: true, theirs: message.reaction))
                 }
                 if let mark {
                     DeliveryMarkView(mark: mark)
@@ -978,15 +978,18 @@ struct MessageRow: View, Equatable {
 
             .accessibilityElement(children: .combine)
             .accessibilityLabel((parts.quote.map { "Replying to \($0). " } ?? "") + (message.answersQuestion == nil ? "You: \(parts.body)" : "Your answer: \(parts.body)") + (mark.map { ". \($0.label)" } ?? ""))
-            if !message.files.isEmpty { ReplyFilesRow(message: message, onOpen: onOpenReplyFile).padding(.leading, 44) }
+            if !message.files.isEmpty {
+                ReplyFilesRow(message: message, onOpen: onOpenReplyFile).padding(.leading, 44)
+                if parts.body.isEmpty, let theirs = message.reaction { ReactionMark(emoji: theirs, yours: false) }
+            }
             }
         case .bot, .agent:
             if let visual, let pieces = pieces ?? standsAlone {
                 piecedReply(pieces, visual)
             } else if let visual, let segments = visualSegments, segments.contains(where: { if case .visual = $0 { return true }; return false }) {
-                drawnReply(segments, visual).environment(\.heldPiece, HeldPiece(key: message.rowID, words: message.text))
+                drawnReply(segments, visual).environment(\.heldPiece, HeldPiece(message, "0", words: message.text))
             } else {
-                botReply.environment(\.heldPiece, HeldPiece(key: message.rowID, words: message.text))
+                botReply.environment(\.heldPiece, HeldPiece(message, "0", words: message.text))
             }
         case .note:
             if let approval = message.approval, let said = approval.sentence(who: botName) {
@@ -1133,7 +1136,7 @@ struct ReplyFilesRow: View {
                     // Why it can't be opened stays readable: a press does nothing, and nothing is dimmed.
                     .disabled(f.state == "too_large" && shut).allowsHitTesting(!shut || coming != nil)
                     .accessibilityLabel((coming == nil ? "File: " : "Stop getting ") + said).accessibilityRemoveTraits(shut && f.state != "too_large" ? .isButton : [])
-                    .holds().environment(\.heldPiece, HeldPiece(key: "\(message.rowID)/file\(f.n)", words: f.name))
+                    .holds().environment(\.heldPiece, HeldPiece(message, "f\(f.n)", words: f.name))
                 }
             }
         }

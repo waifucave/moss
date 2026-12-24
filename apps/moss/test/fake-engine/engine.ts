@@ -630,11 +630,24 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         const files = params.files as { path: string }[] | undefined;
         if (files !== undefined && files.length > 10) throw new RpcError(-32602, `A message can carry at most 10 files; you picked ${files.length}.`, { code: "file_reference_invalid" });
         const events = talk.get(v.id) ?? [];
-        const e = { type: "user_message", seq: events.length + 1, sessionId: v.mainSession, ts: Date.now(), threadId: "main", text: String(params.text), clientName: "MOSS" };
+        const e = { type: "user_message", seq: events.length + 1, sessionId: v.mainSession, ts: Date.now(), threadId: "main", text: String(params.text), clientName: "MOSS", message: `m${events.length + 1}-aaaaa`, ...(typeof params.replyTo === "string" ? { replyTo: { message: params.replyTo, thread: params.replyTo } } : {}) };
         events.push(e);
         talk.set(v.id, events);
         for (const k of conns.values()) if (k.attached.has(v.mainSession)) write(k, { jsonrpc: "2.0", method: "event", params: e });
         return { seq: e.seq };
+      }
+      case "session.react": {
+        const bot = [...talk.keys()].find((b) => bots.get(b)?.mainSession === params.id), on = bot === undefined ? undefined : (talk.get(bot) ?? []).find((x) => x.message === params.message);
+        if (bot === undefined || on === undefined) throw new RpcError(-32004, "no such message");
+        say(bot, { type: "message_reaction", message: params.message, of: on.seq, by: "person", ...(params.piece !== undefined && params.piece !== "0" ? { piece: params.piece } : {}), emoji: params.emoji });
+        return { seq: (talk.get(bot) ?? []).length };
+      }
+      case "session.thread": {
+        const events = [...talk.entries()].find(([b]) => bots.get(b)?.mainSession === params.id)?.[1] ?? [];
+        const rootOf = (x: Record<string, unknown> | undefined): unknown => (x?.replyTo as { thread?: string } | undefined)?.thread ?? x?.message;
+        const thread = rootOf(events.find((x) => x.message === params.message));
+        if (thread === undefined) throw new RpcError(-32004, "no such message");
+        return { thread, events: events.filter((x) => rootOf(x) === thread), more: false };
       }
       case "session.answer": {
         // A question waits when its `question_asked` has no `question_resolved` yet; the first answer wins.

@@ -145,23 +145,34 @@ export function clearFrameSamples(): void {
   syncClockState().sampled.clear();
 }
 
+/** The files open by `openSync` now, by their number, so a flush or a write is told by its file as an open is. */
+const opened = new Map<unknown, string>();
+const OPENED_MAX = 512;
+
 /** One call of `orig` timed as `label` (tallied as `tallyName`): two clock reads, the frames only for a slow one. */
 function runTimed(label: string, tallyName: string, orig: Fn, self: unknown, args: ArrayLike<unknown>, sink: SyncSink, now: () => number, noPath: boolean): unknown {
   const flight = syncClockState().inFlight;
+  let arg: unknown = typeof args[0] === "number" && !noPath ? opened.get(args[0]) ?? args[0] : args[0];
   // A timed call made inside another (node's `spawn` is built on `Bun.spawn`) is the outer call's time, counted once.
+  if (label === "closeSync") { const file = opened.get(args[0]); opened.delete(args[0]); if (file !== undefined) arg = file; }
   if (flight.name !== undefined) return orig.apply(self, args as unknown[]);
   const t0 = now();
   flight.name = label;
   flight.at = t0;
   try {
-    return orig.apply(self, args as unknown[]);
+    const out = orig.apply(self, args as unknown[]);
+    if (label === "openSync" && typeof args[0] === "string") {
+      if (opened.size >= OPENED_MAX) opened.clear();
+      opened.set(out, args[0]);
+    }
+    return out;
   } finally {
     const ms = now() - t0;
     flight.name = undefined;
     // Where the call came from: read for a slow one and for the first few of each name in a totals window, so most quick
     // calls pay nothing for it.
     const where = wantsFrames(tallyName, ms) ? callerFrames(new Error().stack) : undefined;
-    sink(tallyName, label, noPath ? undefined : args[0], ms, where);
+    sink(tallyName, label, noPath ? undefined : arg, ms, where);
   }
 }
 

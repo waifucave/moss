@@ -50,7 +50,8 @@ class ConversationModel(
     /** What the conversation shows: a message that waits stands over the box, not in it. */
     val messages: List<ChatMessage> by derivedStateOf {
         val above = box?.waiting.orEmpty().map { "$sessionID#${it.seq}" }.toSet()
-        if (above.isEmpty()) kept else kept.filter { it.id !in above }
+        // (Where one was taken back, its outline comes with the conversation's new look: until then nothing stands there.)
+        kept.filter { !it.takenBack && it.id !in above }
     }
     /** The turn's own line ("Alpha is thinking"), as the computer says it. */
     // Only live insertions count. Loading history or reconnecting must not announce an old answer.
@@ -100,6 +101,8 @@ class ConversationModel(
         is Source.OfBot -> source.bot.mainSession
         is Source.OfSession -> source.session.id
     }
+    /** The message the next one answers (its [ChatMessage.id]), in a bot's conversation. */
+    var answering by mutableStateOf<String?>(null)
     var quote by mutableStateOf(draftStore?.quote(hostID, draftSessionID))
         private set
     fun replyTo(message: ChatMessage?) {
@@ -331,7 +334,7 @@ class ConversationModel(
                 ahead = if (event.first) event.text else ahead + event.text
                 if (!watched || !begins) { flush(); apply(event); return@withLock }
                 BubblePace.parts(event.text, ::bubbles).forEachIndexed { i, part ->
-                    pace.come(EngineEvent.ReplyBubble(sessionID, part, event.first && i == 0), part.length, now)
+                    pace.come(EngineEvent.ReplyBubble(sessionID, part, event.first && i == 0, event.answers), part.length, now)
                 }
             }
             event is EngineEvent.Message && event.subject == sessionID && source is Source.OfBot -> {
@@ -343,12 +346,12 @@ class ConversationModel(
                 else {
                     val rest = m.text.drop(begun.length).trimStart()
                     val parts = BubblePace.parts(rest, ::bubbles)
-                    parts.dropLast(1).forEachIndexed { i, part -> pace.come(EngineEvent.ReplyBubble(sessionID, part, begun.isEmpty() && i == 0), part.length, now) }
+                    parts.dropLast(1).forEachIndexed { i, part -> pace.come(EngineEvent.ReplyBubble(sessionID, part, begun.isEmpty() && i == 0, m.replyTo?.let { ReplyLink(it, m.thread ?: it, m.replied) }), part.length, now) }
                     pace.come(event, if (rest.isEmpty()) 0 else parts.last().length, now)
                 }
             }
             !pace.isEmpty && (event is EngineEvent.StatusLine && event.subject == sessionID || event is EngineEvent.TurnStep && event.subject == sessionID ||
-                event is EngineEvent.Delivered && event.subject == sessionID || event is EngineEvent.QuestionChanged && event.subject == sessionID) -> pace.come(event, 0, now)
+                event is EngineEvent.Delivered && event.subject == sessionID || event is EngineEvent.Corrected && event.subject == sessionID || event is EngineEvent.Reacted && event.subject == sessionID || event is EngineEvent.QuestionChanged && event.subject == sessionID) -> pace.come(event, 0, now)
             else -> { if (event is EngineEvent.EventsMissed) flush(); apply(event); return@withLock }
         }
         nudge.trySend(Unit)
@@ -395,10 +398,13 @@ class ConversationModel(
                 refreshBox(asking = true)
             }
             is EngineEvent.Delivered -> if (event.subject == sessionID) {
-                kept = if (event.mark == Delivery.TakenBack) kept.filter { it.id != event.id } else kept.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
+                // Taken back in a bot's conversation, its place stays, and the files sent with it go.
+                kept = if (event.mark == Delivery.TakenBack) kept.mapNotNull { if (it.id != event.id) it else if (it.message == null || it.withMessage) null else it.tookBack() } else kept.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
                 if (event.mark != Delivery.Queued) box = box?.let { b -> b.copy(waiting = b.waiting.filter { it.seq != seqOf(event.id) }) }
                 refreshBox()
             }
+            is EngineEvent.Corrected -> if (event.subject == sessionID) kept = kept.map { if (it.id == event.id) it.corrected(event.text) else it }
+            is EngineEvent.Reacted -> if (event.subject == sessionID) kept = kept.map { if (it.id == event.id) it.reacted(event.mine, event.piece, event.emoji) else it }
             is EngineEvent.StatusLine -> if (event.subject == sessionID) {
                 if (event.line == null || turnLine == null) runningActions = emptySet()
                 if (event.line == null) { think { step(null, it) }; heard = false; comingEnded = true }
@@ -416,7 +422,7 @@ class ConversationModel(
                 heard = true
                 think { step(event.text, it) }
             }
-            is EngineEvent.ReplyBubble -> if (event.subject == sessionID) bubble(event.text, event.first)
+            is EngineEvent.ReplyBubble -> if (event.subject == sessionID) bubble(event.text, event.first, event.answers)
             // Asked or closed here or on another device: the composer's place shows what is open now.
             is EngineEvent.QuestionChanged -> if (event.subject == sessionID) refreshQuestion()
             // The computer's own answer for this session: the Mac and the phone show the same level and model.
@@ -485,19 +491,19 @@ class ConversationModel(
     }
 
     /** The next whole bubbles of the answer being written: one message that grows, until the answer takes its place. */
-    private fun bubble(text: String, first: Boolean) {
+    private fun bubble(text: String, first: Boolean, answers: ReplyLink?) {
         // Bubbles of a turn that ended without its answer (it runs again): the new turn's begin anew.
         if (first && comingEnded) kept = kept.filterNot { it.coming }
         comingEnded = false
         val coming = kept.lastOrNull { it.coming }
         kept = when {
             coming != null -> {
-                val grown = coming.copy(text = if (first) text else coming.text + text)
+                val grown = if (first) coming.copy(text = text).answers(answers) else coming.copy(text = coming.text + text)
                 val now = if (first) grown else came(grown, coming)
                 kept.map { if (it === coming) now else it }
             }
             first -> {
-                val m = ChatMessage("$sessionID#coming${comings++}", MessageRole.bot, text, System.currentTimeMillis(), coming = true)
+                val m = ChatMessage("$sessionID#coming${comings++}", MessageRole.bot, text, System.currentTimeMillis(), coming = true).answers(answers)
                 // The first thing heard of a turn that ran already: it was there before this phone came, so it stands.
                 kept + if (heard) came(m, null) else m
             }
@@ -523,6 +529,25 @@ class ConversationModel(
         errorText = notice
     }
 
+    /** The person reacts to one piece of a message ([ChatMessage.reactions]), or takes that back (`null`). [words]: what the piece says, for the bot. It stands at
+     *  once, and goes again when the environment didn't take it. */
+    suspend fun react(emoji: String?, id: String, piece: String, words: String) {
+        val m = kept.firstOrNull { it.id == id } ?: return
+        val was = m.reactions[piece]
+        if (m.message == null || was == emoji) return
+        fun stands(e: String?) { kept = kept.map { if (it.id == id) it.reacted(true, piece, e) else it } }
+        stands(emoji)
+        try { client.react(sessionID, m.message, piece, emoji, words) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            if (kept.firstOrNull { it.id == id }?.let { it.reactions[piece] == emoji } == true) stands(was)
+            errorText = if (e is MessageBoxNotOffered) "Update MOSS on your environment to react to a message." else "Your reaction wasn't sent."
+        }
+    }
+    /** The whole thread of replies a message is in, oldest first, also what isn't loaded here; `null`: it can't be read now. */
+    suspend fun wholeThread(id: String): List<ChatMessage>? {
+        val message = kept.firstOrNull { it.id == id }?.message ?: return null
+        return try { client.thread(sessionID, message).messages } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+    }
+
     /**
      * Sends the draft. The field clears only when the send was accepted: a refused prompt stays in it (and so does a picture).
      * [queue]: it waits for the running turn's end, also where the agent would take it now.
@@ -541,13 +566,17 @@ class ConversationModel(
         showAll()
         val sent = draft
         val sentQuote = quote
+        val to = answering
         val text = MessageQuote.compose(sentQuote, body)
         val id = failedSend?.takeIf { it.first == text }?.second ?: makeID()
         return try {
             sending++
             val images = staged.map { it.path }
             val files = stagedFiles.map { it.path }
-            if (waits) client.sendWaiting(sessionID, text, id, images, files) else client.send(sessionID, text, id, images, files)
+            val answered = to?.let { at -> kept.firstOrNull { it.id == at }?.message }
+            if (waits) client.sendWaiting(sessionID, text, id, images, files)
+            else if (answered != null) client.send(sessionID, text, id, images, files, answered) else client.send(sessionID, text, id, images, files)
+            if (answering == to) answering = null
             sentRevision++
             if (draft.trim() == body) draft = ""
             // The keyboard stays up, so the next message may already have been begun behind this one: only its words are left.

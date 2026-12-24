@@ -150,6 +150,53 @@ describe("through the engine", () => {
   });
 });
 
+describe("a message of a bot's conversation that changes while it is open", () => {
+  const id = (seq: number) => `m${seq}-aaaaa`;
+  const say = (log: DeliveryLog, seq: number, extra: Record<string, unknown> = {}): Message => log.apply(messageOf(ev("assistant_message", seq, { text: "It leaves at 9:14.", message: id(seq), ...extra }))!);
+
+  test("corrected, it comes again with its new words; one of files alone, with the new line over them", () => {
+    const log = new DeliveryLog();
+    say(log, 2);
+    expect(log.change(ev("message_changed", 5, { message: id(2), of: 2, text: "It leaves at 9:40." }))).toEqual([{ id: "s:2", seq: 2, at: 1002, from: "bot", message: id(2), text: "It leaves at 9:40.", edited: true }]);
+    log.apply(messageOf(ev("reply_files", 3, { message: id(3), caption: "The plan", files: [{ n: 1, name: "plan.pdf", kind: "file", state: "ok" }] }))!);
+    expect(log.change(ev("message_changed", 6, { message: id(3), of: 3, text: "The new plan" }))[0]).toMatchObject({ id: "s:3", text: "", replyCaption: "The new plan", edited: true });
+    // By its id where its place here is another one.
+    say(log, 9, { message: "m4-bbbbb" });
+    expect(log.change(ev("message_changed", 10, { message: "m4-bbbbb", of: 4, text: "At ten." }))[0]).toMatchObject({ id: "s:9", text: "At ten." });
+    expect(log.change(ev("message_changed", 11, { message: id(99), of: 99, text: "Nobody" }))).toEqual([]);
+  });
+
+  test("reacted to by either, and taken back; a page has all of it with the message", () => {
+    const log = new DeliveryLog();
+    say(log, 2);
+    expect(log.change(ev("message_reaction", 3, { message: id(2), of: 2, by: "person", emoji: "\u{1F44D}" }))[0]).toMatchObject({ ownReactions: { "0": "\u{1F44D}" } });
+    expect(log.change(ev("message_reaction", 4, { message: id(2), of: 2, by: "bot", emoji: "\u{2764}\u{FE0F}" }))[0]).toMatchObject({ ownReactions: { "0": "\u{1F44D}" }, reaction: "\u{2764}\u{FE0F}" });
+    expect(log.change(ev("message_reaction", 5, { message: id(2), of: 2, by: "person", emoji: null }))[0]).not.toHaveProperty("ownReactions");
+    expect(messageOf(ev("assistant_message", 6, { text: "Yes.", message: id(6), replyTo: { message: id(2), thread: id(1), said: { by: "bot", text: "Shall I?" } }, reactions: { person: "\u{1F44D}", pieces: { "0": "\u{1F44D}", "1": "\u{2705}" } }, edited: 9 })))
+      .toMatchObject({ message: id(6), replyTo: "s:2", thread: "s:1", replied: { from: "bot", text: "Shall I?" }, ownReactions: { "0": "\u{1F44D}", "1": "\u{2705}" }, edited: true });
+    // An engine from before the pieces: the one there is stands on the first bubble.
+    expect(messageOf(ev("assistant_message", 7, { text: "Yes.", message: id(7), reactions: { person: "\u{1F44D}" } }))).toMatchObject({ ownReactions: { "0": "\u{1F44D}" } });
+    // One bubble's goes, another's stays; one on a file stands with the files sent with the message.
+    log.change(ev("message_reaction", 8, { message: id(2), of: 2, by: "person", piece: "1", emoji: "\u{2705}" }));
+    log.change(ev("message_reaction", 9, { message: id(2), of: 2, by: "person", emoji: "\u{1F44D}" }));
+    expect(log.change(ev("message_reaction", 10, { message: id(2), of: 2, by: "person", piece: "1", emoji: null }))[0]).toMatchObject({ ownReactions: { "0": "\u{1F44D}" } });
+    log.apply(messageOf(ev("reply_files", 3, { message: id(2), of: id(2), files: [{ n: 1, name: "plan.pdf", kind: "file", state: "ok" }] }))!);
+    expect(log.change(ev("message_reaction", 11, { message: id(2), of: 3, by: "person", piece: "f1", emoji: "\u{1F44D}" }))[0]).toMatchObject({ id: "s:3", ownReactions: { f1: "\u{1F44D}" } });
+  });
+
+  test("taken back, its place stays and nothing of it; the files sent with it go; a page says the same", () => {
+    const log = new DeliveryLog();
+    say(log, 2);
+    log.apply(messageOf(ev("reply_files", 3, { message: id(2), of: id(2), files: [{ n: 1, name: "plan.pdf", kind: "file", state: "ok" }] }))!);
+    const gone = { id: "s:2", seq: 2, at: 1002, from: "bot" as const, message: id(2), text: "", takenBack: true as const };
+    const out = log.change(ev("message_delivery", 5, { messages: [2, 3], message: id(2), state: "not_delivered", takenBack: true }));
+    expect(out[0]).toEqual(gone);
+    expect(out[1]).toMatchObject({ id: "s:3", gone: true });
+    expect(messageOf(ev("message_gone", 2, { message: id(2), by: "bot" }))).toEqual(gone);
+    expect(log.change(ev("message_changed", 6, { message: id(2), of: 2, text: "Again" }))).toEqual([]);
+  });
+});
+
 describe("the answer to a held command", () => {
   const note = (approval: Record<string, unknown> | undefined, text = "words written for the bot") =>
     ev("note", 6, { from: { kind: "core" }, label: "Command approval", text, ...(approval === undefined ? {} : { approval }) });
