@@ -244,7 +244,7 @@ export function ProjectsStart({ props }: { props: ProjectsStartProps }) {
   coreRef.current = core;
   const source = useMemo(() => startSource(coreCall(coreRef)), []);
   const calls = useMemo(() => projectSource(coreCall(coreRef)), []);
-  const projects = useProjects(true);
+  const projects = useProjects();
   const { here, clock } = useHereAndNow(source);
   const go = (params: Record<string, string>) => props.navigate?.({ route: "projects", params });
   return (
@@ -264,7 +264,7 @@ export function RoutinesStart({ props }: { props: { navigate?: ProjectsStartProp
   coreRef.current = core;
   const source = useMemo(() => startSource(coreCall(coreRef)), []);
   const calls = useMemo(() => routineSource(coreCall(coreRef)), []);
-  const routines = useCodeRoutines(true);
+  const routines = useCodeRoutines();
   const { here, clock } = useHereAndNow(source);
   return <RoutinesPage routines={routines} source={source} calls={calls} now={props.now ?? clock} here={here} onOpen={(session) => props.navigate?.({ route: "agent", params: { session } })} />;
 }

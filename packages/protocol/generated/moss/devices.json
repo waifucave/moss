@@ -2903,9 +2903,6 @@
               "session.made",
               "session.delete",
               "projects.begin",
-              "projects.get",
-              "projects.states",
-              "projects.finish",
               "session.offer",
               "session.cards",
               "list.changed"

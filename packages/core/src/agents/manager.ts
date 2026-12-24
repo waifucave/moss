@@ -1724,6 +1724,7 @@ export class AgentManager {
     entry.driver = new AgentDriver({
       ...(backend.compacts === true ? { compacts: true } : {}),
       runsOn: () => this.#modelOf(entry),
+      keepsNotes: () => projectLead(this.#o.host.get(id)),
       filled: (fill) => { entry.said = fill; },
       stopChildren: () => entry.background?.children.stopAll(),
       threadId: id,

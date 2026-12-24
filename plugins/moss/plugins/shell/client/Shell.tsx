@@ -28,7 +28,7 @@ import { SiteIcon } from "./SiteIcon";
 import { useTabTitles } from "./tab-titles";
 import type { ActivityView, ComputerView, EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 type ActivityState = ActivityView["state"];
-import { DEFAULT_SHARD, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { DEFAULT_SHARD, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens, type ProjectToldAll } from "@waifucave/moss-plugin-sdk/ui";
 import { personColour } from "./person-colour";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -92,6 +92,8 @@ export interface ShellStart {
   chat?: string;
   /** A coding agent open in the panel. */
   agent?: string;
+  /** The window that tells every session of the project shown, open, or with what came of it. */
+  telling?: true | ProjectToldAll;
   /** The search window is open, on one kind when it is named. */
   search?: FoundKind | true;
   /** It opens as the box for a new session's first message. */
@@ -1289,7 +1291,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       onBarHeight={setBarMeasured}
       {...(kind === "coding" && session?.project !== undefined && shownId === session.id ? {
         afterTabs: <ProjectLead key={session.id} session={session} open={(id) => navigate({ route: "agent", params: { session: id } })} onEdit={editProject} />,
-        ...(leads ? { barTools: <ProjectTools onTellAll={() => putInBox(session.id, S.tellAllWords)} onEdit={editProject} />, wideConversation: true } : {}),
+        ...(leads ? { barTools: <ProjectTools key={`tools:${session.id}`} session={session} onEdit={editProject} {...(props.start?.telling !== undefined ? { telling: props.start.telling } : {})} />, wideConversation: true } : {}),
       } : {})}
       toggles={toggles}
       side={side}

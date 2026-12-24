@@ -1,11 +1,11 @@
 // A coding project as MOSS Code's parts draw it: its mark (the icon the person chose, or the one its id gives, in the project's colour),
 // how it stands in a few words, and the live list of them (`projects.list`).
-import type { ProjectColour, ProjectOpened, ProjectState, ProjectSuggestion, ProjectView } from "@waifucave/moss-protocol";
+import type { ProjectColour, ProjectMissed, ProjectOpened, ProjectState, ProjectSuggestion, ProjectToldAll, ProjectView } from "@waifucave/moss-protocol";
 import type { CSSProperties } from "react";
 import { useLiveList } from "./live-list";
 import drawn from "./session-icons/session-icons.json";
 
-export type { ProjectColour, ProjectOpened, ProjectState, ProjectSuggestion, ProjectView };
+export type { ProjectColour, ProjectMissed, ProjectOpened, ProjectState, ProjectSuggestion, ProjectToldAll, ProjectView };
 
 /** Each colour's word, and the colour itself: one that reads on the light ground and one on the dark. */
 export const PROJECT_COLOUR_WORDS: Readonly<Record<ProjectColour, { word: string; paint: string }>> = {
@@ -62,8 +62,7 @@ export function projectStateWords(p: Pick<ProjectView, "state" | "offline" | "fi
   ].filter((w) => w !== "").join(" · ");
 }
 
-/** The person's projects, live; undefined until the first answer, and an empty list where MOSS doesn't know projects. `looking`: a page that
- *  shows how those of other environments stand, which are asked again while it is seen. */
-export function useProjects(looking = false): readonly ProjectView[] | undefined {
-  return useLiveList<ProjectView>("projects.list", "projects", "projects_changed", looking);
+/** The person's projects, live; undefined until the first answer, and an empty list where MOSS doesn't know projects. */
+export function useProjects(): readonly ProjectView[] | undefined {
+  return useLiveList<ProjectView>("projects.list", "projects", "projects_changed");
 }

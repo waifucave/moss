@@ -8,9 +8,11 @@
 // what the provider was sent, never from what a view says.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { PROJECT_SESSIONS_STEP } from "./project-sessions-step";
 
 export const MOVE_SESSION_STEP = "move: a coding session on Alpha goes to Beta with its uncommitted work; with Alpha's engine stopped it works on on Beta and knows what was said on Alpha; Alpha back on, its copy has what was said on Beta, and a message sent from Alpha is answered on Beta; one started from Alpha on Beta works on there with Alpha off too";
-export const MOVE_SESSION_STEPS = [MOVE_SESSION_STEP] as const;
+/** With the row of a project's sessions on both, which needs the same pair (project-sessions-step.ts). */
+export const MOVE_SESSION_STEPS = [MOVE_SESSION_STEP, PROJECT_SESSIONS_STEP] as const;
 
 export type MoveWho = "Alpha" | "Beta";
 export interface MoveSessionDeps {
@@ -19,7 +21,7 @@ export interface MoveSessionDeps {
   home(who: MoveWho): string;
   git(dir: string, ...args: string[]): string;
   /** Every request the run's provider got so far, as text, oldest first. */
-  sent(): { said: string; whole: string }[];
+  sent(): { said: string; whole: string; /** Which of MOSS's own small jobs asked (own-jobs.ts); none for a turn. */ job?: string }[];
   /** Beta given the plugins and the provider Alpha has, and started again on them. */
   prepareBeta(): Promise<void>;
   stopAlpha(): Promise<void>;

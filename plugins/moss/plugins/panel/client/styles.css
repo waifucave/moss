@@ -983,7 +983,7 @@ button.cl-session__row[aria-current="true"] {
 }
 
 .cl-members__none > strong {
-  max-width: 220px;
+  max-width: 260px;
   font-weight: var(--moss-font-weight-regular);
 }
 

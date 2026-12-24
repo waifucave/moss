@@ -263,6 +263,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "projects.openSession": read(SESSIONS_READ),
   "projects.create": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   "projects.edit": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "projects.tell": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "projects.moveSession": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   // Their coding routines (`routine-calls.ts`), the same way.
   "coderoutines.list": read(SESSIONS_READ),
   "coderoutines.get": read(SESSIONS_READ),
