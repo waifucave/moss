@@ -2299,7 +2299,8 @@ export function winFencedSpawner(o: {
     return st.code === 0;
   };
   /** Takes off every stamp this process holds for the account (`acl restore --holder-pid --sandbox-user-sid`), once, whoever asks; the
-   *  journal goes with them. A restore that failed is said and the entry dropped: the launcher's recovery and the next lease's heal are the net. */
+   *  journal goes with them. While srt-win's lock is another's (25: a Repair letting the grants go, the other app) it is asked again: a stamp left
+   *  standing counts as a running command, and no read grant on the profile is made beside one. A restore that failed is said and the entry dropped: the launcher's recovery and the next lease's heal are the net. */
   const restoreStanding = (principal: string): Promise<void> => {
     const k = standKey(principal);
     const e = standing.get(k);
@@ -2309,7 +2310,9 @@ export function winFencedSpawner(o: {
       try {
         const t0 = Date.now();
         // This account's records alone (srt-win's patch 0007 keeps one per account): another account's stamps of this process stay recorded.
-        const r = await holderOp(() => deps.exec([deps.launcher, "acl", "restore", "--holder-pid", String(process.pid), "--sandbox-user-sid", e.sid], { timeoutMs: 120_000 }));
+        const once = () => holderOp(() => deps.exec([deps.launcher, "acl", "restore", "--holder-pid", String(process.pid), "--sandbox-user-sid", e.sid], { timeoutMs: 120_000 }));
+        let r = await once();
+        while (r.code === 25 && (setupUnderWay(deps.marks) || Date.now() - t0 < (deps.profileBusyWaitMs ?? 120_000))) { await Bun.sleep(deps.profileBusyPollMs ?? 1_000); r = await once(); }
         if (r.code !== 0) console.error(`[win-fence] ${principal}: taking its stamps off exited ${r.code}`);
         else {
           clearJournal(principal);

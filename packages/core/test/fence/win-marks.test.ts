@@ -19,7 +19,7 @@ describe("the gate between a press and its elevated step", () => {
       const marks = standIn();
       const gate = elevatedGate(marks, "t")!;
       expect(gate.here()).toBe(false);
-      const step = waitAtGate(marks, "t", { pollMs: 1 });
+      const step = waitAtGate(marks, "t", { pollMs: 1, sureMs: 10 });
       expect(gate.here()).toBe(true);
       gate.answer(go);
       expect(await step).toBe(go);
@@ -27,12 +27,21 @@ describe("the gate between a press and its elevated step", () => {
       for (const name of ["here-t", "wait-t", "go-t"] as const) expect(marks.there(name)).toBe(false);
     }
   });
+  test("an app that isn't seen at one look is looked for again: the step goes on when it says go", async () => {
+    const marks = standIn(), gate = elevatedGate(marks, "t")!;
+    let looks = 0;
+    const step = waitAtGate({ hold: marks.hold, there: (name) => (name === "wait-t" && ++looks <= 2 ? false : marks.there(name)) }, "t", { pollMs: 1, sureMs: 200 });
+    await Bun.sleep(30);
+    gate.answer(true);
+    expect(await step).toBe(true);
+    gate.end();
+  });
   test("an app that ended, or never answers, is no go", async () => {
     const marks = standIn();
     const gate = elevatedGate(marks, "t")!;
     expect(await waitAtGate(marks, "t", { pollMs: 1, maxMs: 20 })).toBe(false);
     gate.end();
-    expect(await waitAtGate(marks, "t", { pollMs: 1 })).toBe(false);
+    expect(await waitAtGate(marks, "t", { pollMs: 1, sureMs: 10 })).toBe(false);
     expect(await waitAtGate(undefined, "t")).toBe(false);
     expect(elevatedGate(undefined, "t")).toBeUndefined();
   });
