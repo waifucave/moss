@@ -1166,11 +1166,12 @@ public actor CoreEngineClient: EngineClient {
         app == .moss ? activity.mapValues(\.state) : [:]
     }
 
-    public func routines(bot: String) async throws -> [PhoneRoutine] {
+    public func routines(bot: String) async throws -> RoutineListing {
         let c = try await link()
-        let list = try await c.routines(bot: bot)
+        var list = try await c.routines(bot: bot)
         guard conn === c else { throw RoutineListUnavailable() }
-        return list.filter { $0.bot == bot }
+        list.routines.removeAll { $0.bot != bot }
+        return list
     }
 
     public func bots() async throws -> [Bot] {
@@ -1673,6 +1674,8 @@ public actor CoreEngineClient: EngineClient {
     public func replyFile(session: String, seq: Int64, n: Int) async throws -> Data {
         try await notOfferedMapped("session.replyFile") { try await link().replyFile(session: session, seq: UInt64(clamping: seq), n: UInt32(clamping: n)) }
     }
+
+    public func keptFiles(_ ids: [String]) async throws -> [KeptFile] { try await link().libraryFiles(ids) }
 
     public func newBotOptions() async throws -> NewBotOptions { try await link().models(session: nil) }
     public func createBot(name: String, model: String?, instructions: String?) async throws -> Bot {

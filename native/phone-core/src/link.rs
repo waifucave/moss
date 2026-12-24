@@ -1902,6 +1902,10 @@ impl Connection {
     pub async fn backends(&self, computer: Option<String>) -> Result<Vec<crate::engine::AgentBackend>, CoreError> {
         typed!(self, |i| crate::engine::backends(&*i, computer))
     }
+    /// Whether files of a conversation can be opened now, by the ids their entries carry (at most 40 are asked). An older MOSS has no such call.
+    pub async fn library_files(&self, ids: Vec<String>) -> Result<Vec<crate::engine::KeptFile>, CoreError> {
+        typed!(self, |i| crate::engine::library_files(&*i, ids))
+    }
     pub async fn start_options(&self, backend: String, computer: Option<String>) -> Result<crate::engine::BackendOptions, CoreError> {
         typed!(self, |i| crate::engine::start_options(&*i, &backend, computer))
     }

@@ -145,7 +145,15 @@ data class ChatReplyFile(
     val state: String,
     val size: Long? = null,
     val preview: String? = null,
+    /** Its id in the library, when the library keeps it ([KeptFile]). */
+    val file: String? = null,
 )
+
+/** Whether a file of a conversation can be opened now (`library.files`). */
+data class KeptFile(val id: String, val state: State, val on: String? = null) {
+    /** `away`: only on [on], which is off. `deleted`: from the library, by the person. `none`: not kept, so it is opened as ever. */
+    enum class State { ready, away, deleted, none }
+}
 
 /** One message of a conversation, already read out of the session's events by the client. */
 data class ChatMessage(

@@ -540,6 +540,44 @@ pub struct ReplyFile {
     pub size: Option<u64>,
     /// Base64 JPEG, at most the engine's preview cap; `None` draws a card.
     pub preview: Option<String>,
+    /// Its id in the library, when the library keeps it: `library_files` says whether it can be opened now.
+    pub file: Option<String>,
+}
+
+/// A file's id in the library (`KeptFileId`).
+fn kept_file_id(id: &str) -> bool {
+    id.strip_prefix("file_").is_some_and(|h| h.len() == 32 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
+/// Whether a file of a conversation can be opened now (`KeptFileState`). `state`: `ready`; `away`, only on `on`, which is off; `deleted` from the
+/// library by the person; `none`, not kept, or a state this phone doesn't know: it is opened as ever.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct KeptFile {
+    pub id: String,
+    pub state: String,
+    /// The environment it lies on, when that isn't the one that was asked.
+    pub on: Option<String>,
+}
+
+/// The most ids one `library.files` takes.
+const KEPT_ASKED: usize = 40;
+
+pub async fn library_files(c: &impl Caller, ids: Vec<String>) -> Result<Vec<KeptFile>, CoreError> {
+    let ids: Vec<String> = ids.into_iter().filter(|i| kept_file_id(i)).take(KEPT_ASKED).collect();
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let r = c.call_json("library.files", json!({ "ids": ids })).await?;
+    answer_of(&r, "library.files")?;
+    Ok(arr(&r, "files")
+        .iter()
+        .take(KEPT_ASKED)
+        .filter_map(|f| {
+            let id = raw_str(f, "id").filter(|i| ids.iter().any(|a| a == i))?.to_string();
+            let state = raw_str(f, "state").filter(|s| ["ready", "away", "deleted"].contains(s)).unwrap_or("none").to_string();
+            Some(KeptFile { id, state, on: text(f, "on", 64).filter(|t| !t.is_empty()) })
+        })
+        .collect())
 }
 
 /// A reply event's `files` entries (at most 20), each held only when it parses whole.
@@ -565,6 +603,7 @@ fn reply_files(v: &Value) -> Vec<ReplyFile> {
                 state,
                 size: int(f, "size").and_then(|s| u64::try_from(s).ok()),
                 preview,
+                file: raw_str(f, "file").filter(|i| kept_file_id(i)).map(str::to_string),
             })
         })
         .collect()

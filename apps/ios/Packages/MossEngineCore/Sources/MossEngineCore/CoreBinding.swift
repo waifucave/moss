@@ -229,7 +229,7 @@ enum Records {
     }
     /// One file a reply showed, as the phone draws it: no path ever crosses.
     static func replyFile(_ f: MossPhoneCore.ReplyFile) -> MossPhoneKit.ChatReplyFile {
-        MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview)
+        MossPhoneKit.ChatReplyFile(n: Int(f.n), name: f.name, picture: f.picture, state: f.state, size: f.size.map { Int64(clamping: $0) }, preview: f.preview, file: f.file)
     }
     static func notice(_ n: MossPhoneCore.Notice) -> MossPhoneKit.EngineNotice {
         MossPhoneKit.EngineNotice(id: n.id, text: n.text, names: n.names, more: n.more.map { Int(clamping: $0) }, first: n.first, at: n.at, count: Int(clamping: n.count), seen: n.seen)
@@ -424,10 +424,12 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data {
         try await mapped { try await c.replyFile(session: session, seq: seq, n: n) }
     }
+    func libraryFiles(_ ids: [String]) async throws -> [MossPhoneKit.KeptFile] {
+        try await mapped { try await c.libraryFiles(ids: ids).map { MossPhoneKit.KeptFile(id: $0.id, state: .init(rawValue: $0.state) ?? .none, on: $0.on) } }
+    }
 
     private struct ActivityChange: Decodable { let type: String; let activity: PhoneActivity }
     private struct ActivityList: Decodable { let activity: [PhoneActivity] }
-    private struct RoutineList: Decodable { let routines: [PhoneRoutine] }
 
     // These two read-only methods use the core's existing remote call transport.
     func activities(kind: String) async throws -> [PhoneActivity] {
@@ -439,10 +441,10 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         return try JSONDecoder().decode(ActivityList.self, from: Data(json.utf8)).activity
     }
 
-    func routines(bot: String) async throws -> [PhoneRoutine] {
+    func routines(bot: String) async throws -> RoutineListing {
         let params = String(decoding: try JSONEncoder().encode(["bot": bot]), as: UTF8.self)
         let json = try await mapped { try await c.call(method: "routine.list", paramsJson: params) }
-        return try JSONDecoder().decode(RoutineList.self, from: Data(json.utf8)).routines.filter { $0.bot == bot }
+        return try JSONDecoder().decode(RoutineListing.self, from: Data(json.utf8))
     }
 
     func bots() async throws -> [MossPhoneKit.Bot] { try await mapped { try await c.bots().map(Records.bot) } }
