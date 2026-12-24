@@ -81,7 +81,7 @@ export const KnownConnector = z.object({
   docs: z.string().url().max(500), read: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   /** The plugin it is already added as, whatever its state. */
   plugin: AnyPluginId.optional(),
-  /** Its maker's logo, a small PNG in base64; without one its first letter stands for it. */
+  /** Its maker's logo as MOSS ships it, never one the service sent: a small PNG in base64, at most 64 KiB so. Without one its first letter stands for it. */
   picture: SmallPng.optional(),
 });
 export type KnownConnector = z.infer<typeof KnownConnector>;
@@ -96,7 +96,7 @@ export const KnownPart = z.object({
   plugin: AnyPluginId, on: z.boolean(),
   /** The person has something to do first: its own page says what (the manifest's `guide`), and it is switched on there. */
   setUp: z.literal(true).optional(),
-  /** Its picture, as a `KnownConnector`'s. */
+  /** Its picture, as a `KnownConnector`'s; of one of the person's own apps, the icon that app has on this Mac. */
   picture: SmallPng.optional(),
 });
 export type KnownPart = z.infer<typeof KnownPart>;
