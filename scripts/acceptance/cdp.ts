@@ -346,6 +346,9 @@ export class Cdp {
     return at ?? undefined;
   }
 
+  /** The sessions of the frames there are and were (one that is gone answers so at once). */
+  frameSessions(): string[] { return [...this.frames.values()].filter((f) => f.type === "iframe").map((f) => f.session); }
+
   /** The main window's own page (its top-level target), or undefined while it has none. */
   mainPage(): string | undefined {
     return [...this.frames.values()].find((f) => f.type === "page" && f.url === MAIN_PAGE_URL)?.session;

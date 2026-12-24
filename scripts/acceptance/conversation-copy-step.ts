@@ -16,7 +16,8 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writ
 import { join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { CLIENT_BARE_IMPORTS, capabilityOkText } from "../../packages/plugin-sdk/src/index";
-import { fail, layerDocs, sleep, toSessionTab, until, type ExampleCtx } from "./example-steps";
+import { fail, layerDocs, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { watchWindow } from "./window-watch";
 
 export const CONVERSATION_COPY_STEP = "a folder-installed copy of the conversation, under another id and behind its OK card (reads your conversations, sends as you), takes the bundled one's place in MOSS's tab: it draws her turn, shows Try again on a failed turn, a click the page makes itself sends nothing, and one real click sends the user's message again through the app's door by its user.send, never its id";
 
@@ -109,8 +110,32 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     said.push("the copy installed behind an OK card that says it reads your conversations and sends as you, and runs after the press");
 
     // 2. It takes the bundled one's place in the code session's tab (the bundled one switched off, as a user would in the Plugins page).
+    //    The window loads anew for it. The person has half a sentence in the box and looks on: what they see stays as it is until the new window stands
+    //    there with all of it.
+    await toSessionTab(ctx, session);
+    const HALF = "Half a sentence that isn't sent";
+    const box = await until("the session's message box", 30_000, async () => {
+      for (const d of await treeDocs(cdp)) { const c = await cdp.centerOf(d.session, ".cl-composer textarea").catch(() => undefined); if (c !== undefined) return { session: d.session, c }; }
+      return undefined;
+    });
+    await cdp.click(box.session, box.c.x, box.c.y);
+    await cdp.send("Input.insertText", { text: HALF }, box.session);
+    await sleep(1_500);
+    const watch = await watchWindow(cdp);
+    if (watch.first.box !== HALF) fail(`the box holds ${JSON.stringify(watch.first.box)}, not what was typed`);
     await rpc.request("plugin.setEnabled", { id: BUNDLED, enabled: false }, 30_000);
     switchedOff = true;
+    await until("the copy in a window that loaded anew", 60_000, async () => ((await layerDocs(cdp, COPY_ID)).length > 0 ? true : undefined)).catch(async (err: unknown) => { await watch.stop(); throw err; });
+    await sleep(3_000);
+    const watched = await watch.stop();
+    if (watched.changes.length > 0) fail(`while the window loaded anew the person saw it change (${watched.looks} looks at ${watched.documents} document(s); at first ${JSON.stringify(watch.first)}): ${watched.changes.join(" | ")}`);
+    if (watched.documents !== 2) fail(`${watched.documents} document(s) stood in the window one after the other, not the old one and the new one`);
+    said.push(`the window loaded anew under half a typed sentence, and in ${watched.looks} looks the person saw the same sidebar, bar, conversation and message box`);
+    // The box is left empty for the rows after.
+    for (const d of await treeDocs(cdp)) {
+      if ((await cdp.evaluate(d.session, "(() => { const b = document.querySelector('.cl-composer textarea'); b?.focus(); b?.select(); return b !== null; })()").catch(() => false)) !== true) continue;
+      for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, d.session);
+    }
     await toSessionTab(ctx, session);
     const doc = await until("the conversation copy's document in the code session's tab", 60_000, async () => (await layerDocs(cdp, COPY_ID))[0],
       async () => (await cdp.documents()).map((d) => d.url.slice(0, 70)).join(" || "));
