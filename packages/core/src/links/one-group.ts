@@ -19,7 +19,7 @@ import { ContractError, Listeners, type Unsubscribe } from "../contracts/common"
 import type { DeviceRecord } from "../contracts/device-registry";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { SecretStore } from "../contracts/secret-store";
-import { type BelongRecord, belongRecordOf, deviceIdOf, type GroupReading, type GroupSet, MAX_GEN, mergeSets, putIn, readGroup, readOut, signIn, signOut, stayOf } from "../devices/belong";
+import { type BelongRecord, belongRecordOf, deviceIdOf, type GroupReading, type GroupSet, MAX_GEN, MAX_STATEMENTS, mergeSets, putIn, readGroup, readOut, signIn, signOut, signSame, stayOf } from "../devices/belong";
 import type { BelongState, FileDeviceRegistry, Whereabouts } from "../devices/registry";
 import { fromBase64Url, randomBytes, toBase64, toBase64Url } from "../identity/bytes";
 import type { DeviceKey } from "../identity/device-key";
@@ -146,6 +146,35 @@ export class OneGroup {
     return back;
   }
 
+  /** What a paired phone checks for itself: the statements as they are held here. */
+  statements(): Required<GroupSet> {
+    const s = this.#state();
+    return { ins: s.ins, outs: s.outs, same: s.same ?? [] };
+  }
+
+  /** A phone said that both keys are its own (the caller checked its signature): from now on they are one device in every member's list,
+   *  and go together. Both must be phones that belong now, of the same system and app. */
+  samePhone(a: string, b: string): Promise<void> {
+    return this.#serial(async () => {
+      const s = this.#state();
+      const r = this.#read(s);
+      const [da, db] = [r.members.get(a), r.members.get(b)];
+      const here = (id: string): boolean => { const d = this.#o.registry.get(id); return d !== undefined && d.revokedAt === undefined; };
+      if (!da || !db || !here(a) || !here(b)) {
+        if ([a, b].some((x) => !r.members.has(x) && r.gone.has(x)) || [a, b].some((x) => this.#o.registry.get(x)?.revokedAt !== undefined)) throw new ContractError("refused", "one of the two was removed");
+        throw new ContractError("not_found", "this environment doesn't know both");
+      }
+      if (a === b || da.kind !== "phone" || db.kind !== "phone" || da.os !== db.os || da.app !== db.app) throw new ContractError("refused", "these two aren't one phone");
+      if (r.phones.some((row) => row.includes(a) && row.includes(b))) return;
+      if ((s.same?.length ?? 0) >= MAX_STATEMENTS) throw new ContractError("refused", "too many");
+      (s.same ??= []).push(signSame(this.#o.key, this.#myStay(s), [a, b].map((device) => ({ device, gen: r.stays.get(device)! }))));
+      this.#save(s);
+      await this.#settle();
+      this.tellAll();
+      this.#changed.emit();
+    });
+  }
+
   /** Told when who belongs changed. */
   watch(fn: () => void): Unsubscribe {
     return this.#changed.add(fn);
@@ -244,7 +273,7 @@ export class OneGroup {
       const r = this.#read(s);
       const known = [...r.members.keys(), ...this.#o.registry.list().filter((d) => d.id !== this.#o.key.id).map((d) => d.id)];
       const out = signOut(this.#o.key, this.#myStay(s), this.#o.key.id, this.#myStay(s), known, r.outs.map((o) => ({ device: o.device, gen: o.gen })));
-      const message = { ins: s.ins, outs: [...s.outs, out], where: {} };
+      const message = { ins: s.ins, outs: [...s.outs, out], same: s.same ?? [], where: {} };
       const on = this.#o.transport.links().filter((l) => l.up && (l.features ?? []).includes(LINK_FEATURE_ONE_GROUP) && this.#isComputer(l.peer));
       await Promise.all(on.map(async (l) => {
         try {
@@ -274,7 +303,8 @@ export class OneGroup {
           const key = (x as { key?: unknown } | null)?.key;
           return typeof key === "string" && deviceIdOf(key) !== peer;
         });
-        await this.#heard({ ins: others(m.ins), outs: others(m.outs) }, peer, false);
+        const same = (m as { same?: unknown }).same;
+        await this.#heard({ ins: others(m.ins), outs: others(m.outs), ...(Array.isArray(same) ? { same: others(same) } : {}) }, peer, false);
       }
       return { ins: [], outs: this.#read().outs.filter((o) => o.device === peer || o.device === this.#o.key.id) };
     },
@@ -301,7 +331,7 @@ export class OneGroup {
     shows: (peer: string): unknown => {
       if (this.#refusedAt.get(peer) !== "show") return undefined;
       const s = this.#state();
-      return { ins: s.ins, outs: s.outs };
+      return { ins: s.ins, outs: s.outs, same: s.same ?? [] };
     },
   };
 
@@ -431,6 +461,7 @@ export class OneGroup {
         }
       } else if (!had.runsCore && had.name !== m.name) await reg.rename(m.id, m.name).catch(() => undefined);
     }
+    reg.setPhoneRows(r.phones);
     if (added > 0) this.#log(`${added} device(s) of the group were added here`);
     if (changed || out.length > 0 || added > 0) {
       this.tellAll();
@@ -448,6 +479,7 @@ export class OneGroup {
     this.#told.clear();
     this.#refusedAt.clear();
     await reg.partFrom(gone.map((d) => d.id));
+    reg.setPhoneRows([]);
     this.#log(how === "left" ? "this computer left the person's devices" : "this computer was removed from the person's devices");
     await this.#o.onAlone?.(how, computers);
     this.#changed.emit();
@@ -481,11 +513,11 @@ export class OneGroup {
     if (this.#closed || !this.#isComputer(peer)) return;
     const s = this.#state();
     if (s.parted) return;
-    const digest = JSON.stringify([s.ins.map((i) => i.sig), s.outs.map((o) => o.sig), Object.entries(s.where).map(([id, w]) => [id, w.n])]);
+    const digest = JSON.stringify([s.ins.map((i) => i.sig), s.outs.map((o) => o.sig), (s.same ?? []).map((x) => x.sig), Object.entries(s.where).map(([id, w]) => [id, w.n])]);
     if (this.#told.get(peer) === digest) return;
     this.#told.set(peer, digest);
     void this.#o.transport.connect(peer)
-      .then((l) => l.request(ONE_GROUP_LINK.tell, { ins: s.ins, outs: s.outs, where: s.where }))
+      .then((l) => l.request(ONE_GROUP_LINK.tell, { ins: s.ins, outs: s.outs, same: s.same ?? [], where: s.where }))
       .catch((e: unknown) => {
         if (this.#told.get(peer) === digest) this.#told.delete(peer);
         this.#log(`telling ${peer} who belongs: ${errText(e)}`);

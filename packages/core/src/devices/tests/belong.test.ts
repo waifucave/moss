@@ -4,7 +4,9 @@
 import { describe, expect, test } from "bun:test";
 import type { DeviceKey } from "../../identity/device-key";
 import { makeDeviceKey } from "../../links/testing";
-import { type BelongRecord, type GroupSet, mergeSets, putIn, readGroup, signIn, signOut, stayOf } from "../belong";
+import { type BelongRecord, type GroupSet, mergeSets, putIn, readGroup, samePhoneBytes, signIn, signOut, signSame, stayOf } from "../belong";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 const rec = (k: DeviceKey, name: string, kind: "desktop" | "phone" = "desktop"): BelongRecord => ({ id: k.id, name, kind, runsCore: kind !== "phone", publicKey: k.publicKeyBase64 });
 const empty = (): GroupSet => ({ ins: [], outs: [] });
@@ -130,5 +132,78 @@ describe("who is out", () => {
     const set = all(paired(a, "A", b, "B"), { ins: [signIn(a, 0, rec(p, "Phone", "phone"), 0), signIn(b, 0, rec(p, "Pocket", "phone"), 0, 1)], outs: [] });
     expect(reads(set, a)).toEqual(["B", "Pocket"]);
     expect(reads(set, b)).toEqual(["A", "Pocket"]);
+  });
+
+  test("a phone with two keys is one in the reading, and lets nobody in by it", async () => {
+    const [a, b, p, q, x] = [await makeDeviceKey(), await makeDeviceKey(), await makeDeviceKey(), await makeDeviceKey(), await makeDeviceKey()];
+    const set = all(paired(a, "A", b, "B"), { ins: [signIn(a, 0, rec(p, "Phone", "phone"), 0), signIn(b, 0, rec(q, "Phone", "phone"), 0)], outs: [] });
+    set.same = [signSame(b, 0, [{ device: p.id, gen: 0 }, { device: q.id, gen: 0 }]), signSame(a, 0, [{ device: p.id, gen: 0 }, { device: x.id, gen: 0 }])];
+    expect(reads(set, a)).toEqual(["B", "Phone", "Phone"]);
+    for (const k of [a, b]) expect(readGroup(set, k.id).phones).toEqual([[p.id, q.id].sort()]);
+    // Said by one that doesn't belong, it is nothing.
+    expect(readGroup({ ...set, same: [signSame(x, 0, [{ device: p.id, gen: 0 }, { device: q.id, gen: 0 }])] }, a.id).phones).toEqual([]);
+  });
+
+  test("the row goes with both keys, also when the removal of one is heard after the two were said to be one; a key paired again is back alone", async () => {
+    const [a, b, p, q] = [await makeDeviceKey(), await makeDeviceKey(), await makeDeviceKey(), await makeDeviceKey()];
+    const set = all(paired(a, "A", b, "B"), { ins: [signIn(a, 0, rec(p, "Phone", "phone"), 0), signIn(b, 0, rec(q, "Phone", "phone"), 0)], outs: [] });
+    set.same = [signSame(a, 0, [{ device: p.id, gen: 0 }, { device: q.id, gen: 0 }])];
+    set.outs.push(signOut(b, 0, p.id, 0, [a.id, q.id], []));
+    for (const k of [a, b]) {
+      const r = readGroup(set, k.id);
+      expect([...r.members.values()].filter((d) => d.kind === "phone")).toEqual([]);
+      expect([r.gone.get(p.id), r.gone.get(q.id), r.phones]).toEqual([0, 0, []]);
+    }
+    expect([stayOf(set, p.id).next, stayOf(set, q.id).next]).toEqual([1, 1]);
+    putIn(set, signIn(a, 0, rec(q, "Phone", "phone"), 1));
+    expect([...readGroup(set, b.id).members.keys()].sort()).toEqual([a.id, q.id].sort());
+  });
+
+  // One set of vectors for this reading and the phones' own (native/phone-core). Made by `MOSS_UPDATE_VECTORS=1`, else only read.
+  test("the vectors both readings share hold", async () => {
+    const FILE = join(import.meta.dir, "belong-vectors.json");
+    if (process.env.MOSS_UPDATE_VECTORS === "1" || !existsSync(FILE)) {
+      const k = { a: await makeDeviceKey(), b: await makeDeviceKey(), c: await makeDeviceKey(), d: await makeDeviceKey(), p: await makeDeviceKey(), q: await makeDeviceKey(), x: await makeDeviceKey() };
+      const { a, b, c, d, p, q, x } = k;
+      const phone = (by: DeviceKey, who: DeviceKey, name = "Phone", gen = 0, rev = 0) => ({ ins: [signIn(by, 0, rec(who, name, "phone"), gen, rev)], outs: [] });
+      const cases: { name: string; self: DeviceKey; set: GroupSet }[] = [];
+      const add = (name: string, set: GroupSet, ...selves: DeviceKey[]) => { for (const self of selves) cases.push({ name, self, set: structuredClone(set) }); };
+      const two = all(paired(a, "A", b, "B"), paired(c, "C", d, "D"), phone(d, p));
+      add("two groups that never paired", two, a, d);
+      add("two groups that paired are one", all(two, paired(b, "B", c, "C")), a, d);
+      add("one nobody confirmed", all(paired(a, "A", b, "B"), { ins: [signIn(x, 0, rec(a, "A"), 0)], outs: [] }), a);
+      add("a phone lets nobody in", all(paired(a, "A", b, "B"), phone(b, p), { ins: [signIn(p, 0, rec(x, "X"), 0)], outs: [] }), a);
+      const star = all(paired(a, "A", b, "B"), paired(b, "B", c, "C"), phone(b, p));
+      add("a removed one's own stay by the remover's word", { ...star, outs: [signOut(a, 0, b.id, 0, [c.id, p.id], [])] }, a, b, c);
+      add("one a removed device brings in later", { ...all(star, paired(b, "B", x, "X")), outs: [signOut(a, 0, b.id, 0, [c.id, p.id], [])] }, a, c);
+      const ring = all(paired(a, "A", b, "B"), paired(a, "A", c, "C"), paired(b, "B", c, "C"), paired(c, "C", d, "D"));
+      add("two that removed each other", { ...ring, outs: [signOut(a, 0, b.id, 0, [c.id, d.id], []), signOut(b, 0, a.id, 0, [c.id, d.id], [])] }, a, b, c, d);
+      add("one that left", { ...star, outs: [signOut(b, 0, b.id, 0, [a.id, c.id, p.id], [])] }, a, b, c);
+      add("one paired again after a removal", all({ ...ring, outs: [signOut(a, 0, b.id, 0, [c.id, d.id], [])] }, { ins: [signIn(c, 0, rec(b, "B"), 1)], outs: [] }), a, c);
+      add("a phone's latest name", all(paired(a, "A", b, "B"), phone(a, p), phone(b, p, "Pocket", 0, 1)), a, b);
+      const pair = { ...all(paired(a, "A", b, "B"), phone(a, p), phone(b, q)), same: [signSame(a, 0, [{ device: p.id, gen: 0 }, { device: q.id, gen: 0 }])] };
+      add("one phone with two keys", pair, a, b);
+      add("one of its keys removed", { ...pair, outs: [signOut(b, 0, p.id, 0, [a.id, q.id], [])] }, a, b);
+      const hex = (u: Uint8Array) => Buffer.from(u).toString("hex");
+      const seen: Uint8Array[] = [];
+      const spy = { id: a.id, publicKeyBase64: a.publicKeyBase64, sign: (u: Uint8Array) => { seen.push(u); return a.sign(u); } } as unknown as DeviceKey;
+      const statements = { in: signIn(spy, 2, { ...rec(p, "Phone", "phone"), os: "ios", app: "moss" }, 1, 3), out: signOut(spy, 2, p.id, 1, [b.id], [{ device: c.id, gen: 0 }]), same: signSame(spy, 2, [{ device: p.id, gen: 1 }, { device: q.id, gen: 0 }]) };
+      writeFileSync(FILE, `${JSON.stringify({
+        v: 1,
+        bytes: { in: { statement: statements.in, hex: hex(seen[0]!) }, out: { statement: statements.out, hex: hex(seen[1]!) }, same: { statement: statements.same, hex: hex(seen[2]!) }, samePhone: { to: a.id, caller: p.id, other: q.id, hex: hex(samePhoneBytes(a.id, p.id, q.id)) } },
+        cases: cases.map(({ name, self, set }) => { const r = readGroup(set, self.id); return { name, self: self.id, set: { ins: set.ins, outs: set.outs, same: set.same ?? [] }, members: [...r.members.keys()].sort(), selfOut: r.selfOut, phones: r.phones }; }),
+      }, null, 1)}\n`);
+    }
+    const file = JSON.parse(readFileSync(FILE, "utf8")) as { bytes: { samePhone: { to: string; caller: string; other: string; hex: string } }; cases: { name: string; self: string; set: GroupSet; members: string[]; selfOut: boolean; phones: string[][] }[] };
+    expect(file.cases.length).toBeGreaterThan(20);
+    for (const c of file.cases) {
+      const set = empty();
+      mergeSets(set, c.set);
+      expect([c.name, set.ins.length, set.outs.length, set.same?.length ?? 0]).toEqual([c.name, c.set.ins.length, c.set.outs.length, c.set.same!.length]);
+      const r = readGroup(set, c.self);
+      expect([c.name, [...r.members.keys()].sort(), r.selfOut, r.phones]).toEqual([c.name, c.members, c.selfOut, c.phones]);
+    }
+    const s = file.bytes.samePhone;
+    expect(Buffer.from(samePhoneBytes(s.to, s.caller, s.other)).toString("hex")).toBe(s.hex);
   });
 });

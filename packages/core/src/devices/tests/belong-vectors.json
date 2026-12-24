@@ -1,0 +1,2898 @@
+{
+ "v": 1,
+ "bytes": {
+  "in": {
+   "statement": {
+    "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+    "stay": 2,
+    "device": {
+     "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+     "name": "Phone",
+     "kind": "phone",
+     "runsCore": false,
+     "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0=",
+     "os": "ios",
+     "app": "moss"
+    },
+    "gen": 1,
+    "rev": 3,
+    "sig": "qL+LTcoaLJqZPJ9jIYq71RKp38XMzVT3P9SSc6bz4/q5xDWv83emtAnVPr9RwZ5ujsH+Ky7IKg7pH0BCAuIVBw=="
+   },
+   "hex": "866f6d6f73732f67726f75702d696e2f31782c364c77303575577156646c762b753065354e415932467553592b376d744a6e694e696d7a59556c31436f303d0201038b7820667a626a666363736170336e6379766f756e6a656636657866773732646833666550686f6e656570686f6e65f4782c69573679307576352f36436867556c6876775367695555377171484c32455261444f78487a6c66717378303d63696f73f6f6646d6f7373f6f6"
+  },
+  "out": {
+   "statement": {
+    "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+    "stay": 2,
+    "device": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+    "gen": 1,
+    "known": [
+     "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+     "disn67rlcd2eu7ooqei35daxedf2rebd"
+    ],
+    "heard": [
+     {
+      "device": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+      "gen": 0
+     }
+    ],
+    "sig": "Yr1WCfWxe8a4G4hV1E/OV6zOULdXtYXayDbpJSXc1B8TdQTVjCZ7ORm8lCG80K1mQM7ne239IOLx8D1adImiAA=="
+   },
+   "hex": "87706d6f73732f67726f75702d6f75742f31782c364c77303575577156646c762b753065354e415932467553592b376d744a6e694e696d7a59556c31436f303d027820667a626a666363736170336e6379766f756e6a6566366578667737326468336601827820346d337566733433336663616575736e70376e75686a667269646a656b79713678206469736e3637726c6364326575376f6f71656933356461786564663272656264818278206d356c647762637861706e6a763775676b6766766b686b32323532646872746e00"
+  },
+  "same": {
+   "statement": {
+    "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+    "stay": 2,
+    "phones": [
+     {
+      "device": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+      "gen": 1
+     },
+     {
+      "device": "ltsbxn74gf4qxnpmg3jzuxiqhneczuhi",
+      "gen": 0
+     }
+    ],
+    "sig": "+v+ximju/uodTB+Y5XExadI6l08RIBHtELat0mhv9k0XEVDVtGz5iy6mt3ZTx6K8uRgMt6RiDYDN4tgN6eIWDw=="
+   },
+   "hex": "84716d6f73732f67726f75702d73616d652f31782c364c77303575577156646c762b753065354e415932467553592b376d744a6e694e696d7a59556c31436f303d0282827820667a626a666363736170336e6379766f756e6a65663665786677373264683366018278206c747362786e373467663471786e706d67336a7a75786971686e65637a75686900"
+  },
+  "samePhone": {
+   "to": "disn67rlcd2eu7ooqei35daxedf2rebd",
+   "caller": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+   "other": "ltsbxn74gf4qxnpmg3jzuxiqhneczuhi",
+   "hex": "84716d6f73732f73616d652d70686f6e652f3178206469736e3637726c6364326575376f6f716569333564617865646632726562647820667a626a666363736170336e6379766f756e6a6566366578667737326468336678206c747362786e373467663471786e706d67336a7a75786971686e65637a756869"
+  }
+ },
+ "cases": [
+  {
+   "name": "two groups that never paired",
+   "self": "disn67rlcd2eu7ooqei35daxedf2rebd",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "name": "D",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "2NO/El+p6u0XiZt1lzCm1QPlQe01UCNSQBzXVXNLzBFUH6A+zYK/pi16PuoZpvXDGO00T61bhoWaQ2L1hf3DAw=="
+     },
+     {
+      "key": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "4TKzFtP1W++N3p0WH7kA05s0+6ZOi1sTnMxUaNLLN7Wu6aK/1CwrlcKDDMxNzpUkZXsDgyORizQVjvbwrfOOCA=="
+     },
+     {
+      "key": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "t+MPM6k4t0ufEyBNplA7IRSWolVxYcdth55UFGobGitKem+5ddJE6S4SL2WY51S+a1L5SQs/J1KuNqFCWg2PCg=="
+     }
+    ],
+    "outs": [],
+    "same": []
+   },
+   "members": [
+    "4m3ufs433fcaeusnp7nuhjfridjekyq6"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "two groups that never paired",
+   "self": "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "name": "D",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "2NO/El+p6u0XiZt1lzCm1QPlQe01UCNSQBzXVXNLzBFUH6A+zYK/pi16PuoZpvXDGO00T61bhoWaQ2L1hf3DAw=="
+     },
+     {
+      "key": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "4TKzFtP1W++N3p0WH7kA05s0+6ZOi1sTnMxUaNLLN7Wu6aK/1CwrlcKDDMxNzpUkZXsDgyORizQVjvbwrfOOCA=="
+     },
+     {
+      "key": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "t+MPM6k4t0ufEyBNplA7IRSWolVxYcdth55UFGobGitKem+5ddJE6S4SL2WY51S+a1L5SQs/J1KuNqFCWg2PCg=="
+     }
+    ],
+    "outs": [],
+    "same": []
+   },
+   "members": [
+    "fzbjfccsap3ncyvounjef6exfw72dh3f",
+    "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "two groups that paired are one",
+   "self": "disn67rlcd2eu7ooqei35daxedf2rebd",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "name": "D",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "2NO/El+p6u0XiZt1lzCm1QPlQe01UCNSQBzXVXNLzBFUH6A+zYK/pi16PuoZpvXDGO00T61bhoWaQ2L1hf3DAw=="
+     },
+     {
+      "key": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "4TKzFtP1W++N3p0WH7kA05s0+6ZOi1sTnMxUaNLLN7Wu6aK/1CwrlcKDDMxNzpUkZXsDgyORizQVjvbwrfOOCA=="
+     },
+     {
+      "key": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "t+MPM6k4t0ufEyBNplA7IRSWolVxYcdth55UFGobGitKem+5ddJE6S4SL2WY51S+a1L5SQs/J1KuNqFCWg2PCg=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "dzp+XUeC/HKrWX8Y7yTYr8cY/zpvjLLcedYJuQrbOHl+nhlz3/j+QVtqe427pfFjq8Xy8MVixNIOJIQEQHDyAA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "jBmpXaLNMnYnoyvWh+lSoVepmtwuGxDQoBYw7A3bLgu0MMrYy7y2lm5sOmdaG0n8rJg2vYd8JjEp9RGjvH9OCw=="
+     }
+    ],
+    "outs": [],
+    "same": []
+   },
+   "members": [
+    "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+    "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+    "fzbjfccsap3ncyvounjef6exfw72dh3f",
+    "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "two groups that paired are one",
+   "self": "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "name": "D",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "2NO/El+p6u0XiZt1lzCm1QPlQe01UCNSQBzXVXNLzBFUH6A+zYK/pi16PuoZpvXDGO00T61bhoWaQ2L1hf3DAw=="
+     },
+     {
+      "key": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "4TKzFtP1W++N3p0WH7kA05s0+6ZOi1sTnMxUaNLLN7Wu6aK/1CwrlcKDDMxNzpUkZXsDgyORizQVjvbwrfOOCA=="
+     },
+     {
+      "key": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "t+MPM6k4t0ufEyBNplA7IRSWolVxYcdth55UFGobGitKem+5ddJE6S4SL2WY51S+a1L5SQs/J1KuNqFCWg2PCg=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "dzp+XUeC/HKrWX8Y7yTYr8cY/zpvjLLcedYJuQrbOHl+nhlz3/j+QVtqe427pfFjq8Xy8MVixNIOJIQEQHDyAA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "jBmpXaLNMnYnoyvWh+lSoVepmtwuGxDQoBYw7A3bLgu0MMrYy7y2lm5sOmdaG0n8rJg2vYd8JjEp9RGjvH9OCw=="
+     }
+    ],
+    "outs": [],
+    "same": []
+   },
+   "members": [
+    "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+    "disn67rlcd2eu7ooqei35daxedf2rebd",
+    "fzbjfccsap3ncyvounjef6exfw72dh3f",
+    "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "one nobody confirmed",
+   "self": "disn67rlcd2eu7ooqei35daxedf2rebd",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "0NUnjIhUMXS+yg5Z7wyz1GPRZUlLPOY6tSH+hZnhP5E=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "3Vd9uuRgyW/QE0kRbAY1UMpYBi74OHDNXuwU+7rzkTkpfeSqUoPSQW6FvuNhAq+4y8JJJXf6ly25GJCbJaTtDg=="
+     }
+    ],
+    "outs": [],
+    "same": []
+   },
+   "members": [
+    "4m3ufs433fcaeusnp7nuhjfridjekyq6"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "a phone lets nobody in",
+   "self": "disn67rlcd2eu7ooqei35daxedf2rebd",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "BEHGnKneEiiIuVhZ7BFYOKzVmH140glsM9Wu/FHGvDAvHoct2gCS/cd+tHoHccXVqHVrKVLMzq1B8tkYxhnzCw=="
+     },
+     {
+      "key": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0=",
+      "stay": 0,
+      "device": {
+       "id": "k2zpnmuqha67vt6kpywpadk4umrs2tl6",
+       "name": "X",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "0NUnjIhUMXS+yg5Z7wyz1GPRZUlLPOY6tSH+hZnhP5E="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "i10TPpuYcfz2Kb/JYthR5hXireiIS8HVAHw2ETWAWhcl3s6xxBsmf23CIDNTc5PUcNnCeFk9D103GvAYX/CPDw=="
+     }
+    ],
+    "outs": [],
+    "same": []
+   },
+   "members": [
+    "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+    "fzbjfccsap3ncyvounjef6exfw72dh3f"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "a removed one's own stay by the remover's word",
+   "self": "disn67rlcd2eu7ooqei35daxedf2rebd",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "dzp+XUeC/HKrWX8Y7yTYr8cY/zpvjLLcedYJuQrbOHl+nhlz3/j+QVtqe427pfFjq8Xy8MVixNIOJIQEQHDyAA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "jBmpXaLNMnYnoyvWh+lSoVepmtwuGxDQoBYw7A3bLgu0MMrYy7y2lm5sOmdaG0n8rJg2vYd8JjEp9RGjvH9OCw=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "BEHGnKneEiiIuVhZ7BFYOKzVmH140glsM9Wu/FHGvDAvHoct2gCS/cd+tHoHccXVqHVrKVLMzq1B8tkYxhnzCw=="
+     }
+    ],
+    "outs": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+      "gen": 0,
+      "known": [
+       "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "gUF7XBe80vhlGUCfdJUSGu7qEdleGDC3dVCVgnV2IF6Zff+RzEwm/bh0hLPTVlG1ywjeRrV7POhTlNVlGXe5CQ=="
+     }
+    ],
+    "same": []
+   },
+   "members": [
+    "fzbjfccsap3ncyvounjef6exfw72dh3f",
+    "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "a removed one's own stay by the remover's word",
+   "self": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "dzp+XUeC/HKrWX8Y7yTYr8cY/zpvjLLcedYJuQrbOHl+nhlz3/j+QVtqe427pfFjq8Xy8MVixNIOJIQEQHDyAA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "jBmpXaLNMnYnoyvWh+lSoVepmtwuGxDQoBYw7A3bLgu0MMrYy7y2lm5sOmdaG0n8rJg2vYd8JjEp9RGjvH9OCw=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "BEHGnKneEiiIuVhZ7BFYOKzVmH140glsM9Wu/FHGvDAvHoct2gCS/cd+tHoHccXVqHVrKVLMzq1B8tkYxhnzCw=="
+     }
+    ],
+    "outs": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+      "gen": 0,
+      "known": [
+       "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "gUF7XBe80vhlGUCfdJUSGu7qEdleGDC3dVCVgnV2IF6Zff+RzEwm/bh0hLPTVlG1ywjeRrV7POhTlNVlGXe5CQ=="
+     }
+    ],
+    "same": []
+   },
+   "members": [
+    "disn67rlcd2eu7ooqei35daxedf2rebd",
+    "fzbjfccsap3ncyvounjef6exfw72dh3f",
+    "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+   ],
+   "selfOut": true,
+   "phones": []
+  },
+  {
+   "name": "a removed one's own stay by the remover's word",
+   "self": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "dzp+XUeC/HKrWX8Y7yTYr8cY/zpvjLLcedYJuQrbOHl+nhlz3/j+QVtqe427pfFjq8Xy8MVixNIOJIQEQHDyAA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "jBmpXaLNMnYnoyvWh+lSoVepmtwuGxDQoBYw7A3bLgu0MMrYy7y2lm5sOmdaG0n8rJg2vYd8JjEp9RGjvH9OCw=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "BEHGnKneEiiIuVhZ7BFYOKzVmH140glsM9Wu/FHGvDAvHoct2gCS/cd+tHoHccXVqHVrKVLMzq1B8tkYxhnzCw=="
+     }
+    ],
+    "outs": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+      "gen": 0,
+      "known": [
+       "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "gUF7XBe80vhlGUCfdJUSGu7qEdleGDC3dVCVgnV2IF6Zff+RzEwm/bh0hLPTVlG1ywjeRrV7POhTlNVlGXe5CQ=="
+     }
+    ],
+    "same": []
+   },
+   "members": [
+    "disn67rlcd2eu7ooqei35daxedf2rebd",
+    "fzbjfccsap3ncyvounjef6exfw72dh3f"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "one a removed device brings in later",
+   "self": "disn67rlcd2eu7ooqei35daxedf2rebd",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "dzp+XUeC/HKrWX8Y7yTYr8cY/zpvjLLcedYJuQrbOHl+nhlz3/j+QVtqe427pfFjq8Xy8MVixNIOJIQEQHDyAA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "jBmpXaLNMnYnoyvWh+lSoVepmtwuGxDQoBYw7A3bLgu0MMrYy7y2lm5sOmdaG0n8rJg2vYd8JjEp9RGjvH9OCw=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "BEHGnKneEiiIuVhZ7BFYOKzVmH140glsM9Wu/FHGvDAvHoct2gCS/cd+tHoHccXVqHVrKVLMzq1B8tkYxhnzCw=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "k2zpnmuqha67vt6kpywpadk4umrs2tl6",
+       "name": "X",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "0NUnjIhUMXS+yg5Z7wyz1GPRZUlLPOY6tSH+hZnhP5E="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "3RZ7MNCO7f17wPRibw6O/6WZIlZp59sKTskhRJQKfMxzGluwESz7Ss0K3HjvnvTBQBCfDIvZrmQMEGP+PbUXCw=="
+     },
+     {
+      "key": "0NUnjIhUMXS+yg5Z7wyz1GPRZUlLPOY6tSH+hZnhP5E=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "jEgJTW7HjbxEzszo2YXkY9nMarGvzdTCa1CO2ftk54KM4s239hwGUiwiTcvTGCnSN3SJVU1wZ0h7sRsOFPMXDw=="
+     }
+    ],
+    "outs": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+      "gen": 0,
+      "known": [
+       "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "gUF7XBe80vhlGUCfdJUSGu7qEdleGDC3dVCVgnV2IF6Zff+RzEwm/bh0hLPTVlG1ywjeRrV7POhTlNVlGXe5CQ=="
+     }
+    ],
+    "same": []
+   },
+   "members": [
+    "fzbjfccsap3ncyvounjef6exfw72dh3f",
+    "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "one a removed device brings in later",
+   "self": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "dzp+XUeC/HKrWX8Y7yTYr8cY/zpvjLLcedYJuQrbOHl+nhlz3/j+QVtqe427pfFjq8Xy8MVixNIOJIQEQHDyAA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "jBmpXaLNMnYnoyvWh+lSoVepmtwuGxDQoBYw7A3bLgu0MMrYy7y2lm5sOmdaG0n8rJg2vYd8JjEp9RGjvH9OCw=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "BEHGnKneEiiIuVhZ7BFYOKzVmH140glsM9Wu/FHGvDAvHoct2gCS/cd+tHoHccXVqHVrKVLMzq1B8tkYxhnzCw=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "k2zpnmuqha67vt6kpywpadk4umrs2tl6",
+       "name": "X",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "0NUnjIhUMXS+yg5Z7wyz1GPRZUlLPOY6tSH+hZnhP5E="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "3RZ7MNCO7f17wPRibw6O/6WZIlZp59sKTskhRJQKfMxzGluwESz7Ss0K3HjvnvTBQBCfDIvZrmQMEGP+PbUXCw=="
+     },
+     {
+      "key": "0NUnjIhUMXS+yg5Z7wyz1GPRZUlLPOY6tSH+hZnhP5E=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "jEgJTW7HjbxEzszo2YXkY9nMarGvzdTCa1CO2ftk54KM4s239hwGUiwiTcvTGCnSN3SJVU1wZ0h7sRsOFPMXDw=="
+     }
+    ],
+    "outs": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+      "gen": 0,
+      "known": [
+       "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "gUF7XBe80vhlGUCfdJUSGu7qEdleGDC3dVCVgnV2IF6Zff+RzEwm/bh0hLPTVlG1ywjeRrV7POhTlNVlGXe5CQ=="
+     }
+    ],
+    "same": []
+   },
+   "members": [
+    "disn67rlcd2eu7ooqei35daxedf2rebd",
+    "fzbjfccsap3ncyvounjef6exfw72dh3f"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "two that removed each other",
+   "self": "disn67rlcd2eu7ooqei35daxedf2rebd",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "bntxdEWk2YILuHK2WsSbsf0jghBeNAK40fLw3iAXg6SIS7m8GaXYk9mVNU33R30mfyUG0SsOwgQtng0/dWdpCg=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "bSKFQMV4aFPyzH9hY5q31dzxnusa2TvUjpqhEsTnTt6RRdg93QkL4Oxc/czaf9kZj39+o8JJ89obBIlefqXmDQ=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "dzp+XUeC/HKrWX8Y7yTYr8cY/zpvjLLcedYJuQrbOHl+nhlz3/j+QVtqe427pfFjq8Xy8MVixNIOJIQEQHDyAA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "jBmpXaLNMnYnoyvWh+lSoVepmtwuGxDQoBYw7A3bLgu0MMrYy7y2lm5sOmdaG0n8rJg2vYd8JjEp9RGjvH9OCw=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "name": "D",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "2NO/El+p6u0XiZt1lzCm1QPlQe01UCNSQBzXVXNLzBFUH6A+zYK/pi16PuoZpvXDGO00T61bhoWaQ2L1hf3DAw=="
+     },
+     {
+      "key": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "4TKzFtP1W++N3p0WH7kA05s0+6ZOi1sTnMxUaNLLN7Wu6aK/1CwrlcKDDMxNzpUkZXsDgyORizQVjvbwrfOOCA=="
+     }
+    ],
+    "outs": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+      "gen": 0,
+      "known": [
+       "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "fC6N3NHjR7+B7RumMOMcfP/RIeKtm3mXzd7WZbtUXyoSAPM2cB8RSe00QtlwbPnVLgB7tstHCWaBgkw0AdpHDA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": "disn67rlcd2eu7ooqei35daxedf2rebd",
+      "gen": 0,
+      "known": [
+       "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "+SI0V0YwKKAklrJMPJIBQnSdLk3Bi2F3qhwLvosanUhlSA5W7MdSpkeo6mAK5GcjGHg2c2JZ/qQA2P6mUMIXAw=="
+     }
+    ],
+    "same": []
+   },
+   "members": [
+    "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+    "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+   ],
+   "selfOut": true,
+   "phones": []
+  },
+  {
+   "name": "two that removed each other",
+   "self": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "bntxdEWk2YILuHK2WsSbsf0jghBeNAK40fLw3iAXg6SIS7m8GaXYk9mVNU33R30mfyUG0SsOwgQtng0/dWdpCg=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "bSKFQMV4aFPyzH9hY5q31dzxnusa2TvUjpqhEsTnTt6RRdg93QkL4Oxc/czaf9kZj39+o8JJ89obBIlefqXmDQ=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "dzp+XUeC/HKrWX8Y7yTYr8cY/zpvjLLcedYJuQrbOHl+nhlz3/j+QVtqe427pfFjq8Xy8MVixNIOJIQEQHDyAA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "jBmpXaLNMnYnoyvWh+lSoVepmtwuGxDQoBYw7A3bLgu0MMrYy7y2lm5sOmdaG0n8rJg2vYd8JjEp9RGjvH9OCw=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "name": "D",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "2NO/El+p6u0XiZt1lzCm1QPlQe01UCNSQBzXVXNLzBFUH6A+zYK/pi16PuoZpvXDGO00T61bhoWaQ2L1hf3DAw=="
+     },
+     {
+      "key": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "4TKzFtP1W++N3p0WH7kA05s0+6ZOi1sTnMxUaNLLN7Wu6aK/1CwrlcKDDMxNzpUkZXsDgyORizQVjvbwrfOOCA=="
+     }
+    ],
+    "outs": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+      "gen": 0,
+      "known": [
+       "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "fC6N3NHjR7+B7RumMOMcfP/RIeKtm3mXzd7WZbtUXyoSAPM2cB8RSe00QtlwbPnVLgB7tstHCWaBgkw0AdpHDA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": "disn67rlcd2eu7ooqei35daxedf2rebd",
+      "gen": 0,
+      "known": [
+       "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "+SI0V0YwKKAklrJMPJIBQnSdLk3Bi2F3qhwLvosanUhlSA5W7MdSpkeo6mAK5GcjGHg2c2JZ/qQA2P6mUMIXAw=="
+     }
+    ],
+    "same": []
+   },
+   "members": [
+    "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+    "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+   ],
+   "selfOut": true,
+   "phones": []
+  },
+  {
+   "name": "two that removed each other",
+   "self": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "bntxdEWk2YILuHK2WsSbsf0jghBeNAK40fLw3iAXg6SIS7m8GaXYk9mVNU33R30mfyUG0SsOwgQtng0/dWdpCg=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "bSKFQMV4aFPyzH9hY5q31dzxnusa2TvUjpqhEsTnTt6RRdg93QkL4Oxc/czaf9kZj39+o8JJ89obBIlefqXmDQ=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "dzp+XUeC/HKrWX8Y7yTYr8cY/zpvjLLcedYJuQrbOHl+nhlz3/j+QVtqe427pfFjq8Xy8MVixNIOJIQEQHDyAA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "jBmpXaLNMnYnoyvWh+lSoVepmtwuGxDQoBYw7A3bLgu0MMrYy7y2lm5sOmdaG0n8rJg2vYd8JjEp9RGjvH9OCw=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "name": "D",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "2NO/El+p6u0XiZt1lzCm1QPlQe01UCNSQBzXVXNLzBFUH6A+zYK/pi16PuoZpvXDGO00T61bhoWaQ2L1hf3DAw=="
+     },
+     {
+      "key": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "4TKzFtP1W++N3p0WH7kA05s0+6ZOi1sTnMxUaNLLN7Wu6aK/1CwrlcKDDMxNzpUkZXsDgyORizQVjvbwrfOOCA=="
+     }
+    ],
+    "outs": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+      "gen": 0,
+      "known": [
+       "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "fC6N3NHjR7+B7RumMOMcfP/RIeKtm3mXzd7WZbtUXyoSAPM2cB8RSe00QtlwbPnVLgB7tstHCWaBgkw0AdpHDA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": "disn67rlcd2eu7ooqei35daxedf2rebd",
+      "gen": 0,
+      "known": [
+       "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "+SI0V0YwKKAklrJMPJIBQnSdLk3Bi2F3qhwLvosanUhlSA5W7MdSpkeo6mAK5GcjGHg2c2JZ/qQA2P6mUMIXAw=="
+     }
+    ],
+    "same": []
+   },
+   "members": [
+    "fiufr2fkxmjzi67yt5sqtytqiyngxfkl"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "two that removed each other",
+   "self": "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "bntxdEWk2YILuHK2WsSbsf0jghBeNAK40fLw3iAXg6SIS7m8GaXYk9mVNU33R30mfyUG0SsOwgQtng0/dWdpCg=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "bSKFQMV4aFPyzH9hY5q31dzxnusa2TvUjpqhEsTnTt6RRdg93QkL4Oxc/czaf9kZj39+o8JJ89obBIlefqXmDQ=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "dzp+XUeC/HKrWX8Y7yTYr8cY/zpvjLLcedYJuQrbOHl+nhlz3/j+QVtqe427pfFjq8Xy8MVixNIOJIQEQHDyAA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "jBmpXaLNMnYnoyvWh+lSoVepmtwuGxDQoBYw7A3bLgu0MMrYy7y2lm5sOmdaG0n8rJg2vYd8JjEp9RGjvH9OCw=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "name": "D",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "2NO/El+p6u0XiZt1lzCm1QPlQe01UCNSQBzXVXNLzBFUH6A+zYK/pi16PuoZpvXDGO00T61bhoWaQ2L1hf3DAw=="
+     },
+     {
+      "key": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "4TKzFtP1W++N3p0WH7kA05s0+6ZOi1sTnMxUaNLLN7Wu6aK/1CwrlcKDDMxNzpUkZXsDgyORizQVjvbwrfOOCA=="
+     }
+    ],
+    "outs": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+      "gen": 0,
+      "known": [
+       "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "fC6N3NHjR7+B7RumMOMcfP/RIeKtm3mXzd7WZbtUXyoSAPM2cB8RSe00QtlwbPnVLgB7tstHCWaBgkw0AdpHDA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": "disn67rlcd2eu7ooqei35daxedf2rebd",
+      "gen": 0,
+      "known": [
+       "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "+SI0V0YwKKAklrJMPJIBQnSdLk3Bi2F3qhwLvosanUhlSA5W7MdSpkeo6mAK5GcjGHg2c2JZ/qQA2P6mUMIXAw=="
+     }
+    ],
+    "same": []
+   },
+   "members": [
+    "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "one that left",
+   "self": "disn67rlcd2eu7ooqei35daxedf2rebd",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "dzp+XUeC/HKrWX8Y7yTYr8cY/zpvjLLcedYJuQrbOHl+nhlz3/j+QVtqe427pfFjq8Xy8MVixNIOJIQEQHDyAA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "jBmpXaLNMnYnoyvWh+lSoVepmtwuGxDQoBYw7A3bLgu0MMrYy7y2lm5sOmdaG0n8rJg2vYd8JjEp9RGjvH9OCw=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "BEHGnKneEiiIuVhZ7BFYOKzVmH140glsM9Wu/FHGvDAvHoct2gCS/cd+tHoHccXVqHVrKVLMzq1B8tkYxhnzCw=="
+     }
+    ],
+    "outs": [
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+      "gen": 0,
+      "known": [
+       "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "zYVKkFGLsNUC+tYwQ2lat3rHKfVao92EHmoY7FZ4dr93ko073WXpjkVw1e0I8PTW5f1VZ160VvSe12ahwKgVBw=="
+     }
+    ],
+    "same": []
+   },
+   "members": [
+    "fzbjfccsap3ncyvounjef6exfw72dh3f",
+    "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "one that left",
+   "self": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "dzp+XUeC/HKrWX8Y7yTYr8cY/zpvjLLcedYJuQrbOHl+nhlz3/j+QVtqe427pfFjq8Xy8MVixNIOJIQEQHDyAA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "jBmpXaLNMnYnoyvWh+lSoVepmtwuGxDQoBYw7A3bLgu0MMrYy7y2lm5sOmdaG0n8rJg2vYd8JjEp9RGjvH9OCw=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "BEHGnKneEiiIuVhZ7BFYOKzVmH140glsM9Wu/FHGvDAvHoct2gCS/cd+tHoHccXVqHVrKVLMzq1B8tkYxhnzCw=="
+     }
+    ],
+    "outs": [
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+      "gen": 0,
+      "known": [
+       "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "zYVKkFGLsNUC+tYwQ2lat3rHKfVao92EHmoY7FZ4dr93ko073WXpjkVw1e0I8PTW5f1VZ160VvSe12ahwKgVBw=="
+     }
+    ],
+    "same": []
+   },
+   "members": [
+    "disn67rlcd2eu7ooqei35daxedf2rebd",
+    "fzbjfccsap3ncyvounjef6exfw72dh3f",
+    "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+   ],
+   "selfOut": true,
+   "phones": []
+  },
+  {
+   "name": "one that left",
+   "self": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "dzp+XUeC/HKrWX8Y7yTYr8cY/zpvjLLcedYJuQrbOHl+nhlz3/j+QVtqe427pfFjq8Xy8MVixNIOJIQEQHDyAA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "jBmpXaLNMnYnoyvWh+lSoVepmtwuGxDQoBYw7A3bLgu0MMrYy7y2lm5sOmdaG0n8rJg2vYd8JjEp9RGjvH9OCw=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "BEHGnKneEiiIuVhZ7BFYOKzVmH140glsM9Wu/FHGvDAvHoct2gCS/cd+tHoHccXVqHVrKVLMzq1B8tkYxhnzCw=="
+     }
+    ],
+    "outs": [
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+      "gen": 0,
+      "known": [
+       "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "zYVKkFGLsNUC+tYwQ2lat3rHKfVao92EHmoY7FZ4dr93ko073WXpjkVw1e0I8PTW5f1VZ160VvSe12ahwKgVBw=="
+     }
+    ],
+    "same": []
+   },
+   "members": [
+    "disn67rlcd2eu7ooqei35daxedf2rebd",
+    "fzbjfccsap3ncyvounjef6exfw72dh3f"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "one paired again after a removal",
+   "self": "disn67rlcd2eu7ooqei35daxedf2rebd",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "bntxdEWk2YILuHK2WsSbsf0jghBeNAK40fLw3iAXg6SIS7m8GaXYk9mVNU33R30mfyUG0SsOwgQtng0/dWdpCg=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "bSKFQMV4aFPyzH9hY5q31dzxnusa2TvUjpqhEsTnTt6RRdg93QkL4Oxc/czaf9kZj39+o8JJ89obBIlefqXmDQ=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "dzp+XUeC/HKrWX8Y7yTYr8cY/zpvjLLcedYJuQrbOHl+nhlz3/j+QVtqe427pfFjq8Xy8MVixNIOJIQEQHDyAA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 1,
+      "rev": 0,
+      "sig": "+IggAjic4W6GSWecix0AF8Zu6KOVwircSNa59Wttm9yqfLGbyjxcEqp7TC0tUY3pLSg4mEtIeUz6afgsdxeUCA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "name": "D",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "2NO/El+p6u0XiZt1lzCm1QPlQe01UCNSQBzXVXNLzBFUH6A+zYK/pi16PuoZpvXDGO00T61bhoWaQ2L1hf3DAw=="
+     },
+     {
+      "key": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "4TKzFtP1W++N3p0WH7kA05s0+6ZOi1sTnMxUaNLLN7Wu6aK/1CwrlcKDDMxNzpUkZXsDgyORizQVjvbwrfOOCA=="
+     }
+    ],
+    "outs": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+      "gen": 0,
+      "known": [
+       "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "fC6N3NHjR7+B7RumMOMcfP/RIeKtm3mXzd7WZbtUXyoSAPM2cB8RSe00QtlwbPnVLgB7tstHCWaBgkw0AdpHDA=="
+     }
+    ],
+    "same": []
+   },
+   "members": [
+    "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+    "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+    "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "one paired again after a removal",
+   "self": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "bntxdEWk2YILuHK2WsSbsf0jghBeNAK40fLw3iAXg6SIS7m8GaXYk9mVNU33R30mfyUG0SsOwgQtng0/dWdpCg=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "bSKFQMV4aFPyzH9hY5q31dzxnusa2TvUjpqhEsTnTt6RRdg93QkL4Oxc/czaf9kZj39+o8JJ89obBIlefqXmDQ=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "dzp+XUeC/HKrWX8Y7yTYr8cY/zpvjLLcedYJuQrbOHl+nhlz3/j+QVtqe427pfFjq8Xy8MVixNIOJIQEQHDyAA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 1,
+      "rev": 0,
+      "sig": "+IggAjic4W6GSWecix0AF8Zu6KOVwircSNa59Wttm9yqfLGbyjxcEqp7TC0tUY3pLSg4mEtIeUz6afgsdxeUCA=="
+     },
+     {
+      "key": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM=",
+      "stay": 0,
+      "device": {
+       "id": "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "name": "D",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "2NO/El+p6u0XiZt1lzCm1QPlQe01UCNSQBzXVXNLzBFUH6A+zYK/pi16PuoZpvXDGO00T61bhoWaQ2L1hf3DAw=="
+     },
+     {
+      "key": "QXjbVV5dSc+PoQcF1EHRss7uICZ+FCXUTZNy1S3wFyQ=",
+      "stay": 0,
+      "device": {
+       "id": "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn",
+       "name": "C",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "DGkZb4PvrBdDzna0kz+6BjR8Ipd5i++WdcNLFBUZQcM="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "4TKzFtP1W++N3p0WH7kA05s0+6ZOi1sTnMxUaNLLN7Wu6aK/1CwrlcKDDMxNzpUkZXsDgyORizQVjvbwrfOOCA=="
+     }
+    ],
+    "outs": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+      "gen": 0,
+      "known": [
+       "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "fiufr2fkxmjzi67yt5sqtytqiyngxfkl",
+       "m5ldwbcxapnjv7ugkgfvkhk2252dhrtn"
+      ],
+      "heard": [],
+      "sig": "fC6N3NHjR7+B7RumMOMcfP/RIeKtm3mXzd7WZbtUXyoSAPM2cB8RSe00QtlwbPnVLgB7tstHCWaBgkw0AdpHDA=="
+     }
+    ],
+    "same": []
+   },
+   "members": [
+    "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+    "disn67rlcd2eu7ooqei35daxedf2rebd",
+    "fiufr2fkxmjzi67yt5sqtytqiyngxfkl"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "a phone's latest name",
+   "self": "disn67rlcd2eu7ooqei35daxedf2rebd",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "2ath2lalgMXV2T0KLfDQy4v8XfZ5oTQBQrbNTASMG07jgYG5n9NDUoLCUQQKTviFa6GPMOQpFxvnYI7fiFzDDg=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Pocket",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 1,
+      "sig": "0TP8skFsQWHaAU6TLpkTAT7R5jjTvVOpQAksjdtpRGGzdzaujNWjQjA2bFURH67mk5HJToR513CXCoUye18dAw=="
+     }
+    ],
+    "outs": [],
+    "same": []
+   },
+   "members": [
+    "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+    "fzbjfccsap3ncyvounjef6exfw72dh3f"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "a phone's latest name",
+   "self": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "2ath2lalgMXV2T0KLfDQy4v8XfZ5oTQBQrbNTASMG07jgYG5n9NDUoLCUQQKTviFa6GPMOQpFxvnYI7fiFzDDg=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Pocket",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 1,
+      "sig": "0TP8skFsQWHaAU6TLpkTAT7R5jjTvVOpQAksjdtpRGGzdzaujNWjQjA2bFURH67mk5HJToR513CXCoUye18dAw=="
+     }
+    ],
+    "outs": [],
+    "same": []
+   },
+   "members": [
+    "disn67rlcd2eu7ooqei35daxedf2rebd",
+    "fzbjfccsap3ncyvounjef6exfw72dh3f"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "one phone with two keys",
+   "self": "disn67rlcd2eu7ooqei35daxedf2rebd",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "2ath2lalgMXV2T0KLfDQy4v8XfZ5oTQBQrbNTASMG07jgYG5n9NDUoLCUQQKTviFa6GPMOQpFxvnYI7fiFzDDg=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "ltsbxn74gf4qxnpmg3jzuxiqhneczuhi",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "UCPfMY7hberryZyEnxQtPEsWwo3nzgKDiJ9nC2JVunA="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "IDXns1wnUEpny8cRulClfPgZG4rKnK4x1NdTRbYyLfMRm0mUg5G9d3+kntYMHJWFBcsT0MlcRmeJYZa7915MCg=="
+     }
+    ],
+    "outs": [],
+    "same": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "phones": [
+       {
+        "device": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+        "gen": 0
+       },
+       {
+        "device": "ltsbxn74gf4qxnpmg3jzuxiqhneczuhi",
+        "gen": 0
+       }
+      ],
+      "sig": "eZrTSY9ob/gffj+NAfYGLoZ2bO9DBa5Ld65nlbI9GShcgZ3TzgoxHBtF2d2txp9b+bI+fQLWe6DS8CInzGbbBA=="
+     }
+    ]
+   },
+   "members": [
+    "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+    "fzbjfccsap3ncyvounjef6exfw72dh3f",
+    "ltsbxn74gf4qxnpmg3jzuxiqhneczuhi"
+   ],
+   "selfOut": false,
+   "phones": [
+    [
+     "fzbjfccsap3ncyvounjef6exfw72dh3f",
+     "ltsbxn74gf4qxnpmg3jzuxiqhneczuhi"
+    ]
+   ]
+  },
+  {
+   "name": "one phone with two keys",
+   "self": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "2ath2lalgMXV2T0KLfDQy4v8XfZ5oTQBQrbNTASMG07jgYG5n9NDUoLCUQQKTviFa6GPMOQpFxvnYI7fiFzDDg=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "ltsbxn74gf4qxnpmg3jzuxiqhneczuhi",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "UCPfMY7hberryZyEnxQtPEsWwo3nzgKDiJ9nC2JVunA="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "IDXns1wnUEpny8cRulClfPgZG4rKnK4x1NdTRbYyLfMRm0mUg5G9d3+kntYMHJWFBcsT0MlcRmeJYZa7915MCg=="
+     }
+    ],
+    "outs": [],
+    "same": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "phones": [
+       {
+        "device": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+        "gen": 0
+       },
+       {
+        "device": "ltsbxn74gf4qxnpmg3jzuxiqhneczuhi",
+        "gen": 0
+       }
+      ],
+      "sig": "eZrTSY9ob/gffj+NAfYGLoZ2bO9DBa5Ld65nlbI9GShcgZ3TzgoxHBtF2d2txp9b+bI+fQLWe6DS8CInzGbbBA=="
+     }
+    ]
+   },
+   "members": [
+    "disn67rlcd2eu7ooqei35daxedf2rebd",
+    "fzbjfccsap3ncyvounjef6exfw72dh3f",
+    "ltsbxn74gf4qxnpmg3jzuxiqhneczuhi"
+   ],
+   "selfOut": false,
+   "phones": [
+    [
+     "fzbjfccsap3ncyvounjef6exfw72dh3f",
+     "ltsbxn74gf4qxnpmg3jzuxiqhneczuhi"
+    ]
+   ]
+  },
+  {
+   "name": "one of its keys removed",
+   "self": "disn67rlcd2eu7ooqei35daxedf2rebd",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "2ath2lalgMXV2T0KLfDQy4v8XfZ5oTQBQrbNTASMG07jgYG5n9NDUoLCUQQKTviFa6GPMOQpFxvnYI7fiFzDDg=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "ltsbxn74gf4qxnpmg3jzuxiqhneczuhi",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "UCPfMY7hberryZyEnxQtPEsWwo3nzgKDiJ9nC2JVunA="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "IDXns1wnUEpny8cRulClfPgZG4rKnK4x1NdTRbYyLfMRm0mUg5G9d3+kntYMHJWFBcsT0MlcRmeJYZa7915MCg=="
+     }
+    ],
+    "outs": [
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+      "gen": 0,
+      "known": [
+       "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "ltsbxn74gf4qxnpmg3jzuxiqhneczuhi"
+      ],
+      "heard": [],
+      "sig": "2hB1go2us0mDjWF0CuCjAuckGgdWmMRq1ERZfErm3jwknI6n3RiFHzCAz7pCXIKjEeLcSmk6Cg+PB5m9wS7oAA=="
+     }
+    ],
+    "same": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "phones": [
+       {
+        "device": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+        "gen": 0
+       },
+       {
+        "device": "ltsbxn74gf4qxnpmg3jzuxiqhneczuhi",
+        "gen": 0
+       }
+      ],
+      "sig": "eZrTSY9ob/gffj+NAfYGLoZ2bO9DBa5Ld65nlbI9GShcgZ3TzgoxHBtF2d2txp9b+bI+fQLWe6DS8CInzGbbBA=="
+     }
+    ]
+   },
+   "members": [
+    "4m3ufs433fcaeusnp7nuhjfridjekyq6"
+   ],
+   "selfOut": false,
+   "phones": []
+  },
+  {
+   "name": "one of its keys removed",
+   "self": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+   "set": {
+    "ins": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "name": "B",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "/XIveCLAs0si3EwzYXNuh1zM2rwfGY3GKMJemFEjYAmz3m7lX3R+78c6LenNEdCUiaFJBkA+LX3UtFd5ohymBA=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "name": "A",
+       "kind": "desktop",
+       "runsCore": true,
+       "publicKey": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "tdYyQa80EEHvih3bAR7EZfey+jucgD5NSQLy+/Rd8FjtVM001voZspMS8kJ6PuqvfvrFvA3SrCYXV1jell91AQ=="
+     },
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "device": {
+       "id": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "iW6y0uv5/6ChgUlhvwSgiUU7qqHL2ERaDOxHzlfqsx0="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "2ath2lalgMXV2T0KLfDQy4v8XfZ5oTQBQrbNTASMG07jgYG5n9NDUoLCUQQKTviFa6GPMOQpFxvnYI7fiFzDDg=="
+     },
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": {
+       "id": "ltsbxn74gf4qxnpmg3jzuxiqhneczuhi",
+       "name": "Phone",
+       "kind": "phone",
+       "runsCore": false,
+       "publicKey": "UCPfMY7hberryZyEnxQtPEsWwo3nzgKDiJ9nC2JVunA="
+      },
+      "gen": 0,
+      "rev": 0,
+      "sig": "IDXns1wnUEpny8cRulClfPgZG4rKnK4x1NdTRbYyLfMRm0mUg5G9d3+kntYMHJWFBcsT0MlcRmeJYZa7915MCg=="
+     }
+    ],
+    "outs": [
+     {
+      "key": "sGjk2qj7TlyJU6hrlIlQIyrZOrl0mb0ke55tKUzaD40=",
+      "stay": 0,
+      "device": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+      "gen": 0,
+      "known": [
+       "4m3ufs433fcaeusnp7nuhjfridjekyq6",
+       "disn67rlcd2eu7ooqei35daxedf2rebd",
+       "ltsbxn74gf4qxnpmg3jzuxiqhneczuhi"
+      ],
+      "heard": [],
+      "sig": "2hB1go2us0mDjWF0CuCjAuckGgdWmMRq1ERZfErm3jwknI6n3RiFHzCAz7pCXIKjEeLcSmk6Cg+PB5m9wS7oAA=="
+     }
+    ],
+    "same": [
+     {
+      "key": "6Lw05uWqVdlv+u0e5NAY2FuSY+7mtJniNimzYUl1Co0=",
+      "stay": 0,
+      "phones": [
+       {
+        "device": "fzbjfccsap3ncyvounjef6exfw72dh3f",
+        "gen": 0
+       },
+       {
+        "device": "ltsbxn74gf4qxnpmg3jzuxiqhneczuhi",
+        "gen": 0
+       }
+      ],
+      "sig": "eZrTSY9ob/gffj+NAfYGLoZ2bO9DBa5Ld65nlbI9GShcgZ3TzgoxHBtF2d2txp9b+bI+fQLWe6DS8CInzGbbBA=="
+     }
+    ]
+   },
+   "members": [
+    "disn67rlcd2eu7ooqei35daxedf2rebd"
+   ],
+   "selfOut": false,
+   "phones": []
+  }
+ ]
+}

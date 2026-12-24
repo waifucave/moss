@@ -294,6 +294,10 @@
                 "isMain": {
                   "type": "boolean"
                 },
+                "isCaller": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "addedAt": {
                   "type": "integer",
                   "minimum": 0,
@@ -541,6 +545,10 @@
                 "isMain": {
                   "type": "boolean"
                 },
+                "isCaller": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "addedAt": {
                   "type": "integer",
                   "minimum": 0,
@@ -731,10 +739,83 @@
               ],
               "additionalProperties": false
             }
+          },
+          "statements": {
+            "type": "object",
+            "properties": {
+              "ins": {
+                "maxItems": 1024,
+                "type": "array",
+                "items": {}
+              },
+              "outs": {
+                "maxItems": 1024,
+                "type": "array",
+                "items": {}
+              },
+              "same": {
+                "maxItems": 1024,
+                "type": "array",
+                "items": {}
+              }
+            },
+            "required": [
+              "ins",
+              "outs",
+              "same"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
-          "environments"
+          "environments",
+          "statements"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "device.samePhone": {
+      "doc": "A paired phone says that another of its keys here is its own too (`sig`: that key's, over this environment and both ids): one device in every list, removed and left as one. It lets no key in and gives none anything.",
+      "owner": "H",
+      "direction": "to-daemon",
+      "roles": [
+        "remote"
+      ],
+      "userOnly": true,
+      "change": "core",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "publicKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+          },
+          "sig": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "pattern": "^[A-Za-z0-9+/]+={0,2}$"
+          }
+        },
+        "required": [
+          "publicKey",
+          "sig"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
         ],
         "additionalProperties": false
       }
@@ -4263,6 +4344,10 @@
               },
               "isMain": {
                 "type": "boolean"
+              },
+              "isCaller": {
+                "type": "boolean",
+                "const": true
               },
               "addedAt": {
                 "type": "integer",

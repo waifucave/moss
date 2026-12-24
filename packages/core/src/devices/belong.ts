@@ -1,13 +1,16 @@
 // The person's devices as ONE group (spec §8.1): what each device signs about who belongs, and the one reading of it.
 //
 // Every computer keeps the same set of signed statements and passes it to the others over their links
-// (links/one-group.ts). There are two kinds, each signed with the signer's own link key:
+// (links/one-group.ts), each signed with the signer's own link key. Two say who belongs:
 //
 // * **In** ("this device belongs"): signed by a computer when the person confirmed a pairing on it, about the device it
 //   paired with (for two computers, by each about the other). It holds the device's whole record: its key, its kind, its
 //   name, and for a phone the key it answers cards with, so every member checks that phone's answers itself.
 // * **Out** ("this device is out"): signed by the computer where the person removed it, or by the device that leaves. It
 //   says which members its signer knows to belong (`known`) and which outs it had already heard (`heard`).
+//
+// And a third that lets nobody in and takes nobody out: **same** ("these keys are one phone"), signed by a computer when a phone said
+// so itself with both keys (`samePhoneBytes`). The keys are only shown as one device, and go together: one of them out, all of them out.
 //
 // How a set is read (`readGroup`), the same on every member whatever order the statements came in:
 //
@@ -33,6 +36,8 @@ export const MAX_GEN = 1_000_000;
 /** The most statements one set may hold, and the most devices one statement may name. */
 export const MAX_STATEMENTS = 1024;
 export const MAX_NAMED = 128;
+/** The most keys one phone may say are its own. */
+export const MAX_SAME = 16;
 
 /** A device's record as an in holds it: what a member needs to know it, and nothing of any one member's own. */
 export type BelongRecord = Pick<DeviceRecord, "id" | "name" | "kind" | "runsCore" | "publicKey" | "os" | "computer" | "hasDisplay" | "app" | "phoneParent" | "answerKey">;
@@ -61,9 +66,15 @@ export interface OutStatement extends Signed {
   heard: { device: string; gen: number }[];
 }
 
+export interface SameStatement extends Signed {
+  /** The phone's keys, each in the stay it was in: a key paired again later is not in it until the phone says so again. */
+  phones: { device: string; gen: number }[];
+}
+
 export interface GroupSet {
   ins: InStatement[];
   outs: OutStatement[];
+  same?: SameStatement[];
 }
 
 /** The id of the device whose link key this is (`deviceIdFor`, without its wait). */
@@ -94,6 +105,12 @@ function recordParts(d: BelongRecord): unknown[] {
 const inBytes = (s: Omit<InStatement, "sig">): Uint8Array => encode(["moss/group-in/1", s.key, s.stay, s.gen, s.rev, recordParts(s.device)]);
 const outBytes = (s: Omit<OutStatement, "sig">): Uint8Array => encode(["moss/group-out/1", s.key, s.stay, s.device, s.gen, s.known, s.heard.map((h) => [h.device, h.gen])]);
 
+const sameBytes = (s: Omit<SameStatement, "sig">): Uint8Array => encode(["moss/group-same/1", s.key, s.stay, s.phones.map((p) => [p.device, p.gen])]);
+
+/** What a phone signs with its key `other` to say, to the environment `to` and over the link it proved with its key `caller`, that both
+ *  are its own (`device.samePhone`). All three are device ids. */
+export const samePhoneBytes = (to: string, caller: string, other: string): Uint8Array => encode(["moss/same-phone/1", to, caller, other]);
+
 /** What of a registry's record an in says. A computer's answer keys are left out: it sends them itself, over its own
  *  link, with their own proofs. */
 export function belongRecordOf(d: DeviceRecord): BelongRecord {
@@ -119,6 +136,11 @@ export function signOut(key: DeviceKey, stay: number, device: string, gen: numbe
     heard: heard.map((h) => ({ device: h.device, gen: h.gen })).sort((a, b) => (a.device < b.device ? -1 : a.device > b.device ? 1 : a.gen - b.gen)),
   };
   return { ...s, sig: toBase64(key.sign(outBytes(s))) };
+}
+
+export function signSame(key: DeviceKey, stay: number, phones: readonly { device: string; gen: number }[]): SameStatement {
+  const s = { key: key.publicKeyBase64, stay, phones: phones.map((p) => ({ device: p.device, gen: p.gen })).sort((a, b) => (a.device < b.device ? -1 : a.device > b.device ? 1 : a.gen - b.gen)) };
+  return { ...s, sig: toBase64(key.sign(sameBytes(s))) };
 }
 
 const isGen = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && n <= MAX_GEN;
@@ -181,10 +203,19 @@ export function readOut(v: unknown): OutStatement | undefined {
   return signedBy(out, outBytes(out)) ? out : undefined;
 }
 
+/** A same as it came from another device: its shape and its signature checked, or undefined. */
+export function readSame(v: unknown): SameStatement | undefined {
+  const s = v as Partial<SameStatement> | null;
+  if (typeof s !== "object" || s === null || !text(s.key) || !text(s.sig) || !isGen(s.stay)) return undefined;
+  if (!Array.isArray(s.phones) || s.phones.length < 2 || s.phones.length > MAX_SAME || !s.phones.every((p) => typeof p === "object" && p !== null && isId(p.device) && isGen(p.gen))) return undefined;
+  const out: SameStatement = { key: s.key, stay: s.stay, phones: s.phones.map((p) => ({ device: p.device, gen: p.gen })), sig: s.sig };
+  return signedBy(out, sameBytes(out)) ? out : undefined;
+}
+
 /** Adds to `set` what `more` holds and it doesn't, each statement checked; whether anything was new. Of one signer's ins about
  *  one device only the latest stay and name are kept. */
 export function mergeSets(set: GroupSet, more: unknown): boolean {
-  const m = more as Partial<Record<"ins" | "outs", unknown>> | null;
+  const m = more as Partial<Record<"ins" | "outs" | "same", unknown>> | null;
   if (typeof m !== "object" || m === null || !Array.isArray(m.ins) || !Array.isArray(m.outs)) return false;
   let changed = false;
   const haveIn = new Set(set.ins.map((s) => s.sig));
@@ -200,6 +231,12 @@ export function mergeSets(set: GroupSet, more: unknown): boolean {
     if (typeof sig !== "string" || haveOut.has(sig) || set.outs.length >= MAX_STATEMENTS) continue;
     const s = readOut(v);
     if (s) { set.outs.push(s); haveOut.add(s.sig); changed = true; }
+  }
+  for (const v of Array.isArray(m.same) ? m.same.slice(0, MAX_STATEMENTS) : []) {
+    const sig = (v as { sig?: unknown } | null)?.sig;
+    if (typeof sig !== "string" || (set.same?.length ?? 0) >= MAX_STATEMENTS || set.same?.some((x) => x.sig === sig)) continue;
+    const s = readSame(v);
+    if (s) { (set.same ??= []).push(s); changed = true; }
   }
   return changed;
 }
@@ -228,6 +265,21 @@ export interface GroupReading {
   outs: OutStatement[];
   /** Devices out, with the last stay that ended. */
   gone: Map<string, number>;
+  /** Which of its stays each member is in. */
+  stays: Map<string, number>;
+  /** The members that are one phone, by its own word: the ids of each, sorted. */
+  phones: string[][];
+}
+
+/** Ends, in `gone`, every stay a same names together with one that has ended. */
+function endTogether(gone: Map<string, number>, same: readonly SameStatement[]): void {
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const s of same) {
+      if (!s.phones.some((p) => (gone.get(p.device) ?? -1) >= p.gen)) continue;
+      for (const p of s.phones) if ((gone.get(p.device) ?? -1) < p.gen) { gone.set(p.device, p.gen); grew = true; }
+    }
+  }
 }
 
 const at = (device: string, gen: number): string => `${device}@${gen}`;
@@ -285,6 +337,15 @@ export function readGroup(set: GroupSet, self: string, also: ReadonlySet<string>
     return { outs: kept, every: kept.some((r) => kept.some((q) => by(q) !== by(r) && !q.known.includes(by(r)))) };
   };
 
+  /** Whether what `who` signed in its stay counts for `devices` once it is out: whoever removed it knew them to belong (one that
+   *  left by itself said so itself). */
+  const stands = (who: string, stay: number, devices: readonly string[], counted: readonly OutStatement[]): boolean => {
+    if (!everyone.has(at(who, stay))) return false;
+    const says = speakFor(who, stay, counted);
+    const names = (o: OutStatement): boolean => devices.every((d) => o.known.includes(d));
+    return says.every ? says.outs.length > 0 && says.outs.every(names) : says.outs.some(names);
+  };
+
   const living = (counted: readonly OutStatement[]): Set<string> => {
     const live = new Set<string>();
     for (let grew = true; grew;) {
@@ -294,15 +355,7 @@ export function readGroup(set: GroupSet, self: string, also: ReadonlySet<string>
         if (live.has(node) || ended(s.device.id, s.gen, counted)) continue;
         const who = by(s);
         if (!coreOf(who)) continue;
-        let good = root(who) || live.has(at(who, s.stay));
-        if (!good && everyone.has(at(who, s.stay))) {
-          // Its signer is out: this in counts only for a device that whoever removed the signer knew to belong (one that
-          // left by itself said so itself).
-          const says = speakFor(who, s.stay, counted);
-          const names = (o: OutStatement): boolean => o.known.includes(s.device.id);
-          good = says.every ? says.outs.length > 0 && says.outs.every(names) : says.outs.some(names);
-        }
-        if (!good) continue;
+        if (!root(who) && !live.has(at(who, s.stay)) && !stands(who, s.stay, [s.device.id], counted)) continue;
         live.add(node);
         grew = true;
       }
@@ -357,20 +410,49 @@ export function readGroup(set: GroupSet, self: string, also: ReadonlySet<string>
     const hadOwn = had !== undefined && (root(by(had)) || live.has(at(by(had), had.stay)));
     if (had === undefined || (own && !hadOwn) || (own === hadOwn && (s.gen > had.gen || (s.gen === had.gen && (s.rev > had.rev || (s.rev === had.rev && s.sig < had.sig)))))) best.set(s.device.id, s);
   }
-  for (const [id, s] of best) members.set(id, s.device);
-  // A phone's second app goes with its first.
-  for (const [id, d] of [...members]) if (d.phoneParent !== undefined && counted.some((o) => o.device === d.phoneParent) && !members.has(d.phoneParent)) members.delete(id);
+  const stays = new Map<string, number>();
+  for (const [id, s] of best) { members.set(id, s.device); stays.set(id, s.gen); }
   const gone = new Map<string, number>();
   for (const o of counted) gone.set(o.device, Math.max(gone.get(o.device) ?? 0, o.gen));
+  const same = (set.same ?? []).filter((s) => {
+    const who = by(s);
+    return coreOf(who) && (root(who) || live.has(at(who, s.stay)) || stands(who, s.stay, s.phones.map((p) => p.device), counted));
+  });
+  // One of a phone's keys out, all of them out; and its second app goes with its first.
+  for (let grew = true; grew;) {
+    grew = false;
+    endTogether(gone, same);
+    for (const [id, d] of [...members]) {
+      if ((gone.get(id) ?? -1) < stays.get(id)! && !(d.phoneParent !== undefined && gone.has(d.phoneParent) && !members.has(d.phoneParent))) continue;
+      members.delete(id);
+      gone.set(id, Math.max(gone.get(id) ?? 0, stays.get(id)!));
+      stays.delete(id);
+      grew = true;
+    }
+  }
+  const phones: string[][] = [];
+  for (const s of same) {
+    const now = s.phones.filter((p) => members.get(p.device)?.kind === "phone" && stays.get(p.device) === p.gen).map((p) => p.device);
+    if (now.length < 2) continue;
+    const joined = phones.filter((row) => row.some((id) => now.includes(id)));
+    for (const row of joined) phones.splice(phones.indexOf(row), 1);
+    phones.push([...new Set([...now, ...joined.flat()])].sort());
+  }
+  phones.sort((a, b) => (a[0]! < b[0]! ? -1 : 1));
   const mine = Math.max(-1, ...set.ins.filter((s) => s.device.id === self && everyone.has(at(self, s.gen))).map((s) => s.gen));
   const selfGone = gone.get(self);
-  return { members, selfOut: selfGone !== undefined && selfGone >= Math.max(0, mine), outs: counted, gone };
+  return { members, selfOut: selfGone !== undefined && selfGone >= Math.max(0, mine), outs: counted, gone, stays, phones };
 }
 
 /** The number of the stay a device is in, or would be in: the highest any in or out names for it, and one more when that
  *  stay has ended (a new pairing opens the next). */
 export function stayOf(set: GroupSet, device: string): { now: number; next: number } {
   const ins = Math.max(-1, ...set.ins.filter((s) => s.device.id === device).map((s) => s.gen));
-  const outs = Math.max(-1, ...set.outs.filter((o) => o.device === device).map((o) => o.gen));
+  const gone = new Map<string, number>();
+  for (const o of set.outs) gone.set(o.device, Math.max(gone.get(o.device) ?? 0, o.gen));
+  // What went with another key of its phone, or with its first app, counts as ended too: a higher number than needed harms nothing.
+  endTogether(gone, set.same ?? []);
+  const withFirst = set.ins.filter((s) => s.device.id === device && s.device.phoneParent !== undefined && gone.has(s.device.phoneParent)).map((s) => s.gen);
+  const outs = Math.max(-1, gone.get(device) ?? -1, ...withFirst);
   return { now: Math.max(0, ins), next: Math.min(MAX_GEN, Math.max(0, ins, outs + 1)) };
 }
