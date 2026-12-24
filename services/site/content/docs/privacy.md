@@ -78,7 +78,7 @@ A routine that starts when a service calls its webhook gets that call through a 
 
 ## Downloads you OK
 
-Some things are downloaded only after you say yes on a card, and come from where the card says: the adapters Claude Code and Codex need, from npm, checked against fingerprints their plugins name; a plugin from npm or from an address you gave.
+Some things are downloaded only after you say yes on a card, and come from where the card says: the adapters Claude Code and Codex need, from npm, checked against fingerprints their plugins name; a plugin from npm or from an address you gave. The editors for documents, slides and films come from MOSS's releases on GitHub, once you press **Get the editor** in their panel.
 
 ## Plugins
 
