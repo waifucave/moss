@@ -113,7 +113,7 @@ public final class KeptFiles {
     func shut(_ file: ChatReplyFile) -> Bool { word(file) != nil || (file.file == nil && (file.state == "too_large" || file.state == "attached")) }
     /// The line under its name: how it stands, else where it is and how large.
     func line(_ file: ChatReplyFile, in message: ChatMessage) -> String? {
-        if file.state == "too_large", file.file == nil { return "Too large to fetch" }
+        if file.state == "too_large", file.file == nil { return "Too large for this device" }
         if let word = word(file) { return word }
         return line(Self.key(file, message), kept: file.file != nil, size: size(file))
     }

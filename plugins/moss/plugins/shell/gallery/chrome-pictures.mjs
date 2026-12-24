@@ -225,7 +225,7 @@ export async function chromePictures(browser, site, out, shard) {
       // MOSS dissolves the text before its input. In MOSS Code it runs sharp and the opaque box cuts it (the owner's reference of 2026-12-23).
       const after = getComputedStyle(edge, "::after"), before = getComputedStyle(edge, "::before");
       if (getComputedStyle(edge).backgroundImage !== "none") throw new Error("Expected no paint on the edge itself");
-      if (app === "bot" ? !getComputedStyle(edge.children[2]).backdropFilter.includes("blur") : after.backdropFilter !== "none" || after.maskImage !== "none" || before.display !== "none") {
+      if (app === "bot" ? !getComputedStyle(edge.lastElementChild).backdropFilter.includes("blur") : after.backdropFilter !== "none" || after.maskImage !== "none" || before.display !== "none") {
         throw new Error(app === "bot" ? "Expected a blurred transcript edge" : "Expected no blur and no fade at the box");
       }
       return { input: rect(input).width, top: rect(top).bottom - rect(log).top, under: rect(log).bottom - rect(edge).bottom };
