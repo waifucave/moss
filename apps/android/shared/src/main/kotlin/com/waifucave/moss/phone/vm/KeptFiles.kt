@@ -9,6 +9,7 @@ import com.waifucave.moss.phone.client.FetchedFiles
 import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.ChatReplyFile
 import com.waifucave.moss.phone.model.KeptFile
+import com.waifucave.moss.phone.model.byteCount
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
