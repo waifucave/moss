@@ -8,8 +8,7 @@
 //   changes (`settingsChanged`), and when links come up; it is built again only when something it shows did change.
 // * What another process answers (the sign-ins, the system's grants, the relay) is remembered: a look waits for it only a moment.
 import { join } from "node:path";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { SETTINGS_LIST_STREAM_PREFIX, type BotRecordView, type ComputerView, type Level } from "@waifucave/moss-protocol";
 import type { Unsubscribe } from "../contracts/common";
 import type { DeviceChange, DeviceRecord } from "../contracts/device-registry";
@@ -17,6 +16,7 @@ import type { LinkTransport } from "../contracts/link-transport";
 import type { PluginRecord } from "../contracts/plugin-registry";
 import type { SecretStore } from "../contracts/secret-store";
 import { during } from "../loop-watch";
+import { queuedText, queueFileWrite } from "../file-writes";
 import { RecordStream } from "../sync/record-stream";
 import type { SettingsSources } from "./entries";
 import { mountSettingsLink } from "./rpc";
@@ -28,7 +28,8 @@ export function fileRecordStore(home: string): SettingsRecordStore {
   return {
     read() {
       try {
-        const v: unknown = JSON.parse(readFileSync(file, "utf8"));
+        const queued = queuedText(file);
+        const v: unknown = JSON.parse(queued === undefined ? readFileSync(file, "utf8") : String(queued.text));
         if (typeof v !== "object" || v === null || Array.isArray(v)) return {};
         const out: Record<string, StoredSettingsRecord> = {};
         for (const [id, r] of Object.entries(v as Record<string, unknown>)) {
@@ -41,10 +42,7 @@ export function fileRecordStore(home: string): SettingsRecordStore {
       }
     },
     write(all) {
-      mkdirSync(join(home, "settings"), { recursive: true, mode: 0o700 });
-      const tmp = `${file}.tmp-${process.pid}-${randomUUID()}`;
-      writeFileSync(tmp, `${JSON.stringify(all)}\n`, { mode: 0o600 });
-      renameSync(tmp, file);
+      return queueFileWrite(file, `${JSON.stringify(all)}\n`, { dirMode: 0o700, what: "the environments' settings lists" });
     },
   };
 }

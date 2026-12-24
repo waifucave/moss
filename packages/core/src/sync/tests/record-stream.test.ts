@@ -174,6 +174,20 @@ describe("the signed record stream", () => {
     expect(w.at("Laptop").stream.meta("k:openai")).toEqual(before!);
   });
 
+  test("a version is on this environment's disk before another one gets it, and the one that took it has it on its own before it answers", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const onDisk = (n: string, id: string) => { try { return readFileSync(join(w.at(n).home, "sync", "test-records.json"), "utf8").includes(`"${id}"`); } catch { return false; } };
+    const there: boolean[] = [];
+    w.at("Laptop").source.afterWrite = async () => { there.push(onDisk("Studio", "k:new")); };
+    await w.at("Studio").set("k:new", DUMMY[0]!);
+    await waitFor(() => there.length > 0);
+    expect(there).toEqual([true]);
+    w.at("Laptop").source.afterWrite = undefined;
+    await w.at("Laptop").stream.scan(); // after what was under way in its queue
+    expect(onDisk("Laptop", "k:new")).toBe(true);
+  });
+
   test("origin: the value first: while a value already reads as stored, the record names the environment it came from", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.link("Studio", "Laptop");

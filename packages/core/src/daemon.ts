@@ -6878,6 +6878,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const links = daemonLinks;
     daemonLinks = undefined;
     if (links !== undefined) await tracked("the links' close", links.close());
+    // What the lists and the links wrote as they closed (when each device was last seen).
+    await tracked("the last small files' writes", fileWritesSettled()).catch(() => undefined);
   };
   /** A locked store: until it says it unlocked (its status event), a retry for a keyring that says nothing, or the stop. */
   // A store that can ask its keyring again (Linux) does so at each retry, and takes the key when the keyring has opened: no restart.

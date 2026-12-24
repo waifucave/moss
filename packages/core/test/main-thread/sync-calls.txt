@@ -1392,9 +1392,6 @@ plugin-host/api/settings.ts | existsSync | 1 | NOT YET JUDGED (LS)
 plugin-host/api/settings.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 plugin-host/api/settings.ts | renameSync | 1 | kept sync: the plugin API's settings.set handler is synchronous
 plugin-host/api/settings.ts | writeFileSync | 1 | kept sync: the plugin API's settings.set handler is synchronous
-plugin-host/api/storage.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
-plugin-host/api/storage.ts | renameSync | 1 | kept sync: the plugin API's storage.synced.set and delete handlers are synchronous
-plugin-host/api/storage.ts | writeFileSync | 1 | kept sync: the plugin API's storage.synced.set and delete handlers are synchronous
 plugin-host/bundles.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 plugin-host/connector-icons.ts | mkdirSync | 1 | kept sync: its own folder in the home's cache, when a connector gives its picture
 plugin-host/connector-icons.ts | readdirSync | 1 | kept sync: its own folder in the home's cache (one picture a connector), once at start
@@ -1462,10 +1459,7 @@ projects/service.ts | existsSync | 1 | the suggestions file under MOSS's home, r
 projects/store.ts | existsSync | 1 | the projects file under MOSS's home, read once and kept; never a live folder
 projects/store.ts | readFileSync | 1 | the projects file under MOSS's home, read once and kept; never a live folder
 providers/manager.ts | statSync | 1 | NOT YET JUDGED (LS)
-providers/role-health.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 providers/role-health.ts | readFileSync | 1 | NOT YET JUDGED (LS)
-providers/role-health.ts | renameSync | 1 | NOT YET JUDGED (LS)
-providers/role-health.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 real-home.ts | realpathSync | 1 | kept sync: once per home per process (then from memory); its callers are synchronous
 registry/build.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 registry/build.ts | readFileSync | 2 | NOT YET JUDGED (LS)
@@ -1528,7 +1522,7 @@ registry/leftovers.ts | mkdirSync | 1 | TO FIX (LS): the plugin registry's read 
 registry/leftovers.ts | readFileSync | 1 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
 registry/leftovers.ts | readdirSync | 1 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
 registry/leftovers.ts | renameSync | 2 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
-registry/leftovers.ts | rmSync | 8 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
+registry/leftovers.ts | rmSync | 7 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
 registry/leftovers.ts | writeFileSync | 2 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
 registry/loader-config.ts | readFileSync | 1 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
 registry/loader-config.ts | statSync | 1 | TO FIX (LS): the plugin registry's read and put (a scan at the start, a rescan)
@@ -1914,10 +1908,7 @@ sessions/store.ts | unlinkSync | 2 | NOT YET JUDGED (LS)
 sessions/store.ts | writeFileSync | 2 | NOT YET JUDGED (LS)
 sessions/work/seen.ts | existsSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
 sessions/work/seen.ts | readFileSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
-settings-list/wiring.ts | mkdirSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
 settings-list/wiring.ts | readFileSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
-settings-list/wiring.ts | renameSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
-settings-list/wiring.ts | writeFileSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
 settings-watcher.ts | statSync | 1 | NOT YET JUDGED (LS)
 settings.ts | existsSync | 4 | NOT YET JUDGED (LS)
 settings.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
