@@ -16,6 +16,17 @@ test("a session kept here is nobody else's; one kept there is that environment's
   expect(["c_here", "c_there", "a_there", "c_none"].map((id) => [p.keeper(id), p.acts(id)])).toEqual([[undefined, undefined], ["Laptop", "Laptop"], ["Laptop", undefined], [undefined, undefined]]);
 });
 
+test("a reaction in a bot's conversation is done where the bots run, and nowhere else", async () => {
+  const bots = (here: boolean) => ({ get: () => ({ kind: "bot", computer: here ? "Studio" : "Laptop" }), runsElsewhere: () => !here, runsNowHere: () => here, keptHere: () => false }) as never;
+  const ask = async () => ({});
+  expect([true, false].map((here) => new KeptThere({ host: bots(here), send: async () => ({ seq: 1 }), ask }).botAt("b_alpha"))).toEqual([undefined, "Laptop"]);
+  const act = (here: boolean, method: string) => actHere({ host: bots(here), method: () => async () => ({ seq: 4 }) }, { method, params: { id: "b_alpha", message: "m1-aaaaa", emoji: null } }, "laptop0000000000000a");
+  expect(await act(true, "session.react")).toEqual({ seq: 4 });
+  expect(await why(act(false, "session.react"))).toBe("That session isn't here.");
+  // Everything else stays a coding session's alone.
+  expect(await why(act(true, "session.setModel"))).toBe("That session isn't here.");
+});
+
 test("where no environment can be asked only a message goes there", async () => {
   const p = part();
   expect([p.asks, p.keeper("c_there"), p.acts("c_there")]).toEqual([false, "Laptop", undefined]);

@@ -40,6 +40,7 @@ import { Offline } from "./local-model/offline";
 import { keptMeanwhile } from "./local-model/meanwhile";
 import { keptConversation } from "./agents/heard";
 import { personMessages, recordsAsTheyStand } from "./bots/messages/host";
+import { TALKING_NAMES } from "./bots/messages/tools";
 import { LocalModelService } from "./local-model/service";
 import { smallSession } from "./local-model/small-session";
 import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/bot-child";
@@ -6302,7 +6303,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         // The core's Agent and TaskStop too, once lane K's agents are up (`botCoreTools`): never taken for the runtime's own;
         // and lane C's RequestAccess.
-        const ownTools = (ctx: BotSessionContext): string[] => [...setupTools(ctx, () => "bot").map(t => t.name), ...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, GET_FILE_TOOL, ...COMPUTER_TOOL_NAMES, ...(suggestions === undefined ? [] : [SUGGEST_NAME]), RESOURCES_NAME, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])];
+        const ownTools = (ctx: BotSessionContext): string[] => [...setupTools(ctx, () => "bot").map(t => t.name), ...(side()?.tools(ctx.sessionId) ?? []).map((t) => t.name), GLOSSARY_TOOL_NAME, REQUEST_ACCESS_TOOL, GET_FILE_TOOL, ...(ctx.kind === "bot" ? Object.keys(TALKING_NAMES) : []), ...COMPUTER_TOOL_NAMES, ...(suggestions === undefined ? [] : [SUGGEST_NAME]), RESOURCES_NAME, ...(agents() === undefined ? [] : ["Agent", "AgentModels", "TaskStop"])];
         ownToolsOf = ownTools;
         const checkOpts: Parameters<typeof botApprovalCheck>[1] = {
           // The card of a command outside the sandbox says the person's read rules won't hold for it, when they have some.

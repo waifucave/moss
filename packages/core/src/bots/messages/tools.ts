@@ -14,6 +14,12 @@ export const MESSAGE_TOOL = "MessagePerson";
 /** What these tools do is in the conversation itself, as the message, the correction or the reaction: their calls aren't recorded beside it. */
 export const TALKING_TOOLS: ReadonlySet<string> = new Set([MESSAGE_TOOL, "EditMessage", "ReactToMessage"]);
 
+/** With tools as a script (`BotDriverDeps.execTool`) these stay beside it, called directly: a message to the person is no step of a script. */
+export const TALKING_NAMES: Readonly<Record<string, string>> = {
+  MessagePerson: "talk__message_person", EditMessage: "talk__edit_message", ReactToMessage: "talk__react_to_message",
+  SearchConversation: "talk__search_conversation", ReadConversation: "talk__read_conversation",
+};
+
 /** A bot's conversation with its person, as the host keeps it. */
 export interface PersonMessages {
   say(session: string, m: { text: string; replyTo?: string }): Promise<{ message: BotMessage; noSuch?: true } | { why: string }>;
@@ -22,6 +28,8 @@ export interface PersonMessages {
   change(session: string, message: string, text: string | null): BotMessage;
   react(session: string, message: string, emoji: string | null): void;
   message(session: string, id: string): BotMessage | undefined;
+  /** The bot has said more than its greeting. */
+  talked(session: string): boolean;
   latest(session: string): BotMessage | undefined;
   meanwhile(session: string): { messages: BotMessage[]; reactions: Untold[] };
   log(session: string): MessageLog;

@@ -4400,6 +4400,8 @@ export class DurableSessionHost implements SessionHost {
   latestMessage(id: string): BotMessage | undefined { const s = this.#botTalk(id), latest = this.#ledger(s).latest; return latest === undefined ? undefined : this.#messageAt(s, latest); }
   /** When the person last wrote or reacted in a bot's conversation; -1: never. */
   personAt(id: string): number { return this.#ledger(this.#botTalk(id)).personAt; }
+  /** Whether the bot has said more there than its greeting. */
+  talked(id: string): boolean { return this.#ledger(this.#botTalk(id)).talked; }
   /** How each message of a session stands now, for the events its readers get (`ProjectOptions.stands`); undefined for a session that isn't a bot's. */
   standing(id: string): ((m: BotMessage) => BotMessage) | undefined {
     const s = this.#sessions.get(id);

@@ -223,6 +223,8 @@ export interface TurnControl {
   takeNotes?(): TurnInput[];
   /** Adds the driver's own event to the session's log. */
   record(event: { type: string; [key: string]: unknown }): void;
+  /** The model answers, in a way that is no event of this turn's: a bot's own words, which stay with it, and its messages (`bots/messages/`). */
+  alive?(): void;
   /** For a driver with `acksInputs`: how many of this turn's inputs its model has really taken, counted from the turn's
    *  start: the input that started the turn is #1, then each fold in the order `onFold` handed them. A count never goes
    *  down; one past what was handed is read as all of it. The host records it durably; the inputs not taken when the turn

@@ -80,7 +80,7 @@ import { withBackgroundStart } from "../../plugin-host/background";
 import { formatTurnInput, ROUTINE_REPORT_FRAME, TASK_NOTIFICATION_FRAME } from "./input";
 import { besideMessage, BOT_TURN_LINE } from "../../bots/basic-replies";
 import { cutOffLine, INTO_YOUR_THREAD, NEW_WAY, ONLY_SENT, personLine, reactionInput } from "../../bots/messages/lines";
-import { MESSAGE_TOOL, messageTools, TALKING_TOOLS, type PersonMessages } from "../../bots/messages/tools";
+import { MESSAGE_TOOL, messageTools, TALKING_NAMES, TALKING_TOOLS, type PersonMessages } from "../../bots/messages/tools";
 import { inOwnThread, ROUTINE_REPORT_OWN } from "../../bots/messages/ways";
 import { WordsOfCall } from "../../bots/messages/writing";
 import { botPageCalls, type PageCallDoors } from "./page-calls";
@@ -88,7 +88,7 @@ import { embeddedSessionOptions, fillProvider } from "./embedded-session";
 import { mergedHooks } from "./hook-merge";
 import { NAMESPACE_RE } from "@waifucave/moss-plugin-sdk";
 import { GLOSSARY_TOOL_NAME, glossaryTool, type GlossaryDeps } from "./glossary";
-import { GONE_BOT_TOOLS, GONE_BUILTINS, GONE_TWINS, goneToolsHook } from "./gone-tools";
+import { GONE_BOT_TOOLS, GONE_OWN_THREAD, GONE_BUILTINS, GONE_TWINS, goneToolsHook } from "./gone-tools";
 import { pluginLine, textInPrompt, textsWithLoad } from "./plugin-texts";
 import { GET_FILE_TOOL } from "../../sessions/get-file-tool";
 import { FileFormStream, filesInWords, takeFileForms } from "../../bots/file-forms";
@@ -2349,7 +2349,7 @@ export class BotSessionDriver implements SessionDriver {
       told: (change) => this.#textsTold(change),
       loaded: (tools) => this.#d.mcp?.loads?.loaded(ctx.sessionId, tools.map((n) => names.host(n))),
       ...(this.#d.mcp?.starting === undefined ? {} : { starting: () => this.#d.mcp!.starting!(ctx) }),
-      gone: { ...GONE_TWINS, ...GONE_BOT_TOOLS },
+      gone: { ...GONE_TWINS, ...(ownThread ? GONE_OWN_THREAD : GONE_BOT_TOOLS) },
       bot: bot.id,
       // The tools only another environment has, on the ones this session attached to: found with their schemas, run with run_tool.
       others: () => this.#otherToolItems(),
@@ -2488,7 +2488,7 @@ export class BotSessionDriver implements SessionDriver {
       disallowedTools: [...(base.disallowedTools ?? []), ...(small !== undefined ? [] : GONE_BUILTINS)],
       // `Glossary` finds and loads what isn't loaded (the agent SDK's `hostToolSearch`); `Glob` and `Grep` start
       // on-demand (§6.7 [D]), as do plugin tools their manifest doesn't preload.
-      ...(small !== undefined ? { toolSearchEnabled: false, toolDescriptions: { ...small.toolWords }, persistSession: false, autoMemory: { enabled: false } } : this.#builtExec ? { execTool: true, toolSearchEnabled: false } : {
+      ...(small !== undefined ? { toolSearchEnabled: false, toolDescriptions: { ...small.toolWords }, persistSession: false, autoMemory: { enabled: false } } : this.#builtExec ? { execTool: true, toolSearchEnabled: false, ...(ownThread ? { topLevelNames: { ...TALKING_NAMES } } : {}) } : {
         hostToolSearch: GLOSSARY_TOOL_NAME,
         toolSearchEnabled: true,
         deferTools: ON_DEMAND_BUILTINS.map((t) => t.name),
@@ -2497,7 +2497,7 @@ export class BotSessionDriver implements SessionDriver {
       canUseTool: this.#gatedCanUseTool(this.#d.canUseTool(ctx, origin)),
       // The driver's hooks first, the base's kept but never allowing, and the pause and the lease again last, behind any
       // hook the runtime ranks first (hook-merge.ts).
-      hooks: mergedHooks({ ...base.hooks, PreToolUse: [goneToolsHook(GONE_BOT_TOOLS, (name) => others().some((t) => t.name === name)), ...(base.hooks?.PreToolUse ?? [])] }, this.#toolHooks(life), { last: { PreToolUse: [this.#trailingGate(), this.#treeHandOff()] } }),
+      hooks: mergedHooks({ ...base.hooks, PreToolUse: [goneToolsHook(ownThread ? GONE_OWN_THREAD : GONE_BOT_TOOLS, (name) => others().some((t) => t.name === name)), ...(base.hooks?.PreToolUse ?? [])] }, this.#toolHooks(life), { last: { PreToolUse: [this.#trailingGate(), this.#treeHandOff()] } }),
       permissionMode: "default",
       abortController: abort,
       includePartialMessages: true,
@@ -2676,9 +2676,9 @@ export class BotSessionDriver implements SessionDriver {
     if (t === undefined || t.ended) return;
     if (this.#ownThread) {
       // Its own words stay with it, and what these tools did is in the conversation itself.
-      if (event.type === "assistant_delta" || event.type === "assistant_message") return;
+      if (event.type === "assistant_delta" || event.type === "assistant_message") { t.ctl.alive?.(); return; }
       const call = typeof event["callId"] === "string" ? event["callId"] : undefined;
-      if (event.type === "tool_call" && call !== undefined && TALKING_TOOLS.has(String(event["name"]))) { this.#talking.add(call); return; }
+      if (event.type === "tool_call" && call !== undefined && TALKING_TOOLS.has(String(event["name"]))) { this.#talking.add(call); t.ctl.alive?.(); return; }
       if (event.type === "tool_result" && call !== undefined && this.#talking.delete(call)) { if (this.#draft?.call === call) this.#dropDraft(); return; }
     }
     const message = event.type === "assistant_message" && typeof event.text === "string" ? event.text : undefined;
@@ -3213,7 +3213,7 @@ export class BotSessionDriver implements SessionDriver {
       ...(earlier === undefined ? [] : [earlier]),
       ...(kept === undefined ? [] : [kept.text]),
     ];
-    const own = this.#ownThread, before = own && this.#readState().ownThread !== true && this.#d.messages!.latest(this.#ctx.sessionId) !== undefined;
+    const own = this.#ownThread, before = own && this.#readState().ownThread !== true && this.#d.messages!.talked(this.#ctx.sessionId);
     if (before) lead.push(NEW_WAY);
     this.#sent = [];
     this.#endsWith = undefined;
