@@ -941,7 +941,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const askOf = (s: SessionView | undefined) => {
     const a = s?.kind === "coding" ? s.shows : undefined;
     if (a === undefined || s === undefined || (shownAsks[s.id]?.n ?? 0) >= a.n) return undefined;
-    const view = a.what === "file" ? "files" : a.what === "changes" ? "diff" : a.what === "tasks" ? "tasks" : a.what === "terminal" ? "terminal" : undefined;
+    const view = a.what === "file" ? "files" : a.what === "changes" ? "diff" : a.what === "tasks" ? "tasks" : a.what === "terminal" ? "terminal" : a.what === "page" && a.url !== undefined ? "browser" : undefined;
     return a.what === "nothing" ? { ...a, view: undefined } : view !== undefined && filled.has(view) ? { ...a, view } : undefined;
   };
   const agentAsk = askOf(session);
@@ -949,15 +949,25 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const showAsk = () => {
     if (agentAsk === undefined || session === undefined) return;
     const was = shownAsks[session.id]?.tab;
-    const { view, path, n } = agentAsk;
+    const { view, path, url, n } = agentAsk;
     if (view === "terminal") {
       // Its tab is in the row with the session's terminals already, or is put there now.
       setShownAsks((all) => ({ ...all, [session.id]: { n } }));
       if (agentAsk.tab !== undefined) frontTerminal(agentAsk.tab);
       return;
     }
+    if (view === "browser" && url !== undefined) {
+      // The tab that shows this very page comes forward; else a new one opens it, and is the one it may take back.
+      const page = Object.keys(pages.info).find((id) => pages.info[id]!.url === url && model.tabs.some((t) => t.page === id));
+      const next = page !== undefined ? T.openTab(model, "browser", { page }) : T.openTab(model, "browser", { fresh: true, address: url });
+      setShownAsks((all) => ({ ...all, [session.id]: { n, ...(next.front !== null && (page === undefined || next.front === was) ? { tab: next.front } : {}) } }));
+      setModel(() => next);
+      return;
+    }
     setShownAsks((all) => ({ ...all, [session.id]: { n, ...(view !== undefined && (was === view || !model.tabs.some((t) => t.id === view)) ? { tab: view } : {}) } }));
     if (view === undefined) {
+      const page = model.tabs.find((t) => t.id === was)?.page;
+      if (page !== undefined) pages.closePage(page);
       if (was !== undefined && model.tabs.some((t) => t.id === was)) { const left = T.closeTab(model, was); setModel(() => (left.tabs.length === 0 ? T.setShown(left, false) : left)); }
       return;
     }

@@ -220,6 +220,7 @@ import { getOrCreateSecret, type SecretStore as ContractSecretStore } from "./co
 import { createHash as createDeviceHash } from "node:crypto";
 import { startKeySync, type DeviceLinks } from "./links/node";
 import { OneDoor } from "./links/one-door";
+import { dangerousUrlMatch, SHIPPED_DANGEROUS_DOMAINS } from "./agent/dangerous-domains";
 import { readJsonFile, writeJsonFile } from "./devices/json-file";
 import { lateKeyOrigins, notifyingSecretStore, type KeySync } from "./sync/keys";
 import type { KeyOrigins } from "./sync/key-origin";
@@ -7088,6 +7089,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           botWriteRoots: (conversation, bot, level) => botShellRoots?.(conversation, bot, level) ?? [],
           turnStarted: (id, input, origin) => agentTurnSeen?.(id, input, origin),
           deviceLine: (id, input) => deviceLineTold?.lineFor(id, input),
+          // MOSS's list, the project's and the person's additions to it, and the web plugin's own setting: what its WebFetch never reads.
+          closedSite: (url, root) => {
+            let more: unknown;
+            try { more = pluginHost?.settings.get("moss/web", "blockedDomains"); } catch { /* the web plugin isn't here */ }
+            const own = typeof more === "string" ? more.split(/[\s,]+/).filter((d) => d !== "") : [];
+            return dangerousUrlMatch(url, [...SHIPPED_DANGEROUS_DOMAINS, ...(dangerousDomainsAdded(root) ?? []), ...own])?.host;
+          },
           tellPerson: { may: mayTellPerson, say: (id, text) => coreNotices?.say(id, text) ?? "Not sent: notifications aren't up yet." },
           memoryFolder: (root) => (memoryEnabledHot() ? memoryDirOf(root) : undefined),
           branchPrefix,

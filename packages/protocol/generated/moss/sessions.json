@@ -1538,6 +1538,11 @@
                         }
                       ]
                     },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096
+                    },
                     "tab": {
                       "type": "string",
                       "minLength": 1,
@@ -2461,6 +2466,11 @@
                         "maxLength": 4096
                       }
                     ]
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
                   },
                   "tab": {
                     "type": "string",
@@ -11869,6 +11879,11 @@
                         "maxLength": 4096
                       }
                     ]
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
                   },
                   "tab": {
                     "type": "string",

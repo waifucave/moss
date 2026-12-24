@@ -127,6 +127,9 @@ const hostOsOf = (): "macos" | "windows" | "linux" => (process.platform === "dar
  *  in their own runtime. Named here, not imported, so the manager doesn't load the embedded runtime's modules. */
 export const HOOKED_IN_RUNTIME_BACKEND = "moss";
 
+/** The page reader's name on a session's bridge (the web plugin's, served by MOSS's own server). */
+const WEB_FETCH = "moss__WebFetch";
+
 export interface AgentManagerOptions {
   /** The MOSS home: transcripts go under `<home>/bots/<bot>/agents/`. */
   home: string;
@@ -172,7 +175,11 @@ export interface AgentManagerOptions {
   tellPerson?: { may(view: Told): boolean; say(sessionId: string, text: string): string };
   /** `Terminal`: the terminal tabs beside a session, and a tab's folder as a path of this disk (undefined: not here, or not to be named). Without it none is offered it. */
   /** `Panel`: what a session's agent asks to have shown beside its conversation, and a path of this disk as the window names it. Without it none is offered it. */
-  panel?: { show(session: string, what: PanelShow): void; treePath(real: string): string | undefined };
+  panel?: {
+    show(session: string, what: PanelShow): void; treePath(real: string): string | undefined;
+    /** The site of a page that MOSS or the person keeps closed to web reading (`WebFetch` refuses it too), for a session in `root`. */
+    closedSite?(url: string, root: string): string | undefined;
+  };
   terminals?: {
     tabs: Pick<TerminalTabs, "list" | "read">; folder(treePath: string): Promise<string | undefined>;
     /** The tabs an agent opens itself (`computers/agent-terminals.ts`), and a folder of this disk as the tree names it. */
@@ -3175,6 +3182,13 @@ export class AgentManager {
             ? await panelCall(c.input, {
               root: e.rootPath, mayRead, show: (what) => this.#o.panel!.show(e.id, what), treePath: (real) => this.#o.panel!.treePath(real),
               look: async (real) => { try { return (await stat(real)).isFile() ? "file" : "folder"; } catch { return "gone"; } },
+              // As the session's own WebFetch of that address: with no such tool here, or nothing to judge it, none is opened.
+              mayOpen: async (url) => {
+                if (!(await source.tools(id, this.#facts(e))).some((t) => t.name === WEB_FETCH)) return { allowed: false, message: "This session has no access to web pages, so none was opened." };
+                const site = this.#o.panel!.closedSite?.(url, e.rootPath);
+                if (site !== undefined) return { allowed: false, message: `${site} is on the list of domains MOSS never opens for an agent.` };
+                return (await judged({ served: `mcp__${WEB_FETCH}`, input: { url } })) ?? { allowed: false, message: "The page was refused: this environment has no approvals to judge it." };
+              },
             })
             : await terminalCall(this.#o.terminals!.tabs, e.id, c.input, {
               ...(agentTabs === undefined ? {} : {

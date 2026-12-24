@@ -121,6 +121,7 @@ export type SessionView = {
     n: number;
     what: string;
     path?: string;
+    url?: string;
     tab?: string;
   };
   terminals?: {

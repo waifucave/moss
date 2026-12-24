@@ -327,9 +327,9 @@ export const SessionView = z.object({
    *  sessions, a count of them and what needs the person leave it out, and it is archived and deleted with it. */
   sideOf: SessionId.optional(),
   /** What its agent asked last to have shown beside the conversation: `what` is `file` (`path`, a tree path), `changes` (all, or the one
-   *  file at `path` in its folder), `tasks`, `terminal` (the one at `tab`), or `nothing` (taken back). `n` tells one ask from the next: a window shows each once. A plain
+   *  file at `path` in its folder), `tasks`, `page` (the web page at `url`, in the built-in browser), `terminal` (the one at `tab`), or `nothing` (taken back). `n` tells one ask from the next: a window shows each once. A plain
    *  string on purpose: a window that doesn't know a later release's word shows nothing. Not kept: gone when the engine starts again. */
-  shows: z.object({ n: Timestamp, what: utf16(32, 1), path: TreePath.or(utf16(4096, 1)).optional(), /** `terminal`: which of `terminals`. */ tab: utf16(128, 1).optional() }).optional(),
+  shows: z.object({ n: Timestamp, what: utf16(32, 1), path: TreePath.or(utf16(4096, 1)).optional(), /** `page`: its address. */ url: utf16(4096, 1).optional(), /** `terminal`: which of `terminals`. */ tab: utf16(128, 1).optional() }).optional(),
   /** The terminal tabs its agent opened beside it, each with the name it gave it and whether its command still runs; a window joins one with
    *  `terminal.join`. The person's own tabs are their window's and aren't here. */
   terminals: z.array(z.object({ id: utf16(128, 1), title: utf16(120, 1), running: z.boolean() })).max(32).optional(),

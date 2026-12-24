@@ -2253,7 +2253,7 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** The session's agent asks the window to show something beside the conversation (`Panel`). */
-  setShows(id: string, o: { what: string; path?: string; tab?: string }): void {
+  setShows(id: string, o: { what: string; path?: string; url?: string; tab?: string }): void {
     const s = this.#must(id);
     this.#shows.set(id, { ...o, n: Math.max(this.#clock.now(), (this.#shows.get(id)?.n ?? 0) + 1) });
     this.#emitView(s);

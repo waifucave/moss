@@ -937,6 +937,30 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     box.remove();
   });
 
+  test("a page the agent opens: nothing loads behind the closed panel's sign; in a new tab with no focus of its own, the same page again in the tab it has, and taken back", async () => {
+    let tell: ((v: SessionView) => void) | undefined;
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" })], SESSIONS, (l) => { tell = l; });
+    const mine = SESSIONS.find((x) => x.id === "code-1")!;
+    const shows = async (n: number, what: string, url?: string) => { act(() => tell!({ ...mine, shows: { n, what, ...(url === undefined ? {} : { url }) } })); await act(() => settle(20)); };
+    browserHost = undefined;
+    await shows(1, "page", "http://localhost:5173/shop");
+    expect([document.querySelector(".cl-window__panel"), browserHost]).toEqual([null, undefined]);
+    fireEvent.click(document.querySelector("[data-panel-button][data-news]")!);
+    await act(() => settle(20));
+    expect([frontView(), browserHost!.address, browserHost!.focus]).toEqual(["browser", "http://localhost:5173/shop", false]);
+    // Its page is there now: asked for again, that tab comes forward; another page gets a tab of its own.
+    const info = (url: string) => ({ title: "Shop", url, loading: false, held: false });
+    act(() => { browserHost!.onPage(browserHost!.tab!, "p1"); browserHost!.onInfo({ p1: info("http://localhost:5173/shop") }); });
+    await act(() => settle(20));
+    await shows(2, "page", "http://localhost:5173/shop");
+    expect([tabRow().length, browserHost!.page]).toEqual([1, "p1"]);
+    await shows(3, "page", "https://example.com/");
+    expect([tabRow().length, browserHost!.address]).toEqual([2, "https://example.com/"]);
+    // Taken back: the last one it made goes, the other stays.
+    await shows(4, "nothing");
+    expect([tabRow().length, browserHost!.page]).toEqual([1, "p1"]);
+  });
+
   test("a terminal the agent opened: in the row behind what is there, the sign on the closed panel, in front when asked for, and gone with it", async () => {
     let tell: ((v: SessionView) => void) | undefined;
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [], SESSIONS, (l) => { tell = l; });

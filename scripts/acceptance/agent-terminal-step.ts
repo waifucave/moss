@@ -1,6 +1,6 @@
 // A terminal a coding session's agent opens, in MOSS Code's real window: the panel stays closed and its button wears a sign, the
 // person's box keeps the focus, the quiet line in the conversation leads to the tab, the person answers the program there with their own
-// keys, and the agent reads what came out. Then one outside the sandbox where the session asks: the card has the exact line, and a no
+// keys, and the agent reads what came out. Then a page the agent puts beside the conversation, in the built-in browser. Then one outside the sandbox where the session asks: the card has the exact line, and a no
 // runs nothing.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -23,7 +23,7 @@ interface Seen { id: string; status?: string; terminals?: Tab[] }
 export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
   const { cdp, rpc } = ctx;
   const done: string[] = [];
-  let session: string | undefined;
+  let session: string | undefined, site: ReturnType<typeof Bun.serve> | undefined;
   const view = async (): Promise<Seen> => (await rpc.request<{ session: Seen }>("session.get", { id: session })).session;
   /** What each document of the window answers to `js`, those that answer nothing left out. */
   const seen = async (js: string): Promise<{ doc: string; says: string }[]> => (await Promise.all((await treeDocs(cdp)).map(async (d) => ({ doc: d.session, says: String((await cdp.evaluate(d.session, js).catch(() => undefined)) ?? "") })))).filter((x) => x.says !== "" && x.says !== "false");
@@ -100,6 +100,20 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
     if ((await view()).terminals?.[0]?.running !== true) fail("the terminal ended with the agent's turn");
     done.push("the agent read the result, and the program goes on after its turn");
 
+    // The site it builds, beside the conversation: by the level, as its own page reading. The box keeps the focus.
+    site = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(`<!doctype html><title>The shop</title><body style="font:16px system-ui;margin:40px"><h1>The shop</h1><p>Three lamps and a chair.</p></body>`, { headers: { "content-type": "text/html" } }) });
+    const url = `http://127.0.0.1:${site.port}/`;
+    await rpc.request("session.setLevel", { id: session, level: "automatic", confirmed: true });
+    const box2 = await press("the composer", ".cl-agent-tab[data-place=main] .cl-composer textarea");
+    await say(`ACCEPTANCE-CALL Panel ${JSON.stringify({ do: "show", what: "page", url })}`);
+    const address = async () => (await seen("document.querySelector('.cl-browser__address')?.value ?? ''")).map((x) => x.says).join(" | ");
+    await until("the page's address in the panel", 60_000, async () => ((await address()).includes(url) ? true : undefined), async () => `the address line: ${await address()}; the last answer: ${ctx.requests().at(-1)?.toolResult?.text.slice(0, 300) ?? "none"}`);
+    await until("the page's title on its tab", 60_000, async () => ((await seen("document.querySelector('.cl-panel-tabs')?.innerText.includes('The shop')")).length > 0 ? true : undefined), async () => (await seen("document.querySelector('.cl-panel-tabs')?.innerText ?? ''")).map((x) => x.says).join(" | "));
+    if ((await cdp.evaluate(box2, "document.activeElement?.closest('.cl-composer') !== null")) !== true) fail("the page took the focus from the person's box");
+    await idle();
+    await picture(ctx, "agent-page");
+    done.push("a page it showed stands in the panel's browser, the focus still in the box");
+
     await rpc.request("session.setLevel", { id: session, level: "ask" });
     await say(`ACCEPTANCE-CALL Terminal ${JSON.stringify({ do: "open", title: "Outside", command: OUTSIDE, outside: true })}`);
     const card = await until("the card for a terminal outside the sandbox", 90_000, async () => (await rpc.request<{ cards: { id: string; session?: string; fields?: { command?: { code?: string } } }[] }>("card.list", {})).cards.find((c) => c.session === session));
@@ -113,6 +127,7 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
   } catch (err) {
     return fail(`${err instanceof Error ? err.message : String(err)} (passed before it: ${done.join("; ") || "nothing"})`);
   } finally {
+    void site?.stop(true);
     if (session !== undefined) await rpc.request("session.delete", { id: session, confirm: true }).catch(() => undefined);
     await toSessionTab(ctx).catch(() => undefined);
   }
