@@ -445,6 +445,13 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // A chat another environment runs says so over its box, with the button that brings it here.
   const self = computers?.find((c) => c.link === "self")?.name;
   const runsThere = core && goTo !== undefined && session?.chat !== undefined && !beside && session.archived !== true && self !== undefined && where !== undefined && where !== self;
+  const [copying, setCopying] = useState<{ busy: boolean; refused?: string }>({ busy: false });
+  useEffect(() => setCopying({ busy: false }), [props.session]);
+  const copyWords = () => {
+    setCopying({ busy: true });
+    call("session.moveCopy", { id: props.session }).then((r) => { setCopying({ busy: false }); const id = (r as { id?: unknown }).id; if (typeof id === "string") goTo?.(id); },
+      (err: unknown) => setCopying({ busy: false, refused: err instanceof Error && err.message !== "" ? err.message : "" }));
+  };
   const folderName = root?.split("/").filter(Boolean).pop();
   const begin = kind === "coding" && props.onNewSession !== undefined && where !== undefined && folderName !== undefined
     ? (name?: string) => props.onNewSession!({ computer: name ?? where, folder: folderName }) : undefined;
@@ -827,7 +834,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   return (
     <>
     {move.page !== null && createPortal(move.page, document.querySelector<HTMLElement>(".cl-window") ?? document.body)}
-    {runsThere && <MoveHere from={where} to={self} disabled={computer?.state !== "online"} onPress={(to) => move.open(props.session, session.title?.trim() || S.thisSession, to, true)} />}
+    {runsThere && <MoveHere from={where} to={self} off={computer?.state !== "online"} busy={copying.busy} {...(copying.refused !== undefined ? { refused: copying.refused } : {})}
+      onPress={(to) => move.open(props.session, session.title?.trim() || S.thisSession, to, true)} {...(session.listed === true ? {} : { onCopy: copyWords })} />}
     <Composer
       {...(environments ? { environments } : {})}
       {...(props.openLevel !== undefined ? { openLevel: props.openLevel } : {})}
