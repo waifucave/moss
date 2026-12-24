@@ -300,6 +300,19 @@ describe("what the small model is given", () => {
     expect(earlierBlock(earlierMessages(records))).toBe("Earlier in this conversation:\nUser: my dog is Biscuit\nYou: Noted.");
     expect(earlierBlock([])).toBeUndefined();
   });
+  test("a message that waited while a turn ran is said where its own turn begins, and isn't there while it is being answered; so is one put back in line", () => {
+    const input = (seq: number, text: string, more: object) => ({ type: "input", seq, input: { from: "user", text }, ...more });
+    const said = (text: string) => ({ type: "driver", event: { type: "assistant_message", text } });
+    const first = [input(1, "one", { disposition: "turn" }), { type: "turn_started", inputSeq: 1 }, input(3, "two", { disposition: "queued" }), said("1"), { type: "turn_ended" }];
+    const begun = [...first, { type: "turn_started", inputSeq: 3 }];
+    for (const records of [first, begun]) expect(earlierMessages(records)).toEqual([{ from: "user", text: "one" }, { from: "you", text: "1" }]);
+    const both = [{ from: "user", text: "one" }, { from: "you", text: "1" }, { from: "user", text: "two" }, { from: "you", text: "2" }] as const;
+    expect(earlierMessages([...begun, said("2"), { type: "turn_ended" }])).toEqual([...both]);
+    // Joined the first turn, which ended without taking it: asked again now, and then said once.
+    const back = [input(1, "one", { disposition: "turn" }), { type: "turn_started", inputSeq: 1 }, input(3, "two", { disposition: "folded" }), said("1"), input(5, "two", { disposition: "queued", requeues: 3 }), { type: "turn_ended" }, { type: "turn_started", inputSeq: 5 }];
+    expect(earlierMessages(back)).toEqual([{ from: "user", text: "one" }, { from: "you", text: "1" }]);
+    expect(earlierMessages([...back, said("2"), { type: "turn_ended" }])).toEqual([...both]);
+  });
   test("a long result is cut and says so; a short one and a picture are left as they are", () => {
     expect(fittedResult("short")).toBeUndefined();
     expect(fittedResult("[image: " + "x".repeat(SMALL_RESULT_CHARS))).toBeUndefined();
@@ -494,6 +507,13 @@ describeWithEmbeddedRuntime("a bot on the local model, through the real runtime"
     // Said in the prompt, once; the person's message is theirs alone.
     expect(JSON.stringify(f.asked().at(-1)!.messages[0]!.content).split("User: my dog is Biscuit")).toHaveLength(2);
     expect(JSON.stringify(messages[0]!.content)).not.toContain("Biscuit");
+    // The next runtime of the same conversation is told the newest messages, not those the last one began with.
+    records.push({ type: "input", input: { from: "user", text: "his name?" } }, { type: "driver", event: { type: "assistant_message", text: "Biscuit, you said." } }, { type: "turn_ended" });
+    await d.turn(user("and his age?"), control());
+    const [prompt, ...asked] = f.asked().at(-1)!.messages;
+    expect(JSON.stringify(prompt!.content)).toContain("User: his name?\\nYou: Biscuit, you said.");
+    expect(JSON.stringify(prompt!.content)).not.toContain("and his age?");
+    expect(asked).toHaveLength(1);
     await d.stop();
   }, 60_000);
 

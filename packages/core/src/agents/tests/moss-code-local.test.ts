@@ -119,6 +119,31 @@ describeWithEmbeddedRuntime("MOSS's coding agent and the local model", (spawn) =
     expect(said(w, id)).toHaveLength(1);
     // The session's model is what the person chose, all along.
     expect(w.host.get(id)!.model).toBe(OWN);
+    // Gone again: a new runtime of the local model, told the newest messages.
+    offline = "local";
+    await say(w, id, "four");
+    await waitFor(() => ends(w, id).length === 4, "the second turn without a connection");
+    const [prompt, ...asked] = f.asked().at(-1)!.messages;
+    expect(String(prompt!.content)).toContain("User: two\nYou: Local: two\nUser: three\n");
+    expect(String(prompt!.content)).not.toContain("User: four");
+    expect(asked).toHaveLength(1);
+  }, 60_000);
+
+  test("a message that waited for the turn before it to end isn't also in what was said before", async () => {
+    const f = fakeLocalModel();
+    await f.service.apply();
+    let turns = 0;
+    const w = make(spawn, { defaultModel: () => "", offline: () => (++turns > 1 ? "local" : undefined) });
+    const id = await start(w, "one", OWN);
+    await say(w, id, "two");
+    await waitFor(() => ends(w, id).length === 2, "both turns");
+    const log = w.host.history(id);
+    // It waited: the log has it before the first turn's end.
+    expect(log.findIndex((r) => r.type === "input" && (r.input as { text?: string }).text === "two")).toBeLessThan(log.findIndex((r) => r.type === "turn_ended"));
+    const [prompt, ...asked] = f.asked()[0]!.messages;
+    expect(String(prompt!.content)).toContain("Earlier in this conversation:\nUser: one\n");
+    expect(String(prompt!.content)).not.toContain("User: two");
+    expect(asked).toHaveLength(1);
   }, 60_000);
 
   test("begun on the local model, then on a provider's: that one is given the conversation so far, and the session goes on with it from then on", async () => {
