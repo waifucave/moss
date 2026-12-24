@@ -1157,6 +1157,8 @@ export class PluginMcp {
       const record = this.#o.registry.get(c.pluginId);
       this.#listed.set(key, { plugin: c.pluginId, bundled: record !== undefined && isBundledMoss(record), name: this.#nameOf(c), entry: c.value as HostServerEntry, ...kept, kept: true });
       this.#listedFor.set(key, by);
+      const names = kept.tools.map((t) => t.name).join(", ");
+      this.#o.log?.(`plugin MCP ${c.pluginId}/${this.#nameOf(c)}: listed ${kept.tools.length} tool(s)${names === "" ? "" : `: ${names}`} (as it last said; it isn't started for that)`);
       this.#emitListing();
       this.#sayClashes();
     });

@@ -49,11 +49,12 @@ function started(home: string, plugin: Plugin, o: { self?: string; key?: Uint8Ar
     entries: (point: string) => point === "mcpServers" ? [{ point, pluginId: "acme", ref: "mcpServers/tools", entryId: "tools", value: { name: "tools", ...(plugin.program === undefined ? { type: "host" } : { type: "stdio", command: plugin.program[0], args: plugin.program.slice(1) }), tools: { "*": "preload" } }, state: "active" } as unknown as Contribution] : [],
     get: (id: string) => id === "acme" ? record() : undefined, watch: (fn: (c: RegistryChange) => void) => changes.add(fn),
   };
+  const said: string[] = [];
   const kept = KeptListings.open({ home, macKey: o.key ?? KEY });
-  const mcp = new PluginMcp({ registry: registry as never, host: host as never, self: () => o.self ?? "Studio", kept: () => kept, stdio: host as never, computers: () => [o.self ?? "Studio"], ...(o.besides === undefined ? {} : { besides: async () => o.besides!() }), ...(o.awake === undefined ? {} : { awake: () => o.awake! }) });
+  const mcp = new PluginMcp({ registry: registry as never, host: host as never, self: () => o.self ?? "Studio", kept: () => kept, log: (line) => void said.push(line), stdio: host as never, computers: () => [o.self ?? "Studio"], ...(o.besides === undefined ? {} : { besides: async () => o.besides!() }), ...(o.awake === undefined ? {} : { awake: () => o.awake! }) });
   const names = (): string[] => mcp.servers("coding").flatMap((s) => s.tools.map((t) => t.name));
   const server = (): string => mcp.servers("coding")[0]!.server;
-  return { mcp, plugin, woken, ran, names, running: () => running, start: () => set("running"), call: (tool: string) => mcp.call({ server: server(), tool, input: {}, as: BOT, session: "s1" }) };
+  return { mcp, plugin, said, woken, ran, names, running: () => running, start: () => set("running"), call: (tool: string) => mcp.call({ server: server(), tool, input: {}, as: BOT, session: "s1" }) };
 }
 const written = (home: string): Promise<void> => until("the answers on the disk", () => { try { return readFileSync(join(home, "run", "plugins", "kept-listings.json"), "utf8") !== ""; } catch { return false; } });
 /** A first start, whose plugin was asked and is stopped with it. */
@@ -72,6 +73,8 @@ test("the next start lists a plugin's tools and starts no plugin for it, however
   await next.mcp.refresh();
   await next.mcp.settled(1_000);
   expect([next.names(), next.woken, next.mcp.stillStarting()]).toEqual([["draw", "paint"], [], []]);
+  // Its log says so, as for a plugin that was asked.
+  expect(next.said.filter((l) => l.includes("listed "))).toEqual([`plugin MCP acme/tools: listed ${next.names().length} tool(s): ${next.names().join(", ")} (as it last said; it isn't started for that)`]);
   next.mcp.close();
 });
 
