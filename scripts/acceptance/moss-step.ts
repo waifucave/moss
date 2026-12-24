@@ -1829,6 +1829,18 @@ async function questionRow(s: UnitState): Promise<string> {
   // With the pointer on Skip, more that comes in under the card leaves it where it is; the pointer gone, the conversation follows its end again.
   const skipAt = () => s.w.eval<{ x: number; y: number; end: boolean } | null>(`(() => { const r = document.querySelector(${JSON.stringify(`${pendingSel} [data-question-skip]`)})?.getBoundingClientRect(), m = document.querySelector('.messages'); return r === undefined ? null : { x: r.left + r.width / 2, y: r.top + r.height / 2, end: m.scrollHeight - m.clientHeight - m.scrollTop <= 12 }; })()`);
   const pointer = async (x: number, y: number) => s.w.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, await s.w.main());
+  // What the page hears of the pointer and does with the view meanwhile, for a card that moved after all.
+  await s.w.eval(`(() => {
+    const at = performance.now(), m = document.querySelector('.messages'), seen = window.__cardSeen = [];
+    const say = (what) => { const r = document.querySelector(${JSON.stringify(`${pendingSel} [data-question-skip]`)})?.getBoundingClientRect(); seen.push(Math.round(performance.now() - at) + " " + what + " skip " + (r ? Math.round(r.top) : "-") + " view " + Math.round(m.scrollTop) + "/" + (m.scrollHeight - m.clientHeight)); if (seen.length > 60) seen.shift(); };
+    const name = (t) => t instanceof Element ? t.tagName.toLowerCase() + "." + [...t.classList].slice(0, 2).join(".") : String(t);
+    for (const k of ["pointerover", "pointerleave", "pointercancel"]) m.addEventListener(k, (e) => say(k + " " + name(e.target)), true);
+    for (const k of ["focus", "blur"]) window.addEventListener(k, (e) => { if (e.target === window) say("window " + k); });
+    m.addEventListener("scroll", () => say("scroll"));
+    new MutationObserver((all) => { const n = all.flatMap((x) => [...x.addedNodes]).filter((x) => x instanceof Element); if (n.length > 0) say("came " + n.map(name).join(",")); }).observe(m, { childList: true, subtree: true });
+    say("start");
+    return true;
+  })()`);
   let rest = await skipAt();
   await s.x.until("the pointer on a Skip that stands still", 20_000, async () => { const now = await skipAt(); if (now === null) return undefined; if (rest !== null && Math.abs(rest.y - now.y) < 1) { await pointer(now.x, now.y); return true; } rest = now; return undefined; }, 400);
   await sleep(300);
@@ -1838,7 +1850,7 @@ async function questionRow(s: UnitState): Promise<string> {
   await s.w.waitFor("her answer to a message from elsewhere, under the open card", `[...document.querySelectorAll('.messages .bubble--bot')].some((b) => b.textContent.includes(${JSON.stringify(v)})) ? 'said' : null`, 60_000);
   await sleep(600);
   const still = await skipAt() ?? s.x.fail("the second question went while the pointer was on it");
-  if (Math.abs(still.y - held.y) > 1) s.x.fail(`with the pointer on Skip the card moved from ${Math.round(held.y)} to ${Math.round(still.y)} when an answer came in under it`);
+  if (Math.abs(still.y - held.y) > 1) s.x.fail(`with the pointer on Skip the card moved from ${Math.round(held.y)} to ${Math.round(still.y)} when an answer came in under it; the page: ${(await s.w.eval<string[]>("window.__cardSeen ?? []")).join(" | ")}`);
   await pointer(2, 2);
   await s.x.until("the conversation at its end again once the pointer left the card", 10_000, async () => ((await skipAt())?.end === true ? true : undefined));
   const skipped0 = s.x.fake.requests.length;
