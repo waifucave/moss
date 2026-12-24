@@ -78,10 +78,11 @@ describe("the line plugins start in", () => {
     expect(w.line.waiting()).toEqual(["service", "figure", "office", "mochi"]);
   });
 
-  test("among those alike the ones opened last go first; a rank before is a rank before", () => {
-    const w = world(2, undefined, (id) => ({ mochi: 0, office: 1 } as Record<string, number>)[id]);
-    for (const [id, rank] of [["first", "own"], ["creative", "own"], ["office", "own"], ["figure", "moss"], ["mochi", "own"], ["scene", "own"]] as const) void w.start(id, rank);
-    expect(w.line.waiting()).toEqual(["figure", "mochi", "office", "creative", "scene"]);
+  test("the few opened last go right after the services and what was just added; among the rest of one rank, the ones opened later first", () => {
+    const place: Record<string, number> = { mochi: 0, office: 1, media: 2, scene: 3, creative: 4, azure: 0 };
+    const w = world(2, undefined, (id) => place[id]);
+    for (const [id, rank] of [["first", "own"], ["alpha", "own"], ["creative", "own"], ["scene", "own"], ["media", "own"], ["office", "own"], ["figure", "moss"], ["azure", "adapter"], ["service", "service"], ["mochi", "own"]] as const) void w.start(id, rank);
+    expect(w.line.waiting()).toEqual(["service", "mochi", "office", "media", "figure", "scene", "creative", "alpha", "azure"]);
   });
 
   test("while something a person opened starts, nothing else in line begins; then the line goes on, also when that start takes long or fails", async () => {

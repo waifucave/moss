@@ -8,7 +8,8 @@
 // no other start begins, so what they wait for has the processors.
 //
 // The order: what the window shows comes first (`expect`: the panels that stand open, then those in a list the person has opened), then the
-// rank, and among those alike the ones the person opened last. Being brought forward changes the order alone, never how many run at once.
+// rank, and among those alike the ones the person opened last; the first few of these (`OPENED_FIRST`) go before every plugin that is only there for
+// its tools, so the panel somebody works in every day is up when the window is. Being brought forward changes the order alone, never how many run at once.
 import { cpus } from "node:os";
 
 /** What wakes first: a service that is to run at once, something added just now, MOSS's own (all in one process), the ones with a process or a program
@@ -16,6 +17,8 @@ import { cpus } from "node:os";
 export const START_RANK = { service: 0, added: 1, moss: 2, own: 3, adapter: 4 } as const;
 export type StartRank = (typeof START_RANK)[keyof typeof START_RANK];
 
+/** How many of the plugins opened last go right after the services and what was just added. */
+export const OPENED_FIRST = 3;
 /** A start keeps its place this long at most: one that waits for something itself doesn't keep the others out. */
 export const HOLD_MS = 6_000;
 /** From here on the processors are busy, whoever keeps them so: then one at a time. */
@@ -101,8 +104,9 @@ export class StartLine {
 
   #sort(): void {
     const key = (w: Waiting): number[] => {
-      const p = w.plugin;
-      return [p === undefined ? 2 : this.#open.has(p) ? 0 : this.#listed.has(p) ? 1 : 2, w.rank, (p === undefined ? undefined : this.#openedLast(p)) ?? Number.MAX_SAFE_INTEGER, w.at];
+      const p = w.plugin, last = (p === undefined ? undefined : this.#openedLast(p)) ?? Number.MAX_SAFE_INTEGER;
+      const first = last < OPENED_FIRST && w.rank > START_RANK.added && w.rank < START_RANK.adapter;
+      return [p === undefined ? 2 : this.#open.has(p) ? 0 : this.#listed.has(p) ? 1 : 2, first ? START_RANK.added + 0.5 : w.rank, last, w.at];
     };
     const keyed = this.#waiting.map((w) => ({ w, k: key(w) }));
     keyed.sort((a, b) => { for (let i = 0; i < 4; i++) if (a.k[i] !== b.k[i]) return a.k[i]! - b.k[i]!; return 0; });
