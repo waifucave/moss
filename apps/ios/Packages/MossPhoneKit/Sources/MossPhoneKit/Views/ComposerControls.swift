@@ -28,6 +28,29 @@ enum PermissionLevel: String, CaseIterable, Identifiable {
         case .automatic: "Never asks; the fences still hold"
         }
     }
+    /// The same levels in a chat, whose commands and changes stay in its own folder: they decide over its tools outside it
+    /// (the desktop's `CHAT_LEVEL_WORDS` and `chatLevels`).
+    func title(chat: Bool) -> String {
+        guard chat else { return title }
+        switch self {
+        case .readOnly, .automatic: return title
+        case .ask: return "Ask before every tool"
+        case .askRisky, .acceptEdits: return "Ask when needed"
+        }
+    }
+    func detail(chat: Bool) -> String {
+        guard chat else { return detail }
+        switch self {
+        case .readOnly: return "Reads what you send, never changes anything"
+        case .ask: return "Connectors, plugins and other apps ask each time"
+        case .askRisky, .acceptEdits: return "Connectors, plugins and other apps ask before anything risky"
+        case .automatic: return detail
+        }
+    }
+    /// The levels to choose from. "Edits allowed" is nothing of its own in a chat: it stands there only where it is the level.
+    static func choices(chat: Bool, current: PermissionLevel?) -> [PermissionLevel] {
+        chat ? allCases.filter { $0 != (current == .acceptEdits ? .askRisky : .acceptEdits) } : allCases
+    }
     var symbol: MossIcon {
         switch self {
         case .readOnly: .eye
@@ -64,8 +87,10 @@ enum ComposerControls {
         return "Follows \(computer)'s level"
     }
     /// The approval sheet's question, and what its "Learn more" opens in place.
-    static let permissionQuestion = "What may this session do without asking?"
-    static let permissionMore = "The level is this session's own: your other sessions keep theirs. Cards still come for what a level asks about."
+    static func permissionQuestion(chat: Bool = false) -> String { "What may this \(chat ? "chat" : "session") do without asking?" }
+    static func permissionMore(chat: Bool = false) -> String {
+        "The level is this \(chat ? "chat" : "session")'s own: your other \(chat ? "chats and " : "")sessions keep theirs. Cards still come for what a level asks about."
+    }
     /// The model and effort sheet's title (the desktop's own words for that menu).
     static let modelSheetTitle = "Advanced"
     /// The open composer's hint: where the session's work happens.
@@ -123,6 +148,7 @@ struct PermissionButton: View {
     @Environment(\.personalShard) private var design
     let level: PermissionLevel?
     var computerName: String?
+    var chat = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
@@ -134,7 +160,7 @@ struct PermissionButton: View {
                 .frame(width: 44, height: 44).contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(level?.title ?? ComposerControls.followsLine(computerName))
+        .accessibilityLabel(level?.title(chat: chat) ?? ComposerControls.followsLine(computerName))
         .accessibilityHint("Approval level")
         .accessibilityIdentifier("composer-permission")
     }
@@ -402,6 +428,7 @@ struct ModelEffortSheet: View {
 /// carries no level this phone knows follows its environment's: it says so, and picking one gives the session its own.
 struct PermissionSheet: View {
     let current: PermissionLevel?
+    var chat = false
     /// The level picked; `confirmed` is true only for fully automatic, after its confirmation.
     var onPick: (PermissionLevel, _ confirmed: Bool) -> Void = { _, _ in }
     /// The computer that runs the session, named where the session follows its level.
@@ -416,7 +443,7 @@ struct PermissionSheet: View {
         ScrollView {
             VStack(spacing: 0) {
                 VStack(spacing: 4) {
-                    Text(ComposerControls.permissionQuestion).font(.headline).multilineTextAlignment(.center)
+                    Text(ComposerControls.permissionQuestion(chat: chat)).font(.headline).multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isHeader)
                     // Our link: the text colour, underlined (MOSS has no blue). It opens a short note in place.
                     Button { withAnimation(.snappy(duration: 0.2)) { more.toggle() } } label: {
@@ -426,21 +453,22 @@ struct PermissionSheet: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("permission-learn-more")
                     if more {
-                        Text(ComposerControls.permissionMore).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+                        Text(ComposerControls.permissionMore(chat: chat)).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
                             .padding(.horizontal, 8).padding(.bottom, 8)
                             .accessibilityIdentifier("permission-more")
                     }
                 }
                 .padding(.top, 22).padding(.horizontal, 12).padding(.bottom, 6)
                 VStack(spacing: 0) {
-                    ForEach(Array(PermissionLevel.allCases.enumerated()), id: \.element.id) { i, level in
+                    let levels = PermissionLevel.choices(chat: chat, current: current)
+                    ForEach(Array(levels.enumerated()), id: \.element.id) { i, level in
                         Button { pick(level) } label: { row(level) }
                             .buttonStyle(.plain)
-                            .accessibilityLabel(level.title)
-                            .accessibilityHint(level.detail)
+                            .accessibilityLabel(level.title(chat: chat))
+                            .accessibilityHint(level.detail(chat: chat))
                             .accessibilityAddTraits(level == current ? .isSelected : [])
                             .accessibilityIdentifier("permission-\(level.rawValue)")
-                        if i < PermissionLevel.allCases.count - 1 { Divider().padding(.leading, 56) }
+                        if i < levels.count - 1 { Divider().padding(.leading, 56) }
                     }
                 }
                 .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -460,7 +488,7 @@ struct PermissionSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .sheet(isPresented: $confirming) {
-            AutomaticConfirmation(onConfirm: { confirming = false; onPick(.automatic, true) }, onCancel: { confirming = false })
+            AutomaticConfirmation(chat: chat, onConfirm: { confirming = false; onPick(.automatic, true) }, onCancel: { confirming = false })
         }
         .presentationBackground(Color(uiColor: .systemBackground))
         .presentationDetents([.medium, .large])
@@ -479,8 +507,8 @@ struct PermissionSheet: View {
         return HStack(spacing: 14) {
             MossGlyph(level.symbol, size: 23, relativeTo: .title3).foregroundStyle(ink).frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
-                Text(level.title).font(.body).foregroundStyle(ink).multilineTextAlignment(.leading)
-                Text(level.detail).font(.subheadline).foregroundStyle(level.isWidest ? Theme.waitingText : Theme.subtle).multilineTextAlignment(.leading)
+                Text(level.title(chat: chat)).font(.body).foregroundStyle(ink).multilineTextAlignment(.leading)
+                Text(level.detail(chat: chat)).font(.subheadline).foregroundStyle(level.isWidest ? Theme.waitingText : Theme.subtle).multilineTextAlignment(.leading)
             }
             Spacer(minLength: 8)
             if level == current { MossGlyph(.check, size: 18).foregroundStyle(.primary) }
@@ -493,6 +521,7 @@ struct PermissionSheet: View {
 
 /// Asked before the fully automatic level is set: it never asks again, so the person says yes once, plainly.
 struct AutomaticConfirmation: View {
+    var chat = false
     let onConfirm: () -> Void
     let onCancel: () -> Void
     @State private var height: CGFloat = 340
@@ -500,7 +529,8 @@ struct AutomaticConfirmation: View {
         VStack(spacing: 16) {
             MossGlyph(.shieldAlert, size: 40, relativeTo: .title).foregroundStyle(Theme.waitingText).padding(.top, 24)
             Text("Switch to fully automatic?").font(.title3.weight(.semibold)).multilineTextAlignment(.center)
-            Text("This session will run commands and change files without asking; the fences around your folders and secrets still hold.")
+            Text(chat ? "This chat will use your connectors, plugins and other apps without asking; the fences around your folders and secrets still hold."
+                 : "This session will run commands and change files without asking; the fences around your folders and secrets still hold.")
                 .font(.subheadline).foregroundStyle(Theme.subtle).multilineTextAlignment(.center).padding(.horizontal, 8)
             VStack(spacing: 10) {
                 Button(action: onConfirm) {

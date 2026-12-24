@@ -158,9 +158,11 @@ enum BoxHint: String, CaseIterable, Sendable {
     /// The context is called full from here on (the desktop's `FULL`).
     static let full = 0.9
 
-    static func can(box: MessageBox?, commands: [SlashCommand], running: Bool) -> [BoxHint] {
+    static func can(box: MessageBox?, commands: [SlashCommand], running: Bool, chat: Bool = false) -> [BoxHint] {
         guard let box else { return [] }
         let has = Set(commands.map(\.name))
+        // A chat's box says only that it is nearly full (the desktop's rule).
+        if chat { return !running && (box.used ?? 0) >= full && has.contains("compact") ? [.compact] : [] }
         if running { return [box.joins ? .queue : .queueOnly] + (has.contains("btw") ? [.btw] : []) }
         return ((box.used ?? 0) >= full && has.contains("compact") ? [.compact] : []) + [.commands] + (has.contains("diff") ? [.diff] : [])
     }

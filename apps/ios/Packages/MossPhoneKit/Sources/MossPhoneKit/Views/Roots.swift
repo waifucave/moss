@@ -166,11 +166,13 @@ public struct AppLaunch {
     var sendsOnOpen: String? { scenario == .sendFails ? "Can you also look at the invoice?" : nil }
     /// The bar the person already made (for the picture of a long bar).
     var barQuery: String { screen == .barEdit && scenario != .longNames ? "test" : "" }
+    var chatLast: Bool { scenario == .chats }
     var barSeed: [String]? { scenario == .tabBarMany ? ["c1", "c2", "c3", "c4", "c5", "m1", "m2"] : (scenario == .longNames ? SampleData.longNameBar : nil) }
     #else
     var sendsOnOpen: String? { nil }
     var barQuery: String { "" }
     var barSeed: [String]? { nil }
+    var chatLast: Bool { false }
     #endif
 }
 
@@ -597,8 +599,9 @@ public struct MossCodeRoot: View {
         _drafts = State(initialValue: draftStore)
         let list = SessionsListModel(client: c)
         _sessions = State(initialValue: list)
+        let barStore: BarStore = real ? DefaultsBarStore() : MemoryBarStore(launch.barSeed.map { [Fake.computerName: $0] } ?? [:], chatLast: launch.chatLast)
         let tabBar = TabBarModel(client: c, sessions: list,
-                                 store: real ? DefaultsBarStore() : MemoryBarStore(launch.barSeed.map { [Fake.computerName: $0] } ?? [:]),
+                                 store: barStore,
                                  computer: real ? "" : Fake.computerName,
                                  hostID: "default",
                                  draftStore: draftStore)
@@ -615,7 +618,7 @@ public struct MossCodeRoot: View {
         let st = SettingsModel(client: c, app: .code, version: SettingsModel.bundleVersion()); st.confirmingUnpair = launch.confirmUnpair
         _settings = State(initialValue: st)
         // On the real engine the client names the computer it is linked to.
-        _newSession = State(initialValue: NewSessionModel(client: c, computer: real ? "" : Fake.computerName))
+        _newSession = State(initialValue: NewSessionModel(client: c, computer: real ? "" : Fake.computerName, places: barStore))
         _paired = State(initialValue: real || launch.unpaired ? nil : PairedComputer(name: Fake.computerName, deviceName: Fake.phoneName))
         _showCards = State(initialValue: launch.screen == .cards)
         _showSettings = State(initialValue: launch.screen == .settings)
@@ -658,10 +661,11 @@ public struct MossCodeRoot: View {
         previewShard = false
         if let next {
             let newSessions = SessionsListModel(client: client)
+            let newStore: BarStore = real ? DefaultsBarStore(hostID: next.id) : MemoryBarStore()
             let newBar = TabBarModel(
                 client: client,
                 sessions: newSessions,
-                store: real ? DefaultsBarStore(hostID: next.id) : MemoryBarStore(),
+                store: newStore,
                 computer: next.name,
                 hostID: next.id,
                 draftStore: drafts
@@ -671,7 +675,7 @@ public struct MossCodeRoot: View {
             newBar.link = newLink
             let newNotices = NoticesModel(client: client)
             let newCards = real ? CardsModel(client: client, app: .code) : CardsModel(client: client, app: .code, now: { Fake.now })
-            let newSessionModel = NewSessionModel(client: client, computer: real ? "" : next.name)
+            let newSessionModel = NewSessionModel(client: client, computer: real ? "" : next.name, places: newStore)
             sessions = newSessions
             bar = newBar
             link = newLink
@@ -705,9 +709,7 @@ public struct MossCodeRoot: View {
                 case .environments:
                     NavigationStack {
                         EnvironmentList(sessions: sessions, client: client, open: openRow, draft: newSession) { row in
-                            newSession.typedFolder = ""
-                            newSession.pickedFolder = row.root
-                            newSession.environment = row.computer
+                            startBeside(row)
                             path = []
                             tab = .home
                         }
@@ -743,6 +745,15 @@ public struct MossCodeRoot: View {
         }
     }
 
+    /// A new session in this one's folder, or a new chat.
+    private func startBeside(_ row: SessionRow) {
+        newSession.begin(chat: row.chat)
+        guard !row.chat else { return }
+        newSession.typedFolder = ""
+        newSession.pickedFolder = row.root
+        newSession.environment = row.computer
+    }
+
     private func openRow(_ row: SessionRow) {
         path = [row]
         tab = .home
@@ -755,7 +766,7 @@ public struct MossCodeRoot: View {
                 if let row = path.last {
                     conversation(sessions.sessions.first { $0.id == row.id } ?? row)
                 } else {
-                    CodeHome(model: newSession, sessions: sessions, client: client, host: paired, onOpen: openCreated)
+                    CodeHome(model: newSession, sessions: sessions, client: client, host: paired, onOpen: openCreated, hour: real ? nil : 19)
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) { SidebarButton { sidebarOpen = true } }
                             ToolbarItem(placement: .topBarTrailing) {
@@ -787,9 +798,7 @@ public struct MossCodeRoot: View {
                         },
                         client: client, onClose: { sidebarOpen = false },
                         onProject: { row in
-                            newSession.typedFolder = ""
-                            newSession.pickedFolder = row.root
-                            newSession.environment = row.computer
+                            startBeside(row)
                             path = []
                             tab = .home
                             sidebarOpen = false
@@ -829,7 +838,7 @@ public struct MossCodeRoot: View {
     /// What follows the app's own life: the shown session, the keyboard, the app put away and brought back, the bar's start.
     private func living<V: View>(_ v: V, _ paired: PairedComputer) -> some View {
         v
-            .onChange(of: path) { _, p in bar.show(p.last?.id) }
+            .onChange(of: path) { _, p in bar.show(p.last?.id); if let row = p.last { newSession.opened(row) } }
             .onChange(of: scenePhase) { _, phase in sceneChanged(phase) }
             .task(id: paired.id) { bar.computer = paired.name; await bar.start() }
     }
