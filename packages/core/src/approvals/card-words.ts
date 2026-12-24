@@ -42,8 +42,9 @@ export interface CardWords {
   says?: string;
   /** The whole sentence, where nobody asks ("There's no internet."). */
   line?: string;
-  /** What the asker wrote of its own call: the sentence where it can be one (`describedAct`). `it`: what is asked of an agent it starts. */
-  described?: { text: unknown; it?: true };
+  /** What the asker wrote of its own call: the sentence where it can be one (`describedAct`). `it`: what is asked of an agent it starts, and
+   *  `runs`, the engine's own sentence after it, of what that agent runs with. */
+  described?: { text: unknown; it?: true; runs?: string };
   /** The fields that stand open under the sentence, beside the command, the files and the address, which always do. */
   acts?: readonly string[];
   /** Fields that needn't stand open, though they are the command, the files or the address. */
@@ -179,7 +180,7 @@ function twoLines(i: CardWordsInput): Pick<CardSay, "title" | "line" | "acts" | 
   const title = w.title ?? (browser !== undefined ? "Use a website?" : tool ? ASKED[i.effect][many] : shortQuestion(textOf(f.title)));
   const described = describedAct(w.described?.text);
   let line: string;
-  if (described !== undefined) line = `${asks ?? "MOSS"} wants ${w.described!.it === true ? "it " : ""}to ${described}.`;
+  if (described !== undefined) line = `${asks ?? "MOSS"} wants ${w.described!.it === true ? "it " : ""}to ${described}.${w.described!.runs === undefined ? "" : ` ${w.described!.runs}`}`;
   else if (w.line !== undefined) line = w.line;
   else if (w.says !== undefined) line = `${asks ?? "MOSS"} ${w.says}.`;
   else if (w.does !== undefined) line = wants(w.does);
@@ -194,11 +195,12 @@ function twoLines(i: CardWordsInput): Pick<CardSay, "title" | "line" | "acts" | 
     line = what ?? textOf(f.title) ?? "MOSS needs your answer.";
     for (const n of Object.keys(f)) if (n !== "title" && n !== "what" && n !== "rule") open.add(n);
   }
-  // What a tool is given is what it does, where no command, file or address says it and the sentence can't.
-  if (tool && described === undefined && !["command", "paths", "host"].some((n) => open.has(n))) if (has("detail")) open.add("detail");
+  // What a tool is given is what it does, where no command, file or address says it. (A start's sentence is of the task itself, which its
+  // maker opens where nothing was said of it.)
+  if (tool && w.described?.it !== true && !["command", "paths", "host"].some((n) => open.has(n))) if (has("detail")) open.add("detail");
   return {
     title: cap(shownCode(title), 200), line: cap(shownCode(line), 1000), acts: [...open].filter(has).sort(),
-    ...(described === undefined ? {} : { words: cap(`The sentence is ${ownOf(i, asks)} own description.`, 300) }),
+    ...(described === undefined ? {} : { words: cap(`The ${w.described!.runs === undefined ? "" : "first "}sentence is ${ownOf(i, asks)} own description.`, 300) }),
   };
 }
 const ownOf = (i: CardWordsInput, asks: string | undefined): string => (asks === undefined ? "its asker's" : `${asks.replace(/^A coding/, "the coding").replace(/^A session of yours$/, "the session")}'s`);

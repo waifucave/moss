@@ -506,9 +506,13 @@ describe("another environment", () => {
   });
 
   test("a root alone says which environment it is", async () => {
-    const p = makePair({ a: { level: "automatic" }, b: { level: "automatic", script: [[{ wait: true }]] } });
+    const p = makePair({ a: { level: "automatic", durableHost: true }, b: { level: "automatic", script: [[{ wait: true }]] } });
     const c = chat(p.a, { level: "automatic" });
     expect(await c.call({ worker: "fake", root: "home/Laptop/project1" })).toMatchObject({ asked: 0, ok: true });
     expect(p.a.manager.sessionHooks().agents.list().map((v) => v.computer)).toEqual(["Laptop"]);
+    // Its card is in the conversation here, and names the environment it runs on.
+    const shown = () => projectRecords(p.a.host.history("s_alpha"), { kind: "bot" }).filter((e) => e.type === "agent_opened");
+    await waitFor(() => shown().length > 0, "the agent's card");
+    expect(shown()).toMatchObject([{ agent: p.a.manager.sessionHooks().agents.list()[0]!.id, backend: "fake", computer: "Laptop" }]);
   });
 });

@@ -99,8 +99,7 @@ export class SessionGrants {
     const { ruleKey: _ruleKey, options: _options, kind, ...rest } = card as GrantCard & Partial<Pick<ApprovalRequest, "ruleKey" | "options">>;
     const request: ApprovalRequest = {
       ...rest,
-      // (The one grant that is a person's own browser: its card, in two lines.)
-      ...(rest.effect !== "screen" || rest.words !== undefined ? {} : { words: OWN_BROWSER_WORDS }),
+      ...(key !== USER_BROWSER_PARTITION_GRANT || rest.words !== undefined ? {} : { words: OWN_BROWSER_WORDS }),
       kind: kind === "change" ? "change" : "confirm",
       session: asker,
       ...(caller.bot === undefined ? {} : { bot: caller.bot }),
