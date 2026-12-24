@@ -86,6 +86,8 @@ export interface SessionViewProps {
   onStopTask?: (task: SessionTaskRow) => void;
   onOpenTasks?: () => void;
   /** Opens the page one of them serves, in the panel's browser. */
+  /** The answers the person pinned, the oldest pin first; none, no section. */
+  pins?: { items: readonly { seq: number; text: string }[]; onShow?: (seq: number) => void; onUnpin: (seq: number) => void };
   onOpenAddress?: (url: string) => void;
   /** Opens one in the panel: its transcript, with a composer of its own. */
   onOpenAgent?: (id: string) => void;

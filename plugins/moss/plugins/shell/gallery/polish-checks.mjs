@@ -85,7 +85,8 @@ export async function readStill(page, id) {
       if (lines.length > 0) out.notes.push(`${lines.length} separators, all ${first.color} ${first.width}`);
       // 3b. Every other dividing line in the window, panels' own included: an element that draws a 1 px border on some of its sides but not all
       // four (all four is a control's or a card's outline) draws it in the line's colour (in a menu, the menus' own). A border in the colour of the ground behind it is a gap,
-      // not a line.
+      // not a line. The steps of a run stand in a frame of their own, fainter than the window's lines (the owner's picture 168): what divides them there is
+      // the frame's colour.
       const groundOf = (el) => { for (let e = el; e; e = e.parentElement) { const b = getComputedStyle(e).backgroundColor; if (b !== "rgba(0, 0, 0, 0)" && b !== "transparent") return b; } return ""; };
       const off = new Map();
       for (const el of win.querySelectorAll("*")) {
@@ -95,7 +96,8 @@ export async function readStill(page, id) {
         for (const k of sides) {
           const color = cs[`border${k}Color`];
           if (cs[`border${k}Width`] !== "1px" || color === "rgba(0, 0, 0, 0)" || color === groundOf(el)) continue;
-          if (color !== (el.closest(".cl-menu") ? lineOf(el.closest(".cl-menu")) : want.color)) {
+          const steps = el.closest(".cl-conv-tools__calls");
+          if (color !== (steps ? getComputedStyle(steps).borderTopColor : el.closest(".cl-menu") ? lineOf(el.closest(".cl-menu")) : want.color)) {
             const name = `${el.tagName.toLowerCase()}.${[...el.classList].join(".")} (${k.toLowerCase()} ${color})`;
             off.set(name, (off.get(name) ?? 0) + 1);
           }
