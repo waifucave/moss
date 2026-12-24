@@ -100,7 +100,7 @@ import type { MossCodeDeps } from "./agents/moss-code/backend";
 import { earlierBlock, earlierMessages } from "./local-model/profile";
 import type { Clock } from "./contracts/clock";
 import { grantsInForce, type PluginRegistry } from "./contracts/plugin-registry";
-import { mayStartSessions } from "./contracts/device-registry";
+import { mayAnswerCards, mayStartSessions } from "./contracts/device-registry";
 import { startComputerNode, type ComputerNode, type ComputerNodeOptions } from "./computers/node";
 import { computerMethods } from "./computers/rpc";
 import { nodeParts, type SafetyReviewer } from "./computers/node-parts";
@@ -1349,7 +1349,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         kept: {
           act: (raw) => actHere({ host: side!.host, methods: sessionMethods, ...(input.bots === false || input.bots?.composerModels === undefined ? {} : { models: input.bots.composerModels }), moves: () => moves, besides: () => besides }, raw),
-          told: (from, raw): unknown => told.hear(from, raw), offered: (from, raw): unknown => lists.hear(from, raw), cards: (from) => everywhere?.heard(from) ?? { ok: true }, begin: (raw) => arriving.begin(raw),
+          told: (from, raw): unknown => told.hear(from, raw), offered: (from, raw): unknown => lists.hear(from, raw), cards: (from, raw) => everywhere?.heard(from, raw) ?? { ok: true }, begin: (raw) => arriving.begin(raw),
           file: (raw) => answerFile(namedFilesDeps({ ...fileDoor(), own: ownFolder(input).dir }, side!.host), raw),
           made: (raw) => answerMade({ home: input.mossHome, own: ownFolder(input).dir, keeps: (id) => side!.host.get(id)?.kind === "coding" && !side!.host.runsElsewhere(id) }, raw),
           remove: (id) => side!.deleteKept(id),
@@ -1382,7 +1382,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       });
       everywhere?.join({
         host: side!.host, device: links.key.id, up: () => links.transport.links().flatMap((l) => (l.up ? [named(l.peer) ?? []].flat() : [])), log: (line) => log(line),
-        paired: (computer) => deviceOfComputer(links.registry, computer) !== undefined, tell: (computer) => p.ask(computer, "session.cards", {}),
+        paired: (computer) => deviceOfComputer(links.registry, computer) !== undefined, tell: (computer, what) => p.ask(computer, "session.cards", what),
+        phones: () => links.registry.list().filter((d) => d.kind === "phone" && mayAnswerCards(d)).map((d) => d.id), ...(input.phonesAnswer === undefined ? {} : { phonesAnswer: input.phonesAnswer }),
         call: async (computer, method, params) => {
           const device = deviceOfComputer(links.registry, computer);
           if (device === undefined) throw new ContractError("computer_offline", `${computer} isn't one of your environments now.`);

@@ -43,6 +43,8 @@ class Host {
 
 async function two(o: { listed?: boolean } = {}) {
   const clock = new FakeClock({ start: Date.now() });
+  /** A phone paired with Studio alone. */
+  const stranger = "phone-of-studio-only";
   const { registry: devices } = await FakeDeviceRegistry.create({ clock, name: "Laptop", computer: "Laptop" });
   const studio = await makeFakeDevice(), phone = await makeFakePhone(), code = await makeFakeDevice();
   await devices.add({ id: studio.id, name: "Studio", kind: "desktop", runsCore: true, computer: "Studio", publicKey: studio.publicKey, answerKey: { publicKey: code.publicKey, held: "none" } }, { via: "code" } as never);
@@ -58,12 +60,12 @@ async function two(o: { listed?: boolean } = {}) {
   if (o.listed !== false) here.host.put(S);
   here.host.put(BOTS, "Laptop", { bot: "mia" } as never);
   const there = new CardsEverywhere({ broker: laptop.broker }), shown = new CardsEverywhere({ broker: here.broker });
-  const link = { up: true, paired: true, calls: [] as string[] };
+  const link = { up: true, paired: true, phonesAnswer: true, calls: [] as string[] };
   const doors = cardMethods(() => there);
   const over = async <T>(run: () => T | Promise<T>): Promise<T> => { if (!link.up) throw new ContractError("offline", "the link is down"); return run(); };
-  there.join({ host: laptop.host as never, device: "laptop", up: () => (link.up ? ["Studio"] : []), paired: () => true, tell: () => over(() => shown.heard("Laptop")), call: () => Promise.reject(new Error("Studio keeps nothing")) });
+  there.join({ host: laptop.host as never, device: "laptop", up: () => (link.up ? ["Studio"] : []), paired: () => true, phones: () => [phone.id, stranger].filter((id) => devices.get(id)?.revokedAt === undefined && devices.get(id) !== undefined), tell: (_c, what) => over(() => shown.heard("Laptop", what)), call: () => Promise.reject(new Error("Studio keeps nothing")) });
   shown.join({
-    host: here.host as never, device: studio.id, up: () => (link.up ? ["Laptop"] : []), paired: () => link.paired, tell: async () => ({}),
+    host: here.host as never, device: studio.id, up: () => (link.up ? ["Laptop"] : []), paired: () => link.paired, phonesAnswer: () => link.phonesAnswer, tell: async () => ({}),
     // The door between environments itself, with Laptop's own check of what may be called and by whom.
     call: (_c, method, params) => over(async () => {
       link.calls.push(method);
@@ -71,9 +73,9 @@ async function two(o: { listed?: boolean } = {}) {
         { method, params, as: { kind: "user", client: "app" }, role: "remote" }, studio.id)).result;
     }),
   });
-  const app = conn("app", { kind: "user", client: "app" }), itsPhone = conn("remote", { kind: "user", client: "ios", device: phone.id });
-  approvalCoreEvents(shown, (event, opts) => sendCoreEvent({ connections: () => [app, itsPhone][Symbol.iterator](), now: () => 1 }, event, opts), () => 1);
-  cardReachEvents(shown, (event, opts) => sendCoreEvent({ connections: () => [app, itsPhone][Symbol.iterator](), now: () => 1 }, event, opts), () => 1);
+  const app = conn("app", { kind: "user", client: "app" }), itsPhone = conn("remote", { kind: "user", client: "ios", device: phone.id }), onlyHere = conn("remote", { kind: "user", client: "ios", device: stranger });
+  approvalCoreEvents(shown, (event, opts) => sendCoreEvent({ connections: () => [app, itsPhone, onlyHere][Symbol.iterator](), now: () => 1 }, event, opts), () => 1);
+  cardReachEvents(shown, (event, opts) => sendCoreEvent({ connections: () => [app, itsPhone, onlyHere][Symbol.iterator](), now: () => 1 }, event, opts), () => 1);
   const methods = cardMethods(() => shown);
   const call = (c: MossConn, method: string, params: unknown) => methods[method]!(c, params) as Promise<never>;
   const signed = async (card: Card, option: string, who: FakeDevice = code, device = studio.id) => {
@@ -84,7 +86,7 @@ async function two(o: { listed?: boolean } = {}) {
   const raise = async (req: ApprovalRequest) => { const decided = laptop.broker.request(req); await soon(); return { card: laptop.broker.cards().at(-1)!, decided }; };
   const list = async (c: MossConn = app) => ((await call(c, "card.list", {})) as { cards: Card[] }).cards.map((c) => c.id);
   const yes = (card: Card) => card.options.find((x) => x.kind === "approve")!.id, no = (card: Card) => card.options.find((x) => x.kind === "deny")!.id;
-  return { clock, devices, studio, phone, code, laptop, here, there, shown, link, app, itsPhone, call, signed, byMoss, raise, list, yes, no };
+  return { clock, devices, studio, phone, code, laptop, here, there, shown, link, app, itsPhone, onlyHere, call, signed, byMoss, raise, list, yes, no };
 }
 
 describe("a coding session's card on the person's other environment", () => {
@@ -136,7 +138,7 @@ describe("a coding session's card on the person's other environment", () => {
     w.link.up = false;
     w.shown.down("Laptop");
     expect(await said()).toEqual(["Laptop", "Laptop"]);
-    expect([w.app.got.map((e) => e.type), w.itsPhone.got]).toEqual([["card_requested", "card_requested"], []]);
+    expect([w.app, w.itsPhone, w.onlyHere].map((c) => c.got.map((e) => e.type))).toEqual([["card_requested", "card_requested"], ["card_requested", "card_requested"], []]);
     expect(await w.call(w.app, "card.answer", await w.signed(card, w.yes(card)))).toEqual({ accepted: false, reason: "Laptop can't be reached now, and this is answered there. Try again when it is back." } as never);
     expect(await w.list()).toEqual([card.id]);
     // Back before anything happened there: it can be answered again, and says nothing any more.
@@ -159,6 +161,38 @@ describe("a coding session's card on the person's other environment", () => {
     const { card } = await w.raise(ask({ computersOnly: { thisOnly: true } }));
     expect(await w.list()).toEqual([]);
     expect(await w.call(w.app, "card.answer", await w.signed(card, w.yes(card)))).toMatchObject({ accepted: false });
+    expect(w.laptop.broker.cards().length).toBe(1);
+  });
+
+  test("a phone linked there that is paired with the environment that runs the session too sees it there and answers it with its own key", async () => {
+    const w = await two();
+    const { card, decided } = await w.raise(ask());
+    expect([await w.list(w.itsPhone), w.itsPhone.got.map((e) => e.type)]).toEqual([[card.id], ["card_requested"]]);
+    expect(await w.call(w.itsPhone, "card.get", { id: card.id })).toMatchObject({ card: { id: card.id, hash: card.hash } });
+    expect(await w.call(w.itsPhone, "card.answer", await w.signed(card, w.yes(card), w.phone, w.phone.id))).toEqual({ accepted: true } as never);
+    expect(await decided).toMatchObject({ allowed: true });
+    await soon();
+    expect([await w.list(), await w.list(w.itsPhone)]).toEqual([[], []]);
+    expect(w.itsPhone.got.at(-1)).toMatchObject({ type: "card_resolved", outcome: "approved", device: w.phone.id });
+  });
+
+  test("a phone paired there alone has none of it: not listed, not read, not answered; and none does where the person keeps cards off phones", async () => {
+    const w = await two();
+    const { card } = await w.raise(ask());
+    expect([await w.list(w.onlyHere), w.onlyHere.got]).toEqual([[], []]);
+    await expect(w.call(w.onlyHere, "card.get", { id: card.id })).rejects.toThrow(`no card ${card.id}`);
+    expect(await w.call(w.onlyHere, "card.answer", await w.signed(card, w.yes(card), w.phone, w.phone.id))).toMatchObject({ accepted: false });
+    w.link.phonesAnswer = false;
+    expect(await w.list(w.itsPhone)).toEqual([]);
+    expect(await w.call(w.itsPhone, "card.answer", await w.signed(card, w.yes(card), w.phone, w.phone.id))).toMatchObject({ accepted: false, reason: "the answer can't come from here" });
+    expect(w.laptop.broker.cards().length).toBe(1);
+  });
+
+  test("a phone removed from the environment that runs the session meanwhile counts for nothing", async () => {
+    const w = await two();
+    const { card } = await w.raise(ask());
+    await w.devices.revoke(w.phone.id);
+    expect(await w.call(w.itsPhone, "card.answer", await w.signed(card, w.yes(card), w.phone, w.phone.id))).toMatchObject({ accepted: false, reason: "the answer's signature didn't check out" });
     expect(w.laptop.broker.cards().length).toBe(1);
   });
 
@@ -186,7 +220,7 @@ describe("a coding session's card on the person's other environment", () => {
     const w = await two();
     const { card } = await w.raise(ask());
     const good = await w.signed(card, w.yes(card));
-    for (const [who, c] of [["a phone", w.itsPhone], ["a terminal", conn("cli", { kind: "user", client: "cli" })], ["a bot's session", conn("cli", { kind: "session", sessionId: S } as never)]] as const) {
+    for (const [who, c] of [["a phone paired there alone", w.onlyHere], ["a terminal", conn("cli", { kind: "user", client: "cli" })], ["a bot's session", conn("cli", { kind: "session", sessionId: S } as never)]] as const) {
       expect([who, await w.call(c, "card.answer", good)]).toEqual([who, { accepted: false, reason: "the answer can't come from here" }] as never);
     }
     const calls = w.link.calls.length;
