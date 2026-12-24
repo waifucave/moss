@@ -473,6 +473,10 @@ describe("lane B's #179 hooks in the runtime", () => {
     // It is a composer-spot entry, so it sends to its own session only (never anywhere else).
     s.rt.setProps(shell.shellFrame, composer.mount, { bot: { id: "alpha", name: "Alpha" }, session: "alpha:main" });
     expect(s.rt.userSender(child, composer.mount)).toMatchObject({ pluginId: "fixture-composer", only: { session: "alpha:main" } });
+    // A talk is only for a plugin that holds the capability: neither the tree's name nor the composer spot opens one.
+    expect(() => s.rt.talker(shell.shellFrame, shell.info.mount)).toThrow("user.send capability");
+    expect(() => s.rt.talker(child, composer.mount)).toThrow("user.send capability");
+    expect(granted.rt.talker(shell2.shellFrame, shell2.info.mount)).toEqual({ windowId: WIN, pluginId: "moss/shell" });
   });
 });
 

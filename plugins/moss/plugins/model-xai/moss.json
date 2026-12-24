@@ -49,6 +49,23 @@
           }
         ]
       }
+    ],
+    "moss.voice.conversations": [
+      {
+        "id": "xai",
+        "name": "xAI",
+        "talk": "talk",
+        "ready": "ready",
+        "models": [
+          {
+            "id": "grok-voice-3.0",
+            "title": "Grok Voice 3.0",
+            "words": "itself",
+            "detail": "$4.80 an hour",
+            "help": "It talks by itself and hands work to the agent. $4.80 an hour on your own xAI account and $0.004 for each text it is given (as of 23 December 2026), beside what the agent costs."
+          }
+        ]
+      }
     ]
   }
 }
