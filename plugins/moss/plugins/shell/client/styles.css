@@ -681,6 +681,11 @@ button.cl-tab--start[data-selected] {
   --cl-soft-shadow: 0 6px 16px light-dark(color-mix(in srgb, var(--moss-color-text) 6%, transparent), transparent);
 }
 
+/* Three dots: 2.5 across each. */
+.cl-window svg[data-moss-icon="more"] path {
+  stroke-width: 2.2;
+}
+
 /* A small sign is the same drawing made smaller, and its line would go under a point: it keeps 1.2, as strong as the words beside it. */
 .cl-window svg[data-moss-icon][width="12"] path {
   stroke-width: 2.4;
@@ -1356,7 +1361,7 @@ button.cl-tab--start[data-selected] {
   font-size: var(--moss-font-size-control);
 }
 
-.cl-panel button {
+:where(.cl-panel) button {
   font: inherit;
 }
 
@@ -1381,7 +1386,7 @@ button.cl-tab--start[data-selected] {
   gap: 4px;
   /* The row under the tabs, lower than theirs (the owner's pictures 110 and 144). */
   height: 37px;
-  padding: 0 var(--moss-space-s) 0 21px;
+  padding: 0 var(--moss-space-s) 0 17px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
@@ -1401,7 +1406,7 @@ button.cl-tab--start[data-selected] {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: var(--moss-space-s);
+  gap: 4px;
   min-width: 0;
 }
 

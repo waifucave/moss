@@ -52,10 +52,12 @@ describe("the settings stylesheet", () => {
     expect(layer("[data-code-settings] > .cl-settings__cards")).toBeGreaterThan(layer("[data-code-settings] .cl-settings__pick"));
   });
 
-  test("MOSS Code's window is his picture's: 1024 by 800 with a head of 44, a list of 219, rows of 53, chips with a corner of 5", () => {
+  test("MOSS Code's window is his picture's: 1024 by 800 with a head of 44, a list of 220, rows of 53, round chips of 18", () => {
     const of = (selector: string, property: string) => parseCss(css).filter((r) => r.prelude.split(",").map((x) => x.trim()).includes(selector)).flatMap((r) => r.declarations).filter((d) => d.property === property).pop()?.value;
     expect([of(".cl-settings", "width"), of(".cl-settings", "height"), of(".cl-settings__head", "height")]).toEqual(["min(100%, 1024px)", "min(100%, 800px)", "44px"]);
-    expect([of("[data-code-settings] .cl-settings__nav", "width"), of("[data-code-settings] .cl-settings__row", "min-height"), of("[data-code-settings] .cl-settings__state", "border-radius")]).toEqual(["219px", "53px", "5px"]);
+    expect([of("[data-code-settings] .cl-settings__nav", "width"), of("[data-code-settings] .cl-settings__row", "min-height"), of("[data-code-settings] .cl-settings__state", "border-radius"), of("[data-code-settings] .cl-settings__state", "line-height")]).toEqual(["220px", "53px", "var(--moss-radius-round)", "18px"]);
+    // A choice fills its track, a button keeps 9 beside its words, a sign of the list is drawn 20.
+    expect([of("[data-code-settings] .cl-settings__segmented", "padding"), of("[data-code-settings] .cl-settings__segment", "min-height"), of("[data-code-settings] .cl-settings__button", "padding"), of("[data-code-settings] .cl-settings__section > svg[data-moss-icon]", "width")]).toEqual(["0", "28px", "0 9px", "20px"]);
   });
 
   test("animations stop for reduced motion", () => {

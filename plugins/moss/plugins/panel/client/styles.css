@@ -357,6 +357,20 @@ button.cl-session__row[aria-current="true"] {
   color: var(--cl-quiet-lifted, var(--moss-color-text-muted));
 }
 
+.cl-session__button > svg[data-moss-icon][width] path {
+  stroke-width: 2.4;
+}
+
+/* The dots at a row's end, smaller than a button's own. */
+.cl-session .cl-session__act > svg {
+  width: 13px;
+  height: 13px;
+}
+
+.cl-session .cl-session__act > svg[data-moss-icon][width] path {
+  stroke-width: 3;
+}
+
 /* The two halves of one button: what it does, and its other way. */
 .cl-session__create {
   position: relative;

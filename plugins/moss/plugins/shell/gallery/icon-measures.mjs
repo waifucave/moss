@@ -64,9 +64,8 @@ export function measureIcons(sheet) {
 
 // Inspect the controls in each app's own stylesheet. A selector on an ancestor SVG must not change the
 // actual line width, and a flex row must not squeeze the drawing. Only count controls that are on screen.
-// MOSS Code's composer alone has a pen of its own, as strong as the letters beside it (the owner's reference of 2026-12-23): 1.7 in the box and
-// 1.9 in the row under it, no more and no less; its microphone, drawn larger, has 1.55, the two signs of the sidebar's switch 1.45, and in that
-// window a sign of 14 or less keeps a line of 1.2 points (2 at 14, 2.2 at 13, 2.4 at 12), so that all come out as strong as the reference's.
+// In MOSS Code's window a sign keeps its line whatever its size, as strong as the words beside it (the owner's reference of 2026-12-23 and 24): the
+// pen is heavier where the drawing is smaller, so what is drawn is 1 to 1.36 points wide. Three dots are dots, not a line: any pen.
 export function inspectIconControls({ required, art }) {
   const seen = new Set();
   for (const svg of document.querySelectorAll("svg[data-moss-icon]")) {
@@ -74,12 +73,11 @@ export function inspectIconControls({ required, art }) {
     if (!r.width || !r.height || r.right <= 0 || r.left >= innerWidth || r.top >= innerHeight || r.bottom <= 0) continue;
     const name = svg.dataset.mossIcon;
     const paths = [...svg.querySelectorAll("path")];
-    const small = svg.closest(".cl-menu__icon, .cl-menu__end") ? (svg.closest(".cl-menu__end") && name !== "check" ? 1.8 : 1.5) : !svg.closest(".cl-window") ? undefined : svg.closest(".cl-conv__column .cl-conv-chevron") ? 2.4 : { 12: 2.4, 13: 2.2, 14: 2 }[svg.getAttribute("width")];
-    const pen = small ?? (svg.closest(".cl-composer__under") ? 1.9 : svg.closest(".cl-composer__row") ? (name === "microphone" ? 1.55 : 1.7)
-      : svg.closest(".cl-sidebar__switch") ? 1.45 : svg.closest(".cl-sidebar__project-toggle") && name === "monitor" ? 1.8 : art.stroke);
+    const inCode = svg.closest(".cl-window") !== null;
+    const drawn = (pen) => inCode ? name === "more" || (pen * r.width / art.grid >= 0.99 && pen * r.width / art.grid <= 1.36) : pen === art.stroke;
     const changed = [...svg.querySelectorAll("path, line")].some(path => {
       const ink = getComputedStyle(path);
-      return parseFloat(ink.strokeWidth) !== pen || ink.stroke !== ink.color || ink.fill !== "none" ||
+      return !drawn(parseFloat(ink.strokeWidth)) || ink.stroke !== ink.color || ink.fill !== "none" ||
         ink.strokeLinecap !== "round" || ink.strokeLinejoin !== "round";
     });
     if (Math.abs(r.width - r.height) > 0.01 || svg.viewBox.baseVal.width !== art.grid || svg.viewBox.baseVal.height !== art.grid ||
