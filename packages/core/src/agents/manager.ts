@@ -54,7 +54,7 @@ import { AgentBackground } from "./background";
 import { botChildSandboxSettings } from "./bot-child";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
 import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type SealedValue, type SessionContextFill, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
-import type { AgentBackend, AgentCommand, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession, SessionFork } from "../contracts/agent-backend";
+import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession, SessionFork } from "../contracts/agent-backend";
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
@@ -464,7 +464,7 @@ export class AgentManager {
   readonly points: FolderPoints | undefined;
   readonly #entries = new Map<string, Entry>();
   /** What each backend's last running session said it takes, for one that hasn't run yet. */
-  readonly #offered = new Map<string, { joins: boolean; commands: readonly AgentCommand[] }>();
+  readonly #offered = new Map<string, Pick<AgentOffers, "joins" | "commands">>();
   /** The group each attached harness session is fed (`bridge/group.ts`), made when its tools are first listed. */
   readonly #groups = new Map<string, HarnessGroup>();
   /** Agents this computer's bots placed on other computers. */
@@ -2575,17 +2575,20 @@ export class AgentManager {
       // Its agent runs on another environment, which says it. A message to it always waits for the turn's end, and only it compacts.
       const there = await this.#remote.get(sessionId)?.driver.offers().catch(() => undefined);
       const rest = this.#sized(sessionId);
-      if (rest !== undefined) return { ...(this.#offered.get(rest.backend.id) ?? { commands: [], joins: rest.backend.compacts === true }), compacts: rest.backend.compacts === true, ...this.#placesOf(rest) };
+      if (rest !== undefined) {
+        const last = this.#offered.get(rest.backend.id);
+        return { commands: [...(last?.commands ?? [])], joins: last?.joins ?? rest.backend.compacts === true, compacts: rest.backend.compacts === true, ...this.#placesOf(rest) };
+      }
       return { ...(there ?? { commands: [] }), joins: false, compacts: false };
     }
     const own = e.driver.commands();
     const joins = e.driver.takesMidTurn();
     const last = this.#offered.get(e.backend.id);
     const said = { commands: own !== undefined && own.length > 0 ? own : last?.commands ?? [], joins: joins ?? last?.joins ?? (e.backend.quirks.turns.steering !== undefined || e.backend.compacts === true) };
-    if (own !== undefined || joins !== undefined) this.#offered.set(e.backend.id, said);
     const placed = new Set((e.parts?.skills ?? []).map((s) => s.name));
     const isSkill = (name: string) => placed.has(name.slice(name.lastIndexOf(":") + 1));
     const reported = said.commands.map((c) => ({ ...c, kind: isSkill(c.name) ? "skill" as const : "command" as const }));
+    if (own !== undefined || joins !== undefined) this.#offered.set(e.backend.id, { joins: said.joins, commands: reported });
     const skills = reported.some((c) => c.kind === "skill") ? [] : (await this.#skillsOf(e)).map((s) => ({ name: s.name, description: s.description.replace(/\s+/g, " ").trim().slice(0, 500), kind: "skill" as const }));
     return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), ...this.#stylesOf(e), ...this.#placesOf(e), commands: [...skills, ...reported].slice(0, 1_000) };
   }
