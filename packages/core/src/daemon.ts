@@ -5809,6 +5809,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       http: httpMcp,
       signInNeeded: (id, name) => connectorSignIns.waits(id, name),
       tasks: () => connectorTasks, starts,
+      device: () => liveDeviceId,
       // (Names alone of its keys and sign-ins; a new value of one is told by its own event, below.)
       besides: async (id) => JSON.stringify([host.settings.valuesOf(id), (await contractSecrets.list({ kind: "plugin", pluginId: id })).map((m) => m.ref.name).sort()]),
       awake: (id) => id === openskyPlugin && ownBrowser.on,
@@ -6492,7 +6493,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // saved rules, or the user's coding session's own), and runs where its server is, as the agent's session.
         agentReach = {
           servers: (kind, backend, bot, opts) => mcp.servers(kind, backend, bot, opts),
-          settled: (ms) => mcp.settled(ms),
+          settled: async (ms) => { await mcp.settled(ms); },
           stillStarting: () => mcp.stillStarting(),
           loads: loadsForgotten,
           resources: mcp,
@@ -6713,7 +6714,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // (an unusable run folder) they're skipped and reported, and a hook that can deny denies: never unfenced.
           ...(pluginRun !== undefined ? { commandSpawner: pluginHookSpawner({ guard: pluginRun, pluginRoot: (id) => registry.get(id)?.folder, settings: host.settings }) } : {}),
         })),
-        mcp: { loads: loadsForgotten, servers: (ctx, o) => mcp.servers(ctx.kind, undefined, ctx.botId, { level: levelOfSession(ctx), ...(o?.oneHome === true ? { oneHome: true } : {}) }), remoteOnly: (ctx) => mcp.remoteOnly(ctx.kind, undefined, ctx.botId), level: levelOfSession, runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }), settled: (signal) => mcp.settled(MCP_FIRST_LISTING_WAIT_MS, signal), starting: (ctx) => stillAfterWait(mcp, (id) => partsServe(registry, id, { kind: ctx.kind, bot: ctx.botId })), takeFirstTurnLeft: () => mcp.takeFirstTurnLeft(),
+        mcp: { loads: loadsForgotten, servers: (ctx, o) => mcp.servers(ctx.kind, undefined, ctx.botId, { level: levelOfSession(ctx), ...(o?.oneHome === true ? { oneHome: true } : {}) }), remoteOnly: (ctx) => mcp.remoteOnly(ctx.kind, undefined, ctx.botId), level: levelOfSession, runner: node?.mcp ?? localMcpRunner(mcp, thisComputer, { scratch: (session) => { const tree = daemonParts!.bots!.bots.scratchFor(session); return { real: join(opts.parts?.userHome ?? homedir(), ...tree.split("/").slice(2)), tree }; } }), settled: async (signal, ctx) => (await mcp.settled(MCP_FIRST_LISTING_WAIT_MS, signal)).filter((p) => partsServe(registry, p.id, { kind: ctx.kind, bot: ctx.botId })).map((p) => p.name), starting: (ctx) => stillAfterWait(mcp, (id) => partsServe(registry, id, { kind: ctx.kind, bot: ctx.botId })), takeFirstTurnLeft: () => mcp.takeFirstTurnLeft(),
           ui: { tools: (server, tool) => mcp.uiTools(server, tool), read: (server, tool, uri, as, o) => mcp.readUi(server, tool, uri, as, o) } },
         mcpApps,
         // A's file fence over this computer's ONE MossFence (the parts', with the parts' user home), never a second one.

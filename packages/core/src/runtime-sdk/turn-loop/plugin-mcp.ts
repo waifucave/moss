@@ -446,6 +446,8 @@ export interface PluginMcpOptions {
   starts?: Pick<StartLine, "run" | "ask">;
   /** What the plugins last answered (`kept-listings.ts`): one that doesn't run is listed by it and isn't started for that. Without it each is asked. */
   kept?(): Promise<Pick<KeptListings, "get" | "put"> | undefined>;
+  /** This environment by its device's own id, which stands from the engine's first moment and stays when the person renames it (`self` does neither). */
+  device?(): string;
   /** What a plugin may offer its tools by besides its files: its settings, and which keys and sign-ins it holds (never a value of those). */
   besides?(pluginId: string): Promise<string>;
   /** Whether a plugin's program is to run though nobody calls it (OpenSky's, once the person connected their own browser to it). */
@@ -565,6 +567,11 @@ export function toolsLoadingNote(names: readonly string[]): string {
   return `Tools still loading: ${names.join(", ")}. They will be available from your next turn.`;
 }
 
+/** The words the turn is given when plugins asked anew after a change haven't answered within its wait. */
+export function toolsNotAnsweredNote(names: readonly string[]): string {
+  return `Asked for their tools again after a change, no answer yet: ${names.join(", ")}. You have their tools as they last were, if there were any; what is new comes with a later turn.`;
+}
+
 /** The plugins' `host` MCP servers for bots: listed, placed and called through the plugin host. */
 /** The most characters of resource body `readUi` passes on (twice the page and result bound, for a base64 blob). */
 const READ_UI_MAX = 2_000_000;
@@ -607,6 +614,8 @@ export class PluginMcp {
   readonly #needed = new Set<string>();
   /** Servers something was changed for that their tools may depend on: asked, and a turn waits for them. */
   readonly #changedFor = new Set<string>();
+  /** Those of them a turn has waited for in vain: no turn waits for the same change again. */
+  readonly #waitedOut = new Set<string>();
   /** What each server's listing was answered for (`listingKey`). */
   readonly #listedFor = new Map<string, string>();
   /** The servers wanted when the first of them was listed: one that comes later was just added, and goes before the rest. */
@@ -975,6 +984,7 @@ export class PluginMcp {
       let resolve: () => void = () => {};
       const done = new Promise<void>((r) => { resolve = r; });
       this.#expected.set(key, { done, resolve });
+      this.#waitedOut.delete(key);
     }
   }
 
@@ -992,6 +1002,7 @@ export class PluginMcp {
     const e = this.#expected.get(key);
     if (e === undefined) return;
     this.#expected.delete(key);
+    this.#waitedOut.delete(key);
     e.resolve();
   }
 
@@ -1123,7 +1134,7 @@ export class PluginMcp {
     const besides = await this.#o.besides?.(c.pluginId).catch(() => undefined);
     // (It can't be told what its tools depend on now: nothing is kept.)
     if (this.#o.besides !== undefined && besides === undefined) return undefined;
-    return listingKey(this.#o.registry, c, this.#o.self(), JSON.stringify([besides ?? null, access === undefined ? null : [access.version, access.takes ?? null]]));
+    return listingKey(this.#o.registry, c, this.#o.device?.() ?? this.#o.self(), JSON.stringify([besides ?? null, access === undefined ? null : [access.version, access.takes ?? null]]));
   }
 
   /** Whether nothing of a server runs, and nothing says it should: its plugin's host half rests, or its own program isn't started. */
@@ -1157,9 +1168,10 @@ export class PluginMcp {
   async askAgain(pluginId: string, servers?: readonly string[]): Promise<void> {
     if (this.#closed) return;
     await Promise.all([...this.#want].filter(([, c]) => c.pluginId === pluginId && (servers === undefined || servers.includes(this.#nameOf(c))) && ownFiles(c.value)).map(async ([key]) => {
+      if (!this.#expected.has(key)) this.#waitedOut.delete(key);
       this.#changedFor.add(key);
       this.#needed.add(key);
-      try { await this.#listOne(key); } finally { this.#needed.delete(key); this.#changedFor.delete(key); this.#release(key); }
+      try { await this.#listOne(key); } finally { this.#needed.delete(key); this.#changedFor.delete(key); this.#waitedOut.delete(key); this.#release(key); }
     }));
   }
 
@@ -1369,30 +1381,35 @@ export class PluginMcp {
 
   /** Waits, at most `timeoutMs`, for the first listing of every server wanted but not yet listed (one just installed
    *  or enabled), so a turn that starts right after it sees its tools. A server whose last listing failed isn't
-   *  waited for. */
-  async settled(timeoutMs: number, signal?: AbortSignal): Promise<void> {
-    if (signal?.aborted) return;
+   *  waited for. Answers the plugins asked anew after a change that haven't answered by then: the turn goes on, and is told. */
+  async settled(timeoutMs: number, signal?: AbortSignal): Promise<{ id: string; name: string }[]> {
+    if (signal?.aborted) return [];
     // A turn needs them: what still stands in line is listed now.
     this.#o.starts?.ask((id) => id.startsWith("mcp:"));
     const began = Date.now();
     await this.#startingSettled(Math.min(timeoutMs, MCP_STARTING_PLUGIN_WAIT_MS), signal);
-    if (signal?.aborted) return;
+    if (signal?.aborted) return [];
     await this.#settledListings(timeoutMs, signal);
     // The first turn after the start only: the bundled plugins' lists, inside what is left of the first-turn bound.
     if (!this.#firstTurnHeld) {
       this.#firstTurnHeld = true;
       await this.#bundledFirstTurn(MCP_FIRST_TURN_BUNDLED_WAIT_MS - (Date.now() - began), signal);
     }
+    return this.#namesOf([...this.#waitedOut].flatMap((key) => this.#want.get(key)?.pluginId ?? []));
+  }
+
+  #namesOf(ids: readonly string[]): { id: string; name: string }[] {
+    return [...new Set(ids)].map((id) => {
+      const name = this.#o.registry.get(id)?.manifest?.name;
+      return { id, name: typeof name === "string" ? name : name?.en ?? id };
+    });
   }
 
   /** The plugins with a server here that has not listed its tools yet and has not failed: starting, or listing now. In memory. */
   stillStarting(): { id: string; name: string }[] {
     const ids = new Set(this.#bundledLeft());
     for (const [key, c] of this.#want) if (!this.#listed.has(key) && (!this.#failed.has(key) || this.#relisting.has(key))) ids.add(c.pluginId);
-    return [...ids].map((id) => {
-      const name = this.#o.registry.get(id)?.manifest?.name;
-      return { id, name: typeof name === "string" ? name : name?.en ?? id };
-    });
+    return this.#namesOf([...ids]);
   }
 
   /** The display names of the bundled plugins the first turn went ahead without that are still unlisted now, handed out once:
@@ -1411,12 +1428,14 @@ export class PluginMcp {
     // A server that failed is not waited for (one that never answers would hold every turn), except while the user's own setting or
     // key is starting it: it failed because that was not set (`waits for the user to set …`), they have just set it, and a turn
     // sent now is theirs, offered its tools (`relist`).
-    const pending = [...this.#inflight].filter(([key]) => this.#changedFor.has(key) || !this.#listed.has(key) && (!this.#failed.has(key) || this.#relisting.has(key))).map(([, p]) => p);
-    for (const e of this.#expected.values()) pending.push(e.done);
+    const pending = [...this.#inflight].filter(([key]) => !this.#waitedOut.has(key) && (this.#changedFor.has(key) || !this.#listed.has(key) && (!this.#failed.has(key) || this.#relisting.has(key)))).map(([, p]) => p);
+    for (const [key, e] of this.#expected) if (!this.#waitedOut.has(key)) pending.push(e.done);
     if (pending.length === 0) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const aborted = new Promise<void>((r) => signal?.addEventListener("abort", () => r(), { once: true }));
-    await Promise.race([Promise.all(pending), aborted, new Promise<void>((r) => { timer = setTimeout(r, timeoutMs); })]);
+    await Promise.race([Promise.all(pending), aborted, new Promise<void>((r) => {
+      timer = setTimeout(() => { for (const key of [...this.#changedFor, ...this.#expected.keys()]) this.#waitedOut.add(key); r(); }, timeoutMs);
+    })]);
     clearTimeout(timer);
   }
 
