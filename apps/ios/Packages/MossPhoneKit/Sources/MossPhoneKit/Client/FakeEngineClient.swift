@@ -16,6 +16,8 @@ public actor FakeEngineClient: EngineClient {
         case replyFiles
         /// Files the library keeps: one that can be opened, one on an environment that is off, one deleted from the library.
         case keptFiles
+        /// The README's pictures; the same with a bot's card waiting.
+        case readme, readmeCard
         case paleRail
         case seenSpacing
         case headerFade
@@ -41,8 +43,6 @@ public actor FakeEngineClient: EngineClient {
         case cardStates
         /// Paired; sending a message fails.
         case sendFails
-        /// The README's pictures; the same with a bot's card waiting.
-        case readme, readmeCard
         /// Paired; the provider-consent card waits (its provider is in `host` only).
         case providerConsent
         /// Paired; the one card waiting is the engine's with no internet.
@@ -270,6 +270,19 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             conversations["s_alpha"] = SampleData.keptConversation
+        case .readme, .readmeCard:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = scenario == .readmeCard ? [SampleData.readmeCard] : []
+            conversations["s_alpha"] = SampleData.readmeChat
+            if let i = botList.firstIndex(where: { $0.id == "alpha" }) { botList[i].name = SampleData.readmeName; botList[i].face = SampleData.readmeFace }
+            conversations["c2"] = SampleData.readmeSession
+            keptStates[SampleData.readmeFile] = KeptFile(id: SampleData.readmeFile, state: .ready, on: "Studio", size: 1_240_000)
+            libraryItems = SampleData.readmeLibrary
+            if let i = sessionList.firstIndex(where: { $0.id == "c2" }) {
+                sessionList[i].title = "Faster orders page"
+                sessionList[i].root = "home/Studio/code/shop"
+                sessionList[i].needsYou = nil
+            }
         case .codeLayout:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -379,19 +392,6 @@ public actor FakeEngineClient: EngineClient {
         case .startAgent:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentCard]
-        case .readme, .readmeCard:
-            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
-            cardList = scenario == .readmeCard ? [SampleData.readmeCard] : []
-            conversations["s_alpha"] = SampleData.readmeChat
-            if let i = botList.firstIndex(where: { $0.id == "alpha" }) { botList[i].name = SampleData.readmeName; botList[i].face = SampleData.readmeFace }
-            conversations["c2"] = SampleData.readmeSession
-            keptStates[SampleData.readmeFile] = KeptFile(id: SampleData.readmeFile, state: .ready, on: "Studio", size: 1_240_000)
-            libraryItems = SampleData.readmeLibrary
-            if let i = sessionList.firstIndex(where: { $0.id == "c2" }) {
-                sessionList[i].title = "Faster orders page"
-                sessionList[i].root = "home/Studio/code/shop"
-                sessionList[i].needsYou = nil
-            }
         case .startAgentModel:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentModelCard]
