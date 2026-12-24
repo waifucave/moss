@@ -310,7 +310,7 @@
   position: relative;
   flex-direction: column;
   align-self: flex-end;
-  width: 380px;
+  width: 360px;
   max-width: 100%;
   max-height: min(var(--cl-context-height, 760px), var(--cl-menu-room, 100vh - 170px));
   border: 1px solid var(--moss-color-hairline-raised);
@@ -400,10 +400,10 @@
 /* A square of its colour in the bar, its name, its tokens, and its part of the whole. */
 .cl-composer__context-part {
   display: grid;
-  grid-template-columns: 11px 1fr auto 48px;
+  grid-template-columns: 10px 1fr auto 48px;
   gap: 0 14px;
   align-items: center;
-  min-height: 25px;
+  min-height: 24px;
 }
 
 .cl-composer__context-part > :nth-child(n + 3) {
@@ -416,8 +416,8 @@
 }
 
 .cl-composer__context-square {
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   border-radius: 3px;
 }
 
@@ -519,7 +519,7 @@
   grid-template-columns: 14px 1fr auto;
   gap: 0 11px;
   align-items: center;
-  min-height: 25px;
+  min-height: 24px;
   padding: 0;
   border: none;
   background: transparent;
@@ -747,19 +747,19 @@
 }
 
 /* As wide as its longest row, up to the widest of the owner's pictures; one with a field keeps its width while the list gets shorter. */
-.cl-composer__menu-place .cl-menu {
+.cl-composer__menu-place .cl-menus > .cl-menu {
   flex: none;
   width: max-content;
   min-width: 154px;
   max-width: min(386px, 100%);
 }
 
-.cl-composer__menu-place .cl-menu[data-second],
+.cl-composer__menu-place .cl-menus > .cl-menu[data-second],
 .cl-composer__menu-place .cl-menus[data-side="end"] > .cl-menu {
   min-width: 278px;
 }
 
-.cl-composer__menu-place .cl-menu:has(> .cl-menu__find) {
+.cl-composer__menu-place .cl-menus > .cl-menu:has(> .cl-menu__find) {
   width: 320px;
 }
 

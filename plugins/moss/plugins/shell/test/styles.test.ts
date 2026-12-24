@@ -196,7 +196,7 @@ describe("the session tabs in the title bar keep their place", () => {
   const decl = (selector: string, property: string) =>
     rules.find((r) => r.context.length === 0 && r.prelude.split(",").map((p) => p.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
 
-  test("the strip shrinks before anything else in the bar; its tabs narrow to a floor of 88px, then it scrolls sideways", () => {
+  test("the strip shrinks before anything else in the bar; its tabs narrow to a floor of 120px, then it scrolls sideways", () => {
     expect(decl(".cl-tabs", "flex")).toBe("0 100 auto");
     expect(decl(".cl-tabs", "min-width")).toBe("0");
     // The strip is as tall as the bar's room above its line and centres its tabs in it: equal gaps above and below a tab's shaded shape.
@@ -204,7 +204,7 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(decl(".cl-tabs", "align-items")).toBe("center");
     expect(decl(".cl-tab", "flex")).toBe("0 1 180px");
     expect([decl(".cl-window .cl-tab", "flex"), decl(".cl-window .cl-tab", "max-width")]).toEqual(["0 1 auto", "220px"]);
-    expect(decl(".cl-tab", "min-width")).toBe("88px");
+    expect(decl(".cl-tab", "min-width")).toBe("120px");
     expect(decl(".cl-tab", "max-width")).toBe("180px");
     expect(decl(".cl-tabs__scroll", "overflow-x")).toBe("auto");
     expect(decl(".cl-tabs__scroll", "min-width")).toBe("0");
@@ -387,7 +387,7 @@ describe("the panel filling the area", () => {
   test("a panel tab is as wide as its name, 120 to 220 px, and the tabs give way together; the session strip's are unchanged", () => {
     expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "flex")).toBe("0 1 auto");
     expect(decl(tabsCss, ".cl-panel-tabs .cl-tab:not([data-compact])", "max-width")).toBe("220px");
-    expect(decl(rules, ".cl-tab", "min-width")).toBe("88px");
+    expect(decl(rules, ".cl-tab", "min-width")).toBe("120px");
   });
 
   test("the button sticks to the row's right end, so it is reachable however many tabs there are, and only the column has it", () => {

@@ -249,8 +249,7 @@ button.cl-window__title:hover {
   display: flex;
   flex: 0 1 180px;
   align-items: center;
-  /* Together they get narrower down to this, which still shows how a name begins; more of them than that go on past the row's end. */
-  min-width: 88px;
+  min-width: 120px;
   max-width: 180px;
   height: var(--moss-control-tab-height);
   border-radius: var(--moss-control-tab-radius);
@@ -486,19 +485,18 @@ button.cl-tab--start[data-selected] {
   visibility: visible;
 }
 
-/* A narrow tab at rest gives its cross's room to the name. */
-.cl-tabs__scroll > .cl-tab:not(.cl-tab-float) {
-  container: cl-tab / inline-size;
+/* All of them fit where each gives up a little more (SessionTabs.tsx measures it): narrower together, down to a width that still shows how a name
+   begins, and none is cut at the row's end. One at rest gives its cross's room to the name. */
+.cl-tabs__scroll[data-tight] > .cl-tab {
+  min-width: 88px;
 }
 
-@container cl-tab (max-width: 130px) {
-  .cl-tab:not([data-selected], [data-active], :hover, :focus-within) .cl-tab__close {
-    display: none;
-  }
+.cl-tabs__scroll[data-tight] > .cl-tab:not([data-selected], [data-active], :hover, :focus-within) .cl-tab__close {
+  display: none;
+}
 
-  .cl-tab:not([data-selected], [data-active], :hover, :focus-within) .cl-tab__main {
-    padding-right: 6px;
-  }
+.cl-tabs__scroll[data-tight] > .cl-tab:not([data-selected], [data-active], :hover, :focus-within) .cl-tab__main {
+  padding-right: 6px;
 }
 
 /* While its copy floats over the row, the pill under it and any neighbour the copy covers in part draw nothing (their boxes stay, so no tab

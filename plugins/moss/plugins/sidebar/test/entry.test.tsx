@@ -376,6 +376,8 @@ describe("the sidebar entry", () => {
     expect(menuTop({ top: 700, bottom: 734 }, 365, { top: 0, bottom: 900 })).toBe(331);
     // The smallest window the app takes (640 x 420).
     for (const top of [90, 190, 300]) expect(menuTop({ top, bottom: top + 34 }, 365, { top: 0, bottom: 420 }) + 365).toBeLessThanOrEqual(412);
+    // A row scrolled out of the list below the window.
+    expect(menuTop({ top: 610, bottom: 644 }, 393, { top: 0, bottom: 420 })).toBe(19);
     // Taller than the window's room (it scrolls inside then): from its top.
     expect(menuTop(row, 404, { top: 0, bottom: 420 })).toBe(8);
   });

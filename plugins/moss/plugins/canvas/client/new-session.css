@@ -433,8 +433,13 @@
   background: transparent;
 }
 
+.cv-start[data-compose]::before {
+  display: none;
+}
+
 .cv-start[data-compose] .cv-start__page {
   width: auto;
+  padding-bottom: 0;
 }
 
 .cv-start[data-compose] .cv-start__box {

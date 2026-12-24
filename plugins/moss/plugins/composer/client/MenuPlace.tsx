@@ -43,7 +43,8 @@ export function MenuPlace({ opener, side, gap = 4, children }: { opener: () => H
     const el = place.current, word = opener(), composer = el?.closest(".cl-composer");
     const menu = el?.querySelector(".cl-menu, [role=dialog]");
     if (!el || !word || !composer || !menu) return;
-    const column = el.closest(".cl-window__main, .cl-window__panel")?.getBoundingClientRect() ?? { left: 0, right: window.innerWidth, top: 0, bottom: window.innerHeight };
+    // (A part drawn alone, without a window: as much room as the page has.)
+    const column = el.closest(".cl-window__main, .cl-window__panel")?.getBoundingClientRect() ?? { left: 0, right: window.innerWidth, top: -Infinity, bottom: window.innerHeight };
     const next = menuSpot({ word: word.getBoundingClientRect(), composer: composer.getBoundingClientRect(), column, width: menu.getBoundingClientRect().width, side, gap });
     if (!same(at, next)) setAt(next);
   });
@@ -54,7 +55,7 @@ export function MenuPlace({ opener, side, gap = 4, children }: { opener: () => H
   }, []);
   return (
     <div ref={place} className="cl-composer__menu-place" data-onward={at?.onward || undefined}
-      style={at === undefined ? undefined : { left: at.left, right: at.right, bottom: at.bottom, "--cl-menu-room": `${Math.max(120, at.room)}px` } as CSSProperties}>
+      style={at === undefined ? undefined : { left: at.left, right: at.right, bottom: at.bottom, ...(at.room < Infinity ? { "--cl-menu-room": `${Math.max(120, at.room)}px` } : {}) } as CSSProperties}>
       {children}
     </div>
   );

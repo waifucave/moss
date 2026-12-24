@@ -43,7 +43,7 @@ export interface SessionMenuProps {
  *  the window's foot, over the row itself: always whole in the window, which it would otherwise push up as its first row takes the focus. */
 export function menuTop(row: { top: number; bottom: number }, h: number, win: { top: number; bottom: number }): number {
   const top = row.bottom + 4 + h <= win.bottom - 8 ? row.bottom + 4 : row.top - 4 - h > win.top + 8 ? row.top - 4 - h : win.bottom - 8 - h;
-  return Math.max(8, top - win.top);
+  return Math.max(8, Math.min(top, win.bottom - 8 - h) - win.top);
 }
 
 /** A menu's place: in the window's own box, hung from the opener's row (`beside`), within the row's width and flush with its end. */

@@ -39,8 +39,6 @@
 .cl-search {
   /* The marked row and the chosen kind: the menus' row, a step from their ground in either scheme. */
   --cl-search-mark: light-dark(color-mix(in srgb, var(--moss-color-text) 7%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
-  /* Its lines and the keys' edges, clear on the raised ground. */
-  --cl-search-line: color-mix(in srgb, var(--moss-color-text) 13%, transparent);
   position: relative;
   box-sizing: border-box;
   display: flex;
@@ -110,7 +108,7 @@
   gap: 2px;
   padding: 0 24px 14px;
   overflow-x: auto;
-  border-bottom: var(--moss-line-width) solid var(--cl-search-line);
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   scrollbar-width: none;
 }
 
@@ -449,7 +447,7 @@
   gap: 18px;
   height: 40px;
   padding: 0 24px;
-  border-top: var(--moss-line-width) solid var(--cl-search-line);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
 }
@@ -489,7 +487,8 @@ button.cl-search__key:hover {
   box-sizing: border-box;
   min-width: 19px;
   padding: 1px 5px;
-  border: var(--moss-line-width) solid var(--cl-search-line);
+  /* Clear on the raised ground. */
+  border: var(--moss-line-width) solid color-mix(in srgb, var(--moss-color-text) 14%, transparent);
   border-radius: var(--moss-radius-small);
   font: inherit;
   font-size: var(--moss-font-size-caption);

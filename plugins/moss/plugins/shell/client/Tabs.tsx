@@ -37,6 +37,8 @@ export function AgentStatus({ session, quiet = false }: { session: SessionView; 
 
 /** What a coding session's tab offers beside it (the shell's: beside.ts), and, in a side chat, the session its words may go to. */
 export interface BesideProps {
+  /** A background agent's transcript in the tasks: its head names it and stops it, so nothing but its box stands under the words. */
+  task?: true;
   onSideChat?: (ask: { about?: string; question?: string }) => void;
   sideChatOff?: string;
   /** From the answer at `seq`, else from the last one. */
@@ -69,7 +71,7 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
   const inPanel = props.app === "agent";
   // The status sits over the composer in the panel only (where it also says where the session runs). In `main` there is no status line
   // (the owner, 2026-12-20: "remove this"): the tab's mark and the session's row already show the state.
-  const status = inPanel && props.sendOnTo === undefined ? <AgentStatus session={session} quiet={false} /> : null;
+  const status = inPanel && props.sendOnTo === undefined && props.task !== true ? <AgentStatus session={session} quiet={false} /> : null;
   return (
     <div className="cl-agent-tab" data-place={inPanel ? "panel" : "main"} data-status={session.status}>
       {/* The tab's top corner (spec revision 20, §9.5): small controls plugins add (the canvas's switch back to the start page), given the session, its kind and `navigate`. In `main` only. */}
@@ -80,7 +82,7 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
         composer={
           <>
             {status}
-            <Spot name="composer" props={{ ...at, ...(props.fill !== undefined ? { fill: props.fill } : {}), ...(!inPanel && props.navigate !== undefined ? { ...(props.openLevel !== undefined ? { openLevel: props.openLevel } : {}), onOpenSession: (session: string) => props.navigate!({ route: "agent", params: { session } }), onNewSession: (at: { computer: string; folder: string }) => props.navigate!({ route: "new", params: at }) } : {}), ...(props.actions !== undefined ? { actions: props.actions, onActions: props.onActions } : {}), ...(props.onSideChat !== undefined ? { onSideChat: (question: string) => props.onSideChat!(question.trim() === "" ? {} : { question }) } : {}), ...(props.sideChatOff !== undefined ? { sideChatOff: props.sideChatOff } : {}), ...(props.onBranch !== undefined ? { onFork: () => props.onBranch!() } : {}), ...(props.forkOff !== undefined ? { forkOff: props.forkOff } : {}), ...(props.onOpenPanel !== undefined && props.terminalPanel === true ? { onOpenPanel: props.onOpenPanel } : {}), ...(session.kind === "coding" && props.navigate !== undefined ? { onOpenPlugins: (plugin?: string) => props.navigate?.({ route: "plugins", params: plugin === undefined ? {} : { id: plugin } }), onOpenUsage: () => props.navigate?.({ route: "settings", params: { section: "moss/usage#settings" } }), onOpenMemory: () => props.navigate?.({ route: "settings", params: { section: "coding" } }) } : {}) }} />
+            <Spot name="composer" props={{ ...at, ...(props.task === true ? { task: true } : {}), ...(props.fill !== undefined ? { fill: props.fill } : {}), ...(!inPanel && props.navigate !== undefined ? { ...(props.openLevel !== undefined ? { openLevel: props.openLevel } : {}), onOpenSession: (session: string) => props.navigate!({ route: "agent", params: { session } }), onNewSession: (at: { computer: string; folder: string }) => props.navigate!({ route: "new", params: at }) } : {}), ...(props.actions !== undefined ? { actions: props.actions, onActions: props.onActions } : {}), ...(props.onSideChat !== undefined ? { onSideChat: (question: string) => props.onSideChat!(question.trim() === "" ? {} : { question }) } : {}), ...(props.sideChatOff !== undefined ? { sideChatOff: props.sideChatOff } : {}), ...(props.onBranch !== undefined ? { onFork: () => props.onBranch!() } : {}), ...(props.forkOff !== undefined ? { forkOff: props.forkOff } : {}), ...(props.onOpenPanel !== undefined && props.terminalPanel === true ? { onOpenPanel: props.onOpenPanel } : {}), ...(session.kind === "coding" && props.navigate !== undefined ? { onOpenPlugins: (plugin?: string) => props.navigate?.({ route: "plugins", params: plugin === undefined ? {} : { id: plugin } }), onOpenUsage: () => props.navigate?.({ route: "settings", params: { section: "moss/usage#settings" } }), onOpenMemory: () => props.navigate?.({ route: "settings", params: { section: "coding" } }) } : {}) }} />
           </>
         }
       />
