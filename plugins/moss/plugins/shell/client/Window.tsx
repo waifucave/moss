@@ -113,7 +113,7 @@ export interface WindowProps {
    *  Without them there are none; one with nowhere to go is grey. */
   places?: { back?: () => void; forward?: () => void };
   /** The search window, over everything else. `cards`: something sealed waits in the window, so the search lies over none of it. */
-  search?: { content: ReactNode; cards: boolean; onClose: () => void };
+  search?: { content: (beside: boolean) => ReactNode; cards: boolean; onClose: () => void };
   /** Something the sidebar would be telling the person waits (a session that needs an answer): a small neutral mark on the show button. */
   sidebarNotice?: boolean;
   /** The engine has notices for the person: the app draws their bell in the first row, and the bar leaves it room. */
@@ -209,7 +209,11 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
   // it goes away (a plugin's own section in Settings, removed with its plugin): the key then lands on the document, and the
   // dialog stayed open until something in it was pressed.
   const close = useRef(onClose);
-  close.current = onClose;
+  // Something typed in it and not kept yet: the dialog stays for it.
+  close.current = onClose && (() => {
+    const typed = layer.current?.querySelector<HTMLElement>("[data-unsaved]");
+    if (typed) typed.focus(); else onClose();
+  });
   useEffect(() => {
     const onDocKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || close.current === undefined) return;
@@ -223,9 +227,9 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     // The dialog handled it itself (an inner menu closing, say).
     if (e.defaultPrevented) return;
-    if (e.key === "Escape" && onClose) {
+    if (e.key === "Escape" && close.current) {
       e.preventDefault();
-      onClose();
+      close.current();
       return;
     }
     if (e.key !== "Tab") return;

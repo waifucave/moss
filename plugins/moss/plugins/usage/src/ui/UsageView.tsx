@@ -38,12 +38,15 @@ export interface UsageViewProps {
 
 function Segments<T extends string>({ label, values, value, title, onChange }: { label: string; values: readonly T[]; value: T; title: (v: T) => string; onChange: (v: T) => void }): ReactElement {
   return (
-    <div className="cl-usage__segments" role="group" aria-label={label}>
-      {values.map((v) => (
-        <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>
-          {title(v)}
-        </button>
-      ))}
+    <div className="cl-usage__filter">
+      <span className="cl-usage__filter-label" aria-hidden="true">{label}</span>
+      <div className="cl-usage__segments" role="group" aria-label={label}>
+        {values.map((v) => (
+          <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>
+            {title(v)}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

@@ -424,3 +424,46 @@
   outline: var(--cl-ring-width, 2px) solid var(--cl-ring-color, var(--moss-color-text-secondary));
   outline-offset: 1px;
 }
+
+/* Only the box, in the window's search (129): 172 high in a rim of 7, a step lighter than the window it fills. */
+.cv-start[data-compose] {
+  justify-items: stretch;
+  height: auto;
+  padding: 7px 7px 0;
+  background: transparent;
+}
+
+.cv-start[data-compose] .cv-start__page {
+  width: auto;
+}
+
+.cv-start[data-compose] .cv-start__box {
+  min-height: 172px;
+  padding: 11px 6px 6px 11px;
+  border-color: transparent;
+  border-radius: calc(var(--moss-radius-large) - 3px);
+  background: color-mix(in srgb, var(--moss-color-text) 5%, transparent);
+  box-shadow: none;
+}
+
+.cv-start[data-compose] .cv-start__field {
+  flex: 1 1 auto;
+  padding: 0 6px;
+}
+
+.cv-start[data-compose] .cv-start__icon {
+  margin-left: -4px;
+}
+
+.cv-start__in {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+  white-space: nowrap;
+}
+
+.cv-start[data-compose] .cv-start__line {
+  padding: 0 12px;
+}

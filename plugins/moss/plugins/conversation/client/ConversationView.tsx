@@ -625,6 +625,8 @@ export function ConversationView(props: ConversationViewProps) {
   // A question waits: the line under it says so, in place of the running line, and the step that asked it says nothing of its own.
   const asks = turn?.phase === "waiting" && units.some((u) => u.type === "message" && u.item.kind === "question" && u.item.state === "pending");
   const onlyAsks = (u: Unit) => asks && u.type === "tools" && u.calls.every((c) => c.name === "AskUserQuestion" && (c.status === "running" || c.status === "waiting"));
+  // A card waits under the step it is about, which goes on over it with its own dots: a second line would say the same again.
+  const stepWaits = turn?.phase === "waiting" && units.some((u) => u.type !== "day" && isWaitingCard(u)) && units.some((u) => u.type === "tools" && u.calls.some((c) => c.status === "running" || c.status === "waiting"));
   // The way back to the end: never while a card waits (its place and its buttons come first).
   const jump = showJump && pendingKey === "";
   // The card that keeps its words when the stack's room is short: the one the person opened, else the oldest still waiting.
@@ -705,7 +707,7 @@ export function ConversationView(props: ConversationViewProps) {
               {beside !== undefined && besideShown}
             </div>
           )}
-          {status && !asks && !stepRuns && !(turn?.phase === "waiting" && props.waitingStatus) && (
+          {status && !asks && !stepRuns && !stepWaits && !(turn?.phase === "waiting" && props.waitingStatus) && (
             <div className="cl-conv-working" data-phase={turn?.phase ?? "thinking"}>
               <RunningDots />
               {plain ? <Elapsed key={turn!.startedAt} since={turn!.startedAt!} now={now} /> : <span className="cl-conv-working__text">{status}</span>}

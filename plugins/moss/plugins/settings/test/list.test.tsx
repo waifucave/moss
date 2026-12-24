@@ -97,7 +97,7 @@ describe("every place is a row", () => {
     "plugin:moss/notifications.sounds": () => screen.queryByRole("switch", { name: "Sounds" }),
     // A step on the phone itself has no control here: it is behind the question mark of "Phone notifications".
     "push.setup": () => { const mark = document.querySelector("[data-item='push.enabled'] [data-help-mark]")!; fireEvent.mouseEnter(mark); return document.body.textContent!.includes("Open the paired app.") ? mark : null; },
-    "computer.level": () => screen.queryByRole("radiogroup", { name: "Studio's level" }),
+    "computer.level": () => screen.queryByRole("radiogroup", { name: "Studio's level" }) ?? screen.queryByRole("button", { name: /^Studio's level/ }),
     "tools:*": () => document.querySelector("section[data-item='moss/web']"),
     "plugin:*": () => screen.queryByRole("button", { name: "Web's settings" }),
     "opensky:*": () => document.querySelector("[data-item='opensky:com.example.notebook']"),
@@ -144,6 +144,17 @@ describe("the Coding agent page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await settle();
     expect(of("settings.set")).toEqual([{ computer: "Studio", id: "coding.instructions", value: "Be brief.\nUse feet." }]);
+  });
+
+  test("Escape leaves a text that isn't kept yet as it was typed, and Settings open; Cancel takes it back", async () => {
+    mount("coding");
+    await settle();
+    const box = screen.getByRole("textbox", { name: "Instructions for every project" }) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Be brief.\nUse feet." } });
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect([box.value, box.isConnected, document.activeElement === box]).toEqual(["Be brief.\nUse feet.", true, true]);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(box.value).toBe("Be brief.\nUse metres.");
   });
 
   test("what other agents have set up here is looked for at the press alone; the page names the files first; only what is ticked is taken", async () => {

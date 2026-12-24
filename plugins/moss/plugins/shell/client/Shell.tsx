@@ -29,7 +29,8 @@ import { personColour } from "./person-colour";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
-import type { SessionWindowAsk, ShellAct, WaitingSession } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import type { PanelFloat, SessionWindowAsk, ShellAct, WaitingSession } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import type { FloatingNow } from "@waifucave/moss-plugin-sdk/ui";
 import { useLiveList } from "./data";
 import { PanelEmpty, PanelHost } from "./PanelHost";
 import { belongsIn, PanelToggles, VIEWS_BY_KIND, VIEW_ICONS } from "./PanelToggles";
@@ -45,12 +46,12 @@ import { TasksView } from "./TasksView";
 import { Waiting, waitingSessions } from "./Waiting";
 import { SessionTabs, markOf, type OpenTab } from "./SessionTabs";
 import { useCloseGuard } from "./close-guard";
+import { Bell } from "./Bell";
 import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { FoundKind } from "./find";
 import { IconApp, IconArchive, IconGear, IconNewSession, IconPlugin, IconSidebar } from "./icons";
 import * as Way from "./places";
 import { SearchWindow } from "./SearchWindow";
-import { Bell } from "./Bell";
 import { asQuestion, reasonOf, sideChatsOf, sideTitle, useBesideAgent, type SideAsk } from "./beside";
 import { BranchDialog, type BranchPlace } from "./BranchDialog";
 import { SideChat } from "./SideChat";
@@ -86,11 +87,18 @@ export interface ShellStart {
   agent?: string;
   /** The search window is open, on one kind when it is named. */
   search?: FoundKind | true;
+  /** It opens as the box for a new session's first message. */
+  composing?: boolean;
   /** Where the person has been, the place shown last. */
   places?: readonly ShellRoute[];
   /** The sessions whose tabs are open in the strip, in order (the session `route` shows is added when it is not among them). */
   tabs?: string[];
 }
+
+/** The screen of another environment a `screen` panel shows (its part says so, and is told one to show again). */
+export type ScreenShown = Omit<Extract<PanelFloat, { kind: "screen" }>, "kind">;
+/** A tab of the panel the app asks for with a session. */
+export type AskedPanel = { view: "browser"; page: string } | { view: "screen"; screen?: ScreenShown };
 
 export interface ShellProps {
   /** Only the first new session gets the model and effort just picked in setup. */
@@ -102,7 +110,7 @@ export interface ShellProps {
   /** An act of the window a plugin asked for through `shell.*` (main checked the capability and the user's press): applied once per `n`. */
   act?: { n: number; act: ShellAct };
   /** A place the app asked for (Settings from the menu or a plugin's part, a session from the tray): gone to once per `n`, over what the window shows. */
-  asked?: { n: number; route: ShellRoute };
+  asked?: { n: number; route: ShellRoute; panel?: AskedPanel };
   /** The essential handles a plugin's own controls offer (`shell.provide`). */
   provides?: { sidebar: boolean; drag: boolean };
   /** Where the window is, for the plugin frames that read it (`shell.state`); the app's own layer hands it to the core. */
@@ -122,6 +130,8 @@ export interface ShellProps {
   notices?: boolean;
   /** There while the app's own bell is away (an approval card waits): the shell draws it, with the sessions that wait for the person. */
   waiting?: readonly WaitingSession[];
+  /** What of a panel floats in a small window now, as the app last said, and whether this system can (`cannot`: why not). */
+  floating?: FloatingNow;
   /** Asks the app about a session in a window of its own (open, a drop, focus, move back, the main window, the title). */
   onWindow?: (ask: SessionWindowAsk) => void;
 }
@@ -678,6 +688,15 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     id === "diff" && session?.root !== undefined
       ? { ...(changesAsk !== undefined && changesAsk.session === session.id ? { openChanges: { files: changesAsk.files, ...(changesAsk.file !== undefined ? { file: changesAsk.file } : {}), ...(changesAsk.made !== undefined ? { made: changesAsk.made } : {}), n: changesAsk.n } } : {}), ...(!filled.has("files") ? {} : { onOpenFile: (path: string) => { setFileAsk((a) => ({ session: session.id, path: `${session.root!.replace(/\/+$/, "")}/${path}`, n: (a?.n ?? 0) + 1 })); openPanelTab("files", { person: true }); } }) }
       : id === "files" && fileAsk !== undefined && fileAsk.session === tabSession ? { openFile: { path: fileAsk.path, n: fileAsk.n } } : {};
+  // The screen each session's panel shows (its part says it), and the one the small window gave back.
+  const [screens, setScreens] = useState<Readonly<Record<string, ScreenShown>>>({});
+  const [screenBack, setScreenBack] = useState<(ScreenShown & { session: string; n: number }) | undefined>(undefined);
+  const floatingOf = props.floating?.now !== undefined && props.floating.now.session === tabSession ? props.floating.now.of : undefined;
+  const screenLinks = (): Record<string, unknown> => tabSession === undefined ? {} : {
+    onShown: (shown: ScreenShown | undefined) => setScreens((all) => { const { [tabSession]: _was, ...rest } = all; return shown === undefined ? rest : { ...rest, [tabSession]: shown }; }),
+    floating: floatingOf?.kind === "screen",
+    ...(screenBack !== undefined && screenBack.session === tabSession ? { pick: { computer: screenBack.computer, display: screenBack.display, n: screenBack.n } } : {}),
+  };
   const panelProps = (id: string): Record<string, unknown> =>
     id === "agent" && agentSession
       ? { app: id, session: agentSession.id, sessionKind: agentSession.kind }
@@ -779,7 +798,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
                 <Spot name="panel" spotKey="tasks" props={{ ...panelProps(tabKind), setTitle: tabTitles.setterFor(id), onTranscript: (of: string, title: string, stop?: () => void) => setInTasks({ of: tabSession!, session: of, title, ...(stop !== undefined ? { stop } : {}) }), tools: usedLast && taskShown === undefined ? tools : null, ...(filled.has("browser") ? { onOpenAddress: openAddress } : {}) }} fallback={empty} />
               </TasksView>
             ) : (
-              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
+              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), ...(tabKind === "screen" ? screenLinks() : {}), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
             ),
           };
         })
@@ -927,8 +946,34 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
   // The panel fills the area right of the sidebar: kept per session tab with the tab's other panel state, ended by hiding the panel.
   const panelFull = Boolean(kind) && model.shown && model.full === true && !conversationCard;
-  const row = <PanelTabRow model={model} look={lookOf} types={options} onPick={openFromPicker} onFront={(id) => setModel((m) => T.front(m, id))} onClose={closeTabAsking} onNew={() => setModel(T.showOptions)} onClosePicker={() => setModel(T.closeOptions)} onReorder={(id, to) => setModel((m) => T.reorder(m, id, to))}
-    {...(model.shown && T.frontTab(model)?.kind === "tasks" ? { onTools: setTools } : {})} full={panelFull} fullBlocked={conversationCard} onFull={() => setModel((m) => T.setFull(m))} />;
+  // What the tab in front shows live: a page of the browser, or a screen; its sign floats it, or ends that.
+  const front = T.frontTab(model);
+  const livePage = front?.kind === "browser" && front.page !== undefined && (pages.info[front.page]?.url ?? "") !== "" ? front.page : undefined;
+  const shownScreen = front?.kind === "screen" && tabSession !== undefined ? screens[tabSession] ?? (floatingOf?.kind === "screen" ? floatingOf : undefined) : undefined;
+  const canFloat: PanelFloat | undefined = livePage !== undefined ? { kind: "page", tab: livePage } : shownScreen !== undefined ? { kind: "screen", computer: shownScreen.computer, display: shownScreen.display } : undefined;
+  const floatsNow = canFloat !== undefined && floatingOf !== undefined && (canFloat.kind === "page" ? floatingOf.kind === "page" && floatingOf.tab === canFloat.tab : floatingOf.kind === "screen" && floatingOf.computer === canFloat.computer);
+  const cannot = props.floating?.cannot;
+  const float = {
+    on: floatsNow,
+    ...(canFloat === undefined || cannot !== undefined || props.onWindow === undefined || tabSession === undefined ? {} : { onPress: () => props.onWindow?.(floatsNow ? { op: "unfloat" } : { op: "float", session: tabSession, of: canFloat }) }),
+    ...(cannot !== undefined ? { why: cannot } : {}),
+    ...(props.floating?.problem !== undefined ? { problem: props.floating.problem } : {}),
+  };
+  // The one sign for the whole panel stands in the bar while it is closed and in the panel's row while it is open, at one place in the
+  // window. Pressed by keyboard the focus goes over to it, so the next press takes the panel back.
+  const refocus = useRef(false);
+  const pressPanel = () => {
+    refocus.current = document.activeElement?.closest("[data-panel-button]") != null;
+    setNote((p) => ({ n: p.n + 1, press: { id: "panel", to: model.shown ? "closed" : "open" }, ...(model.shown ? { why: "press" as const } : {}) }));
+    if (model.shown) hidePanel();
+    else setModel((m) => T.setShown(m, true));
+  };
+  useEffect(() => {
+    if (refocus.current) document.querySelector<HTMLElement>(".cl-window [data-panel-button]")?.focus();
+    refocus.current = false;
+  }, [model.shown]);
+  const row = <PanelTabRow model={model} float={float} look={lookOf} types={options} onPick={openFromPicker} onFront={(id) => setModel((m) => T.front(m, id))} onClose={closeTabAsking} onNew={() => setModel(T.showOptions)} onClosePicker={() => setModel(T.closeOptions)} onReorder={(id, to) => setModel((m) => T.reorder(m, id, to))}
+    {...(model.shown && T.frontTab(model)?.kind === "tasks" ? { onTools: setTools } : {})} full={panelFull} fullBlocked={conversationCard} onFull={() => setModel((m) => T.setFull(m))} onHide={pressPanel} />;
   const optionsPage = <PanelOptions options={options} onOpen={openFromPicker} {...(kind && VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})} />;
 
   const toggles = kind ? (
@@ -941,11 +986,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       roomKey={key}
       quiet={session?.chat !== undefined}
       {...(VIEWS_BY_KIND[kind].includes("session") && filled.has("session") ? { column: { open: column, onToggle: () => setColumnAsking(!column) } } : {})}
-      onPanel={() => {
-        setNote((p) => ({ n: p.n + 1, press: { id: "panel", to: model.shown ? "closed" : "open" }, ...(model.shown ? { why: "press" as const } : {}) }));
-        if (model.shown) hidePanel();
-        else setModel((m) => T.setShown(m, true));
-      }}
+      onPanel={pressPanel}
     />
   ) : undefined;
 
@@ -1048,7 +1089,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const here = environments.find((c) => c.link === "self")?.name;
   const walkable = { ...(goBack !== undefined ? { back: goBack } : {}), ...(goForward !== undefined ? { forward: goForward } : {}) };
   // What the window can do now, the most useful first: the search window lists it, and the composer's menu names it.
-  const hasProjects = useSpotEntries("main", "projects").entries.length > 0, hasRoutines = useSpotEntries("main", "routines").entries.length > 0, hasLibrary = useSpotEntries("main", "library").entries.length > 0;
+  const hasProjects = useSpotEntries("main", "projects").entries.length > 0, hasRoutines = useSpotEntries("main", "routines").entries.length > 0, hasLibrary = useSpotEntries("main", "library").entries.length > 0, hasNew = useSpotEntries("main", "new").entries.length > 0;
   const page = (id: string, title: string): WindowAction => ({ id, name: id, title, about: S.openPage(title), icon: id === "archive" ? <IconArchive /> : <IconApp />, run: () => navigate({ route: id, params: { title } }) });
   const appPages = appsOut.filter((a) => a.id !== "projects" && a.id !== "routines" && a.id !== "library");
   const actions: WindowAction[] = [
@@ -1118,6 +1159,12 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (asked === undefined || asked.n === askedDone.current) return;
     askedDone.current = asked.n;
     latest.current.navigate(asked.route);
+    // The panel's own tab comes forward with it, in that session's panel.
+    const { panel, route } = asked;
+    if (panel === undefined || route.route !== "agent" || route.params.session === undefined) return;
+    const of = route.params.session;
+    setTabStates((p) => ({ ...p, [tabKey(route)]: T.openTab(tabsOf(p[tabKey(route)]), panel.view, panel.view === "browser" ? { page: panel.page } : {}) }));
+    if (panel.view === "screen" && panel.screen !== undefined) { const back = panel.screen; setScreenBack((b) => ({ ...back, session: of, n: (b?.n ?? 0) + 1 })); }
   }, [asked]);
 
   // Escape puts the split back while the panel fills the area, unless something in the page took the key (a field, a menu, the terminal, a dialog).
@@ -1160,14 +1207,22 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       sidebarHidden={sidebarCollapsed}
       onShowSidebar={() => setCollapsed(false)}
       {...(pinned === undefined ? { places: walkable } : {})}
-      {...(searching !== undefined && !asksOverAll ? { search: { cards: cardPending, onClose: closeSearch, content: (
-        <SearchWindow
+      {...(searching !== undefined && !asksOverAll ? { search: { cards: cardPending, onClose: closeSearch, content: (beside: boolean) => (
+        <SearchWindow beside={beside}
           sessions={sessions ?? []} waits={cardSessions} off={offlineComputers} {...(here !== undefined ? { here } : {})}
           actions={searched()}
           {...(core ? { ask: (method: string, params: unknown) => (core.call as (m: string, p: unknown) => Promise<unknown>)(method, params) } : {})}
           {...(searching.kind !== undefined ? { kind: searching.kind } : {})}
           onSession={(id, seq) => { setFound(seq === undefined ? undefined : { session: id, seq, ask: ++foundAsk.current }); navigate({ route: "agent", params: { session: id } }); }}
-          onOld={(id) => navigate({ route: "archive", params: { session: id } })}
+          {...(props.onWindow !== undefined && pinned === undefined ? { onWindow: (id: string) => props.onWindow?.({ op: "open", session: id }) } : {})}
+          {...(core ? { onOrganize: (id: string, edit: { pinned: boolean } | { archived: boolean }) => void core.call("session.organize", { id, edit }).catch(() => undefined) } : {})}
+          {...(core && hasLibrary ? { onFileOpen: (id: string, action: "open" | "reveal") => void (core.call as (m: string, p: unknown) => Promise<unknown>)("library.open", { id, action }).catch(() => undefined) } : {})}
+          {...(hasNew ? { compose: (words: string, onWords: (words: string) => void) => (
+            <Spot name="main" spotKey="new" props={{ route: "new", params: newRoute(onSide).params, ...(personName !== undefined ? { personName } : {}), compose: { words, onWords }, navigate: (to: ShellRoute) => { closeSearch(); navigate(to); } }} />
+          ) } : {})}
+          {...(props.start?.composing === true ? { composing: true } : {})}
+          onOld={(id, title) => navigate({ route: "archive", params: { session: id, ...(title?.trim() ? { title } : {}) } })}
+          {...(hasRoutines ? { onRoutines: () => navigate({ route: "routines", params: {} }) } : {})}
           {...(hasLibrary ? { onFile: (item: string) => navigate({ route: "library", params: { item, title: S.library } }) } : {})}
           onClose={closeSearch}
         />

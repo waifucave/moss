@@ -12,13 +12,15 @@ export const IconTasks = iconComponent("layers", 18, "cl-panel-icon");
 export const IconSideChat = iconComponent("chats", 18, "cl-panel-icon");
 export const IconBack = iconComponent("chevron-left", 16, "cl-panel-icon");
 /** The first row's buttons to the place before and the one after. */
-export const IconPlaceBack = iconComponent("chevron-left", 18, "cl-panel-icon");
-export const IconPlaceForward = iconComponent("chevron-right", 18, "cl-panel-icon");
+export const IconPlaceBack = iconComponent("chevron-left", 20, "cl-panel-icon");
+export const IconPlaceForward = iconComponent("chevron-right", 20, "cl-panel-icon");
 export const IconAgent = iconComponent("agent", 18, "cl-panel-icon");
 export const IconMore = iconComponent("more", 18, "cl-panel-icon");
 export const IconClose = iconComponent("close", 18, "cl-panel-icon");
 export const IconExpand = iconComponent("expand", 16, "cl-panel-icon");
 export const IconCollapse = iconComponent("collapse", 16, "cl-panel-icon");
+/** What the panel shows live, in a small window above the other apps. */
+export const IconFloat = iconComponent("float", 16, "cl-panel-icon");
 export const IconPlugin = iconComponent("plugin", 18, "cl-panel-icon");
 /** The glyph of a panel a plugin adds when it names no icon the shell can draw. */
 export const IconOwnPanel = iconComponent("window", 18, "cl-panel-icon");
@@ -43,6 +45,7 @@ export const IconTabClose = iconComponent("close", 12, "cl-tab__icon");
 
 /** What the search window's rows are. */
 export const IconFindSession = iconComponent("code", 18, "cl-panel-icon");
+export const IconRoutine = iconComponent("routine", 18, "cl-panel-icon");
 export const IconProject = iconComponent("project", 18, "cl-panel-icon");
 export const IconAction = iconComponent("bolt", 18, "cl-panel-icon");
 export const IconGear = iconComponent("gear", 18, "cl-panel-icon");

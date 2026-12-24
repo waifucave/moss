@@ -688,6 +688,13 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
   // 3: Settings opens.
   const settingsOpen = async (): Promise<{ session: string }> => {
     const before = cdp.console.length;
+    // A Settings window still open is closed first, by its cross: a press on the gear under it is a press beside it, which closes it and opens nothing.
+    for (const d of await treeDocs(cdp)) {
+      const cross = await cdp.centerOf(d.session, ".cl-settings__close").catch(() => undefined);
+      if (cross === undefined) continue;
+      await cdp.click(d.session, cross.x, cross.y);
+      await until("Settings closed", 10_000, async () => ((await cdp.evaluate(d.session, "document.querySelector('.cl-settings') === null").catch(() => false)) === true ? true : undefined));
+    }
     const button = await until("the Settings button", 20_000, async () => {
       for (const d of await treeDocs(cdp)) {
         const c = await cdp.centerOf(d.session, "button[aria-label=Settings]").catch(() => undefined);
@@ -754,7 +761,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     for (const end = Date.now() + scaled(10_000); kept !== flipped.on && Date.now() < end;) { await sleep(300); kept = await readKept(); }
     if (kept !== flipped.on) fail(`the daemon keeps notifications.needsYou = ${String(kept)}, the switch shows ${flipped.on}`);
     ctx.onSetting?.("notifications.needsYou", kept);
-    // Leave Settings (the first sidebar item) and open it again.
+    // Leave Settings and open it again.
     await settingsOpen();
     await section();
     const again = await readSwitch();

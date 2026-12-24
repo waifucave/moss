@@ -6,5 +6,7 @@ export * from "./frames";
 export * from "./keys";
 export * from "./numbers";
 export * from "./point";
+export * from "./port";
+export * from "./remote-view";
 export * from "./sound";
 export * from "./viewer";

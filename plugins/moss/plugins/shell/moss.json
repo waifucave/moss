@@ -24,6 +24,7 @@
     "activity.read.sessions",
     "account.read",
     "bots.read",
+    "files",
     "sessions.start",
     "sessions.work",
     "sessions.delete",

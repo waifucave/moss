@@ -1,35 +1,37 @@
-// A picture of a device's add card as Settings places it, over the body of the Devices page that raised it: the frames the app draws
-// (the same words block and look as both apps' card pages, `pairWordsHtml` in a `sealedPage`).
-import { esc, pairWordsHtml, PAIR_WORDS_CSS, sealedEscape, sealedPage } from "@waifucave/moss-plugin-sdk/sealed-look";
+// Pictures of the cards Settings' own changes raise, as Settings places them: the page's own component with the engine's words in the frames the app
+// draws (the test layer's, which are the app's sealed pages).
+import type { CardMeta } from "@waifucave/moss-plugin-sdk";
+import { card, fakeApi, fakeApprovals, fakeCore, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { useMemo } from "react";
+import { SettingsCards } from "../client/SettingsCards";
 
-/** The card's page for one device name (the add card as the engine writes it: its words and its rows are the engine's own). */
-export function pairCardPage(name: string, words: readonly string[] = ["apple", "river", "lantern", "cobalt"]): string {
-  const body = `<main class="own">
-<header class="own-head"><div class="own-words"><p class="ask">Add this device?</p></div></header>
-<style>${PAIR_WORDS_CSS}</style>
-${pairWordsHtml({ words, device: { name, kind: "phone", joins: "Studio" }, escape: sealedEscape, esc })}
-<div class="own-foot"><div class="buttons"><button type="button" class="seal-button" data-kind="deny">Don't add</button><button type="button" class="seal-button" data-kind="approve">Add</button></div></div>
-</main>`;
-  return sealedPage({ cardId: "card_story", token: "story" }, body, "seal-own");
+interface Said { subject: NonNullable<CardMeta["subject"]>; title: string; what?: string; source?: string; detail?: string; yes: string; no: string }
+
+/** One card, waiting. */
+function OwnCard({ said }: { said: Said }) {
+  const runtime = useMemo(() => runtimeWith({
+    spot: () => undefined, entries: [], component: () => undefined, api: () => fakeApi({}), core: () => fakeCore({}),
+    approvals: fakeApprovals([card("card_story", { subject: said.subject })]), titledCards: ["card_story"],
+    sealedText: (_id: string, element: string) => (element === "button:approve" ? said.yes : element === "button:deny" ? said.no : said[element.slice("field:".length) as "title" | "what" | "source" | "detail"]),
+  } as never), [said]);
+  return <TestLayer runtime={runtime}><SettingsCards /></TestLayer>;
 }
 
-/** The card as Settings places it: over the page's body, under its head. */
+/** The cards of the pictures, in the engine's words (core's devices/rpc.ts and plugin-host/registry-methods.ts). */
+const CARDS = {
+  main: { subject: "main-computer", title: "Make this environment the main environment?", detail: "This environment: Studio", yes: "Make main", no: "Cancel" },
+  plugin: { subject: "plugin-remove", title: "Remove this plugin?", source: "Plugin: Tarot panel\nId: tarot-panel", detail: "Its saved keys and settings on this environment are deleted. Its data is set aside.", yes: "Remove", no: "Keep it" },
+} as const satisfies Record<string, Said>;
+
+export function OwnCardPicture({ of }: { of: keyof typeof CARDS }) {
+  return <OwnCard said={CARDS[of]} />;
+}
+
+/** A device's add card for one device name (its words and rows are the engine's own). */
 export function PairCardFrame({ name }: { name: string }) {
-  return (
-    <section className="cl-settings__cards" data-settings-cards>
-      <iframe
-        title="The card"
-        srcDoc={pairCardPage(name)}
-        // The frame is as tall as its page (as the app's frames are, by the height the page reports): no dead band above the buttons.
-        onLoad={(e) => {
-          const f = e.currentTarget;
-          const doc = f.contentDocument;
-          if (doc === null) return;
-          f.style.height = "0px";
-          f.style.height = `${doc.documentElement.scrollHeight}px`;
-        }}
-        style={{ display: "block", width: "100%", maxWidth: 520, height: 500, border: 0, background: "transparent", colorScheme: "light dark" }}
-      />
-    </section>
-  );
+  const said = useMemo<Said>(() => ({
+    subject: "device-add", title: "Add this device?", what: "Check that these four words are the same on the other device's screen: apple river lantern cobalt",
+    detail: `The name it gives itself: ${name}\nWhat it says it is: phone\nIt would join: Studio`, yes: "Add", no: "Don't add",
+  }), [name]);
+  return <OwnCard said={said} />;
 }

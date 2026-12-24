@@ -55,6 +55,7 @@ export function botDeletionMethods(deps: BotDeletionMethodsDeps): Record<string,
         card: {
           change: "bot-delete",
           title: "Delete this bot?",
+          yes: "Delete",
           what: "This deletes the bot from this environment for good. It can't be undone. Archive keeps it instead.",
           rows: [
             { label: "The bot", value: name },

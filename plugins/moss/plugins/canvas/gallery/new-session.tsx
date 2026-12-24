@@ -20,8 +20,8 @@ const calls: Record<string, (p: { at?: string; backend?: string }) => unknown> =
   "agent.repositories": () => ({ signedIn: true, more: false, repositories: [{ repo: "acme/web-app", folder: RECENT[0] }, { repo: "acme/api-server", private: true }, { repo: "acme/design-tokens" }, { repo: "acme/status-page" }] }),
 };
 
-export function NewSessionSample({ menu, words = "", chat, windows = false, belowRef }: { menu?: StartMenu; words?: string; chat?: boolean; windows?: boolean; belowRef?: (el: HTMLElement | null) => void }) {
+export function NewSessionSample({ menu, words = "", chat, windows = false, belowRef, compose }: { compose?: { words: string; onWords: (words: string) => void }; menu?: StartMenu; words?: string; chat?: boolean; windows?: boolean; belowRef?: (el: HTMLElement | null) => void }) {
   const [source] = useState(() => startSource(async (method, params) => { const c = calls[method]; if (c === undefined) throw new Error(`the sample has no ${method}`); return c(params as never); }));
   const [draft, setDraft] = useState(words);
-  return <NewSessionPage mic={() => <SampleMicrophone />} belowRef={belowRef} source={source} draft={draft} onDraft={setDraft} onStarted={() => undefined} onSend={async () => undefined} onAddEnvironment={() => undefined} greeting="What shall we build?" personName="Sam" hour={20} windows={windows} {...(menu !== undefined ? { initialMenu: menu } : {})} {...(chat ? { initialChat: true } : {})} />;
+  return <NewSessionPage mic={() => <SampleMicrophone />} belowRef={belowRef} source={source} draft={compose?.words ?? draft} onDraft={compose?.onWords ?? setDraft} {...(compose !== undefined ? { compose: { onPage: () => undefined } } : {})} onStarted={() => undefined} onSend={async () => undefined} onAddEnvironment={() => undefined} greeting="What shall we build?" personName="Sam" hour={20} windows={windows} {...(menu !== undefined ? { initialMenu: menu } : {})} {...(chat ? { initialChat: true } : {})} />;
 }
