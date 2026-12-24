@@ -95,6 +95,10 @@ test("the session ends while it waits: it is let go", async () => {
   const waits = w.mid.ownTurn(NOTICE, stop.signal);
   await w.settle();
   stop.abort();
-  await waits;
-  expect(w.mid.hasLate()).toBe(false);
+  expect([await waits, w.mid.hasLate()]).toEqual(["over", false]);
+  // Its end is told before the runtime is asked to stop: one that waits is given up, and none waits after it.
+  const next = w.mid.ownTurn(NOTICE, never);
+  await w.settle();
+  w.mid.end();
+  expect([await next, await w.mid.ownTurn(NOTICE, never), w.mid.hasLate()]).toEqual(["over", "over", false]);
 });

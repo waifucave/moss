@@ -34,7 +34,8 @@ export class MidTurn {
   #stopped = false;
   /** Whether a prompt is being answered; the runtime's own turn held at its start; whether the next prompt is only for that one. */
   #open = false;
-  #own: { go(): void } | undefined;
+  #own: { go(): void; over(): void } | undefined;
+  #over = false;
   #takes = false;
   readonly #late = new Set<() => void>();
   /** What was sent that itself holds a notice's mark (someone pasted one): never taken for the runtime's own. */
@@ -132,16 +133,25 @@ export class MidTurn {
   }
 
   /** At the start of every turn of the runtime: one no prompt asked for waits here for the session's. */
-  async ownTurn(words: unknown, signal: AbortSignal): Promise<void> {
-    if (typeof words !== "string" || !words.includes(NOTICE) || this.#marked.has(words) || signal.aborted) return;
+  async ownTurn(words: unknown, signal: AbortSignal): Promise<"go" | "over"> {
+    if (typeof words !== "string" || !words.includes(NOTICE) || this.#marked.has(words) || signal.aborted) return "go";
     // A prompt is on its way and runs after this one.
-    if (this.#open) { this.#waiting.unshift({ text: "", settle: () => {} }); return; }
-    await new Promise<void>((resolve) => {
-      const own = { go: resolve };
+    if (this.#open) { this.#waiting.unshift({ text: "", settle: () => {} }); return "go"; }
+    if (this.#over) return "over";
+    return await new Promise((resolve) => {
+      const own = { go: () => resolve("go"), over: () => resolve("over") };
       this.#own = own;
-      signal.addEventListener("abort", () => { if (this.#own === own) this.#own = undefined; resolve(); }, { once: true });
+      signal.addEventListener("abort", () => { if (this.#own === own) this.#own = undefined; own.over(); }, { once: true });
       for (const fn of [...this.#late]) fn();
     });
+  }
+
+  /** The session ends: a turn of the runtime's own that waits is given up, or the runtime would wait for it. */
+  end(): void {
+    this.#over = true;
+    const own = this.#own;
+    this.#own = undefined;
+    own?.over();
   }
 
   #sent(p: unknown): void { if (typeof p === "string" && p.includes(NOTICE)) this.#marked.add(p); }
