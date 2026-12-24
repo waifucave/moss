@@ -1698,6 +1698,10 @@
                   "type": "boolean",
                   "const": true
                 },
+                "listed": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "turnTokens": {
                   "type": "integer",
                   "exclusiveMinimum": 0,
