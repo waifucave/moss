@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import PhotosUI
+import QuickLook
 
 /// What a launch asked the composer to start with (for pictures; real runs pass none).
 public struct ComposerPreset: Equatable, Sendable {
@@ -9,6 +10,8 @@ public struct ComposerPreset: Equatable, Sendable {
     public var picker = false
     /// Stage a sample file at the start.
     public var file = false
+    /// And two sample pictures.
+    public var pictures = false
     /// Opens one of the controls' states at the start (pictures only): `slider`, `model` (the model and effort sheet), `permission`,
     /// `confirm`, or `automatic` (the session set to fully automatic first, to draw its amber shield).
     public var controls: String?
@@ -77,6 +80,8 @@ struct ComposerView: View {
     @State private var showPhotos = false
     @State private var showCamera = false
     @State private var showFiles = false
+    /// The attached picture or file that is shown whole.
+    @State private var shown: URL?
     /// MOSS Code's controls: the effort slider over the screen, and the two sheets (and the confirmation mock, by picture only).
     @State private var sliderOpen = false
     /// The open card and its model and effort label, in window points: where the slider is drawn and what its title grows from.
@@ -160,7 +165,7 @@ struct ComposerView: View {
                     .padding(.horizontal, 16)
                     .accessibilityIdentifier("reply-preview")
             }
-            if !model.staged.isEmpty || !model.stagedFiles.isEmpty { stagedStrip }
+            if twoRow, hasAttachments { stagedStrip }
             composerBody
         }
         .onChange(of: model.reply?.token, initial: true) { _, token in
@@ -170,7 +175,10 @@ struct ComposerView: View {
             // Pictures only (a Debug build on the fake): none of this exists in a Release build.
             #if DEBUG
             if let d = preset.draft { model.draft = d }
-            if preset.file { try? await Task.sleep(for: .milliseconds(700)); await model.stageFile(name: "Quarterly report.pdf", size: 1_240_000, data: Data(count: 1_240_000)) }
+            if preset.file { try? await Task.sleep(for: .milliseconds(700)); let d = Self.samplePage; await model.stageFile(name: "Quarterly report.pdf", size: Int64(d.count), data: d) }
+            if preset.pictures {
+                for hue in [0.58, 0.09] as [CGFloat] { if let d = Data(base64Encoded: SampleData.picture(hue)) { await model.stagePicture(d) } }
+            }
             if preset.focus { try? await Task.sleep(for: .milliseconds(600)); focused = true }
             if preset.picker && !twoRow { try? await Task.sleep(for: .milliseconds(900)); withAnimation(.snappy(duration: 0.25)) { isPickerPresented = true } }
             if let c = preset.controls {
@@ -198,8 +206,9 @@ struct ComposerView: View {
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { data in if let data { Task { await add(data) } } }.ignoresSafeArea()
         }
-        .preference(key: ComposerCoveringKey.self, value: showPhotos || showFiles || showCamera)
-        .modifier(Dictates(dictation: $dictation, text: model.draft, covered: hasOpenPanel || showPhotos || showFiles || showCamera))
+        .quickLookPreview($shown)
+        .preference(key: ComposerCoveringKey.self, value: showPhotos || showFiles || showCamera || shown != nil)
+        .modifier(Dictates(dictation: $dictation, text: model.draft, covered: hasOpenPanel || showPhotos || showFiles || showCamera || shown != nil))
         .onChange(of: model.draft.isEmpty && !listens) { _, empty in if empty { spoken = false } }
     }
 
@@ -294,6 +303,7 @@ struct ComposerView: View {
 
     private var fieldBody: some View {
         VStack(alignment: .leading, spacing: tall ? 12 : 0) {
+            if !twoRow, hasAttachments { attachments }
             HStack(alignment: grows ? .bottom : .center, spacing: 8) {
                 // While the box can grow its buttons stay on the last line, level with it.
                 if !tall, hasRows { attachmentMenu(slot: twoRow ? 44 : ComposerMetrics.iconSlot).padding(.bottom, grows ? 5 : 0) }
@@ -623,6 +633,69 @@ struct ComposerView: View {
 
     // MARK: Pictures
 
+    #if DEBUG
+    /// A page to look at, for pictures.
+    private static var samplePage: Data {
+        let page = CGRect(x: 0, y: 0, width: 595, height: 842)
+        return UIGraphicsPDFRenderer(bounds: page).pdfData { c in
+            c.beginPage()
+            ("Quarterly report" as NSString).draw(at: CGPoint(x: 56, y: 64), withAttributes: [.font: UIFont.boldSystemFont(ofSize: 28)])
+            for (i, line) in ["Travel  $238.10", "Food  $131.50", "Office  $43.00"].enumerated() {
+                (line as NSString).draw(at: CGPoint(x: 56, y: 130 + CGFloat(i) * 30), withAttributes: [.font: UIFont.systemFont(ofSize: 17)])
+            }
+        }
+    }
+    #endif
+    private var hasAttachments: Bool { !model.staged.isEmpty || !model.stagedFiles.isEmpty }
+
+    /// What a message to a bot takes along, over its words inside the box, as on the desktop: one row that scrolls when there is more than fits.
+    private var attachments: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                ForEach(model.staged) { image in
+                    attached("picture", image.path, remove: { model.unstage(image) }) {
+                        if let ui = UIImage(data: image.thumbnail) { Image(uiImage: ui).resizable().scaledToFill() }
+                    }
+                }
+                ForEach(model.stagedFiles) { file in
+                    attached(file.name, file.path, remove: { model.unstageFile(file) }) {
+                        // Beside the cross, not under it.
+                        MossGlyph(AttachmentSymbol.forName(file.name), size: 26).foregroundStyle(Theme.fileInk).padding(.trailing, 11).padding(.top, 9)
+                            .frame(width: 56, height: 56).background(Theme.fileGround)
+                    }
+                }
+            }
+            .padding(.horizontal, 8)
+        }
+        .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .padding(.top, 8)
+        // A row that is scrolled ends at the box's own round corners.
+        .clipShape(.rect(topLeadingRadius: 23, topTrailingRadius: 23, style: .continuous))
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .accessibilityIdentifier("attachments")
+    }
+    private static let attachmentRadius: CGFloat = 15
+    private static let attachmentShape = RoundedRectangle(cornerRadius: attachmentRadius, style: .continuous)
+    private var attachmentMotion: Animation? { reduceMotion || Motion.stillForTests ? nil : .smooth(duration: 0.22) }
+
+    /// A square each, a picture or a file's sign, with the cross that takes it out. A press shows it, in the system's own preview.
+    private func attached<Content: View>(_ name: String, _ path: String, remove: @escaping () -> Void, @ViewBuilder content: () -> Content) -> some View {
+        Button { shown = model.copy(of: path) } label: {
+            content()
+                .frame(width: 56, height: 56).background(Theme.cardGround).clipShape(Self.attachmentShape).cardRim(Self.attachmentRadius)
+                .contentShape(Self.attachmentShape)
+        }
+            .buttonStyle(.plain).accessibilityLabel("Show \(name)")
+            .overlay(alignment: .topTrailing) {
+                Button { withAnimation(attachmentMotion) { remove() } } label: {
+                    MossGlyph(.close, size: 14).foregroundStyle(.white).frame(width: 20, height: 20).background(Color.black.opacity(0.85), in: Circle())
+                        .padding(4).contentShape(.rect)
+                }
+                .buttonStyle(.plain).accessibilityLabel("Remove \(name)")
+            }
+    }
+
+    /// A coding session's, over its box.
     private var stagedStrip: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {

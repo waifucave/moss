@@ -614,29 +614,28 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
 function SentFiles({ files }: { files: readonly Attachment[] }) {
   const of = useContext(FilesOf), drag = (f: Attachment) => dragOf(of === undefined ? undefined : { ...f, bot: of });
   const open = useContext(FilePreview);
-  const pictures = files.filter((f) => f.kind === "image" && f.preview !== undefined), rest = files.filter((f) => !pictures.includes(f));
-  return (<>
-    {pictures.length > 0 ? (
-      <div className="sent-pictures" data-several={pictures.length > 1 || undefined}>
-        {pictures.map((f, i) => <button key={`${f.name}-${i}`} type="button" className="reply-files__picture" title={f.name} aria-label={`Open ${f.name}`} {...drag(f)} onClick={() => open?.(f)}><img className="reply-files__img" src={f.preview} alt={f.name} draggable={false} /></button>)}
-      </div>
-    ) : null}
-    {rest.map((f, i) => {
-      const inside = <><span className="attachment__icon" aria-hidden="true">{documentIcon(f.name, 20)}</span><span className="attachment__text"><span className="attachment__name">{f.name}</span><span className="attachment__kind">{kindOf(f.name)}</span></span></>;
-      return f.preview !== undefined && open !== undefined
-        ? <button key={`${f.name}-${i}`} type="button" className="reply-files__chip attachment" data-attachment={f.kind} title={f.name} aria-label={`Open ${f.name}`} {...drag(f)} onClick={() => open(f)}>{inside}</button>
-        : <div key={`${f.name}-${i}`} className="attachment" data-attachment={f.kind} {...drag(f)}>{inside}</div>;
-    })}
-  </>);
+  return (
+    <div className="sent-files">
+      {files.map((f, i) => {
+        const picture = f.kind === "image" && f.preview !== undefined;
+        const inside = picture ? <img className="reply-files__img" src={f.preview} alt={f.name} draggable={false} /> : <span className="reply-files__img file-tile" aria-hidden="true">{documentIcon(f.name, 40)}</span>;
+        return f.preview !== undefined && open !== undefined
+          ? <button key={`${f.name}-${i}`} type="button" className="reply-files__picture" data-attachment={f.kind} title={f.name} aria-label={`Open ${f.name}`} {...drag(f)} onClick={() => open(f)}>{inside}</button>
+          : <div key={`${f.name}-${i}`} className="reply-files__picture" data-attachment={f.kind} title={f.name} role="img" aria-label={f.name} {...drag(f)}>{inside}</div>;
+      })}
+    </div>
+  );
 }
 
-/** Something attached to the message that is being written: a picture small, a file by its kind and name, and the cross that takes it out. */
+/** Something attached to the message that is being written: a small square each, a picture or a file's sign (its name on hover), and the cross that takes it out. A press shows it as a sent one is shown. */
 function Staged({ item, onRemove }: { item: Attached; onRemove: () => void }) {
-  const picture = item.kind === "image" && item.preview !== undefined;
+  const picture = item.kind === "image" && item.preview !== undefined, open = useContext(FilePreview);
   return (
     <span className="staged__item" role="listitem" data-kind={picture ? "picture" : "file"} title={item.name} {...(item.kind === "file" ? { "data-attached-file": "" } : {})}>
-      {picture ? <img src={item.preview} alt={item.name} /> : <><span className="attachment__icon" aria-hidden="true">{documentIcon(item.name, 20)}</span><span className="attachment__text"><span className="attachment__name">{item.name}</span><span className="attachment__kind">{kindOf(item.name)}</span></span></>}
-      <button type="button" className="staged__remove" aria-label={`Remove ${item.name}`} title="Remove" onClick={onRemove}><MossIcon name="close" size={picture ? 14 : 20} /></button>
+      <button type="button" className="staged__open" aria-label={`Show ${item.name}`} disabled={open === undefined} onClick={() => open?.({ name: item.name, kind: item.kind, ...(item.preview !== undefined ? { preview: item.preview } : {}) })}>
+        {picture ? <img src={item.preview} alt="" draggable={false} /> : <span className="file-tile" aria-hidden="true">{documentIcon(item.name, 26)}</span>}
+      </button>
+      <button type="button" className="staged__remove" aria-label={`Remove ${item.name}`} title="Remove" onClick={onRemove}><MossIcon name="close" size={14} /></button>
     </span>
   );
 }
@@ -959,7 +958,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
     // so the same way, and pressing Send again is a new press.
     props.leaving.current++;
     // The first message written on a file's page takes the file along, so the bot knows which one is meant.
-    const about = props.about !== undefined && told.current !== props.about.name ? props.about : undefined;
+    const about = props.about !== undefined && told.current !== props.about.name && ![...images, ...files].some((a) => a.name === props.about!.name) ? props.about : undefined;
     const plain = images.length === 0 && files.length === 0 && about === undefined;
     const r = await (props.asking !== undefined && plain ? bridge().answer(props.bot.id, props.asking.callId, answersWith(props.asking, t)) : bridge().send(props.bot.id, t, images.map((i) => i.id), files.map((f) => f.id), ...(about !== undefined ? [about] : [])))
       .catch((): { ok: false; why: string } => ({ ok: false, why: "MOSS couldn't send just now. Your message is still here: press Send again." }));

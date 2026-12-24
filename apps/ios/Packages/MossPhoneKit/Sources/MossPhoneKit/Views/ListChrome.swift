@@ -4,7 +4,8 @@ import SwiftUI
 struct RoundButton: View {
     let icon: MossIcon
     let label: String
-    var badge: Int = 0
+    /// Something waits behind it.
+    var dot = false
     var size: CGFloat = 22
     let action: () -> Void
     var body: some View {
@@ -12,23 +13,10 @@ struct RoundButton: View {
             MossGlyph(icon, size: size)
                 .dynamicTypeSize(...DynamicTypeSize.large)
                 .foregroundStyle(.primary)
+                .modifier(NewDot(shown: dot, size: size))
                 .frame(width: 44, height: 44)
                 .glassEffect(.regular.interactive(), in: .circle)
                 .contentShape(.hoverEffect, .circle).hoverEffect(.highlight)
-                .overlay(alignment: .topTrailing) {
-                    if badge > 0 {
-                        // One picture, including the count, so its label is announced only once by the button.
-                        Canvas { context, size in
-                            context.fill(Path(ellipseIn: CGRect(origin: .zero, size: size)), with: .color(Theme.waitingFill))
-                            let number = Text(badge > 50 ? "+" : String(badge))
-                                .font(.system(size: badge > 9 ? 10 : 12, weight: .bold, design: .rounded)).foregroundColor(.white)
-                            context.draw(number, at: CGPoint(x: size.width / 2, y: size.height / 2))
-                        }
-                            .frame(width: 18, height: 18)
-                            .offset(x: 6, y: -4)
-                            .accessibilityHidden(true)
-                    }
-                }
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -191,5 +179,21 @@ struct PhoneList<Content: View>: View {
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .toolbarBackground(.hidden, for: .navigationBar)
         .tint(Theme.accent)
+    }
+}
+
+/// A dot at a sign's upper right, never a number; the sign is cut out round it, so the ground shows as its rim.
+struct NewDot: ViewModifier {
+    let shown: Bool
+    let size: CGFloat
+    func body(content: Content) -> some View {
+        if shown {
+            content
+                .mask { Rectangle().overlay { spot(size * 0.55).blendMode(.destinationOut) }.compositingGroup() }
+                .overlay { spot(size * 0.36).foregroundStyle(Theme.waiting) }
+        } else { content }
+    }
+    private func spot(_ side: CGFloat) -> some View {
+        Circle().frame(width: side, height: side).offset(x: size * 0.36, y: -size * 0.33).accessibilityHidden(true)
     }
 }

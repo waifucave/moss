@@ -69,7 +69,7 @@ const busy = new Set(["luna"]);
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; engine: MossEngine }> {
-  const fake = await startFakeEngine({ home, world: "strip", noCards: true, peerPid: () => process.pid });
+  const fake = await startFakeEngine({ home, world: "strip", noCards: true, notices: [{ id: "n1", text: "A new version of MOSS is ready. It is put in when you restart.", at: Date.now() - 20 * 60_000 }], peerPid: () => process.pid });
   for (const [bot, sent] of Object.entries(FOUND)) {
     for (const [hours, text, files] of sent) {
       const entries = await Promise.all(files.map(async ([name, picture, page], n) => ({ n, name, kind: picture !== undefined ? "picture" : "file", state: "ok", ...((picture ?? page) !== undefined ? { preview: Buffer.from(await Bun.file(`${import.meta.dir}/pictures/${picture ?? page}.jpg`).arrayBuffer()).toString("base64") } : {}) })));

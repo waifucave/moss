@@ -61,6 +61,16 @@ public final class ConversationModel {
     public private(set) var question: AskQuestion?
     public private(set) var staged: [StagedImage] = []
     public private(set) var stagedFiles: [StagedFile] = []
+    /// What is attached, as it was picked here, by its staged path: a press on it shows it. Gone once it is sent or taken out.
+    @ObservationIgnored private var copies: [String: URL] = [:]
+    public func copy(of staged: String) -> URL? { copies[staged] }
+    private func keepCopy(_ data: Data, named name: String, of staged: String) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "attached-\(UUID().uuidString)")
+        let url = folder.appending(path: (name as NSString).lastPathComponent)
+        guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil, (try? data.write(to: url)) != nil else { return }
+        copies[staged] = url
+    }
+    private func dropCopy(_ staged: String) { if let url = copies.removeValue(forKey: staged) { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) } }
     public private(set) var isInterrupting = false
     /// The tab this conversation's bot or session has open on the computer, when there is one to watch: the Browser button.
     public private(set) var browserTab: ViewableTab?
@@ -490,6 +500,7 @@ public final class ConversationModel {
             if draft.trimmingCharacters(in: .whitespacesAndNewlines) == body { draft = "" }
             // The keyboard stays up, so the next message may already have been begun behind this one: only its words are left.
             else if draft.hasPrefix(sent) { draft.removeFirst(sent.count) }
+            (staged.map(\.path) + stagedFiles.map(\.path)).forEach(dropCopy)
             staged = []; stagedFiles = []
             errorText = nil
             failedSend = nil
@@ -616,7 +627,11 @@ public final class ConversationModel {
         }
     }
     public func stage(_ data: Data, thumbnail: Data) async {
-        do { staged.append(StagedImage(path: try await client.stageImage(session: sessionID, data: data), thumbnail: thumbnail)) }
+        do {
+            let image = StagedImage(path: try await client.stageImage(session: sessionID, data: data), thumbnail: thumbnail)
+            keepCopy(data, named: "Picture.jpg", of: image.path)
+            staged.append(image)
+        }
         catch { errorText = "That picture couldn't be added." }
     }
     /// A picked file: refused with a plain line when it is over the limit, before any of it is read or sent.
@@ -632,13 +647,17 @@ public final class ConversationModel {
             errorText = "That file is too big. The limit is \(ByteCountFormatter.string(fromByteCount: limit, countStyle: .file))."
             return
         }
-        do { stagedFiles.append(try await client.stageFile(session: sessionID, name: name, data: d)); errorText = nil }
+        do {
+            let file = try await client.stageFile(session: sessionID, name: name, data: d)
+            keepCopy(d, named: name, of: file.path)
+            stagedFiles.append(file); errorText = nil
+        }
         catch let e as FileTooLarge { errorText = "That file is too big. The limit is \(ByteCountFormatter.string(fromByteCount: e.limit, countStyle: .file))." }
         catch let e as TooManyFiles { errorText = "A message can carry \(e.limit) files." }
         catch { errorText = "That file couldn't be added." }
     }
-    public func unstageFile(_ file: StagedFile) { stagedFiles.removeAll { $0 == file } }
-    public func unstage(_ image: StagedImage) { staged.removeAll { $0 == image } }
+    public func unstageFile(_ file: StagedFile) { dropCopy(file.path); stagedFiles.removeAll { $0 == file } }
+    public func unstage(_ image: StagedImage) { dropCopy(image.path); staged.removeAll { $0 == image } }
     /// Answers `asked`, the question the person saw. Refused when another question has taken its place (a press during the
     /// switch answers nothing): an answer only ever goes to the question it was chosen for.
     public func answerQuestion(_ answers: [String: String], to asked: AskQuestion) async -> Bool {

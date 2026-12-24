@@ -114,7 +114,7 @@ struct BotTopBar: View {
                 }
                 if let controls {
                     RoundButton(icon: .bell, label: controls.count > 0 ? "\(controls.count) need you" : "Notices",
-                                badge: controls.count, action: controls.bell)
+                                dot: controls.count > 0, action: controls.bell)
                         .accessibilityIdentifier("bell")
                         .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } }
                     if docked, let side = controls.side {

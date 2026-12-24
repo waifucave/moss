@@ -786,7 +786,10 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .conversation__actions { position: relative; padding-top: 12px; align-self: start; }
 .round-button { position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; color: var(--text); }
 .round-button:active { scale: 1.06; }
-.bell__count { position: absolute; top: -4px; right: -6px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--alert); color: #FFFFFF; font-size: 12px; font-weight: 700; }
+/* A dot, never a number; the bell is cut out round it, so the ground shows as its rim. */
+.bell__sign { position: relative; display: grid; }
+.bell__sign[data-new] svg { mask-image: radial-gradient(circle at 86% 17%, transparent 27%, #000 29.5%); }
+.bell__sign[data-new]::after { content: ""; position: absolute; left: 86%; top: 17%; width: 36%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: var(--waiting); }
 .bell__list { position: absolute; top: 64px; right: 0; z-index: 30; box-sizing: border-box; width: 300px; max-height: 60vh; overflow-y: auto; padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: 22px; background: var(--float); box-shadow: var(--float-shadow); }
 .bell__list h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
 .bell__list p { margin: 0; }
@@ -1063,17 +1066,16 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 /* ---- What the person attaches: small in the message box, over the words; in the conversation pictures as pictures, files as cards. ---- */
 .conversation[data-floating] .composer__box:has(> .staged) { flex-wrap: wrap; row-gap: 0; }
 .staged { order: -1; flex: 0 0 100%; min-width: 0; box-sizing: border-box; display: flex; gap: 6px; padding: 8px 6px 0 2px; overflow-x: auto; scrollbar-width: none; }
-.staged__item { position: relative; flex: none; display: flex; align-items: center; height: 56px; box-sizing: border-box; border-radius: 21px; corner-shape: superellipse(1.65); border: 1px solid var(--card-rim); overflow: hidden; }
-.staged__item[data-kind="picture"] { width: 56px; }
-.staged__item[data-kind="picture"] > img { width: 100%; height: 100%; object-fit: cover; }
-.staged__item[data-kind="file"] { gap: 10px; max-width: 280px; padding: 0 6px 0 9px; background: var(--bot-bg); }
-.staged__item .attachment__icon { flex: none; border-radius: 12px; }
-.staged__item .attachment__text { flex: 1; font-size: 14px; line-height: 1.3; }
+.staged__item { position: relative; flex: none; display: flex; align-items: center; width: 56px; height: 56px; box-sizing: border-box; border-radius: 21px; corner-shape: superellipse(1.65); border: 1px solid var(--card-rim); overflow: hidden; }
+.staged__open { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; }
+.staged__open:enabled { cursor: pointer; }
+.staged__open > :is(img, .file-tile) { display: grid; width: 100%; height: 100%; object-fit: cover; }
+/* Beside the cross, not under it. */
+.staged__open > .file-tile { padding: 9px 11px 0 0; }
 .staged__remove { flex: none; display: grid; place-items: center; padding: 0; border: 0; }
-.staged__item[data-kind="file"] > .staged__remove { width: 28px; height: 28px; border-radius: 12.2px; corner-shape: superellipse(1.65); background: none; color: var(--muted); }
-.staged__item[data-kind="file"] > .staged__remove:hover { background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text); }
-.staged__item[data-kind="picture"] > .staged__remove { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 50%; background: rgb(0 0 0 / 85%); color: #FFF; }
-.staged__item[data-kind="picture"] > .staged__remove:hover { background: #000; }
-.sent-pictures { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-.sent-pictures .reply-files__img { max-width: 280px; }
-.sent-pictures[data-several] .reply-files__img { height: 150px; width: auto; max-width: 200px; object-fit: cover; }
+.staged__item > .staged__remove { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 50%; background: rgb(0 0 0 / 85%); color: #FFF; }
+.staged__item > .staged__remove:hover { background: #000; }
+/* What the person attaches is a square, a picture or a file's sign, in the box and when it is sent. */
+.file-tile { display: grid; place-items: center; box-sizing: border-box; background: linear-gradient(var(--file-bg), var(--file-bg)), var(--surface); color: var(--file-text); }
+.sent-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.sent-files .reply-files__img { box-sizing: border-box; width: 120px; height: 120px; object-fit: cover; }

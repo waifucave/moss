@@ -96,7 +96,7 @@ public struct AppLaunch {
         l.pairLinkOther = args.contains("-pairLinkOther")
         l.newBot = args.contains("-newBot") || args.contains("-newBotTry")
         l.newBotTry = args.contains("-newBotTry")
-        l.composer.file = args.contains("-file")
+        l.composer.file = args.contains("-file"); l.composer.pictures = args.contains("-pictures")
         if let i = args.firstIndex(of: "-controls"), i + 1 < args.count { l.composer.controls = args[i + 1] }
         if let i = args.firstIndex(of: "-dictation"), i + 1 < args.count { l.composer.dictation = args[i + 1] }
         l.composer.focus = args.contains("-focus"); l.composer.picker = args.contains("-picker")

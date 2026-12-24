@@ -964,6 +964,25 @@ enum Linked {
     }
 }
 
+/// A file's kind on its tinted square.
+struct FileSign: View {
+    let name: String
+    var quiet = false
+    var side: CGFloat = 40
+    var sign: CGFloat = 22
+    var radius: CGFloat = 13
+    static func kind(_ name: String) -> String {
+        let end = (name as NSString).pathExtension
+        return AttachmentSymbol.forName(name) == .image ? "Image" : end.isEmpty ? "File" : end.uppercased()
+    }
+    var body: some View {
+        MossGlyph(AttachmentSymbol.forName(name), size: sign).foregroundStyle(quiet ? Theme.subtle : Theme.fileInk)
+            .frame(width: side, height: side)
+            .background(quiet ? Theme.softButton : Theme.fileGround, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
 /// A file in the conversation, as the desktop draws it: its kind's sign on a tinted square, its name, and under it its type, or why it can't
 /// be had here.
 struct FileBlock: View {
@@ -972,14 +991,11 @@ struct FileBlock: View {
     var tooLarge = false
     private var line: String {
         if tooLarge { return "Too large for this device" }
-        let end = (name as NSString).pathExtension
-        return AttachmentSymbol.forName(name) == .image ? "Image" : end.isEmpty ? "File" : end.uppercased()
+        return FileSign.kind(name)
     }
     var body: some View {
         HStack(spacing: 12) {
-            MossGlyph(AttachmentSymbol.forName(name), size: 22).foregroundStyle(tooLarge ? Theme.subtle : Theme.fileInk)
-                .frame(width: 40, height: 40)
-                .background(tooLarge ? Theme.softButton : Theme.fileGround, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            FileSign(name: name, quiet: tooLarge)
             VStack(alignment: .leading, spacing: 1) {
                 Text(name).font(.body.weight(.semibold)).foregroundStyle(tooLarge ? Theme.subtle : .primary).fadesWhenLong(wrapLines: 1)
                 Text(line).font(.footnote).foregroundStyle(Theme.subtle)

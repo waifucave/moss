@@ -135,17 +135,22 @@ As on the iPad, but as high as a one-line bubble (41; the iPad's is 44): a glass
 
 A link shows its words alone, underlined, on every surface; no address follows it. On the Mac the address shows under the pointer. The same holds for a card's rows and buttons that open a page. Two things still name the site, as it is their content: a card that is a list of links, and a coding reply's "Source" link.
 
-## Pictures and files the person sends (Mac)
+## Pictures and files the person sends (the owner's word, 2026-12-24)
+
+What the person attaches is always a square: a picture, or for any other file its kind's sign alone, red on pale red. Its name shows under the pointer (Mac) and is read by a screen reader.
 
 | What | How |
 |---|---|
-| In the message box | over the words, inside the box: one row, 6 apart, that scrolls when there are more than fit; the box grows by 64 and shrinks again when the last is taken out or sent |
-| A picture there | 56 square, corner 14 continuous, the cards' rim; the cross (14) in a dark circle of 20, 4 from its upper right corner |
-| A file there | 56 high, up to 280 wide: its sign, name and kind, and a cross of 20 in a square of 28; a longer name fades at its end |
-| Sent | over the words, at the right: pictures first, then files, 4 to 5 apart, then the bubble. One picture is 280 wide; several stand side by side, 150 high. Files are the same cards as a bot's. No bubble when there are no words |
-| Pressed | a sent picture or file opens as a tab in the top bar |
+| In the message box (Mac, iPad, iPhone) | over the words, inside the box: one row, 6 apart, 8 from the box's top and side, that scrolls when there are more than fit; the box grows by 64 and shrinks again when the last is taken out or sent |
+| A square there | 56, corner 14 continuous (iPad and iPhone 15), the cards' rim; the cross (14) in a dark circle of 20, 4 from its upper right corner; a file's sign (26) stands a little down and to the left, beside the cross |
+| Pressed there | Mac: it opens as a tab in the top bar, and a message written there doesn't attach it twice. iPad and iPhone: the system's own preview, from the copy that was picked |
+| Sent (Mac) | over the words, at the right: squares of 120 in one row that wraps, 4 apart, with a message's corner; a file's sign is 40. No bubble when there are no words. Pressed, it opens as a tab |
 
-To build: the app's main process gives no picture of an attached file yet (`Attached.preview`), nor the engine one of a sent file (`images[].preview`, `files[].preview` on `user_message`); without one, a picture shows as a card with its name. iPad and iPhone still have their attachments over the box, not in it. The menu bar's small box keeps its plain chips.
+To build: the app's main process gives no picture of an attached file yet (`Attached.preview`), nor the engine one of a sent file (`images[].preview`, `files[].preview` on `user_message`); without one a picture shows as a file's sign. iPad and iPhone show nothing of a sent message's pictures and files yet, and need words to send them. MOSS Code's message box on the iPad and the iPhone still has its attachments over the box. The menu bar's small box keeps its plain chips.
+
+## The bell (all devices, the owner's word, 2026-12-24)
+
+A dot when something waits or is new, never a number. It stands at the bell's upper right, a little over a third of the bell wide (Mac 7, iPad and iPhone 8), in the orange of a bot that waits; the bell is cut out round it, so the ground shows as its rim. A screen reader still hears how many. On the Mac the number on the person's sign at the foot of the sidebar is gone too: the bell says it.
 
 ## A file's page (Mac, the owner's word, 2026-12-24)
 

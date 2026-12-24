@@ -3,7 +3,7 @@ import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { bridge, shortTime } from "./bridge";
 import { NOTICE_WORDS, type MossView } from "../shared/view";
 
-/** The bell at a conversation's top right: how much waits, and what the engine has to say. */
+/** The bell at a conversation's top right: a dot when something waits, and what the engine has to say. */
 export function Bell({ notices, waiting }: { notices?: MossView["notices"]; waiting: number }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -24,8 +24,7 @@ export function Bell({ notices, waiting }: { notices?: MossView["notices"]; wait
   return (
     <div className="bell" ref={box}>
       <button type="button" className="round-button" aria-label={count > 0 ? `${count} need you` : "Notices"} title="Notices" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <MossIcon name="bell" size={22} />
-        {count > 0 ? <span className="bell__count" aria-hidden="true">{count > 50 ? "+" : count}</span> : null}
+        <span className="bell__sign" data-new={count > 0 || undefined}><MossIcon name="bell" size={22} /></span>
       </button>
       {open ? (
         <section className="bell__list" aria-label={NOTICE_WORDS.title}>
