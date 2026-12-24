@@ -64,7 +64,8 @@ import { clearQueuedInput, hostInputFoldedCount } from "../fold";
 import { createHostPromptQueue, type HostPromptQueue } from "../prompt-queue";
 import { rowForTag, testProviderNameFor, toolsRefusedFor } from "../provider-selection";
 import { modelProviderKey } from "../model-plugins";
-import { mossSessions } from "../sessions";
+import { sessionKept } from "../sessions";
+import { earlyReason, NotOpenedAgain } from "../../projector/errors";
 import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hooks";
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
 import { toolsLoadingNote } from "./plugin-mcp";
@@ -576,6 +577,8 @@ interface Incarnation {
   projector: Projector;
   pump: Promise<void>;
   closed: boolean;
+  /** It was opened to go on with the session's saved conversation. */
+  resumed: boolean;
   /** The runtime's background tasks (shells, monitors) still running, by task id. */
   tasks: Set<string>;
   /** Tasks that ended, in the runtime's order, not yet handed to the host (`#promptHold`, `ctx.wake`). */
@@ -1180,13 +1183,8 @@ export class BotSessionDriver implements SessionDriver {
     this.#writeState(cut.length === 0 ? rest : { ...rest, cut });
   }
 
-  async #hasTranscript(id: string): Promise<boolean> {
-    try {
-      await mossSessions(this.#d.home).getSessionInfo(id);
-      return true;
-    } catch {
-      return false;
-    }
+  #hasTranscript(id: string): Promise<boolean> {
+    return sessionKept(this.#d.home, id);
   }
 
   #mcpServers(): readonly BotMcpServer[] {
@@ -2509,7 +2507,7 @@ export class BotSessionDriver implements SessionDriver {
       takeToolDisplay: (callId) => displays.take(callId),
       takeToolApp: (callId) => apps.take(callId),
     });
-    const inc: Incarnation = { names, query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, tasks: new Set(), stopping: new Set(), taskWhat: new Map(), ended: [], wakes: [] };
+    const inc: Incarnation = { names, query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, resumed: resume, tasks: new Set(), stopping: new Set(), taskWhat: new Map(), ended: [], wakes: [] };
     inc.pump = this.#pump(inc);
     this.#rebuild = false;
     return inc;
@@ -2553,10 +2551,15 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   async #pump(inc: Incarnation): Promise<void> {
+    let up = false;
     try {
-      for await (const msg of inc.query) this.#accept(inc, msg as Record<string, unknown>);
-    } catch (err) {
-      this.#log(`bot driver ${this.#ctx.sessionId}: the runtime ended: ${err instanceof Error ? err.message : String(err)}`);
+      for await (const msg of inc.query) {
+        up = true;
+        this.#accept(inc, msg as Record<string, unknown>);
+      }
+    } catch (thrown) {
+      this.#log(`bot driver ${this.#ctx.sessionId}: the runtime ended: ${thrown instanceof Error ? thrown.message : String(thrown)}${up ? "" : earlyReason(thrown)}`);
+      const err = !up && inc.resumed && (thrown as Error | null)?.name === "CLIConnectionError" ? new NotOpenedAgain() : thrown;
       const t = this.#turn;
       if (t !== undefined && this.#inc === inc) {
         for (const e of inc.projector.acceptError(err).persist) this.#emit(e);

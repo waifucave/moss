@@ -75,7 +75,7 @@ import { forgetSessionProjectKeys, projectKeysForStart, ProjectKeysRefusal, type
 import { buildMossOptions, bypassAllowedAtSpawn, childSandboxConfigFor, homeAllowsLeftOut, permissionModeFor, settingsAdditionalDirectories, shellLeftOutNote, workDirInHomeRefusal } from "./mode-options";
 import { providerFor, rowForTag, testProviderNameFor, toolsRefusedFor } from "./provider-selection";
 import { splitTag, UNSTATED_TAG, isModelTag, MOSS_TEST_PREFIX, type ModelTag } from "./model-tag";
-import { mossSessions } from "./sessions";
+import { sessionKept } from "./sessions";
 import { canonicalCwd, storeProjectsDir, sdkHomeFor } from "../agent/paths";
 import { linkedRouterSupportsRunHome, disposeFailedRunHome } from "./run-home-support";
 import { isRetiredCatalogTag } from "../providers/catalog-role-problems";
@@ -1481,10 +1481,8 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
         },
       });
 
-    // WS-21: `mossSessions` reads this build's store home (`storeHomeFor`) — see `sessions.ts`.
-    const hasTranscript = async (): Promise<boolean> => {
-      try { await mossSessions(home).getSessionInfo(backendSessionId); return true; } catch { return false; }
-    };
+    // WS-21: read in this build's store home (`storeHomeFor`) — see `sessions.ts`.
+    const hasTranscript = (): Promise<boolean> => sessionKept(home, backendSessionId);
 
     /**
      * WS-19 (W19-7) — THE PRE-TURN CREDENTIAL REFUSAL.

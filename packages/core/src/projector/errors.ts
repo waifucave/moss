@@ -364,6 +364,24 @@ export function classifyResult(result: ResultFrame): ClassifiedError {
   return compose("unknown_error", detail);
 }
 
+/** What the person reads when a saved conversation couldn't be opened again. It is kept, and tried again at their next message. */
+export const NOT_OPENED_AGAIN = "This conversation couldn't be opened again. It isn't lost: your next message tries once more.";
+
+/** A runtime that was to go on with a saved conversation and ended before its first word. */
+export class NotOpenedAgain extends Error {
+  constructor() {
+    super(NOT_OPENED_AGAIN);
+    this.name = "NotOpenedAgain";
+  }
+}
+
+/** Why a runtime ended before its first word, in its own (the agent SDK's `reason`, from 0.0.139), for the engine's log: nothing of the
+ *  conversation is read by then. Empty where it doesn't say. */
+export function earlyReason(err: unknown): string {
+  const reason = (err as { reason?: unknown } | null)?.reason;
+  return typeof reason === "string" && reason !== "" ? `: ${reason.replace(/\s+/g, " ").slice(0, 400)}` : "";
+}
+
 /**
  * Classify an exception the driver's `for await` caught. This door matters: §4.8 item 3 — an error
  * result is yielded AND THEN thrown (`ResultError` at `query.ts:1084`), so a host that never wraps
@@ -376,6 +394,7 @@ export function classifyResult(result: ResultFrame): ClassifiedError {
  */
 export function classifyThrown(err: unknown): ClassifiedError {
   const name = err instanceof Error ? err.name : "";
+  if (name === "NotOpenedAgain") return { code: "process_death", message: NOT_OPENED_AGAIN };
   const detail = sanitizeDetail(err instanceof Error ? err.message : undefined);
   switch (name) {
     case "AbortError": return compose("aborted", detail);

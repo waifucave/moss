@@ -13,6 +13,7 @@ import { failureOf, isNotDeliveredOff } from "../../links/outbox";
 import { DurableSessionHost } from "../../sessions/durable-host";
 import { bridgeCommand } from "../bridge/main";
 import { BridgeTokens } from "../bridge/tokens";
+import { NOT_OPENED_AGAIN } from "../heard";
 import { AgentManager } from "../manager";
 import { AgentPeers } from "../remote";
 import type { FakeAcpStep } from "../testing/fake-acp-agent";
@@ -100,6 +101,21 @@ describe("a message to a stopped agent placed on another environment", () => {
     // Stopped again, it is resumable again, and the second report of its stop is its own.
     await p.a.manager.stop(id, { bot: "alpha" });
     expect(p.a.manager.canResume(id)).toBe(true);
+  });
+
+  test("its saved conversation can't be opened there: told in plain words, none begun in its place, and the next message goes on with it", async () => {
+    const { p, id, base } = await stopped();
+    const config = JSON.parse(readFileSync(p.b.agent.config, "utf8")) as Record<string, unknown>;
+    writeFileSync(p.b.agent.config, JSON.stringify({ ...config, cantReopen: true }));
+    await p.a.host.deliver(id, goOn(id));
+    await waitFor(() => notifications(p.a) === base + 1, "the turn that can't open it");
+    expect((p.a.parentInputs("task-notification").at(-1)?.input as { text?: string }).text).toContain(NOT_OPENED_AGAIN);
+    expect(hows(p.b).filter((h) => h === "new")).toHaveLength(1);
+    writeFileSync(p.b.agent.config, JSON.stringify(config));
+    await p.a.host.deliver(id, { ...goOn(id), deliveryId: "d_next" });
+    await waitFor(() => notifications(p.a) === base + 2, "the next message's turn");
+    expect(hows(p.b).at(-1)).toBe("resume");
+    expect(hows(p.b).filter((h) => h === "new")).toHaveLength(1);
   });
 
   test("a bot's SendMessage to it resumes it the same way", async () => {

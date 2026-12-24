@@ -24,8 +24,7 @@ export function heardInLog(records: readonly SessionRecord[], id: string): boole
   return !named && said;
 }
 
-/** What the person reads when their agent's conversation couldn't be opened again. */
-export const NOT_OPENED_AGAIN = "The agent couldn't open this conversation again. It isn't lost: your next message tries once more.";
+export { NOT_OPENED_AGAIN } from "../projector/errors";
 
 /** A start that failed at opening the saved session. What says itself what to do (signed out, a folder that isn't there, a model the agent
  *  doesn't take) keeps its own words. */
