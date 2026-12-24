@@ -405,7 +405,7 @@ const coreHandlers: Handlers = {
   "session.interrupt": () => ({ ok: true }),
   "session.stop": () => ({ ok: true }),
   "session.setModel": () => ({ ok: true }),
-  "session.changes": ({ id }) => (SESSIONS.find((s) => s.id === id)?.kind === "coding" && SESSION_COLUMN.changes ? { label: SESSION_COLUMN.changes.label, added: SESSION_COLUMN.changes.added, removed: SESSION_COLUMN.changes.removed, files: SESSION_COLUMN.changes.files, uncommitted: 2, canCreatePr: true, prs: (SESSION_COLUMN.changes.prs ?? []).map((p) => ({ number: p.number, repo: p.repo, title: p.title, state: p.state, url: `https://github.com/${p.repo}/pull/${p.number}`, ...(p.checks ? { checks: p.checks } : {}), ...(p.counts ? { counts: p.counts } : {}), ...(p.added !== undefined ? { added: p.added, removed: p.removed ?? 0 } : {}) })) } : null),
+  "session.changes": ({ id }) => (SESSIONS.find((s) => s.id === id)?.kind === "coding" && SESSION_COLUMN.changes ? { label: SESSION_COLUMN.changes.label, repository: "acme/moss", added: SESSION_COLUMN.changes.added, removed: SESSION_COLUMN.changes.removed, files: SESSION_COLUMN.changes.files, uncommitted: 2, canCreatePr: true, prs: (SESSION_COLUMN.changes.prs ?? []).map((p) => ({ number: p.number, repo: p.repo, title: p.title, state: p.state, url: `https://github.com/${p.repo}/pull/${p.number}`, ...(p.checks ? { checks: p.checks } : {}), ...(p.counts ? { counts: p.counts } : {}), ...(p.added !== undefined ? { added: p.added, removed: p.removed ?? 0 } : {}), ...(p.linkedBy === undefined ? {} : { linked: true }) })) } : null),
   "session.diff": () => ({ base: "main", target: "working tree", targets: ["last commit"], files: FILES }),
   "session.diffLines": ({ from, to }: { from: number; to: number }) => ({ lines: Array.from({ length: Math.min(to, 400) - from + 1 }, (_, i) => `// line ${from + i}`), total: 400 }),
   "session.markSeen": () => ({ ok: true }),
@@ -434,6 +434,7 @@ const coreHandlers: Handlers = {
     const matching = ARCHIVED.filter((s) => !query || (s.title ?? "").toLowerCase().includes(query.toLowerCase()));
     return { sessions: matching, more: false };
   },
+  // (Asked for one session, the same files are its own.)
   "library.list": ({ query, kinds, from, limit }) => ({ items: LIBRARY.filter((f) => from !== "own" && f.chat !== true && (!query || f.name.includes(query)) && (!kinds || kinds.includes(f.kind))).slice(0, limit), more: false, asking: false }),
   "library.preview": ({ id }) => libraryPreview(LIBRARY.find((f) => f.id === id)!),
   "library.read": ({ id }) => { const f = LIBRARY.find((x) => x.id === id)!; return { name: f.name, ...(libraryText(f.name) === undefined ? {} : { text: libraryText(f.name)! }) }; },

@@ -15,6 +15,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, read
 import { access, readFile } from "node:fs/promises";
 import { launcherProblemLater } from "./windows-launcher";
 import { posix, win32 } from "node:path";
+import type { ElevatedGate } from "./win-marks";
 import { WINFSP_PIN } from "../mount/winfsp-pin";
 import { heldWait, type HeldWait } from "../platform/rename-retry";
 import { installMarkerPath, installerTargetSid, launcherProblem, minimalChildEnv, parseInstallMarker, psEncodedArgs, SANDBOX_EXIT, srtWinArch } from "./win-sandbox";
@@ -106,7 +107,12 @@ export const FIRST_RUN_SAY = {
   busy: "A bot's command is running. Try again when it has finished.",
   repairFailed: "The repair didn't finish. Bots can still run commands as before. Press the button again when no bot's command is running.",
   working: "Setting up. Windows may be asking for your permission now; this takes a few minutes.",
+  workingAgain: "Setting up again. Windows may be asking for your permission now; this takes a few minutes. While it works, bots' commands wait and then go on by themselves.",
 } as const;
+
+/** The person's line while a bot's command waits for the setup to end; it goes when they are let go. */
+export const REPAIR_WAITING_KIND = "sandbox-repair-waiting";
+export const REPAIR_WAITING_TEXT = "A bot's command is waiting for the Repair to finish. It goes on by itself.";
 
 /** What a bot's command, and the person, are told when it isn't set up: the button, not a command. */
 export const SETUP_BUTTON_SENTENCE = "Open MOSS's Settings and press the setup button under Bash for bots; Windows asks for your permission once.";
@@ -115,10 +121,10 @@ export interface FirstRunPlan { file: string; args: string[] }
 
 /** What the elevated step runs: the installed engine, with the person's SID (an administrator's prompt runs as the administrator, so the
  *  person's own SID is passed, never read from the elevated token). */
-export function firstRunPlan(o: { execPath: string; ownerSid: string; logFile?: string; force?: boolean }): FirstRunPlan {
+export function firstRunPlan(o: { execPath: string; ownerSid: string; logFile?: string; force?: boolean; wait?: string }): FirstRunPlan {
   return {
     file: o.execPath,
-    args: ["sandbox", "first-run", "--owner", o.ownerSid, ...(o.logFile !== undefined ? ["--log", o.logFile] : []), ...(o.force === true ? ["--force"] : [])],
+    args: ["sandbox", "first-run", "--owner", o.ownerSid, ...(o.logFile !== undefined ? ["--log", o.logFile] : []), ...(o.force === true ? ["--force"] : []), ...(o.wait !== undefined ? ["--wait", o.wait] : [])],
   };
 }
 
@@ -166,11 +172,19 @@ export interface FirstRunServiceDeps extends FirstRunFactsDeps {
    *  used (srt-win's install refuses to run again while any are kept). The next command grants again what it needs. "running": a bot's command of
    *  this engine is running, so nothing is started and the person is told so in one sentence. */
   beforeElevated?(): Promise<"done" | "running" | "refused">;
+  /** Bots' commands that come from now to `release` wait instead of ending the setup. Held from the moment the elevated step has started (never
+   *  while Windows' prompt stands unanswered) to its end, however it ends. */
+  holdCommands?(): { release(): void };
+  /** Before the prompt: false when a bot's command that runs now is still running after a while, so nothing is asked of the person. */
+  commandsEnd?(): Promise<boolean>;
+  /** How the elevated step says it has started and hears that it may go on; undefined: there is no way to, and the commands are held from before the prompt. */
+  gate?(): ElevatedGate | undefined;
   log(line: string): void;
 }
 
 export class FirstRunService {
   #working = false;
+  #again = false;
   #last: FirstRunView["last"];
   constructor(private readonly d: FirstRunServiceDeps) {}
 
@@ -185,7 +199,7 @@ export class FirstRunService {
   private view(f: ReturnType<typeof firstRunKind>): FirstRunView {
     if (f.kind === "unsupported") return { supported: false, kind: "unsupported", say: "", working: false };
     // A run that finished means the state is read afresh: done is then simply "ready".
-    const say = this.#working ? FIRST_RUN_SAY.working
+    const say = this.#working ? (this.#again ? FIRST_RUN_SAY.workingAgain : FIRST_RUN_SAY.working)
       : f.kind === "ready" ? FIRST_RUN_SAY.ready
         : f.kind === "unavailable" ? FIRST_RUN_SAY.unavailable
           : f.kind === "missing" ? FIRST_RUN_SAY.missing : FIRST_RUN_SAY[f.why ?? "launcher"];
@@ -203,27 +217,51 @@ export class FirstRunService {
     const f = firstRunKind(this.d);
     if (this.#working || f.kind === "unsupported" || f.kind === "unavailable" || this.d.ownerSid === null) return this.state();
     this.#working = true;
+    this.#again = f.kind !== "missing";
     this.#last = undefined;
-    const plan = firstRunPlan({ execPath: this.d.execPath, ownerSid: this.d.ownerSid, ...(this.d.logFile !== undefined ? { logFile: this.d.logFile } : {}), force: f.kind !== "missing" });
     this.d.log(`[sandbox] first-run setup asked for (${f.kind})`);
-    const ready: Promise<string> = f.kind !== "missing" && this.d.beforeElevated !== undefined ? Promise.resolve(this.d.beforeElevated()).catch(() => "refused") : Promise.resolve("done");
-    void ready.then(async (before) => {
-      // A let-go that did not happen is never followed by the elevated step: it would end "didn't finish", and a bot's command may be running.
-      if (before !== "done") {
-        this.#working = false;
-        this.#last = { result: "failed", say: before === "running" ? FIRST_RUN_SAY.busy : FIRST_RUN_SAY.failed };
-        this.d.log(before === "running" ? "[sandbox] first-run setup not started: a bot's command is running" : "[sandbox] first-run setup not started: the kept grants couldn't be let go");
-        return;
-      }
-      const code = await this.d.startElevated(plan).then((c) => c, () => 1);
-      this.#working = false;
-      const now = firstRunKind(this.d);
-      if (code === 0 && now.kind === "ready") this.#last = { result: "done", say: FIRST_RUN_SAY.ready };
-      else if (code === ELEVATION_DECLINED) this.#last = { result: "declined", say: FIRST_RUN_SAY.declined };
-      else this.#last = { result: "failed", say: f.kind === "ready" && now.kind === "ready" ? FIRST_RUN_SAY.repairFailed : FIRST_RUN_SAY.failed };
-      this.d.log(`[sandbox] first-run setup ended: exit ${code}, now ${now.kind}`);
-    });
+    void this.#run(f.kind, this.d.ownerSid).catch(() => ({ result: "failed" as const, say: FIRST_RUN_SAY.failed })).then((last) => { this.#working = false; this.#last = last; });
     return this.state();
+  }
+
+  async #run(kind: FirstRunKind, ownerSid: string): Promise<NonNullable<FirstRunView["last"]>> {
+    const again = kind !== "missing";
+    const notStarted = (before: string): NonNullable<FirstRunView["last"]> => {
+      this.d.log(before === "running" ? "[sandbox] first-run setup not started: a bot's command is running" : "[sandbox] first-run setup not started: the kept grants couldn't be let go");
+      return { result: "failed", say: before === "running" ? FIRST_RUN_SAY.busy : FIRST_RUN_SAY.failed };
+    };
+    if (again && this.d.commandsEnd !== undefined && !(await this.d.commandsEnd())) return notStarted("running");
+    const gate = again ? this.d.gate?.() : undefined;
+    const hold: { now?: { release(): void } | undefined } = {};
+    let before = "done";
+    // A let-go that did not happen is never followed by the setup: it would end "didn't finish", and a bot's command may be running.
+    const letGo = async (): Promise<boolean> => {
+      hold.now = this.d.holdCommands?.();
+      try { before = await (this.d.beforeElevated?.() ?? "done"); } catch { before = "refused"; }
+      return before === "done";
+    };
+    try {
+      if (again && gate === undefined && !(await letGo())) return notStarted(before);
+      let ended = false;
+      const step = this.d.startElevated(firstRunPlan({
+        execPath: this.d.execPath, ownerSid, force: again,
+        ...(this.d.logFile !== undefined ? { logFile: this.d.logFile } : {}), ...(gate !== undefined ? { wait: gate.token } : {}),
+      })).then((c) => c, () => 1).finally(() => { ended = true; });
+      if (gate !== undefined) {
+        while (!ended && !gate.here()) await Bun.sleep(100);
+        if (!ended) gate.answer(await letGo());
+      }
+      const code = await step;
+      if (before !== "done") return notStarted(before);
+      const now = firstRunKind(this.d);
+      this.d.log(`[sandbox] first-run setup ended: exit ${code}, now ${now.kind}`);
+      if (code === 0 && now.kind === "ready") return { result: "done", say: FIRST_RUN_SAY.ready };
+      if (code === ELEVATION_DECLINED) return { result: "declined", say: FIRST_RUN_SAY.declined };
+      return { result: "failed", say: kind === "ready" && now.kind === "ready" ? FIRST_RUN_SAY.repairFailed : FIRST_RUN_SAY.failed };
+    } finally {
+      hold.now?.release();
+      gate?.end();
+    }
   }
 }
 
@@ -265,6 +303,8 @@ export interface RunFirstRunDeps {
   /** A launcher file's problem against the pin. */
   problemOf(path: string): string | null;
   /** Runs the copy's `sandbox setup` (and `--force`), answering its exit code; its output goes to `say`. */
+  /** `--wait`: says this step has started, and answers whether the engine that asked for it said go. */
+  waitForGo?(ownerSid: string, token: string): Promise<boolean>;
   runSetup(copyEngine: string, force: boolean, say: (line: string) => void): Promise<number>;
   say(line: string): void;
 }
@@ -296,6 +336,8 @@ export async function runFirstRun(args: readonly string[], d: RunFirstRunDeps): 
   const owner = valueOf("--owner");
   if (owner === undefined || !SID_SHAPE.test(owner)) { say("sandbox first-run: --owner <the person's SID> is needed"); return 1; }
   if (!(await d.elevated())) { say("sandbox first-run needs elevation"); return SANDBOX_EXIT.NOT_ELEVATED; }
+  const token = valueOf("--wait");
+  if (token !== undefined && (await d.waitForGo?.(owner, token)) !== true) { say("sandbox first-run: not started, the app didn't say go"); return 1; }
   const from = P.dirname(d.selfPath);
   const launcher = P.join(from, "srt-win.exe");
   const problem = d.problemOf(launcher);

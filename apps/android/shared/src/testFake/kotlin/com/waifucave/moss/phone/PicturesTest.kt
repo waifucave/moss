@@ -34,6 +34,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -133,6 +134,7 @@ val PICTURES = listOf(
     Picture("code-chats-move-ready", true, FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b").still(), press = "move-ready"),
     Picture("code-chats-move-session", true, FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "c1").still(), press = "move-session"),
     Picture("code-chats-move-off", true, FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat2").still(), press = "move-off"),
+    Picture("code-chats-folders", true, FakeLaunch.of(Screen.session, Scenario.chatVersions, openID = "chat1b").still(), press = "folders"),
     Picture("code-chats-environments", true, FakeLaunch.of(scenario = Scenario.chats).still(), press = "Environments"),
     code("new-replies-line", FakeLaunch.of(Screen.session, Scenario.newRepliesDone, openID = "c1")),
     code("new-replies-count", FakeLaunch.of(Screen.session, Scenario.newReplies, scrollTo = "c1#2", openID = "c1")),
@@ -615,6 +617,13 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                         if (it == "move-session") compose.onNodeWithText("Continue without asking").performClick()
                         compose.waitUntil(10_000) { compose.onAllNodesWithText("Cancel").fetchSemanticsNodes().isNotEmpty() }
                     }
+                }
+                "folders" -> {
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNode(hasText("Folders") and hasClickAction()).performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("folder-add")).fetchSemanticsNodes().isNotEmpty() }
+                    compose.onAllNodes(hasTestTag("folder-add"))[1].performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Remove").fetchSemanticsNodes().isNotEmpty() }
                 }
                 "show-options" -> {
                     compose.onNodeWithContentDescription("Session actions").performClick()

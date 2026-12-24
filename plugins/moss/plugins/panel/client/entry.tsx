@@ -16,7 +16,7 @@ import { GATHER, isOver, readInside, rowsOf, useTasks } from "./tasks";
 import type { SessionKind, SessionTaskRow, SessionViewProps, TasksPanelProps } from "./types";
 
 /** `session.changes`, as the core answers it. */
-interface Changes { label: string; repository?: string; added: number; removed: number; files: number; canCreatePr?: boolean; prs: { number: number; repo: string; title: string; url: string; state: "open" | "draft" | "merged" | "closed"; checks?: "running" | "passed" | "failed"; counts?: { total: number; done: number; failed: number }; added?: number; removed?: number }[] }
+interface Changes { label: string; repository?: string; added: number; removed: number; files: number; canCreatePr?: boolean; prs: { number: number; repo: string; title: string; url: string; state: "open" | "draft" | "merged" | "closed"; checks?: "running" | "passed" | "failed"; counts?: { total: number; done: number; failed: number }; added?: number; removed?: number; linked?: true }[] }
 
 /** MOSS's own coding agent, as a session's backend names it. */
 const MOSS_CODE = "moss-code";
@@ -198,7 +198,8 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
               ...(problem === undefined ? {} : { problem }),
               ...(props.onOpenPanel ? { onOpenDiff: () => props.onOpenPanel!("diff") } : {}),
               ...(core && (changes.canCreatePr || creating) ? { onCreatePr: createPr } : {}),
-              prs: changes.prs.map((p) => ({ id: p.url, title: p.title, repo: p.repo, number: p.number, state: p.state, ...(p.checks ? { checks: p.checks } : {}), ...(p.counts ? { counts: p.counts } : {}), ...(p.added !== undefined ? { added: p.added } : {}), ...(p.removed !== undefined ? { removed: p.removed } : {}) })),
+              prs: changes.prs.map((p) => ({ id: p.url, title: p.title, repo: p.repo, number: p.number, state: p.state, ...(p.checks ? { checks: p.checks } : {}), ...(p.counts ? { counts: p.counts } : {}), ...(p.added !== undefined ? { added: p.added } : {}), ...(p.removed !== undefined ? { removed: p.removed } : {}), ...(p.linked ? { linkedBy: s.backend === undefined || s.backend === MOSS_CODE ? S.ownAgent : nameOf(s.backend) } : {}) })),
+              ...(core ? { onUnlinkPr: (url: string) => void core.call("session.unlinkPr", { id: s.id, url }).then(() => again(), (err: unknown) => setProblem(err instanceof Error ? err.message : String(err))) } : {}),
               onOpenPr: (url: string) => void openLink(url).catch(() => false),
               onCopyPr: (url: string) => void globalThis.navigator?.clipboard?.writeText(url).catch(() => undefined),
             },

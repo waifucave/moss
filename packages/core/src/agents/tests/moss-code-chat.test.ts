@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Options, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
-import type { Caller, SessionView } from "@waifucave/moss-protocol";
+import { SESSIONS_METHODS, type Caller, type SessionView } from "@waifucave/moss-protocol";
 import { darwinTest, onDarwin } from "../../../test/helpers/darwin-only";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
 import { chatFolderOf } from "../../bots/staged-files";
@@ -15,17 +15,18 @@ import { chatFileRefusal, chatReads, chatSendFile, freeInChat } from "../chat";
 import { MossFence } from "../../fence/fence";
 import { AgentManager } from "../manager";
 import { chatTools, MOSS_CODE_ID, MOSS_CODE_QUIRKS, MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
-import { SessionMoves } from "../moves";
 import { agentMethods } from "../rpc";
 import { mayTellPerson } from "../../notify/core-updates";
 import { besideCall, Besides } from "../beside";
 import { forkSaved } from "../saved-fork";
 import { deleteSession } from "../../deletion/session-rpc";
 import { SentFiles } from "../sent-files";
+import { sessionsMethods } from "../../bots/rpc";
 import { bridgeCommand } from "../bridge/main";
 import { BridgeTokens } from "../bridge/tokens";
 import { StallWatchdog } from "../watchdog";
 import { waitFor, World, type WorldOptions } from "./world";
+import { projectRecords } from "../../sessions/wire";
 
 /** Under the real sandbox: Seatbelt on the macOS job, bubblewrap on Linux. */
 const commandTest = onDarwin ? darwinTest : test.if(process.platform === "linux");
@@ -35,7 +36,8 @@ let world: World | undefined;
 let server: ReturnType<typeof Bun.serve> | undefined;
 afterEach(async () => { await world?.close(); world = undefined; await server?.stop(true); server = undefined; });
 
-function anthropic(): { url: string; asked: Asked[] } {
+/** `afterwards`: what it calls when it hears that a command in the background has ended. */
+function anthropic(): { url: string; asked: Asked[]; afterwards?: string } {
   const asked: Asked[] = [];
   let n = 0;
   server = Bun.serve({
@@ -47,7 +49,7 @@ function anthropic(): { url: string; asked: Asked[] } {
       const { content } = body.messages.findLast((m) => m.role === "user")!;
       const blocks = Array.isArray(content) ? content as { type?: string; text?: string }[] : [{ type: "text", text: String(content) }];
       const calls = blocks.some((b) => b.type === "tool_result") ? []
-        : [...blocks.map((b) => b.text ?? "").join("\n").matchAll(/^CALL (\w+) (\{.*\})$/gm)].map((m) => ({ name: m[1]!, input: m[2]! }));
+        : [...[...blocks.map((b) => b.text ?? ""), ...(blocks.some((b) => b.text?.includes("<task-notification>")) ? [api.afterwards ?? ""] : [])].join("\n").matchAll(/^CALL (\w+) (\{.*\})$/gm)].map((m) => ({ name: m[1]!, input: m[2]! }));
       const said: [string, object][] = calls.length === 0
         ? [["content_block_start", { index: 0, content_block: { type: "text", text: "" } }], ["content_block_delta", { index: 0, delta: { type: "text_delta", text: "done" } }], ["content_block_stop", { index: 0 }]]
         : calls.flatMap((c, index): [string, object][] => [
@@ -62,7 +64,8 @@ function anthropic(): { url: string; asked: Asked[] } {
       return new Response(events.map(([type, d]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
     },
   });
-  return { url: `http://127.0.0.1:${server.port}`, asked };
+  const api: ReturnType<typeof anthropic> = { url: `http://127.0.0.1:${server.port}`, asked };
+  return api;
 }
 
 interface More { chatFiles?: MossCodeDeps["chatFiles"]; routing?: MossCodeDeps["routing"] }
@@ -168,6 +171,12 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     try {
       await turn(two.host, w, id, 2, [call("Read", { file_path: join(folder, "plan.md") }), call("Read", { file_path: letter })].join("\n"));
       expect([back(api).includes("a plan"), back(api).includes("dear-aunt"), back(api).includes("outside this chat's folder")]).toEqual([true, false, true]);
+      // Opened again, it goes on by itself too once a command in the background has ended.
+      if (process.platform !== "win32") {
+        await turn(two.host, w, id, 3, call("Bash", { command: "sleep 1; echo one", run_in_background: true, description: "wait" }));
+        await waitFor(() => two.host.history(id).filter((r) => r.type === "turn_ended").length === 5, "the turn that hears of it");
+        expect([JSON.stringify(api.asked.at(-1)!.messages.at(-1)).includes("task-notification"), two.host.get(id)!.status]).toEqual([true, "idle"]);
+      }
     } finally { await two.manager.close(); }
   }, 60_000);
 
@@ -277,6 +286,61 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     expect(await why(besides("idle").version(id, seq + 1))).toBe("That message isn't in this chat.");
   }, 60_000);
 
+  commandTest("a command in the background: its end begins a turn whose answer is kept, and a message sent then is answered in the same way", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    w.level = "ask";
+    const { id } = await start(w, "hello");
+    const wait = (o: string) => call("Bash", { command: `sleep 1; echo ${o}`, run_in_background: true, description: "wait" });
+    await say(w, id, wait("one"));
+    const before = ends(w, id);
+    await waitFor(() => ends(w, id) === before + 1, "the turn that hears of it");
+    const last = w.host.history(id).findLast((r) => r.type === "turn_ended");
+    expect([JSON.stringify(api.asked.at(-1)!.messages.at(-1)).includes("task-notification"), last?.type === "turn_ended" && last.end.text, w.host.get(id)?.status]).toEqual([true, "done", "idle"]);
+    // Nothing was added to it: the runtime's own words were the only ones. The person reads one plain line over it.
+    expect(JSON.stringify(api.asked)).not.toContain("Background work finished");
+    expect(projectRecords(w.host.history(id), { kind: "coding" } as never).filter((e) => e.type === "note").map((e) => { const n = e as { label?: string; text?: string }; return [n.label, n.text]; })).toEqual([["", "Background work finished"]]);
+    await say(w, id, "And now?");
+    expect(JSON.stringify(api.asked.at(-1)!.messages.at(-1))).toContain("And now?");
+    await say(w, id, wait("two"));
+    await waitFor(() => ends(w, id) === before + 4, "the second one's");
+    expect(w.host.get(id)?.status).toBe("idle");
+  }, 60_000);
+
+  commandTest("in a coding session, a step the agent takes after its background command has ended asks on a card, and runs once it is answered", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    w.level = "ask";
+    const { sessionId: id } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, computer: "Studio", root: "home/Studio/project1", prompt: "hello", model: MODEL });
+    await waitFor(() => ends(w, id) === 1, "the first turn");
+    const yes = async (what: string) => {
+      const card = await waitFor(() => w.approvals.cards()[0], what);
+      const frame = w.approvals.frameChannel(card.id)!;
+      expect(await w.approvals.answer(card.id, { optionId: card.options.find((o) => o.kind === "approve")!.id, hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: w.clock.now() } }, { role: "app" })).toBe("accepted");
+    };
+    const file = join(w.project, "after.md");
+    api.afterwards = call("Write", { file_path: file, content: "after" });
+    await w.host.sendUser(id, { text: call("Bash", { command: "sleep 1; echo built > built.txt", run_in_background: true, description: "build" }), device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    if (await waitFor(() => w.approvals.cards().length > 0 || ends(w, id) === 2, "the command")) if (w.approvals.cards().length > 0) await yes("the command's card");
+    await waitFor(() => ends(w, id) === 2, "the turn that began it");
+    await yes("the card of the step after it");
+    await waitFor(() => ends(w, id) === 3, "the turn that hears of it");
+    expect(readFileSync(file, "utf8")).toBe("after");
+  }, 60_000);
+
+  commandTest("a message sent as the agent goes on by itself is answered, and nothing is left waiting", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    const { id } = await start(w, "hello");
+    await say(w, id, call("Bash", { command: "sleep 1; echo one", run_in_background: true, description: "wait" }));
+    await waitFor(() => w.host.get(id)?.waiting === undefined, "the command's end");
+    await w.host.sendUser(id, { text: "What about now?", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    const all = () => JSON.stringify(api.asked.at(-1)!.messages);
+    await waitFor(() => all().includes("What about now?") && all().includes("task-notification") && w.host.get(id)?.status === "idle", "both answered");
+    await say(w, id, "And then?");
+    expect(JSON.stringify(api.asked.at(-1)!.messages.at(-1))).toContain("And then?");
+  }, 60_000);
+
   test("at read-only it changes nothing", async () => {
     const api = anthropic();
     const w = make(spawn, api.url);
@@ -325,6 +389,24 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     expect(back(api)).toContain("outside this chat's folder");
   }, 60_000);
 
+  test("a folder added from a paired phone is read by the chat; removed from the phone, it isn't any more", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url);
+    put(join(w.project, "a.txt"), "first a.txt");
+    const { id } = await start(w, "hello");
+    const doors = sessionsMethods({
+      home: w.mossHome, computer: "Studio", host: w.host, clock: w.clock, localDevice: "studio0000000000000", bots: undefined as never, phoneMay: (device: string) => device === "phone00000000000000",
+      setAgentFolder: (session: string, folder: string, on: boolean) => w.manager.setFolder(session, folder, on),
+    } as unknown as Parameters<typeof sessionsMethods>[0]);
+    const press = async (spec: { name: string }) => { await doors[spec.name]!({ id, folder: "home/Studio/project1" }, { caller: { kind: "user", client: "ios", device: "phone00000000000000" } }); };
+    await press(SESSIONS_METHODS.sessionAddFolder);
+    await say(w, id, call("Read", { file_path: join(w.project, "a.txt") }));
+    expect(back(api)).toContain("first a.txt");
+    await press(SESSIONS_METHODS.sessionRemoveFolder);
+    await say(w, id, call("Read", { file_path: join(w.project, "a.txt") }));
+    expect(back(api)).toContain("outside this chat's folder");
+  }, 60_000);
+
   commandTest("a command reads a folder the person added, and changes nothing there", async () => {
     const api = anthropic();
     const w = make(spawn, api.url);
@@ -366,14 +448,6 @@ describe("starting a chat", () => {
     // One that didn't start leaves no folder.
     expect(await why({})).not.toBe("");
     expect([...new Bun.Glob("*").scanSync({ cwd: join(w.userHome, ".moss-chats"), onlyFiles: false })]).toEqual([]);
-  });
-
-  test("it can't be moved to another environment yet", () => {
-    const moves = new SessionMoves({
-      host: { get: () => ({ id: "c1", kind: "coding", computer: "Studio", root: "home/Studio/.moss-chats/c1", status: "idle", chat: {} }), handing: () => undefined, keptHere: () => true },
-      agent: () => ({ movable: true, name: "MOSS" }),
-    } as unknown as ConstructorParameters<typeof SessionMoves>[0]);
-    expect(() => moves.start("c1", "Laptop", false)).toThrow("A chat can't be moved yet.");
   });
 
   test("its tools leave out plan mode, and on Windows the commands", () => {

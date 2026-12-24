@@ -69,6 +69,8 @@ public enum BoxAct: Equatable, Sendable {
     case sideChat
     /// Another version of a chat, up to the person's message at this place, which they write anew; its id comes back.
     case anew(Int64)
+    /// A folder of its environment's home it works in beside its own, given (`on`) or taken back; the folder itself is left as it is.
+    case folder(String, on: Bool)
 }
 
 /// An environment whose MOSS doesn't offer the message box to a phone yet.

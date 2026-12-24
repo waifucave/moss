@@ -3,11 +3,12 @@
 import { DREAM_INSTRUCTION } from "../../packages/core/src/agent/dreamer";
 import { EXTERNAL_REVIEW_INSTRUCTION, FS_REVIEW_INSTRUCTION, REVIEW_INSTRUCTION, UNSANDBOXED_REVIEW_INSTRUCTION } from "../../packages/core/src/agent/reviewer";
 import { TITLE_INSTRUCTION } from "../../packages/core/src/agent/titles";
+import { SUGGEST_INSTRUCTION } from "../../packages/core/src/projects/suggest";
 import { CLEANER_INSTRUCTION } from "../../packages/core/src/sessions/cleaner";
 import { NEXT_MESSAGES_INSTRUCTION } from "../../packages/core/src/sessions/next-messages";
 
 const JOBS: readonly (readonly [string, string])[] = [
-  ["title", TITLE_INSTRUCTION], ["next messages", NEXT_MESSAGES_INSTRUCTION], ["dreamer", DREAM_INSTRUCTION], ["cleaner", CLEANER_INSTRUCTION],
+  ["title", TITLE_INSTRUCTION], ["next messages", NEXT_MESSAGES_INSTRUCTION], ["dreamer", DREAM_INSTRUCTION], ["cleaner", CLEANER_INSTRUCTION], ["project suggestions", SUGGEST_INSTRUCTION],
   ["safety review", REVIEW_INSTRUCTION], ["safety review", UNSANDBOXED_REVIEW_INSTRUCTION], ["safety review", FS_REVIEW_INSTRUCTION], ["safety review", EXTERNAL_REVIEW_INSTRUCTION],
 ];
 

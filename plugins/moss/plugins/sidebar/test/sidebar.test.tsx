@@ -80,12 +80,12 @@ describe("the actions (no bots in MOSS Code's window)", () => {
   });
 
   test("the account's menu: what MOSS has of it, each row with its place; one it isn't given has no row", () => {
-    const links = { onLanguage: mock(() => undefined), onDevices: mock(() => undefined), onKeys: mock(() => undefined), onHelp: mock(() => undefined) };
+    const links = { onLanguage: mock(() => undefined), onDevices: mock(() => undefined), onKeys: mock(() => undefined), onHelp: mock(() => undefined), onApps: mock(() => undefined) };
     setup({ onOpenUsage: () => undefined, accountLinks: links });
     const open = () => fireEvent.click(screen.getByRole("button", { name: "Account: Sam" }));
     open();
-    expect([...document.querySelectorAll("[role=menuitem] .cl-menu__label")].map((e) => e.textContent)).toEqual(["Settings", "Usage", "Language", "Help", "Devices", "Keys and sign-ins"]);
-    for (const [name, on] of [["Language", links.onLanguage], ["Help", links.onHelp], ["Devices", links.onDevices], ["Keys and sign-ins", links.onKeys]] as const) {
+    expect([...document.querySelectorAll("[role=menuitem] .cl-menu__label")].map((e) => e.textContent)).toEqual(["Settings", "Usage", "Language", "Help", "Get the apps", "Devices", "Keys and sign-ins"]);
+    for (const [name, on] of [["Language", links.onLanguage], ["Help", links.onHelp], ["Get the apps", links.onApps], ["Devices", links.onDevices], ["Keys and sign-ins", links.onKeys]] as const) {
       if (document.querySelector("[role=menu]") === null) open();
       fireEvent.click(screen.getByRole("menuitem", { name }));
       expect(on).toHaveBeenCalledTimes(1);

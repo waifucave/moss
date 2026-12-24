@@ -228,7 +228,7 @@ export class Besides {
 }
 
 /** A whole reply in the log: one record, or the end of one said in pieces. */
-function wordsOf(r: SessionRecord): string | undefined {
+export function wordsOf(r: SessionRecord): string | undefined {
   if (r.type !== "driver" || typeof r.event["text"] !== "string" || r.event["text"] === "") return undefined;
   return r.event.type === "agent_text_end" || (r.event.type === "agent_text" && (r.event["reply"] === undefined || r.event["reply"] === "")) ? r.event["text"] : undefined;
 }

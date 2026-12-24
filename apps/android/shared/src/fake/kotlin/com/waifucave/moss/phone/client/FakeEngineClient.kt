@@ -931,10 +931,12 @@ class FakeEngineClient(
     var boxSays: MessageBox? = SampleMessageBox.box
     val acts = mutableListOf<BoxAct>()
 
+    /** The folders each session was given. */
+    private val addedFolders = mutableMapOf<String, List<String>>()
     override suspend fun messageBox(session: String): MessageBox {
         val row = sessionList.firstOrNull { it.id == session }
         val box = boxSays ?: throw MessageBoxNotOffered()
-        return box.copy(sideChats = box.sideChats && row?.sideOf == null, waiting = waiting[session].orEmpty().toList())
+        return box.copy(sideChats = box.sideChats && row?.sideOf == null, waiting = waiting[session].orEmpty().toList(), folders = if (row?.sideOf == null) addedFolders[session].orEmpty() else null)
     }
     override suspend fun sendWaiting(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>) {
         if (boxSays == null || statusLines[session] == null) return send(session, text, clientMessageId, images, files)
@@ -964,6 +966,11 @@ class FakeEngineClient(
             is BoxAct.TakeBack -> leaves(act.seq, Delivery.TakenBack).text
             is BoxAct.SendNow -> { leaves(act.seq, null); null }
             BoxAct.Compact -> null
+            is BoxAct.Folder -> {
+                startRefusal?.let { throw EnvironmentRefused(it) }
+                addedFolders[session] = addedFolders[session].orEmpty() - act.path + if (act.on) listOf(act.path) else emptyList()
+                null
+            }
             BoxAct.SideChat -> {
                 val row = sessionList.first { it.id == session }
                 val chat = row.copy(id = "side${++nextSeq}", title = null, status = SessionStatus.idle, startedAt = clock(), updatedAt = clock(), needsYou = null, level = "read-only", sideOf = session)

@@ -20,7 +20,6 @@ export const OTHER_WAYS = {
   library: "The library's own index of what sessions made, session.made. Step 2.",
   start: "What a start needs from an environment and the start itself, link.agent.place. Step 3.",
   move: "A session's move and what is made beside it, between two engines. Step 3.",
-  project: "Projects, link.agent.place with a copy of what was told last. Step 4.",
   cards: "Cards of the other environments (approvals/cards-there.ts). Step 6.",
   settings: "The settings list, settings.* over the link, and an environment's level. Step 7.",
   tree: "Files and terminals by their place in the tree, home/<Environment>/…: a stream of its own.",
@@ -50,8 +49,9 @@ export interface Lives {
 type Lines = readonly (readonly [Lives, string])[];
 const LINES: Lines = [
   // ---- a coding session: done where it is kept, through the one door ----
-  [{ of: "session", key: "id" }, "session.interrupt session.setModel session.setLevel session.compact session.answer session.offers session.takeBack session.sendWaiting session.addFolder session.removeFolder session.setStyle session.setCompactAt session.keepAwake session.setPlugin"],
+  [{ of: "session", key: "id" }, "session.interrupt session.setModel session.setLevel session.compact session.answer session.offers session.takeBack session.sendWaiting session.changeFolder session.unlinkPr session.setStyle session.setCompactAt session.keepAwake session.setPlugin"],
   [{ of: "session", key: "id", paired: "change a session's mode" }, "session.setConfig"],
+  [{ of: "session", key: "id", paired: "change a session's folders" }, "session.addFolder session.removeFolder"],
   [{ of: "session", key: "session" }, "session.resend"],
   [{ of: "session", key: "session", elseHere: true }, "models.list"],
   [{ of: "session", key: "id", elseHere: true }, "session.composerOffers session.connectors session.context"],
@@ -77,10 +77,15 @@ const LINES: Lines = [
   [{ of: "environment", key: "computer", by: "start" }, "agent.start agent.backends agent.options agent.folders agent.repositories agent.clone agent.cloneStatus agent.cloneStop"],
   [{ of: "here" }, "session.programs archive.list archive.history agent.definitions agent.recent agent.listOutside agent.adoptOutside codeAgent.open codeAgent.send session.post"],
   // ---- projects and routines ----
-  [{ of: "project", key: "id", by: "project" }, "projects.get projects.edit"],
-  [{ of: "project", key: "session", by: "project" }, "agent.finishProject projects.openSession"],
-  [{ of: "project", by: "project" }, "projects.list"],
-  [{ of: "environment", key: "computer", by: "project" }, "projects.create"],
+  // (One is where its main agent is. What is said about it is a record on every environment, and its sessions are listed on each.)
+  [{ of: "project", key: "id", elseHere: true }, "projects.get"],
+  [{ of: "project", key: "id" }, "projects.tell"],
+  [{ of: "project", key: "session", paired: "finish a project" }, "agent.finishProject"],
+  [{ of: "session", key: "session" }, "projects.moveSession"],
+  [{ of: "project", by: "copy" }, "projects.list"],
+  [{ of: "session", key: "session", by: "copy" }, "projects.openSession"],
+  [{ of: "project", key: "id", by: "told" }, "projects.edit"],
+  [{ of: "environment", key: "computer", by: "start" }, "projects.create"],
   // (A coding routine is named with the environment its folder is on.)
   [{ of: "environment", key: "computer" }, "coderoutines.get"],
   [{ of: "environment", key: "computer", writes: true }, "coderoutines.create coderoutines.edit coderoutines.delete coderoutines.runNow coderoutines.stop"],

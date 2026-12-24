@@ -1033,11 +1033,14 @@ public actor FakeEngineClient: EngineClient {
     private var boxSays: MessageBox? = MessageBox(joins: true, compacts: true, sideChats: true, commands: SampleData.boxCommands)
     public func setBox(_ b: MessageBox?) { boxSays = b }
     public private(set) var acts: [BoxAct] = []
+    /// The folders each session was given.
+    private var addedFolders: [String: [String]] = [:]
 
     public func messageBox(session: String) async throws -> MessageBox {
         guard var box = boxSays, let row = sessionList.first(where: { $0.id == session }) else { throw MessageBoxNotOffered() }
         box.sideChats = box.sideChats && row.sideOf == nil
         box.waiting = waiting[session] ?? []
+        if row.kind == "coding", row.sideOf == nil { box.folders = addedFolders[session] ?? [] }
         return box
     }
     public func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
@@ -1068,6 +1071,11 @@ public actor FakeEngineClient: EngineClient {
         case .takeBack(let seq): return try leaves(seq, .takenBack).text
         case .sendNow(let seq): _ = try leaves(seq, .taken); return nil
         case .compact: return nil
+        case .folder(let path, let on):
+            if let refusal { throw EnvironmentRefused(words: refusal) }
+            addedFolders[session, default: []].removeAll { $0 == path }
+            if on { addedFolders[session, default: []].append(path) }
+            return nil
         case .sideChat:
             nextSeq += 1
             let id = "side\(nextSeq)", row = sessionList.first { $0.id == session }

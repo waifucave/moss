@@ -44,8 +44,7 @@ test("the pinned ones first, then what needs the person and the latest; each say
 });
 
 test("a press opens it; one kept elsewhere is brought here first, and one whose environment is off says so and can be changed", async () => {
-  const projects = SAMPLE_PROJECTS.map((p) => (p.id === "photos" || p.id === "radio" ? { ...p, here: false } : p));
-  const h = show({ "projects.openSession": ({ project }) => (project === "radio" ? { refused: { about: "environment", why: "Workshop PC can't be reached now." } } : { ok: true }), "projects.edit": () => ({ ok: true }) }, projects);
+  const h = show({ "projects.openSession": ({ project }) => (project === "radio" ? { refused: { about: "environment", why: "Workshop PC can't be reached now." } } : { ok: true }), "projects.edit": () => ({ ok: true }) });
   fireEvent.click(screen.getByRole("button", { name: "Open Storefront" }));
   fireEvent.click(screen.getByRole("button", { name: "Open Photo sorter" }));
   await waitFor(() => expect(h.opened).toEqual(["store", "photos"]));
