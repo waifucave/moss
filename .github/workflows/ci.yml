@@ -900,56 +900,148 @@ jobs:
           if [ "${{ matrix.arch }}" = arm64 ]; then dir=apps/desktop/out/dist/linux-arm64-unpacked; fi
           bun scripts/release/helper-programs-check.ts "$dir/resources/plugins"
 
-      # What each archive holds, by size and checksum: the jobs that install them check it (scripts/ci/kept-files.sh).
+      # What each archive holds, by size and checksum: the jobs that install them check it (scripts/ci/kept-files.sh). One package to an archive (1.7 to
+      # 1.9 GB each): GitHub hands an archive on at 12 MB a second and several at once, each at that speed, so the job that needs all six waited ten
+      # minutes for two archives of 3.5 and 7.2 GB (run 51606709080).
       - name: The lists of the packages to keep
         run: |
-          bash scripts/ci/kept-files.sh list debs-${{ matrix.arch }} apps/desktop/out/dist/*.deb
-          bash scripts/ci/kept-files.sh list rpms-appimages-${{ matrix.arch }} apps/desktop/out/dist/*.rpm apps/desktop/out/dist/*.AppImage
+          bash scripts/ci/kept-files.sh list deb-code-${{ matrix.arch }} apps/desktop/out/dist/moss-code_*.deb
+          bash scripts/ci/kept-files.sh list deb-moss-${{ matrix.arch }} apps/desktop/out/dist/moss_*.deb
+          bash scripts/ci/kept-files.sh list rpm-code-${{ matrix.arch }} apps/desktop/out/dist/moss-code-*.rpm
+          bash scripts/ci/kept-files.sh list rpm-moss-${{ matrix.arch }} apps/desktop/out/dist/moss-[0-9]*.rpm
+          bash scripts/ci/kept-files.sh list appimage-code-${{ matrix.arch }} apps/desktop/out/dist/MOSS-Code-*.AppImage
+          bash scripts/ci/kept-files.sh list appimage-moss-${{ matrix.arch }} apps/desktop/out/dist/MOSS-[0-9]*.AppImage
 
       # What `packages-installed` installs, and `stock-ubuntu-26` (the x64 debs). They are compressed already. As every upload here, not this job's verdict:
       # the job that finds no artifact fails.
-      - name: Keep the debs for the jobs that install them
-        id: debs
+      - name: Keep MOSS Code's deb for the jobs that install it
+        id: deb_code
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: debs-${{ matrix.arch }}
+          name: deb-code-${{ matrix.arch }}
           path: |
-            apps/desktop/out/dist/*.deb
-            apps/desktop/out/dist/debs-${{ matrix.arch }}.sha256
+            apps/desktop/out/dist/moss-code_*.deb
+            apps/desktop/out/dist/deb-code-${{ matrix.arch }}.sha256
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
 
-      - name: Say so when the debs were not kept
-        if: ${{ !cancelled() && steps.debs.outcome == 'failure' }}
+      - name: Say so when MOSS Code's deb was not kept
+        if: ${{ !cancelled() && steps.deb_code.outcome == 'failure' }}
         shell: bash
         env:
-          ARTIFACT: debs-${{ matrix.arch }}
+          ARTIFACT: deb-code-${{ matrix.arch }}
         run: |
           echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
           { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
 
-      # (Two archives, so the 26.04 job fetches the debs alone.)
-      - name: Keep the rpms and the AppImages for the job that installs them
-        id: others
+      - name: Keep MOSS's deb for the jobs that install it
+        id: deb_moss
         continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: rpms-appimages-${{ matrix.arch }}
+          name: deb-moss-${{ matrix.arch }}
           path: |
-            apps/desktop/out/dist/*.rpm
-            apps/desktop/out/dist/*.AppImage
-            apps/desktop/out/dist/rpms-appimages-${{ matrix.arch }}.sha256
+            apps/desktop/out/dist/moss_*.deb
+            apps/desktop/out/dist/deb-moss-${{ matrix.arch }}.sha256
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
 
-      - name: Say so when the others were not kept
-        if: ${{ !cancelled() && steps.others.outcome == 'failure' }}
+      - name: Say so when MOSS's deb was not kept
+        if: ${{ !cancelled() && steps.deb_moss.outcome == 'failure' }}
         shell: bash
         env:
-          ARTIFACT: rpms-appimages-${{ matrix.arch }}
+          ARTIFACT: deb-moss-${{ matrix.arch }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep MOSS Code's rpm for the jobs that install it
+        id: rpm_code
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rpm-code-${{ matrix.arch }}
+          path: |
+            apps/desktop/out/dist/moss-code-*.rpm
+            apps/desktop/out/dist/rpm-code-${{ matrix.arch }}.sha256
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Say so when MOSS Code's rpm was not kept
+        if: ${{ !cancelled() && steps.rpm_code.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: rpm-code-${{ matrix.arch }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep MOSS's rpm for the jobs that install it
+        id: rpm_moss
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rpm-moss-${{ matrix.arch }}
+          path: |
+            apps/desktop/out/dist/moss-[0-9]*.rpm
+            apps/desktop/out/dist/rpm-moss-${{ matrix.arch }}.sha256
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Say so when MOSS's rpm was not kept
+        if: ${{ !cancelled() && steps.rpm_moss.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: rpm-moss-${{ matrix.arch }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep MOSS Code's AppImage for the jobs that install it
+        id: appimage_code
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: appimage-code-${{ matrix.arch }}
+          path: |
+            apps/desktop/out/dist/MOSS-Code-*.AppImage
+            apps/desktop/out/dist/appimage-code-${{ matrix.arch }}.sha256
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Say so when MOSS Code's AppImage was not kept
+        if: ${{ !cancelled() && steps.appimage_code.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: appimage-code-${{ matrix.arch }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep MOSS's AppImage for the jobs that install it
+        id: appimage_moss
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: appimage-moss-${{ matrix.arch }}
+          path: |
+            apps/desktop/out/dist/MOSS-[0-9]*.AppImage
+            apps/desktop/out/dist/appimage-moss-${{ matrix.arch }}.sha256
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Say so when MOSS's AppImage was not kept
+        if: ${{ !cancelled() && steps.appimage_moss.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: appimage-moss-${{ matrix.arch }}
         run: |
           echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
           { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
@@ -984,14 +1076,14 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          pattern: "{debs,rpms-appimages}-${{ matrix.arch }}"
+          pattern: "{deb,rpm,appimage}-{code,moss}-${{ matrix.arch }}"
           merge-multiple: true
           path: apps/desktop/out/dist
 
       # A download that was cut short has ended with success before: what isn't whole is fetched once more, and nothing is installed until all of it is.
       - name: Whether the packages arrived whole
         id: arrived
-        run: bash scripts/ci/kept-files.sh check "apps/desktop/out/dist" debs-${{ matrix.arch }} rpms-appimages-${{ matrix.arch }}
+        run: bash scripts/ci/kept-files.sh check "apps/desktop/out/dist" deb-code-${{ matrix.arch }} deb-moss-${{ matrix.arch }} rpm-code-${{ matrix.arch }} rpm-moss-${{ matrix.arch }} appimage-code-${{ matrix.arch }} appimage-moss-${{ matrix.arch }}
 
       - name: Once more, what was cut short
         if: steps.arrived.outputs.again != ''
@@ -1003,7 +1095,7 @@ jobs:
 
       - name: The packages are whole
         if: steps.arrived.outputs.again != ''
-        run: bash scripts/ci/kept-files.sh whole "apps/desktop/out/dist" debs-${{ matrix.arch }} rpms-appimages-${{ matrix.arch }}
+        run: bash scripts/ci/kept-files.sh whole "apps/desktop/out/dist" deb-code-${{ matrix.arch }} deb-moss-${{ matrix.arch }} rpm-code-${{ matrix.arch }} rpm-moss-${{ matrix.arch }} appimage-code-${{ matrix.arch }} appimage-moss-${{ matrix.arch }}
 
       # An archive keeps no file modes: the AppImages are made executable again, as a person makes a downloaded one.
       - name: The packages of this architecture, as they were built
@@ -1248,13 +1340,14 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: debs-x64
+          pattern: "deb-{code,moss}-x64"
+          merge-multiple: true
           path: ${{ runner.temp }}/debs
 
       # A download that was cut short has ended with success before: what isn't whole is fetched once more, and nothing is installed until all of it is.
       - name: Whether the packages arrived whole
         id: arrived
-        run: bash scripts/ci/kept-files.sh check "$RUNNER_TEMP/debs" debs-x64
+        run: bash scripts/ci/kept-files.sh check "$RUNNER_TEMP/debs" deb-code-x64 deb-moss-x64
 
       - name: Once more, what was cut short
         if: steps.arrived.outputs.again != ''
@@ -1266,7 +1359,7 @@ jobs:
 
       - name: The packages are whole
         if: steps.arrived.outputs.again != ''
-        run: bash scripts/ci/kept-files.sh whole "$RUNNER_TEMP/debs" debs-x64
+        run: bash scripts/ci/kept-files.sh whole "$RUNNER_TEMP/debs" deb-code-x64 deb-moss-x64
 
       - name: The bot sandbox on stock Ubuntu 26.04 (the restriction stays on)
         run: |

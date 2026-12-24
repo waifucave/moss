@@ -410,7 +410,7 @@ describe("CI for the lanes", () => {
       });
     }
     // Seventeen upload steps in the file (the bridge proof's and the upgrade pair's among them); machine-windows runs machine's steps (a YAML alias), so its two count again.
-    expect(uploads).toBe(17);
+    expect(uploads).toBe(21);
   });
 
   test("the parity workflow and its scripts start the parity job (it runs on the core's Linux area)", () => {

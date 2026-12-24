@@ -56,7 +56,7 @@ describe("the packages one job builds and another installs", () => {
   });
 
   // The archives of our packages, and the jobs that fetch them.
-  const KEPT = /^\{?(?:debs|rpms-appimages|mount-deb|mount-rpm)\b/;
+  const KEPT = /^(?:\{deb,|(?:deb|rpm|appimage)-|mount-deb|mount-rpm)/;
   const ARTIFACT = (w: Record<string, unknown> | undefined): string => String(w?.name ?? w?.pattern ?? "");
   type Step = { uses?: string; run?: string; if?: string; with?: Record<string, unknown> };
   const jobs = ["ci.yml", "deb-mount.yml", "fedora-mount.yml"].flatMap((f) => {
@@ -80,7 +80,7 @@ describe("the packages one job builds and another installs", () => {
   test("each of those archives is kept with its list", () => {
     const kept = jobs.flatMap(({ steps }) => steps.filter((s) => s.uses?.startsWith("actions/upload-artifact@") && KEPT.test(ARTIFACT(s.with)))
       .map((s) => ({ name: ARTIFACT(s.with), path: String(s.with?.path), listed: steps.some((x) => x.run?.includes(`kept-files.sh list ${ARTIFACT(s.with)} `)) })));
-    expect(kept.map((k) => k.name).sort()).toEqual(["debs-${{ matrix.arch }}", "mount-deb", "mount-rpm", "rpms-appimages-${{ matrix.arch }}"]);
+    expect(kept.map((k) => k.name).sort()).toEqual(["appimage-code-${{ matrix.arch }}", "appimage-moss-${{ matrix.arch }}", "deb-code-${{ matrix.arch }}", "deb-moss-${{ matrix.arch }}", "mount-deb", "mount-rpm", "rpm-code-${{ matrix.arch }}", "rpm-moss-${{ matrix.arch }}"]);
     for (const k of kept) expect([k.name, k.path.includes(`/${k.name}.sha256`), k.listed]).toEqual([k.name, true, true]);
   });
 });
