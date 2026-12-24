@@ -188,7 +188,8 @@ import { DISTRUST, OLD_HALF_STATE_STEPS, answerKeyFileFor, keepStateProblem, old
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
-import { MOVE_SESSION_STEP, MOVE_SESSION_STEPS, moveSessionStep } from "./move-session-step";
+import { MOVE_SESSION_STEP, MOVE_SESSION_STEPS, moveSessionStep, type MoveSessionDeps } from "./move-session-step";
+import { PROJECT_SESSIONS_STEP, projectSessionsStep } from "./project-sessions-step";
 import { KEYS_ARRIVE_STEP, KEYS_REVOKE_STEP, KEYS_SIGN_IN_STEP, KEYS_SYNC_STEPS, keysArriveStep, keysRevokeStep, keysSignInStep, type AuthEntryView, type KeysDeps } from "./keys-sync-step";
 import { ENV_SHELL_BASH_STEP, ENV_SHELL_NO_BASH_STEP, ENV_SHELL_PS_REFUSED_STEP, ENV_SHELL_PS_STEP, ENV_SHELL_STEPS, envShellBashStep, envShellNoBashStep, envShellPsRefusedStep, envShellPsStep, type EnvShellDeps } from "./env-shell-step";
 import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, MOUNT_GIT_ROUTED_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP, startDiskWatch } from "./mount-step";
@@ -6637,7 +6638,7 @@ async function computersRun(): Promise<void> {
       return (await betaWindow.request<{ notices: { kind: string }[] }>("notices.list", {})).notices;
     };
     // ── a coding session moved from Alpha to Beta (move-session-step.ts): before the key rows, whose last one unpairs Beta. ──
-    await step(MOVE_SESSION_STEP, () => moveSessionStep({
+    const pairDeps: MoveSessionDeps = {
       request: (who, method, params, ms) => (who === "Alpha" ? c : betaApp).request(method, params, ms),
       home: (who) => (who === "Alpha" ? userHome : betaUser),
       git: (dir, ...args) => {
@@ -6666,7 +6667,9 @@ async function computersRun(): Promise<void> {
         }
       },
       until, fail,
-    }));
+    };
+    await step(MOVE_SESSION_STEP, () => moveSessionStep(pairDeps));
+    await step(PROJECT_SESSIONS_STEP, () => projectSessionsStep(pairDeps));
     await step(KEYS_ARRIVE_STEP, () => keysArriveStep(keysDeps));
     await step(KEYS_SIGN_IN_STEP, () => keysSignInStep(keysDeps, plantSignIn));
     // The unit's last row: it unpairs Beta.
