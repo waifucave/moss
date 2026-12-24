@@ -309,7 +309,7 @@ describe("opening and saving", () => {
   });
 
   test("another computer that must ask the person first: the refusal is said plainly, nothing written (a small save and a big one alike, at the pieced begin)", async () => {
-    const said = "Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level.";
+    const said = "Saving to Studio needs your OK first, and it can't be asked for here. Save it on this environment, or change the permission mode.";
     const refusal = (method: string) => Object.assign(new Error("the other computer refused this"), { code: "refused", detail: { needsAnswer: true, computer: "Studio", method } });
     for (const [size, o] of [[20, { failBegin: refusal("files.writeBegin") }], [17 * 1024 * 1024, { failBegin: refusal("files.writeBegin") }]] as const) {
       const files = fakeFiles({}, o);

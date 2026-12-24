@@ -267,7 +267,7 @@ export async function ensureDaemonReachable(deps: {
     await deps.sleepMs(AUTOLAUNCH_POLL_MS);
   }
   if (await deps.endpointUp()) return "launched";
-  throw new Error("MOSS isn't responding — start MOSS, or run: moss daemon run");
+  throw new Error("MOSS isn't responding. Open MOSS, or run: moss daemon run");
 }
 
 /**
