@@ -600,6 +600,8 @@ const busy = (more: Partial<ScreenConfig> = {}, panels: string[] = ["diff", "bro
   bell: [{ id: "session-hub", title: "Hub migrations", minutes: 24 }],
   ...more,
 });
+/** The same with an agent that takes another folder. */
+const busyAgent = (opens: string[]): ScreenConfig => busy({ opens, world: { ...busy().world, answers: { "session.offers": () => ({ joins: true, compacts: true, commands: [], waiting: [], folders: [] }) } } }, []);
 /** One command with a long line and a long answer, and an agent's long message: what a press opens. */
 const STEP_ITEMS: ConversationItem[] = [
   user(at(0, 15, 2), "Are the two small branches ready?"),
@@ -659,9 +661,9 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "branch-place", title: "Going on from an answer in a new session", notes: "1512 × 950. Where the new session works: in the same folder, or in a worktree of its own from the last commit.", config: beside({}, { act: { kind: "press", target: '[data-beside="branch"]' } }) },
   { id: "menu-effort", title: "The model's menu, its effort open", notes: "1512 × 950. The second menu stands beside the first: what a higher effort costs, then the levels.", config: busy({ opens: [MODEL_PILL, "=Effort"] }, []) },
   { id: "menu-models", title: "The model's menu, its other models open", notes: "1512 × 950. The older ones and the other providers'.", config: busy({ opens: [MODEL_PILL, "=More models"] }, []) },
-  { id: "menu-add-level", title: "The + menu, its permissions open", notes: "1512 × 950. The five levels, what each does under its name.", config: busy({ opens: [ADD, "=Permission mode"] }, []) },
-  { id: "menu-add-plugins", title: "The + menu, its plugins open", notes: "1512 × 950. A field to search them, a switch on each, and the way to their page.", config: busy({ opens: [ADD, "=Plugins"] }, []) },
-  { id: "menu-folder", title: "The folder's menu under the box", notes: "1512 × 950.", config: busy({ opens: ['.cl-composer [data-place="folder"]'] }, []) },
+  { id: "menu-add-level", title: "The + menu, its permissions open", notes: "1512 × 950. The five levels, what each does under its name.", config: busyAgent([ADD, "=Permission mode"]) },
+  { id: "menu-add-plugins", title: "The + menu, its plugins open", notes: "1512 × 950. A field to search them, a switch on each, and the way to their page.", config: busyAgent([ADD, "=Plugins"]) },
+  { id: "menu-folder", title: "The folder's menu under the box", notes: "1512 × 950.", config: busyAgent(['.cl-composer [data-place="folder"]']) },
   { id: "menu-branch", title: "The branch's menu under the box", notes: "1512 × 950.", config: busy({ opens: ['.cl-composer [data-place="branch"]'] }, []) },
   { id: "menu-session-move", title: "A session's menu, Move open", notes: "1512 × 950. The environments it can go on in.", config: busy({ opens: [DOTS, "=Move"] }, []) },
   { id: "menu-session-more", title: "A session's menu, More open", notes: "1512 × 950.", config: busy({ opens: [DOTS, "=More"] }, []) },
