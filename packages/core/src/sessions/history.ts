@@ -78,6 +78,8 @@ export const HISTORY_EVENT_TYPES: ReadonlySet<SessionEvent["type"]> = new Set<st
   // at most `REPLY_PREVIEW_B64_MAX_LENGTH`) is kept whole by `capEvent`'s preview handling below or left out,
   // never cut in half. An old phone skips the type opaquely, as it does `hook_notice` above.
   "reply_files",
+  // A session an agent proposed and what became of it: flat strings, the task at most 20,000 characters. A phone that doesn't know it skips it.
+  "session_proposal",
 ]) as unknown as ReadonlySet<SessionEvent["type"]>;
 
 /** Truncates `value` to `cap` UTF-8 bytes (backed off to a char boundary) plus a deterministic
@@ -270,15 +272,15 @@ export function phoneViewOf(event: SessionEvent, log?: () => readonly SessionEve
   if (event.type === "user_message" && (event.images !== undefined || event.files !== undefined)) {
     return {
       ...event,
-      ...(event.images === undefined ? {} : { images: event.images.map((r) => ({ n: r.n, path: phoneAttachmentName(r.path) })) }),
-      ...(event.files === undefined ? {} : { files: event.files.map((r) => ({ n: r.n, path: phoneAttachmentName(r.path) })) }),
+      ...(event.images === undefined ? {} : { images: event.images.map((r) => ({ n: r.n, path: phoneAttachmentName(r.path), ...(r.file === undefined ? {} : { file: r.file }) })) }),
+      ...(event.files === undefined ? {} : { files: event.files.map((r) => ({ n: r.n, path: phoneAttachmentName(r.path), ...(r.file === undefined ? {} : { file: r.file }) })) }),
     };
   }
   // Reply files (`send_file` and a reply's pictures): the phone never receives where a file lives. Each entry
   // keeps its `n`, `name`, `kind`, `state`, `size`, `reason` and `preview`; `written` and `treePath` go. The
   // preview rides along (kept whole by `capEvent` below, or left out past its ceiling): it is the picture the
   // phone draws without fetching the file.
-  const replyFiles = (event as { files?: readonly { n: number; name: string; kind: string; state: string; size?: number; reason?: string; preview?: string }[] }).files;
+  const replyFiles = (event as { files?: readonly { n: number; name: string; kind: string; state: string; size?: number; reason?: string; preview?: string; file?: string }[] }).files;
   if ((event.type === "assistant_message" || (event.type as string) === "reply_files") && replyFiles !== undefined) {
     return {
       ...event,
@@ -287,6 +289,7 @@ export function phoneViewOf(event: SessionEvent, log?: () => readonly SessionEve
         ...(f.size === undefined ? {} : { size: f.size }),
         ...(f.reason === undefined ? {} : { reason: f.reason }),
         ...(f.preview === undefined ? {} : { preview: f.preview }),
+        ...(f.file === undefined ? {} : { file: f.file }),
       })),
     } as SessionEvent;
   }

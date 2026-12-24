@@ -34,7 +34,7 @@ import { ACTIVE_FPS, Face, faceMotion } from "../faces/Face";
 import { bridge, shortTime } from "../bridge";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
-import type { Attached, BotRow, CardRow, Message, MossView } from "../../shared/view";
+import type { Attached, BotRow, CardRow, Message, MossView, OpenedReplyFile } from "../../shared/view";
 import { MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "@waifucave/moss-protocol/status-line";
 import { lineChanged, play, shoot, type Shot } from "./motion";
@@ -450,39 +450,60 @@ export function withoutAnsweredCards(messages: readonly Shown[]): Shown[] {
 /** The files a bot's reply showed (`send_file`, or its Markdown pictures): a picture with its preview inline, any
  *  other file as a chip. A click opens the real file through the engine's door (by entry); a secondary click
  *  offers "Show in folder". A file that is gone — the door's `stat` says so, or an open found it gone — shows its
- *  name greyed with "not found". */
-const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files"]; bot: string; seq?: number; caption?: string }) {
+ *  name greyed with "not found". One on another environment has the sign that a click gets it from there; the card says when that one
+ *  is off, and when the person deleted the file from the library. */
+export const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files"]; bot: string; seq?: number; caption?: string }) {
   const files = props.files ?? [];
   const open = bridge().openReplyFile;
   const [gone, setGone] = useState<ReadonlySet<number>>(() => new Set());
+  const [lies, setLies] = useState<ReadonlyMap<number, Pick<OpenedReplyFile, "on" | "state">>>(() => new Map());
+  const [getting, setGetting] = useState<ReadonlySet<number>>(() => new Set());
+  const [why, setWhy] = useState<string | undefined>(undefined);
+  const said = (n: number, r: OpenedReplyFile) => setLies((was) => new Map(was).set(n, { ...(r.on === undefined ? {} : { on: r.on }), ...(r.state === undefined ? {} : { state: r.state }) }));
   const [menu, setMenu] = useState<{ x: number; y: number; n: number } | undefined>(undefined);
   const key = files.map((f) => `${f.n ?? ""}:${f.name}`).join("|");
   useEffect(() => {
     if (open === undefined || props.seq === undefined) return;
-    let live = true;
-    for (const f of files) {
-      if (f.n === undefined) continue;
-      void open(props.bot, props.seq, f.n, "stat").then((r) => {
-        if (live && r.ok && r.exists === false) setGone((was) => new Set(was).add(f.n!));
-      }).catch(() => undefined);
-    }
+    let live = true, timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = async (which: readonly number[]): Promise<void> => {
+      const away = (await Promise.all(which.map(async (n) => {
+        const r = await open(props.bot, props.seq!, n, "stat").catch(() => undefined);
+        if (!live || r?.ok !== true) return [];
+        if (r.exists === false) setGone((was) => new Set(was).add(n));
+        said(n, r);
+        return r.state === "away" ? [n] : [];
+      }))).flat();
+      // One whose environment is off is asked after again, so the card changes when that is back.
+      if (live && away.length > 0) timer = setTimeout(() => void ask(away), 20_000);
+    };
+    void ask(files.flatMap((f) => (f.n === undefined ? [] : [f.n])));
     return () => {
       live = false;
+      if (timer !== undefined) clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, props.bot, props.seq]);
   const act = (n: number | undefined, action: "open" | "reveal") => {
-    if (open === undefined || props.seq === undefined || n === undefined) return;
+    if (open === undefined || props.seq === undefined || n === undefined || getting.has(n)) return;
+    setWhy(undefined);
+    setGetting((was) => new Set(was).add(n));
     void open(props.bot, props.seq, n, action).then((r) => {
-      if (!r.ok) setGone((was) => new Set(was).add(n));
-    }).catch(() => setGone((was) => new Set(was).add(n)));
+      // Why it can't be had now is said; only a file that is gone greys.
+      if (r.why !== undefined) setWhy(r.why);
+      else if (!r.ok || r.exists === false) setGone((was) => new Set(was).add(n));
+      said(n, r);
+    }).catch(() => setGone((was) => new Set(was).add(n))).finally(() => setGetting((was) => new Set([...was].filter((x) => x !== n))));
   };
   return (
     <div className="reply-files" data-reply-files>
       {props.caption !== undefined && <div className="reply-files__caption">{props.caption}</div>}
       <div className="reply-files__row">
         {files.map((f) => {
-          const isGone = (f.n !== undefined && gone.has(f.n)) || f.state === "missing" || f.state === "refused";
+          const { on, state } = (f.n === undefined ? undefined : lies.get(f.n)) ?? {};
+          const isGone = (f.n !== undefined && gone.has(f.n)) || f.state === "missing" || f.state === "refused" || state === "deleted";
+          const elsewhere = !isGone && state === undefined && on !== undefined;
+          const word = state === "deleted" ? "deleted from the library" : isGone ? "not found" : state === "away" && on !== undefined ? `on ${on}, which is off` : elsewhere && f.n !== undefined && getting.has(f.n) ? "getting it" : undefined;
+          const does = elsewhere ? `Get ${f.name} from ${on} and open it` : `Open ${f.name}`;
           const label = (
             <>
               <span className="attachment__icon" aria-hidden="true">
@@ -490,8 +511,9 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
               </span>
               <span className="attachment__text">
                 <span className="attachment__name">{f.name}</span>
-                <span className="attachment__kind">{isGone ? "not found" : kindOf(f.name)}</span>
+                <span className="attachment__kind">{word ?? kindOf(f.name)}</span>
               </span>
+              {elsewhere && word === undefined && <span className="reply-files__get" aria-hidden="true"><MossIcon name="download" size={16} /></span>}
             </>
           );
           const common = {
@@ -502,16 +524,18 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
             },
           };
           return f.preview !== undefined && f.kind === "image" && !isGone ? (
-            <button key={`${f.name}-${f.n}`} type="button" className="reply-files__picture" title={f.name} aria-label={`Open ${f.name}`} {...common}>
+            <button key={`${f.name}-${f.n}`} type="button" className="reply-files__picture" title={elsewhere ? does : f.name} aria-label={does} {...common}>
               <img className="reply-files__img" src={f.preview} alt={f.name} />
+              {word !== undefined && <span className="reply-files__word">{word}</span>}
             </button>
           ) : (
-            <button key={`${f.name}-${f.n}`} type="button" className="reply-files__chip attachment" data-attachment={f.kind} data-gone={isGone || undefined} title={f.name} aria-label={`Open ${f.name}`} disabled={isGone} {...common}>
+            <button key={`${f.name}-${f.n}`} type="button" className="reply-files__chip attachment" data-attachment={f.kind} data-gone={isGone || undefined} title={elsewhere ? does : f.name} aria-label={does} disabled={isGone} {...common}>
               {label}
             </button>
           );
         })}
       </div>
+      {why !== undefined && <div className="reply-files__word" role="status">{why}</div>}
       {menu !== undefined && (
         <>
           <div className="reply-files__backdrop" onClick={() => setMenu(undefined)} />

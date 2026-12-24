@@ -576,7 +576,8 @@ async function hardenSession(ses: Session): Promise<void> {
       ...(card.children !== undefined ? { children: card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}),
       ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}),
       ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : botName !== undefined ? { who: { bot: botName } } : {}),
-      ...(card.kind === "plugin-ok" || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}),
+      // A connector's OK names no plugin: it has no files to review.
+      ...((card.kind === "plugin-ok" && card.pluginId !== undefined) || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}),
       ...(card.kind === "change" && (card.change === "local-model" || card.change === "default-model") ? { sentence: true } : {}),
       // The engine's card about MOSS's own new key: MOSS can't answer it, so it offers no button and says where it is answered.
       ...(isOwnKeyCard(card, answerKey.state) ? { notHere: OWN_KEY_CARD_WORDS } : {}),

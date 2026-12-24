@@ -44,6 +44,8 @@ export class MethodError extends Error {
 
 export interface MethodContext {
   caller: Caller;
+  /** Made at another of the person's environments, which carried it here (rpc/handler.ts). */
+  from?: { device: string };
 }
 
 export type MethodHandler = (params: unknown, ctx: MethodContext) => Promise<unknown>;
@@ -134,6 +136,8 @@ export interface DevicesMethodsDeps {
   programKeys?: { registrations(device: string): readonly { program: Program; publicKey: string }[] };
   pairing: PairingService;
   transport: Pick<LinkTransport, "links" | "watch" | "connect">;
+  /** What is asked of another of the person's environments, by the one door (`KeptThere.carry`), once the sessions are up. */
+  carry?(computer: string, method: string, params: Record<string, unknown>, older: () => Promise<unknown>): Promise<unknown> | undefined;
   /** The main computer (the links' `main`); without it `main.*` answer that there's no lease here. */
   main?: Pick<MainComputerHandle, "lease" | "coordinator">;
   account?: AccountClient;
@@ -601,18 +605,27 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       const d = registry.get(p.device);
       if (!d || d.revokedAt !== undefined) throw new MethodError(ERR.NOT_FOUND, `no device ${p.device}`);
       if (!d.runsCore) throw new MethodError(ERR.INVALID_PARAMS, `${d.name} doesn't run MOSS's core, so it can't be the main environment`);
+      // The person was asked at another of their environments, which says so here: once whether it can be, once that they confirmed.
+      if (p.step !== undefined || ctx.from !== undefined) {
+        if (ctx.from === undefined || p.device !== registry.self().id) throw new MethodError(ERR.INVALID_REQUEST, "choose the main environment without a step");
+        return mainAsked(main, d.name, p.step);
+      }
       if (p.device !== registry.self().id) {
         try {
           const link = await deps.transport.connect(p.device);
           // One of the person's group takes this one's word that the person confirmed it here: one card, where they are. An
           // older MOSS shows its own.
           if ((linkOf(deps.transport, p.device)?.features ?? []).includes(LINK_FEATURE_ONE_GROUP)) {
-            await link.request(MAIN_CHOOSE, { check: true });
-            return await confirmed(ctx, async () => { await link.request(MAIN_CHOOSE, { confirmed: true }, { timeoutMs: MAIN_CONFIRMED_MS }); }, mainCard(d.name, true));
+            const step = async (step: "check" | "confirmed"): Promise<void> => {
+              const older = (): Promise<unknown> => link.request(MAIN_CHOOSE, { [step]: true }, step === "check" ? {} : { timeoutMs: MAIN_CONFIRMED_MS });
+              await ((d.computer === undefined ? undefined : deps.carry?.(d.computer, M.mainSet.name, { device: d.id, step }, older)) ?? older());
+            };
+            await step("check");
+            return await confirmed(ctx, () => step("confirmed"), mainCard(d.name, true));
           }
           return await link.request<ChangeResult>(MAIN_CHOOSE, {});
         } catch (err) {
-          if (isContractError(err, "offline")) throw new MethodError(MOSS_ERR.COMPUTER_OFFLINE, `${d.name} is offline: choose it while it's on`);
+          if (isContractError(err, "offline") || isContractError(err, "computer_offline")) throw new MethodError(MOSS_ERR.COMPUTER_OFFLINE, `${d.name} is offline: choose it while it's on`);
           throw err;
         }
       }
@@ -776,6 +789,14 @@ async function chooseHere(main: NonNullable<DevicesMethodsDeps["main"]>, openCar
   return { applied: false, card: opened.card };
 }
 
+/** One step of a choice confirmed at another of the person's environments. */
+async function mainAsked(main: NonNullable<DevicesMethodsDeps["main"]>, self: string, step: "check" | "confirmed" | undefined): Promise<{ applied: true }> {
+  if (step === undefined) throw new MethodError(ERR.INVALID_REQUEST, "say whether the person confirmed it");
+  await said(main.coordinator.checkChooseSelf(self));
+  if (step === "confirmed") await said(main.coordinator.chooseSelf());
+  return { applied: true };
+}
+
 /** The lease's own refusal of the choice, as the method's error: its sentence is what the person reads. */
 async function said<T>(p: Promise<T>): Promise<T> {
   try {
@@ -799,15 +820,8 @@ export function mountMainChoiceRequests(o: {
     const self = o.registry.self();
     // The person confirms where they press: asked first whether it can be, then told that they did.
     const ask = (raw ?? {}) as { check?: unknown; confirmed?: unknown };
-    if (ask.check === true) {
-      await said(o.main.coordinator.checkChooseSelf(self.name));
-      return { ok: true };
-    }
-    if (ask.confirmed === true) {
-      await said(o.main.coordinator.checkChooseSelf(self.name));
-      await said(o.main.coordinator.chooseSelf());
-      return { applied: true };
-    }
+    if (ask.check === true) { await mainAsked(o.main, self.name, "check"); return { ok: true }; }
+    if (ask.confirmed === true) return mainAsked(o.main, self.name, "confirmed");
     return chooseHere(o.main, o.openCard, self.name, false, o.log, true);
   });
 }

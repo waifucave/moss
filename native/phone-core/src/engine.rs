@@ -312,6 +312,21 @@ pub struct SessionRow {
     /// A chat (`SessionView.chat`): a session in a folder of its own that says nothing to a person. The apps show it as a chat, with no folder.
     #[uniffi(default = false)]
     pub chat: bool,
+    /// Another version of a chat (`SessionView.chat.version`): a message of the person's was written anew, and this one goes on from there.
+    #[uniffi(default = None)]
+    pub version: Option<ChatVersion>,
+}
+
+/// All versions of a chat are one chat to the person: they have `root` in common, the first one.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct ChatVersion {
+    pub root: String,
+    /// The version whose message was written anew.
+    pub from: String,
+    /// How many records the two share: in each, the person's first message at that place or later is the one with two versions.
+    pub at: i64,
+    /// Files in the chat's folder were changed after that message, and are here as they are now.
+    pub files: bool,
 }
 
 /// Named in `protocol.hello`'s features: this app shows side chats under their session (`packages/protocol/src/roles.ts`).
@@ -355,6 +370,11 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         side_of: raw_str(v, "sideOf").filter(|id| is_session_id(id)).map(str::to_string),
         seen: int(v, "seen").filter(|n| *n >= 0),
         chat: get(v, "chat").is_some_and(Value::is_object),
+        // A malformed one never hides the chat: it stands as a chat of its own.
+        version: get(v, "chat").and_then(|c| get(c, "version")).and_then(|c| {
+            let of = |k: &str| raw_str(c, k).filter(|id| is_session_id(id)).map(str::to_string);
+            Some(ChatVersion { root: of("root")?, from: of("from")?, at: int(c, "at").filter(|n| *n >= 0)?, files: boolean(c, "files") == Some(true) })
+        }),
         kind,
         bot: raw_str(v, "bot").filter(|b| is_bot_id(b)).map(str::to_string),
         parent: raw_str(v, "parent").filter(|p| is_session_id(p)).map(str::to_string),
@@ -1604,8 +1624,9 @@ pub async fn skip_question(c: &impl Caller, session: &str, call_id: &str) -> Res
     c.call_json("session.answer", json!({ "id": session, "callId": call_id, "answers": {}, "skipped": true })).await.map(|_| ())
 }
 
-pub async fn backends(c: &impl Caller) -> Result<Vec<AgentBackend>, CoreError> {
-    let r = c.call_json("agent.backends", json!({})).await?;
+/// `computer`: another of the person's environments, which answers for itself; none: the paired one.
+pub async fn backends(c: &impl Caller, computer: Option<String>) -> Result<Vec<AgentBackend>, CoreError> {
+    let r = c.call_json("agent.backends", computer.map_or(json!({}), |cm| json!({ "computer": cm }))).await?;
     answer_of(&r, "agent.backends")?;
     Ok(arr(&r, "backends").iter().filter_map(backend).collect())
 }

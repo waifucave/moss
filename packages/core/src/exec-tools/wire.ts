@@ -22,13 +22,15 @@ export interface ExecWiring {
   userHome: string;
   /** A session's command sandbox here (`AgentManager.execSandboxOf`): undefined when the session isn't here. */
   sandboxOf(sessionId: string): SandboxSettingsConfig | undefined;
+  /** The folders it works in (`AgentManager.execRootsOf`). */
+  rootsOf?(sessionId: string): readonly string[];
   /** Windows only: MOSS's fenced spawner and whose run it is. Without it the runtime's own sandbox is used. */
   windows?: { spawner: FencedSpawner; caller(session: string): Caller };
   log?(line: string): void;
 }
 
 /** MOSS's exec tools for the daemon. */
-export function mossExecToolsFor(w: ExecWiring): MossExecTools {
+export function mossExecToolsFor(w: ExecWiring): MossExecTools & { /** How a session's command is started here, under its own sandbox. */ local: LocalStarter } {
   const temps = new Map<string, string>();
   const tempOf = (session: string): string => {
     let dir = temps.get(session);
@@ -48,7 +50,7 @@ export function mossExecToolsFor(w: ExecWiring): MossExecTools {
   };
   const local: LocalStarter = w.windows !== undefined
     ? fencedLocalStarter({ spawner: w.windows.spawner, caller: w.windows.caller, env, sandbox: (session) => w.sandboxOf(session) })
-    : runtimeLocalStarter({ settings: (session) => w.sandboxOf(session) as never, writable: (session) => [tempOf(session)], env, home: w.userHome, mossHome: w.mossHome });
+    : runtimeLocalStarter({ settings: (session) => w.sandboxOf(session) as never, writable: (session) => [tempOf(session), ...(w.rootsOf?.(session) ?? [])], env, home: w.userHome, mossHome: w.mossHome });
   // The kits' output files: this engine start's own folder; what an earlier start left is removed, off the engine's path.
   const tasksBase = join(w.mossHome, "run", "exec-tasks");
   const tasksRoot = join(tasksBase, `${process.pid}-${Date.now().toString(36)}`);
@@ -66,6 +68,7 @@ export function mossExecToolsFor(w: ExecWiring): MossExecTools {
     ...(w.log === undefined ? {} : { log: w.log }),
   });
   return {
+    local,
     exec_command: (s, i, sig) => tools.exec_command(s, i, sig),
     write_stdin: (s, i, sig) => tools.write_stdin(s, i, sig),
     apply_patch: (s, i, sig) => tools.apply_patch(s, i, sig),

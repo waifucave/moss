@@ -107,11 +107,12 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             keyboard?.hide()
         }
     }
-    LaunchedEffect(model.quote) {
-        if (model.quote != null) { focus.requestFocus(); keyboard?.show() }
+    LaunchedEffect(model.quote, model.anew) {
+        if (model.quote != null || model.anew != null) { focus.requestFocus(); keyboard?.show() }
     }
     val offers = model.offers ?: ComposerOffers()
-    val hasRows = if (twoRow) offers.pictures || offers.files || offers.modes.isNotEmpty() || offers.commands.isNotEmpty() else ComposerRules.rows(offers, true).isNotEmpty()
+    // None for a message written anew: files are put into the chat it is sent to, which isn't there yet.
+    val hasRows = if (model.anew != null) false else if (twoRow) offers.pictures || offers.files || offers.modes.isNotEmpty() || offers.commands.isNotEmpty() else ComposerRules.rows(offers, true).isNotEmpty()
     val primary = ComposerRules.primary(model.isRunning, model.draft, takes = model.box != null)
     val box = rememberBoxText(model, { model.draft }, { model.draft = it })
     val dictation = rememberDictation(model, covered = pickerOpen)
@@ -179,6 +180,7 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
         keyboard?.hide()
     }) {
         model.quote?.let { QuoteStrip(it) { model.replyTo(null) } }
+        if (model.anew != null) QuoteStrip("Edit message", edits = true) { model.leaveAnew() }
         model.box?.let { b ->
             if (b.waiting.isNotEmpty()) WaitingMessages(b.waiting, b.joins, sendNow = { m -> scope.launch { model.sendNow(m) } }, takeBack = { m -> scope.launch { model.takeBack(m) } })
         }

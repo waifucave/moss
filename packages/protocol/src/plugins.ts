@@ -58,6 +58,10 @@ export const PluginProvenance = z.object({
   index: z.object({ url: z.string().url(), version: SemverVersion }).optional(),
   /** Installed from npm (§5.1): the package and version, unpacked as it is (no install scripts, no dependencies). */
   npm: z.object({ name: utf16(214, 1), version: SemverVersion }).optional(),
+  /** Somebody other than the person asked for it, through the person's own door (an agent's `Suggest`, a bot's settings tools): who, by the name
+   *  the person knows it by, and why, in its own words. `about`: what the official MCP registry says of it and of who published it.
+   *  `asked`: the person told them to. Its OK card and its page say so, never that the person added it. */
+  wanted: z.object({ by: utf16(200, 1), why: utf16(300, 1).optional(), about: z.array(utf16(400, 1)).max(4).optional(), asked: z.literal(true).optional() }).optional(),
 });
 export type PluginProvenance = z.infer<typeof PluginProvenance>;
 

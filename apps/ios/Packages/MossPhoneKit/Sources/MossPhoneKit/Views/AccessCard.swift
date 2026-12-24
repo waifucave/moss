@@ -153,6 +153,7 @@ struct AccessCard: View {
                     Button { onSettle() } label: { Text(note == .failed ? "Try again" : "Dismiss").frame(maxWidth: .infinity) }.buttonStyle(.bordered).tint(.primary)
                 }
             } else {
+                CardAway(card: card)
                 if sayWhy, let waitReason {
                     Label(waitReason, moss: .hand).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                 }
@@ -189,9 +190,9 @@ struct AccessCard: View {
             Text(Sealed.visible(option.label)).frame(maxWidth: wide || typeSize.isAccessibilitySize ? .infinity : nil)
                 .foregroundStyle(filled ? CardPalette.reply(accent, .ink) : quiet ? Theme.subtle : Color.primary)
         }
-        .modifier(CardButtonLook(filled: filled))
+        .modifier(CardButtonLook(filled: filled, rests: card.away != nil))
         .tint(quiet ? Theme.subtle : CardPalette.reply(accent))
-        .disabled(busy || moved || !ready(option))
+        .disabled(busy || moved || card.away != nil || !ready(option))
         .accessibilityHint(quiet ? "Refuses this request" : "Approves this request")
     }
 }

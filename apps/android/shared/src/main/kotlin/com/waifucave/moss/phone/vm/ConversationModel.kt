@@ -537,6 +537,7 @@ class ConversationModel(
         if (gone) return false
         val body = draft.trim()
         if (body.isEmpty()) return false
+        anew?.let { return sendAnew(body, it) }
         var waits = queue && isRunning && box != null
         if (quote == null) SlashCommands.meant(body, commands)?.let { (command, rest) ->
             // A command of the agent's own is only ever a message of its own.
@@ -607,6 +608,69 @@ class ConversationModel(
     // The message box (a coding session's)
 
     /** What the box can do now; `null` in a bot's conversation, and where the environment doesn't say (an older MOSS): nothing is offered then. */
+    // A message written anew (a chat's)
+
+    /** The person writes one of their messages anew: what is sent next goes in its place, in another version of the chat. [kept]: what stood in the
+     *  box before; it is back there afterwards. */
+    class Anew(val seq: Long, val kept: String)
+    var anew by mutableStateOf<Anew?>(null)
+        private set
+    /** The place in the log a version is opened at; the end otherwise. */
+    var startsAt: Long? = null
+    /** The message that stands there, once it is read. */
+    val startsAtMessage: String? get() = startsAt?.let { at -> messages.firstOrNull { it.role == MessageRole.user && (seqOf(it.id) ?: -1) >= at }?.id }
+
+    /** In a chat at rest: the person's first message after an answer, and the chat's first. */
+    fun canWriteAnew(m: ChatMessage): Boolean {
+        if (!isChat || sideChat || isRunning || gone || box == null || staged.isNotEmpty() || stagedFiles.isNotEmpty()) return false
+        if (m.role != MessageRole.user || m.answersQuestion != null || seqOf(m.id) == null || MessageBox.wordsOf(m.text).isEmpty()) return false
+        val i = messages.indexOfFirst { it.id == m.id }
+        if (i < 0) return false
+        // Where the chat goes on above what is read, nobody knows what stood before the first message here.
+        val before = messages.subList(0, i).lastOrNull { it.role == MessageRole.user || it.role == MessageRole.bot || it.role == MessageRole.agent } ?: return !hasEarlier
+        return before.role != MessageRole.user
+    }
+    /** The message of each place that has versions, as far as it is read. */
+    fun versions(places: List<ChatVersions.Place>): Map<String, ChatVersions.Place> {
+        if (places.isEmpty()) return emptyMap()
+        val first = messages.firstNotNullOfOrNull { seqOf(it.id) } ?: return emptyMap()
+        val mine = messages.filter { it.role == MessageRole.user }
+        return places.filter { !hasEarlier || first < it.at }.mapNotNull { p -> mine.firstOrNull { (seqOf(it.id) ?: -1) >= p.at }?.let { it.id to p } }.toMap()
+    }
+    fun writeAnew(m: ChatMessage) {
+        if (!canWriteAnew(m)) return
+        anew = Anew(seqOf(m.id) ?: return, anew?.kept ?: draft)
+        replyTo(null)
+        draft = MessageBox.wordsOf(m.text)
+        errorText = null
+    }
+    fun leaveAnew() {
+        val was = anew ?: return
+        anew = null
+        draft = was.kept
+        errorText = null
+    }
+    /** Words that didn't go when this version was begun: they are in its box. */
+    fun putBack(words: String) { draft = words; errorText = "Your message wasn't sent. It is still here." }
+    private var sendingAnew = false
+    private suspend fun sendAnew(body: String, at: Anew): Boolean {
+        if (isRunning) { errorText = "It can be sent when this turn ends."; return false }
+        if (sendingAnew) return false
+        sendingAnew = true
+        try {
+            val id = client.act(sessionID, BoxAct.Anew(at.seq)) ?: throw MessageBoxNotOffered()
+            // The version is there: words that didn't go wait in its own box.
+            val unsent = try { client.send(id, body, makeID()); null } catch (e: CancellationException) { throw e } catch (_: Exception) { body }
+            if (anew === at) leaveAnew()
+            opens = BoxPanel.Version(id, null, unsent)
+            return true
+        } catch (e: CancellationException) { throw e }
+        catch (_: MessageBoxNotOffered) { errorText = "Update MOSS on your environment to edit a message from here." }
+        catch (_: Exception) { errorText = "It could not be sent. Try again." }
+        finally { sendingAnew = false }
+        return false
+    }
+
     var box by mutableStateOf<MessageBox?>(null)
         private set
     /** The grey words of the empty box: one of the hints that are true now. */

@@ -438,6 +438,7 @@ struct PermissionSheet: View {
     let onDone: () -> Void
     @State private var confirming = false
     @State private var more = false
+    @Environment(\.personalShard) private var design
 
     var body: some View {
         ScrollView {
@@ -445,9 +446,9 @@ struct PermissionSheet: View {
                 VStack(spacing: 4) {
                     Text(ComposerControls.permissionQuestion(chat: chat)).font(.headline).multilineTextAlignment(.center)
                         .accessibilityAddTraits(.isHeader)
-                    // Our link: the text colour, underlined (MOSS has no blue). It opens a short note in place.
+                    // Our link: the person's own colour, underlined (MOSS has no blue). It opens a short note in place.
                     Button { withAnimation(.snappy(duration: 0.2)) { more.toggle() } } label: {
-                        Text("Learn more").font(.subheadline).underline().foregroundStyle(Theme.link)
+                        Text("Learn more").font(.subheadline).underline().foregroundStyle(PersonColour.link(for: design))
                             .frame(minHeight: 44).contentShape(.rect)
                     }
                     .buttonStyle(.plain)

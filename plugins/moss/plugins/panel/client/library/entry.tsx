@@ -64,6 +64,11 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   const [dirty, setDirty] = useState(false);
   const [leaving, setLeaving] = useState<(() => void) | undefined>(undefined);
   const [saved, setSaved] = useState(0);
+  /** Deleted from the library here: out of the list at once, also while the list still has it from before. */
+  const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
+  const [space, setSpace] = useState<{ bytes: number; on: string } | undefined>(undefined);
+  /** The file the page asks about before it is deleted; `busy`: it is being deleted. */
+  const [deleting, setDeleting] = useState<{ id: string; busy?: true } | undefined>(undefined);
   /** Save, pressed in the question before leaving: its number while the editor saves. */
   const [saving, setSaving] = useState<number | undefined>(undefined);
   const [save, setSave] = useState<number | undefined>(undefined);
@@ -94,6 +99,16 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
     read();
     return () => { live = false; if (timer !== undefined) clearTimeout(timer); };
   }, [core, of, saved]);
+
+  // Asked with the list: when it opens, after a change, and now and then. An engine that keeps no files says nothing.
+  useEffect(() => {
+    if (core === undefined || made !== undefined) return;
+    let live = true;
+    const read = () => { if (!document.hidden) (core.call("library.space", {}) as Promise<{ bytes: number; on: string }>).then((s) => { if (live) setSpace({ bytes: s.bytes, on: s.on }); }, () => undefined); };
+    read();
+    const timer = setInterval(read, 3 * AGAIN.open);
+    return () => { live = false; clearInterval(timer); };
+  }, [core, saved, made]);
 
   const reading = useRef<string | undefined>(undefined);
   const onMore = () => {
@@ -149,7 +164,7 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   /** A viewer that reads the file's text (Markdown's), and one that takes its bytes. */
   const reads = viewers.find((e) => opens(e) && e.fields.text === true);
   const viewer = viewers.find((e) => opens(e) && e.fields.text !== true)?.ref;
-  useEffect(() => { setProblem(undefined); setSource(false); setPiece(undefined); setShown(undefined); }, [at]);
+  useEffect(() => { setProblem(undefined); setSource(false); setPiece(undefined); setShown(undefined); setDeleting(undefined); }, [at, selected?.id]);
   /** A viewer's next piece (`file.view`): only of the file picked now. */
   const newest = useRef(at);
   newest.current = at;
@@ -219,6 +234,8 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
     setRenamed((r) => { const next = new Map([...r].map(([from, to]) => [from, to.id === was.id ? item : to] as const)); next.set(was.id, item); next.delete(item.id); return next; });
     setSaved((n) => n + 1);
   };
+  // A session's own file stays listed without what the library kept of it; one that was only there goes.
+  const shownItems = useMemo(() => renamedItems.flatMap((i) => (gone.size === 0 || i.kept === undefined || !i.kept.files.every((f) => gone.has(f)) ? [i] : i.id.startsWith("k.") ? [] : [(({ kept: _kept, ...own }) => own)(i)])), [renamedItems, gone]);
   const listed = draft?.placed === true ? renamedItems.find((i) => i.id === draft.item.id) : undefined;
   const beside = draft === undefined ? now : listed ?? draft.item;
   const view = edited !== undefined ? <Spot key={edited.id} name="file.edit" entry={edited.entry} fill props={{ id: edited.id, extension: edited.extension, ...("path" in edited ? { path: edited.path } : {}), ...(place === undefined ? {} : { place }), ...(save === undefined ? {} : { save }), onPlace, onRenamed, onState: (_id: string, s: { dirty: boolean; saved?: number }) => {
@@ -236,7 +253,7 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
     <Library
       {...(made === undefined ? {} : { made: true })}
       {...(view === undefined ? {} : { viewer: view })} {...(now?.kind === "page" || (reads !== undefined && shown?.is.text !== undefined) ? { source: { on: source, onChange: setSource } } : {})}
-      items={renamedItems} loading={mine === undefined || (mine.items.length === 0 && mine.asking)} more={mine?.more ?? false} onMore={onMore}
+      items={shownItems} loading={mine === undefined || (mine.items.length === 0 && mine.asking)} more={mine?.more ?? false} onMore={onMore}
       draw={draw} query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} from={from} onFrom={setFrom} sort={sort} onSort={setSort} look={look} onLook={setLook} preview={preview}
       {...(beside === undefined ? {} : { selected: beside })} {...(shown !== undefined && draft === undefined && shown.id === now?.id ? { shown: shown.is } : {})}
       news={editors.flatMap((e) => { const title = fieldText(e.fields.title); return typeof e.fields.makes === "string" && title !== undefined ? [{ id: e.ref, title, makes: e.fields.makes }] : []; }).sort((a, b) => placeOf(a.makes) - placeOf(b.makes))}
@@ -247,6 +264,13 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
       })}
       {...(edited === undefined ? {} : { editing: { ...(draft === undefined || draft.placed === true ? {} : { name: draft.name }), onName: (name: string) => setDraft((d) => (d === undefined ? d : { ...d, name })) } })}
       {...(leaving === undefined ? {} : { leaving: { onStay: () => { setLeaving(undefined); setSaving(undefined); }, onLeave: leaving, onSave: () => { const n = (save ?? 0) + 1; setProblem(undefined); setSave(n); setSaving(n); }, saving: saving !== undefined } })}
+      {...(space === undefined ? {} : { space })}
+      onAskDelete={() => { if (beside !== undefined) { setProblem(undefined); setDeleting({ id: beside.id }); } }}
+      {...(deleting === undefined || beside?.kept === undefined || deleting.id !== beside.id ? {} : { deleting: { onKeep: () => setDeleting(undefined), busy: deleting.busy === true, onDelete: () => {
+        if (core === undefined) return;
+        setDeleting({ id: beside.id, busy: true });
+        (core.call as (m: string, p: unknown) => Promise<unknown>)("library.remove", { files: beside.kept!.files }).then(() => { setDeleting(undefined); setGone((was) => new Set([...was, ...beside.kept!.files])); setSelected((was) => (was?.id === beside.id ? undefined : was)); setSaved((n) => n + 1); }, (err: unknown) => { setDeleting(undefined); setProblem(err instanceof Error && err.message !== "" ? err.message : L.removeFailed); });
+      } } })}
       onPlugins={() => leave(() => props.navigate?.({ route: "plugins", params: { tab: "find" } }))}
       onStart={(i) => props.navigate?.({ route: "new", params: { library: i.name } })}
       onSelect={(i) => { if (i === undefined || i.id !== beside?.id) leave(() => setSelected(i)); }}

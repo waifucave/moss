@@ -118,6 +118,18 @@ export type SessionView = {
   }[];
   icon?: string;
   sideOf?: string;
+  shows?: {
+    n: number;
+    what: string;
+    path?: string;
+    url?: string;
+    tab?: string;
+  };
+  terminals?: {
+    id: string;
+    title: string;
+    running: boolean;
+  }[];
   branchOf?: string;
 };
 
@@ -294,6 +306,12 @@ export type PluginDetail = {
     npm?: {
       name: string;
       version: string;
+    };
+    wanted?: {
+      by: string;
+      why?: string;
+      about?: string[];
+      asked?: true;
     };
   };
   capabilities: string[];

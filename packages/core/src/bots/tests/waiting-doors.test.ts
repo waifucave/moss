@@ -22,13 +22,15 @@ async function setup() {
   const there: unknown[] = [];
   const folders: unknown[] = [];
   const kept = new KeptThere({ host: b.host, send: () => Promise.reject(new Error("no message goes there here")), ask: async (computer, call, act) => { there.push([computer, act]); expect(call).toBe("session.act"); return { joins: false, compacts: false, commands: [], waiting: [] }; } });
+  const phoneMay = (device: string) => device === "phone00000000000000";
   const methods = doored(sessionsMethods({
     home, computer: "Studio", bots: b.bots, host: b.host, clock, localDevice: "studio0000000000000",
     agentOffers: async () => ({ joins: true, compacts: true, sideChats: true, commands: [{ name: "review", description: "Review", kind: "command" }] }),
+    phoneMay,
     setAgentFolder: async (id, folder, on) => { folders.push([id, folder, on]); },
     changeAgentFolder: async (id, folder) => { folders.push([id, folder]); },
     there: kept,
-  }), () => kept);
+  }), () => kept, phoneMay);
   const call = async (spec: MethodSpec, params: unknown, caller = theApp) => spec.result.parse(await methods[spec.name]!(params, { caller }));
   const send = (text: string, wait?: true) => call(M.sessionSend, { id: "c_one", message: { text, clientMessageId: `m-${text}`, ...(wait ? { wait } : {}) } }) as Promise<{ seq: number }>;
   return { b, call, send, there, folders };
@@ -93,6 +95,17 @@ test("another folder for a coding session, and one taken back: the person's alon
   expect(s.folders).toEqual([["c_one", folder, true], ["c_one", folder, false]]);
   expect(s.call(M.sessionAddFolder, { id: s.b.bots.mainSession("alpha"), folder })).rejects.toThrow("only a coding session");
   expect(s.call(M.sessionAddFolder, { id: "c_one", folder }, { kind: "plugin", pluginId: "weather" } as Caller)).rejects.toThrow();
+  await s.b.shutdown();
+});
+
+test("a paired phone gives a session another folder and takes it back; a phone that isn't paired any more does neither", async () => {
+  const s = await setup();
+  const folder = "home/Studio/site", phone = (device: string) => ({ kind: "user", client: "ios", device }) as Caller;
+  for (const spec of [M.sessionAddFolder, M.sessionRemoveFolder]) {
+    await s.call(spec, { id: "c_one", folder }, phone("phone00000000000000"));
+    expect(s.call(spec, { id: "c_one", folder }, phone("removed000000000000"))).rejects.toThrow("isn't paired");
+  }
+  expect(s.folders).toEqual([["c_one", folder, true], ["c_one", folder, false]]);
   await s.b.shutdown();
 });
 

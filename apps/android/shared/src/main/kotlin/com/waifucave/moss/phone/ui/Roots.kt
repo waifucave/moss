@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.KeepCount
 import com.waifucave.moss.phone.model.Bot
+import com.waifucave.moss.phone.model.BoxPanel
 import com.waifucave.moss.phone.model.Card
 import com.waifucave.moss.phone.model.EngineEvent
 import com.waifucave.moss.phone.model.PairedComputer
@@ -642,6 +643,17 @@ fun MossCodeApp(
                     val saved = openedSessions[next]
                     if (saved != null) sessions.sessions.firstOrNull { it.id == saved.id && it.archived != true }?.let { selectOnBar(stack, it) }
                 }
+                /** Another version of the chat on the screen, at the message that has versions. */
+                fun openVersion(to: BoxPanel.Version) {
+                    scope.launch {
+                        if (sessions.sessions.none { it.id == to.id }) sessions.load()
+                        val row = sessions.sessions.firstOrNull { it.id == to.id } ?: return@launch
+                        val conversation = bar.conversation(row)
+                        conversation.startsAt = to.at
+                        to.unsent?.let(conversation::putBack)
+                        selectOnBar(stack, row)
+                    }
+                }
                 var awaitingRow by remember { mutableStateOf<String?>(null) }
                 var starting by remember { mutableStateOf(false) }
                 fun startHomeSession(unsent: Boolean = false) {
@@ -707,7 +719,7 @@ fun MossCodeApp(
                 LaunchedEffect(settings) { settings.run() }
                 val shardText = settings.shardText
                 val design = remember(shardText) { readShard(shardText) }
-                CompositionLocalProvider(LocalShard provides design, LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
+                CompositionLocalProvider(LocalShard provides design, LocalLinkedEnvironment provides activeHost?.name.orEmpty().ifEmpty { computerName }.ifEmpty { null }, LocalNow provides sample?.now, LocalStill provides launch.still, LocalReconnecting provides link.reconnecting) {
                     PhoneTabs(codeTabs, page, ::changeTab, enabled = top == CodeDest.Home || top is CodeDest.Session) {
                             BackStack(stack) { dest ->
                                 when (dest) {
@@ -731,7 +743,7 @@ fun MossCodeApp(
                                                 if (active != null) {
                                                     val model = remember(active) { bar.conversation(active.session, sample?.sendsOnOpen) }
                                                     ConversationScreen(model, cards, onBack = open, preset = launch.composer,
-                                                        sessions = sessions, onOpenSession = { selectOnBar(stack, it) }, onArchived = {
+                                                        sessions = sessions, onOpenSession = { selectOnBar(stack, it) }, onOpenVersion = ::openVersion, onArchived = {
                                                             openedSessions.entries.removeAll { it.value.id == active.session.id }
                                                             if (stack.lastOrNull() == active) stack.removeAt(stack.lastIndex)
                                                         },

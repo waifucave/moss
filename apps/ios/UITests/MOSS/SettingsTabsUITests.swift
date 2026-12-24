@@ -12,7 +12,7 @@ final class SettingsTabsUITests: XCTestCase {
 
     func testATabOpensItsPage() {
         SettingsTabsChecks.aTabOpensItsPage(bundle, tab: "devices", title: "Devices", holds: "Relay")
-        SettingsTabsChecks.aTabOpensItsPage(bundle, tab: "phone", title: "This phone", holds: "Add a host")
+        SettingsTabsChecks.aTabOpensItsPage(bundle, tab: "phone", title: "This phone", holds: "Add an environment")
     }
 
     func testTheSearchFindsASettingAndOpensItsTab() {

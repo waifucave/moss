@@ -497,7 +497,10 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
   const latest = useRef(0);
   const tries = useRef(0);
   const again = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** What the places shown now were asked for: they answer that, and nothing else (another session's, another bot's). */
+  const shownFor = useRef<string | undefined>(undefined);
   const resolve = useCallback(() => {
+    const asked = JSON.stringify([part.mount, name, spotKey ?? null, session ?? null, entry ?? null, forBot ?? null]);
     if (again.current !== undefined) clearTimeout(again.current);
     again.current = undefined;
     const mine = ++latest.current;
@@ -513,12 +516,19 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
         if (mine !== latest.current) return;
         tries.current = 0;
         answered.current = v.items.map((i) => i.mount);
+        shownFor.current = asked;
         setView((old) => (sameView(old, v) ? old : v));
       }, (err: unknown) => {
         if (!mounted.current || mine !== latest.current) return;
-        setView(undefined);
-        // Asked while the document was loading again (not bound yet): asked again; any other refusal stays as it was.
-        if (tries.current < RETRY_TRIES && entriesNotReady(err)) again.current = setTimeout(resolve, retryWaitMs(tries.current++));
+        // Asked while the document was loading again (not bound), or its connection not open: no answer. It is asked again, and what shows for this very
+        // question stays meanwhile. A plugin put in, switched on or off makes every spot ask at once, and the first that needs the new layer has the
+        // document loaded anew: the others are refused, and emptied they left a window with no sidebar and no page until the new document had drawn.
+        const waits = tries.current < RETRY_TRIES && entriesNotReady(err);
+        if (!waits || shownFor.current !== asked) {
+          shownFor.current = undefined;
+          setView(undefined);
+        }
+        if (waits) again.current = setTimeout(resolve, retryWaitMs(tries.current++));
       });
   }, [r, part.mount, name, spotKey, session, entry, forBot, instance]);
   useEffect(() => {
@@ -969,6 +979,11 @@ function terminalApi(mount: string, pluginId: string): NonNullable<PluginApi["te
   const api = <T,>(method: string, params: unknown) => rt().bridge.api(mount, method, params) as Promise<T>;
   return {
     open: (opts) => api<{ terminalId: string }>("terminal.open", opts),
+    join: (session, terminalId) => {
+      // Its output is heard before it is asked for: nothing it says in between is missed.
+      subscribe(mount, pluginId, "computers");
+      return api<{ data: string; exited?: { code: number | null } }>("terminal.join", { session, terminalId });
+    },
     input: async (terminalId, event) => {
       if (!event.isTrusted) throw new Error("only the user's own key press or paste reaches a terminal");
       if (event.type === "paste") return rt().bridge.terminalInput(mount, terminalId, { kind: "paste" });
@@ -2306,7 +2321,8 @@ export function Card({ id, tokens, className, children }: CardElementProps) {
 function CardReview({ mount, cardId }: { mount: string; cardId: string }) {
   const meta = useApprovals().cards.find((c) => c.id === cardId);
   const [opened, setOpened] = useState<"idle" | "opening" | "no">("idle");
-  if (meta?.kind !== "plugin-ok" || rt().bridge.cardPage === undefined) return null;
+  // (A connector's OK names no plugin: it has no files to review.)
+  if (meta?.kind !== "plugin-ok" || meta.pluginId === undefined || rt().bridge.cardPage === undefined) return null;
   return (
     <button
       type="button"
@@ -2364,8 +2380,8 @@ export function CardDeny(props: CardButtonProps) {
 }
 
 /** For the view that shows a card whose answer has a key (`look="key"`): `press` asks the app for it inside the person's own key press, and `note` keeps
- *  what they wrote until they answer. Both undefined where the app has neither. */
-export function useCardAnswer(cardId: string): { press?: () => Promise<boolean>; note?: (text: string) => Promise<void> } {
+ *  what they wrote until they answer (false: the app hasn't got it). Both undefined where the app has neither. */
+export function useCardAnswer(cardId: string): { press?: () => Promise<boolean>; note?: (text: string) => Promise<boolean> } {
   const { mount } = usePart();
   return useMemo(() => {
     const b = rt().bridge;

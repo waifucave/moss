@@ -11,6 +11,8 @@ struct CodeSessionHeader: View {
     @State private var finishFailed = false
     private struct Side: Identifiable { let id = UUID(); let chat: String? }
     @State private var side: Side?
+    @State private var moving = false
+    @State private var foldering = false
     let session: SessionControls
 
     private func change(_ edit: SessionEdit) {
@@ -64,6 +66,7 @@ struct CodeSessionHeader: View {
                         title = row.title ?? ""
                         renaming = true
                     }
+                    if session.client != nil, MoveModel.can(row) { Button("Move", moss: .monitor) { moving = true } }
                     Button("Copy session ID", moss: .copy) { UIPasteboard.general.string = row.id }
                     if row.isProjectLead {
                         Button("Finish project", moss: .checkCircle) { finish = true }
@@ -75,6 +78,7 @@ struct CodeSessionHeader: View {
                     // A chat has files of its own, and no changes to a project.
                     if !row.chat { Button("Changes", moss: .branch) { panel = .changes } }
                     Button("Files", moss: .folder) { panel = .files }
+                    if session.client != nil, FoldersModel.can(row) { Button("Folders", moss: .folder) { foldering = true } }
                     Button("Options", moss: .gear) { panel = .options }
                     if session.cards != nil, !sessions.beside.of(row.id).isEmpty {
                         Button("Side chats", moss: .chat) { side = Side(chat: nil) }
@@ -87,6 +91,10 @@ struct CodeSessionHeader: View {
             .menuOrder(.fixed).buttonStyle(.plain).accessibilityLabel("Session actions").accessibilityIdentifier("session-more")
         }
         if session.cards != nil { SideChatWaits(session: row.id) { side = Side(chat: $0) } }
+        }
+        .sheet(isPresented: $foldering) { if let client = session.client { FoldersSheet(row: row, client: client) } }
+        .sheet(isPresented: $moving) {
+            if let client = session.client { MoveSheet(row: row, client: client) { session.opens(.version($0, at: nil, unsent: nil)) } }
         }
         .sheet(item: $side) { item in
             if let cards = session.cards { SideChatsSheet(session: row.id, cards: cards, chat: item.chat).environment(sessions) }

@@ -22,8 +22,9 @@ import { RecordStream, type RecordFrom, type RecordSource, type RecordStreamOpti
 /** One kind of record's side of the source: ids, current value, and writing a version that won. */
 export interface PartSource<V> {
   list(): string[];
-  read(id: string): V | undefined;
-  apply(id: string, value: V | undefined, from: string): void;
+  read(id: string): V | undefined | Promise<V | undefined>;
+  /** Done once the value is kept: the stream says it holds the version after that. */
+  apply(id: string, value: V | undefined, from: string): void | Promise<void>;
 }
 
 /** Stable JSON: object keys sorted, so the same value always encodes the same. */
@@ -278,7 +279,7 @@ export function pluginSettingsSource(d: PluginSettingsSourceDeps): PluginSetting
 
 export interface PluginStoresSourceDeps {
   registry: Pick<PluginRegistry, "list">;
-  stores: Pick<SyncedStores, "syncedView" | "replaceFromSync">;
+  stores: Pick<SyncedStores, "syncedView" | "replaceFromSync" | "written">;
   log?(msg: string): void;
 }
 
@@ -289,17 +290,20 @@ export function pluginStoresSource(d: PluginStoresSourceDeps): PartSource<Record
   const bytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
   return {
     list: () => d.registry.list().map((r) => r.id).filter((id) => Object.keys(d.stores.syncedView(id)).length > 0),
-    read(id) {
+    async read(id) {
+      // What the plugin just stored is kept here first: a version of it goes to the others only then.
+      await d.stores.written(id);
       const v = d.stores.syncedView(id);
       return Object.keys(v).length === 0 || bytes(v) > SYNCED_STORE_LIMIT_BYTES ? undefined : v;
     },
-    apply(id, value, from) {
+    async apply(id, value, from) {
       if (value !== undefined && (!isObject(value) || bytes(value) > SYNCED_STORE_LIMIT_BYTES)) return log(`plugin store sync: ${id}'s store from ${from} is over ${SYNCED_STORE_LIMIT_BYTES} bytes or not an object; refused`);
       try {
         d.stores.replaceFromSync(id, value ?? {});
       } catch (err) {
-        log(`plugin store sync: ${id}'s store from ${from} refused: ${err instanceof Error ? err.message : String(err)}`);
+        return log(`plugin store sync: ${id}'s store from ${from} refused: ${err instanceof Error ? err.message : String(err)}`);
       }
+      await d.stores.written(id); // couldn't be written: not taken, and pulled again
     },
   };
 }
@@ -374,7 +378,7 @@ export interface SettingsSyncDeps extends SettingsSourceDeps {
   pluginSettingsHost(): Pick<PluginSettings, "set" | "watch"> | undefined;
   /** Values for plugins this computer doesn't know yet wait in this file (under the settings folder). */
   pendingPath?: string;
-  stores: Pick<SyncedStores, "syncedView" | "replaceFromSync" | "watchAll">;
+  stores: Pick<SyncedStores, "syncedView" | "replaceFromSync" | "written" | "watchAll">;
   /** Calls `fn` after each settled change of settings.json (the settings watcher's apply). */
   onSettingsChanged(fn: () => void): Unsubscribe;
   /** What `RecordStream.start` needs besides the source and the prefix: home, self, key, store, transport, registry, now,

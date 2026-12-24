@@ -211,6 +211,23 @@ describe("the library", () => {
     expect([beside(), names()]).toEqual(["Costs.xlsx", ["Costs.xlsx"]]);
   });
 
+  test("a file sent under the same name keeps its name and its place when one's own is renamed, and is deleted alone", async () => {
+    const own = item(1, "Budget.xlsx", { id: "p.Studio/Budget.xlsx", kind: "sheet", session: undefined, title: undefined, own: { folder: "MOSS/Library", path: "home/Studio/MOSS/Library/Budget.xlsx" } });
+    const sent = item(2, "Budget.xlsx", { id: "k.file_a", kind: "sheet", session: undefined, title: undefined, kept: { files: ["file_a"], attached: true } });
+    const w = mount({ "library.list": () => ({ items: [own, sent], more: false, asking: false }), "library.remove": () => ({ ok: true }) }, { item: "p.Studio/Budget.xlsx" }, true);
+    const ids = () => [...document.querySelectorAll("[data-item]")].map((e) => e.getAttribute("data-item"));
+    await ready();
+    await press("Rename it");
+    expect([names(), ids(), screen.queryByRole("button", { name: "Delete" })]).toEqual([["Costs.xlsx", "Budget.xlsx"], ["p.Studio/Costs.xlsx", "k.file_a"], null]);
+    // A sent one has no place of the person's: no editor opens it, so nothing renames it.
+    await press(/^Budget\.xlsx/);
+    expect([document.querySelector(".cl-library__beside-name")!.textContent, document.querySelector("[data-editor]")]).toEqual(["Budget.xlsx", null]);
+    await press("Delete");
+    await act(async () => void fireEvent.click(screen.getByRole("alertdialog").querySelectorAll("button")[1]!));
+    await ready();
+    expect([w.of("library.remove"), names(), ids()]).toEqual([[{ files: ["file_a"] }], ["Costs.xlsx"], ["p.Studio/Costs.xlsx"]]);
+  });
+
   test("a new file saved and renamed frees its first name for the next one", async () => {
     const at = (name: string) => ({ id: `p.Studio/${name}`, name, path: `home/Studio/MOSS/Library/${name}`, folder: "MOSS/Library" });
     const files: string[] = [];
@@ -345,6 +362,36 @@ describe("the library", () => {
     const now = Date.UTC(2026, 11, 23, 14, 0), ago = (ms: number) => when(now - ms, now);
     expect([ago(5_000), ago(300_000), ago(7_200_000), ago(3 * 86_400_000), ago(40 * 86_400_000)]).toEqual(["just now", "5 min ago", "2 h ago", "3 d ago", "Nov 13"]);
     expect([0, 999, 1_500, 25_000, 999_999, 3_200_000].map(sizeOf)).toEqual(["0 B", "999 B", "1.5 KB", "25 KB", "1.0 MB", "3.2 MB"]);
+  });
+
+  test("what is kept: the space it takes at the list's foot, and a file deleted after its question, with every sending of it", async () => {
+    const KEPT = { id: "k.file_a", name: "notes.md", kind: "document", at: 10_000, computer: "Studio", kept: { files: ["file_a", "file_b"], attached: true } };
+    let there: unknown[] = [KEPT, ALL[0]!];
+    const w = mount({
+      "library.list": () => ({ items: there, more: false, asking: false }), "library.space": () => ({ on: "Studio", bytes: 1_240_000_000, files: 2, waiting: [] }),
+      "library.remove": () => { there = there.slice(1); return { ok: true }; },
+    });
+    await ready();
+    expect(document.querySelector(".cl-library__space")!.textContent).toBe("1.2 GB kept on Studio");
+    expect(document.querySelector(".cl-library__from")!.textContent).toBe("Sent by you");
+    await press(/^plan\.md/);
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    await press(/^notes\.md/);
+    await press("Delete");
+    expect(screen.getByRole("alertdialog").textContent).toContain("Delete notes.md from the library on Studio? Its messages can't open it any more.");
+    await press("Keep it");
+    expect([screen.queryByRole("alertdialog"), w.of("library.remove")]).toEqual([null, []]);
+    await press("Delete");
+    await act(async () => void fireEvent.click(screen.getByRole("alertdialog").querySelectorAll("button")[1]!));
+    await ready();
+    expect([w.of("library.remove"), names()]).toEqual([[{ files: ["file_a", "file_b"] }], ["plan.md"]]);
+  });
+
+  test("an engine that keeps no files: no line, no Delete", async () => {
+    mount({ "library.space": () => { throw new Error("no such method"); } });
+    await ready();
+    await press(/^plan\.md/);
+    expect([document.querySelector(".cl-library__space"), screen.queryByRole("button", { name: "Delete" })]).toEqual([null, null]);
   });
 });
 

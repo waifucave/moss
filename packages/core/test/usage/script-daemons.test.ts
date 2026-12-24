@@ -61,6 +61,7 @@ const NO_DAEMON_OF_ITS_OWN: Record<string, string> = {
   "scripts/acceptance/cdp.ts": "a DevTools client; names the app's `moss-core://app/` page URL, starts no daemon",
   "scripts/acceptance/cdp.test.ts": "tests the DevTools client against a stand-in socket; names `moss-core://app/` page URLs, starts no daemon",
   "scripts/acceptance/web-step.ts": "the web page part's step over DevTools; names the `moss-core://` scheme (a page that must not be the app's), starts no daemon",
+  "scripts/acceptance/agent-terminal-step.ts": "names `moss-core app` only for the picture of the window it asks for and in a comment, starts no daemon (run.ts starts the run's, usage-inert)",
   "scripts/acceptance/craft-pictures.ts": "the Craft editors' picture job over DevTools; names `moss-core app` only in the messages of a failed screenshot, starts no daemon (run.ts starts the run's, usage-inert)",
   "scripts/acceptance/example-steps.ts":"the SDK examples' window steps over DevTools; names the app's `moss-core://app/` page (the key dialog), starts no daemon",
   "scripts/acceptance/conversation-copy-step.ts": "the conversation copy's step over DevTools; names the app's `moss-core://app/` page (the root document its negative clause clicks), starts no daemon",

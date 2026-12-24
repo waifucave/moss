@@ -317,6 +317,20 @@ describe("the new session page", () => {
     expect(d.of("agent.start").map((p) => p.root)).toEqual(["r1b", "again"]);
   });
 
+  test("a session started where it can't be opened from yet: said as a line, the words are gone from the box, and nothing is offered to start them again", async () => {
+    const note = "Laptop can't be reached now, and your session was started there. It is in your list when it is back.";
+    const d = door({ "agent.start": () => ({ session: "s4", note }) });
+    const { started } = show(d);
+    await pill(/^Where in the repository/);
+    write("Go");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    await screen.findByText(note);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect([(box() as HTMLTextAreaElement).value, screen.queryByRole("button", { name: /^Start the/ })]).toEqual(["", null]);
+    expect([started, d.of("agent.start").length]).toEqual([[], 1]);
+  });
+
   test("a session that started without its message: the words stay, and the next send goes to that session", async () => {
     const d = door({ "agent.start": () => ({ session: "s3", unsent: "the agent wasn't ready." }) });
     const { started, sent } = show(d);

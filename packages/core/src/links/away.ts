@@ -1,5 +1,6 @@
 // What is said of an environment that a call needs and that doesn't answer: one place for both sentences. It is off or can't be reached, and comes
 // back; or it isn't one of the person's any more (it left or was removed, or this one was), and nothing but a new pairing brings it back.
+import type { StartAbout } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 
 /** Whether an environment of this name was one of the person's and isn't any more (`outOfDevices`, links/bot-relay.ts). */
@@ -16,4 +17,5 @@ export function awayWords(computer: string, o: { out: OutOf | undefined; there?:
   return `${computer} can't be reached now${there}. ${o.then ?? "Try again when it is back."}`;
 }
 
-export const awayError = (computer: string, o: Parameters<typeof awayWords>[1]): ContractError => new ContractError("computer_offline", awayWords(computer, o));
+/** `about`: what a refused start is about, so a page says it at the right place (`START_ABOUT`). */
+export const awayError = (computer: string, { about, ...o }: Parameters<typeof awayWords>[1] & { about?: StartAbout }): ContractError => new ContractError("computer_offline", awayWords(computer, o), about === undefined ? undefined : { about });

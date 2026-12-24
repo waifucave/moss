@@ -44,12 +44,13 @@ async function press(ctx: ExampleCtx, what: string, selector: string, text?: str
   return at.c;
 }
 
-/** Back to the list where the page is too narrow for both and the file covers it: closed, as a person does. */
+/** The list on show. In a narrow window (a runner's on Windows is 1024 wide) a picked file stands in the list's place, and closing it brings the list back. */
+export const LIST_COVERED = "(() => { const page = document.querySelector('.cl-library[data-beside] > .cl-library__page'); return page !== null && getComputedStyle(page).display === 'none'; })()";
 async function toList(ctx: ExampleCtx): Promise<void> {
-  for (const d of await treeDocs(ctx.cdp)) {
-    const covered = await ctx.cdp.evaluate(d.session, "!!document.querySelector('.cl-library__beside') && !!document.querySelector('.cl-library__files') && document.querySelector('.cl-library__files').getClientRects().length === 0").catch(() => false);
-    if (covered === true) return void (await press(ctx, "the file's Close, over the list", ".cl-library__close"));
-  }
+  const covered = async (): Promise<boolean> => (await Promise.all((await treeDocs(ctx.cdp)).map((d) => ctx.cdp.evaluate(d.session, LIST_COVERED).catch(() => false)))).includes(true);
+  if (!(await covered())) return;
+  await press(ctx, "Close on the file that covers the list", ".cl-library__close");
+  await until("the list back once the file is closed", 30_000, async () => ((await covered()) ? undefined : true));
 }
 
 /** A file pressed in the list, and there beside it. A press that opens nothing is said as that, with where it went and what stands there now. */

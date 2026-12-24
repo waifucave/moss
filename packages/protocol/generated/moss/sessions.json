@@ -441,6 +441,33 @@
                 "off": {
                   "type": "boolean",
                   "const": true
+                },
+                "kept": {
+                  "type": "object",
+                  "properties": {
+                    "files": {
+                      "minItems": 1,
+                      "maxItems": 200,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^file_[0-9a-f]{32}$"
+                      }
+                    },
+                    "attached": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "bot": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  },
+                  "required": [
+                    "files"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -737,6 +764,218 @@
         },
         "required": [
           "name"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "library.files": {
+      "doc": "Whether files of a conversation can be opened now, by the id their entries carry: asked when their cards are shown. The bytes are read with `session.replyFile`.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "capability": "conversation.*",
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ids": {
+            "minItems": 1,
+            "maxItems": 40,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^file_[0-9a-f]{32}$"
+            }
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "files": {
+            "maxItems": 40,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^file_[0-9a-f]{32}$"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "ready",
+                    "away",
+                    "deleted",
+                    "none"
+                  ]
+                },
+                "on": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 255
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "id",
+                "state"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "library.space": {
+      "doc": "How much space the library's kept files take, and what is still being copied to the main environment.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "capability": "conversation.*",
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "bytes": {
+            "type": "number",
+            "minimum": 0
+          },
+          "files": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "away": {
+            "type": "boolean",
+            "const": true
+          },
+          "waiting": {
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "computer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "files": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "bytes": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "noRoom": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "damaged": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "computer",
+                "files",
+                "bytes"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "on",
+          "bytes",
+          "files",
+          "waiting"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "library.remove": {
+      "doc": "Deletes files the library keeps, on every environment: a message that carried one says it was deleted. The original, where it still lies, isn't touched. A paired phone's too.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "capability": "conversation.*",
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "files": {
+            "minItems": 1,
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^file_[0-9a-f]{32}$"
+            }
+          }
+        },
+        "required": [
+          "files"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
         ],
         "additionalProperties": false
       }
@@ -1771,6 +2010,79 @@
                   "maxLength": 128,
                   "pattern": "^[A-Za-z0-9._:-]+$"
                 },
+                "shows": {
+                  "type": "object",
+                  "properties": {
+                    "n": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "what": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32
+                    },
+                    "path": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4096,
+                          "pattern": "^(home|bots|disk)(\\/|$)"
+                        },
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4096
+                        }
+                      ]
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096
+                    },
+                    "tab": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "required": [
+                    "n",
+                    "what"
+                  ],
+                  "additionalProperties": false
+                },
+                "terminals": {
+                  "maxItems": 32,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 128
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 120
+                      },
+                      "running": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "title",
+                      "running"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
                 "branchOf": {
                   "type": "string",
                   "minLength": 1,
@@ -2631,6 +2943,79 @@
                 "maxLength": 128,
                 "pattern": "^[A-Za-z0-9._:-]+$"
               },
+              "shows": {
+                "type": "object",
+                "properties": {
+                  "n": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "what": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  },
+                  "path": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "pattern": "^(home|bots|disk)(\\/|$)"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096
+                      }
+                    ]
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "tab": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  }
+                },
+                "required": [
+                  "n",
+                  "what"
+                ],
+                "additionalProperties": false
+              },
+              "terminals": {
+                "maxItems": 32,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "running": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "running"
+                  ],
+                  "additionalProperties": false
+                }
+              },
               "branchOf": {
                 "type": "string",
                 "minLength": 1,
@@ -2660,7 +3045,8 @@
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -3212,7 +3598,8 @@
       "roles": [
         "app",
         "cli",
-        "layer"
+        "layer",
+        "remote"
       ],
       "capability": "conversation.*",
       "params": {
@@ -3694,7 +4081,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -3762,7 +4150,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -3878,7 +4267,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -4379,7 +4769,8 @@
       "roles": [
         "app",
         "cli",
-        "layer"
+        "layer",
+        "remote"
       ],
       "capability": "conversation.*",
       "params": {
@@ -4467,7 +4858,8 @@
       "owner": "L",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -5120,7 +5512,8 @@
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -5806,12 +6199,13 @@
       }
     },
     "session.addFolder": {
-      "doc": "Gives a coding session another folder of its environment's home to work in beside its own (`home/<Environment>/…`), from its next turn on.",
+      "doc": "Gives a coding session another folder of its environment's home to work in beside its own (`home/<Environment>/…`), from its next turn on. A paired phone's too, held to what `agent.start` holds a phone to.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -5852,12 +6246,13 @@
       }
     },
     "session.removeFolder": {
-      "doc": "Takes back a folder `session.addFolder` gave a coding session, from its next turn on. The folder itself is left as it is.",
+      "doc": "Takes back a folder `session.addFolder` gave a coding session, from its next turn on. The folder itself is left as it is. A paired phone's too.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -5903,7 +6298,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -5949,7 +6345,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -5994,7 +6391,8 @@
       "direction": "to-daemon",
       "roles": [
         "app",
-        "cli"
+        "cli",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -6037,6 +6435,55 @@
         "required": [
           "ok"
         ],
+        "additionalProperties": false
+      }
+    },
+    "session.answerProposal": {
+      "doc": "Starts a session an agent proposed (`session_proposal`), as the person's own, or sets it aside. Answered once: a second press gets the session the first one started.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "proposal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "start": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "proposal",
+          "start"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
         "additionalProperties": false
       }
     },
@@ -6333,6 +6780,10 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 4096
+                    },
+                    "file": {
+                      "type": "string",
+                      "pattern": "^file_[0-9a-f]{32}$"
                     }
                   },
                   "required": [
@@ -6357,6 +6808,10 @@
                       "minLength": 1,
                       "maxLength": 4096,
                       "pattern": "^(home|bots|disk)(\\/|$)"
+                    },
+                    "file": {
+                      "type": "string",
+                      "pattern": "^file_[0-9a-f]{32}$"
                     }
                   },
                   "required": [
@@ -6417,7 +6872,8 @@
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -7055,7 +7511,8 @@
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -7103,7 +7560,8 @@
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
-        "app"
+        "app",
+        "remote"
       ],
       "userOnly": true,
       "params": {
@@ -8555,6 +9013,19 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          },
+          "on": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "away",
+              "deleted"
+            ]
           }
         },
         "required": [
@@ -12274,6 +12745,77 @@
                 "maxLength": 128,
                 "pattern": "^[A-Za-z0-9._:-]+$"
               },
+              "shows": {
+                "type": "object",
+                "properties": {
+                  "n": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "what": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32
+                  },
+                  "path": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096,
+                        "pattern": "^(home|bots|disk)(\\/|$)"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096
+                      }
+                    ]
+                  },
+                  "url": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "tab": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  }
+                },
+                "required": [
+                  "n",
+                  "what"
+                ]
+              },
+              "terminals": {
+                "maxItems": 32,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "running": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title",
+                    "running"
+                  ]
+                }
+              },
               "branchOf": {
                 "type": "string",
                 "minLength": 1,
@@ -13586,6 +14128,10 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 87384
+                },
+                "file": {
+                  "type": "string",
+                  "pattern": "^file_[0-9a-f]{32}$"
                 }
               },
               "required": [
@@ -13608,6 +14154,122 @@
           "ts",
           "threadId",
           "files"
+        ]
+      }
+    },
+    "session_proposal": {
+      "doc": "A session an agent proposed to the person, at its place in the conversation, and what became of it.",
+      "owner": "D",
+      "scope": "session",
+      "roles": [
+        "app",
+        "cli",
+        "remote",
+        "web",
+        "layer"
+      ],
+      "capability": "conversation.read",
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "session_proposal"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "epoch": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "late": {
+            "type": "boolean",
+            "const": true
+          },
+          "threadId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "proposal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "started",
+              "dismissed"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "task": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000
+          },
+          "backend": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "root": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^(home|bots|disk)(\\/|$)"
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "effort": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "worktree": {
+            "type": "boolean",
+            "const": true
+          },
+          "session": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "type",
+          "seq",
+          "sessionId",
+          "ts",
+          "threadId",
+          "proposal",
+          "state",
+          "title"
         ]
       }
     },

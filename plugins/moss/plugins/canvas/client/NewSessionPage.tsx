@@ -103,6 +103,8 @@ export function NewSessionPage(p: NewSessionPageProps) {
   usePreviewUrls(attached.map((a) => a.preview));
   const [refusal, setRefusal] = useState<{ about?: Refusal["about"]; why: string } | undefined>();
   const [unsent, setUnsent] = useState<string | undefined>();
+  // What was started where it can't be opened from yet. Its words are gone from the box: they are said there.
+  const [started, setStarted] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState<StartMenu | undefined>(p.initialMenu);
   const [find, setFind] = useState("");
@@ -291,18 +293,21 @@ export function NewSessionPage(p: NewSessionPageProps) {
     if (!ready) return;
     setBusy(true);
     setRefusal(undefined);
+    setStarted(undefined);
+    // A token is spent by a start, refused or not: without a fresh one in the answer the same folder is looked up again by name.
+    const again = () => { if (folder !== undefined) void source.folders(on).then((l) => { const same = l.recent?.find((f) => f.name === folder.name); setLists({ home: l }); if (same !== undefined) setFolder(same); else setFolder(undefined); }, () => undefined); };
     void source.start({
       agent: agent!, ...(chat ? { chat: true as const } : {}), ...(folder !== undefined ? { folder } : {}), prompt: draft, images, files,
       ...(on !== undefined ? { computer: on } : {}), ...(!chat && worktree !== undefined && git !== undefined ? { worktree } : {}),
       ...(pick!.model !== undefined ? { model: pick!.model } : {}), ...(pick!.effort !== undefined ? { effort: pick!.effort } : {}),
     }).then((r) => {
+      if (r.note !== undefined && r.unsent === undefined) { onDraft(""); setAttached([]); setStarted(r.note); again(); return; }
       if (r.unsent === undefined) return done(r.session);
       setUnsent(r.session);
       setRefusal({ about: "message", why: S.unsent(r.unsent) });
     }, (err: unknown) => {
       refuse(err);
-      // A token is spent by a start, refused or not: without a fresh one in the answer the same folder is looked up again by name.
-      if (!(err instanceof Refused) && folder !== undefined) void source.folders(on).then((l) => { const same = l.recent?.find((f) => f.name === folder.name); setLists({ home: l }); if (same !== undefined) setFolder(same); else setFolder(undefined); }, () => undefined);
+      if (!(err instanceof Refused)) again();
     }).finally(() => setBusy(false));
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -549,6 +554,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
             <button type="button" className="cv-start__act" onClick={() => { void source.cloneStop(cloning.environment, cloning.id).catch(() => undefined); setCloning(undefined); }}>{S.stopCloning}</button>
           </p>
         )}
+        {started !== undefined && <p className="cv-start__line" role="status">{started}</p>}
         {refusal !== undefined && (
           <p className="cv-start__line" data-bad="" role="alert">
             <span>{refusal.why}</span>

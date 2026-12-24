@@ -180,6 +180,7 @@ import { OUTSIDE_SERVERS_STEP, outsideServersStep } from "./outside-servers-step
 import { OUTSIDE_SPAWNS_STEP, outsideSpawnsStep } from "./outside-spawns-step";
 import { CODE_VOICE_STEP, codeVoiceStep } from "./code-voice-step";
 import { SESSION_FILES_STEP, sessionFilesStep } from "./session-files-step";
+import { AGENT_TERMINAL_STEP, agentTerminalStep } from "./agent-terminal-step";
 import { CHAT_STEP, chatStep } from "./chat-step";
 import { CODE_SETTINGS_STEP, codeSettingsStep } from "./code-settings-step";
 import { CARD_ANSWERS_STEP, cardAnswersStep } from "./card-answers-step";
@@ -7305,6 +7306,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CHAT_STEP, () => chatStep(ctx)],
     // A talk with a session, aloud (the fixture voice and a generated clip, never the microphone).
     [TALK_STEP, () => talkStep(ctx)],
+    [AGENT_TERMINAL_STEP, () => agentTerminalStep(ctx)],
   ] as const;
 }
 
@@ -10699,6 +10701,8 @@ if (oldHalf) rows.splice(0, rows.length, ...rows.map(oldHalfRow));
 const w = Math.max(4, ...rows.map((r) => r.name.length));
 // The table is written as one piece and the run waits for it to leave before it exits: on Windows a pipe's output still pending at
 // process.exit was dropped, and a unit whose rows had all passed was judged "the run printed no table rows".
+// (A row that has nothing to look at here is no failure of the run, and no pass either: the upgrade's table says so. A unit's rows have marks of their own, scripts/ci/acceptance-unit.ts.)
+const notRun = (r: { status: string; detail: string }): boolean => upgradeFrom !== undefined && r.status === "PASS" && r.detail.startsWith("not run: ");
 const tableLines: string[] = [];
 tableLines.push(`\nMOSS acceptance (${target}${appBundle ? `: ${appBundle}` : ""})\n`);
 // Each row's seconds (since the previous result in its run or shard: rows whose turns ran earlier and were recorded
@@ -10706,9 +10710,10 @@ tableLines.push(`\nMOSS acceptance (${target}${appBundle ? `: ${appBundle}` : ""
 const secs = (r: TimedRow) => (r.seconds === undefined ? "-" : `${r.seconds.toFixed(1)} s`).padStart(8);
 tableLines.push(`| # | step${" ".repeat(w - 4)} | result  |        s | shard  | first failing call / detail`);
 tableLines.push(`|---|${"-".repeat(w + 2)}|---------|----------|--------|----------------------------`);
-for (const r of rows) tableLines.push(`| ${r.n} | ${r.name.padEnd(w)} | ${r.status.padEnd(7)} | ${secs(r)} | ${(r.shard ?? "-").padEnd(6)} | ${r.detail}`);
+for (const r of rows) tableLines.push(`| ${r.n} | ${r.name.padEnd(w)} | ${(notRun(r) ? "NOT RUN" : r.status).padEnd(7)} | ${secs(r)} | ${(r.shard ?? "-").padEnd(6)} | ${r.detail}`);
 const bad = rows.filter((r) => r.status !== "PASS").length;
-tableLines.push(`\n${rows.length - bad}/${rows.length} passed`);
+const left = rows.filter(notRun).length;
+tableLines.push(`\n${rows.length - bad - left}/${rows.length} passed${left === 0 ? "" : `, ${left} not run`}`);
 const slow = slowest(rows, 5);
 if (slow.length > 0) tableLines.push(`slowest: ${slow.map((r) => `${r.n} (${r.seconds!.toFixed(0)} s${r.shard !== undefined ? `, ${r.shard}` : ""}) ${r.name.slice(0, 50)}`).join("; ")}`);
 for (const line of shardSummary) tableLines.push(line);

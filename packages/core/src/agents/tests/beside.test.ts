@@ -12,6 +12,7 @@ import { testProviderNameFor } from "../../runtime-sdk/provider-selection";
 import { DurableSessionHost } from "../../sessions/durable-host";
 import { projectRecords } from "../../sessions/wire";
 import { deleteSession } from "../../deletion/session-rpc";
+import { startedId } from "../started-id";
 import { Besides, besideOf } from "../beside";
 import { MOSS_CODE_ID, MossCodeBackend } from "../moss-code/backend";
 import { StartPlaces } from "../places";
@@ -113,6 +114,15 @@ describe("a side chat", () => {
     const all = t.w.report().filter((r) => ["config", "prompt", "session"].includes(String(r["type"])));
     const from = all.findLastIndex((r) => r["how"] === "fork");
     expect(all.slice(from).map((r) => r["type"] === "config" ? r["value"] : r["type"])).toEqual(["session", "plan", "prompt"]);
+  });
+
+  test("asked again under the same id, as after an answer that was lost, a side chat and a branch are the ones made before", async () => {
+    const t = make({ script: [[{ say: "Done." }]] });
+    const id = await t.start();
+    for (const [once, make] of [["a".repeat(24), (o: string) => t.besides.sideChat(id, o)], ["b".repeat(24), (o: string) => t.besides.branch(id, { place: "folder" }, o)]] as const) {
+      const one = await make(once), had = t.host.list().length;
+      expect([one.id, (await make(once)).id, t.host.list().length]).toEqual([startedId(once), one.id, had]);
+    }
   });
 
   test("it is archived, brought back and deleted with its session, and a second one stands beside the first", async () => {

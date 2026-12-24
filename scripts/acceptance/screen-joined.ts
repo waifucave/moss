@@ -92,7 +92,7 @@ function start(name: string, cmd: string, args: string[], env: Record<string, st
 const secrets = new Set<string>();
 const logOf = (name: string): string => { try { return readFileSync(join(logs, `${name}.log`), "utf8"); } catch { return ""; } };
 
-interface Engine { name: string; home: string; user: string; env: Record<string, string>; app: MossClient; words: string[][] }
+interface Engine { name: string; home: string; user: string; env: Record<string, string>; app: MossClient; words: string[][]; /** Its engine's process, which leads a group of its own: its link and what it runs are in it. */ proc: ChildProcess; /** Starts it again on the same home, once it ended. */ again(): Promise<void> }
 
 async function engine(name: "Alpha" | "Beta", extra: Record<string, string>, settings: object): Promise<Engine> {
   const home = join(root, name, "home"), user = join(root, name, "user"), tmp = join(root, name, "tmp"), keychain = join(root, name, "k.keychain-db");
@@ -114,11 +114,14 @@ async function engine(name: "Alpha" | "Beta", extra: Record<string, string>, set
     await buildDevBundledPlugins({ sources, ids, mossHome: ${JSON.stringify(home)} });
   `], { cwd: REPO, env, encoding: "utf8", timeout: 600_000 });
   if (built.status !== 0) throw new Error(`${name}'s bundled plugins didn't build: ${built.stderr.slice(-300)}`);
-  start(name, process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], {
+  const run = (): ChildProcess => start(name, process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], {
     ...env, ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_LINK_BIN: link, ...(RELAY ? { MOSS_ACCEPTANCE_LINK_RELAY: "1" } : {}), MOSS_ACCEPTANCE_COMPUTER_NAME: name, ...extra,
   });
   const token = (f: string) => { const t = readFileSync(join(home, "run", f), "utf8").trim(); if (t !== "") secrets.add(t); return t; };
-  await until(`${name}'s engine up`, 180_000, () => logOf(name).includes("[parts] the environment node, the browser and the agents are up") && existsSync(join(home, "run", HARNESS_TOKEN_FILE)));
+  const ups = (): number => logOf(name).split("[parts] the environment node, the browser and the agents are up").length - 1;
+  const up = async (before: number): Promise<void> => { await until(`${name}'s engine up`, 180_000, () => ups() > before && existsSync(join(home, "run", HARNESS_TOKEN_FILE))); };
+  const proc = run();
+  await up(0);
   const socket = join(home, "run", "core.sock");
   const app = (await hello(socket, "app", token("app.token"), "moss-joined", MOSS_PROTOCOL_VERSION)).client;
   const terminal = (await hello(socket, "cli", token(HARNESS_TOKEN_FILE), "moss-joined-terminal", MOSS_PROTOCOL_VERSION)).client;
@@ -129,7 +132,18 @@ async function engine(name: "Alpha" | "Beta", extra: Record<string, string>, set
     if (ev["type"] === "pairing_changed" && ev["step"] === "words" && Array.isArray(ev["words"])) words.push(ev["words"] as string[]);
   });
   await terminal.request("events.subscribe", { areas: ["devices"] });
-  return { name, home, user, env, app, words };
+  const e: Engine = {
+    name, home, user, env, app, words, proc,
+    again: async () => {
+      const before = ups(), was = children.findIndex((c) => c.proc === e.proc);
+      if (was >= 0) children.splice(was, 1);
+      e.proc = run();
+      await up(before);
+      token(HARNESS_TOKEN_FILE);
+      e.app = (await hello(socket, "app", token("app.token"), "moss-joined", MOSS_PROTOCOL_VERSION)).client;
+    },
+  };
+  return e;
 }
 
 type Card = { id: string; hash: string; kind: string; change?: string; options: { id: string; kind: string }[] };
@@ -345,6 +359,46 @@ async function botCardRows(both: Engine[]): Promise<void> {
   } finally { window.close(); }
 }
 
+/** A start on Beta, pressed on Alpha, with Beta's engine ended in the middle of it and started again (`--sessions`): once with the worktree made and no
+ *  session yet, once with the session made and its answer lost. Each time it is one session, with its words once, in one worktree. */
+async function startRows(alpha: Engine, beta: Engine): Promise<void> {
+  await signIn(beta);
+  const work = join(beta.user, "work", "boat"), trees = join(beta.user, "MOSS", "worktrees", "boat"), hold = join(root, "hold"), held = join(root, "held");
+  mkdirSync(work, { recursive: true });
+  writeFileSync(join(work, "oar.txt"), "one\n");
+  for (const a of [["init", "-q", "-b", "main"], ["add", "oar.txt"], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "first"]]) if (spawnSync("git", a, { cwd: work, env: { PATH: process.env.PATH ?? "", HOME: beta.user } }).status !== 0) throw new Error(`git ${a[0]} failed in the boat's folder`);
+  // The repository's own hook, which git runs when a worktree is whole: while `hold` is there the start stands still at that point.
+  writeFileSync(join(work, ".git", "hooks", "post-checkout"), `#!/bin/sh\n[ -f '${hold}' ] || exit 0\ntouch '${held}'\nwhile [ -f '${hold}' ]; do sleep 0.1; done\n`, { mode: 0o755 });
+  const boats = async (): Promise<{ id: string; root?: string }[]> => (await beta.app.request<{ sessions: { id: string; kind: string; root?: string }[] }>("session.list", {})).sessions.filter((s) => s.root?.includes("/MOSS/worktrees/boat/") === true);
+  const said = async (id: string, words: string): Promise<number> => (await beta.app.request<{ events: { type: string; text?: string }[] }>("session.history", { id, limit: 100 })).events.filter((x) => x.type === "user_message" && x.text === words).length;
+  for (const [at, words] of [["with_only_its_worktree_made", "ACCEPTANCE-TAG-HALFWAY"], ["with_its_answer_lost", "ACCEPTANCE-TAG-UNHEARD"]] as const) {
+    const before = new Set((await boats()).map((s) => s.id)), had = existsSync(trees) ? readdirSync(trees).length : 0;
+    rmSync(held, { force: true });
+    writeFileSync(hold, "");
+    const going = alpha.app.request<{ session: string; note?: string }>("agent.start", { backend: "moss-code", computer: "Beta", root: "home/Beta/work/boat", worktree: {}, model: "anthropic/claude-opus-5-5", prompt: words }, 5 * 60_000).then((r) => r, (e: unknown) => (e instanceof Error ? e.message : String(e)));
+    await until("the worktree made on Beta", 60_000, () => existsSync(held));
+    if (at === "with_its_answer_lost") {
+      // Its link stands still, so what Beta says from now on is never heard; then the start goes on there.
+      const link = spawnSync("ps", ["-axo", "pid=,pgid=,command="], { encoding: "utf8" }).stdout.split("\n").map((l) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(l)).filter((m) => m !== null && Number(m[2]) === beta.proc.pid && m[3]!.includes("moss-link")).map((m) => Number(m![1]));
+      if (link.length === 0) throw new Error("Beta's link program wasn't found");
+      for (const pid of link) process.kill(pid, "SIGSTOP");
+      rmSync(hold);
+      await until("the session made on Beta", 60_000, async () => { const made = (await boats()).find((s) => !before.has(s.id)); return made !== undefined && await said(made.id, words) === 1; });
+    }
+    const ended = new Promise<void>((done) => beta.proc.once("exit", () => done()));
+    process.kill(-beta.proc.pid!, "SIGKILL");
+    await ended;
+    rmSync(hold, { force: true });
+    await beta.again();
+    const got = await going, made = (await boats()).filter((s) => !before.has(s.id));
+    const one = typeof got === "object" && made.length === 1 && made[0]!.id === got.session;
+    check(`a_start_whose_engine_ended_${at}_is_one_session`, one, J({ got, made }).slice(0, 400));
+    check(`and_${at}_there_is_one_worktree`, readdirSync(trees).length === had + 1, `${readdirSync(trees).length - had} new`);
+    check(`and_${at}_its_words_are_said_once`, one && await until("the words", 30_000, async () => await said(made[0]!.id, words) === 1).then(() => true, () => false));
+  }
+  await until("Beta online on Alpha again", 60_000, async () => (await alpha.app.request<{ computer: { state?: string } }>("computer.get", { name: "Beta" })).computer.state === "online");
+}
+
 /** Beta's sessions and their cards in the window on Alpha (`--sessions`). */
 async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
   await signIn(beta);
@@ -523,7 +577,7 @@ async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
     check("reachable_the_card_says_nothing_of_it", !(await says("can't be reached now. You can answer once it is back.")));
     await press("the wave", WAVE);
     await until("a talk open again", 30_000, async () => (await talks(alpha)).length === 1);
-    process.kill(-children.find((c) => c.name === "Beta")!.proc.pid!, "SIGTERM");
+    process.kill(-beta.proc.pid!, "SIGTERM");
     check("beta_away_the_talk_says_so_and_ends", await until("why it ended", 90_000, async () => (await line()).includes("Beta can't be reached any more, so the talk ended.") && (await talks(alpha)).length === 0).then(() => true, talkRed));
     check("beta_away_the_card_says_so", await until("the line on the card", 90_000, () => says("Beta can't be reached now. You can answer once it is back.")).then(() => true, () => false));
     check("and_it_stays", (await cardsOf(alpha)).some((c) => c.id === third));
@@ -628,6 +682,7 @@ async function main(): Promise<void> {
   if (PAGE || SESSIONS) { try { if (PAGE) return await pageRows(alpha, beta);
     // (Each says its own red: the second runs all the same.)
     await botCardRows([alpha, beta]).catch((e: unknown) => { failed++; row("bots_error", e instanceof Error ? e.message : String(e)); });
+    await startRows(alpha, beta);
     return await sessionRows(alpha, beta); } finally { fake.close(); } }
   const listed = await alpha.app.request<{ displays: { id: number; width: number; height: number; scale: number; main: boolean }[]; reason?: string; os?: string }>("screen.remote.displays", { computer: "Beta" });
   const display = listed.displays.find((d) => d.main) ?? listed.displays[0];

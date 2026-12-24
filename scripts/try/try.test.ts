@@ -370,6 +370,12 @@ describe("scripts/try", () => {
     expect(rows).toEqual([{ n: 3, name: "a bot turn gets the fake provider's reply", status: "PASS", detail: "the reply came" }, { n: 4, name: "x", status: "FAIL", detail: "it broke | badly" }]);
   });
 
+  test("the table: a row of the upgrade that had nothing to look at is no pass, and its reason is listed", () => {
+    const rows = parseRunTable("| 15 | a chat the old build held is kept | NOT RUN |      0.0 s | -      | not run: the old build has no chats\n");
+    expect(rows.map((r) => r.status)).toEqual(["NOT RUN"]);
+    expect(formatTable([{ label: "up", rows }])).toContain("step 15 NOT RUN: not run: the old build has no chats (up)");
+  });
+
   test("the table: a step per row, a run per column, a packaged-only block named as such, and the reasons once", () => {
     const rows = parseRunTable(RUN_OUT);
     expect(rows.map((r) => [r.n, r.status])).toEqual([[1, "PASS"], [13, "PASS"], [14, "BLOCKED"], [15, "FAIL"]]);

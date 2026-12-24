@@ -1,7 +1,7 @@
 // The library: what the coding sessions made, over all of them (the engine's `sessions/library/`). Part of the sessions area.
 import { z } from "zod";
 import { NOT_A_SETTING } from "./chat-reach";
-import { ComputerName, SessionId, Timestamp } from "./common";
+import { ComputerName, KeptFileId, Ok, SessionId, Timestamp } from "./common";
 import { defineMethod } from "./rpc";
 import { utf16 } from "./strings";
 
@@ -15,6 +15,19 @@ export const LIBRARY_READ_MAX = 12 * 1024 * 1024;
 export const LIBRARY_VIEW_MAX = 64 * 1024 * 1024;
 /** What one answer of `library.read` holds of it. */
 export const LIBRARY_PIECE = 3 * 1024 * 1024;
+
+/** What the person's environments ask each other about the files the library keeps (`link.library`): `offer` what lies here to the main
+ *  one, `look` whether these are there, `read` a piece, `list` them all, how much is `waiting` to go to the main one, `again`: the
+ *  main one is done fetching, so offer once more, and a picture's small `preview`. A new one is added at the end; an environment that doesn't know it says so. */
+export const LIBRARY_LINK = "link.library";
+export const LIBRARY_LINK_CALLS = ["offer", "look", "read", "list", "waiting", "again", "preview"] as const;
+export type LibraryLinkCall = (typeof LIBRARY_LINK_CALLS)[number];
+
+/** Whether a file of a message can be opened now: `ready`; `away`, only on `on`, which is off; `deleted` from the library by the person;
+ *  `none`, not kept (it was sent before the library kept any, or couldn't be taken): it is opened from its path, as ever. */
+export const KEPT_FILE_STATES = ["ready", "away", "deleted", "none"] as const;
+export const KeptFileState = z.object({ id: KeptFileId, state: z.enum(KEPT_FILE_STATES), on: ComputerName.optional(), name: utf16(255, 1).optional(), size: z.number().int().nonnegative().optional() });
+export type KeptFileState = z.infer<typeof KeptFileState>;
 
 /** One file's name for the calls below, as `library.list` gives it. */
 const LibraryId = utf16(700, 1);
@@ -34,6 +47,9 @@ export const LibraryItem = z.object({
   project: z.object({ id: utf16(256, 1), name: utf16(400) }).optional(),
   /** It lies on an environment that can't be reached now, and nowhere else. */
   off: z.literal(true).optional(),
+  /** The library keeps it (`library.remove` deletes it): it stays when its session is deleted. The same file sent again in one conversation
+   *  is one entry with each sending's id. `attached`: the person sent it; `bot`: it is of that bot's conversation. */
+  kept: z.object({ files: z.array(KeptFileId).min(1).max(200), attached: z.literal(true).optional(), bot: utf16(200, 1).optional() }).optional(),
 });
 export type LibraryItem = z.infer<typeof LibraryItem>;
 
@@ -96,5 +112,31 @@ export const LIBRARY_METHODS = {
     params: z.object({ id: LibraryId, action: z.enum(["open", "reveal"]) }),
     result: z.object({ name: utf16(255, 1), exists: z.boolean().optional(), size: z.number().int().nonnegative().optional(), why: utf16(500, 1).optional() }),
     doc: "The person's own app opens one file of the library in its usual app, or shows it in its folder. A file of another environment is copied here at that press, by that environment's read rules.",
+  }),
+  libraryFiles: defineMethod({
+    name: "library.files", owner: "D", roles: ["app", "remote"], userOnly: true, capability: "conversation.*", chat: NOT_A_SETTING.session,
+    params: z.object({ ids: z.array(KeptFileId).min(1).max(40) }),
+    result: z.object({ files: z.array(KeptFileState).max(40) }),
+    doc: "Whether files of a conversation can be opened now, by the id their entries carry: asked when their cards are shown. The bytes are read with `session.replyFile`.",
+  }),
+  librarySpace: defineMethod({
+    name: "library.space", owner: "D", roles: ["app", "remote"], userOnly: true, capability: "conversation.*", chat: NOT_A_SETTING.session,
+    params: z.object({}),
+    result: z.object({
+      /** The main environment, where they lie, and the space they take there. */
+      on: ComputerName, bytes: z.number().nonnegative(), files: z.number().int().nonnegative(),
+      /** That environment can't be reached now: only what lies here is counted. */
+      away: z.literal(true).optional(),
+      /** What lies only on another environment and is still being copied to the main one, by environment. `noRoom`: that one has no
+       *  room for all of them. `damaged`: so many can't be opened or copied any more, whichever environment they lie on. */
+      waiting: z.array(z.object({ computer: ComputerName, files: z.number().int().nonnegative(), bytes: z.number().nonnegative(), noRoom: z.literal(true).optional(), damaged: z.number().int().positive().optional() })).max(64),
+    }),
+    doc: "How much space the library's kept files take, and what is still being copied to the main environment.",
+  }),
+  libraryRemove: defineMethod({
+    name: "library.remove", owner: "D", roles: ["app", "remote"], userOnly: true, capability: "conversation.*", chat: NOT_A_SETTING.session,
+    params: z.object({ files: z.array(KeptFileId).min(1).max(200) }),
+    result: Ok,
+    doc: "Deletes files the library keeps, on every environment: a message that carried one says it was deleted. The original, where it still lies, isn't touched. A paired phone's too.",
   }),
 } as const;

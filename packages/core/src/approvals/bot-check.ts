@@ -15,6 +15,7 @@
 // allows another. Resolving happens on the computer the session runs on: a session on another computer
 // (`localComputer` names this one) has its paths sent as given and marked unresolved, and the broker then asks every
 // time and never matches or saves a rule for them (the controller's ruling on #267).
+import { LEVEL_NAMES } from "../computers/call-cards";
 import { lstatSync, realpathSync } from "node:fs";
 import { lstat, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -110,6 +111,11 @@ export const CORE_TOOL_RULES: ReadonlyMap<string, "read" | "contained"> = new Ma
   // own tools act on, and nothing runs by them; a transfer between computers is judged where its files are (this computer's
   // judgement of what leaves or lands on its disk, each holder's level and cards), as a `cp` between computers is.
   ["list_environments", "read"], ["attach_environment", "read"], ["transfer_files", "contained"],
+  // A file this conversation was given, brought into the session's own folder (sessions/get-file-tool.ts).
+  ["get_file", "contained"],
+  // A routine the bot makes (routines/tool.ts) runs at the level of the environment it is on, never above it before the person's yes on a card, and
+  // what it does is judged when it runs.
+  ["Routine", "contained"],
   // The bridge group's own: more input for a command exec_command already started and judged (the harness group, agents/bridge/group.ts).
   ["write_stdin", "contained"],
 ]);
@@ -549,8 +555,29 @@ export function outsideSandboxInputError(tool: string, input: Record<string, unk
   return undefined;
 }
 
+/** The judged session of a command a coding session's agent opens in a terminal tab outside the sandbox (`Terminal`, `outside`): set only by
+ *  the core's own door for it (`agentToolJudge`), never by a model's call. */
+export interface OutsideTabContext { outsideTab?: { cwd: string } }
+
+/** A coding session's agent starts another session of the person's (`Sessions`), said by the core's own door for it as `outsideTab` is: the folder in
+ *  the tree, the agent, and the model where one was named. */
+export interface StartsSession { folder: string; agent: string; model?: string }
+export interface StartsSessionContext { startsSession?: StartsSession }
+/** And makes or changes one of the person's coding routines (`Routines`): what its card shows beside the instructions, which are the call's own. */
+export interface MakesRoutine { name: string; /** It is there already. */ changes?: true; schedule: string; folder: string; agent: string; model?: string; /** The level its runs never go above. */ level?: Level }
+export interface MakesRoutineContext { makesRoutine?: MakesRoutine }
+/** And removes the worktrees of finished work (`Workspace`), by their paths. */
+export interface RemovesWorktreesContext { removesWorktrees?: readonly string[] }
+export const SESSION_START_TITLE = "Start a session";
+export const SESSION_START_SENTENCE = "It works by itself at this session's level or below, and shows in your list.";
+
 /** The card's sentence for a command that leaves the sandbox, the same on macOS, Windows and Linux (on each the command runs as the person): MOSS's own words, so a `text` field. */
 export const OUTSIDE_SANDBOX_SENTENCE = "It runs as you, with the network and everything your account can reach.";
+
+/** The same for a terminal tab an agent opens, which stays when its turn is over. */
+export const OUTSIDE_TAB_SENTENCE = `It runs in a terminal beside the conversation until it ends or you stop it. ${OUTSIDE_SANDBOX_SENTENCE}`;
+/** What it wants to do, in the card's sentence. */
+export const OUTSIDE_TAB_ACT = "run a command in your own shell, outside the sandbox,";
 
 /** Added to that sentence when the person has read rules: outside the sandbox nothing holds a command to them. */
 export const OUTSIDE_SANDBOX_READ_RULES_SENTENCE = "Your read rules won't hold for it.";
@@ -836,6 +863,52 @@ export function botApprovalCheck(
     // doors): the card says a page asks, never the model, and it is a card EVERY time with no "always": a saved "always allow"
     // for a model's call of the tool never covers a page's calls (no rule key to match), and a page's answer can never be saved
     // to cover the model's. Read-only and the tool setting's block still refuse before any card, as for a model's call.
+    const starts = (ctx as StartsSessionContext).startsSession;
+    if (starts !== undefined) {
+      // The level decides, as for any act of the session's: read only refuses, automatic starts it, the reviewer judges it where it judges, and a
+      // card has the whole task and where it works. Each time: a kept rule would be for a task nobody read.
+      const said = (s: string) => plainOf(s.toWellFormed()).slice(0, 4000);
+      const task = typeof input.task === "string" ? input.task : "";
+      req.fields.title = { type: "text", text: SESSION_START_TITLE };
+      req.fields.what = { type: "text", text: SESSION_START_SENTENCE };
+      req.fields.detail = { type: "code", code: shownCode(task), language: "text" };
+      // (`host`: what the reviewer reads of where, beside the task.)
+      req.fields.host = { type: "code", code: said(starts.folder) };
+      req.fields.source = { type: "rows", rows: [{ label: "Agent", value: said(starts.agent) }, ...(starts.model === undefined ? [] : [{ label: "Model", value: said(starts.model) }])] };
+      const on = /^home\/([^/]+)/.exec(starts.folder)?.[1];
+      req.words = { ...req.words, ask: `This coding session wants to start another session${on === undefined ? "" : ` on ${said(on)}`}`, labels: { ...req.words?.labels, what: "Good to know", detail: "What it is asked to do", host: "Folder", source: "Works with" }, said: ["title"] };
+      startsOn(req, on, ctx, opts.levelOf);
+      req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+      delete req.ruleKey;
+    }
+    const routine = (ctx as MakesRoutineContext).makesRoutine;
+    if (routine !== undefined) {
+      // As a session it starts: the level decides, and where that is a card, the card has the whole of it, each time.
+      const said = (s: string) => plainOf(s.toWellFormed()).slice(0, 4000);
+      req.fields.title = { type: "text", text: routine.changes ? "Change a routine" : "Make a routine" };
+      req.fields.what = { type: "text", text: "It starts a new session by itself at these times, with nobody asked first." };
+      req.fields.detail = { type: "code", code: shownCode(typeof input.instructions === "string" ? input.instructions : ""), language: "text" };
+      req.fields.host = { type: "code", code: said(routine.folder) };
+      req.fields.source = { type: "rows", rows: [
+        { label: "Routine", value: said(routine.name), name: true }, { label: "When", value: said(routine.schedule) }, { label: "Agent", value: said(routine.agent) }, ...(routine.model === undefined ? [] : [{ label: "Model", value: said(routine.model) }]),
+        ...(routine.level === undefined ? [] : [{ label: "Works at most at", value: LEVEL_NAMES[routine.level] }]),
+      ] };
+      const on = /^home\/([^/]+)/.exec(routine.folder)?.[1];
+      req.words = { ...req.words, ask: `This coding session wants to ${routine.changes ? "change" : "make"} a routine${on === undefined ? "" : ` on ${said(on)}`}`, labels: { ...req.words?.labels, what: "Good to know", detail: "What each run is told", host: "Folder", source: "The routine" }, said: ["title"] };
+      startsOn(req, on, ctx, opts.levelOf);
+      req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+      delete req.ruleKey;
+    }
+    const removes = (ctx as RemovesWorktreesContext).removesWorktrees;
+    if (removes !== undefined) {
+      const many = removes.length > 1;
+      req.fields.title = { type: "text", text: many ? "Remove worktrees" : "Remove a worktree" };
+      req.fields.what = { type: "text", text: `${many ? "They are" : "It is"} merged or pushed, and nothing in ${many ? "them" : "it"} is uncommitted. The folder${many ? "s go" : " goes"} for good.` };
+      req.fields.detail = { type: "code", code: shownCode(removes.join("\n")), language: "text" };
+      req.words = { ...req.words, ask: `This coding session wants to remove ${many ? `${removes.length} worktrees` : "a worktree"}`, labels: { ...req.words?.labels, what: "Good to know", detail: many ? "Folders" : "Folder" }, said: ["title"] };
+      req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+      delete req.ruleKey;
+    }
     const page = (ctx as { pageAsking?: { plugin: string } }).pageAsking;
     if (page !== undefined) {
       const said = (x: string) => plainOf(x.toWellFormed()).slice(0, 300);
@@ -942,7 +1015,22 @@ export function botApprovalCheck(
     const escape: OutsideSandboxFlag = builtin ? outsideSandboxFlagOf(tool, input) : "off";
     // A bot's own model's shell call in its main conversation (lane M4): a card for it doesn't hold the turn.
     const deferred = canHold && builtin && opts.deferred?.covers(ctx, tool) === true && !subagentCall(ctx, call) && page === undefined ? opts.deferred : undefined;
-    if (escape === "odd") {
+    const tab = builtin && OUTSIDE_SANDBOX_TOOLS.has(tool) ? (ctx as OutsideTabContext).outsideTab : undefined;
+    if (tab !== undefined) {
+      // A tab of the agent's in the person's own shell (the owner, 2026-12-24): the session's level decides, as for any command nothing contains.
+      // Automatic runs it, the reviewer is asked where it judges and is told that it is outside, a card shows the exact line where it asks,
+      // read-only refuses. Each time: no saved rule answers it and none is offered.
+      const command = (input as Record<string, unknown>).command;
+      if (typeof command !== "string" || command.trim() === "") return { behavior: "deny", message: "The terminal was refused: name the command it runs." };
+      if (shownCode(command).length > CODE_MAX) return { behavior: "deny", message: "The terminal was refused: the command is longer than a card can show in full. Split it into smaller commands." };
+      req.outsideSandbox = { cwd: tab.cwd };
+      delete req.contained;
+      delete req.ruleKey;
+      req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
+      req.fields.command = { type: "code", code: shownCode(command), language: tool === "PowerShell" ? "powershell" : "sh" };
+      req.fields.reason = { type: "text", text: `${OUTSIDE_TAB_SENTENCE}${opts.readRulesHeld?.() === true ? ` ${OUTSIDE_SANDBOX_READ_RULES_SENTENCE}` : ""}` };
+      req.words = { ...req.words, act: OUTSIDE_TAB_ACT };
+    } else if (escape === "odd") {
       // A value the runtime would never honor (`resolveExecutionPath` tests `=== true`, and its Bash validator
       // refuses a non-boolean flag): refused outright, never passed through unflagged, with no card.
       return { behavior: "deny", message: `${builtin ? tool : "The tool"} was refused: \`dangerouslyDisableSandbox\` must be either left out (to stay in the sandbox) or exactly true (to ask to leave it on a card).` };
@@ -989,14 +1077,14 @@ export function botApprovalCheck(
       if (typeof input.timeout === "number") req.fields.detail = { type: "text", text: outsideSandboxTimeoutLine(input.timeout) };
     } else if (opts.commandsAlwaysCard && builtin && COMMAND_TOOLS.has(tool)) req.cardAlways = true;
     // A command that stays in the sandbox (`dangerouslyDisableSandbox` absent or `false`) is contained, as before.
-    else if (opts.commandsSandboxed === true && builtin && BUILTIN_EFFECTS.get(tool) === "execute" && input.dangerouslyDisableSandbox !== true) req.contained = true;
+    else if (tab === undefined && opts.commandsSandboxed === true && builtin && BUILTIN_EFFECTS.get(tool) === "execute" && input.dangerouslyDisableSandbox !== true) req.contained = true;
     // Windows (lane WS9): a read-only command of MOSS's fenced Bash, or of its PowerShell by that shell's equal rule, runs
     // with no card, as the runtime's own Bash does on macOS and Linux (its default-mode pre-approval, which since agent SDK
     // 0.0.86 no host tool of that name gets). Only
     // where the daemon says the fence holds every such command (`fencedReadOnlyCommands`: Windows, its fence set up),
     // the command sandboxed by this computer's fence (`commandsSandboxed`, never `commandsAlwaysCard`), and judged by the
     // runtime's own rule (`fencedReadOnlyCommand`); at every level, as there. Nothing anywhere else changes.
-    if (escape === "off" && builtin && opts.commandsSandboxed === true && opts.commandsAlwaysCard !== true && opts.fencedReadOnlyCommands?.() === true && fencedReadOnlyCommand(tool, input)) {
+    if (tab === undefined && escape === "off" && builtin && opts.commandsSandboxed === true && opts.commandsAlwaysCard !== true && opts.fencedReadOnlyCommands?.() === true && fencedReadOnlyCommand(tool, input)) {
       return { behavior: "allow", updatedInput: input };
     }
     // What runs is what was shown: the allow carries the canonical judged input the card showed (stable key order),

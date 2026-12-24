@@ -60,9 +60,9 @@ function clone(): { dir: string; bare: string } {
 }
 
 /** One pull request as GitHub's GraphQL answers it. */
-const node = (o: { number: number; state?: string; isDraft?: boolean; checks?: string; owner?: string; closedAt?: string; title?: string }) => ({
+const node = (o: { number: number; state?: string; isDraft?: boolean; checks?: string; owner?: string; closedAt?: string; title?: string; head?: string }) => ({
   number: o.number, title: o.title ?? `PR ${o.number}`, url: `https://github.com/acme/app/pull/${o.number}`, state: o.state ?? "OPEN", isDraft: o.isDraft ?? false,
-  createdAt: "2026-01-02T00:00:00Z", closedAt: o.closedAt ?? null, headRepositoryOwner: { login: o.owner ?? "acme" }, repository: { nameWithOwner: "acme/app" },
+  createdAt: "2026-01-02T00:00:00Z", closedAt: o.closedAt ?? null, ...(o.head === undefined ? {} : { headRefOid: o.head }), headRepositoryOwner: { login: o.owner ?? "acme" }, repository: { nameWithOwner: "acme/app" },
   commits: { nodes: [{ commit: { statusCheckRollup: o.checks === undefined ? null : { state: o.checks } } }] },
 });
 const answer = (nodes: unknown[][], remaining = 4_900) => ({ ok: true, err: "", out: JSON.stringify({ data: { rateLimit: { remaining, resetAt: "2026-01-02T01:00:00Z" }, ...Object.fromEntries(nodes.map((n, i) => [`a${i}`, { pullRequests: { nodes: n } }])) } }) });
@@ -421,6 +421,21 @@ describe("a session's row", () => {
     git(dir, "switch", "-q", "main");
     await until(() => h.work.get("s_code")?.branch === "main");
     expect(h.work.get("s_code")!.prs?.map((p) => p.number)).toEqual([9]);
+    feed.close();
+  });
+
+  test("what its merged pull requests held: their last commit, of its own ones only; a row doesn't carry it", async () => {
+    const { dir } = clone();
+    git(dir, "push", "-q", "origin", "fix");
+    const [held, open] = ["a".repeat(40), "b".repeat(40)];
+    const s = ghStandIn({ nodes: () => [node({ number: 3, state: "MERGED", closedAt: "2026-01-03T00:00:00Z", head: held }), node({ number: 4, head: open }), node({ number: 5, state: "MERGED", closedAt: "2026-01-03T00:00:00Z", head: "--all" })] });
+    const h = hostOf([view()]);
+    const pulls: PullRequests = new PullRequests({ gh: s.gh, changed: () => feed.pullsChanged() });
+    const feed = new WorkFeed({ host: h.host, pulls, folderOf: () => dir, firstLookMs: 0, gapMs: 0, settleMs: 5 });
+    feed.start();
+    await until(() => h.work.get("s_code")?.prs !== undefined);
+    expect(feed.mergedHeads(h.host.get("s_code")!, (await repoOf(dir))!)).toEqual([held]);
+    expect(JSON.stringify(h.work.get("s_code"))).not.toContain(held);
     feed.close();
   });
 

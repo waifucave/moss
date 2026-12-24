@@ -122,16 +122,16 @@ pub fn paired(storage: &Arc<dyn SecretStorage>, id: &str, opened: Opened) -> Res
     save(storage, &k)
 }
 
-/// An environment was forgotten on this phone. What the devices signed stays known.
+/// An environment was forgotten on this phone, while others stay. What the devices signed stays known, and so does the person's pairing with it: the ones
+/// that came through it stand on that.
 pub fn forgotten(storage: &Arc<dyn SecretStorage>, id: &str) -> Result<(), CoreError> {
     let _held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
     let mut k = load(storage)?;
-    let had = k.taken.len();
-    k.taken.retain(|t| t != id);
-    if k.own.remove(id).is_some() || k.taken.len() != had {
-        save(storage, &k)?;
+    if !k.taken.iter().any(|t| t == id) {
+        return Ok(());
     }
-    Ok(())
+    k.taken.retain(|t| t != id);
+    save(storage, &k)
 }
 
 /// Takes in what the environment `asked` answered to `device.environments`, over its proven link. An answer with no statements (an older MOSS)

@@ -82,6 +82,7 @@ describe("format", () => {
 describe("tool phrases", () => {
   test("core tools, shipped tools, plugin tools and unknown names", () => {
     expect(toolFragment("mcp__SendMessage", 1)).toBe("sent a message");
+    expect(["Suggest", "McpResources", "NotifyPerson", "ListSessions"].map((t) => toolFragment(`mcp__${t}`, 1))).toEqual(["looked for a connector", "looked through a connector", "sent you a notification", "checked running sessions"]);
     expect(toolFragment("Bash", 1)).toBe("ran a command");
     expect(toolFragment("Bash", 3)).toBe("ran 3 commands");
     expect(toolFragment("Read", 2)).toBe("read 2 files");
@@ -101,6 +102,15 @@ describe("tool phrases", () => {
     expect(toolSentence([js({ code: "await app.click(4)" }), js({ code: "await app.type('x')" }), js({}, "opensky__js_reset")])).toBe("Used the computer 2 times and cleared its computer use");
     // Another connector's title is what it works on, not what the step does.
     expect(toolSentence([call("mcp__linear__create_issue", toolFacts("mcp__linear__create_issue", '{"title":"Fix the login"}'))])).toBe("Used Linear's create issue");
+  });
+
+  test("a coding agent's own tools read as what they did, by the word the call gives", () => {
+    const own = (tool: string, args: object, more = {}) => call(`mcp__${tool}`, { ...toolFacts(`mcp__${tool}`, JSON.stringify(args)), ...more });
+    expect(toolSentence([own("Settings", { do: "search", query: "level" }), own("Settings", { do: "set", id: "x", value: true })])).toBe("Looked up a setting and changed a setting");
+    expect(toolSentence([own("Sessions", { do: "archive" }), own("Sessions", { do: "archive" }), own("Sessions", { do: "unarchive" })])).toBe("Archived 2 sessions and brought back a session");
+    expect(toolSentence([own("Workspace", { do: "awake" }), own("Workspace", { do: "remove_worktrees" }, { status: "running" })])).toBe("Kept this environment awake and cleaning up worktrees");
+    expect(toolSentence([own("Panel", { do: "show", what: "changes", title: "x" })])).toBe("Put something beside the conversation");
+    expect(toolSentence([own("Workspace", { do: "else" })])).toBe("Used Workspace");
   });
 
   test("a run reads as one sentence, each kind of call counted once", () => {

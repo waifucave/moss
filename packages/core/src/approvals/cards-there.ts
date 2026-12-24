@@ -1,13 +1,13 @@
 // The cards of the person's coding sessions and of their bots on every environment of theirs (the owner's rulings:
 // §5.5, item 91, and of 2026-12-23): a card is raised and judged by the environment that runs the session, and the others show it too.
 //
-// * **Shown here**: that environment says that its cards changed (`session.cards`), and this one reads its list (`card.list`), which holds only
-//   what this computer may have. Shown in this computer's own apps: a card of a coding session that is listed here under that same environment, and
+// * **Shown here**: that environment says that its cards changed (`list.changed`), and this one reads its list (`card.list`, by the one door), which holds
+//   only what this computer may have. Shown in this computer's own apps: a card of a coding session that is listed here under that same environment, and
 //   a card of a bot that is here too, whatever of the bot's raised it (its conversation, a routine's run, an agent of its own).
 // * **On a phone linked to this one**: a phone that is paired with that environment too, and that it names for this card: whoever may have a card
 //   is its word alone, since it can check only the keys it has. It goes on to no other phone, and to no other environment, from here.
 // * **Answered here**: by this computer's own app or such a phone, with that device's own signature, which goes to that environment as it is
-//   (`card.answer`). That one checks it as it checks every device's, and the first answer closes the card everywhere. Nothing about an answer is
+//   (`card.answer`, by the one door). That one checks it as it checks every device's, and the first answer closes the card everywhere. Nothing about an answer is
 //   decided here.
 // * **Away**: the card stays and says that its environment can't be reached (`away`), and so does an answer. Once a link is back the list is read
 //   again.
@@ -23,6 +23,8 @@ import type { DurableSessionHost } from "../sessions/durable-host";
 const SHOWN_MAX = 100, GONE_MAX = 500;
 /** What an environment says with its changed cards: which of the phones paired with it may have each. */
 const Phones = z.object({ phones: z.record(CardId, z.array(DeviceId).max(64)).optional() });
+/** What it says when they changed. */
+export const CardsChanged = Phones.extend({ type: z.literal("cards_changed") });
 const List = z.object({ cards: z.array(z.unknown()).max(10_000) });
 const Got = z.object({ outcome: CardOutcome.optional(), option: z.string().max(64).optional(), device: z.string().max(64).optional() });
 const Answered = z.object({ accepted: z.boolean(), reason: z.string().max(500).optional() });
@@ -41,10 +43,10 @@ export interface CardLinks {
   phones?(): readonly string[];
   /** Whether the person lets phones answer cards here. */
   phonesAnswer?(): boolean;
-  /** Tells `computer` that the cards of sessions kept here changed (`AnyPlace.ask`'s `session.cards`). */
+  /** Tells `computer` that the cards of sessions kept here changed. */
   tell(computer: string, what: z.infer<typeof Phones>): Promise<unknown>;
-  /** The person's own call on `computer` (`peer.call`). */
-  call(computer: string, method: "card.list" | "card.get" | "card.answer", params: unknown): Promise<unknown>;
+  /** The person's own call on `computer`, by the one door (`KeptThere.act`). */
+  call(computer: string, method: "card.list" | "card.get" | "card.answer", params: Record<string, unknown>): Promise<unknown>;
   log?(line: string): void;
 }
 
@@ -89,12 +91,14 @@ export class CardsEverywhere implements Omit<Broker, "answer"> {
   }
 
   async #tell(computer: string): Promise<void> {
-    const { broker } = this.o, phones = this.#links!.phones?.() ?? [];
+    const { broker } = this.o, links = this.#links; // (let go when the engine stops, also while one is told)
+    if (links === undefined) return;
+    const phones = links.phones?.() ?? [];
     const may = broker.cards().filter((c) => this.#mine(c)).slice(0, SHOWN_MAX).flatMap((c) => { const who = phones.filter((d) => broker.answerableBy(c.id, d)); return who.length === 0 ? [] : [[c.id, who] as const]; });
-    try { await this.#links!.tell(computer, may.length === 0 ? {} : { phones: Object.fromEntries(may) }); } catch (err) {
+    try { await links.tell(computer, may.length === 0 ? {} : { phones: Object.fromEntries(may) }); } catch (err) {
       if (err instanceof OlderPlace) this.#older.add(key(computer));
       // (Away: its next link tells it.)
-      this.#links!.log?.(`cards: ${computer} wasn't told that this environment's cards changed: ${err instanceof Error ? err.message : String(err)}`);
+      links.log?.(`cards: ${computer} wasn't told that this environment's cards changed: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 

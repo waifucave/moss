@@ -1,0 +1,113 @@
+// The tabs an agent opens: what runs in one, what the person types there, how it ends, and which are whose. The program
+// "inside" runs on pipes as the sandboxed runner gives it; "outside" on a real terminal.
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { spawn } from "node:child_process";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AGENT_TABS_MAX, AgentTerminals, PipeKeys, type AgentTab } from "../../computers/agent-terminals";
+import { TerminalTabs } from "../../computers/terminal-tabs";
+import type { LocalStarter } from "../../exec-tools/local";
+import type { CommandEnd } from "../../exec-tools/table";
+import { waitFor } from "./world";
+
+setDefaultTimeout(30_000);
+const posix = process.platform !== "win32";
+let made: AgentTerminals | undefined;
+afterEach(() => { made?.closeAll(); made = undefined; });
+
+/** Pipes, as the sandboxed runner gives them. */
+const pipes: LocalStarter = (run) => async (ctx) => {
+  const p = spawn("/bin/sh", ["-c", run.command], { cwd: run.cwd, stdio: "pipe", detached: true });
+  p.stdout.on("data", (c: Buffer) => ctx.onOutput(c, "stdout"));
+  p.stderr.on("data", (c: Buffer) => ctx.onOutput(c, "stderr"));
+  const kill = () => { try { process.kill(-p.pid!, "SIGTERM"); } catch { /* gone */ } };
+  ctx.signal.addEventListener("abort", kill);
+  return {
+    input: async (d, eof) => { if (d.length > 0) p.stdin.write(d); if (eof) p.stdin.end(); }, stop: kill,
+    done: new Promise<CommandEnd>((r) => p.on("close", (code) => r({ code, why: code === null ? "stopped" : "exited" }))),
+  };
+};
+
+function world() {
+  const book = new TerminalTabs();
+  const views: AgentTab[][] = [];
+  const t = made = new AgentTerminals({ book, inside: pipes, changed: (_s, tabs) => views.push(tabs), shell: (_cwd, command) => ({ cmd: ["/bin/sh", "-c", command], env: { PATH: "/usr/bin:/bin", TERM: "xterm-256color" } }) });
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "moss-tabs-")));
+  /** What stands below the line that runs. */
+  const text = async (id: string) => (await book.read("s1", id)).text.split("\n$ ").at(-1)!.split("\n").slice(1).join("\n");
+  const has = (id: string, words: string) => waitFor(async () => ((await text(id)).includes(words) ? true : undefined), words);
+  return { book, views, t, cwd, text, has, open: (command: string, o: { outside?: boolean; tab?: string; session?: string } = {}) => t.open({ session: o.session ?? "s1", title: "A tab", command, cwd, folder: "home/Studio/shop", outside: o.outside ?? false, ...(o.tab === undefined ? {} : { tab: o.tab }) }) };
+}
+
+test("a folder its sandbox keeps read-only is said as it starts, and what the sandbox says at its end stands on the tab too", async () => {
+  const book = new TerminalTabs();
+  let end!: (e: { code: number; why: "exited"; note: string }) => void;
+  const t = made = new AgentTerminals({ book, changed: () => {}, inside: () => async () => ({ input: async () => {}, stop: () => {}, done: new Promise((r) => { end = r; }), readOnlyFolder: "This folder is read-only to this command." }) });
+  const id = await t.open({ session: "s1", title: "A tab", command: "make", cwd: "/w", outside: false });
+  expect((await book.read("s1", id)).text).toBe("$ make\nThis folder is read-only to this command.");
+  end({ code: 0, why: "exited", note: "one line\nanother" });
+  await waitFor(() => (book.list("s1")[0]!.running ? undefined : true), "its end");
+  expect((await book.read("s1", id)).text).toBe("$ make\nThis folder is read-only to this command.\none line\nanother");
+});
+
+for (const outside of [false, true]) {
+  test.skipIf(!posix)(`${outside ? "outside" : "inside"} the sandbox: a program asks, the person answers in the tab, the agent reads what came out`, async () => {
+    const w = world();
+    const id = await w.open('printf "Your name? "; read n; echo "hello $n, the sum is $((40+2))"; exit 3', { outside });
+    await w.has(id, "Your name?");
+    expect(w.views.at(-1)).toEqual([{ id, title: "A tab", running: true }]);
+    // The same tab isn't taken while its program waits: that answer is the person's.
+    await expect(w.open("echo no", { outside, tab: id })).rejects.toThrow("still runs in that tab");
+    for (const c of "Adx\u007fa\r") await w.t.write(id, c);
+    await w.has(id, "hello Ada, the sum is 42");
+    expect(await w.text(id)).toContain("Your name? Ada");
+    await waitFor(() => (w.views.at(-1)![0]!.running ? undefined : true), "its end");
+    expect(w.book.list("s1")[0]).toMatchObject({ yours: true, running: false, exitCode: 3 });
+    // Ended: the agent's next command may stand in it.
+    expect(await w.open("echo again", { outside, tab: id })).toBe(id);
+    await w.has(id, "again");
+  });
+
+  test.skipIf(!posix)(`${outside ? "outside" : "inside"}: a program that goes on is stopped by the person's Ctrl+C, by the agent, or with its tab`, async () => {
+    const w = world();
+    const running = (id: string) => w.t.of("s1").find((t) => t.id === id)?.running;
+    const a = await w.open("echo up; sleep 30", { outside });
+    await w.has(a, "up");
+    await w.t.write(a, "\u0003");
+    await waitFor(() => (running(a) === false ? true : undefined), "the end by Ctrl+C");
+    const b = await w.open("echo up; sleep 30", { outside });
+    await w.has(b, "up");
+    w.t.stop(b);
+    await waitFor(() => (running(b) === false ? true : undefined), "the end by stop");
+    w.t.close(b);
+    expect(w.t.of("s1").map((t) => t.id)).toEqual([a]);
+    expect(w.book.list("s1").map((t) => t.id)).toEqual([a]);
+  });
+}
+
+test.skipIf(!posix)("each session's are its own, and end with it; an ended one makes room for a new one", async () => {
+  const w = world();
+  const other = await w.open("sleep 30", { session: "s2" });
+  await expect(w.open("echo x", { tab: other })).rejects.toThrow("isn't one you opened");
+  const first = await w.open("true");
+  await waitFor(() => (w.t.of("s1")[0]!.running ? undefined : true), "the first to end");
+  for (let i = 1; i < AGENT_TABS_MAX; i++) await w.open("sleep 30");
+  await w.open("sleep 30");
+  expect(w.t.has(first)).toBe(false);
+  await expect(w.open("sleep 30")).rejects.toThrow("stop or close one first");
+  w.t.closeSession("s1");
+  expect([w.t.of("s1").length, w.t.of("s2").length, w.book.list("s1").length]).toEqual([0, 1, 0]);
+});
+
+test("a line typed to a program on pipes: echoed, corrected, sent at Enter; Ctrl+D ends its input, an arrow key does nothing", () => {
+  const said: string[] = [], sent: string[] = [];
+  let ended = 0, stopped = 0;
+  const k = new PipeKeys({ echo: (t) => said.push(t), send: (t) => sent.push(t), end: () => ended++, interrupt: () => stopped++ });
+  k.type("ab\u007f");
+  k.type("\u001b[A");
+  k.type("c\r");
+  k.type("\u0004");
+  k.type("x\u0003");
+  expect([sent, said.join(""), ended, stopped]).toEqual([["ac\n"], "ab\b \bc\r\nx^C\r\n", 1, 1]);
+});

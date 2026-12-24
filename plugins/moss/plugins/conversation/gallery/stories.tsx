@@ -49,6 +49,7 @@ import {
   QUESTION_MULTI,
   QUESTION_PREVIEW,
   QUESTION_SINGLE,
+  FILES_ELSEWHERE,
   REPLY_FILES,
   SEALED_CARDS,
   STATUS_RETRYING,
@@ -271,6 +272,12 @@ export const stories: Story[] = [
     render: () => <View items={APPROVAL_PENDING} turn={{ running: true, phase: "waiting" }} />,
   },
   {
+    id: "conversation/note-left",
+    title: "A note that didn't go",
+    notes: "The request was answered in another place while a note stood in its card: the note's words, whole, with a press to send them now and one to leave them.",
+    render: () => <View items={GREETING} leftNote={{ text: "Yes, but leave the tests alone and name the next file after this one.", onSend: () => undefined, onLeave: () => undefined }} />,
+  },
+  {
     id: "conversation/approval-away",
     height: 640,
     title: "An approval of a session whose environment can't be reached",
@@ -408,6 +415,12 @@ export const stories: Story[] = [
     title: "A reply showing its files",
     notes: "A Markdown picture drawn inline from its preview, then one send_file call's files: a card, a gone file greyed with 'not found', and a too-large one. A click opens the real file; a secondary click offers Show in folder.",
     render: () => <View items={REPLY_FILES} />,
+  },
+  {
+    id: "conversation/reply-files-elsewhere",
+    title: "Files that lie on another environment",
+    notes: "Nothing is copied by itself: the sign says a click gets it and opens it. One whose environment is off says so, and one the person deleted from the library.",
+    render: () => <View items={FILES_ELSEWHERE} onReplyFile={(_seq, n) => (n === 1 ? { exists: true, on: "Studio" } : n === 2 || n === 5 ? { on: "Laptop", state: "away" } : n === 3 ? { state: "deleted" } : { exists: true })} />,
   },
   {
     id: "conversation/named-places",

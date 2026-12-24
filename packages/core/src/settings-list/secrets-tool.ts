@@ -64,7 +64,7 @@ async function bodyOf(response: Response) {
   } finally { await reader.cancel(); }
 }
 
-export function secretsTool(d: SettingsTools, use: SecretUse): CoreToolDef {
+export function secretsTool(d: SettingsTools & { bot: string }, use: SecretUse): CoreToolDef {
   const store = use.prompts.store;
   const read = async (n: string) => saved.parse(JSON.parse((await store.get(ref(n)))!.value.reveal()));
   return {
