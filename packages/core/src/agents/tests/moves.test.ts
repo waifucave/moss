@@ -225,6 +225,8 @@ describe("beside a session another environment keeps", () => {
     // Which one the branch goes on from is known on both; the side chat goes on from none.
     for (const h of [w.host, w.there.host]) expect([h.get(branch)!.branchOf, h.get(side)!.branchOf]).toEqual([id, undefined]);
     // The first question, from the window here: it goes over the link to the session just made there.
+    // (Its panel reads it as it opens, and it follows from then on.)
+    await w.press("session.history", { id: side, limit: 50 });
     expect(await w.press("session.send", { id: side, message: { text: "Which wood?", clientMessageId: "q1" } })).toEqual({ seq: expect.any(Number) });
     await waitFor(() => w.host.history(side).some((r) => r.type === "turn_ended") || undefined, "its answer here");
     expect(w.host.history(side).some((r) => r.type === "driver" && r.event["text"] === "All here.")).toBe(true);
@@ -1326,6 +1328,48 @@ describe("every coding session on every environment", () => {
     await back(w);
     await waitFor(() => w.host.get(old) === undefined, "the deleted one gone");
     expect(w.host.get(id)?.listed).toBe(true);
+  });
+
+  for (const from of ["app", "phone"] as const) {
+    test(`one that is only listed takes every act from the other one's ${from}: it is done where it runs, and both show it`, async () => {
+      const w = world({ b: [[{ say: "Begun." }]] }, { extraOption: { id: "work-mode", name: "Mode", values: ["agent", "plan"] } });
+      await link(w);
+      const id = await laptops(w);
+      await waitFor(() => w.host.get(id)?.listed === true && w.host.get(id)?.status === "idle", "listed");
+      for (const [method, params, answer] of ACTS(id)) expect([method, await w.press(method, params, from)]).toEqual([method, answer]);
+      const shown = (h: DurableSessionHost) => { const v = h.get(id)!; return [v.computer, v.title, v.pinned, v.model, v.level, v.awake]; };
+      const now = ["Laptop", "The chair", true, "fake-model-b", "read-only", true];
+      await waitFor(() => Bun.deepEquals([shown(w.host), shown(w.there.host)], [now, now]), "both show it").catch(() => { throw new Error(JSON.stringify([shown(w.host), shown(w.there.host)])); });
+      expect(w.there.host.handedMeta(id).pluginsOff).toEqual(["acme/tools"]);
+    });
+
+    test(`its question is answered from the other one's ${from}, and a message from there is answered where it runs`, async () => {
+      const w = world({ b: [[{ say: "Begun." }], [{ say: "Working." }, { wait: true }]] });
+      await link(w);
+      const id = await laptops(w);
+      await waitFor(() => w.host.get(id)?.listed === true, "listed");
+      expect(await w.press("session.send", { id, message: { text: "Ask me.", clientMessageId: "m1" } }, from)).toMatchObject({ seq: expect.any(Number) });
+      await waitFor(() => w.there.host.get(id)?.status === "prompting", "it works");
+      const asked = w.there.questions.canUseTool(id, (async () => ({ behavior: "deny", message: "not asked" })) as never)("AskUserQuestion", { questions: [{ question: "Oak or ash?", header: "Wood", options: [{ label: "Oak", description: "" }, { label: "Ash", description: "" }], multiSelect: false }] }, { signal: new AbortController().signal, toolUseID: "q1" } as never);
+      await waitFor(() => (w.host.get(id)?.needsYou?.questions ?? 0) === 1, "Studio shows that it asks");
+      expect(((await w.press("session.openQuestions", { id }, from)) as { open: unknown[] }).open.length).toBe(1);
+      expect(await w.press("session.answer", { id, callId: "q1", answers: { "Oak or ash?": "Ash" } }, from)).toEqual({ ok: true });
+      expect(await asked).toMatchObject({ behavior: "allow", updatedInput: { answers: { "Oak or ash?": "Ash" } } });
+    });
+  }
+
+  test("a side chat of one that is only listed is opened from here, runs beside it there, and is talked to from here", async () => {
+    const w = world({ b: [[{ say: "Begun." }], [{ say: "Beside." }]] }, { quirks: { ...WELL_BEHAVED_QUIRKS, sessions: { ...WELL_BEHAVED_QUIRKS.sessions, fork: { point: "air" } } } });
+    await link(w);
+    const id = await laptops(w);
+    await waitFor(() => w.host.get(id)?.listed === true, "listed");
+    const { id: side } = await w.call("session.sideChat", { id });
+    expect([w.there.host.keptHere(side), w.host.keptHere(side), w.host.get(side)?.sideOf, w.host.get(side)?.computer]).toEqual([true, false, id, "Laptop"]);
+    await w.press("session.send", { id: side, message: { text: "Which wood?", clientMessageId: "m1" } });
+    // (Its panel reads it as it opens.)
+    await w.press("session.history", { id: side, limit: 50 });
+    await waitFor(() => w.host.history(side).some((r) => r.type === "turn_ended") || undefined, "its answer here");
+    expect(w.host.length(side)).toBe(w.there.host.length(side));
   });
 
   test("away, it stays listed and what was opened can be read; an older MOSS there lists nothing and all else goes on", async () => {
