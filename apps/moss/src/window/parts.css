@@ -204,9 +204,10 @@
 .ask:is([data-over], [data-ended]) .ask__option { color: var(--muted); }
 .ask .ask__option:is([aria-pressed="true"], [aria-checked="true"]) { color: color-mix(in oklab, var(--user-bg, var(--bot-text)) 86%, #000); }
 @media (prefers-color-scheme: dark) { .ask .ask__option:is([aria-pressed="true"], [aria-checked="true"]) { color: color-mix(in oklab, var(--user-bg, var(--bot-text)) 72%, #FFF); } }
-.ask__send { display: flex; align-items: center; gap: 6px; align-self: flex-end; height: 32px; margin-top: 4px; padding: 0 7px 0 13px; border: 0; border-radius: var(--row-corner); corner-shape: superellipse(var(--row-square, 1)); background: var(--text); color: var(--bg); font: inherit; }
-.ask__send:not(:has(.key-cap)) { padding-right: 13px; }
-.ask__send:disabled { color: color-mix(in srgb, var(--bg) 60%, var(--text)); }
+/* Plain words, their end under the rows' own inset. */
+.ask__send { display: flex; align-items: center; gap: 8px; align-self: flex-end; height: 26px; margin-top: 2px; padding: 0 14px; border: 0; background: none; color: var(--text); font: inherit; }
+.ask__send:enabled:hover { opacity: 0.75; }
+.ask__send:disabled { color: color-mix(in srgb, var(--text) 40%, transparent); }
 @media (forced-colors: active) { .ask__option { border: 1px solid ButtonText; } }
 /* What a bubble answers: small over it, with an arrow to it. */
 .said-quote { border: 0; background: none; font: inherit; text-align: start; cursor: pointer; display: flex; align-items: flex-start; gap: 8px; max-width: 100%; box-sizing: border-box; margin: 10px 0 4px; padding-inline: 18px 16px; color: var(--muted); font-size: 13px; font-weight: 500; line-height: 18px; }

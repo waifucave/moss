@@ -138,7 +138,7 @@ The row at the foot (Chat, Routines, Files) is the iPad's and the iPhone's alone
 | What | Corner |
 |---|---|
 | Messages, files, pictures, question cards, tables, code, sessions, the box round a choice | 24, continuous |
-| The rows in them (a question's options, a choice's options) and the card's Next and Done | 10 on the Mac, 12 on the iPad and the iPhone, continuous |
+| The rows in them (a question's options, a choice's options) | 10 on the Mac, 12 on the iPad and the iPhone, continuous |
 
 Files and pictures wear the same rim as tables, code, sessions and question cards: 1 wide, 16 % of the text's colour on a bubble's grey (`--card-rim`, `BubbleRim`). A message of one line is a pill, and still Apple's: its ends are half circles that run smoothly into the straight sides, 1.53 times half its height along them (the owner's word, 2026-12-24: as the iPad and the iPhone have it; a squarer end was tried and taken back). On the Mac a message without a rim has that very outline, by CSS's `border-shape` (`outline` in `conversation/corners.ts`). For the rest on the Mac the continuous corner is CSS's `corner-shape: superellipse()`: a corner of 24 reaches 36.7 along the edge at 1.7, and less, nearing a round one, where the piece is too low for that, so a message of one line keeps its round ends (`conversation/corners.ts` follows each piece's size). A browser without `corner-shape` draws round corners of 24 and 10.
 
@@ -228,7 +228,7 @@ To build: main gives the file for `handFile` / `onHanded`, `openShown` and the `
 | An option's explanation | not shown, its name alone | the same |
 | Two questions | two cards, 4 apart; the answers go once both have one | the same |
 | A press | answers; the pick is in the bot's colour (a little darker on light, lighter on dark) with a check, the others grey, none can be pressed any more | the same |
-| Several may be picked | a press marks, "Done" at the right ends it | the same |
+| Several may be picked | a press marks, "Done" at the right ends it: plain words, no ground (the owner, 2026-12-24), grey until something is marked | the same |
 | Writing something else | in the message box: it is the answer, and every option goes grey | the same |
 | Keys | ⌥ and a number pick in the first card that waits, shown on its rows; Return in the empty box presses Done | with a keyboard attached |
 
