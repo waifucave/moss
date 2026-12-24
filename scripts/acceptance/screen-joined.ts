@@ -258,10 +258,13 @@ const noticeText = async (session: string): Promise<string> => String(await cdp.
 const noticeOf = async (session: string): Promise<string> => String(await cdp.evaluate(session, `document.querySelector("[data-relay-notice]")?.innerText ?? "(no notice)"`));
 
 /** Counts what the panel hands to the speaker: the loudest sample, and how often the loud pieces cross zero (a tone's pitch). */
-const HEAR = `(() => { const w = window.__heard = { pieces: 0, peak: 0, seconds: 0, signs: 0, swings: 0, holes: 0, first: undefined, came: [], played: [] }; let low = false, quiet = 0, context;
+const HEAR = `(() => { const w = window.__heard = { pieces: 0, peak: 0, seconds: 0, signs: 0, swings: 0, holes: 0, first: undefined, came: [], played: [], out: [], stood: [] }; let low = false, quiet = 0, context;
   // Each packet as the panel gets it: when, the watched Mac's own stamp, and the player's clock then. Where a piece was lost shows in which of them has the hole.
   const decode = AudioDecoder.prototype.decode, make = BaseAudioContext.prototype.createBuffer;
   BaseAudioContext.prototype.createBuffer = function (...a) { context = this; return make.apply(this, a); };
+  const now = () => performance.timeOrigin + performance.now(), Real = AudioDecoder;
+  window.AudioDecoder = class extends Real { constructor(o) { super({ ...o, output: (d) => { w.out.push([now(), d.timestamp / 1000]); o.output(d); } }); } };
+  let tick = now(); setInterval(() => { const t = now(); if (t - tick > 80) w.stood.push([t, t - tick]); tick = t; }, 20);
   AudioDecoder.prototype.decode = function (chunk) { w.came.push([performance.timeOrigin + performance.now(), chunk.timestamp / 1000, context?.currentTime ?? null]); return decode.call(this, chunk); };
   AudioBufferSourceNode.prototype.start = function () { const d = this.buffer.getChannelData(0); let peak = 0, signs = 0, swings = 0;
     // A swing goes from well below nothing to well above it: what a coder leaves in the silence at the tone's two ends changes its sign too, and is no swing.
@@ -271,15 +274,23 @@ const HEAR = `(() => { const w = window.__heard = { pieces: 0, peak: 0, seconds:
 
 /** Where sound was lost: on the watched Mac (a hole in the packets' own stamps), on the way (a stretch with none, and how many came at once after it), or
  *  here (came and not played, or a player's clock that stood). Times from when the tone was started. */
-function soundWay(came: [number, number, number | null][], played: number[], at: number): void {
+function soundWay({ came, played, out, stood }: { came: [number, number, number | null][]; played: number[]; out: [number, number][]; stood: [number, number][] }, at: number): void {
   const steps = came.slice(1).map((c, i) => ({ at: Math.round(c[0] - at), way: c[0] - came[i]![0], stamp: c[1] - came[i]![1], clock: c[2] === null || came[i]![2] === null ? undefined : (c[2] - came[i]![2]!) * 1000 }));
   const said = (xs: typeof steps, ms: (s: (typeof steps)[number]) => number) => xs.map((s) => `${Math.round(ms(s))} ms at ${s.at}`).join(", ") || "none";
   row("sound_holes_in_the_capture", said(steps.filter((s) => s.stamp > 45), (s) => s.stamp));
   row("sound_waits_on_the_way", said(steps.filter((s) => s.way > 100), (s) => s.way));
   row("sound_player_clock_stood", said(steps.filter((s) => s.clock !== undefined && s.way - s.clock > 60), (s) => s.way - s.clock!));
+  const cameAt = new Map(came.map((c) => [c[1], c[0]])), decoding = out.flatMap(([t, stamp]) => { const c = cameAt.get(stamp); return c === undefined ? [] : [t - c]; });
+  row("sound_decoder_ms_a_packet", spread(decoding));
+  row("sound_page_stood", stood.map(([t, ms]) => `${Math.round(ms)} ms at ${Math.round(t - at)}`).join(", ") || "none");
   const half = (ts: number[]) => { const n = new Map<number, number>(); for (const t of ts) { const k = Math.floor((t - at) / 500); n.set(k, (n.get(k) ?? 0) + 1); } return [...n].sort((a, b) => a[0] - b[0]).filter(([k]) => k >= 0).map(([k, c]) => `${k / 2}s:${c}`).join(" "); };
   row("sound_packets_came", half(came.map((c) => c[0])));
+  row("sound_packets_decoded", half(out.map((o) => o[0])));
   row("sound_packets_played", half(played));
+  // The player's clock: seconds of its own in each second of ours. Below 1 it has no time to play what comes.
+  const ticks = came.filter((c) => c[2] !== null), rate = new Map<number, [number, number, number, number]>();
+  for (const c of ticks) { const k = Math.floor((c[0] - at) / 500), r = rate.get(k); if (r === undefined) rate.set(k, [c[0], c[2]!, c[0], c[2]!]); else { r[2] = c[0]; r[3] = c[2]!; } }
+  row("sound_player_clock_speed", [...rate].filter(([k, r]) => k >= 0 && r[2] - r[0] > 100).map(([k, r]) => `${k / 2}s:${(((r[3] - r[1]) * 1000) / (r[2] - r[0])).toFixed(2)}`).join(" "));
 }
 
 /** A tone on the watched Mac, and what of it the panel gets. A runner without an output has none to capture, which is said and not judged. */
@@ -291,12 +302,13 @@ async function sound(page: string): Promise<void> {
   head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write("data", 36); head.writeUInt32LE(samples.byteLength, 40);
   writeFileSync(file, Buffer.concat([head, Buffer.from(samples.buffer)]));
   row("sound_button", String(await cdp.evaluate(page, `document.querySelector("[data-screen-sound]")?.getAttribute("data-screen-sound") ?? "none"`)));
-  const at = Date.now();
+  const roots = { [String(process.pid)]: "this script", ...Object.fromEntries(children.map((c) => [String(c.proc.pid), c.name])) }, before = used(roots), at = Date.now();
   const played = spawnSync("/usr/bin/afplay", [file], { encoding: "utf8", timeout: 15_000 });
   await sleep(1_000);
-  const heard = (await cdp.evaluate(page, "window.__heard")) as { pieces: number; peak: number; seconds: number; signs: number; swings: number; holes: number; first?: number; came: [number, number, number | null][]; played: number[] };
-  soundWay(heard.came, heard.played, at);
-  row("sound", J({ ...heard, came: heard.came.length, played: heard.played.length, first: heard.first === undefined ? "never" : `${Math.round(heard.first - at)} ms after the player was started` }));
+  const heard = (await cdp.evaluate(page, "window.__heard")) as { pieces: number; peak: number; seconds: number; signs: number; swings: number; holes: number; first?: number; came: [number, number, number | null][]; played: number[]; out: [number, number][]; stood: [number, number][] };
+  soundWay(heard, at);
+  row("sound_processor_seconds", `${busiest(before, roots)} (${cpus().length} cores)`);
+  row("sound", J({ ...heard, came: heard.came.length, played: heard.played.length, out: heard.out.length, stood: heard.stood.length, first: heard.first === undefined ? "never" : `${Math.round(heard.first - at)} ms after the player was started` }));
   if (played.status !== 0) { row("sound_not_judged", `this runner plays nothing: ${played.stderr.trim().slice(0, 200)}`); return; }
   const pitch = heard.seconds > 0 ? heard.swings / heard.seconds : 0;
   check("a_tone_there_is_heard_here", heard.seconds > 3 && Math.abs(pitch - 440) < 15, `${heard.seconds.toFixed(2)} s at ${pitch.toFixed(0)} Hz`);
