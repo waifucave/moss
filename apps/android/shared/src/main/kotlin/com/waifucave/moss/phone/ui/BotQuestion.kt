@@ -44,25 +44,49 @@ import com.waifucave.moss.phone.model.QuestionAnswer
 import com.waifucave.moss.phone.vm.QuestionRun
 
 /** A bot's conversation as its questions stand in it: [given] says what was answered to each, by call id. */
-internal class QuestionsRead(val messages: List<ChatMessage>, val given: Map<String, List<QuestionAnswer>>)
+internal class QuestionsRead(val messages: List<ChatMessage>, val given: Map<String, List<QuestionAnswer>>,
+    /** Which message each reply answers, by their ids; the bot's first message after a pick answers that question. */
+    val links: Map<String, String> = emptyMap(),
+    /** The way to the first message of a thread, which the environment names (what is between may not be loaded). */
+    val ups: Map<String, String> = emptyMap()) {
+    private val byId by lazy { messages.associateBy { it.id } }
+    /** The message a reply answers, in a line; null: it answers none. */
+    fun line(m: ChatMessage): String? = links[m.id]?.let { byId[it]?.inALine ?: m.replied?.inALine }
+    /** The first message of the thread a message is in. */
+    fun root(id: String): String {
+        var at = id; val seen = hashSetOf(id)
+        while (true) { val up = ups[at] ?: return at; if (!seen.add(up)) return at; at = up }
+    }
+}
 
 /** A bot's question keeps its card, which shows what was picked: that needs no bubble of the person's. Own words are a bubble like any other. */
 internal fun readQuestions(all: List<ChatMessage>): QuestionsRead {
-    val asked = all.mapNotNull { m -> m.question?.takeIf { !it.closing && it.parts.isNotEmpty() } }.associateBy { it.callId }
-    if (all.none { it.question != null }) return QuestionsRead(all, emptyMap())
+    val links = HashMap<String, String>(); val threads = HashMap<String, String>()
+    for (m in all) m.replyTo?.let { to -> links[m.id] = to; m.thread?.let { threads[m.id] = it } }
+    if (all.none { it.question != null }) return QuestionsRead(all, emptyMap(), links, links + threads)
+    val asked = all.mapNotNull { m -> m.question?.takeIf { !it.closing && it.parts.isNotEmpty() }?.let { q -> q.callId to (q to m.id) } }.toMap()
     val given = HashMap<String, List<QuestionAnswer>>()
     val out = ArrayList<ChatMessage>()
+    var pick: String? = null
     for (m in all) {
         // A record that only says how a question ended which isn't read here has nothing to draw.
         if (m.role == MessageRole.question && m.question?.parts.isNullOrEmpty()) continue
-        val q = m.answersQuestion?.takeIf { m.role == MessageRole.user }?.let(asked::get)
-        if (q == null) { out.add(m); continue }
+        val at = m.answersQuestion?.takeIf { m.role == MessageRole.user }?.let(asked::get)
+        if (at == null) {
+            if (m.role == MessageRole.user) pick = null
+            // The bot's next message carries what was picked: it is a reply to that question.
+            if (m.role == MessageRole.bot) { pick?.let { links.putIfAbsent(m.id, it) }; pick = null }
+            out.add(m); continue
+        }
+        val (q, card) = at
         val answers = m.answers ?: listOf(QuestionAnswer(q.text, m.text))
         given[q.callId] = answers
-        val own = answers.firstOrNull { a -> a.answer !in NOT_SAID && q.parts.firstOrNull { it.text == a.question }?.picks(a.answer).isNullOrEmpty() }
+        fun picks(a: QuestionAnswer) = q.parts.firstOrNull { it.text == a.question }?.picks(a.answer).orEmpty()
+        val own = answers.firstOrNull { it.answer !in NOT_SAID && picks(it).isEmpty() }
+        pick = if (own == null && answers.any { picks(it).isNotEmpty() }) card else null
         if (own != null) out.add(m.copy(text = own.answer, answersQuestion = null, answersQuestionText = null, answers = null))
     }
-    return QuestionsRead(out, given)
+    return QuestionsRead(out, given, links, links + threads)
 }
 /** What an answer says when there was none (`QuestionAnswer.shown`). */
 private val NOT_SAID = setOf("Skipped", "No answer")

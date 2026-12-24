@@ -105,6 +105,17 @@ internal sealed interface ReplyPiece {
     data class Code(val code: MdBlock.Code) : ReplyPiece
 }
 
+/** What a piece says, for whoever answers it, reacts to it or copies it. */
+internal val ReplyPiece.said: String get() = when (this) {
+    is ReplyPiece.Words -> MarkdownParser.plainText(blocks)
+    is ReplyPiece.Table -> MarkdownParser.plainText(listOf(table))
+    is ReplyPiece.Code -> code.text
+    is ReplyPiece.Part -> part.rows.joinToString("\n") { row -> listOfNotNull(row.title.ifEmpty { null }, row.url).joinToString(" ") }
+    is ReplyPiece.Mixed -> segments.filterIsInstance<MarkdownParser.Segment.Words>().joinToString("\n") { MarkdownParser.plainText(it.blocks) }
+}
+/** Photos and questions can't be held. */
+internal val ReplyPiece.holds: Boolean get() = this !is ReplyPiece.Part || part.type != "photos" && part.type != "choices"
+
 private enum class PieceKind { Paragraph, Heading, Rich, Quote }
 
 private fun kindOf(block: MdBlock) = when (block) {

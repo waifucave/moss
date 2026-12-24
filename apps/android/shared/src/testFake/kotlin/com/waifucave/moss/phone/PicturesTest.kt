@@ -36,6 +36,10 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -224,6 +228,13 @@ val PICTURES = listOf(
     moss("chat-ember", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember")),
     moss("chat-ember-card", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember")),
     moss("chat-ember-largest", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember"), fontScale = 2f),
+    moss("chat-thread", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember"), press = "reply-line"),
+    moss("chat-held", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember"), press = "hold-ember"),
+    moss("chat-held-more", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember"), press = "hold-ember-more"),
+    moss("chat-reactions", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "ember"), press = "react-ember"),
+    moss("chat-top-tile", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollBy = -80)),
+    moss("chat-top-drop", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollBy = -80)),
+    moss("chat-top-ball", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollBy = -80)),
     moss("chat-things", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
     moss("chat-files", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
     moss("chat-attached", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, composer = FakeComposer(draft = "The numbers for the call", file = true))),
@@ -669,6 +680,13 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 "swipe-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { swipeLeft() }
                 "hold-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
                 "bot-top-face" -> compose.onNodeWithTag(it, useUnmergedTree = true).performClick()
+                "reply-line" -> compose.onAllNodesWithTag("reply-line").onLast().performClick()
+                "hold-ember", "hold-ember-more", "react-ember" -> {
+                    compose.onNode(hasContentDescription("Ember: It's in your calendar.", substring = true) and hasAnyAncestor(hasTestTag("transcript-ember-8"))).performTouchInput { longClick() }
+                    compose.waitForIdle()
+                    if (it != "hold-ember") compose.onNodeWithContentDescription("Another reaction").performClick()
+                    if (it == "react-ember") { compose.waitForIdle(); compose.onNodeWithContentDescription("React with \uD83C\uDF89").performClick() }
+                }
                 "hold-option" -> {
                     compose.mainClock.autoAdvance = false
                     compose.onNodeWithText("Start with the default model").performTouchInput { down(center) }
@@ -702,10 +720,11 @@ private fun chatPicture(name: String, fake: FakeEngineClient) {
         ChatMessage("$session#${i + 1}", who, words, now - (all.size - i) * 60_000L) })
     val me = MessageRole.user; val bot = MessageRole.bot
     when {
-        name.startsWith("moss-chat-ember") -> {
+        name.startsWith("moss-chat-top-") -> { fake.keepsThreads = true; fake.setFace("alpha", BotFaceSpec(shape = name.removePrefix("moss-chat-top-"), color = "coral", eyes = "round")) }
+        listOf("ember", "thread", "held", "reactions").any { name.startsWith("moss-chat-$it") } -> {
             fake.setFace("ember", BotFaceSpec(shape = "tile", color = "violet", eyes = "round"))
-            say("s_ember", bot to "Booked: the 9:40, coach 4, seats 31 and 32.", bot to "Your dentist can also see you on Tuesday at 11.", me to "Is one of the two by the window?",
-                bot to "Both are now: I changed them to seats 35 and 36.", me to "Tuesday works, thanks!", bot to "It's in your calendar.", bot to "The 9:40 leaves from platform 3, not 5.", me to "Tell the dentist", bot to "I have the reply ready.")
+            fake.keepsThreads = true
+            fake.setConversation("s_ember", SampleData.threadConversation)
             if (name == "moss-chat-ember-card") fake.raise(SampleData.kindCards.getValue("mail").copy(bot = "ember", session = "s_ember"))
         }
         name == "moss-chat-things" -> fake.setConversation("s_alpha", listOf(

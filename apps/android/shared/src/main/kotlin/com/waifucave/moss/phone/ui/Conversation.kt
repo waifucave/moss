@@ -13,7 +13,12 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -243,6 +248,8 @@ fun ConversationScreen(
     val drawn = hold.drawn(live.value) { cards.note(it) == null }
     LaunchedEffect(hold, hold.leaving) { if (hold.leaving) hold.leaves() }
     val writing = drawn.writing
+    val flight = remember(model) { ThreadFlight() }
+    val holding = remember(model, bot != null) { if (bot != null) Holding(model, flight, scope) else null }
     val boxHold = remember(model) { BoxHold() }
     val asking = if (bot == null) null else cards.asks(waitingCards)
     SideEffect { boxHold.asks(asking) }
@@ -509,7 +516,7 @@ fun ConversationScreen(
     }
     AsksBeforeLarge(model.keptFiles)
     CompositionLocalProvider(LocalReplyInterface provides reply, LocalKeptFiles provides model.keptFiles, LocalOpenSession provides openLinked, LocalLinkedSessions provides model.linkedSessions,
-        LocalOpenedSessions provides remember(model.messages) { model.messages.filter { it.opened != null }.asReversed().associate { it.opened!! to it.id } }) {
+        LocalHolding provides holding, LocalOpenedSessions provides remember(model.messages) { model.messages.filter { it.opened != null }.asReversed().associate { it.opened!! to it.id } }) {
     // Both headers float over the transcript.
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
     Column(Modifier.fillMaxSize()) {
@@ -532,7 +539,7 @@ fun ConversationScreen(
                             closeRequest++; pickerOpen = false; focusManager.clearFocus(); keyboard?.hide()
                         }
                     }
-                        .then(if (bot == null) Modifier.fadingEdges(list, top = headerHeight, bottom = composerH) else Modifier.softEdges(list, top = headerHeight, bottom = composerH)).testTag("conversation-list"),
+                        .then(if (bot == null) Modifier.fadingEdges(list, top = headerHeight, bottom = composerH) else Modifier.softEdges({ list.canScrollBackward }, { list.canScrollForward }, top = headerHeight, bottom = composerH).behindThread(flight)).testTag("conversation-list"),
                     contentPadding = PaddingValues(start = side, end = side, top = headerHeight + 8.dp, bottom = composerH + 16.dp),
                     // A short conversation stands at the foot, above the box (as on the iPhone); a long one opens at its end by the scroll below.
                     verticalArrangement = Arrangement.spacedBy(4.dp, if (startsAtTop) Alignment.Top else Alignment.Bottom),
@@ -561,7 +568,18 @@ fun ConversationScreen(
                             } else if (bot != null && item.m.question != null) Box(Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove).moves(room, after)) {
                                 val open = drawn.question?.takeIf { it.callId == item.m.question.callId && !model.gone }
                                 if (open != null) { val run = model.runOf(open); BotQuestion(run, botAccent) { a -> scope.launch { model.answer(run, a) } } }
-                                else AnsweredQuestion(item.m.question, read.given[item.m.question.callId].orEmpty(), botAccent)
+                                else Box(Modifier.seatOf(item.m.id, flight)) { AnsweredQuestion(item.m.question, read.given[item.m.question.callId].orEmpty(), botAccent) }
+                            } else if (bot != null) Column(Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove).fillMaxWidth(), horizontalAlignment = if (item.m.role == MessageRole.user) Alignment.End else Alignment.Start) {
+                                read.line(item.m)?.let { words ->
+                                    val alpha = lineAlpha(item.m.id, flight)
+                                    ReplyLine(words, Modifier.moves(room, after + 1).graphicsLayer { this.alpha = alpha }, open = if (item.m.message == null) null else ({ scope.launch { model.openThread(item.m.id) } }))
+                                }
+                                MessageActions(item.m, { holding?.reply(it) }, holds = true) {
+                                    ConversationMessage(item.m, speaker, botAccent, read.given, Modifier.seatOf(item.m.id, flight), Modifier.graphicsLayer { alpha = if (item.m.id in flight.inThread) 0f else 1f }) {
+                                        MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], accent = botAccent,
+                                            onOpenReplyFile = { f -> scope.launch { openAttachment(appCtx, model, item.m, f) } })
+                                    }
+                                }
                             } else Column { MessageActions(item.m, model::replyTo, if (model.canWriteAnew(item.m)) ({ model.writeAnew(item.m) }) else null) {
                                 MessageRow(item.m, speaker, replyStyle, answeredText, room = room, after = after, replied = replies[item.m.id], modifier = Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onOpenReplyFile = { f ->
                                     scope.launch { openAttachment(appCtx, model, item.m, f) }
@@ -624,7 +642,7 @@ fun ConversationScreen(
                     } else if (bot != null && (boxCard != null || boxed)) {
                         PermissionBox(boxCard, boxHold, cards, replyAccent) { boxed = false; if (backToKeys) { backToKeys = false; keysAgain++ } }
                     } else {
-                        Box(if (room == null) Modifier else Modifier.onGloballyPositioned { room.field = it.boundsInRoot() }) { Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, closeRequest = closeRequest, onControls = { controlsOpen = it }, box = boxText, again = keysAgain) }
+                        Box(if (room == null) Modifier else Modifier.onGloballyPositioned { room.field = it.boundsInRoot() }) { Composer(model, preset, pickerOpen, onPicker = { pickerOpen = it }, closeRequest = closeRequest, accent = botAccent, onControls = { controlsOpen = it }, box = boxText, again = keysAgain) }
                     }
                 }
             },
@@ -645,7 +663,10 @@ fun ConversationScreen(
                         com.waifucave.moss.phone.model.EarlierShown.seqOfMessage(m?.id ?: "")?.takeUnless(com.waifucave.moss.phone.model.EarlierShown::isShown)?.let(fresh::sees)
                     }
                 }
-                if (positioned && endHidden && list.canScrollForward && !pickerOpen && controlsOpen == null && !model.gone) {
+                if (model.openThread != null) key(model.openThread) {
+                    ThreadOver(model, flight, speaker, botAccent, if (writing && model.thread.messages.lastOrNull()?.role == MessageRole.user) model.stepLine ?: "Thinking" else null, top = headerHeight, bottom = composerH)
+                }
+                if (model.openThread == null && positioned && endHidden && list.canScrollForward && !pickerOpen && controlsOpen == null && !model.gone) {
                     val kind = when {
                         writing -> JumpKind.Thinking
                         // A coding session counts what came instead.
@@ -735,7 +756,9 @@ private fun BotTop(bot: Bot, mood: FaceMood, settings: () -> Unit, bell: (() -> 
                     .combinedClickable(remember { MutableInteractionSource() }, null, onClickLabel = "Customize", onLongClickLabel = "Bot settings", onLongClick = settings, onClick = settings),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                BotFace(bot.name, bot.face, mood, BOT_FACE, Modifier.testTag("bot-top-face"))
+                // The whole shape is there; the name lies over its foot, which shines through it softly.
+                val face = rememberGraphicsLayer(); val shine = rememberGraphicsLayer()
+                BotFace(bot.name, bot.face, mood, BOT_FACE, Modifier.testTag("bot-top-face").drawWithContent { face.record { this@drawWithContent.drawContent() }; drawLayer(face) })
                 // The pill overlaps the face's foot: its layout height is shorter than it draws, so the title's bottom is the pill's.
                 val overlap = with(LocalDensity.current) { BOT_CAPSULE_OVERLAP.roundToPx() }
                 val density = LocalDensity.current
@@ -749,7 +772,14 @@ private fun BotTop(bot: Bot, mood: FaceMood, settings: () -> Unit, bell: (() -> 
                                 layout(p.width, p.height - overlap) { p.place(0, -overlap) }
                             }
                             .widthIn(max = 220.dp)
-                            .background(c.softButton, CircleShape)
+                            .clip(CircleShape)
+                            .drawBehind {
+                                drawRect(c.softButton)
+                                if (android.os.Build.VERSION.SDK_INT >= 31) { val r = 2.5.dp.toPx(); shine.renderEffect = androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal) }
+                                shine.alpha = 0.42f
+                                shine.record { translate((size.width - BOT_FACE.toPx()) / 2, (BOT_CAPSULE_OVERLAP - BOT_FACE).toPx()) { drawLayer(face) } }
+                                drawLayer(shine)
+                            }
                             .padding(start = 16.dp, end = 9.dp, top = 5.dp, bottom = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -903,7 +933,7 @@ internal fun MessageRow(
             val ink = if (tint == null || accent == null) c.userBubbleText else CardPalette.bubbleInk(accent, c.dark)
             val bubble = Modifier.onSizeChanged { own.bubble = it.width }.background(tint ?: c.userBubble, BUBBLE_SHAPE).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical)
             val several = message.answers?.takeIf { it.size > 1 }
-            if (several == null) { if (body.isNotBlank()) Text(body, style = said, color = ink, modifier = bubble) }
+            if (several == null) { if (body.isNotBlank()) Held(message, "0", body, outgoing = true, theirs = message.reaction) { Text(body, style = said, color = ink, modifier = bubble) } }
             else Column(bubble.testTag("answers"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 several.forEach { a ->
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -926,14 +956,14 @@ internal fun MessageRow(
             val pieces = remember(segments, message.role) { if (message.role == MessageRole.bot || message.opened != null) replyPieces(segments, always = message.coming || message.cameAt != null) else null }
             Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (pieces != null) 4.dp else 6.dp)) {
                 if (quote != null) QuoteStrip(quote)
-                if (pieces == null) Box(Modifier.moves(room, after, comes)) { ReplySurface(segments, message, speaker, style, true, 0, onOpenReplyFile, galleryFiles) }
+                if (pieces == null) Box(Modifier.moves(room, after, comes)) { Held(message, "0", body, can = message.role == MessageRole.bot) { ReplySurface(segments, message, speaker, style, true, 0, onOpenReplyFile, galleryFiles) } }
                 else {
                     val first = pieces.indexOfFirst { it !is ReplyPiece.Part }
                     pieces.forEachIndexed { n, piece ->
                         val moves = remember { Moves() }
                         // The first new one is the thinking bubble, where there was one.
                         val from = remember { if (comes && n == message.stood && message.became != null) room?.thinking?.invoke() else null }
-                        Box(Modifier.moves(room, after + pieces.size - 1 - n, comes = comes && n >= message.stood && (from == null || !(piece is ReplyPiece.Words || piece is ReplyPiece.Table || piece is ReplyPiece.Code || piece is ReplyPiece.Part && piece.part.type == "choices")), moves = moves)) { when (piece) {
+                        Box(Modifier.moves(room, after + pieces.size - 1 - n, comes = comes && n >= message.stood && (from == null || !(piece is ReplyPiece.Words || piece is ReplyPiece.Table || piece is ReplyPiece.Code || piece is ReplyPiece.Part && piece.part.type == "choices")), moves = moves)) { Held(message, n.toString(), if (pieces.size == 1) body else piece.said, can = piece.holds && message.opened == null) { when (piece) {
                             is ReplyPiece.Words -> WordsBubble(style, wideWords(piece.blocks), message.title.takeIf { n == first }, room, from, moves) {
                                 MarkdownBlocks(piece.blocks, speaker = if (n == first) message.title ?: speaker else null, bubble = true)
                             }
@@ -941,7 +971,7 @@ internal fun MessageRow(
                             is ReplyPiece.Code -> CodeBubble(piece.code, if (room != null && from != null) Modifier.becomes(room, from, moves, c.botBubble, c.secondary, rim = rimColour()) else null, if (room != null && from != null) Modifier.comesIn(room, moves) else Modifier)
                             is ReplyPiece.Mixed -> ReplySurface(piece.segments, message, speaker, style, n == first, n * 1000, onOpenReplyFile, galleryFiles)
                             is ReplyPiece.Part -> if (reply != null) BasicReply(piece.part, message, reply, onOpenReplyFile, replied, if (room != null && from != null) Modifier.becomes(room, from, moves, c.botBubble, c.secondary) else null, if (room != null && from != null) Modifier.comesIn(room, moves) else Modifier)
-                        } }
+                        } } }
                     }
                 }
                 message.file?.let { FileCard(it) }
@@ -1138,10 +1168,10 @@ private fun FileCards(files: List<ChatReplyFile>, message: ChatMessage, library:
             val coming = library.coming[key]
             val shut = library.shut(f)
             val line = library.line(f, message)
-            FileBlock(f.name, line, Modifier.fillMaxWidth().clip(BUBBLE_SHAPE)
+            Held(message, "f${f.n}", f.name, Modifier.fillMaxWidth(), outgoing = message.role == MessageRole.user) { FileBlock(f.name, line, Modifier.fillMaxWidth().clip(BUBBLE_SHAPE)
                 .clickable(enabled = onOpen != null && (!shut || coming != null)) { if (coming != null) library.stop(key) else onOpen?.invoke(f) }
                 .semantics(mergeDescendants = true) { contentDescription = (if (coming == null) "File: " else "Stop getting ") + listOfNotNull(f.name, line).joinToString(" · ") },
-                shut = shut, coming = coming, away = !shut && f.file !in library.here)
+                shut = shut, coming = coming, away = !shut && f.file !in library.here) }
         }
     }
 }

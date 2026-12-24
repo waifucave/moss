@@ -56,8 +56,6 @@ data class MdInline(
     val strike: Boolean = false,
     val code: Boolean = false,
     val link: String? = null,
-    /** A note beside a link (its real host), drawn small and muted. */
-    val muted: Boolean = false,
 )
 
 object MarkdownParser {
@@ -67,7 +65,7 @@ object MarkdownParser {
      *  in lower case, the one form the system opens for every app. */
     fun safeLink(target: String): String? = VisualLinks.safe(target)
 
-    /** Where a link goes, for the note beside it: a web link's host (a port other than the scheme's own after it, any `user@`
+    /** Where a link goes, for whoever asks: a web link's host (a port other than the scheme's own after it, any `user@`
      *  before it left out), a mailto's address. */
     fun hostOf(link: String): String {
         VisualLinks.targetOf(link)?.let { return it }
@@ -403,13 +401,6 @@ object MarkdownParser {
                         // An unsafe target keeps its label as plain text.
                         val linked = safe != null && style.link == null
                         inline(link.label, if (linked) style.copy(link = safe) else style, out, depth + 1)
-                        if (linked) {
-                            val label = link.label.trim().lowercase()
-                            val host = hostOf(safe!!)
-                            val shown = label == safe.lowercase() || label == host
-                            // A link's words may not be where it goes: the real host is drawn beside them.
-                            if (host.isNotEmpty() && !shown) out.add(style.copy(text = " ($host)", muted = true))
-                        }
                         i = link.end
                     }
                 }
@@ -549,7 +540,6 @@ object MarkdownParser {
 @Composable
 fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graphics.Color = MossTheme.colors.code,
                  link: androidx.compose.ui.graphics.Color = MossTheme.colors.link): AnnotatedString {
-    val muted = MossTheme.colors.secondary
     return buildAnnotatedString {
         for (r in runs) {
             val style = SpanStyle(
@@ -561,9 +551,7 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
                 fontSize = if (r.code) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
             )
             val target = r.link
-            if (r.muted) {
-                withStyle(SpanStyle(color = muted, fontSize = 13.sp)) { append(r.text) }
-            } else if (target != null) {
+            if (target != null) {
                 pushLink(LinkAnnotation.Url(target, TextLinkStyles(style.merge(SpanStyle(color = link, textDecoration = TextDecoration.Underline)))))
                 append(r.text); pop()
             } else {

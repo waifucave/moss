@@ -88,7 +88,7 @@ private fun hasCamera(context: android.content.Context): Boolean =
 
 /** One input slot keeps focus while the coding controls move below it. */
 @Composable
-fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit, closeRequest: Int = 0, onControls: (String) -> Unit = {},
+fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boolean, onPicker: (Boolean) -> Unit, closeRequest: Int = 0, /** The bot's colour, which Send wears; a coding session has none. */ accent: String? = null, onControls: (String) -> Unit = {},
     /** The text with its cursor, held by the screen where something may stand in the box's place. */
     box: BoxText = rememberBoxText(model, { model.draft }, { model.draft = it }), /** Counts the times the keyboard is to come back. */ again: Int = 0) {
     val c = MossTheme.colors
@@ -110,8 +110,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
         }
     }
     LaunchedEffect(again) { if (again > 0) { withFrameNanos { }; focus.requestFocus(); keyboard?.show() } }
-    LaunchedEffect(model.quote, model.anew) {
-        if (model.quote != null || model.anew != null) { focus.requestFocus(); keyboard?.show() }
+    LaunchedEffect(model.quote, model.anew, model.answering) {
+        if (model.quote != null || model.anew != null || model.answering != null) { focus.requestFocus(); keyboard?.show() }
     }
     val offers = model.offers ?: ComposerOffers()
     // None for a message written anew: files are put into the chat it is sent to, which isn't there yet.
@@ -155,6 +155,9 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
             )
         }
     }
+    // As the person's own bubbles beside it.
+    val sendFill = accent?.let { CardPalette.bubble(it, c.dark) } ?: c.inverse
+    val sendInk = accent?.let { CardPalette.bubbleInk(it, c.dark) } ?: c.onInverse
     val trailing: @Composable () -> Unit = {
         Row(Modifier.testTag("composer-trailing"), verticalAlignment = Alignment.CenterVertically) {
             val mic = ComposerRules.showsMic(model.isRunning, model.draft, dictation.here, focused || spoken, dictation.isOn)
@@ -166,9 +169,9 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                 }
                 ComposerRules.Primary.both -> {
                     QuietStop(model.isInterrupting) { scope.launch { model.stop() } }
-                    SendWhileWorking(joins = model.box?.joins == true, enabled = model.canSend, send)
+                    SendWhileWorking(joins = model.box?.joins == true, enabled = model.canSend, sendFill, sendInk, send)
                 }
-                ComposerRules.Primary.send -> InverseCircle(36.dp, "Send", enabled = model.canSend, onClick = { send(false) }) { Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse, modifier = Modifier.size(20.dp)) }
+                ComposerRules.Primary.send -> InverseCircle(36.dp, "Send", enabled = model.canSend, fill = sendFill, onClick = { send(false) }) { Icon(MossIcon.ArrowUp.vector, null, tint = sendInk, modifier = Modifier.size(20.dp)) }
                 // Nothing to press on a phone without it: the slot stays, so the hint keeps its place.
                 ComposerRules.Primary.microphone -> if (!mic) Spacer(Modifier.size(44.dp))
             }
@@ -230,13 +233,12 @@ internal fun ComposerFrame(tall: Boolean, field: @Composable (Modifier) -> Unit,
 }
 
 @Composable
-internal fun InverseCircle(size: Dp, label: String?, enabled: Boolean = true, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
-    val c = MossTheme.colors
+internal fun InverseCircle(size: Dp, label: String?, enabled: Boolean = true, onClick: (() -> Unit)? = null, fill: androidx.compose.ui.graphics.Color = MossTheme.colors.inverse, content: @Composable () -> Unit) {
     val base = Modifier.size(44.dp)
     val m = if (onClick != null && label != null) base.clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label }
             else base.clearAndSetSemantics {}
     Box(m, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(size).background(c.inverse, CircleShape).alpha(if (enabled) 1f else 0.5f), contentAlignment = Alignment.Center) { content() }
+        Box(Modifier.size(size).background(fill, CircleShape).alpha(if (enabled) 1f else 0.5f), contentAlignment = Alignment.Center) { content() }
     }
 }
 

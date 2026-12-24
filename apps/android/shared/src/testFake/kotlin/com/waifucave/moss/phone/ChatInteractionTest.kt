@@ -225,13 +225,13 @@ class ChatInteractionTest {
         assertEquals("and stands where it was afterwards", stood, left(), 1f)
     }
 
-    @Test fun holdingAMessageOffersNativeTextActions() {
+    @Test fun holdingAMessageShowsReplyAndCopyOnly() {
         chat()
         compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
         compose.onNodeWithText("Copy").assertIsDisplayed()
         compose.onNodeWithText("Reply").assertIsDisplayed()
-        compose.onNodeWithText("Select text").performClick()
-        compose.onNodeWithText("Done").assertIsDisplayed()
+        compose.onNodeWithTag("message-menu").onChildren().assertCountEquals(2)
+        compose.onNodeWithText("Select text").assertDoesNotExist()
     }
 
     @Test fun swipingRightFromTheMiddleOpensTheRail() {

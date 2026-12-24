@@ -438,6 +438,23 @@ object SampleData {
                 "source" to SealedValue.Text("From the folder you picked"), wantedByLuna),
             options = approveOrDeny, say = CardSay("Turn on this plugin?", mapOf("title" to "Request", "what" to "What it asks", "source" to "From", "reason" to "Why"), said = setOf("title"))),
     )
+    /** Ember's chat: replies to older messages, a reaction of the bot's, a corrected message and one taken back. The iPhone's own sample. */
+    val threadConversation: List<ChatMessage> = run {
+        val all = mutableListOf(
+            ChatMessage("ember-1", MessageRole.user, "Can you book us the train to the coast on Friday?", ago(5400)),
+            ChatMessage("ember-2", MessageRole.bot, "Booked: the 9:40, coach 4, seats 31 and 32.", ago(5300)),
+            ChatMessage("ember-3", MessageRole.bot, "Your dentist can also see you on Tuesday at 11.", ago(5200)),
+            ChatMessage("ember-4", MessageRole.user, "Is one of the two by the window?", ago(5100)),
+            ChatMessage("ember-5", MessageRole.bot, "Both are now: I changed them to seats 35 and 36.", ago(5000), edited = true),
+            ChatMessage("ember-6", MessageRole.user, "Tuesday works, thanks!", ago(4900), reaction = "\uD83D\uDC4D"),
+            ChatMessage("ember-7", MessageRole.bot, "", ago(4800), takenBack = true),
+            ChatMessage("ember-8", MessageRole.bot, "It's in your calendar.", ago(4700)),
+            ChatMessage("ember-9", MessageRole.bot, "The 9:40 leaves from platform 3, not 5.", ago(4600)),
+        )
+        for ((i, to, first) in listOf(Triple(3, 1, 1), Triple(4, 3, 1), Triple(5, 2, 2), Triple(8, 4, 1)))
+            all[i] = all[i].answers(ReplyLink(all[to].id, all[first].id, ReplyLink.Said(all[to].role == MessageRole.user, all[to].text)))
+        all
+    }
     /** Cards as the engine words them now: a short question, one sentence, what it is done to in view, everything else behind Details. */
     val kindCards: Map<String, Card> = run {
         val labels = mapOf("title" to "Request", "what" to "Tool", "command" to "Command", "paths" to "Files", "computer" to "Environment", "reason" to "Why", "detail" to "Details", "source" to "From", "rule" to "What Always keeps")

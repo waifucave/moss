@@ -166,6 +166,12 @@ data class KeptFile(val id: String, val state: State, /** Where it lies; an olde
 val ChatMessage.wordsAlone: String get() =
     if (role != MessageRole.user || files.isEmpty()) text else text.replace(Regex("[ \\t]*\\[(?:Image|File) #[0-9]{1,3}]"), "").trim()
 
+/** Which message one answers, by the ids they have in the conversation. */
+data class ReplyLink(val id: String, val thread: String, val said: Said? = null) {
+    /** How the answered message begins, as it stands now. */
+    data class Said(val mine: Boolean, val text: String, val files: List<String> = emptyList(), val takenBack: Boolean = false)
+}
+
 /** One message of a conversation, already read out of the session's events by the client. */
 data class ChatMessage(
     val id: String,
@@ -217,8 +223,31 @@ data class ChatMessage(
     val forBot: Boolean = false,
     /** The session of a coding agent the bot started: the message is that session's block. */
     val opened: String? = null,
+    // In a bot's conversation (an older MOSS says none of it):
+    /** The engine's id of it, which a reply to it and a reaction name; of files sent with a message, that message's. */
+    val message: String? = null,
+    /** These files were sent with a message, in one: they go when it is taken back. */
+    val withMessage: Boolean = false,
+    /** The message it answers and the first one of that thread of replies (their [id]s), and how the answered one begins, for when it isn't loaded. */
+    val replyTo: String? = null,
+    val thread: String? = null,
+    val replied: ReplyLink.Said? = null,
+    /** The bot's reaction to it, and the person's own by piece ("0" and up: the nth of `replyPieces`; "f1": the file with that `n`). */
+    val reaction: String? = null,
+    val reactions: Map<String, String> = emptyMap(),
+    /** The bot corrected it; its sender took it back: then nothing of it is here but its place. */
+    val edited: Boolean = false,
+    val takenBack: Boolean = false,
 ) {
     val rowId: String get() = row ?: id
+
+    fun answers(to: ReplyLink?): ChatMessage = copy(replyTo = to?.id, thread = to?.thread, replied = to?.said)
+    fun reacted(mine: Boolean, piece: String, emoji: String?): ChatMessage =
+        if (!mine) copy(reaction = emoji) else copy(reactions = if (emoji == null) reactions - piece else reactions + (piece to emoji))
+    fun tookBack(): ChatMessage = ChatMessage(id, role, "", at, device, message = message, replyTo = replyTo, thread = thread, replied = replied, row = row, takenBack = true)
+
+    /** As a bot corrected it: its words, or the line over files it sent without any. */
+    fun corrected(words: String): ChatMessage = if (text.isEmpty() && files.isNotEmpty()) copy(replyCaption = words, edited = true) else copy(text = words, edited = true)
 
     companion object {
         fun report(id: String, title: String, text: String, at: Long) =
@@ -561,11 +590,15 @@ sealed class EngineEvent {
     data class StatusLine(val subject: String, val line: String?) : EngineEvent()
     /** What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `null`: it has answered. */
     data class TurnStep(val subject: String, val text: String?) : EngineEvent()
-    /** The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it. */
-    data class ReplyBubble(val subject: String, val text: String, val first: Boolean) : EngineEvent()
+    /** The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it, and `answers` the message it is a reply to. */
+    data class ReplyBubble(val subject: String, val text: String, val first: Boolean, val answers: ReplyLink? = null) : EngineEvent()
     data class Message(val subject: String, val message: ChatMessage) : EngineEvent()
     /** A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `null` for none. */
     data class Delivered(val subject: String, val id: String, val mark: Delivery?) : EngineEvent()
+    /** A bot corrected a message already shown (`message_changed`): its words now, or the line over files it sent without any. */
+    data class Corrected(val subject: String, val id: String, val text: String) : EngineEvent()
+    /** A reaction to a message already shown (`message_reaction`), the person's own to one piece of it or the bot's; `emoji` `null`: taken back. */
+    data class Reacted(val subject: String, val id: String, val mine: Boolean, val piece: String, val emoji: String?) : EngineEvent()
     /** A question was asked or closed in this session: an open conversation reads its open question again. */
     data class QuestionChanged(val subject: String) : EngineEvent()
     data class SessionChanged(val session: SessionRow) : EngineEvent()
