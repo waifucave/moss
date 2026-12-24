@@ -234,8 +234,8 @@ export type AgentEvent =
    *  becomes known. Its end is the call's end. */
   | { type: "subagent"; away?: true; id: string; name: string; model?: string }
   /** MOSS's own word on this turn: the model MOSS runs itself answers it (`local-model/`), or its model has ended and another
-   *  takes its place (`model-ended.ts`; `moved`: the session is set to that one from now on). */
-  | { type: "notice"; warning: "local_model" | "waiting_for_internet" | "model_ended"; text: string; moved?: { model: string; effort?: string } }
+   *  takes its place, or its message waits for a free allowance (`allowance-wait.ts`) (`model-ended.ts`; `moved`: the session is set to that one from now on). */
+  | { type: "notice"; warning: "local_model" | "waiting_for_internet" | "waiting_for_allowance" | "model_ended"; text: string; moved?: { model: string; effort?: string } }
   | { type: "progress" };
 
 export interface AgentTurnEnd {
@@ -246,7 +246,7 @@ export interface AgentTurnEnd {
   /** How much of its context window the agent says it uses after the turn, in tokens (ACP's `usage_update` `used`, its
    *  last in the turn): what the session's context reads. Absent when the agent reports none. */
   contextTokens?: number;
-  /** With `cancelled`: nothing was sent, for want of a connection; the message waits in line (`TurnEnd.held`). */
+  /** With `cancelled`: nothing was sent, for want of a connection or of a free allowance; the message waits in line (`TurnEnd.held`). */
   held?: true;
 }
 

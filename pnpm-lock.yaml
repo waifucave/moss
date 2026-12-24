@@ -1017,6 +1017,25 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  plugins/moss/plugins/model-moss-cloud:
+    dependencies:
+      '@waifucave/clover-provider-catalog':
+        specifier: 0.0.142
+        version: 0.0.142
+      '@waifucave/clover-provider-runtime':
+        specifier: 0.0.142
+        version: 0.0.142
+      '@waifucave/moss-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../../../packages/plugin-sdk
+    devDependencies:
+      '@types/bun':
+        specifier: 1.4.4
+        version: 1.4.4
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   plugins/moss/plugins/model-openai:
     dependencies:
       '@waifucave/clover-provider-runtime':
@@ -1981,6 +2000,9 @@ importers:
       '@cloudflare/workers-types':
         specifier: 5.20261023.1
         version: 5.20261023.1
+      '@types/bun':
+        specifier: 1.4.4
+        version: 1.4.4
       '@types/node':
         specifier: 25.9.3
         version: 25.9.3

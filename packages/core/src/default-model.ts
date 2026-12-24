@@ -27,7 +27,7 @@
 // family's list, recommends nothing, and the person picks.
 import { modelEnded, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import { effortVocabularyOf, toolsRefusedFor } from "./runtime-sdk/provider-selection";
-import { choicesOf, FAMILY_DEFAULTS, MOVED_DEFAULTS } from "./runtime-sdk/model-plugins/family-defaults";
+import { ALONE_DEFAULTS, choicesOf, FAMILY_DEFAULTS, MOVED_DEFAULTS } from "./runtime-sdk/model-plugins/family-defaults";
 
 /** The harness's provider-less test doubles (`winter-test/*`): always "had", they need no key. */
 const TEST_PREFIX = "winter-test/";
@@ -96,6 +96,7 @@ export function defaultEffortFor(catalog: Pick<WinterCatalog, "families" | "mode
   if (provider === undefined) return undefined;
   const rec = recommended(catalog, provider);
   if (rec?.model === tag) return rec.effort;
+  if (aloneDefault(provider)?.model === tag) return aloneDefault(provider)!.effort;
   const row = catalog.models.find((m) => m.key === tag);
   const family = row === undefined || row.variant !== undefined ? undefined : familiesOf(catalog, provider).find((id) => id === row.modelFamily);
   const entry = family === undefined ? undefined : FAMILY_DEFAULTS[family];
@@ -171,10 +172,17 @@ function namedIsHad(stored: string, present: ReadonlySet<string>, keyless: Reado
   return p !== undefined && keyless !== undefined && keyless.has(p);
 }
 
+/** What a provider that is all the person has gives them as the default though it recommends nothing beside others (`ALONE_DEFAULTS`). */
+export function aloneDefault(provider: string): Recommendation | undefined {
+  const own = ALONE_DEFAULTS[provider];
+  return own === undefined ? undefined : { model: own.model, ...(own.effort === undefined ? {} : { effort: own.effort }) };
+}
+
 /** The one provider's recommended model, or none. */
 function computed(present: ReadonlySet<string>, recommend: (provider: string) => Recommendation | undefined): DefaultAnswer {
   if (present.size !== 1) return {};
-  const rec = recommend([...present][0]!);
+  const only = [...present][0]!;
+  const rec = recommend(only) ?? aloneDefault(only);
   return rec === undefined ? {} : { model: rec.model, source: "computed", ...(rec.effort !== undefined ? { effort: rec.effort } : {}) };
 }
 

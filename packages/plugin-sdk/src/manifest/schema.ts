@@ -74,7 +74,7 @@ export const KeyPlacementSchema = z.discriminatedUnion("header", [
 ]);
 
 /** The sign-in flows the core runs itself (`method: "core"`). */
-export const CORE_SIGN_IN_FLOWS = ["anthropic-console", "anthropic-console-oauth", "xai-device"] as const;
+export const CORE_SIGN_IN_FLOWS = ["anthropic-console", "anthropic-console-oauth", "xai-device", "moss-account"] as const;
 
 /** A sign-in for the plugin's own service (§5.1 "Sign-ins"). `secret` names where the core keeps the key or token. */
 export const AuthSchema = z.discriminatedUnion("method", [
@@ -88,8 +88,9 @@ export const AuthSchema = z.discriminatedUnion("method", [
   }),
   z.strictObject({ method: z.literal("custom"), handler: HandlerName, placement: KeyPlacementSchema.optional() }),
   /** A sign-in the core runs by a flow of its own (lane A's ask), for the bundled `moss` tree only: the Console's
-   *  sign-ins through their official brokers, xAI's device flow. */
-  z.strictObject({ method: z.literal("core"), flow: z.enum(CORE_SIGN_IN_FLOWS), placement: KeyPlacementSchema.optional() }),
+   *  sign-ins through their official brokers, xAI's device flow, and a service reached with the person's MOSS account,
+   *  which they turn on (`moss-account`). */
+  z.strictObject({ method: z.literal("core"), flow: z.enum(CORE_SIGN_IN_FLOWS), help: utf16(2000).optional(), placement: KeyPlacementSchema.optional() }),
 ]);
 
 export const SettingSchema = z.strictObject({

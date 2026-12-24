@@ -1,0 +1,131 @@
+{
+ "catalog": 1,
+ "provider": {
+  "protocols": [
+   "openai-chat-completions"
+  ],
+  "authKinds": [
+   "custom"
+  ],
+  "defaultEndpoints": {
+   "api": "https://cloud.waifucave.com/v1"
+  },
+  "modelDiscovery": "none",
+  "liveCatalogAuthority": "unknown",
+  "adapterId": "moss.cloud-chat",
+  "family": "openai",
+  "upstream": {
+   "project": "winter",
+   "commit": "",
+   "sourcePaths": []
+  },
+  "risk": {
+   "class": "approved",
+   "reasons": [
+    "MOSS's own service, for signed-in MOSS accounts (services/cloud)."
+   ]
+  },
+  "pricingBasis": "free",
+  "admission": {
+   "basis": "oauth-documented",
+   "citation": "services/cloud/PROTOCOL.md: MOSS's own service, reached with a token of the person's MOSS account.",
+   "tier": "local"
+  },
+  "scope": "llm",
+  "conversationIdHeader": "x-moss-session"
+ },
+ "rows": [
+  {
+   "key": "moss-cloud/muse-ember-1.1",
+   "providerId": "moss-cloud",
+   "upstreamId": "muse-ember-1.1",
+   "displayName": "Muse Ember 1.1",
+   "aliases": [],
+   "endpoints": [
+    "chat"
+   ],
+   "contextWindow": {
+    "value": 262144,
+    "source": "official-doc",
+    "sourceRef": "services/cloud/PROTOCOL.md: MAX_INPUT_TOKENS, the most MOSS Cloud passes on in one request. The model itself reads 1,048,576 (https://dev.meta.ai/docs/muse-ember, read 2026-12-23).",
+    "confidence": "declared",
+    "observedAt": "2026-12-24T00:00:00Z"
+   },
+   "inputModalities": {
+    "value": [
+     "text",
+     "image"
+    ],
+    "source": "official-doc",
+    "sourceRef": "services/cloud/PROTOCOL.md: what MOSS Cloud passes on. The model itself also reads video, audio and PDF (https://dev.meta.ai/docs/muse-ember, read 2026-12-23).",
+    "confidence": "declared",
+    "observedAt": "2026-12-24T00:00:00Z"
+   },
+   "outputModalities": {
+    "value": [
+     "text"
+    ],
+    "source": "winter-default",
+    "sourceRef": "WINTER DEFAULT: the provider's page read for this row states no output modality; \"text\" is Winter's inference for a chat model.",
+    "observedAt": "2026-12-23T00:00:00Z",
+    "confidence": "unknown"
+   },
+   "toolCalling": {
+    "value": "native",
+    "source": "official-doc",
+    "sourceRef": "https://dev.meta.ai/docs/muse-ember (read 2026-11-24) — \"works with computer use, image understanding, tool calling, structured output, and search grounding\"; API formats Responses, Chat Completions and Messages INFERRED for muse-ember-1.1: carried from the sibling row; not read for this model.",
+    "confidence": "inferred",
+    "observedAt": "2026-11-24T00:00:00Z"
+   },
+   "nativeTools": {
+    "value": true,
+    "source": "official-doc",
+    "sourceRef": "https://dev.meta.ai/docs/muse-ember (read 2026-11-24) — tool calling supported INFERRED for muse-ember-1.1: carried from the sibling row; not read for this model.",
+    "confidence": "inferred",
+    "observedAt": "2026-11-24T00:00:00Z"
+   },
+   "parallelTools": {
+    "value": true,
+    "source": "official-doc",
+    "sourceRef": "https://dev.meta.ai/docs/tool-calling — parallel_tool_calls true by default in Chat and Responses; multiple tool calls may be returned INFERRED for muse-ember-1.1: carried from the sibling row; not read for this model.",
+    "confidence": "inferred",
+    "observedAt": "2026-09-25T10:38:08Z"
+   },
+   "promptCaching": {
+    "value": true,
+    "source": "official-doc",
+    "sourceRef": "https://dev.meta.ai/docs/pricing-rate-limits — Muse Spark cached input has a separate price and prompt-prefix cache hits are documented INFERRED for muse-ember-1.1: carried from the sibling row; not read for this model.",
+    "confidence": "inferred",
+    "observedAt": "2026-09-25T10:38:08Z"
+   },
+   "reasoning": {
+    "supported": {
+     "value": true,
+     "source": "official-doc",
+     "sourceRef": "services/cloud/PROTOCOL.md: MAX_EFFORT is medium. The model itself reasons from \"minimal\" to \"max\" (https://dev.meta.ai/docs/muse-ember, read 2026-12-23).",
+     "confidence": "declared",
+     "observedAt": "2026-12-23T00:00:00Z"
+    },
+    "efforts": [
+     "minimal",
+     "low",
+     "medium"
+    ],
+    "continuation": "none",
+    "defaultEffort": "medium"
+   },
+   "unsupportedParameters": [],
+   "status": "candidate",
+   "maxOutputTokens": {
+    "value": 16384,
+    "source": "official-doc",
+    "sourceRef": "services/cloud/PROTOCOL.md: MAX_OUTPUT_TOKENS. The model itself writes up to 524,288 (https://dev.meta.ai/docs/muse-ember, read 2026-12-23).",
+    "confidence": "declared",
+    "observedAt": "2026-12-24T00:00:00Z"
+   },
+   "canonicalModelId": "muse-ember-1.1",
+   "modelFamily": "muse",
+   "strength": "weak"
+  }
+ ]
+}

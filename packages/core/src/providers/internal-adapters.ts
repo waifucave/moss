@@ -51,6 +51,7 @@ import {
   createResponsesAdapter,
 } from "@waifucave/clover-provider-runtime";
 import type { ProviderAdapter } from "@waifucave/clover-provider-runtime";
+import { accountProviders } from "../runtime-sdk/account-use";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 
 /**
@@ -121,6 +122,8 @@ export function wireModelIdFor(providerId: string, bareModelId: string): string 
 export function internalAdapterFor(providerId: string, opts: { tokenUrl?: string } = {}): ProviderAdapter | undefined {
   const adapterId = activeCatalog().providers.find((p) => p.id === providerId)?.adapterId;
   if (adapterId === undefined) return undefined;
+  // Reached with the person's account: its plugin alone, which the core adds the account's token for.
+  if (accountProviders().has(providerId)) return codeAdapterSource?.(providerId);
   const factory = FACTORIES[adapterId];
   if (factory === undefined) return undefined;
   return codeAdapterSource?.(providerId) ?? factory(providerId, opts);

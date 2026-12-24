@@ -493,7 +493,7 @@ describe("the set built in slices", () => {
   test("it equals the one-step build on the full bundled set: the same catalog down to its bytes, digest, adapters, refusals", async () => {
     const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: bundled });
     const r = await both(registry);
-    expect(r.one.catalog.providers.length).toBe(220);
+    expect(r.one.catalog.providers.length).toBe(221); // MOSS Cloud beside the SDK catalog's 220
     expect(r.slices).toBeGreaterThan(400); // the digest's 220 entries, the build's 220, and the rest
     expect(r.finishes).toBe(1);
     expect(r.turns).toBe(r.slices); // one after every slice, so also before each of the two loops and before the finish

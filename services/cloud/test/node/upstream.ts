@@ -54,22 +54,28 @@ export function createUpstream() {
       cancel() { given += 1; },
     }), { headers: { "content-type": "text/event-stream" } });
   };
+  /** One request of a turn, to whichever address. */
+  const take = async (request: Request): Promise<Response> => {
+    const headers: Record<string, string> = {};
+    request.headers.forEach((v, k) => { headers[k] = v; });
+    sent.push({ url: request.url, headers, body: (await request.json()) as Record<string, unknown> });
+    const plan = plans.shift() ?? {};
+    if (plan.waitMs !== undefined) await new Promise((r) => setTimeout(r, plan.waitMs));
+    return answer(plan);
+  };
+  const plan = (...more: Plan[]): void => void plans.push(...more);
   return {
+    take, plan, sent: () => sent,
     async outbound(request: Request): Promise<Response> {
       const url = new URL(request.url);
       if (url.host === "control.test") {
-        if (url.pathname === "/plan") { plans.push(...((await request.json()) as Plan[])); return json({}); }
+        if (url.pathname === "/plan") { plan(...((await request.json()) as Plan[])); return json({}); }
         if (url.pathname === "/sent") return json({ sent, given });
         plans.length = 0; sent = []; given = 0;
         return json({});
       }
       if (url.origin !== UPSTREAM) return new Response(`outbound request refused in tests: ${url.host}`, { status: 599 });
-      const headers: Record<string, string> = {};
-      request.headers.forEach((v, k) => { headers[k] = v; });
-      sent.push({ url: request.url, headers, body: (await request.json()) as Record<string, unknown> });
-      const plan = plans.shift() ?? {};
-      if (plan.waitMs !== undefined) await new Promise((r) => setTimeout(r, plan.waitMs));
-      return answer(plan);
+      return take(request);
     },
   };
 }

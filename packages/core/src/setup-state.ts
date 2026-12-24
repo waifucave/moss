@@ -12,7 +12,7 @@
 import { SESSIONS_METHODS, type SetupState } from "@waifucave/moss-protocol";
 import { ContractError } from "./contracts/common";
 import { isLocalModel } from "./local-model/address";
-import { effectiveDefault, hasProviderOf, settledDefault, setupMissing, type DefaultAnswer, type ProvidersRead, type Recommendation } from "./default-model";
+import { aloneDefault, effectiveDefault, hasProviderOf, settledDefault, setupMissing, type DefaultAnswer, type ProvidersRead, type Recommendation } from "./default-model";
 import { handler, type MethodHandler } from "./rpc/handler";
 import type { CredentialPresence } from "./runtime-sdk/host/selection/runtime-selection";
 import type { PluginAuth } from "./runtime-sdk/plugin-auth";
@@ -148,7 +148,7 @@ export class SetupService {
     const providers = [...this.#present].sort();
     const recommended: Record<string, Recommendation> = {};
     for (const p of providers) {
-      const r = this.deps.recommend(p);
+      const r = this.deps.recommend(p) ?? (providers.length === 1 ? aloneDefault(p) : undefined);
       if (r !== undefined) recommended[p] = r;
     }
     const missing = setupMissing(this.#present, answer);
