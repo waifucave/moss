@@ -12,6 +12,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildGallery } from "../gallery/build";
+import { BRINGS, COPY_WOULD_HAVE_COME_MS } from "../gallery/polish-checks.mjs";
+import { TAB_FLOAT_DELAY_MS } from "../client/TabPill";
 import { families, panelSheets } from "../gallery/icon-sheet";
 import { sealedTextOf } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { mossIconNames } from "../../../../../packages/plugin-sdk/src/ui/icons";
@@ -126,6 +128,10 @@ async function draw(part: Part): Promise<void> {
       if (i === 600) throw new Error(`not all pressed: ${pressed().join(", ")}`);
       await new Promise((r) => setTimeout(r, 25));
     }
+    // What a story shows can come after its page is quiet (a request that ends without its note): its subject is waited for. One that never comes is
+    // said by its own row.
+    const missing = () => [...root!.querySelectorAll("[data-story][data-subject]")].some((el) => ([] as string[]).concat(JSON.parse(el.getAttribute("data-subject")!)).some((sel) => el.querySelector(sel) === null));
+    for (let i = 0; i < 600 && missing(); i++) await new Promise((r) => setTimeout(r, 25));
     // Each screen's spots resolve through its layer, as in the app: a moment for every nested spot to answer.
     for (let i = 0; i < 60; i++) await new Promise((r) => setTimeout(r, 10));
   } finally {
@@ -195,6 +201,13 @@ function everyStory(part: Part): void {
     for (const el of root!.querySelectorAll("[data-story][data-subject]")) for (const sel of ([] as string[]).concat(JSON.parse(el.getAttribute("data-subject")!))) expect([el.getAttribute("data-story"), sel, el.querySelector(sel) !== null]).toEqual([el.getAttribute("data-story"), sel, true]);
   });
 
+  test("every story the pointer rests on names something the picture knows to wait for", () => {
+    for (const el of root!.querySelectorAll("[data-story] [data-act]")) {
+      const act = JSON.parse(el.getAttribute("data-act")!) as { kind: string; target: string };
+      if (act.kind === "hover") expect([act.target, BRINGS.filter(([of]) => of.test(act.target)).length]).toEqual([act.target, 1]);
+    }
+  });
+
   if (windows.length === 0) return;
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
@@ -247,6 +260,10 @@ function everyStory(part: Part): void {
 }
 
 describe("the gallery", () => {
+  test("waits longer for a tab's copy that must not come than the copy takes", () => {
+    expect(COPY_WOULD_HAVE_COME_MS).toBeGreaterThan(TAB_FLOAT_DELAY_MS);
+  });
+
   test("builds a page, a script and a stylesheet", () => {
     const html = readFileSync(join(outdir, "index.html"), "utf8");
     expect(html).toContain('<script src="main.js" defer></script>');

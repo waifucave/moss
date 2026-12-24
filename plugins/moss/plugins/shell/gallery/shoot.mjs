@@ -1422,7 +1422,9 @@ if (bars.length > 0) {
     await real.addStyleTag({ content: "body[data-one-window] [data-story]:not([data-shown]) { display: none !important; }" });
     // The bar is read bare, over its whole length: what stands in it covers what lies beneath, and the rim of a tab's small round mark is smoothed a
     // little differently from one drawing to the next (four pixels, up to 24 of 255, hundreds of pixels from the line), which says nothing about the bar.
-    await real.addStyleTag({ content: ".cl-window__bar * { visibility: hidden !important; }" });
+    // The line that says a request waits lies over the bar while a window is over the window (over-waits.css): it is no part of the bar either, and the
+    // same smoothing of its dot's rim was once read as the bar letting 24 through (12-24, settings-waits-1440).
+    await real.addStyleTag({ content: ".cl-window__bar *, .cl-over-waits, .cl-over-waits * { visibility: hidden !important; }" });
     // Every photograph paints the whole view, in software, and only the bar's 45 px are read: a lower view shows the same bar with room to spare round
     // it (the windows keep their own sizes) and paints a third of it. At the full 1100 the pass took four to six of a leg's 18 minutes.
     await real.setViewportSize({ width: 1600, height: 360 });
