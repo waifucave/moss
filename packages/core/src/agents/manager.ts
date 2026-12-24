@@ -39,7 +39,7 @@ import type { DurableSessionHost } from "../sessions/durable-host";
 import { keptContext, windowOf } from "../sessions/context-kept";
 import { HarnessGroup } from "./bridge/group";
 import { PANEL, panelCall, type PanelShow } from "./bridge/panel";
-import { SESSIONS, STARTED_AT_ONCE, sessionsCall, type SessionBegin, type SessionStart, type SessionsCall } from "./bridge/sessions";
+import { REPORTS, SESSIONS, STARTED_AT_ONCE, sessionsCall, type SessionBegin, type SessionStart, type SessionsCall } from "./bridge/sessions";
 import { TERMINAL, terminalCall } from "./bridge/terminal";
 import type { AgentTerminals } from "../computers/agent-terminals";
 import type { TerminalTabs } from "../computers/terminal-tabs";
@@ -1132,7 +1132,7 @@ export class AgentManager {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: backend.id, root: req.root,
       ...(project ? { project } : {}),
       ...(lead ? { startedBy: { kind: "session" as const, session: lead.id } } : {}),
-      ...(req.by === undefined ? {} : { startedBy: { kind: "session" as const, session: req.by.session } }),
+      ...(req.by === undefined ? {} : { startedBy: { kind: "session" as const, session: req.by.session }, reports: true as const }),
       ...(req.caller.kind === "routine" ? { startedBy: { kind: "routine" as const, routine: req.caller.routine } } : {}),
       ...(bot === undefined ? {} : { bot }), ...(parent === undefined ? {} : { parent }),
       ...(req.title === undefined ? {} : { title: req.title }),
@@ -1231,7 +1231,7 @@ export class AgentManager {
     const spec: SessionSpec = {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: req.backend, root: req.root, ...who,
       ...(lead?.project ? { project: lead.project, startedBy: { kind: "session" as const, session: lead.id } } : {}),
-      ...(req.by === undefined ? {} : { startedBy: { kind: "session" as const, session: req.by.session } }),
+      ...(req.by === undefined ? {} : { startedBy: { kind: "session" as const, session: req.by.session }, reports: true as const }),
       ...(req.title === undefined ? {} : { title: req.title }),
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
       ...(startLevel === undefined ? {} : { level: startLevel }),
@@ -3285,8 +3285,10 @@ export class AgentManager {
                   if (!v.allowed) return { refused: v.message };
                   const { session } = await this.#o.sessionStart!(start, { session: e.id, atMost: this.#levelOf(e) });
                   // The task is this session's own message, never the person's.
-                  const said = await this.#send(e.id, task, session).then(() => undefined, (err: unknown) => (err instanceof Error ? err.message : String(err)));
-                  return { session, ...(said === undefined ? {} : { unsaid: said }) };
+                  const said = await this.#send(e.id, `${task}\n\n${REPORTS}`, session).then(() => undefined, (err: unknown) => (err instanceof Error ? err.message : String(err)));
+                  // (A MOSS there from before this starts it as the person's, and tells nobody.)
+                  const silent = this.#o.host.get(session)?.startedBy?.kind !== "session";
+                  return { session, ...(silent ? { silent: true as const } : {}), ...(said === undefined ? {} : { unsaid: said }) };
                 },
               }),
             })

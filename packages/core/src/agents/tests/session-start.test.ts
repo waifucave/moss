@@ -48,7 +48,7 @@ describe("a session an agent starts", () => {
     const j = at("ask", "safe");
     const answer = j.start();
     const card = (await j.card)!;
-    expect(card.say?.ask).toBe("A coding agent wants to start a session on Laptop");
+    expect(card.say?.ask).toBe("This coding session wants to start another session on Laptop");
     expect(card.fields.detail).toMatchObject({ code: TASK, language: "text" });
     expect(card.fields.host).toMatchObject({ code: "home/Laptop/shop" });
     expect(card.fields.source).toMatchObject({ rows: [{ label: "Agent", value: "codex" }, { label: "Model", value: "gpt-6" }] });

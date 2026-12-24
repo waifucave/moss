@@ -194,6 +194,11 @@ describe("the question", () => {
     expect(ask(c, "Alpha")).toBe("Allow Alpha to run this on Delta?");
     expect(ask({ ...c, bot: undefined, kind: "agent-permission" })).toBe("Allow this coding session to run this on Delta?");
   });
+  test("another session a coding session starts: who asks and where, then the task as it is written", () => {
+    const c = { ...card("mcp__moss__Sessions", {}, { title: text("Start a session"), what: text("It works by itself at this session's level or below, and shows in your list."), detail: { type: "code", code: "Write the tests.\nLeave the rest.", language: "text" } }), bot: undefined, session: "agent_1", say: say("This coding session wants to start another session on Delta") };
+    expect(ask(c)).toStartWith("Allow this coding session to start another session on Delta?");
+    expect(summarize(c, undefined, HOME)!.preview).toMatchObject({ kind: "lines", lines: ["Write the tests.", "Leave the rest."], hidden: 0, mono: false });
+  });
   test("a title the engine doesn't count as said stays in sight", () => {
     const c = { ...card("Write", { content: "x" }, { title: text("Save files") }), say: say("Alpha wants to change files on Delta", []) };
     expect(ask(c, "Alpha")).toBe("Allow Alpha to write a file on Delta? Save files");

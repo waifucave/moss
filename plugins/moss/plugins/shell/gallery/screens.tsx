@@ -321,7 +321,8 @@ const code = (panels: string[], items: readonly ConversationItem[] = CODE_ITEMS)
 const agentTerminal = (open: boolean): ScreenConfig => {
   const own = code(open ? ["files"] : [], [...CODE_ITEMS, { id: "opened", kind: "tool", at: at(0, 15, 34), call: { callId: "opened", name: "mcp__moss_0123456789abcdef__Terminal", status: "succeeded", output: "tab_1_a is open beside the conversation, running.", opened: { title: "Sign in", tab: "tab_1_a" } } } as ConversationItem,
     bot(at(0, 15, 35), "It asks how you want to sign in. Answer it in the terminal; I go on once it says you are in.")]);
-  return { ...own, world: { ...own.world, sessionExtras: { "session-panels": { terminals: [{ id: "tab_1_a", title: "Sign in", running: true }], shows: { n: 1, what: "terminal", tab: "tab_1_a" } } } } };
+  // (It stands beside the files, with its sign, until its line in the conversation is pressed.)
+  return { ...own, ...(open ? { opens: [".cl-conv-tools[data-kind=terminal] button"] } : {}), world: { ...own.world, sessionExtras: { "session-panels": { terminals: [{ id: "tab_1_a", title: "Sign in", running: true }], shows: { n: 1, what: "terminal", tab: "tab_1_a" } } } } };
 };
 export function CodeConversation({ items }: { items: ConversationItem[] }) {
   return <Screen config={code([], items)} backdrop />;
@@ -655,7 +656,7 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "look-account", title: "The person's menu", notes: "1512 × 950. The row at the sidebar's foot was pressed: settings, usage, the language, help, the devices and the keys.", config: { ...code([]), act: { kind: "press", target: ".cl-sidebar__account" } } },
   { id: "look-changes-files", title: "The changed files as a list", notes: "1512 × 950. The list in the changes' head was pressed: every file with its counts; a pick opens it and brings it into sight.", config: { ...code(["diff"]), act: { kind: "press", target: ".cl-panel__head-own .cl-diff-tool" } } },
   { id: "look-changes-menu", title: "A changed file's menu", notes: "1512 × 950. From its row's three dots: open it, copy its path.", config: { ...code(["diff"]), act: { kind: "press", target: ".cl-diff-file__row .cl-diff-with > button" } } },
-  { id: "look-agent-terminal", title: "A terminal the agent opened", notes: "1512 × 950. Its line in the conversation leads to the tab, which carries the agent's name for it; the program there asks the person, who types the answer. The box keeps the focus.", config: agentTerminal(true) },
+  { id: "look-agent-terminal", title: "A terminal the agent opened", notes: "1512 × 950. Its line in the conversation was pressed: the tab beside the files came to the front. It carries the agent's name for it; the program there asks the person, who types the answer. The box keeps the focus.", config: agentTerminal(true) },
   { id: "look-agent-terminal-closed", title: "The panel closed, something of the agent's in it", notes: "1512 × 950. The panel stays closed: its button wears a small dot until the person opens it.", config: agentTerminal(false) },
   { id: "look-proposed", title: "A session the agent proposes, and one it started", notes: "1512 × 950. The proposed one waits in the conversation with its whole task and where it would work; the person starts it or sets it aside, and the agent has gone on. Over it, one an agent started: a row that opens it.", config: code([], [...CODE_ITEMS,
     { id: "began", kind: "proposal", at: at(0, 15, 33), proposal: "p1", state: "started", title: "Tests for the checkout", task: "Write the tests for the checkout.", session: "session-tests" },

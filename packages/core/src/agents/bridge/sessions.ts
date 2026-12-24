@@ -20,7 +20,7 @@ const PROPOSED_MAX = 20_000;
 /** What a card shows whole. */
 const TASK_MAX = 60_000;
 /** Said to the new session after its task. */
-const REPORTS = "(When you have finished, your last answer goes to the session that started you by itself; you need not send it.)";
+export const REPORTS = "(When you have finished, your last answer goes to the session that started you by itself; you need not send it.)";
 const LIST_MAX = 60;
 const PROPOSED_SHOWN = 5;
 const READ_MAX = 40;
@@ -90,8 +90,9 @@ export async function sessionsCall(raw: unknown, o: {
   readOnly: boolean;
   /** One of `SESSIONS_CALLS`, done as the person's own call. */
   ask(call: SessionsCall, params: Record<string, unknown>): Promise<unknown>;
-  /** Starts one with `task` as its first message. `unsaid`: it is there, and the task didn't reach it. Without it none is started here. */
-  begin?(p: SessionBegin, task: string): Promise<{ session: string; unsaid?: string } | { refused: string }>;
+  /** Starts one with `task` as its first message. `unsaid`: it is there, and the task didn't reach it. `silent`: its answer won't come back by itself.
+   *  Without it none is started here. */
+  begin?(p: SessionBegin, task: string): Promise<{ session: string; unsaid?: string; silent?: true } | { refused: string }>;
   /** Leaves a card for the person in the conversation. Without it none is proposed here. */
   propose?(p: SessionBegin, task: string): Promise<{ refused: string } | undefined>;
   /** What this session proposed, and what became of each. */
@@ -118,9 +119,10 @@ export async function sessionsCall(raw: unknown, o: {
         return refused !== undefined ? no(refused.refused) : yes("The card is in the conversation. The user decides; go on without waiting for it.");
       }
       if (o.begin === undefined) return no("Sessions can't be started here.");
-      const r = await o.begin(named, `${task}\n\n${REPORTS}`);
+      const r = await o.begin(named, task);
       if ("refused" in r) return no(r.refused);
       if (r.unsaid !== undefined) return no(`Session ${r.session} is there, but your task didn't reach it: ${r.unsaid.replace(/[.\s]+$/, "")}. Send it again with SendMessage.`);
+      if (r.silent === true) return yes(`Session ${r.session} works on it now, and the user sees it in their list. MOSS there is older, so its answer won't come to you by itself: read it later.`);
       return yes(`Session ${r.session} works on it now. The user sees it in their list. Its answer comes to you when it is done, so don't wait or ask; SendMessage reaches it meanwhile.`);
     }
     // (The person's coding sessions and chats: no bot's conversation, no agent a bot started, and a side chat goes with its session.)

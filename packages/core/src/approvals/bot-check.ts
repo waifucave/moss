@@ -860,8 +860,9 @@ export function botApprovalCheck(
       // (`host`: what the reviewer reads of where, beside the task.)
       req.fields.host = { type: "code", code: said(starts.folder) };
       req.fields.source = { type: "rows", rows: [{ label: "Agent", value: said(starts.agent) }, ...(starts.model === undefined ? [] : [{ label: "Model", value: said(starts.model) }])] };
-      req.words = { ...req.words, act: "start a session", labels: { ...req.words?.labels, what: "Good to know", detail: "What it is asked to do", host: "Folder", source: "Works with" }, said: ["title"] };
-      startsOn(req, /^home\/([^/]+)/.exec(starts.folder)?.[1], ctx, opts.levelOf);
+      const on = /^home\/([^/]+)/.exec(starts.folder)?.[1];
+      req.words = { ...req.words, ask: `This coding session wants to start another session${on === undefined ? "" : ` on ${said(on)}`}`, labels: { ...req.words?.labels, what: "Good to know", detail: "What it is asked to do", host: "Folder", source: "Works with" }, said: ["title"] };
+      startsOn(req, on, ctx, opts.levelOf);
       req.options = [{ id: "approve", kind: "approve", label: "Approve" }, { id: "deny", kind: "deny", label: "Deny" }];
       delete req.ruleKey;
     }

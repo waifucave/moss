@@ -1,7 +1,7 @@
 // A terminal a coding session's agent opens, in MOSS Code's real window: the panel stays closed and its button wears a sign, the
 // person's box keeps the focus, the quiet line in the conversation leads to the tab, the person answers the program there with their own
 // keys, and the agent reads what came out. Then a page the agent puts beside the conversation, in the built-in browser. Then one outside the sandbox where the session asks: the card has the exact line, and a no
-// runs nothing.
+// runs nothing. Last, a session the agent proposes: its card stays in the conversation, and Start begins it, once, in the person's list.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { picture } from "./code-voice-step";
@@ -11,6 +11,7 @@ export const AGENT_TERMINAL_STEP = "a terminal a coding session's agent opened: 
 
 const ASK = "ACCEPTANCE-TAG-COLOUR";
 const TITLE = "Colour";
+const PROPOSED = "Tests for the checkout";
 /** Asks one thing, says it back, then goes on, as a dev server does. */
 const PROGRAM = process.platform === "win32"
   ? "Write-Output 'Which colour?'; $c = [Console]::In.ReadLine(); Write-Output \"painted it $c\"; Start-Sleep -Seconds 120"
@@ -23,7 +24,7 @@ interface Seen { id: string; status?: string; terminals?: Tab[] }
 export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
   const { cdp, rpc } = ctx;
   const done: string[] = [];
-  let session: string | undefined, site: ReturnType<typeof Bun.serve> | undefined;
+  let session: string | undefined, proposed: string | undefined, site: ReturnType<typeof Bun.serve> | undefined;
   const view = async (): Promise<Seen> => (await rpc.request<{ session: Seen }>("session.get", { id: session })).session;
   /** What each document of the window answers to `js`, those that answer nothing left out. */
   const seen = async (js: string): Promise<{ doc: string; says: string }[]> => (await Promise.all((await treeDocs(cdp)).map(async (d) => ({ doc: d.session, says: String((await cdp.evaluate(d.session, js).catch(() => undefined)) ?? "") })))).filter((x) => x.says !== "" && x.says !== "false");
@@ -140,11 +141,27 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
     await idle();
     if ((await view()).terminals?.length !== 1) fail("a refused terminal was opened");
     done.push("outside the sandbox the card had the exact line, and a no opened nothing");
+
+    await say(`ACCEPTANCE-CALL Sessions ${JSON.stringify({ do: "propose", title: PROPOSED, task: "Write the tests for the checkout.\nLeave the rest as it is." })}`);
+    await there("the proposed session's card", ".cl-conv-proposal");
+    await idle();
+    await picture(ctx, "agent-proposal");
+    const children = async () => (await rpc.request<{ sessions: { id: string; title?: string }[] }>("session.list", { kinds: ["coding"] })).sessions.filter((s) => s.title === PROPOSED);
+    if ((await children()).length > 0) fail("the proposed session began by itself");
+    await press("Start on the card", ".cl-conv-proposal button", "=Start");
+    proposed = (await until("the session it became", 60_000, async () => (await children())[0])).id;
+    await there("the row where the card was", ".cl-conv-started");
+    await there("its row in the person's list", `[data-session=${JSON.stringify(proposed)}]`);
+    if ((await seen("document.querySelector('.cl-conv-proposal') !== null")).length > 0) fail("the card stayed after the session began");
+    if ((await children()).length !== 1) fail(`${(await children()).length} sessions began`);
+    await picture(ctx, "agent-proposal-started");
+    done.push("a session it proposed waited as a card, and Start began it once, with its row in the conversation and in the list");
     return done.join("; ");
   } catch (err) {
     return fail(`${err instanceof Error ? err.message : String(err)} (passed before it: ${done.join("; ") || "nothing"})`);
   } finally {
     void site?.stop(true);
+    if (proposed !== undefined) await rpc.request("session.delete", { id: proposed, confirm: true }).catch(() => undefined);
     if (session !== undefined) await rpc.request("session.delete", { id: session, confirm: true }).catch(() => undefined);
     await toSessionTab(ctx).catch(() => undefined);
   }

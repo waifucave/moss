@@ -69,16 +69,17 @@ test("rename, pin, group, archive, bring back, model: the call the person's wind
   expect(await done({ do: "model", session: "this", effort: "high" })).toEqual([["session.setModel", { id: "s_me", model: "opus", effort: "high" }]]);
 });
 
-test("start: the whole task with what becomes of its answer, and what was named; none at read only, with no task or one too long; the no and a task that didn't arrive are said", async () => {
+test("start: the whole task, and what was named; none at read only, with no task or one too long; the no and a task that didn't arrive are said", async () => {
   const begun: [SessionBegin, string][] = [];
   const start = (input: object, answer: Awaited<ReturnType<NonNullable<Parameters<typeof sessionsCall>[1]["begin"]>>> = { session: "s_new" }, readOnly = false) =>
     sessionsCall({ do: "start", ...input }, { self: "s_me", readOnly, ask: async () => { throw new Error("not asked"); }, begin: async (p, task) => { begun.push([p, task]); return answer; } });
   const ok = await start({ task: " Write the tests. ", folder: "home/Laptop/app", worktree: true, title: "Tests\nfor it", model: "opus" });
-  expect(begun.splice(0)).toEqual([[{ folder: "home/Laptop/app", model: "opus", title: "Tests for it", worktree: true }, expect.stringMatching(/^Write the tests\.\n\n\(When you have finished/)]]);
+  expect(begun.splice(0)).toEqual([[{ folder: "home/Laptop/app", model: "opus", title: "Tests for it", worktree: true }, "Write the tests."]]);
   expect([ok.isError, ok.text]).toEqual([false, expect.stringContaining("Session s_new works on it now")]);
   for (const [input, readOnly] of [[{ task: "x" }, true], [{ task: " " }, false], [{ task: "x".repeat(200_000) }, false]] as const) expect((await start(input, undefined, readOnly)).isError).toBe(true);
   expect(begun).toEqual([]);
   expect(await start({ task: "x" }, { refused: "Declined." })).toEqual({ isError: true, text: "Declined." });
+  expect((await start({ task: "x" }, { session: "s_new", silent: true })).text).toContain("won't come to you by itself");
   expect((await start({ task: "x" }, { session: "s_new", unsaid: "Laptop is off." })).text).toContain("Session s_new is there, but your task didn't reach it: Laptop is off.");
 });
 

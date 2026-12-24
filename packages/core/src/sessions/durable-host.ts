@@ -263,6 +263,8 @@ export interface SessionMeta {
   /** Who started it (§9.5), set at the start and never changed; a meta from before revision 20 has none, and reads as
    *  its kind, bot, parent and routine say (`derivedStarter`). */
   startedBy?: SessionStarter;
+  /** What comes of its turns that the person didn't start is told to the session that started it (`SessionSpec.reports`). */
+  reports?: true;
   /** The bots whose own conversation or side thread has delivered a message to this session, in the order they first did (§9.5
    *  "Who may reach whom": a session reaches a bot only after that bot has messaged it first). Set by the host as such a delivery
    *  is accepted, for the session's life: it outlasts the bot's side thread that wrote and a restart, and goes with the session (an
@@ -313,7 +315,7 @@ const PIN_TEXT = 160;
 
 export interface SessionHanding { to: string; move: string; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
 /** What of a session's settings goes with it when it is handed over; the rest is its computer's own. */
-export const HANDED_META = ["project", "title", "titleBy", "pinned", "label", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "chat", "pluginsOff", "workBranches", "linkedPrs", "tasksClearedAt", "startedBy", "branchOf", "wroteBy", "moved"] as const;
+export const HANDED_META = ["project", "title", "titleBy", "pinned", "label", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "chat", "pluginsOff", "workBranches", "linkedPrs", "tasksClearedAt", "startedBy", "reports", "branchOf", "wroteBy", "moved"] as const;
 export type HandedMeta = Partial<Pick<SessionMeta, (typeof HANDED_META)[number]>>;
 /** What the computers that have a handed-over session tell each other of it (`kept-there.ts`); `settings` only from its keeper. */
 export interface ToldSession {
@@ -1234,6 +1236,7 @@ export class DurableSessionHost implements SessionHost {
     if (spec.project) meta.project = { ...spec.project };
     // Who started it is the engine's, set once here: the opener's word, or what its kind, bot and parent say.
     meta.startedBy = spec.startedBy ?? derivedStarter(meta);
+    if (spec.reports === true) meta.reports = true;
     // How its calls pick their computer is recorded here, at its first open, and only here: a later open of the same session
     // (a restart, a takeover) never changes it, so a session from before the field stays by-folder.
     if (spec.shellMode !== undefined) meta.shellMode = spec.shellMode;
@@ -1804,9 +1807,12 @@ export class DurableSessionHost implements SessionHost {
     // The graph let it go when it ended: it joins again, so its starter waits for it as for any child.
     this.graph.forget(id);
     this.#graphAdd(s);
-    if (s.meta.project?.id === id) {
-      for (const member of this.#sessions.values()) if (member.meta.project?.id === id && member !== s) this.#settleOwed(member);
-    }
+    this.#settleTo(id);
+  }
+
+  /** A session is open again, here or where it is kept: what waited for it goes to it. */
+  #settleTo(id: string): void {
+    for (const s of this.#sessions.values()) if (s.meta.id !== id && [...s.owed.values()].some((o) => o.to === id)) this.#settleOwed(s);
   }
 
   /** Whether a message to this stopped session would start it again (ListAgents says "resumable"). */
@@ -2753,6 +2759,7 @@ export class DurableSessionHost implements SessionHost {
     else if (!isEnded(hosted.view.status) && hosted.meta.kept !== undefined && hosted.meta.ended !== undefined) this.#writeMeta(hosted, { ended: undefined });
     if (isEnded(hosted.view.status) && this.graph.has(hosted.meta.id)) this.graph.ended(hosted.meta.id);
     this.#emitView(hosted);
+    if (!isEnded(hosted.view.status)) this.#settleTo(hosted.meta.id);
   }
 
   // -- a session handed to another computer (agents/moves.ts) ------------------------------------------------------------
@@ -2789,6 +2796,7 @@ export class DurableSessionHost implements SessionHost {
       this.#writeMeta(s, { root, backend, model, effort, level, awake, project, kept: { by: from, move: view.id, listed }, computer: from });
     }
     this.#emitView(s);
+    if (!isEnded(view.status)) this.#settleTo(view.id);
   }
 
   /** The whole conversation of a listed one has come: a copy like any other from now on. */
@@ -2949,7 +2957,7 @@ export class DurableSessionHost implements SessionHost {
     const apart = o.upTo !== undefined || o.side === true;
     if (apart) {
       // A new session of the person's own: not its project's member, and nothing of what was done with the first one since.
-      for (const k of ["project", "archived", "archivedWhy", "organizedAt", "tasksClearedAt", "wroteBy", "linkedPrs"] as const) delete rest[k];
+      for (const k of ["project", "reports", "archived", "archivedWhy", "organizedAt", "tasksClearedAt", "wroteBy", "linkedPrs"] as const) delete rest[k];
       Object.assign(rest, { startedAt: at, startedBy: { kind: "user" } });
     }
     if (o.root !== undefined) { rest.root = o.root; delete rest.workBranches; }
@@ -3664,11 +3672,11 @@ export class DurableSessionHost implements SessionHost {
       let failed = false;
       for (const [id, owed] of [...s.owed]) {
         if (this.#closed) break;
-        // A stopped lead waits for an explicit message. Its members stay live and keep
+        // A stopped lead waits for an explicit message, as does a session that started this one. Its members stay live and keep
         // their original delivery ids on disk, including across restart, until it resumes.
         const lead = this.#sessions.get(owed.to);
-        if (s.meta.project?.id === owed.to && lead?.meta.project?.id === owed.to &&
-          (lead.stopping || lead.view.status === "stopped")) continue;
+        if (lead !== undefined && (s.meta.project !== undefined ? s.meta.project.id === owed.to && lead.meta.project?.id === owed.to : s.meta.reports === true) &&
+          (lead.stopping || this.#viewOf(lead).status === "stopped")) continue;
         if (owed.input.from === "notice" && id.startsWith(`${ENGINE_DELIVERY_PREFIX}approval:`) &&
             !this.#approvals?.pending?.().some((c) => c.session === s.meta.id)) {
           this.#owedDone(s, id, "approval no longer pending");
@@ -4368,7 +4376,7 @@ function reportsTurns(meta: SessionMeta, origin: TurnOrigin | undefined): boolea
   if (meta.kind === "agent") return true;
   if (meta.kind !== "coding") return false;
   if (meta.project !== undefined) return meta.project.id !== meta.id;
-  return meta.startedBy?.kind === "session" && origin !== undefined && origin !== "user";
+  return meta.reports === true && origin !== undefined && origin !== "user";
 }
 
 function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number, failure?: SessionFailure): SessionView {

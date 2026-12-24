@@ -248,6 +248,18 @@ test("a coding session's agent starts another: it works under this one at no hig
   const there = await w.events(child.id);
   expect(there.filter((e) => e.type === "user_message")).toEqual([]);
   expect(there.find((e) => e.type === "session_message")).toMatchObject({ fromSession: id, text: expect.stringMatching(/^count-the-lamps\n/) });
+  // At a level that asks: one card with the whole task and the folder, and a no starts nothing.
+  await app!.request("session.setLevel", { id, level: "ask" });
+  const many = (await list()).length;
+  w.api.answer("one-more-please", { call: tool, input: { do: "start", task: "count-the-chairs" } }, { say: "As you wish." });
+  await w.ask(id, "one-more-please");
+  const asked = async () => ((await app!.request("card.list", {})).cards as { id: string; session?: string; say?: { ask: string }; fields: Record<string, { code?: string }> }[]).find((c) => c.session === id);
+  await w.until("the card", async () => (await asked()) !== undefined);
+  const question = (await asked())!;
+  expect([question.say?.ask, question.fields["detail"]?.code, question.fields["host"]?.code]).toEqual(["This coding session wants to start another session on Studio", "count-the-chairs", "home/Studio/work"]);
+  await app!.request("session.interrupt", { id });
+  await w.until("the turn's end", async () => (await view(id)).status === "idle");
+  expect([await asked(), (await list()).length]).toEqual([undefined, many]);
   // One it proposes instead waits in the conversation for the person, and starts as their own.
   w.api.answer("propose-the-rest", { call: tool, input: { do: "propose", title: "Shelves", task: "count-the-shelves", folder: join(w.work, "lamps") } }, { say: "Your choice." });
   w.api.answer("count-the-shelves", ...Array.from({ length: 4 }, () => ({ say: "Two shelves." })));
