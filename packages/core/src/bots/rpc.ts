@@ -412,6 +412,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionHistory.name]: handler(M.sessionHistory, async ({ id, before, limit }, ctx) => {
       // A bot listed from its record while its conversation's copy is on the way: nothing to show yet.
       if (bots.awaitingConversation(id) && host.get(id) === undefined) return { events: [], hasMore: false };
+      if (ctx.caller.kind === "user") await there.whole(id);
       const v = view(id);
       const opts = { kind: v.kind, sealed: sealed(ctx), pictures: ctx.caller.kind === "user" && ctx.caller.client === "app" && isLocal(ctx.caller) };
       // Back from `before` until the page holds `limit` events: records with no event (status changes) don't count; what

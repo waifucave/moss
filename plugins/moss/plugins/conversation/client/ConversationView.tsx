@@ -139,6 +139,8 @@ export interface ConversationViewProps extends ConversationActions {
   pinned?: ReadonlySet<number>;
   /** The environment the session runs on (`MessageContext.environment`). */
   environment?: string;
+  /** It is only listed here: its conversation is with that environment, which couldn't be reached. */
+  notHere?: boolean;
   /** A message to go to, by its event's number, once it is among the items; `ask` tells one asking from the next. */
   goTo?: { seq: number; ask: number };
   /** Later items exist beyond what the host has handed over (a transcript read from its start, as the archive's is):
@@ -775,7 +777,7 @@ export function ConversationView(props: ConversationViewProps) {
             </button>
           )}
           {props.opening !== undefined && loaded && !hasEarlier && props.opening()}
-          {units.length === 0 && loaded && props.opening === undefined && <div className="cl-conv__empty">{S.empty(bot.name)}</div>}
+          {units.length === 0 && loaded && props.opening === undefined && <div className="cl-conv__empty">{props.notHere === true && props.environment !== undefined ? S.notHere(props.environment) : S.empty(bot.name)}</div>}
           {units.map((unit, i) =>
             unit.type === "day" ? (i === 0 && (unit.label === S.today || (props.opening !== undefined && !hasEarlier)) ? null : (
               <div key={unit.key} className="cl-conv-day" role="separator" aria-label={unit.label}>

@@ -8,12 +8,14 @@
 // * **Told**: the keeper's settings reach the others as they change and when a link comes up. Name, pin and archive are changed on
 //   whichever computer the person is at, reachable or not, and go both ways: each with its time, the last change wins.
 import { z } from "zod";
-import { SESSIONS_METHODS, SessionId, type UserMessageInput } from "@waifucave/moss-protocol";
+import { SESSIONS_METHODS, SessionId, SessionView, type UserMessageInput } from "@waifucave/moss-protocol";
 import { CONTRACT_ERROR_CODES, ContractError, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
 import { MethodError, type MethodHandler } from "../rpc/handler";
 import { composerModes, type ComposerOffersDeps } from "./composer-offers";
-import type { DurableSessionHost, ToldSession } from "./durable-host";
+import type { DurableSessionHost, HandedMeta, ToldSession } from "./durable-host";
 import { besideCall, isBesideCall, type Besides } from "../agents/beside";
+import { Meta as HandedMetaShape } from "../agents/hand-over";
+import { OlderPlace } from "../agents/places";
 import { putThere, type PutFile } from "../agents/sent-files";
 import type { StageImageMediaType } from "../agent/stage-image";
 import type { UserInput } from "../contracts/session-host";
@@ -48,6 +50,8 @@ export interface KeptThereOptions {
   settled?(id: string): Promise<void>;
   /** The person opened a session (`SessionMoves.opened`). */
   opened?(id: string): void;
+  /** Brings the conversation of a session that is only listed here from `computer`, which keeps it (`SessionRecordSync.fetch`). */
+  fetch?(computer: string, id: string): Promise<void>;
 }
 
 /** This side: which environment keeps a session, and what the person does with it, done there. */
@@ -65,6 +69,23 @@ export class KeptThere {
 
   async settled(id: string): Promise<void> { await this.o.settled?.(id); }
   opened(id: string): void { this.o.opened?.(id); }
+
+  /** Before the person reads a session: a conversation that is only listed here comes first. Its environment away, what is here is read. */
+  async whole(id: string): Promise<void> {
+    const computer = this.o.fetch !== undefined && this.o.host.get(id)?.listed === true ? this.keeper(id) : undefined;
+    if (computer === undefined) return;
+    try { await this.o.fetch!(computer, id); this.#wanted.delete(id); } catch { this.#wanted.add(id); }
+  }
+  /** Opened while their environment was away. */
+  readonly #wanted = new Set<string>();
+
+  /** A link to `computer` is up: what was opened meanwhile comes now, and whoever has it open sees it come. */
+  up(computer: string): void {
+    for (const id of [...this.#wanted]) {
+      if (this.o.host.get(id)?.listed !== true) this.#wanted.delete(id);
+      else if (this.keeper(id)?.toLowerCase() === computer.toLowerCase()) void this.whole(id);
+    }
+  }
 
   async #ask(computer: string, call: ThereCall, params: Record<string, unknown>): Promise<unknown> {
     if (this.o.ask === undefined) throw new ContractError("refused", `This environment has no way to ask ${computer}.`);
@@ -143,6 +164,80 @@ const Told = z.object({
 /** Sessions told in one call. */
 const TOLD_MAX = 100;
 export const ToldSessions = z.object({ sessions: z.array(Told).max(TOLD_MAX) });
+
+/** Sessions listed in one call, and how many ids one environment names as all it keeps. */
+const OFFER_MAX = 50, ALL_MAX = 20_000;
+export const Offered = z.object({
+  sessions: z.array(z.object({ view: SessionView, meta: HandedMetaShape })).max(OFFER_MAX),
+  /** With the last of them after a link came up: every session this environment keeps. What another lists of it beside these is gone. */
+  all: z.array(SessionId).max(ALL_MAX).optional(),
+});
+/** Changes of the same moment go in one call. */
+const OFFER_SOON_MS = 300;
+
+/** The list: every coding session this environment keeps is listed on the person's others under it, older ones and archived ones too, and
+ *  what they keep is listed here. The conversation isn't in it: that comes when the session is first opened. A bot's agents' sessions stay
+ *  where their bot is. */
+export class SessionLists {
+  readonly #said = new Map<string, string>();
+  readonly #due = new Set<string>();
+  /** Environments whose MOSS knows no such list: asked again at their next link. */
+  readonly #older = new Set<string>();
+  readonly #off: Unsubscribe;
+  #soon: ReturnType<typeof setTimeout> | undefined;
+  #closed = false;
+
+  constructor(private readonly o: {
+    host: Pick<DurableSessionHost, "get" | "list" | "watch" | "keptHere" | "toList" | "listAs" | "listNoMore">;
+    up(): readonly string[]; offer(computer: string, p: z.input<typeof Offered>): Promise<unknown>;
+    /** The person deleted it here: it isn't listed again. */ deleted?(id: string): boolean;
+    log?(line: string): void; soonMs?: number;
+  }) {
+    this.#off = o.host.watch((v) => {
+      if (this.#closed || !this.#mine(v)) return;
+      const { updatedAt, ...rest } = v;
+      const now = JSON.stringify([rest, Math.floor(updatedAt / 60_000)]);
+      if (this.#said.get(v.id) === now) return;
+      this.#said.set(v.id, now);
+      this.#due.add(v.id);
+      this.#soon ??= setTimeout(() => { this.#soon = undefined; const ids = [...this.#due]; this.#due.clear(); for (const c of o.up()) if (!this.#older.has(c.toLowerCase())) void this.#send(c, ids); }, o.soonMs ?? OFFER_SOON_MS);
+    });
+  }
+
+  #mine(v: SessionView): boolean { return v.kind === "coding" && v.bot === undefined && this.o.host.keptHere(v.id); }
+
+  /** A link to `computer` is up: it is told of all this environment keeps, and lets go of what isn't here any more. */
+  up(computer: string): Promise<void> {
+    this.#older.delete(computer.toLowerCase());
+    return this.#send(computer, this.o.host.list().filter((v) => this.#mine(v)).map((v) => v.id), true);
+  }
+
+  async #send(computer: string, ids: readonly string[], all = false): Promise<void> {
+    const known = ids.filter((id) => { const v = this.o.host.get(id); return v !== undefined && this.#mine(v); });
+    for (let i = 0; !this.#closed && (i < known.length || (all && i === 0)); i += OFFER_MAX) {
+      const last = i + OFFER_MAX >= known.length;
+      try { await this.o.offer(computer, { sessions: known.slice(i, i + OFFER_MAX).map((id) => this.o.host.toList(id)), ...(all && last && known.length <= ALL_MAX ? { all: known } : {}) }); } catch (err) {
+        if (err instanceof OlderPlace) this.#older.add(computer.toLowerCase());
+        // (Away: its next link brings all of it.)
+        this.o.log?.(`sessions: ${computer} doesn't list this environment's sessions yet: ${err instanceof Error ? err.message : String(err)}`);
+        return;
+      }
+    }
+  }
+
+  /** What `computer` keeps, as it says. */
+  hear(computer: string, raw: unknown): { ok: true } {
+    const { sessions, all } = Offered.parse(raw);
+    for (const { view, meta } of sessions) {
+      if (view.kind !== "coding" || view.bot !== undefined || view.computer.toLowerCase() !== computer.toLowerCase() || this.o.deleted?.(view.id) === true) continue;
+      this.o.host.listAs(view, meta as HandedMeta, computer);
+    }
+    if (all !== undefined) this.o.host.listNoMore(computer, new Set(all));
+    return { ok: true };
+  }
+
+  close(): void { this.#closed = true; clearTimeout(this.#soon); this.#off(); }
+}
 
 type ToldHost = Pick<DurableSessionHost, "list" | "watch" | "handed" | "keptHere" | "told" | "hearTold">;
 

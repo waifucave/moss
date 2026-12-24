@@ -19,6 +19,8 @@ export const S = {
   startingSession: "Starting a session",
   needsYou: "Needs you",
   empty: (bot: string) => `This is the start of your conversation with ${bot}.`,
+  /** A session of another environment that is only listed here: that one can't be reached now. */
+  notHere: (environment: string) => `This conversation is on ${environment}, which can't be reached now. It shows here once ${environment} is back.`,
   showEarlier: "Show earlier messages",
   earlierFailed: "Earlier messages couldn't be loaded.",
   showLater: "Show later messages",
