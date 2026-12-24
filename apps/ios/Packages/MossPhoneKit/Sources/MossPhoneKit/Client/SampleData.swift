@@ -442,6 +442,16 @@ public enum SampleData {
                     options: [CardOption(id: "setup", kind: .approve, label: "Set up access"), CardOption(id: "builtin", kind: .approve, label: "Use MOSS's browser"),
                               CardOption(id: "no", kind: .deny, label: "Not now", more: true)]),
     ]
+    /// Connecting the person's own apps on a Mac, and a service with a sign-in (`registry/ok-cards.ts`' `connectCard`).
+    static func connectCard(_ n: Int, _ name: String, row: String, note: String) -> Card {
+        browserCard(n, ask: "Connect \(name)?", note: note, row: "connector:" + row,
+                    options: [CardOption(id: "approve", kind: .approve, label: "Connect"), CardOption(id: "deny", kind: .deny, label: "Not now")])
+    }
+    public static let connectCards = [
+        connectCard(7, "Apple Calendar", row: "apple-calendar", note: "Looks up, adds and changes your appointments, in every account your Mac has: Google, Outlook, iCloud. macOS asks next on Beta: choose Allow Full Access for MOSS Connect."),
+        connectCard(8, "iMessage history", row: "imessage-history", note: "Reads the messages kept on your Mac. System Settings opens next on Beta, at Full Disk Access: switch on MOSS Connect there. That switch reaches further than messages, to all your files; MOSS Connect reads the messages alone."),
+        connectCard(9, "Linear", row: "linear", note: "Finds, writes and updates your Linear issues, projects and comments. You sign in at Linear next."),
+    ]
     /// One row of OpenSky's list in Settings.
     static func accessEntry(_ app: String, _ title: String, _ answer: String, _ at: Int64) -> SettingsEntry {
         SettingsEntry(id: "opensky:" + app, section: "opensky", title: title, kind: "choice",

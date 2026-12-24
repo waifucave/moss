@@ -58,6 +58,9 @@ public actor FakeEngineClient: EngineClient {
         /// run commands, the mouse and keyboard).
         case appAccess
         case appAccessAll
+        /// What a bot proposes to connect: one in its conversation, and all of them.
+        case connect
+        case connectAll
         /// Paired; Alpha asks for the person's own browser, or can't use it: refused, or macOS's permissions missing.
         case browserAsks, browserRefused, browserPermissions
         /// Paired; a card of a kind, fields, shapes and an answer this phone has never heard of, at the foot of Alpha's conversation.
@@ -380,6 +383,8 @@ public actor FakeEngineClient: EngineClient {
         case .startAgentModel:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentModelCard]
+        case .connect, .connectAll:
+            cardList = scenario == .connect ? [SampleData.connectCards[0]] : SampleData.connectCards
         case .appAccess, .appAccessAll:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = scenario == .appAccess ? [SampleData.accessCards[0]] : SampleData.accessCards
