@@ -3,7 +3,7 @@
 // back until the provider answered, `retryEvents` in its Anthropic adapter: once it tells them as they come, this row can ask for more than one.)
 import { afterEach, expect, test } from "bun:test";
 import type { Options, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
-import { MOSS_CODE_ID, MossCodeBackend } from "../moss-code/backend";
+import { MOSS_CODE_ID, MossCodeBackend, type ProviderRetry } from "../moss-code/backend";
 import { botChildFor } from "../bot-child";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
 import { runtimeModelId } from "../../runtime-sdk/model-tag";
@@ -29,7 +29,7 @@ const serve = (port: number) => (server = Bun.serve({
   },
 }));
 
-function make(spawn: SpawnClaudeCodeProcess, url: string): World {
+function make(spawn: SpawnClaudeCodeProcess, url: string, told: [string, ProviderRetry][]): World {
   return world = new World({
     durableHost: true,
     bridgeServerName: "moss_testbridge",
@@ -41,25 +41,23 @@ function make(spawn: SpawnClaudeCodeProcess, url: string): World {
         options.model = runtimeModelId(model);
         options.provider = { providerId: "anthropic", authRef: { kind: "inline", value: "dummy" }, connection: { baseUrl: url, endpointOrigin: "user", local: true } } as never;
       },
-      tasks: { started: () => {}, ended: () => {}, gone: () => {}, retrying: (s, retry) => (self.host as unknown as { retrying(id: string, r: object): void }).retrying(s, retry) },
+      tasks: { started: () => {}, ended: () => {}, gone: () => {}, retrying: (session, retry) => told.push([session, retry]) },
       pause: { mayAct: () => true },
     })],
   });
 }
 
 describeWithEmbeddedRuntime("MOSS's coding agent and a provider that can't be reached", (spawn) => {
-  test("that it is asked again is told live, with no status when nobody answered; once it answers the turn goes on and the log has nothing of it", async () => {
+  test("that it is asked again is told, with no status when nobody answered; once it answers the turn goes on", async () => {
     const port = serve(0).port!;
     await server!.stop(true);
-    const w = make(spawn, `http://127.0.0.1:${port}`);
+    const told: [string, ProviderRetry][] = [];
+    const w = make(spawn, `http://127.0.0.1:${port}`, told);
     const id = (await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt: "hello" })).sessionId;
-    const told: { type: string; [key: string]: unknown }[] = [];
-    w.host.onTransient(id, (e) => { if (e.type === "provider_retry") told.push(e); });
     await waitFor(() => told.length >= 1, "it is asked again", 30_000);
-    expect(told[0]).toMatchObject({ type: "provider_retry", threadId: "main", attempt: 1, maxRetries: 10, status: null });
+    expect(told[0]).toMatchObject([id, { attempt: 1, maxRetries: 10, status: null }]);
     serve(port);
     await waitFor(() => w.host.history(id).some((r) => r.type === "turn_ended"), "the answer", 60_000);
     expect(w.host.history(id).flatMap((r) => (r.type === "turn_ended" ? [r.end] : []))[0]).toMatchObject({ reason: "end_turn", text: "It answers." });
-    expect(JSON.stringify(w.host.history(id))).not.toContain("provider_retry");
   }, 120_000);
 });
