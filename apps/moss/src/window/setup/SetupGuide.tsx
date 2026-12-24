@@ -52,7 +52,7 @@ const WORDS = {
 /** One plain line when the default model's provider is signed out (a key removed, a sign-in that lapsed), in the model's and
  *  the provider's own names (any provider: the catalog's row for the tag, else the tag's parts). With `onSignIn`, a button that
  *  takes the person to where they sign in (the guide's provider step). */
-export function SignedOutLine(props: { tag: string; notRunning?: boolean; onSignIn?: () => void }) {
+export function SignedOutLine(props: { tag: string; notRunning?: boolean; /** The local model's files are still to come. */ localNotHere?: string; onSignIn?: () => void }) {
   const [names, setNames] = useState<{ model: string; provider: string } | undefined>(undefined);
   useEffect(() => {
     let live = true;
@@ -62,6 +62,7 @@ export function SignedOutLine(props: { tag: string; notRunning?: boolean; onSign
     }, () => live && setNames({ model: props.tag, provider: providerOf(props.tag) ?? props.tag }));
     return () => { live = false; };
   }, [props.tag]);
+  if (props.localNotHere !== undefined && providerOf(props.tag) === "local") return <p className="setup__signed-out" role="status" data-setup-local-coming>{props.localNotHere}</p>;
   if (names === undefined) return null;
   return (
     <p className="setup__signed-out" role="status" data-setup-signed-out={props.tag}>
@@ -187,7 +188,7 @@ function Providers(props: { onBack(): void; setup: SetupRow | undefined; reaskMs
         else load();
       }}>{setup.signedOutWhy === "not-running" ? "Check again" : "Repair sign-in"}</button>}
       <p>Eligible keys and supported sign-ins sync to paired environments.</p>
-      {setup?.signedOut !== undefined ? <SignedOutLine tag={setup.signedOut} notRunning={setup.signedOutWhy === "not-running"} /> : null}
+      {setup?.signedOut !== undefined ? <SignedOutLine tag={setup.signedOut} notRunning={setup.signedOutWhy === "not-running"} {...(setup.localNotHere !== undefined ? { localNotHere: setup.localNotHere } : {})} /> : null}
       {rows === undefined || rows === "waiting" ? <p className="muted">{WORDS.loading}</p> : rows.length === 0 ? <p className="muted">{WORDS.none}</p> :
         <ProviderChoices rows={rows.map(r => ({ ...r, id: r.pluginId }))} added={r => added(r, setup)} repair={repair}
           renderRow={(p, alone) => <Provider key={p.id} row={p} setup={setup} onCheck={load}

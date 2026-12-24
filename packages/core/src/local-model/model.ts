@@ -31,6 +31,8 @@ export const MOSS_LOCAL_MODEL = {
   minTotalMemoryBytes: 6 * GIB,
   minFreeMemoryBytes: 2 * GIB,
 };
+/** What its licence leaves out, said to the person where the model is set. */
+export const LOCAL_MODEL_LIMIT = "Its licence doesn't cover commercial use by companies with a yearly revenue of 10 million US dollars or more.";
 export type LocalModelFacts = Omit<typeof MOSS_LOCAL_MODEL, "vision"> & { vision?: (typeof MOSS_LOCAL_MODEL)["vision"] };
 
 /** Where the maker keeps a file of the model: what our release is made from. */

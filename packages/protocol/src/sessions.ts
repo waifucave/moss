@@ -690,6 +690,9 @@ export const SetupState = z.object({
   /** The model MOSS runs itself on this environment, while it is on and the computer can run it: it answers when nothing is
    *  set up, and when there is no connection. Its being here never makes `ready` true: the person hasn't added a provider. */
   localModel: z.object({ model: utf16(200, 1), name: utf16(200, 1) }).optional(),
+  /** While `localModel` would be there but its files aren't on this environment yet (2026-12-24: they are downloaded after the first start): where they
+   *  stand, in a sentence for the person. */
+  localNotHere: utf16(500, 1).optional(),
   /** The person skipped the guide: it doesn't open by itself again (it stays reachable from Settings). */
   dismissed: z.boolean(),
 });

@@ -194,6 +194,8 @@ export interface SetupRow {
   local?: Record<string, number>;
   /** The model MOSS runs itself, where this environment has it: it answers while nothing is set up. */
   localModel?: { model: string; name: string };
+  /** While its files aren't on this environment yet: where they stand, in the engine's sentence. */
+  localNotHere?: string;
   dismissed: boolean;
 }
 

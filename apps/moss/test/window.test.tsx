@@ -1163,6 +1163,23 @@ describe("the setup guide (2026-11-20)", () => {
     r.unmount();
   });
 
+  test("while the local model's files are still to come the guide promises nothing, and the conversation says where they stand and offers a provider", async () => {
+    const where = "The local model isn't on this environment yet: MOSS is downloading it.";
+    const coming = { ...NOT_SET, localNotHere: where };
+    const guide = await withGuide(view({ setup: coming }), { setupProviders: async () => [{ pluginId: "moss/model-anthropic", name: "Anthropic", auth: [{ index: 0, method: "api-key", state: "signed-out" }] }] });
+    expect(guide.container.querySelector("[data-setup-ready]")!.textContent).toBe("Add one provider to go on.");
+    expect(guide.container.ownerDocument.querySelector("[data-setup=skip]")!.textContent).toBe("Skip for now");
+    guide.unmount();
+    const r = await withGuide(view({ setup: { ...coming, dismissed: true } }), {});
+    const note = r.container.querySelector(".messages [data-setup-recovery]")!;
+    expect(note.textContent!.replace(/\s+/g, " ").trim()).toBe(`I need a model to reply. Choose a provider ${where}`);
+    r.unmount();
+    // Picked on purpose, and its files gone since: said as that, never as signed out.
+    const picked = await withGuide(view({ setup: { ...coming, missing: ["default-provider"], signedOut: "local/small", signedOutWhy: "not-running", dismissed: true } }), {});
+    expect(picked.container.querySelector("[data-signed-out-banner]")!.textContent).toBe(where);
+    picked.unmount();
+  });
+
   test("the terms come before a provider's way in", async () => {
     const r = await withGuide(view({ setup: NOT_SET }), {
       setupProviders: async () => [{ pluginId: "moss/model-anthropic", name: "Anthropic", terms: { text: "Be kind." }, auth: [{ index: 0, method: "api-key", state: "signed-out" }] }],

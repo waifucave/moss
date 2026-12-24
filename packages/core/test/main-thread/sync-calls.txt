@@ -1100,9 +1100,10 @@ local-model/reading.ts | rmSync | 1 | the local model's own folder under MOSS's 
 local-model/service.ts | mkdirSync | 2 | MOSS's own run folder, made once before the engine starts
 local-model/service.ts | writeFileSync | 1 | one small file in MOSS's own run folder, written once
 local-model/where.ts | cpSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
-local-model/where.ts | existsSync | 1 | the path of an installed app, from the app's own record; never a live folder
-local-model/where.ts | readFileSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
-local-model/where.ts | renameSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
+local-model/where.ts | existsSync | 3 | the path of an installed app, from the app's own record; never a live folder
+local-model/where.ts | mkdirSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
+local-model/where.ts | readFileSync | 2 | only in `engine install`, a program of its own that ends with it; never in the running engine
+local-model/where.ts | renameSync | 2 | only in `engine install`, a program of its own that ends with it; never in the running engine
 local-model/where.ts | rmSync | 2 | only in `engine install`, a program of its own that ends with it; never in the running engine
 local-model/where.ts | statSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
 lock.ts | closeSync | 2 | NOT YET JUDGED (LS)
