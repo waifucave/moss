@@ -41,6 +41,7 @@ import { listMemory, readMemory } from "./memory";
 import { botPaths } from "./paths";
 import { StagedImages } from "./staged-images";
 import { join } from "node:path";
+import { namedBy } from "../sessions/library/index";
 import { FileStager, refusedKind, sentRootOf, stageTargetOf, type StageLimits, type StageTarget } from "./staged-files";
 import { refuseWhileUpdating, type UpdateGateLike } from "./update-gate";
 import type { BotService } from "./service";
@@ -224,6 +225,20 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
   const answerKept = async (id: string): Promise<void> => {
     await new Promise<void>((r) => setTimeout(r, 0));
     if (!(await host.settled(id))) throw new ContractError("failed", "Your answer couldn't be saved on this environment. Check its disk, then restart MOSS there.");
+  };
+  /** Where a file is on this disk, got from where it lies first; `near`: only when no other environment has to be asked. */
+  const placeOf = async (d: NamedFilesDeps, session: string, name: Named, near: boolean): Promise<{ path?: string; why?: string }> => {
+    const f = await findFile(d, session, name);
+    if (f === undefined) return { why: "The file isn't there any more." };
+    if ("path" in f) return { path: f.path };
+    if (near && ("computer" in f || "on" in f.kept)) return {};
+    return { path: await fetchFile(d, session, name, f) };
+  };
+  /** What a phone reads of a bot is of one in its list (`bot.list`), and only while it is paired. */
+  const seenByPhone = (ctx: MethodContext, bot: string): void => {
+    if (ctx.caller.kind !== "user" || !isPhoneCaller(ctx.caller)) return;
+    requirePairedPhone(ctx.caller, deps.phoneMay, "read a bot's memory");
+    if (!bots.has(bot)) throw new ContractError("not_found", `no bot ${bot}`);
   };
   /** A bot's conversation is only reachable while its bot is installed. */
   const reachable = (id: string): SessionView => {
@@ -846,13 +861,20 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       try {
         if ("path" in file) {
           if (!bots.botsRunHere().includes(bot)) throw new ContractError("refused", "Open the file where this bot runs.");
-          const { place } = await botHome(deps.home, bot, file.path, session, check, "place");
+          const { place } = await botHome(deps.home, bot, file.path, session, check, action === "reveal" ? "folder" : "place");
           if (!opens) return { path: place };
+          if (action === "reveal") { await (replyDoorDeps().open ?? osOpen)(place, true); return {}; }
           // One that would run when it is opened is shown in its folder, as a path in a tool's row is.
           const head = Buffer.alloc(16), h = await open(place, "r");
           try { await h.read(head, 0, 16, 0); } finally { await h.close(); }
-          await (replyDoorDeps().open ?? osOpen)(place, action === "reveal" || refusedKind(place, head) !== undefined);
+          await (replyDoorDeps().open ?? osOpen)(place, refusedKind(place, head) !== undefined);
           return {};
+        }
+        if ("library" in file) {
+          const named = namedBy(file.library), d = namedDeps(true);
+          if (named === undefined) throw new ContractError("not_found", "no such file");
+          if (opens) { const r = await openNamed(d, named.session, named.name, action); return r.why !== undefined ? { why: r.why } : r.exists === false ? { why: `${r.name} isn't there any more.` } : {}; }
+          return placeOf(d, named.session, named.name, action === "near");
         }
         const { seq, n } = file, kept = isKept(session, seq, n);
         if (opens) {
@@ -860,11 +882,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
           return r.why !== undefined ? { why: r.why } : r.exists === false ? { why: `${r.name} isn't there any more.` } : {};
         }
         if (kept) {
-          const d = namedDeps(true), f = await findFile(d, session, { seq, n });
-          if (f === undefined) return { why: "The file isn't there any more." };
-          if ("path" in f) return { path: f.path };
-          if (action === "near" && ("computer" in f || "on" in f.kept)) return {};
-          return { path: await fetchFile(d, session, { seq, n }, f) };
+          return placeOf(namedDeps(true), session, { seq, n }, action === "near");
         }
         const entry = listedFile(replyDoorDeps(), session, seq, n);
         if (entry === undefined) throw new ContractError("not_found", "no file is listed there");
@@ -877,13 +895,15 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       }
     }),
 
-    [M.memoryList.name]: handler(M.memoryList, async ({ bot }): Promise<{ entries: MemoryEntry[] }> => {
+    // (A phone reads those of the bots it sees; what a bot remembers is changed at a computer.)
+    [M.memoryList.name]: handler(M.memoryList, async ({ bot }, ctx): Promise<{ entries: MemoryEntry[] }> => {
+      seenByPhone(ctx, bot);
       const dir = botPaths(deps.home, bot).memory;
       if (!bots.has(bot) && !existsSync(dir)) throw new ContractError("not_found", `no bot ${bot}`);
       return { entries: listMemory(dir) };
     }),
 
-    [M.memoryRead.name]: handler(M.memoryRead, async ({ bot, path }) => ({ text: readMemory(botPaths(deps.home, bot).memory, path) })),
+    [M.memoryRead.name]: handler(M.memoryRead, async ({ bot, path }, ctx) => { seenByPhone(ctx, bot); return { text: readMemory(botPaths(deps.home, bot).memory, path) }; }),
   };
 }
 

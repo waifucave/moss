@@ -90,7 +90,7 @@ const server = Bun.serve<{ ends: (() => void)[] }>({
     open(page) {
       pages.add(page);
       tell([page], { hello: Object.keys(bridge) });
-      for (const name of ["onView", "onMessage", "onConversationReset", "onHanded", "onCardHeight"]) {
+      for (const name of ["onView", "onMessage", "onConversationReset", "onHanded", "onCardHeight", "onPictureFrame"]) {
         page.data.ends.push(bridge[name]!((...args: unknown[]) => tell([page], { event: name, args })) as () => void);
       }
     },
