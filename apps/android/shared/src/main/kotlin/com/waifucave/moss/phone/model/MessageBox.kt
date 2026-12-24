@@ -127,9 +127,11 @@ enum class BoxHint(val words: String) {
         /** The context is called full from here on (the desktop's `FULL`). */
         const val FULL = 0.9
 
-        fun can(box: MessageBox?, commands: List<SlashCommand>, running: Boolean): List<BoxHint> {
+        fun can(box: MessageBox?, commands: List<SlashCommand>, running: Boolean, chat: Boolean = false): List<BoxHint> {
             if (box == null) return emptyList()
             val has = commands.map { it.name }.toSet()
+            // A chat's box says only that it is nearly full (the desktop's rule).
+            if (chat) return listOfNotNull(Compact.takeIf { !running && (box.used ?: 0.0) >= FULL && "compact" in has })
             return if (running) listOfNotNull(if (box.joins) Queue else QueueOnly, Btw.takeIf { "btw" in has })
             else listOfNotNull(Compact.takeIf { (box.used ?: 0.0) >= FULL && "compact" in has }, Commands, Diff.takeIf { "diff" in has })
         }

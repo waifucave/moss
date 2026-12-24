@@ -475,8 +475,8 @@ fun ConversationScreen(
                     }
                         .then(if (bot == null) Modifier.fadingEdges(list, top = headerHeight, bottom = composerH) else Modifier).testTag("conversation-list"),
                     contentPadding = PaddingValues(start = side, end = side, top = headerHeight + 8.dp, bottom = composerH + 16.dp),
-                    // A short conversation starts at the top (as on the iPhone); a long one opens at its end by the scroll below.
-                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top),
+                    // A short conversation stands at the foot, above the box (as on the iPhone); a long one opens at its end by the scroll below.
+                    verticalArrangement = Arrangement.spacedBy(4.dp, if (startsAtTop) Alignment.Top else Alignment.Bottom),
                 ) {
                     if (model.hasEarlier) item("earlier") {
                         // Whoever asks for them reads further up, also where the button was in sight from the start: the end isn't followed then.
@@ -722,7 +722,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
         Box {
             RoundButton(MossIcon.More.vector, "Session actions") { menu = true }
             DropdownMenu(menu, { menu = false }) {
-                if (create != null) DropdownMenuItem({ Text("New session") }, leadingIcon = { Icon(MossIcon.Plus.vector, null) },
+                if (create != null) DropdownMenuItem({ Text(if (session.chat) "New chat" else "New session") }, leadingIcon = { Icon(MossIcon.Plus.vector, null) },
                     onClick = { menu = false; create() })
                 if (sessions != null) {
                     DropdownMenuItem({ Text(if (session.pinned) "Unpin" else "Pin") },
