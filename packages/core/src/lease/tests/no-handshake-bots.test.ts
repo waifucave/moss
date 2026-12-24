@@ -53,7 +53,7 @@ async function pair() {
     off.push(() => sync.close());
     mc.setHandBack((o) => b.bots.handBack(o));
     mc.setCanRun(() => true);
-    const side = { ...b, dev, mc, outbox, stop: async () => { for (const s of off.splice(0).reverse()) await s(); } };
+    const side = { ...b, name, dev, mc, outbox, stop: async () => { for (const s of off.splice(0).reverse()) await s(); } };
     stops.push(side.stop);
     return side;
   };
@@ -74,7 +74,7 @@ const said = (s: Side): string[] => projectRecords(s.host.history("b_alpha"), { 
 /** The person makes one of them the main one, and it runs the bots. */
 const makeMain = async (to: Side, from?: Side) => {
   await to.mc.coordinator.chooseSelf();
-  await waitFor(`${to.host.computer} to run the bots`, () => runs(to) && (from === undefined || !runs(from)));
+  await waitFor(`${to.name} to run the bots`, () => runs(to) && (from === undefined || !runs(from)));
 };
 /** Laptop has run the bots twice since it started, Studio once: Laptop's own count is ahead of Studio's. */
 async function uneven() {
