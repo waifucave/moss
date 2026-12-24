@@ -13,6 +13,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { usedUpText } from "../../../packages/core/src/allowance-wait";
 import { WAITING_TEXT } from "../../../packages/core/src/local-model/offline";
 import { startFakeEngine } from "../test/fake-engine/engine";
 import { README_QUESTION } from "../test/fake-engine/fixtures";
@@ -69,16 +70,18 @@ const meals = [
   ].join("\n"),
 ];
 // MOSS_RENDER_SCENES=site-setup-: the website's pictures of the setup guide, with the providers MOSS really has and Anthropic added.
-const site = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("site-");
+// MOSS_RENDER_SCENES=cloud-: MOSS Cloud in the same guide, in Settings, and in a chat once the day is used up.
+const cloud = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("cloud-");
+const site = cloud || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("site-");
 const readme = site || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("readme-");
-const guidePlugins = !site ? [] : readdirSync(join(import.meta.dir, "../../../plugins/moss/plugins")).filter((d) => d.startsWith("model-")).map((d) => {
-  const m = JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins/moss/plugins", d, "moss.json"), "utf8")) as { name: string; contributes: { models: { name?: string; provider: string; auth?: { method: string }[] }[] } };
+const guidePlugins = !site ? [] : readdirSync(join(import.meta.dir, "../../../plugins/moss/plugins")).filter((d) => d.startsWith("model-") && (cloud || d !== "model-moss-cloud")).map((d) => {
+  const m = JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins/moss/plugins", d, "moss.json"), "utf8")) as { name: string; contributes: { models: { name?: string; provider: string; auth?: { method: string; help?: string }[] }[] } };
   const e = m.contributes.models[0]!;
-  return { id: `moss/${d}`, name: e.name ?? m.name, provider: e.provider, auth: (e.auth ?? []).map((a) => a.method) };
+  return { id: `moss/${d}`, name: e.name ?? m.name, provider: e.provider, auth: (e.auth ?? []).map((a) => a.method), ...(e.auth?.[0]?.method === "core" && e.auth[0].help !== undefined ? { help: e.auth[0].help } : {}) };
 });
 const strip = process.env.MOSS_RENDER_SCENES?.startsWith("sidebar") === true;
 const engine = strip ? await startFakeEngine({ home, world: "strip", noCards: true, leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid }) : site
-  ? await startFakeEngine({ home, world: "readme", noCards: true, peerPid: () => pid, guide: { plugins: guidePlugins, added: "anthropic", model: "anthropic/claude-opus-5-6", effort: "medium" } })
+  ? await startFakeEngine({ home, world: "readme", noCards: true, peerPid: () => pid, guide: cloud ? { plugins: guidePlugins, added: "", model: "moss-cloud/claude-haiku-5-5", effort: "high" } : { plugins: guidePlugins, added: "anthropic", model: "anthropic/claude-opus-5-6", effort: "medium" } })
   : readme
   ? await startFakeEngine({ home, world: "readme", signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid,
     // Maple reads the grocery list. The spoken status includes the file name.
@@ -136,6 +139,11 @@ const cardSetWatch = setInterval(() => {
     cardSet = set;
     engine.setCardSet(set);
     if (set === "retention") engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "retention-1" });
+    if (set === "cloud-on") {
+      const at = Date.now();
+      engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "cloud-1" });
+      engine.say("juniper", { type: "continuity_warning", warning: "waiting_for_allowance", text: usedUpText({ name: "MOSS Cloud", now: at, until: Math.ceil(at / 86_400_000) * 86_400_000, local: true }) });
+    }
     if (set === "offline" && !offlineSaid) {
       offlineSaid = true;
       engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "offline-1" });

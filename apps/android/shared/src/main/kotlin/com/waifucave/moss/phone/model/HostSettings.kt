@@ -76,9 +76,9 @@ data class HostDevice(val id: String, val name: String, val kind: Kind = Kind.En
 data class SavedSecret(val name: String, val purpose: String, val lastUsed: Long? = null) {
     companion object { fun named(name: String) = Regex("[A-Za-z0-9._-]{1,96}").matches(name) }
 }
-/** One of a plugin's sign-ins that takes a key, and a provider that has none yet (`plugin.auth.list`). */
-data class KeySignIn(val index: Int, val secret: String?, val stored: Boolean)
-data class KeylessProvider(val plugin: String, val index: Int, val name: String) { val id get() = "$plugin#$index" }
+/** One of a plugin's sign-ins that takes a key, and a provider that has none yet (`plugin.auth.list`). `onComputer`: only a computer can do it (`core`: with the person's MOSS account). */
+data class KeySignIn(val index: Int, val secret: String?, val stored: Boolean, val onComputer: Boolean = false)
+data class KeylessProvider(val plugin: String, val index: Int, val name: String, val onComputer: Boolean = false) { val id get() = "$plugin#$index" }
 
 /** A read rule, handed back exactly, and the place it names (`~/Private`). */
 data class ReadRule(val rule: String, val place: String = placeOf(rule)) {
@@ -137,8 +137,8 @@ object HostCalls {
         SettingValue.Null -> JSONObject.NULL
     }))
     fun signIns(plugin: String) = HostRequest("plugin.auth.list", of("id" to plugin)) { o, visible ->
-        o.rows("auth").filter { it.text("method") == "api-key" && it.optInt("index", -1) in 0..31 }
-            .map { KeySignIn(it.getInt("index"), it.text("secret")?.let(visible), it.text("state") == "signed-in") }
+        o.rows("auth").filter { it.text("method") in setOf("api-key", "core") && it.optInt("index", -1) in 0..31 }
+            .map { KeySignIn(it.getInt("index"), it.text("secret")?.let(visible), it.text("state") == "signed-in", it.text("method") == "core") }
     }
 
     private fun JSONObject.routine(visible: (String) -> String): PhoneRoutine {

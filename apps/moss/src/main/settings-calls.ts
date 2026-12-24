@@ -21,6 +21,7 @@ export const SETTINGS_CALLS: Readonly<Record<string, "read" | "press">> = {
   "device.rename": "press",
   "main.set": "press",
   "library.space": "read",
+  "usage.plans": "read",
   "device.leave": "press",
   "device.addBack": "press",
   "reads.list": "read",

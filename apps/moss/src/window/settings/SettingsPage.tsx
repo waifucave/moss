@@ -6,7 +6,7 @@
 //
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
 import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
-import { addedLine, renewedNote, renewsLine } from "../../shared/key-origin-text";
+import { addedLine, renewedNote, renewsLine, todayLine } from "../../shared/key-origin-text";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { MenuSettings } from "../MenuPanel";
 import type { MenuPreferences } from "../../shared/view";
@@ -141,13 +141,22 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   useEffect(() => { if (section === "devices") readRelay(); }, [props.settingsRev, section === "devices"]);
   const account = useAccount(s?.account, load, props.accountWaitMs);
   const signIns = s === undefined || s.signIns === "waiting" ? undefined : s.signIns;
+  // What is left today of a provider reached with the person's account. Asked for apart: the engine may ask their own apps for their plans with it.
+  const [plans, setPlans] = useState<readonly { source: string; window: string; usedPercent: number; resetsAt?: number; note?: string }[]>([]);
+  const byAccount = section === "keys" && signIns?.some((r) => r.method === "core" && r.state === "signed-in") === true;
+  useEffect(() => {
+    if (!byAccount || call === undefined) return;
+    let live = true;
+    void call("usage.plans", {}).then((r) => { if (live) setPlans((r as { readings: typeof plans }).readings); }, () => undefined);
+    return () => { live = false; };
+  }, [byAccount, call]);
   const keys: KeyRow[] | undefined = signIns?.map((r) => {
     const connected = r.state === "signed-in";
     return {
       id: `${r.pluginId}#${r.index}`, name: r.name, method: r.method, connected,
       status: r.account ?? (r.method === "api-key" ? "Key saved" : "Signed in"),
       ...(r.method === "core" && !connected ? { byAccount: { signedIn: r.account !== undefined, waiting: r.state === "refreshing", ...(r.reason !== undefined ? { why: r.reason } : {}) } } : {}),
-      lines: <KeyLines row={r} onChanged={load} />,
+      lines: r.method === "core" ? <TodayLine text={connected ? todayLine(plans.find((p) => r.pluginId.endsWith(`/model-${p.source}`) && p.window === "other@1440"), Date.now()) : undefined} /> : <KeyLines row={r} onChanged={load} />,
     };
   });
   const byId = (id: string) => signIns?.find((r) => `${r.pluginId}#${r.index}` === id);
@@ -341,6 +350,8 @@ export function useAccount(a: SettingsView["account"] | undefined, onChanged: ()
 }
 
 type SignIn = Exclude<SettingsView["signIns"], "waiting">[number];
+
+const TodayLine = (props: { text: string | undefined }) => (props.text === undefined ? null : <span className="cl-settings__detail" data-key-today>{props.text}</span>);
 
 /** A key's own lines under its row: which computer added it, and which renews it (with "Renew here instead" and "sign in here"). */
 function KeyLines(props: { row: SignIn; onChanged: () => void }) {

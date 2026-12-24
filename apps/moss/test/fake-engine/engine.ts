@@ -69,7 +69,7 @@ export interface FakeEngineOptions {
   /** What `release.bring` answers (default: `waiting`, or `switching` with `now`). */
   bring?: (p: { release: string; bundlePath: string; now?: boolean }) => "waiting" | "switching";
   /** The setup guide's world (the website's pictures of it): the model plugins the person can choose from, and the provider he added, whose default is chosen. */
-  guide?: { plugins: readonly { id: string; name: string; provider: string; auth: readonly string[] }[]; added: string; model: string; effort: string };
+  guide?: { plugins: readonly { id: string; name: string; provider: string; auth: readonly string[]; help?: string }[]; added: string; model: string; effort: string };
   /** What `models.list` lists instead of the fixture's models. */
   models?: readonly unknown[];
   /** A PNG for the live picture's frames; none: no picture. */
@@ -224,6 +224,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const notices: Record<string, boolean> = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
   let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off"; id?: string } } = {};
   let account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } } = { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
+  /** The MOSS Cloud pictures' state. */
+  let cloud: "cloud-out" | "cloud-off" | "cloud-on" | undefined;
   let signInAnswer: { url: string } | { refuse: string } = { url: "https://accounts.example.test/start" };
   /** How agents reach other environments (`computers.mode`): attached unless a test sets it by folder. */
   let attachMode: "attached" | "by-folder" = "attached";
@@ -404,11 +406,19 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     }
     if (!c.authed) throw new RpcError(-32002, "say hello first");
     // An app ahead of the engine: the release door and nothing else (the real engine's rule, RELEASE_DOOR_METHODS).
+    if (o.guide !== undefined && cloud !== undefined) {
+      const mine = params.id === "moss/model-moss-cloud", name = cloud === "cloud-out" ? {} : { account: "Sam" };
+      if (method === "setup.state") return cloud === "cloud-on" ? { ready: true, missing: [], providers: ["moss-cloud"], default: { model: o.guide.model, source: "chosen", effort: o.guide.effort }, dismissed: false } : { ready: false, missing: ["provider"], providers: [], dismissed: false };
+      if (method === "account.status") return cloud === "cloud-out" ? { signedIn: false } : account;
+      if (method === "plugin.auth.list" && mine) return { auth: [{ index: 0, method: "core", state: cloud === "cloud-on" ? "signed-in" : "signed-out", ...name }] };
+      if (method === "plugin.auth.signIn" && mine) return { state: "refreshing" };
+      if (method === "usage.plans") return { readings: [{ source: "moss-cloud", computer: "Studio", plan: "Free", window: "other@1440", usedPercent: 62, readAt: now, resetsAt: Math.ceil(now / 86_400_000) * 86_400_000 }] };
+    }
     if (o.guide !== undefined) {
       const own = o.guide.plugins.find((p) => p.id === params.id);
       if (method === "setup.state") return { ready: true, missing: [], providers: [o.guide.added], default: { model: o.guide.model, source: "chosen", effort: o.guide.effort }, dismissed: false };
       if (method === "point.list") return { points: [{ name: "models", occupants: o.guide.plugins.map((p) => ({ pluginId: p.id })) }] };
-      if (method === "plugin.get" && own !== undefined) return { plugin: { id: own.id, name: own.name, manifest: { contributes: { models: [{ name: own.name, provider: own.provider, auth: own.auth.map(() => ({})) }] } } } };
+      if (method === "plugin.get" && own !== undefined) return { plugin: { id: own.id, name: own.name, manifest: { contributes: { models: [{ name: own.name, provider: own.provider, auth: own.auth.map(() => (own.help === undefined ? {} : { help: own.help })) }] } } } };
       if (method === "plugin.auth.list" && own !== undefined) return { auth: own.auth.map((m, index) => ({ index, method: m, state: own.provider === o.guide!.added ? "signed-in" : "signed-out" })) };
     }
     if (c.ahead === true && !(RELEASE_DOOR_METHODS as readonly string[]).includes(method)) throw new RpcError(MOSS_ERR.RELEASE_REFUSED, `${method}: an app ahead of the engine has the release door only`);
@@ -672,7 +682,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "plugin.list":
         // Names as the real engine sends them: a plugin's `Text` may be a table of languages (the first as one, the rest
         // as plain strings), which the window must never draw as it is (it once took the whole window down).
-        return { plugins: [...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", source: "bundled", enabled: p.enabled && !disabled.has(p.id), state: disabled.has(p.id) ? "off" : "running", ...(p.id.startsWith("moss/model-") ? { labels: ["Model"] } : {}) })), ...(readme ? [] : [
+        return { plugins: [...(cloud === undefined ? [] : [{ id: "moss/model-moss-cloud", name: "MOSS Cloud", version: "1.0.0", source: "bundled", enabled: true, state: "running", labels: ["Model"] }]), ...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", source: "bundled", enabled: p.enabled && !disabled.has(p.id), state: disabled.has(p.id) ? "off" : "running", ...(p.id.startsWith("moss/model-") ? { labels: ["Model"] } : {}) })), ...(readme ? [] : [
           { id: "moss/web", name: "Web search and fetch", version: "1.0.0", source: "bundled", enabled: true, state: "running" }, { id: "weather-notes", name: "Weather notes", version: "1.0.0", source: "npm", enabled: !disabled.has("weather-notes"), state: disabled.has("weather-notes") ? "off" : "running" },
           { id: "moss/relay-cloudflare", name: "Cloudflare relay", version: "1.0.0", enabled: false, state: "off", reason: "not available in this build yet", source: "bundled", labels: ["Relay"] }])] };
       case "tool.permissions": {
@@ -958,7 +968,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     placements: () => router.list(),
     setActing: (acting) => { actingNow = acting; },
     setCardSet: (set) => {
-      const want = new Map((set === "offline" ? [noInternetCardAt(now)] : set === "retention" ? [retentionCardAt(now)] : set === "app" ? appCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start-model" ? [startModelCard(now)] : set === "edit-bot" ? [editBotCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
+      cloud = set === "cloud-out" || set === "cloud-off" || set === "cloud-on" ? set : undefined;
+      const want = new Map((cloud !== undefined ? [] : set === "offline" ? [noInternetCardAt(now)] : set === "retention" ? [retentionCardAt(now)] : set === "app" ? appCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start-model" ? [startModelCard(now)] : set === "edit-bot" ? [editBotCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
       // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
       for (const [base, id] of [...cardNow]) {
         if (want.has(base)) continue;

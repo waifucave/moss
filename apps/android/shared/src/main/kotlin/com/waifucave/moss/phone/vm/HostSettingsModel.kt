@@ -91,7 +91,7 @@ class HostSettingsModel(private val client: EngineClient, val app: PhoneApp) {
                 some.map { p ->
                     async {
                         val signIns = try { client.host(HostCalls.signIns(p.id)) } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
-                        signIns.filter { !it.stored }.map { s -> KeylessProvider(p.id, s.index, if (signIns.size > 1 && s.secret != null) "${p.name} · ${s.secret}" else p.name) }
+                        signIns.filter { !it.stored }.map { s -> KeylessProvider(p.id, s.index, if (signIns.size > 1 && s.secret != null) "${p.name} · ${s.secret}" else p.name, s.onComputer) }
                     }
                 }.awaitAll().flatten()
             }

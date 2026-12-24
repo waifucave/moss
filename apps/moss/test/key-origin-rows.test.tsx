@@ -3,7 +3,7 @@
 // row's own sign-in.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, describe, expect, test } from "bun:test";
-import { addedLine, relativeTime, renewsLine } from "../src/shared/key-origin-text";
+import { addedLine, relativeTime, renewsLine, todayLine } from "../src/shared/key-origin-text";
 
 GlobalRegistrator.register();
 afterAll(async () => { await GlobalRegistrator.unregister(); });
@@ -22,6 +22,37 @@ describe("key origin text", () => {
     expect(addedLine({ computer: "Studio", at: now - 2 * 86_400_000 }, now)).toBe("Added on Studio · 2 days ago");
     expect(addedLine(undefined, now)).toBeUndefined();
     expect(renewsLine({ computer: "Studio", self: true })).toBeUndefined();
+  });
+  test("what is left of a free provider's day, and when it is new", () => {
+    const at = new Date(2026, 11, 24, 20, 0).getTime(), resetsAt = new Date(2026, 11, 25, 1, 0).getTime();
+    expect(todayLine({ window: "other@1440", usedPercent: 62.4, resetsAt }, at)).toBe("38% of today is left; new at 01:00.");
+    expect(todayLine({ window: "other@1440", usedPercent: 100, resetsAt, note: "Today’s share is smaller because many people use MOSS Cloud." }, at)).toBe("Used up for today; new at 01:00. Today’s share is smaller because many people use MOSS Cloud.");
+    expect(todayLine({ window: "weekly", usedPercent: 5 }, at)).toBeUndefined();
+    expect(todayLine(undefined, at)).toBeUndefined();
+  });
+  test("a provider reached with the account: signed in to it, one press turns it on; else that press signs in too; a refusal is said in the engine's words", async () => {
+    const asked: unknown[] = [];
+    let answer: unknown = { state: "signed-in" };
+    (window as unknown as { moss: unknown }).moss = { signIn: async (...a: unknown[]) => { asked.push(["on", ...a]); return answer; }, accountSignIn: async (by: string) => { asked.push(["account", by]); return { ok: true }; } };
+    const row = { ...base, pluginId: "moss/model-moss-cloud", name: "MOSS Cloud", method: "core" as const, state: "signed-out", account: "ada@example.test" };
+    const r = render(h(SignInRow, { row, onChanged: () => {} }));
+    const use = r.container.querySelector<HTMLButtonElement>("[data-account-use]")!;
+    expect(use.textContent).toBe("Use MOSS Cloud");
+    await act(async () => { use.click(); });
+    expect(asked).toEqual([["on", "moss/model-moss-cloud", 0]]);
+    answer = { ok: false, why: "MOSS Cloud isn't open to this account yet." };
+    await act(async () => { use.click(); });
+    expect(r.container.querySelector('[role="status"]')?.textContent).toBe("MOSS Cloud isn't open to this account yet.");
+    cleanup();
+    asked.length = 0;
+    answer = { state: "refreshing" };
+    const { account: _signedOut, ...out } = row;
+    const s = render(h(SignInRow, { row: out, onChanged: () => {} }));
+    await act(async () => { s.container.querySelector<HTMLButtonElement>('[data-account-use="discord"]')!.click(); });
+    expect(asked).toEqual([["on", "moss/model-moss-cloud", 0], ["account", "discord"]]);
+    expect(s.container.querySelector('[role="status"]')?.textContent).toBe("Finish signing in in your browser.");
+    cleanup();
+    delete (window as unknown as { moss?: unknown }).moss;
   });
   test("a row with nothing from elsewhere shows no origin line", () => {
     const r = render(h(SignInRow, { row: base, onChanged: () => {} }));
