@@ -3097,19 +3097,9 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         async () => `plugin.get: ${JSON.stringify(await rpc.request("plugin.get", { id }).catch((e: unknown) => String(e))).slice(0, 600)}`);
     };
     try {
-      // The code session's tab, where the composer's action parts are drawn.
       await escape();
-      const at = await until("the code session in the sidebar", 20_000, async () => {
-        for (const d of await treeDocs(cdp)) {
-          const c = await cdp.centerOf(d.session, SESSION_ROWS).catch(() => undefined);
-          if (c !== undefined) return { session: d.session, c };
-        }
-        return undefined;
-      }, () => dumpFrames(cdp));
-      await cdp.click(at.session, at.c.x, at.c.y);
-      await sleep(600);
-      // Both are installed while Settings is open with something typed in it: the window is loaded anew for their parts, and only once
-      // Settings is closed.
+      // Both are installed while Settings is open with something typed in it, over the session the window shows (a card that waits in
+      // it would keep Settings shut): the window is loaded anew for their parts, and only once Settings is closed.
       await clickIn("the Settings button", "button[aria-label=Settings]", undefined);
       await clickIn("the Settings window's Plugins section", "button.cl-settings__section", "Plugins");
       await clickIn("Settings' search", ".cl-settings__nav .cl-settings__search-input", undefined);
@@ -3125,6 +3115,17 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       if (ctx.appLog().slice(before).includes("loads again to frame a layer")) fail("the window was loaded anew while Settings was open");
       said.push("two plugins with parts of their own were installed while Settings was open: it stayed on its page with what was typed");
       await escape();
+      await until("the window loaded anew once Settings was closed", 20_000, async () => (ctx.appLog().slice(before).includes("loads again to frame a layer") && (await inTree<boolean>(cdp, "(window.__accStays !== true && !!document.querySelector('.cl-window')) || undefined")) !== undefined ? true : undefined), () => dumpFrames(cdp));
+      // The code session's tab, where the composer's action parts are drawn.
+      const at = await until("the code session in the sidebar", 20_000, async () => {
+        for (const d of await treeDocs(cdp)) {
+          const c = await cdp.centerOf(d.session, SESSION_ROWS).catch(() => undefined);
+          if (c !== undefined) return { session: d.session, c };
+        }
+        return undefined;
+      }, () => dumpFrames(cdp));
+      await cdp.click(at.session, at.c.x, at.c.y);
+      await sleep(600);
       for (const [id, kind] of [[MIC_IDS.holder, "composer"], [MIC_IDS.holder, "background"]] as const) {
         const a = await finished(id, kind, "answered");
         if (a["data-state"] !== "done") fail(`${id}'s ${kind} part couldn't ask: ${a["data-error"]}`);
