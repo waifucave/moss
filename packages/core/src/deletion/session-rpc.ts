@@ -6,7 +6,10 @@ import { ContractError } from "../contracts/common";
 import { handler, type CardOpener, type MethodHandler } from "../devices/rpc";
 import { byThePerson } from "./person";
 import { tombstoneConversation, tombstoneSessions } from "./tombstones";
-import { journalSessionDeletion, removeSessionFiles, unjournalSessions, type SessionFileDeps } from "./session-files";
+import { journalSessionDeletion, LeftBehind, removeSessionFiles, removeWhatIsLeft, unjournalSessions, type SessionFileDeps } from "./session-files";
+import { agentSessionsOf } from "./agent-sessions";
+import { MOSS_CODE_ID } from "../agents/moss-code/backend";
+import { IN_PROCESS_BACKEND_ID } from "../runtime-sdk/turn-loop/subagent-backend";
 
 export interface SessionDeletionMethodsDeps {
   home: string;
@@ -14,6 +17,8 @@ export interface SessionDeletionMethodsDeps {
     /** The side chats beside a session, which go with it. */
     sideChats?(id: string): SessionView[];
     get(id: string): SessionView | undefined;
+    /** A session and all that `remove` deletes with it. */
+    goesWith(id: string): SessionView[];
     remove(id: string): Promise<{ id: string; bot?: string; kind: string }[]>;
     /** Whether it is the copy of a session another environment keeps. */
     runsElsewhere?(id: string): boolean;
@@ -63,19 +68,23 @@ export async function deleteSession(deps: SessionDeletionMethodsDeps, id: string
   // written before now is refused there).
   if (main !== undefined) tombstoneConversation(deps.home, id, at);
   else tombstoneSessions(deps.home, [id], at);
-  // The journal first: a stop from here on is finished at the next start.
-  journalSessionDeletion(deps.home, [{ id, ...(v.bot === undefined ? {} : { bot: v.bot }), kind: v.kind }]);
+  // The journal first: a stop from here on is finished at the next start. With each, the runtime's saved sessions that go with it, which
+  // only its record names.
+  const going = deps.host.goesWith(id).map((s) => ({ id: s.id, ...(s.bot === undefined ? {} : { bot: s.bot }), kind: s.kind as string }));
+  const saved = agentSessionsOf(deps.home, going);
+  journalSessionDeletion(deps.home, going.map((s) => ({ ...s, saved: saved.get(s.id) ?? [] })));
   let removed: { id: string; bot?: string; kind: string }[];
   try {
     removed = await deps.host.remove(id);
   } catch (err) {
-    // Nothing of it was deleted: off the journal, so a start never removes a live session's files.
-    unjournalSessions(deps.home, [id]);
+    // Those still there are off the journal, so a start never removes a live session's files.
+    unjournalSessions(deps.home, going.map((s) => s.id).filter((s) => deps.host.get(s) !== undefined));
     throw err;
   }
   tombstoneSessions(deps.home, removed.map((s) => s.id).filter((s) => s !== id), at);
   journalSessionDeletion(deps.home, removed);
-  await removeSessionFiles({ home: deps.home, ...(deps.files ?? {}), ...(deps.log ? { log: deps.log } : {}) }, removed);
+  let left: LeftBehind | undefined;
+  await removeSessionFiles(filesOf(deps), removed).catch((err: unknown) => { if (!(err instanceof LeftBehind)) throw err; left = err; });
   for (const s of removed) {
     deps.bots?.sessionRemoved(s.id);
     try {
@@ -87,8 +96,15 @@ export async function deleteSession(deps: SessionDeletionMethodsDeps, id: string
   if (main !== undefined) await deps.bots?.conversationDeleted(main);
   const ids = removed.map((s) => s.id);
   deps.gone?.(ids);
+  if (left !== undefined) throw left;
   return ids;
 }
+
+const filesOf = (deps: Pick<SessionDeletionMethodsDeps, "home" | "files" | "log">): SessionFileDeps => ({ home: deps.home, ...(deps.files ?? {}), ...(deps.log ? { log: deps.log } : {}) });
+
+/** The agents that keep their conversations with MOSS; another maker's keeps its own, in its program's files, which are not MOSS's to delete. */
+const keptByMoss: ReadonlySet<string> = new Set([MOSS_CODE_ID, IN_PROCESS_BACKEND_ID]);
+export const AGENT_KEEPS = "what an agent of another maker keeps in its own files";
 
 const notNow = (computer: string): string => `${computer} has this session and can't be reached now. Delete it when it is back.`;
 
@@ -113,6 +129,9 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
       let kept: string | undefined;
       /** It said the session is deleted there. */
       let goneThere = false;
+      /** It is deleted, and some of its files are still there. */
+      let left: LeftBehind | undefined;
+      const others = deps.host.goesWith(p.id).some((s) => s.backend !== undefined && !keptByMoss.has(s.backend));
       if (main && v.bot !== undefined && deps.bots?.botsRunHere !== undefined && !deps.bots.botsRunHere().includes(v.bot)) {
         throw new ContractError("refused", `${v.bot}'s conversation runs on another computer: delete it there, where the copy the others follow is kept`);
       }
@@ -127,7 +146,7 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
         what: "delete a session", confirm: p.confirm, openCard: deps.openCard,
         card: {
           change: "session-delete",
-          title: main ? "Delete this conversation?" : why !== undefined ? "The session wasn't deleted. Try again?" : "Delete this session?",
+          title: main && left === undefined ? "Delete this conversation?" : left !== undefined ? "Some of its files couldn't be deleted. Try again?" : why !== undefined ? "The session wasn't deleted. Try again?" : "Delete this session?",
           yes: "Delete",
           what: why !== undefined ? why : kept === undefined ? "This deletes it from this environment for good. It can't be undone." : `This deletes it from ${kept}, where it runs, and from this environment for good. It can't be undone.`,
           rows: [
@@ -136,16 +155,23 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
             { label: "Its id", value: p.id },
             ...((n) => (n.length === 0 ? [] : [{ label: n.length === 1 ? "Its side chat" : `Its ${n.length} side chats`, value: n.slice(0, 20).map((s) => (s.title ?? "").trim() || "Side chat").join(", ") }]))(deps.host.sideChats?.(p.id) ?? []),
             { label: "Deleted", value: "its messages, the files staged for it or sent to it, its outputs, its side chats, the side threads and agents it started with their transcripts, and its runtime state and logs" },
-            { label: "Stays", value: main ? "the bot, its memory and its files; the conversation starts again, empty" : "files it wrote in your folders, and the bot it belongs to" },
+            { label: "Stays", value: `${main ? "the bot, its memory and its files; the conversation starts again, empty" : "files it wrote in your folders, and the bot it belongs to"}${others ? `; ${AGENT_KEEPS}` : ""}` },
             { label: "Your other environments", value: ONLY_HERE },
           ],
         },
         run: async () => {
           if (kept !== undefined && !goneThere) { await deps.there!.delete(kept, p.id); goneThere = true; }
-          await deleteSession(deps, p.id);
+          if (left !== undefined) await removeWhatIsLeft(filesOf(deps), left.sessions);
+          else await deleteSession(deps, p.id);
           return {};
         },
         onError: (err) => {
+          if (err instanceof LeftBehind) {
+            // Its answer was yes: the person isn't left to think that all of it is gone.
+            left = err;
+            ask(err.message).catch((again: unknown) => deps.log?.(`[sessions] ${p.id}: what is left of it couldn't be asked about (${again instanceof Error ? again.name : "error"})`));
+            return;
+          }
           if (kept === undefined || goneThere) return deps.log?.(`[sessions] ${p.id}'s deletion didn't finish (${err instanceof Error ? err.name : "error"}): it is finished at the next start`);
           // Nothing is deleted here before the other environment says it did: the person hears why, on a card that can be answered again.
           const said = err instanceof ContractError && err.code !== "computer_offline" ? err.message.slice(0, 300) : `${kept} couldn't be reached.`;

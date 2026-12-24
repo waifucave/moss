@@ -43,15 +43,15 @@ function planOf(argv: readonly string[]): Plan | string {
   if (area === "session") {
     return {
       method: "session.delete", params: { id }, what: `the session ${id}`,
-      goes: "its messages, the files staged for it or sent to it, its outputs, the side threads and agents it started, its runtime state and logs",
-      stays: "files it wrote in your folders; a bot's conversation starts again, empty",
+      goes: "its messages, the files staged for it or sent to it, its outputs, its side chats, the side threads and agents it started, its runtime state and logs",
+      stays: "files it wrote in your folders, and what an agent of another maker keeps in its own files; a bot's conversation starts again, empty",
     };
   }
   if (area === "bot") {
     return {
       method: "bot.delete", params: { id }, what: `the bot ${id}`,
       goes: "its instructions and settings, its conversation and side threads, its memory, scratch files, agents' transcripts, routines, your changes to it, and the rules you saved for it",
-      stays: "files it wrote in your folders, and other bots",
+      stays: "files it wrote in your folders, other bots, and what an agent of another maker keeps in its own files",
     };
   }
   return DELETE_USAGE;

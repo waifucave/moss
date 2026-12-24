@@ -581,6 +581,7 @@ export class MossCodeBackend implements AgentBackend {
     // A question waiting on the person is the session waiting on them, as a permission card is (the stall watchdog's
     // `waitingOnUser`): never a stall. Its question goes to the bridge, not over ACP, so the client's own count misses it.
     activeSession = session;
+    spec.began?.(session.agentSessionId);
     const own = session.waitingOnUser.bind(session);
     Object.defineProperty(session, "waitingOnUser", { value: () => own() || asking(), configurable: true });
     session.serveInProcess({ canSteer: () => midTurn.can, steer: (text) => midTurn.steer(text), compact: (signal) => midTurn.compact(signal), contextUsage: async () => { const usage = await midTurn.contextUsage(); return usage === null ? null : fillOf(usage); } });

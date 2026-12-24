@@ -57,8 +57,8 @@ import { TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-loop/input";
 import { brokerCardOpener, type CardOpener } from "../devices/rpc";
 import { deleteKeptHere, sessionDeletionMethods, type SessionDeletionMethodsDeps } from "../deletion/session-rpc";
 import { botDeletionMethods } from "../deletion/bot-rpc";
-import { finishSessionDeletions } from "../deletion/session-files";
-import { mossSessions } from "../runtime-sdk/sessions";
+import { clearLeftBehind, finishSessionDeletions } from "../deletion/session-files";
+import { removeSavedSession } from "../deletion/agent-sessions";
 import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
 import { localModelOffer, notRunningReason } from "../runtime-sdk/model-plugins/local-servers";
 
@@ -69,9 +69,9 @@ function deletionCards(approvals: { request?: ApprovalBroker["request"]; watch?:
   return async () => ({ allowed: Promise.resolve(false) });
 }
 
-/** What a deleted session's files need beyond the home: its runtime transcript, by the backend id. */
+/** What a deleted session's files need beyond the home: the runtime's own files of it, by the saved session's id. */
 function deletionFiles(home: string) {
-  return { deleteRuntimeTranscript: (backendId: string) => mossSessions(home).deleteSession(backendId) };
+  return { deleteRuntimeTranscript: async (id: string) => removeSavedSession(home, id) };
 }
 
 /** Lane K's side of the bot side's hooks (`AgentManager.sessionHooks()`). */
@@ -662,6 +662,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     start: async () => {
       // A session deletion a stop cut short is finished before anything opens (the deletion lane).
       await finishSessionDeletions({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
+      await clearLeftBehind({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
       await bots.start();
       // An answer the person gave that was recorded but not yet sent when the engine stopped is sent now, once.
       for (const id of bots.botsRunHere()) await questions.replayUnsent(bots.mainSession(id)).catch((err: unknown) => o.warn?.(`${id}: replaying an unsent answer failed: ${err instanceof Error ? err.message : String(err)}`));

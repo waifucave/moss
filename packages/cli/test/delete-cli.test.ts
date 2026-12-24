@@ -86,6 +86,7 @@ test("the v1 CLI hello and engine deletion handlers accept all three confirmed r
       } }),
       ...sessionDeletionMethods({ home, openCard, host: {
         get: id => ({ id, kind: "coding" } as SessionView),
+        goesWith: id => [{ id, kind: "coding" }] as never,
         remove: async id => { removed.push(id); return [{ id, kind: "coding" }]; },
       } }),
     }),

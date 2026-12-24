@@ -105,6 +105,8 @@ export interface AcpStartSpec extends AgentStartSpec {
   background?: import("./background").AgentBackground;
   /** The saved session to go on with (`reattach`) isn't there, so the agent begins anew under its id. */
   begunAnew?: () => void;
+  /** Each agent session this start runs on, also those it changes to later (the local model's): they go when the conversation is deleted. */
+  began?: (agentSession: string) => void;
   /** The session is a chat (`agents/chat.ts`): what it may reach. */
   chat?: import("./chat").ChatPlaces;
   coordinating?: boolean;
