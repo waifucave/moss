@@ -20,6 +20,8 @@ import type { SessionView } from "@waifucave/moss-protocol";
 import type { Clock, TimerHandle } from "../contracts/clock";
 import type { Unsubscribe } from "../contracts/common";
 import type { SessionRecord } from "../contracts/session-host";
+import { providerOfTag } from "../default-model";
+import { accountProviders } from "../runtime-sdk/account-use";
 import type { CompactOutcome, CompactReason, DurableSessionHost } from "./durable-host";
 
 export interface CompactionPolicy {
@@ -33,6 +35,14 @@ export interface CompactionPolicy {
 
 /** The spec's numbers, for a model whose cache lives five minutes (Anthropic's default cache, and about OpenAI's). */
 export const DEFAULT_COMPACTION_POLICY: CompactionPolicy = { cacheTtlMs: 5 * 60_000, thresholdTokens: 100_000, leadMs: 30_000 };
+
+/** For a model whose requests are kept for an hour and paid out of a day's amount (MOSS Cloud, whose plugin asks for the hour): a bot's instructions stay as
+ *  they are for that long, and a shorter conversation pays from less, since reading 40k tokens anew after a longer pause costs about four times what
+ *  shortening them does. */
+export const HOUR_COMPACTION_POLICY: CompactionPolicy = { cacheTtlMs: 60 * 60_000, thresholdTokens: 40_000, leadMs: 60_000 };
+/** The numbers for a session on this model. */
+export const compactionPolicyFor = (model: string | undefined): CompactionPolicy =>
+  accountProviders().has((model === undefined ? undefined : providerOfTag(model)) ?? "") ? HOUR_COMPACTION_POLICY : DEFAULT_COMPACTION_POLICY;
 
 /** How far back from a log's end a start looks for the last turn, to know the cache's age after a restart. */
 const PRIME_SCAN = 500;
