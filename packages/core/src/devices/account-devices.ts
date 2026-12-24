@@ -107,9 +107,13 @@ export async function revokeDevice(o: RevokeOptions, id: string, reason?: string
     id: member, pair: o.registry.pairWith(member), group: o.registry.group(), keys: o.registry.groupKeysOf(member),
   }));
   o.group?.signRemoved(o.registry.phoneFamily(id));
-  await o.registry.revoke(id, reason);
+  // Out here at once, for the others and at the services too, also when the drive refuses it: whoever asked hears that at the end.
+  const kept = o.registry.revoke(id, reason).then(() => undefined, (err: unknown) => ({ err }));
   o.group?.tellAll();
+  const refused = await kept;
   const outcomes = await Promise.all(entries.map((entry) => revokeServices(o, entry)));
+  if (refused !== undefined) throw refused.err;
+  await o.registry.kept();
   return { steps: outcomes.flatMap((outcome) => outcome.steps) };
 }
 
@@ -129,6 +133,7 @@ export async function endAfterCut(o: RevokeOptions, ids: readonly string[], now:
       device: id, steps, ...(pair ? { pair: pair.pairId } : {}),
       ...(group && keys.length > 0 ? { group: { id: group.id, member: keys[0]!, ...(keys.length > 1 ? { others: keys.slice(1) } : {}) }, groupAfter: now + GROUP_STEP_AFTER_MS } : {}),
     });
+    await o.registry.kept().catch(() => undefined);
     await runRevokeSteps(o, id);
   }
 }
@@ -152,6 +157,8 @@ async function revokeServices(o: RevokeOptions, { id, pair, group, keys }: {
     device: id, steps, ...(pair ? { pair: pair.pairId } : {}),
     ...(group && memberKey ? { group: { id: group.id, member: memberKey, ...(keys.length > 1 ? { others: keys.filter((k) => k !== memberKey) } : {}) } } : {}),
   });
+  // (Written down before a service hears it, so a step that is cut off is sent again.)
+  await o.registry.kept().catch(() => undefined);
   const outcome = await runRevokeSteps(o, id);
   return outcome;
 }
