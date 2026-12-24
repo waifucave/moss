@@ -84,7 +84,9 @@ export function ContextCard({ context, opener, onClose }: { context: ComposerCon
   // "Just now" goes on being true.
   useEffect(() => { setNow(Date.now()); const t = setInterval(() => setNow(Date.now()), AGO_MS); return () => clearInterval(t); }, [context]);
 
-  const { tokens, limit, room, fill, compactAt, onCompact, compacting, compactedAt, running } = context;
+  const { limit, room, fill, compactAt, onCompact, compacting, compactedAt, running } = context;
+  const said = context.tokens !== undefined;
+  const tokens = context.tokens ?? 0;
   const pct = percent(context.used);
   const parts = fill === undefined ? [] : (Object.keys(fill.parts) as Part[]).map((id) => ({ id, n: fill.parts[id] })).filter((p) => p.n > 0).sort((a, b) => b.n - a.n);
   const free = Math.max(0, limit - tokens - (room ?? 0));
@@ -97,7 +99,7 @@ export function ContextCard({ context, opener, onClose }: { context: ComposerCon
     const go = context.leads?.[id];
     return go === undefined ? S.contextPart[id] : <button type="button" className="cl-composer__context-leads" onClick={() => { onClose(); go(); }}>{S.contextPart[id]}</button>;
   };
-  const state = compacting === "waits" ? S.compactWaits : compacting === "now" ? S.compactRuns : compactedAt !== undefined ? S.compactedAgo(S.ago(now - compactedAt))
+  const state = !said ? S.contextUnsaid : compacting === "waits" ? S.compactWaits : compacting === "now" ? S.compactRuns : compactedAt !== undefined ? S.compactedAgo(S.ago(now - compactedAt))
     : room === undefined ? S.contextLeft(amount(free)) : until <= limit * SOON ? S.compactSoon : S.contextUntil(amount(until));
   return (
     <div ref={card} className="cl-composer__context cl-menu-shadow" role="dialog" aria-label={S.context} tabIndex={-1} onMouseDown={(e) => { if (choosing && e.target instanceof Element && e.target.closest(".cl-composer__context-sizes, .cl-composer__context-value") === null) setChoosing(false); }} onKeyDown={(e) => {
@@ -115,11 +117,11 @@ export function ContextCard({ context, opener, onClose }: { context: ComposerCon
     }}>
       <div className="cl-composer__context-scroll" onScroll={() => { if (choosing) setChoosing(false); }}>
         <span className="cl-composer__context-title">{S.context}</span>
-        <span className="cl-composer__context-line"><span data-full={pct >= FULL || undefined}>{S.contextUsed(pct)}</span><span>{S.contextOf(context.measured === false ? S.about(amount(tokens)) : amount(tokens), amount(limit))}</span></span>
-        <span className="cl-composer__context-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={S.contextLabel(pct)}>
+        {said && <span className="cl-composer__context-line"><span data-full={pct >= FULL || undefined}>{S.contextUsed(pct)}</span><span>{S.contextOf(context.measured === false ? S.about(amount(tokens)) : amount(tokens), amount(limit))}</span></span>}
+        {said && <span className="cl-composer__context-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={S.contextLabel(pct)}>
           {parts.length > 0 ? parts.map((p) => <span key={p.id} data-part={p.id} style={wide(p.n)} />) : <span data-part="used" style={wide(tokens)} />}
           {room !== undefined && <span data-part="room" style={wide(Math.min(room, Math.max(0, limit - tokens)))} />}
-        </span>
+        </span>}
         {compactAt && (
           <>
             <span className="cl-composer__context-at">
@@ -133,7 +135,7 @@ export function ContextCard({ context, opener, onClose }: { context: ComposerCon
           </>
         )}
         {parts.length > 0 && <ul className="cl-composer__context-parts" aria-label={S.contextParts}>{parts.map((p) => row(p.id, leads(p.id), p.n, share(p.n, limit)))}</ul>}
-        {(parts.length > 0 || room !== undefined) && (
+        {said && (parts.length > 0 || room !== undefined) && (
           <ul className="cl-composer__context-parts" data-apart={parts.length > 0 || undefined} aria-label={S.contextRest}>
             {room !== undefined && row("room", S.contextRoom, room, share(room, limit))}
             {row("free", S.contextFree, free, share(free, limit))}

@@ -125,9 +125,9 @@ export interface ContextFill {
 }
 
 export interface ComposerContext {
-  /** `tokens` of `limit`. */
+  /** `tokens` of `limit`; no `tokens`: the agent has said nothing of it yet, as before a session's first answer. */
   used: number;
-  tokens: number;
+  tokens?: number;
   /** What counts as full: the size chosen, or the model's whole window. */
   limit: number;
   /** Kept free under it: the conversation is made short at `limit - room`; absent where its agent decides that itself. */

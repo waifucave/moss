@@ -365,6 +365,13 @@ export const stories: Story[] = [
     render: () => <Bottom><Coding running whileRunning="joins" initial="/context" keys={["Enter"]} press={["Auto-compact at 700K"]} context={{ ...contextOf(231_100), running: true, at: Date.now() }} /></Bottom>,
   },
   {
+    id: "composer/context-first",
+    title: "Before a session's first answer",
+    notes: "Nothing is counted yet: the size can be chosen, and there is nothing to make short.",
+    height: 420,
+    render: () => <Bottom><Coding initial="/context" keys={["Enter"]} context={{ used: 0, limit: 1_000_000, compactAt: contextOf(0, null).compactAt! }} /></Bottom>,
+  },
+  {
     id: "composer/context-names",
     title: "Nearly empty, one list opened",
     height: 860,

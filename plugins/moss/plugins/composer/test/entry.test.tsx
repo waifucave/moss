@@ -892,6 +892,18 @@ describe("the composer entry", () => {
       expect([memory.length, screen.queryByRole("dialog")]).toEqual([1, null]);
     });
 
+    test("before a session's first answer the size can be chosen, and no number is made up", async () => {
+      const { all, did } = contextCore({ tokens: 0, size: null });
+      await mount(CODING, { commands: [], calls: { ...all, "session.context": () => ({ reported: false }) } });
+      fireEvent.click(screen.getByRole("button", { name: "Context" }));
+      expect(card().textContent).toBe("ContextAuto-compact atAutoLower uses less of your limit. Older messages are summarized sooner.Counted with the next answer");
+      expect(card().querySelector("[role=meter]")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Auto-compact at Auto" }));
+      await tick(() => { fireEvent.click(screen.getByRole("menuitemradio", { name: "500K" })); });
+      expect(did.at(-1)).toEqual({ method: "size", params: { id: "code-1", size: 500_000 } });
+      expect(card().textContent).toContain("Auto-compact at500K");
+    });
+
     test("the sizes: a menu over the card, by keys too; the one chosen counts at once, and Escape leaves the card", async () => {
       const { all, did } = contextCore({ tokens: 231_100 });
       await mount(CODING, { commands: [], calls: all });

@@ -32,6 +32,7 @@ export const S = {
   branchRemote: "On the remote",
   noBranches: "No other branch",
   context: "Context",
+  contextUnsaid: "Counted with the next answer",
   contextUsed: (pct: number) => `${pct}% used`,
   contextLabel: (pct: number) => `Context: ${pct}% used`,
   contextOf: (tokens: string, window: string) => `${tokens} / ${window}`,
