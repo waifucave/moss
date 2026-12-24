@@ -1,7 +1,8 @@
 // The cards of a coding session on the person's other environments: Laptop runs the session and judges its cards; Studio shows them and hands on
 // the answer its own app signed. Both sides are the real ones: the brokers, the card methods, the door between environments and the keys' check.
+import { createHash } from "node:crypto";
 import { describe, expect, test } from "bun:test";
-import { cardAnswerSigningInput, programAnswerKeyStatement, programCardAnswerSigningInput, type Caller, type Card, type MossRole, type SessionView } from "@waifucave/moss-protocol";
+import { cardAnswerSigningInput, cardHashInput, programAnswerKeyStatement, programCardAnswerSigningInput, type Caller, type Card, type MossRole, type SessionView } from "@waifucave/moss-protocol";
 import { approvalCoreEvents, cardReachEvents } from "../../src/approvals/core-events";
 import { cardMethods } from "../../src/approvals/card-methods";
 import { CardsEverywhere } from "../../src/approvals/cards-there";
@@ -154,6 +155,10 @@ describe("a coding session's card on the person's other environment", () => {
     await soon();
     expect(await w.list()).toEqual([]);
     expect(w.app.got.at(-1)).toMatchObject({ type: "card_resolved", outcome: "withdrawn" });
+    // A phone shows only a card that its hash fits: with the word or without it.
+    const got = w.itsPhone.got.flatMap((e) => (e.type === "card_requested" ? [e.card!] : []));
+    expect(got.map((c) => createHash("sha256").update(cardHashInput(c)).digest("hex") === c.hash)).toEqual(got.map(() => true));
+    expect(got.some((c) => c.away === "Laptop")).toBe(true);
   });
 
   test("a card answered only where it runs isn't shown there, and an answer from there is refused", async () => {

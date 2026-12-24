@@ -287,9 +287,9 @@ export function canonicalJson(value: unknown): string {
   return `{${keys.map((k) => `${JSON.stringify(k.toWellFormed())}:${canonicalJson(obj[k])}`).join(",")}}`;
 }
 
-/** What a card's `hash` covers: everything but the hash itself. */
+/** What a card's `hash` covers: everything but the hash itself and `away`, which the environment that shows the card adds to it and takes off again. */
 export function cardHashInput(card: Omit<Card, "hash"> | Card): string {
-  const { hash: _hash, ...rest } = card as Card;
+  const { hash: _hash, away: _away, ...rest } = card as Card;
   return canonicalJson(rest);
 }
 
