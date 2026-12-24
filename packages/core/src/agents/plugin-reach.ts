@@ -71,6 +71,8 @@ export interface AgentToolJudged {
   removesWorktrees?: readonly string[];
   makesRoutine?: MakesRoutine;
   served: string; input: Record<string, unknown>; callId: string;
+  /** The tool the agent called, where it is judged as another one (a `Terminal`'s command as Bash): a refusal says this name. */
+  as?: string;
   /** A plugin's `tool.before` hook said ask (its words): the check is told, as the runtime tells it for a bot's call. */
   ask?: string;
   /** The call is a PAGE's (MCP Apps), shown by this plugin: its card says so and offers no "always" (`approvals/bot-check.ts`). */
@@ -180,8 +182,14 @@ export function agentToolJudge(check: ((ctx: BotSessionContext, origin: () => Tu
       ...(c.ask === undefined ? {} : { decisionReason: { type: "hook", reason: c.ask } }),
     } as unknown as Parameters<CanUseTool>[2]);
     if (r?.behavior === "allow") return { allowed: true, input: (r.updatedInput ?? c.input) as Record<string, unknown> };
-    return { allowed: false, message: r?.behavior === "deny" ? r.message : `${c.served} was refused.` };
+    return { allowed: false, message: refusalAs(r?.behavior === "deny" ? r.message : `${c.served} was refused.`, c) };
   };
+}
+
+/** A refusal in the name of the tool the agent called: the check says the name it judged by, or "The tool" for one it doesn't own. */
+function refusalAs(message: string, c: Pick<AgentToolJudged, "served" | "as">): string {
+  const said = c.as === undefined ? undefined : [c.served, "The tool"].find((name) => message.startsWith(`${name} was `));
+  return said === undefined ? message : `${c.as}${message.slice(said.length)}`;
 }
 
 /** The backend of a context `agentCheckContext` made (undefined for a bot's own session). */

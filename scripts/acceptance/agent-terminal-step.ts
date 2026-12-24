@@ -2,10 +2,13 @@
 // person's box keeps the focus, the quiet line in the conversation leads to the tab, the person answers the program there with their own
 // keys, and the agent reads what came out. Then a page the agent puts beside the conversation, in the built-in browser. Then one outside the sandbox where the session asks: the card has the exact line, and a no
 // runs nothing. Last, a session the agent proposes: its card stays in the conversation, and Start begins it, once, in the person's list.
-import { mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import { picture } from "./code-voice-step";
 import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { readPng } from "./ui-steps";
 
 export const AGENT_TERMINAL_STEP = "a terminal a coding session's agent opened: the closed panel keeps shut and wears a sign, the line in the conversation leads to the tab, the person's answer typed there reaches the program and the agent reads the result; outside the sandbox the card shows the exact line and a no runs nothing";
 
@@ -17,6 +20,10 @@ const PROGRAM = process.platform === "win32"
   ? "Write-Output 'Which colour?'; $c = [Console]::In.ReadLine(); Write-Output \"painted it $c\"; Start-Sleep -Seconds 120"
   : "printf 'Which colour? '; read c; echo \"painted it $c\"; sleep 120";
 const OUTSIDE = "echo outside-the-sandbox";
+
+/** The band the page paints: no colour of MOSS's own, in either look. */
+export const BAND = [32, 140, 96] as const;
+const PAGE = `<!doctype html><title>The shop</title><body style="margin:0;background:#fff;color:#111;font:16px system-ui"><div style="height:160px;background:rgb(${BAND.join(",")})"></div><div style="padding:24px 40px"><h1>The shop</h1><p>Three lamps and a chair.</p></div></body>`;
 
 interface Tab { id: string; title: string; running: boolean }
 interface Seen { id: string; status?: string; terminals?: Tab[] }
@@ -102,7 +109,7 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
     done.push("the agent read the result, and the program goes on after its turn");
 
     // The site it builds, beside the conversation: by the level, as its own page reading. The box keeps the focus.
-    site = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(`<!doctype html><title>The shop</title><body style="font:16px system-ui;margin:40px"><h1>The shop</h1><p>Three lamps and a chair.</p></body>`, { headers: { "content-type": "text/html" } }) });
+    site = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(PAGE, { headers: { "content-type": "text/html" } }) });
     const url = `http://127.0.0.1:${site.port}/`;
     await rpc.request("session.setLevel", { id: session, level: "automatic", confirmed: true });
     const box2 = await press("the composer", ".cl-agent-tab[data-place=main] .cl-composer textarea");
@@ -129,8 +136,8 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
     await until("the page's title on its tab", 60_000, async () => ((await seen("document.querySelector('.cl-panel-tabs')?.innerText.includes('The shop')")).length > 0 ? true : undefined), async () => (await seen("document.querySelector('.cl-panel-tabs')?.innerText ?? ''")).map((x) => x.says).join(" | "));
     if (await signed()) fail("the sign stayed after the page was looked at");
     await idle();
-    await picture(ctx, "agent-page");
-    done.push("a page it showed came beside the terminal with a sign while every letter typed landed in the box, and opened in the panel's browser when pressed");
+    const drawn = await pageDrawn(ctx, url);
+    done.push(`a page it showed came beside the terminal with a sign while every letter typed landed in the box, and opened in the panel's browser when pressed, where a person sees it (${drawn})`);
 
     await rpc.request("session.setLevel", { id: session, level: "ask" });
     await say(`ACCEPTANCE-CALL Terminal ${JSON.stringify({ do: "open", title: "Outside", command: OUTSIDE, outside: true })}`);
@@ -165,4 +172,99 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
     if (session !== undefined) await rpc.request("session.delete", { id: session, confirm: true }).catch(() => undefined);
     await toSessionTab(ctx).catch(() => undefined);
   }
+}
+
+/** What a person sees in the page's tab, light and dark: the page has its heading; the browser's view lies over the panel's frame, shown; and what that
+ *  view has drawn holds the colour the page paints. The view is a layer of its own over the window, so DevTools' picture of the window leaves it out, and in
+ *  a run whose window is drawn offscreen MOSS's own capture (`moss-core app screenshot`) can only say where it lies: the picture is laid together here, the
+ *  view's drawing at the place the app gives it. The pictures go to the log, as `picture`'s. */
+async function pageDrawn(ctx: ExampleCtx, url: string): Promise<string> {
+  const { cdp } = ctx;
+  const appCli = ctx.appCli ?? fail("this run has no `moss-core app` command");
+  // (The tab is the app's or, with the background host, the host's.)
+  const heading = async () => {
+    for (const d of new Set([cdp, ctx.islandCdp ?? cdp])) {
+      for (const f of await d.documents()) if (f.url === url) return String((await d.evaluate(f.session, "document.querySelector('h1')?.innerText ?? ''").catch(() => "")) ?? "");
+    }
+    return "no such page";
+  };
+  await until("the page's own heading", 30_000, async () => ((await heading()) === "The shop" ? true : undefined), async () => `it says ${JSON.stringify(await heading())}`);
+  const frame = async () => {
+    for (const d of await treeDocs(cdp)) {
+      const at = await cdp.evaluate(d.session, "(() => { const f = document.querySelector('.cl-browser__frame'); if (!f) return ''; const r = f.getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y, width: r.width, height: r.height, wide: innerWidth, waits: f.querySelector('.cl-browser__placeholder')?.innerText ?? '' }); })()").catch(() => "");
+      if (typeof at === "string" && at !== "") return JSON.parse(at) as Box & { wide: number; waits: string };
+    }
+    return undefined;
+  };
+  /** The drawing of the browser's view: where in the view it stands, and its pixels. */
+  const drawing = async () => {
+    for (const f of await cdp.documents()) {
+      if (!/viewport\.html$/.test(f.url)) continue;
+      const at = await cdp.evaluate(f.session, "(() => { const c = document.getElementById('frame'); if (!c || c.width < 50) return ''; const r = c.getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y, width: r.width, height: r.height, png: c.toDataURL('image/png').slice(22) }); })()").catch(() => "");
+      if (typeof at === "string" && at !== "") { const { png, ...box } = JSON.parse(at) as Box & { png: string }; return { box, png: Buffer.from(png, "base64") }; }
+    }
+    return undefined;
+  };
+  const shares: string[] = [];
+  try {
+    for (const scheme of ctx.setAppearance !== undefined ? (["light", "dark"] as const) : (["light"] as const)) {
+      ctx.setAppearance?.(scheme);
+      await sleep(1_500);
+      let last = "nothing read yet";
+      const png = await until(`the page drawn in the panel, ${scheme}`, 40_000, async () => {
+        const dir = mkdtempSync(join(ctx.root, "page-shot-"));
+        const r = await appCli(["screenshot", "--window", "main", "--out", dir]);
+        const at = await frame(), drew = await drawing();
+        if (r.code !== 0 || at === undefined || drew === undefined) { last = `the screenshot ended ${r.code}, the panel's frame ${at === undefined ? "isn't there" : "is there"}, the browser's view has ${drew === undefined ? "drawn nothing" : "drawn"}`; return undefined; }
+        const views = (JSON.parse(r.stdout.slice(r.stdout.indexOf("{"))) as { windows: { views: { bounds: Box; visible: boolean }[] }[] }).windows[0]?.views ?? [];
+        const view = views.find((v) => v.visible && (["x", "y", "width", "height"] as const).every((k) => Math.abs(v.bounds[k] - at[k]) <= 2));
+        const share = shareOf(drew.png);
+        last = `the browser's view ${view === undefined ? `isn't over the panel's frame (${JSON.stringify(at)}; the views: ${JSON.stringify(views).slice(0, 300)})` : "lies over the panel's frame"}; ${Math.round(share * 1000) / 10}% of its drawing (${Math.round(drew.box.width)}x${Math.round(drew.box.height)}) has the page's colour${at.waits === "" ? "" : `; the panel says ${JSON.stringify(at.waits.slice(0, 120))}`}`;
+        if (view === undefined || at.waits !== "" || share < 0.1) return undefined;
+        shares.push(`${scheme} ${Math.round(share * 100)}%`);
+        return laidOver(readFileSync(join(dir, "main.png")), at.wide, drew.png, { ...drew.box, x: view.bounds.x + drew.box.x, y: view.bounds.y + drew.box.y });
+      }, async () => last);
+      const name = `agent-page-${scheme}.png`;
+      console.error([`@@BEGIN code-voice ${name} ${png.length} ${createHash("sha256").update(png).digest("hex")}`, ...(png.toString("base64").match(/.{1,3000}/g) ?? []).map((l) => `@@D ${l}`), "", `@@END code-voice ${name}`].join("\n"));
+    }
+  } finally {
+    ctx.setAppearance?.("system");
+  }
+  return `its heading read; the browser's view over the panel's frame, the page's own colour in what it drew: ${shares.join(", ")}`;
+}
+
+interface Box { x: number; y: number; width: number; height: number }
+
+/** How much of a drawing has the page's band. (A display's own profile moves a colour a little.) */
+export function shareOf(png: Buffer): number {
+  const { rows, width, bpp } = readPng(png);
+  let seen = 0, all = 0;
+  for (let y = 0; y < rows.length; y += 4) for (let x = 0; x < width; x += 4) { all++; if (BAND.every((c, i) => Math.abs(rows[y]![x * bpp + i]! - c) <= 40)) seen++; }
+  return all === 0 ? 0 : seen / all;
+}
+
+/** The window's picture with a drawing over it, at its place in the window (CSS pixels; the window is `wide` across). */
+export function laidOver(window: Buffer, wide: number, top: Buffer, at: Box): Buffer {
+  const under = readPng(window), over = readPng(top), scale = under.width / wide;
+  const rows = under.rows.map((row, y) => {
+    const out = Buffer.alloc(under.width * 3);
+    const oy = Math.floor(((y + 0.5) / scale - at.y) / at.height * over.height);
+    for (let x = 0; x < under.width; x++) {
+      const ox = Math.floor(((x + 0.5) / scale - at.x) / at.width * over.width);
+      const on = oy >= 0 && oy < over.height && ox >= 0 && ox < over.width;
+      (on ? over.rows[oy]! : row).copy(out, x * 3, (on ? ox * over.bpp : x * under.bpp), (on ? ox * over.bpp : x * under.bpp) + 3);
+    }
+    return Buffer.concat([Buffer.from([0]), out]);
+  });
+  const chunk = (kind: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(kind, "latin1"), data]), len = Buffer.alloc(4), crc = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(under.width, 0);
+  head.writeUInt32BE(under.height, 4);
+  head.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([window.subarray(0, 8), chunk("IHDR", head), chunk("IDAT", deflateSync(Buffer.concat(rows))), chunk("IEND", Buffer.alloc(0))]);
 }
