@@ -23,7 +23,7 @@ import { plain } from "./local";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import type { MessageVersions } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { failureEndWhenIdle } from "@waifucave/moss-plugin-sdk/session-words";
-import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, useKept, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { botFaceLook, Spot, SpotHints, useApprovals, useBackendNames, useCore, useDrawing, useKept, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
 import { ConversationView, DEFAULT_RENDERERS, type MessageRenderers } from "./ConversationView";
@@ -221,6 +221,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   const [earlierFailed, setEarlierFailed] = useState(false);
   /** The session whose first page has answered (or failed): until then the view draws no empty state. */
   const [loadedFor, setLoadedFor] = useState<string | undefined>(undefined);
+  useDrawing(loadedFor !== props.session);
   /** An archived session's next page: the cursor `archive.history` gave, while there is more. */
   const [later, setLater] = useState<string | undefined>(undefined);
   /** Which read is current (a new session starts another), and whether a next page is on its way. */

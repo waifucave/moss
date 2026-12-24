@@ -166,15 +166,16 @@ function frameFor(item: { mount: string; url: string; ref: string; name?: string
   return frame;
 }
 
-/** A reload's new document, waiting to take the old one's place: called when it has drawn (its first size report). */
-const rendered = new Map<string, () => void>();
+/** A reload's new document, waiting to take the old one's place: called when it has drawn all it shows (`child-drawn`), or didn't in time (`late`). */
+const rendered = new Map<string, (late: boolean) => void>();
 
 /** The same mount's document loaded again (a layer installed after it was served, which it may now frame): the new
  *  frame loads hidden and inert behind the one showing (no input, no focus, nothing of it seen: a card it draws shows
- *  only once it is the page), and takes its place once its part has drawn (the size report every part's document
- *  sends after its first render), so the window never shows an empty stage or a first page that isn't the user's (the
- *  parts keep their place with `useKept`). The old one is inert meanwhile: main let it go already. After 5 s the new
- *  one takes the place anyway, but never before it has loaded (a document that hasn't is the blank one). */
+ *  only once it is the page), and takes its place once nothing in it waits any more for what it shows (`child-drawn`: its
+ *  sidebar, its page, its message box), so the window never shows an empty stage, a part filling in or a first page that isn't the
+ *  user's (the parts keep their place with `useKept`). The old one is inert meanwhile: main let it go already. A new one that
+ *  takes too long takes the place anyway (main holds that limit and logs it), but never before it has loaded (a document that
+ *  hasn't is the blank one). */
 function reloadIn(item: { mount: string; url: string; ref: string; name?: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): void {
   const frames = Array.from(stage.querySelectorAll("iframe")).filter((f) => f.dataset.mossMount === item.mount);
   // A load still pending from an earlier reload is for a token main has spent: it goes, and the frame showing stays.
@@ -191,26 +192,23 @@ function reloadIn(item: { mount: string; url: string; ref: string; name?: string
   frame.dataset.mossPending = "";
   let swapped = false;
   let loaded = false;
-  let capped = false;
-  const swap = () => {
+  let overdue = false;
+  const drawn = (late: boolean) => {
     if (swapped || !frame.isConnected) return;
+    if (late && !loaded) { overdue = true; return; }
     swapped = true;
-    if (rendered.get(item.mount) === swap) rendered.delete(item.mount);
+    if (rendered.get(item.mount) === drawn) rendered.delete(item.mount);
     frame.style.visibility = "";
     frame.inert = false;
     delete frame.dataset.mossPending;
     if (stage.querySelector("iframe[data-moss-pending]") === null) stage.style.cursor = "";
     for (const f of old) f.remove();
   };
-  rendered.set(item.mount, swap);
+  rendered.set(item.mount, drawn);
   frame.addEventListener("load", () => {
     loaded = true;
-    if (capped) swap();
+    if (overdue) drawn(true);
   }, { once: true });
-  setTimeout(() => {
-    capped = true;
-    if (loaded) swap();
-  }, 5_000);
   stage.append(frame);
   shown = { mount: item.mount, url: item.url };
 }
@@ -324,11 +322,9 @@ function onMessage(m: LayerMessage): void {
   if (m.type === "core-page") void showPage(m.page);
   // A card waits in this window: the page steps aside (kept, at its step) and is back once none waits.
   if (m.type === "core-page-aside") { stepAside(pageHost, m.aside); syncDrag(); }
-  // A reload's new document drew: it takes the old one's place (the old one is let go in main, so this is the new one's).
-  if (m.type === "child-size") {
-    rendered.get(m.child)?.();
-    if (m.child === shown?.mount) arrive();
-  }
+  if (m.type === "child-size" && m.child === shown?.mount) arrive();
+  // A reload's new document stands there: it takes the old one's place (the old one is let go in main, so this is the new one's).
+  if (m.type === "child-drawn") rendered.get(m.child)?.(m.late === true);
   if (m.type === "child-reload" && m.child === shown?.mount) {
     const frame = stage.querySelector("iframe");
     // The new frame gets the flags main sends with the reload: its `allow` as main has it now, as a first load's item gives it.
