@@ -121,7 +121,8 @@ private fun StartPills(model: NewSessionModel, show: (StartSheet) -> Unit) {
             val folder = model.folder.trimEnd('/').substringAfterLast('/').ifEmpty { "Folder" }
             StartPill(MossIcon.Folder, folder, "Folder, " + model.folder, "start-in", fits) { show(StartSheet.Place) }
             val agent = model.backends.firstOrNull { it.id == model.backend }?.name ?: "Agent"
-            StartPill(MossIcon.Chip, agent, "Agent, $agent", "start-model", fits) { show(StartSheet.Model) }
+            // An agent's name is short and stands whole; a folder's and an environment's give way.
+            StartPill(MossIcon.Chip, agent, "Agent, $agent", "start-model") { show(StartSheet.Model) }
             val place = model.environment ?: model.hostName
             StartPill(MossIcon.Monitor, place, "Environment, $place", "start-environment", fits) { show(StartSheet.Environment) }
         }
@@ -134,7 +135,7 @@ private fun StartPill(icon: MossIcon, words: String?, says: String, tag: String,
     val c = MossTheme.colors
     val sign = @Composable { Icon(icon.vector, null, modifier = Modifier.size(18.dp)) }
     AssistChip(press, label = { if (words == null) sign() else NameText(words, MossType.line, c.text) }, leadingIcon = if (words == null) null else sign,
-        shape = CircleShape, border = null, modifier = modifier.clearAndSetSemantics { testTag = tag; contentDescription = says; role = Role.Button; onClick { press(); true } },
+        shape = CircleShape, border = null, modifier = modifier.heightIn(min = 36.dp).clearAndSetSemantics { testTag = tag; contentDescription = says; role = Role.Button; onClick { press(); true } },
         colors = AssistChipDefaults.assistChipColors(containerColor = c.softButton, labelColor = c.text, leadingIconContentColor = c.text))
 }
 
