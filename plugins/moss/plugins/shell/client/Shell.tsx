@@ -12,7 +12,7 @@
 import { fieldText } from "./local";
 import { panelIconUrl } from "./own-bar";
 import { OwnGlyph } from "./OwnPanelToggles";
-import { oneOfEach, versionsIn } from "@waifucave/moss-plugin-sdk/chat-versions";
+import { versionsIn } from "@waifucave/moss-plugin-sdk/chat-versions";
 import { turnRunning } from "@waifucave/moss-plugin-sdk/session-words";
 import { PanelOptions, type PanelOption } from "./PanelOptions";
 import { onMac, panelOfKey, windowKeyOf, writtenKey, writtenWindowKey, type WindowKey } from "./panel-keys";

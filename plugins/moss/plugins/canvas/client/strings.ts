@@ -132,7 +132,6 @@ export const S = {
   model: "Model",
   effort: "Effort",
   defaultEffort: "Default",
-  folder: "Folder",
   folderHintLast: "last used",
   folderNone: "No folder yet",
   chooseFolder: "Choose another folder…",

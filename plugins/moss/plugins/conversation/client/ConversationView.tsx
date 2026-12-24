@@ -512,7 +512,7 @@ export function ConversationView(props: ConversationViewProps) {
     const el = viewport.current;
     const goTo = props.goTo;
     if (!el || goTo === undefined || shown.current === goTo.ask) return;
-    const seq = goTo.later ? items.find((i) => i.kind === "user" && i.seq !== undefined && i.seq >= goTo.seq)?.seq : goTo.seq;
+    const seq = goTo.later ? items.flatMap((i) => (i.kind === "user" && i.seq !== undefined && i.seq >= goTo.seq ? [i.seq] : []))[0] : goTo.seq;
     const it = (u: Unit) => u.type === "message" && (u.item as { seq?: number }).seq === seq && seq !== undefined;
     const folded = units.find((u) => u.type === "work" && u.units.some(it));
     // Folded into its turn's line, in the short view: that opens first.
