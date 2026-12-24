@@ -3,7 +3,7 @@
 // code a client branches on. The server (lane C's endpoint, the link's peer side) applies the allow lists, the
 // capabilities and `userOnly` before a handler runs; handlers check the caller again where they change something.
 // Owner: lane B, for every lane that serves methods.
-import { MOSS_ERR, ERR, type Caller, type Level, type MethodSpec } from "@waifucave/moss-protocol";
+import { MOSS_ERR, ERR, type DEVICES_METHODS, type Caller, type Level, type MethodSpec } from "@waifucave/moss-protocol";
 import type { z } from "zod";
 import { ContractError, isContractError, RPC_ERROR_OF, type Unsubscribe } from "../contracts/common";
 
@@ -50,7 +50,12 @@ export interface MethodContext {
   /** The start's own id, from the environment it was pressed at (`Lives.once`): asked again under it, also after this engine started again, it is the
    *  same session. */
   once?: string;
+  /** The person's message as it came to the environment that carried it here: from which device, whose signature it bears, and when. */
+  sent?: SentFrom;
 }
+
+/** What goes with a carried message beside the message itself (`peer.session.send`'s other params). */
+export type SentFrom = Pick<z.output<typeof DEVICES_METHODS.peerSessionDeliver.params>, "device" | "sentAt" | "spoken">;
 
 export type MethodHandler = (params: unknown, ctx: MethodContext) => Promise<unknown>;
 

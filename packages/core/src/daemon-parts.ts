@@ -157,7 +157,8 @@ import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node"
 import { deviceOfComputer, linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay, outOfDevices, peerAgentsOf } from "./links/bot-relay";
 import { LinkOutbox } from "./links/outbox";
 import { leaseFence } from "./tree/fencing";
-import { mountPeerUserMessageDoor, peerSessionMethods, stagePictureHere } from "./bots/rpc";
+import { asPersonThere } from "./links/as-person";
+import { mountPeerUserMessageDoor, peerSessionMethods, sentThere, stagePictureHere } from "./bots/rpc";
 import { KeptFiles } from "./sessions/kept-files";
 import { answerLibrary, askLibrary } from "./sessions/kept-files/link";
 import { getFileTool, givenTo } from "./sessions/get-file-tool";
@@ -571,6 +572,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     let replyRefusalOf: ((sessionId: string, realPath: string) => Promise<string | undefined>) | undefined;
     let moves: SessionMoves | undefined;
     let there: KeptThere | undefined;
+    let place: AnyPlace | undefined;
+    /** The person's own call on another environment, for what is carried live from there. */
+    const personThere = (transport: DeviceLinks["transport"], device: (computer: string) => string | undefined) => asPersonThere({ transport, device, there: () => (place === undefined ? undefined : there), timeoutMs: 60_000 });
+    /** The person's message as another of their environments brings it (bots/rpc.ts). */
+    let taken: ReturnType<typeof sentThere> | undefined;
     /** Tells the person's other environments that a list of this one's changed; nothing before the links are up. */
     let tellOthers: (event: ListChanged) => void = () => {};
     let records: SessionRecordSync | undefined;
@@ -1093,11 +1099,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           }));
           const peerMethods = peerSessionMethods({
             home: input.mossHome,
-            bots: s.bots, host: s.host, clock: input.clock, devices: links.registry, ...(s.routines ? { routines: s.routines } : {}),
+            bots: s.bots, host: s.host, clock: input.clock, devices: links.registry,
             ...(input.updateGate ? { updateGate: input.updateGate } : {}),
-            ...(links.main ? { computerOf: (device: string) => links.main!.computerOf(device) } : {}),
           });
           Object.assign(input.handlers, laneMethodHandlers(peerMethods));
+          taken = sentThere(peerMethods);
           // The person's message to a bot's conversation this computer runs, from the computer they sent it on.
           closers.push(mountPeerUserMessageDoor(links.transport, links.registry, peerMethods));
         }
@@ -1176,7 +1182,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // What the runtime keeps of an agent that ran on another environment, once its session is deleted here (deletion/placed.ts).
         const placed: PlacedDeps = {
           self: () => runner.self, up: isUp,
-          forget: async (o) => { if (agents?.peers === undefined) throw new ContractError("computer_offline", "no link yet"); return agents.peers.forgetThere(o); },
+          forget: async (o) => { if (o.kept === true) { await elsewhere.delete(o.computer, o.id); return true; } if (agents?.peers === undefined) throw new ContractError("computer_offline", "no link yet"); return agents.peers.forgetThere(o); },
         };
         let placedAgain: ReturnType<typeof setTimeout> | undefined;
         const settlePlaced = (computer?: string): void => {
@@ -1190,7 +1196,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         settlePlaced();
         closers.push(() => { if (placedAgain !== undefined) clearTimeout(placedAgain); });
         if (links) closers.push(links.transport.watch((v) => { const c = v.up ? links!.registry.get(v.peer)?.computer : undefined; if (c !== undefined) settlePlaced(c); }));
-        const made = s.methods({ localDevice: links?.key.id ?? "local", there: elsewhere,
+        const made = s.methods({ localDevice: links?.key.id ?? "local", there: elsewhere, ...(taken === undefined ? {} : { sentThere: taken }),
           deletion: { there: { up: isUp, out: (computer) => elsewhere.out(computer), delete: (computer, id) => elsewhere.delete(computer, id) }, gone: (ids) => { for (const id of ids) library.forget(id); }, placed, ...(putAway === undefined ? {} : { putAway: (ids: readonly string[], computer: string) => putAway!.put(ids, computer) }) },
           ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) });
         Object.assign(input.handlers, laneMethodHandlers(made));
@@ -1282,7 +1288,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           counter.stop();
           ledger.close();
         });
-        Object.assign(input.handlers, laneMethodHandlers(usageMethods({ ledger })));
+        Object.assign(input.handlers, laneMethodHandlers(usageMethods({ ledger, computer: () => runner.self })));
         usageLedger = ledger;
       });
     }
@@ -1333,6 +1339,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (browserPeers !== undefined) {
         br.service.serveElsewhere({
           transport: browserPeers.transport, computer: browserPeers.computer, log: (line) => log(`[browser] ${line}`),
+          call: personThere(browserPeers.transport, (name) => browserPeers.computer(name)?.device),
           open: async (session, page) => {
             if (openPage === undefined) throw new ContractError("refused", "Coding sessions aren't up yet.");
             return openPage(session, page);
@@ -1411,6 +1418,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     if (links && screenIn !== false) blocking("parts: the screen's doors made", () => {
       const sc = screenIn;
       const coreEvent = input.coreEvent;
+      const screenOf = (name: string) => links.registry.list().find((d) => d.revokedAt === undefined && d.runsCore && d.computer === name)?.id;
       mountedScreen = mountScreen({
         transport: links.transport,
         devices: links.registry,
@@ -1418,7 +1426,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(sc?.idleMs !== undefined ? { tuning: { idleMs: sc.idleMs } } : {}),
         ...(coreEvent ? { emit: (device, event) => void coreEvent(event, { to: (c) => c.caller.kind === "user" && c.caller.device === device }) } : {}),
         // The person's own app watching another of their computers through this engine: a computer by the name on the device list.
-        remote: { deviceOf: (name) => links.registry.list().find((d) => d.revokedAt === undefined && d.runsCore && d.computer === name)?.id },
+        remote: { deviceOf: screenOf, call: personThere(links.transport, screenOf) },
         log: (line) => log(`[screen] ${line}`),
       });
       const screen = mountedScreen;
@@ -1433,7 +1441,6 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       closers.push(() => b.close());
     }
     const registry = input.bots ? input.bots.registry : undefined;
-    let place: AnyPlace | undefined;
     let startThere: StartThere | undefined;
     let projects: Projects | undefined;
     let codeRoutines: CodeRoutines | undefined;
@@ -1471,7 +1478,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         kept: {
           act: (raw, computer) => actHere({ host: side!.host, method: personMethods(input.handlers), self: () => ({ name: self(), level: computers.self().level }), record: (id) => links.registry.get(id) }, raw, deviceOfComputer(links.registry, computer)),
-          told: async (from, raw): Promise<unknown> => { await putAway?.hear(raw, from); return told.hear(from, raw); }, offered: (from, raw): unknown => lists.hear(from, raw), cards: (from, raw) => everywhere?.heard(from, raw) ?? { ok: true }, changed: (from, raw) => { if (CardsChanged.safeParse(raw).success) return everywhere?.heard(from, raw) ?? { ok: true }; input.coreEvent?.({ ...ListChanged.parse(raw), ts: Date.now() }); return { ok: true }; }, begin: (raw) => arriving.begin(raw),
+          told: async (from, raw): Promise<unknown> => { await putAway?.hear(raw, from); return told.hear(from, raw); }, offered: (from, raw): unknown => lists.hear(from, raw), cards: (from, raw) => everywhere?.heard(from, raw) ?? { ok: true }, changed: (from, raw) => { if (CardsChanged.safeParse(raw).success) return everywhere?.heard(from, raw) ?? { ok: true }; input.coreEvent?.({ ...ListChanged.parse(raw), ts: Date.now() }); return { ok: true }; }, begin: (raw) => arriving.begin(raw), beginAgent: (raw) => arriving.beginAgent(raw),
           file: (raw) => answerFile(namedFilesDeps({ ...fileDoor(), own: ownFolder(input).dir }, side!.host), raw),
           made: (raw) => answerMade({ home: input.mossHome, own: ownFolder(input).dir, keeps: (id) => side!.host.get(id)?.kind === "coding" && !side!.host.runsElsewhere(id) }, raw),
           remove: (id) => side!.deleteKept(id),
@@ -1483,6 +1490,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const off = p.mount();
       startThere = arriving.startThere((computer, params) => p.ask(computer, params["projectName"] === undefined ? "session.begin" : "projects.begin", params));
       followed = (made, computer) => arriving.followed(made, computer);
+      manager.startsThere(arriving.startAgentThere((computer, params) => p.ask(computer, "agent.begin", params)));
+      closers.push(() => manager.startsThere(undefined));
       besides = new Besides({
         host: side!.host, manager, self, backend: (id) => backends().find((b) => b.id === id), fork: (from, at) => forkSaved(input.mossHome, from, at), chatFolder: (...of) => manager.chatBeside(...of), folder: (root) => manager.startRoot(root),
         worktree: { make: (root, start) => p.ask(self(), "worktree.make", { root, ...(start === undefined ? {} : { start }) }), drop: async (w) => { await p.ask(self(), "worktree.drop", { ...w }); } },
@@ -1508,12 +1517,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // (`session.cards`: one whose MOSS knows no such change of a list yet.)
         tell: (computer, what) => p.ask(computer, "list.changed", { type: "cards_changed", ...what }).catch((err: unknown) => { if (err instanceof ContractError && err.code === "computer_offline") throw err; return p.ask(computer, "session.cards", what); }),
         phones: () => links.registry.list().filter((d) => d.kind === "phone" && mayAnswerCards(d)).map((d) => d.id), ...(input.phonesAnswer === undefined ? {} : { phonesAnswer: input.phonesAnswer }),
-        call: (computer, method, params) => there!.carry(computer, method, params, async () => {
-          const device = deviceOfComputer(links.registry, computer);
-          if (device === undefined) throw new ContractError("computer_offline", `${computer} isn't one of your environments now.`);
-          const peer = await links.transport.connect(device);
-          return (await peer.request<{ result?: unknown } | undefined>("peer.call", { method, params, as: { kind: "user", client: "app" }, role: "remote" }, { timeoutMs: 10_000 }))?.result;
-        }, "card"),
+        call: asPersonThere({ transport: links.transport, device: (computer) => deviceOfComputer(links.registry, computer), there: () => there, timeoutMs: 30_000, thing: "card" }),
       });
       const offPaired = links.registry.watch((c) => {
         everywhere?.refresh();

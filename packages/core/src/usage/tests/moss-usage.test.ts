@@ -158,7 +158,7 @@ describe("MOSS's usage", () => {
       dedupe: `s:${i}`, source: "moss" as const, at: 1_781_270_000_000 + i * 86_400_000, bot: i % 2 === 0 ? "alpha" : "pack/luna",
       session: i % 2 === 0 ? "b_alpha" : "b_pack--luna", model: "anthropic/claude-sonnet-5-5", inputTokens: 10 * (i + 1), outputTokens: i,
     })));
-    const methods = usageMethods({ ledger });
+    const methods = usageMethods({ ledger, computer: () => "Studio" });
     const ctx = { caller: { kind: "user", client: "app" } as const };
     const first = USAGE_METHODS.usageRows.result.parse(await methods["usage.rows"]!({ since: 0, limit: 2 }, ctx));
     const db = `Studio:${ledger.database}`;
@@ -175,6 +175,9 @@ describe("MOSS's usage", () => {
     const bad = await methods["usage.rows"]!({ since: 0, cursor: "nope" }, ctx).catch((e: unknown) => e);
     expect(bad).toBeInstanceOf(MethodError);
     expect((bad as MethodError).code).toBe(ERR.INVALID_PARAMS);
+    // Another environment's is asked for there (links/one-door.ts): what comes here is this one's, or names none of the person's.
+    expect(((await methods["usage.summary"]!({ from: 0, to: 2_000_000_000_000, groupBy: "day", computer: "studio" }, ctx)) as { groups: unknown[] }).groups.length).toBeGreaterThan(0);
+    for (const [name, params] of [["usage.summary", { from: 0, to: 1, groupBy: "day" }], ["usage.rows", { since: 0 }]] as const) expect(((await methods[name]!({ ...params, computer: "Nowhere" }, ctx).catch((e: unknown) => e)) as Error).message).toBe("There's no environment called Nowhere among yours.");
     expect(((await methods["usage.summary"]!({ from: 0, to: 1, groupBy: "planet" }, ctx).catch((e: unknown) => e)) as MethodError).code).toBe(ERR.INVALID_PARAMS);
     ledger.close();
   });
