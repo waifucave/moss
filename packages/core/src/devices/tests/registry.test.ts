@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isContractError } from "../../contracts/common";
+import { fileLanded } from "../../file-writes";
 import { mayStartSessions } from "../../contracts/device-registry";
 import { runDeviceRegistryConformance } from "../../contracts/conformance/device-registry";
 import { FakeClock } from "../../contracts/fakes/clock";
@@ -53,6 +54,22 @@ async function peer(name = "Laptop") {
   const key = await DeviceKey.fromKey(generateEd25519());
   return { key, record: { id: key.id, name, kind: "desktop" as const, runsCore: true, computer: name, publicKey: key.publicKeyBase64 } };
 }
+
+test("when a device was last seen is kept across a start, in a file of its own beside the registry's", async () => {
+  const at = await open();
+  const p = await peer();
+  await at.registry.add(p.record, { via: "terminal" });
+  const file = join(at.dir, "devices", "registry.json"), before = readFileSync(file, "utf8");
+  at.clock.advance(5_000);
+  at.registry.seen(p.record.id);
+  const seen = at.registry.get(p.record.id)!.lastSeenAt;
+  expect(seen).toBe(at.clock.now());
+  expect(readFileSync(file, "utf8")).toBe(before);
+  // Opened again right after, and once it is on the disk.
+  expect((await open(at.dir, at.clock, at.store)).registry.get(p.record.id)!.lastSeenAt).toBe(seen);
+  await fileLanded(join(at.dir, "devices", "last-seen.json"));
+  expect((await open(at.dir, at.clock, at.store)).registry.get(p.record.id)!.lastSeenAt).toBe(seen);
+});
 
 describe("one rule for a device's name (`names.ts`) at every door of the registry", () => {
   const hostile = ["Pi\u200Bxel", "Pixel\u202Etrusted", "\u3164", "x".repeat(64), "e\u0301\u0302\u0303\u0304\u0305", "a\nb"];

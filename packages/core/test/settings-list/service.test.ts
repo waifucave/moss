@@ -648,7 +648,7 @@ describe("the record stream's source", () => {
   test("a record about an environment written by another one is not applied", async () => {
     const w = world();
     const src = w.list.recordSource();
-    expect(() => src.apply(BETA, JSON.stringify([]), { writer: GAMMA, via: GAMMA })).toThrow();
+    await expect((async () => src.apply(BETA, JSON.stringify([]), { writer: GAMMA, via: GAMMA }))()).rejects.toThrow("only an environment writes its own settings record");
     expect(w.records[BETA]).toBeUndefined();
     await src.apply(BETA, JSON.stringify([]), { writer: BETA, via: GAMMA });
     expect(w.records[BETA]).toEqual({ text: "[]", at: 1_000 });
@@ -661,7 +661,7 @@ describe("the record stream's source", () => {
     const src = w.list.recordSource();
     expect(() => src.read(SELF)).toThrow();
     await src.apply(SELF, JSON.stringify([]), { writer: SELF, via: BETA });
-    expect(() => src.apply(SELF, JSON.stringify([]), { writer: GAMMA, via: GAMMA })).toThrow();
+    await expect((async () => src.apply(SELF, JSON.stringify([]), { writer: GAMMA, via: GAMMA }))()).rejects.toThrow("only an environment writes its own settings record");
     await w.list.refresh();
     expect(recordEntries((await src.read(SELF)) as string).length).toBeGreaterThan(5);
   });

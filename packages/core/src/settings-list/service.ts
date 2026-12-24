@@ -59,7 +59,8 @@ export interface StoredSettingsRecord {
 /** Where the records' texts are kept: one per environment, by device id. */
 export interface SettingsRecordStore {
   read(): Record<string, StoredSettingsRecord>;
-  write(all: Record<string, StoredSettingsRecord>): void;
+  /** Awaited before the stream says this environment holds the record. A read right after sees it. */
+  write(all: Record<string, StoredSettingsRecord>): void | Promise<void>;
 }
 
 /** The most bytes a record's text may have (the stream's own cap is 64 KiB). */
@@ -393,7 +394,7 @@ export class SettingsList {
         }
         return this.#o.store.read()[id]?.text;
       },
-      apply: (id, value, from: RecordFrom) => {
+      apply: async (id, value, from: RecordFrom) => {
         // This environment's own record is built here: an old version of it that comes back is let go (the next look
         // makes a new one from the list as it is).
         if (id === self()) {
@@ -405,7 +406,7 @@ export class SettingsList {
         const all = this.#o.store.read();
         if (value === undefined) delete all[id];
         else all[id] = { text: value, at: this.#o.now() };
-        this.#o.store.write(all);
+        await this.#o.store.write(all);
         const c = this.#o.computers().find((x) => x.device === id);
         if (c !== undefined) this.#o.emit({ type: "settings_changed", ts: this.#o.now(), computer: c.name, ids: value === undefined ? [] : recordEntries(value).map((e) => e.id).slice(0, 512) });
       },
