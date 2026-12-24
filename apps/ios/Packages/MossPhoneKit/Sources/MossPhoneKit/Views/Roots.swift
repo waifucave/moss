@@ -75,6 +75,7 @@ public struct AppLaunch {
             case "projects": l.scenario = .projects
             case "deviceAway": l.scenario = .deviceAway
             case "sideChats", "sideChatOpen": l.scenario = .sideChats; l.sideChat = args[i + 1] == "sideChatOpen" ? "side2" : nil
+            case "chats": l.scenario = .chats
             case "newReplies": l.scenario = .newReplies
             case "newRepliesDone": l.scenario = .newRepliesDone
             case "messageBox": l.scenario = .messageBox
@@ -183,7 +184,7 @@ enum Fake {
     static var computerName: String { SampleData.computerName }
     static var phoneName: String { SampleData.phoneName }
     static var bots: [Bot] { SampleData.bots + SampleData.longNameBots }
-    static var sessions: [SessionRow] { SampleData.sessions + SampleData.longNameSessions + SampleData.manySessions(60) }
+    static var sessions: [SessionRow] { SampleData.sessions + SampleData.chats + SampleData.longNameSessions + SampleData.manySessions(60) }
     #else
     static func client(_ l: AppLaunch) -> any EngineClient { NoEngineClient() }
     static var pinned: [String] { [] }

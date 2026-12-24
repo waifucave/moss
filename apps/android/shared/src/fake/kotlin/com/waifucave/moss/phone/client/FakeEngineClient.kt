@@ -26,6 +26,8 @@ class FakeEngineClient(
         sideChats,
         /** Paired; the coding session c1 went on while the person was away: two answers came since they saw it. At work still, or done. */
         newReplies, newRepliesDone,
+        /** Paired; two chats among the sessions, one still without a title. */
+        chats,
         /** Paired; the coding session c1 works, and two messages wait for its turn's end. */
         messageBox,
         /** Paired, and nothing waits for the person (no cards): the plain list. */
@@ -211,6 +213,12 @@ class FakeEngineClient(
                     ChatMessage("update", MessageRole.agent, "Pairing is running 50 checks. Settings needs approval to remove the old form folder. The review is complete.", clock() - 60_000),
                 )
                 conversations["c3"] = mutableListOf(ChatMessage("review", MessageRole.agent, "Reviewed the new settings form.", clock() - 120_000))
+            }
+            Scenario.chats -> {
+                cardList = mutableListOf()
+                sessionList.clear()
+                sessionList.addAll(SampleChats.sessions)
+                conversations["chat1"] = SampleChats.messages.toMutableList()
             }
             Scenario.newReplies, Scenario.newRepliesDone -> {
                 val works = scenario == Scenario.newReplies

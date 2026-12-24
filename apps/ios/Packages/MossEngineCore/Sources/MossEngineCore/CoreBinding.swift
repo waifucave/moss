@@ -144,7 +144,7 @@ enum Records {
                                        waiting: r.waiting.map { SessionWaiting(tasks: Int($0.tasks), children: Int($0.children), app: $0.app) }, archived: r.archived, pinned: r.pinned,
                                        icon: r.icon, level: r.level,
                                        codingProject: r.projectId.flatMap { id in r.projectName.map { CodingProject(id: id, name: $0) } },
-                                       failure: r.failure, sideOf: r.sideOf, seen: r.seen)
+                                       failure: r.failure, sideOf: r.sideOf, seen: r.seen, chat: r.chat)
     }
     /// A log item as the conversation draws it: its id is the session and its place (the same in a page and live).
     static func item(_ i: MossPhoneCore.SessionItem) -> LinkItem {

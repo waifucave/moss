@@ -714,8 +714,8 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
         if (side) RoundButton(MossIcon.ArrowLeft.vector, "All side chats", onClick = onBack)
         else RoundButton(MossIcon.Sidebar.vector, "Open the side panel", onClick = onBack)
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            NameText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: if (side) session.sideTitle else session.title ?: "Session", MossType.name, c.text, Modifier.testTag("session-title"))
-            NameText(if (side) "Side chat" else listOf(session.computer, session.project).filter { it.isNotBlank() }.joinToString(" • "),
+            NameText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: if (side) session.sideTitle else session.title ?: if (session.chat) session.untitled else "Session", MossType.name, c.text, Modifier.testTag("session-title"))
+            NameText(if (side) "Side chat" else listOf(session.computer, session.place).filter { it.isNotBlank() }.joinToString(" • "),
                 MossType.footnote, c.secondary, Modifier.testTag("session-subtitle"))
         }
         if (model.browserTab != null) RoundButton(MossIcon.Browser.vector, "Browser", onClick = onBrowser)
@@ -743,7 +743,8 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                     DropdownMenuItem({ Text("Archive", color = c.destructive) }, leadingIcon = { Icon(MossIcon.Archive.vector, null, tint = c.destructive) },
                         onClick = { menu = false; action = CodeAction.Archive })
                     HorizontalDivider()
-                    DropdownMenuItem({ Text("Changes") }, leadingIcon = { Icon(MossIcon.Branch.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
+                    // A chat has files of its own, and no changes to a project.
+                    if (!session.chat) DropdownMenuItem({ Text("Changes") }, leadingIcon = { Icon(MossIcon.Branch.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
                     DropdownMenuItem({ Text("Files") }, leadingIcon = { Icon(MossIcon.Folder.vector, null) }, onClick = { menu = false; action = CodeAction.Files })
                     DropdownMenuItem({ Text("Options") }, leadingIcon = { Icon(MossIcon.Gear.vector, null) }, onClick = { menu = false; action = CodeAction.Options })
                     if (onSideChats != null) DropdownMenuItem({ Text("Side chats") }, leadingIcon = { Icon(MossIcon.Chat.vector, null) }, onClick = { menu = false; onSideChats() })

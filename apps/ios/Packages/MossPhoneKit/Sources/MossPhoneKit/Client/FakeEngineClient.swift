@@ -107,6 +107,8 @@ public actor FakeEngineClient: EngineClient {
         case sideChats
         /// Paired; the coding session c1 went on while the person was away: two answers came since they saw it. At work still, or done.
         case newReplies, newRepliesDone
+        /// Paired; two chats among the sessions, one still without a title.
+        case chats
         /// Paired; the coding session c1 works, and two messages wait for its turn's end.
         case messageBox
         case longNames
@@ -457,6 +459,11 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             sessionList = SampleData.sessions.map { var r = $0; r.needsYou = nil; return r } + SampleData.sideChats
             for chat in SampleData.sideChats { conversations[chat.id] = SampleData.sideChatMessages(for: chat.id) }
+        case .chats:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            sessionList = SampleData.chats + SampleData.sessions.map { var r = $0; r.needsYou = nil; return r }
+            conversations["chat1"] = SampleData.chatMessages
         case .newReplies, .newRepliesDone:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []

@@ -309,6 +309,9 @@ pub struct SessionRow {
     /// `None`: they never opened it, or an older engine, which doesn't keep it.
     #[uniffi(default = None)]
     pub seen: Option<i64>,
+    /// A chat (`SessionView.chat`): a session in a folder of its own that says nothing to a person. The apps show it as a chat, with no folder.
+    #[uniffi(default = false)]
+    pub chat: bool,
 }
 
 /// Named in `protocol.hello`'s features: this app shows side chats under their session (`packages/protocol/src/roles.ts`).
@@ -351,6 +354,7 @@ pub fn session_row(v: &Value) -> Option<SessionRow> {
         project_name,
         side_of: raw_str(v, "sideOf").filter(|id| is_session_id(id)).map(str::to_string),
         seen: int(v, "seen").filter(|n| *n >= 0),
+        chat: get(v, "chat").is_some_and(Value::is_object),
         kind,
         bot: raw_str(v, "bot").filter(|b| is_bot_id(b)).map(str::to_string),
         parent: raw_str(v, "parent").filter(|p| is_session_id(p)).map(str::to_string),

@@ -119,7 +119,7 @@ public final class ConversationModel {
     public var title: String {
         switch source {
         case .bot(let b): return b.name
-        case .session(let s): return s.title ?? "Session"
+        case .session(let s): return s.title ?? (s.chat ? s.untitled : "Session")
         }
     }
     public var isRunning: Bool { turnLine != nil }
@@ -134,7 +134,7 @@ public final class ConversationModel {
     public var placeholder: String {
         switch source {
         case .bot(let b): return "Message \(b.name)"
-        case .session: return "Message"
+        case .session(let s): return s.chat ? "Reply" : "Message"
         }
     }
 

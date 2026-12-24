@@ -154,7 +154,7 @@ class ConversationModel(
     val kind: ConversationKind get() = if (source is Source.OfBot) ConversationKind.bot else ConversationKind.codingSession
     val title: String get() = when (source) {
         is Source.OfBot -> source.bot.name
-        is Source.OfSession -> source.session.title ?: "Session"
+        is Source.OfSession -> source.session.title ?: if (source.session.chat) source.session.untitled else "Session"
     }
     val isRunning: Boolean get() = turnLine != null
     val canSend: Boolean get() = draft.isNotBlank() && !gone
@@ -168,7 +168,7 @@ class ConversationModel(
     val canPress: Boolean get() = !isRunning && question == null && !pressInFlight && !gone
     val placeholder: String get() = when (source) {
         is Source.OfBot -> "Message ${source.bot.name}"
-        is Source.OfSession -> "Message"
+        is Source.OfSession -> if (source.session.chat) "Reply" else "Message"
     }
 
     private suspend fun page(before: Long?): com.waifucave.moss.phone.client.MessagePage = when (source) {

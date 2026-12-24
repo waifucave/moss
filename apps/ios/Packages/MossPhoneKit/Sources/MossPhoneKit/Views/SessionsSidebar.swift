@@ -172,7 +172,8 @@ struct SessionsSidebar: View {
         let rows = order.ordered(matching, waiting: waiting, newestFirst: newestFirst)
         let projects = archived ? [] : CodingProject.groups(rows)
         let ordinary = rows.filter { $0.codingProject == nil }
-        let visible = order == .project ? groups(ordinary.filter { $0.pinned != true }) : []
+        let chats = order == .project ? ordinary.filter { $0.chat && $0.pinned != true } : []
+        let visible = order == .project ? groups(ordinary.filter { $0.pinned != true && !$0.chat }) : []
         let counts = Dictionary(grouping: visible, by: \.project)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
@@ -215,6 +216,11 @@ struct SessionsSidebar: View {
                             ForEach(group.rows) { row in sessionButton(row, waiting: waiting.contains(row.id)) }
                         }
                     }
+                    if !chats.isEmpty {
+                        Text("Chats").font(.headline).accessibilityAddTraits(.isHeader)
+                            .padding(.leading, 24).padding(.bottom, 8)
+                        ForEach(chats) { row in sessionButton(row, waiting: waiting.contains(row.id)) }
+                    }
                     if !visible.isEmpty {
                         Text("Folders").font(.headline).accessibilityAddTraits(.isHeader)
                             .padding(.leading, 24).padding(.bottom, 14)
@@ -249,7 +255,7 @@ struct SessionsSidebar: View {
             } else { onPick(row) }
         } label: {
             HStack {
-                SessionListRow(session: row, waiting: waiting, grouped: order == .project && row.pinned != true)
+                SessionListRow(session: row, waiting: waiting, grouped: order == .project && row.pinned != true && !row.chat)
                 if archived { Label("Restore", moss: .restore).font(.callout) }
                 else if row.pinned == true { MossGlyph(.pin, size: 16).foregroundStyle(Theme.subtle).accessibilityLabel("Pinned") }
             }

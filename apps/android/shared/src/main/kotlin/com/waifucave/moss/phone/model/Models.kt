@@ -327,11 +327,17 @@ data class SessionRow(
     val sideOf: String? = null,
     /** The last of its events the person has seen, on any device: what came after it is new. `null`: never opened, or an older environment. */
     val seen: Long? = null,
+    /** A chat: it has a folder of its own that says nothing to the person, so none is shown and it is listed with the chats. */
+    val chat: Boolean = false,
 ) {
+    /** What it is called while it has no title. */
+    val untitled: String get() = if (chat) "New chat" else "Untitled"
+    /** What stands beside its environment: its folder, or that it is a chat. */
+    val place: String get() = if (chat) "Chat" else project
     val isProjectLead: Boolean get() = codingProject?.id == id
     val motion: SessionMotion get() = sessionMotion(status, waiting)
-    /** The working folder's last component, independent of membership in a named project. */
-    val project: String get() = root?.split("/")?.lastOrNull { it.isNotEmpty() } ?: ""
+    /** The working folder's last component, independent of membership in a named project. A chat has none. */
+    val project: String get() = root.takeUnless { chat }?.split("/")?.lastOrNull { it.isNotEmpty() } ?: ""
 }
 
 // Cards
