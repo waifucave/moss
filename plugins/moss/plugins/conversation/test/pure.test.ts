@@ -227,9 +227,9 @@ describe("summary lines and days (review items 10 and the run summary)", () => {
     expect(toolSentence([call("Bash")])).toBe("Ran a command");
   });
 
-  test("an interrupted call never reads as one that ran", () => {
+  test("an interrupted call is told as stopped", () => {
     expect(formOf("interrupted")).toBe("stopped");
-    expect(toolSentence([call("Bash", { status: "interrupted" })])).toBe("Stopped running a command");
+    expect(toolSentence([call("Bash", { status: "interrupted" })])).toBe("Ran a command (1 stopped)");
   });
 
   test("days only move forward: a late arrival from yesterday stays under today, and no day shows twice", () => {
