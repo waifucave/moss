@@ -13,6 +13,7 @@ import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import type { MessageContext, MessageSpotProps } from "./context";
 import { liveAgents, type AgentStatus } from "./agents";
 import { KeepPlace, nearTop } from "./earlier";
+import { useCardHold } from "./card-hold";
 import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
 import { CodeColours } from "@waifucave/moss-plugin-sdk/code-colours";
 import { formatTokens } from "./format";
@@ -263,12 +264,14 @@ function MessageUnit({
 
 /** One row of the transcript, drawn again only when one of its props changed (`memo`): its unit (kept as the same object
  *  while its data is the same), the shared context, whether it is open, and the stable functions the view hands it. */
-const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, keeps, small, renderToolResult, renderMessageExtra }: {
+const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, keeps, small, over, renderToolResult, renderMessageExtra }: {
   unit: Exclude<Unit, { type: "day" | "work" }>;
   /** In the stack of waiting cards: this one keeps its words when the room is short (the others fold to their title and buttons). */
   keeps?: boolean;
   /** In the stack: a card about an app, as tall whole as folded, so it never folds. */
   small?: boolean;
+  /** A waiting card that came while someone is at another: it stands over them until they are done. */
+  over?: boolean;
   renderers: MessageRenderers;
   ctx: MessageContext;
   expanded: boolean;
@@ -288,6 +291,7 @@ const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, 
       data-keeps={keeps === true ? "" : undefined}
       data-final={unit.type === "message" && unit.final === true ? "" : undefined}
       data-small={small === true ? "" : undefined}
+      data-over={over === true ? "" : undefined}
     >
       <MessageUnit
         unit={unit}
@@ -317,6 +321,9 @@ function placeOf(el: HTMLElement | null): { keys: string[]; top: number } | unde
 }
 
 /** A card that waits for the person's answer: it is drawn in the stack at the conversation's end, not among the transcript's rows. */
+/** The questions still open in the transcript. */
+const HELD_QUESTION = '.cl-conv__column [data-kind="question"][data-state="pending"]';
+
 const isWaitingCard = (u: Unit): boolean => u.type === "message" && u.item.kind === "approval" && u.item.state === "pending";
 
 /** How many cards about an app stay whole in the stack at once: each is a line and a button; a bot that asks for more has the rest fold like any card. */
@@ -453,8 +460,32 @@ export function ConversationView(props: ConversationViewProps) {
   const toBottom = (el: HTMLElement) => {
     el.scrollTop = el.scrollHeight;
     pinnedTop.current = el.scrollTop;
+    hold.scrolled();
   };
   const [showJump, setShowJump] = useState(false);
+  // A question someone is at stays where it is (`card-hold.ts`): the end is followed again once they left or answered it.
+  const freshLook = useRef<(() => void) | undefined>(undefined);
+  const hold = useCardHold(viewport, HELD_QUESTION, () => {
+    const el = viewport.current;
+    if (!el || !following.current) return;
+    toBottom(el);
+    setShowJump(false);
+    freshLook.current?.();
+  });
+  const held = (el: HTMLElement): boolean => {
+    if (!hold.keep()) return false;
+    if (following.current) pinnedTop.current = el.scrollTop;
+    return true;
+  };
+  // The waiting cards stand over the view's lower edge: a held question stays where it is above them, and makes room when it would lie under them.
+  const makeRoom = (el: HTMLElement) => {
+    const stack = el.querySelector(".cl-conv__stack");
+    if (stack === null || !hold.coveredFrom(stack.getBoundingClientRect().top)) return;
+    hold.drop();
+    if (following.current) toBottom(el);
+  };
+  // At the end only while nothing is held back below: what came meanwhile is counted, not taken as read.
+  const atEnd = useRef({ get current() { return following.current && !hold.holds(); } }).current;
   // Another view changes the height of everything: the reader keeps the row they were at (measured while the old rows still stand), or,
   // where it is folded away now, the nearest one before it.
   const shownAs = useRef(show);
@@ -480,7 +511,7 @@ export function ConversationView(props: ConversationViewProps) {
   useLayoutEffect(() => {
     const el = viewport.current;
     if (!el) return;
-    const next = afterContentChange(following.current, el);
+    const next = afterContentChange(!held(el) && following.current, el);
     if (next.scrollToBottom) toBottom(el);
     setShowJump(next.showJump);
   }, [growth]);
@@ -534,7 +565,7 @@ export function ConversationView(props: ConversationViewProps) {
     const inner = column.current;
     if (!el || !inner || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
-      if (following.current) toBottom(el);
+      if (!held(el) && following.current) toBottom(el);
       // A tab that had no size when its first page came has one now.
       readBackNow.current();
     });
@@ -573,8 +604,9 @@ export function ConversationView(props: ConversationViewProps) {
       }
     }
     if (!el || fresh.length === 0) return;
+    makeRoom(el);
     const unit = [...el.querySelectorAll<HTMLElement>("[data-pending]")].find((u) => u.dataset.key === fresh[0]);
-    if (unit !== undefined) showWaiting(unit);
+    if (unit !== undefined && !hold.holds()) showWaiting(unit);
   }, [pendingKey]);
   // A waiting card grows after it comes into view (its sealed frames size themselves as they load), so its buttons
   // could end below the fold, where the reader can't see them and a press never counts: while it waits, each growth
@@ -601,9 +633,10 @@ export function ConversationView(props: ConversationViewProps) {
         frame = undefined;
         const unit = grown;
         grown = undefined;
-        if (unit?.isConnected) showWaiting(unit);
+        makeRoom(el);
+        if (unit?.isConnected && !hold.holds()) showWaiting(unit);
         // The stack stands after the column: while the view follows the end, a card's growth keeps the end in view too.
-        if (following.current) toBottom(el);
+        if (!hold.holds() && following.current) toBottom(el);
       });
     });
     for (const unit of units) observer.observe(unit);
@@ -612,13 +645,15 @@ export function ConversationView(props: ConversationViewProps) {
       if (frame !== undefined) cancel(frame);
     };
   }, [pendingKey]);
-  const freshLook = useRef<(() => void) | undefined>(undefined);
   const onScroll = () => {
     const el = viewport.current;
     if (!el) return;
     const away = !following.current;
-    following.current = isAtBottom(el) || (following.current && pinnedTop.current >= 0 && el.scrollTop >= pinnedTop.current - 1);
-    if (following.current) setShowJump(false);
+    // Beside a held card the content grows under a view that stands still: any scroll there is the reader's.
+    const stands = pinnedTop.current >= 0 && (hold.holds() ? Math.abs(el.scrollTop - pinnedTop.current) <= 1 : el.scrollTop >= pinnedTop.current - 1);
+    following.current = isAtBottom(el) || (following.current && stands);
+    hold.scrolled();
+    if (following.current) { if (!hold.holds()) setShowJump(false); }
     else if (!pendingKey && el.closest('.cl-agent-tab[data-place="main"]')) setShowJump(true);
     if (hasLater && onLoadLater && nearEnd(el)) onLoadLater();
     freshLook.current?.();
@@ -651,13 +686,15 @@ export function ConversationView(props: ConversationViewProps) {
   const onlyAsks = (u: Unit) => asks && u.type === "tools" && u.calls.every((c) => c.name === "AskUserQuestion" && (c.status === "running" || c.status === "waiting"));
   // A card waits under the step it is about, which goes on over it with its own dots: a second line would say the same again.
   const stepWaits = turn?.phase === "waiting" && units.some((u) => u.type !== "day" && isWaitingCard(u)) && units.some((u) => u.type === "tools" && u.calls.some((c) => c.status === "running" || c.status === "waiting"));
-  // The way back to the end: never while a card or a question waits (its place and its buttons come first).
-  const jump = showJump && pendingKey === "" && !asks;
-  const fresh = useFresh({ session: props.session, units, fresh: props.fresh, running, hasEarlier: hasEarlier === true, viewport, following });
+  // The way back to the end: never while a card or a question waits (its place and its buttons come first), but for what came while that
+  // question was held: the button says so.
+  const jump = showJump && pendingKey === "" && (!asks || (following.current && hold.holds()));
+  const fresh = useFresh({ session: props.session, units, fresh: props.fresh, running, hasEarlier: hasEarlier === true, viewport, following: atEnd });
   freshLook.current = fresh.look;
   const goOn = () => {
     const el = viewport.current;
     if (!el) return;
+    hold.drop();
     const next = fresh.count === 0 ? undefined : [...el.querySelectorAll<HTMLElement>(".cl-conv__column > .cl-conv__unit")].find((r) => r.dataset.key === fresh.next);
     if (next !== undefined) {
       // To the first new thing, with the line over it when it stands there: from there on they read down.
@@ -676,6 +713,13 @@ export function ConversationView(props: ConversationViewProps) {
   // The card that keeps its words when the stack's room is short: the one the person opened, else the oldest still waiting.
   const [openCard, setOpenCard] = useState<string | undefined>(undefined);
   const stackedKeys = units.flatMap((u) => (u.type !== "day" && isWaitingCard(u) ? [u.key] : []));
+  // The stack stands on the view's lower edge, so only a card that comes in under another moves it: while someone is at one, a new card
+  // stands over the others, and takes its place in the order once they are done.
+  const [, reorder] = useState(0);
+  const stackHold = useCardHold(viewport, ".cl-conv__stack > .cl-conv__unit", () => reorder((n) => n + 1));
+  const inStack = useRef<{ keys: readonly string[]; over: ReadonlySet<string> }>({ keys: [], over: new Set() });
+  const over = stackHold.holds() ? new Set(stackedKeys.filter((k) => inStack.current.over.has(k) || !inStack.current.keys.includes(k))) : new Set<string>();
+  useLayoutEffect(() => { inStack.current = { keys: stackedKeys, over }; });
   const smallKeys = units.flatMap((u) => (u.type !== "day" && isSmallCard(u) ? [u.key] : [])).slice(0, SMALL_CARDS);
   const large = stackedKeys.filter((k) => !smallKeys.includes(k));
   const keeper = openCard !== undefined && large.includes(openCard) ? openCard : large[0];
@@ -698,6 +742,7 @@ export function ConversationView(props: ConversationViewProps) {
       inline={inlineExtra(unit)}
       keeps={unit.key === keeper || smallKeys.includes(unit.key)}
       small={smallKeys.includes(unit.key)}
+      over={over.has(unit.key)}
       {...(toolResult !== undefined ? { renderToolResult: toolResult } : {})}
       {...(messageExtra !== undefined ? { renderMessageExtra: messageExtra } : {})}
     />
