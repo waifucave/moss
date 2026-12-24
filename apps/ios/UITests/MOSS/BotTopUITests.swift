@@ -174,8 +174,8 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Routines"].waitForExistence(timeout: 10))
         let routine = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Morning summary'")).firstMatch
         XCTAssertTrue(routine.waitForExistence(timeout: 10))
-        app.otherElements["phone-tabs"].buttons["Files"].tap()
-        XCTAssertTrue(app.navigationBars["Files"].waitForExistence(timeout: 10))
+        app.otherElements["phone-tabs"].buttons["Library"].tap()
+        XCTAssertTrue(app.navigationBars["Library"].waitForExistence(timeout: 10))
         app.otherElements["phone-tabs"].buttons["Chat"].tap()
         XCTAssertTrue(app.navigationBars["Routines"].waitForNonExistence(timeout: 10))
         XCTAssertTrue(face.waitForExistence(timeout: 10))
@@ -236,8 +236,8 @@ final class BotTopUITests: XCTestCase {
 
     func testFilesShowNewestFirstAndOpen() {
         let app = launch(["-scenario", "replyFiles"])
-        XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Files"].waitForExistence(timeout: 30))
-        app.otherElements["phone-tabs"].buttons["Files"].tap()
+        XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Library"].waitForExistence(timeout: 30))
+        app.otherElements["phone-tabs"].buttons["Library"].tap()
         let newest = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sketch.png'")).firstMatch
         let older = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Notes.txt'")).firstMatch
         XCTAssertTrue(newest.waitForExistence(timeout: 10))
@@ -251,8 +251,8 @@ final class BotTopUITests: XCTestCase {
     /// Every file of the person's, from the bot's own: found by name, opened, and deleted after one question.
     func testTheLibraryFindsOpensAndDeletes() {
         let app = launch(["-scenario", "keptFiles"])
-        XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Files"].waitForExistence(timeout: 30))
-        app.otherElements["phone-tabs"].buttons["Files"].tap()
+        XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Library"].waitForExistence(timeout: 30))
+        app.otherElements["phone-tabs"].buttons["Library"].tap()
         let all = app.buttons["all-files"]
         XCTAssertTrue(all.waitForExistence(timeout: 10))
         all.tap()
@@ -278,8 +278,8 @@ final class BotTopUITests: XCTestCase {
     func testTheLibrarysEndScrollsFreeOfTheTabs() {
         let app = launch(["-scenario", "keptFiles", "-libraryMany"])
         let tabs = app.otherElements["phone-tabs"]
-        XCTAssertTrue(tabs.buttons["Files"].waitForExistence(timeout: 30))
-        tabs.buttons["Files"].tap()
+        XCTAssertTrue(tabs.buttons["Library"].waitForExistence(timeout: 30))
+        tabs.buttons["Library"].tap()
         XCTAssertTrue(app.buttons["all-files"].waitForExistence(timeout: 10))
         app.buttons["all-files"].tap()
         XCTAssertTrue(app.buttons["library-Trip plan.pdf"].waitForExistence(timeout: 10))
@@ -288,7 +288,7 @@ final class BotTopUITests: XCTestCase {
         app.swipeUp()
         XCTAssertTrue(last.exists && foot.exists)
         // (Free of the fade above the row too, which is 28 tall.)
-        XCTAssertLessThanOrEqual(foot.frame.maxY, tabs.buttons["Files"].frame.minY - 28)
+        XCTAssertLessThanOrEqual(foot.frame.maxY, tabs.buttons["Library"].frame.minY - 28)
         XCTAssertTrue(last.isHittable)
     }
 
