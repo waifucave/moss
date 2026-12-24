@@ -100,6 +100,8 @@ export interface LeaseCoordinatorOptions {
   /** The person's devices as one group (links/group.ts `lead`): the person made this computer the main one, but it doesn't vote in
    *  the lease's record yet. It founds a record where it does, and the others follow. Settles once this computer is on it. */
   lead?(): Promise<void>;
+  /** Settles once no pairing here is still being written down, and this computer is on the lease record that came with it. */
+  paired?(): Promise<void>;
   /** Lane D's `BotService.handBack`: no new turn, the running one ends, then it releases the lease. Without it the
    *  lease is released at once. */
   handBack?(o?: { to?: string }): Promise<void>;
@@ -417,6 +419,8 @@ export class LeaseCoordinator {
    *  on another computer (the sentence is read there, so it names this one); "this computer" otherwise. */
   async checkChooseSelf(as?: string): Promise<void> {
     const who = as === undefined ? { Subject: "This environment", subject: "this environment", it: "it" } : { Subject: as, subject: as, it: as };
+    // Chosen the moment it was paired: its group comes with the end of that pairing.
+    if (!this.lease.hasScope()) await this.#o.paired?.().catch(() => undefined);
     if (!this.lease.hasScope()) {
       // No account and no group: a lease held here would be this computer's own. Beside a linked computer on a lease
       // record (an account's or a group's), it would run the bots a second time.

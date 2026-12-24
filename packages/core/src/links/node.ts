@@ -460,6 +460,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   if (o.mainComputer !== false) {
     main = startMainComputer({
       home: o.home, self: key.id, registry, transport, clock: o.clock, scope: () => scopeNow,
+      paired: async () => { await pairing.settled(); await resolveScope(); },
       ...(o.oneGroup === false ? {} : { lead: async () => { await groups?.lead(); await resolveScope(); } }),
       ...(o.mainComputer ?? {}),
     });

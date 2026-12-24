@@ -19,6 +19,7 @@ import { generateEd25519 } from "../../identity/keys";
 import { HandshakeClient } from "../../links/handshake";
 import { startFakeHandshake } from "../../links/handshake-fake";
 import { MemoryNetwork } from "../../links/memory-wire";
+import { slowDrive } from "../../links/testing";
 import { type DeviceLinks, startDeviceLinks } from "../../links/node";
 import { rewritingHello } from "../../links/tests/rewriting-hello";
 import { deviceIdOf, replacesPhoneBytes, samePhoneBytes } from "../belong";
@@ -300,6 +301,20 @@ describe("the methods of the devices' one group", () => {
     await waitFor(() => c.links.transport.link(idOf(b)).up);
     return { a, b, c, net, hs };
   };
+
+  test("with a slow drive, an environment that is chosen the moment it is in the list finishes its pairing first, and is not refused for want of a group", async () => {
+    stops.push(slowDrive(200));
+    const hs = startFakeHandshake({ registrationsPerMinute: 1000 });
+    stops.push(() => hs.stop());
+    const net = new MemoryNetwork();
+    const [a, b] = [await daemon(net, hs, "Studio"), await daemon(net, hs, "Laptop")];
+    const going = pair(a.links, b.links);
+    await waitFor(() => b.links.registry.get(idOf(a)) !== undefined, 20_000);
+    expect(b.links.registry.group()).toBeUndefined();
+    await b.links.main!.coordinator.checkChooseSelf();
+    expect(b.links.registry.group()?.id).toBe(a.links.registry.group()!.id);
+    await going;
+  }, 60_000);
 
   test("the main role goes to the one the person picks, from an environment that is neither: one card there", async () => {
     const { a, b, c } = await three();

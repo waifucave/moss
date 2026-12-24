@@ -60,20 +60,21 @@ describe("a device removed and paired again", () => {
     pairing = true;
     const { code, detail } = (await b.transport.connect(a.id, { signal: AbortSignal.timeout(300) }).catch((x: unknown) => x)) as { code: string; detail?: { revoked?: boolean } };
     expect([code === "refused" && detail?.revoked === true, told, b.transport.link(a.id).up, a.transport.link(b.id).up]).toEqual([false, [], false, false]);
-    // Written down now, and the drive takes its time: the link is there already, and stays.
+    // Written down now, and the drive takes its time: as long as it does, the door says not yet, and nobody has a link the rest of the engine knows nothing of.
     const real = fsWriteIo.flush!, drive = Promise.withResolvers<void>();
     fsWriteIo.flush = async (path, kind) => { await drive.promise; return real(path, kind); };
     try {
       a.registry.clearRemoved(b.id);
       const { addedAt: _a, addedBy: _b, revokedAt: _r, ...device } = record;
       const added = a.registry.add(device, { via: "terminal" });
-      for (let i = 0; i < 200 && !b.transport.link(a.id).up; i++) await Bun.sleep(10);
-      await Bun.sleep(100);
-      expect([told, a.transport.link(b.id).up, b.transport.link(a.id).up]).toEqual([[], true, true]);
+      await Bun.sleep(200);
+      expect([told, a.transport.link(b.id).up, b.transport.link(a.id).up]).toEqual([[], false, false]);
+      // The drive has it: its next dial, 20 ms on, gets the link, and it stays.
       drive.resolve();
       await added;
-      await Bun.sleep(50);
-      expect([a.transport.link(b.id).up, b.transport.link(a.id).up]).toEqual([true, true]);
+      for (let i = 0; i < 50 && !b.transport.link(a.id).up; i++) await Bun.sleep(10);
+      await Bun.sleep(100);
+      expect([told, a.transport.link(b.id).up, b.transport.link(a.id).up]).toEqual([[], true, true]);
     } finally {
       fsWriteIo.flush = real;
       drive.resolve();

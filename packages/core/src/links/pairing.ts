@@ -252,6 +252,15 @@ export class PairingService {
     return [...this.#pending.values()].some((p) => p.peer?.record.id === device && p.status === "confirmed");
   }
 
+  /** Resolves once no pairing confirmed here is still being written down (its device is in the list a moment before its group is), or after `ms`. */
+  async settled(ms = 10_000): Promise<void> {
+    const going = [...this.#pending.values()].flatMap((p) => (p.done === undefined ? [] : [p.done]));
+    if (going.length === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([Promise.allSettled(going), new Promise((r) => { timer = setTimeout(r, ms); })]);
+    clearTimeout(timer);
+  }
+
   list(): PairingState[] {
     return [...this.#pending.values()].filter((p) => !p.companion).map((p) => this.#state(p));
   }
