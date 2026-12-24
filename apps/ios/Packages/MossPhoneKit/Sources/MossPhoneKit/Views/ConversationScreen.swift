@@ -1070,16 +1070,18 @@ struct FileBlock: View {
     /// It isn't on this phone yet: a press gets it.
     var away = false
     private var said: String { shut ? name : FileSign.short(name) }
-    private var under: String { shut ? line ?? FileSign.kind(name) : [FileSign.kind(name), line].compactMap { $0 }.joined(separator: " · ") }
+    /// (While it waits the line says for what: there is no room for the kind too.)
+    private var under: String { shut || coming?.waits == true ? line ?? FileSign.kind(name) : [FileSign.kind(name), line].compactMap { $0 }.joined(separator: " · ") }
     var body: some View {
         HStack(spacing: 12) {
             FileSign(name: name, quiet: shut)
             VStack(alignment: .leading, spacing: 1) {
                 Text(said).font(.body.weight(.semibold)).foregroundStyle(shut ? Theme.subtle : .primary).fadesWhenLong(wrapLines: 1)
-                Text(under).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+                // One line in every state: nothing jumps while a file comes.
+                Text(under).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2)
             }
             .multilineTextAlignment(.leading)
-            if coming != nil || away { Spacer(minLength: 0) }
+            Spacer(minLength: 0)
             if let coming { FetchRing(coming: coming) } else if away { MossGlyph(.downCircle, size: 23).foregroundStyle(Theme.subtle) }
         }
         .padding(.leading, 13).padding(.trailing, coming != nil || away ? 13 : ChatRhythm.horizontal + 2).padding(.vertical, 12)
@@ -1095,7 +1097,30 @@ struct FileBlock: View {
 /// A file a message carries.
 struct FileCard: View {
     let file: ChatFile
-    var body: some View { FileBlock(name: file.name) }
+    var body: some View { FileStack(trailing: false, spacing: 0) { FileBlock(name: file.name).layoutValue(key: FileStack.IsCard.self, value: true) } }
+}
+
+/// The files of one message under each other, their cards all as wide as the widest of them.
+struct FileStack: Layout {
+    struct IsCard: LayoutValueKey { static let defaultValue = false }
+    let trailing: Bool
+    let spacing: CGFloat
+    private func sizes(_ room: CGFloat?, _ all: Subviews) -> [CGSize] {
+        let cards = all.filter { $0[IsCard.self] }.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let wide = min(cards, room ?? .infinity)
+        return all.map { $0.sizeThatFits(.init(width: $0[IsCard.self] ? wide : room, height: nil)) }
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = sizes(proposal.width, subviews)
+        return CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, sizes.count - 1)))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for (view, size) in zip(subviews, sizes(bounds.width, subviews)) {
+            view.place(at: CGPoint(x: trailing ? bounds.maxX - size.width : bounds.minX, y: y), proposal: .init(size))
+            y += size.height + spacing
+        }
+    }
 }
 
 /// The files of a message, under its words: a picture from its preview inline, any other as a card with its name and, under it, where it is and how
@@ -1111,7 +1136,7 @@ struct ReplyFilesRow: View {
     }
     var body: some View {
         let kept = self.kept
-        VStack(alignment: message.role == .user ? .trailing : .leading, spacing: ChatRhythm.sameSpeaker) {
+        FileStack(trailing: message.role == .user, spacing: ChatRhythm.sameSpeaker) {
             if let caption = message.replyCaption {
                 Text(caption).font(.footnote).foregroundStyle(.secondary)
             }
@@ -1137,6 +1162,7 @@ struct ReplyFilesRow: View {
                     .disabled(f.state == "too_large" && shut).allowsHitTesting(!shut || coming != nil)
                     .accessibilityLabel((coming == nil ? "File: " : "Stop getting ") + said).accessibilityRemoveTraits(shut && f.state != "too_large" ? .isButton : [])
                     .holds().environment(\.heldPiece, HeldPiece(message, "f\(f.n)", words: f.name))
+                    .layoutValue(key: FileStack.IsCard.self, value: true)
                 }
             }
         }

@@ -117,7 +117,8 @@ final class KeptFilesTests: XCTestCase {
         await client.setFail(.init("no link"))
         let job = Task { await kept.fetch(ids[0], kept: true, name: "film.mov", at: at) }
         while kept.coming[ids[0]]?.waits != true { await Task.yield() }
-        XCTAssertEqual(kept.line(ids[0], kept: true, size: nil), "Waiting for the link")
+        XCTAssertEqual(kept.line(ids[0], kept: true, size: nil), "Waiting for \(kept.states[ids[0]]?.on ?? "your environment")")
+        XCTAssertEqual([KeptFiles.words(61_000_000, of: 96_000_000), KeptFiles.words(900_000, of: 96_000_000)], ["61 of 96 MB", "900 KB of 96 MB"])
         await client.setLink(.connected)
         let url = await job.value
         XCTAssertEqual(try url.map { try Data(contentsOf: $0) }, long)

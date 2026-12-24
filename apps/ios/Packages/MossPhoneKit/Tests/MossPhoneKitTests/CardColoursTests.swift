@@ -132,7 +132,7 @@ final class CardColoursTests: XCTestCase {
     func testBoldItalicCodeAndLinksAreDrawnInline() {
         let a = VisualInline.attributed("Fixed **three** crashes, *two* more, `code` and [a link](https://example.com/x).")
         let r = runs(a)
-        XCTAssertEqual(String(a.characters), "Fixed three crashes, two more, code and a link (example.com).")
+        XCTAssertEqual(String(a.characters), "Fixed three crashes, two more, code and a link.", "a link shows its words alone (the owner, 2026-12-23)")
         XCTAssertEqual(r.filter { $0.intent?.contains(.stronglyEmphasized) == true }.map(\.text), ["three"])
         XCTAssertEqual(r.filter { $0.intent?.contains(.emphasized) == true }.map(\.text), ["two"])
         XCTAssertEqual(r.filter { $0.intent?.contains(.code) == true }.map(\.text), ["code"])
@@ -154,9 +154,9 @@ final class CardColoursTests: XCTestCase {
         XCTAssertTrue(runs(a).allSatisfy { ($0.intent ?? []).isEmpty }, "nothing is bold, italic or code")
     }
 
-    func testALinkInAPressableRowShowsAsItsWordsAndWhereItGoes() {
+    func testALinkInAPressableRowShowsItsWordsAlone() {
         let a = VisualInline.attributed("See [the docs](https://example.com/d)", links: false)
-        XCTAssertEqual(String(a.characters), "See the docs (example.com)")
+        XCTAssertEqual(String(a.characters), "See the docs")
         XCTAssertTrue(runs(a).allSatisfy { $0.link == nil })
         XCTAssertEqual(VisualInline.spoken("See [the docs](https://example.com/d)"), "See the docs")
     }
@@ -296,6 +296,12 @@ final class CardColoursTests: XCTestCase {
         XCTAssertGreaterThan(count(p, CardPalette.uiColor(accent), dark: false), 40)
         XCTAssertEqual(hex(UIColor(CardPalette.reply("#22765B", .ink)), dark: false), "#FFFFFF")
         XCTAssertEqual(hex(UIColor(CardPalette.reply("#EEEEEE", .ink)), dark: true), "#000000")
+        // An answer that says yes: the bot's bright colour in both looks, with black letters; a black bot is white in dark.
+        for dark in [false, true] {
+            XCTAssertEqual(hex(UIColor(CardPalette.answer("ember")), dark: dark), "#F4893A")
+            XCTAssertEqual(hex(UIColor(CardPalette.answer("ember", .ink)), dark: dark), "#000000")
+            XCTAssertEqual(hex(UIColor(CardPalette.answer("ink")), dark: dark), dark ? "#FAFAFA" : "#141414")
+        }
         XCTAssertNil(CardPalette.customPin("invalid"))
         XCTAssertFalse(showsAnyName(p))
     }

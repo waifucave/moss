@@ -46,7 +46,7 @@ export const MOSS_ROUTINE_FAIL_STEP = "MOSS's side panel: a routine whose run fa
 export const MOSS_DROP_STEP = "MOSS's composer: a file dropped on it is named in the composer, Send carries it to the bot, and the bot's turn names its folder-tree path";
 export const MOSS_TICKS_STEP = "MOSS's plugin OK card with three boxes: the person unticks one in MOSS's window and presses Approve; the engine runs the plugin and the two ticked boxes and keeps the third off";
 export const MOSS_STATUS_STEP = "MOSS: while MOSS's turn runs her conversation shows ONE plain status line (no tool name, no argument, not a control) and her list row says the same short phrase; when the turn ends the line is gone, and no tool row or \"Used …\" line was ever drawn";
-export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a vivid colour painted under the page shows through neither the strip of bots nor the conversation, in light and dark, each on its own solid ground; a message scrolled half under the conversation's bar passes beneath it and can't be read through it (the bar changes by at most 8 of 255 over it, light and dark); the first message and the newest keep clear of the bar; where the window has none, the strip is the same solid colour";
+export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a vivid colour painted under the page shows through neither the strip of bots nor the conversation, in light and dark, each on its own solid ground; what scrolls under the conversation's head goes soft towards the window's edge and can't be read there, light and dark; the first message and the newest keep clear of the head; where the window has none, the strip is the same solid colour";
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
 
 /** The unit's rows, in the order it runs them. */
@@ -1371,7 +1371,7 @@ async function dropRow(s: UnitState): Promise<string> {
   const at = await s.x.until("the composer's place", 10_000, () => s.w.cdp.centerOf(page, "[data-composer]"), 250);
   const data = { items: [], files: [file], dragOperationsMask: 1 };
   for (const type of ["dragEnter", "dragOver", "drop"]) await s.w.cdp.send("Input.dispatchDragEvent", { type, x: at.x, y: at.y, data }, page);
-  await s.w.waitFor("the dropped file named in the composer", `[...document.querySelectorAll('.composer [data-attached-file]')].map((n) => n.textContent).find((t) => t.includes(${JSON.stringify(basename(file))})) ?? null`, 15_000);
+  await s.w.waitFor("the dropped file named in the composer", `[...document.querySelectorAll('.composer [data-attached-file]')].map((n) => n.getAttribute('title') ?? '').find((t) => t.includes(${JSON.stringify(basename(file))})) ?? null`, 15_000);
   const asked = s.x.fake.requests.length;
   await sendInMoss(s, "MOSS", `${tag} please read the file`);
   const turn = await s.x.until("the bot's turn naming the file", 120_000, async () => {
@@ -1436,9 +1436,9 @@ async function statusRow(s: UnitState): Promise<string> {
  *  painted under the page stands in for the desktop, and the capture's pixels say what shows through. Not shown here: the
  *  system's own blur and saturation of the real desktop (the owner's screen judges that). */
 const MAIN_MAX = 8;
-/** The most what passes beneath the bar may change the bar, per channel mean (of 255): the render's bar-backing limit
- *  (apps/moss/src/main/test-runs.ts BAR_PROBE_TOLERANCE). A dark bubble read through a see-through bar changes it by far more. */
-const BAR_TRACE_MAX = 8;
+/** The most letter-sized stripes may still differ at the window's very top, where what scrolls has gone soft (of 255): the gallery's own limit there
+ *  (plugins/moss/plugins/shell/gallery/bot-glass.mjs). Below the soft edge they are 255 apart. */
+const EDGE_TRACE_MAX = 20;
 /** Measure the same conversation twice. The old layout kept the editor below the log.
  * GPU here is the GPU process's cumulative CPU, as in MOSS's idle sample, not GPU utilisation. */
 async function scrollMaterials(w: MossWindow): Promise<void> {
@@ -1512,9 +1512,9 @@ async function glassRow(s: UnitState): Promise<string> {
     reduced: matchMedia("(prefers-reduced-transparency: reduce)").matches,
     contrast: matchMedia("(prefers-contrast: more)").matches,
     forced: matchMedia("(forced-colors: active)").matches,
-    header: getComputedStyle(document.querySelector(".conversation__head")).backdropFilter,
+    header: [...document.querySelectorAll(".soft-edge--top > i")].map((i) => getComputedStyle(i).backdropFilter).find((f) => f !== "none") ?? "none",
     composer: getComputedStyle(document.querySelector(".composer__box")).backdropFilter,
-    edge: getComputedStyle(document.querySelector(".cl-conversation-edge")).display
+    edge: [...document.querySelectorAll(".soft-edge--foot > i")].map((i) => getComputedStyle(i).backdropFilter).find((f) => f !== "none") ?? "none"
   }))()`);
   const scrollUnderGlass = async () => {
     await w.waitFor("her conversation's messages", "document.querySelectorAll('.messages .bubble').length || null", 30_000);
@@ -1537,7 +1537,7 @@ async function glassRow(s: UnitState): Promise<string> {
     await scrollUnderGlass();
     const native = await materials();
     console.log("MOSS_MATERIAL native " + JSON.stringify(native));
-    if (!(native.reduced || native.contrast || native.forced) && !native.header.includes("blur")) x.fail("the native conversation bar has no blur with transparency enabled");
+    if (!(native.reduced || native.contrast || native.forced) && !native.header.includes("blur")) x.fail("the conversation's top has no blur with transparency enabled");
     // Run the unchanged glass checks under the normal preference, and independently require
     // solid controls when accessibility requests them. The runner may start in either state.
     await media(true);
@@ -1564,7 +1564,7 @@ async function glassRow(s: UnitState): Promise<string> {
     await scrollUnderGlass();
     const normal = await materials();
     console.log("MOSS_MATERIAL normal " + JSON.stringify(normal));
-    if (!normal.header.includes("blur") || !normal.composer.includes("blur") || normal.edge !== "block") x.fail("missing bar, composer or lower edge with transparency enabled");
+    if (!normal.header.includes("blur") || !normal.composer.includes("blur") || !normal.edge.includes("blur")) x.fail("no blur at the top, in the message box or at the foot with transparency enabled");
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
       const g = await geometry();
@@ -1603,29 +1603,34 @@ async function glassRow(s: UnitState): Promise<string> {
     if (tops.first < tops.bar - 0.5) x.fail(`the conversation's first line (top ${tops.first}) is born under the bar (its bottom ${tops.bar})`);
     await w.eval(`(() => { const m = document.querySelector('.messages'); const bar = document.querySelector('.conversation__head').getBoundingClientRect(); const r = document.querySelector('[data-glass-under]').getBoundingClientRect(); m.scrollTop += (r.top + r.height / 2) - bar.bottom; return true; })()`);
     await sleep(400);
+    // Since the design of 2026-12-24 no bar lies there: what passes under the head goes soft and pale towards the window's edge. Letter-sized stripes
+    // under it are sharp below the soft edge and gone at the window's; a message there is one of the page's own and takes its presses.
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
-      const u = await w.eval<{ over: number; stack: string; frost: string; tint: string; box: { x: number; w: number; top: number; bottom: number }; bar: { left: number; top: number; bottom: number }; dpr: number }>(`(() => {
-        const bar = document.querySelector('.conversation__head'); const br = bar.getBoundingClientRect(); const b = document.querySelector('[data-glass-under]'); const r = b.getBoundingClientRect();
-        const at = document.elementsFromPoint(r.left + r.width / 2, br.bottom - 6);
-        const cs = getComputedStyle(bar);
-        return { over: Math.round((Math.min(r.bottom, br.bottom) - Math.max(r.top, br.top)) / r.height * 100), stack: at.map((e) => e.closest('.conversation__head') ? 'bar' : e.closest('[data-glass-under]') ? 'bubble' : '').filter(Boolean).join(','), frost: cs.backdropFilter, tint: cs.backgroundColor, box: { x: r.left, w: r.width, top: r.top, bottom: r.bottom }, bar: { left: br.left, top: br.top, bottom: br.bottom }, dpr: devicePixelRatio }; })()`);
-      if (u.over < 30 || u.over > 70) x.fail(`the message couldn't be scrolled half under the bar (${u.over}% of it is under)`);
-      if (!u.stack.startsWith("bar,") || !u.stack.includes("bubble")) x.fail(`the message isn't beneath the bar where they meet (what is there, top first: ${u.stack})`);
-      if (!/blur/.test(u.frost)) x.fail(`the bar over the message isn't frosted (backdrop-filter: ${u.frost})`);
-      if (!/rgba\(.*, 0?\.\d+\)/.test(u.tint)) x.fail(`the bar's tint is opaque (${u.tint}): it is no longer frosted glass`);
+      const u = await w.eval<{ over: number; frost: string[]; through: boolean; edge: number; left: number; top: number; dpr: number }>(`(() => {
+        const br = document.querySelector('.conversation__head').getBoundingClientRect(), r = document.querySelector('[data-glass-under]').getBoundingClientRect();
+        const edge = document.querySelector('.soft-edge--top'), er = edge.getBoundingClientRect(), pane = document.querySelector('.conversation').getBoundingClientRect();
+        const p = document.createElement("div");
+        p.dataset.blurProbe = "";
+        p.style.cssText = "position:fixed;pointer-events:none;left:" + (pane.left + 24) + "px;top:" + pane.top + "px;width:72px;height:220px;background:repeating-linear-gradient(90deg,#000 0 3px,#fff 3px 6px)";
+        document.querySelector('.conversation__head').before(p);
+        return { over: Math.round((Math.min(r.bottom, br.bottom) - Math.max(r.top, br.top)) / r.height * 100), frost: [...edge.children].map((i) => getComputedStyle(i).backdropFilter),
+          through: getComputedStyle(edge).pointerEvents === "none", edge: er.bottom, left: pane.left + 60, top: pane.top, dpr: devicePixelRatio }; })()`);
+      if (u.over < 30 || u.over > 70) x.fail(`the message couldn't be scrolled half under the head (${u.over}% of it is under)`);
+      if (u.frost.length === 0 || !u.frost.every((f) => f.includes("blur"))) x.fail(`the message under the head doesn't go soft (backdrop-filter: ${u.frost.join("; ")})`);
+      if (!u.through) x.fail("the soft edge takes the presses of the message under it");
+      await sleep(250);
       const img = await shoot(`moss-glass-bar-${which}`);
-      const lum = (x0: number, y0: number) => { const row = img.rows[Math.round(y0 * u.dpr)]!; const i = Math.round(x0 * u.dpr) * img.bpp; return (row[i]! + row[i + 1]! + row[i + 2]!) / 3; };
-      const y = u.bar.bottom - 6;
-      const over = lum(u.box.x + u.box.w / 2, y);
-      // At the bar's own left end, clear of the conversation's column: beside the message the bot's face may stand, as wide as the message's words leave it.
-      const empty = lum(u.bar.left + 40, y);
-      if (Math.abs(over - empty) > BAR_TRACE_MAX) x.fail(`in ${which}, the message beneath the bar can be read through it (the bar over the message ${over.toFixed(0)}, over nothing ${empty.toFixed(0)}: more than ${BAR_TRACE_MAX} of 255 apart; picture: logs/moss-glass-bar-${which}.png)`);
-      notes.push(`${which}: the message ${u.over}% under the bar (${u.frost}, ${u.tint}), the bar ${over.toFixed(0)} over it and ${empty.toFixed(0)} beside it`);
+      await w.eval(`document.querySelectorAll("[data-blur-probe]").forEach(e => e.remove())`);
+      const range = (y: number): number => { const row = img.rows[Math.round(y * u.dpr)]!, values = Array.from({ length: 36 }, (_, i) => row[Math.round((u.left - 18 + i) * u.dpr) * img.bpp]!); return Math.max(...values) - Math.min(...values); };
+      const below = range(u.edge + 16), at = range(u.top + 4);
+      if (below < 200) x.fail(`in ${which}, the page below the soft edge isn't sharp (stripes ${below} of 255)`);
+      if (at > EDGE_TRACE_MAX) x.fail(`in ${which}, letters can be read at the window's top (stripes ${at} of 255 there, at most ${EDGE_TRACE_MAX}; picture: logs/moss-glass-bar-${which}.png)`);
+      notes.push(`${which}: the message ${u.over}% under the head, stripes ${below} below the soft edge and ${at} at the window's top`);
     }
     // Distinguish real sampling from a translucent fill with an ignored filter.
     // The high-frequency stripes behind each surface should disappear with blur.
-    const probes = await w.eval<{ x: number; y: number; name: string; dpr: number }[]>(`[".conversation__head", ".composer__box"].map(name => {
+    const probes = await w.eval<{ x: number; y: number; name: string; dpr: number }[]>(`[".composer__box"].map(name => {
       const target = document.querySelector(name);
       const r = target.getBoundingClientRect();
       const p = document.createElement("div");
@@ -1638,7 +1643,7 @@ async function glassRow(s: UnitState): Promise<string> {
     try {
       await sleep(250);
       const blurred = await shoot("moss-material-stripes");
-      await w.eval(`document.querySelectorAll(".conversation__head,.composer__box").forEach(e => e.style.setProperty("backdrop-filter","none","important"))`);
+      await w.eval(`document.querySelectorAll(".composer__box").forEach(e => e.style.setProperty("backdrop-filter","none","important"))`);
       await sleep(250);
       const plain = await shoot("moss-material-stripes-reference");
       for (const probe of probes) {
@@ -1652,7 +1657,7 @@ async function glassRow(s: UnitState): Promise<string> {
         if (before < 4 || after > before / 2) x.fail(`${probe.name}: backdrop did not blur the stripe pattern (${before} to ${after})`);
       }
     } finally {
-      await w.eval(`document.querySelectorAll("[data-blur-probe]").forEach(e => e.remove()); document.querySelectorAll(".conversation__head,.composer__box").forEach(e => e.style.removeProperty("backdrop-filter"))`);
+      await w.eval(`document.querySelectorAll("[data-blur-probe]").forEach(e => e.remove()); document.querySelectorAll(".composer__box").forEach(e => e.style.removeProperty("backdrop-filter"))`);
     }
     if (process.platform === "darwin") await scrollMaterials(w);
     // The newest: scrolled to the end it stands clear above the composer (the bar covers the top only).
@@ -1664,7 +1669,7 @@ async function glassRow(s: UnitState): Promise<string> {
     writeFileSync(s.glassFile, "off");
     writeFileSync(s.appearanceFile, "");
   }
-  return `no material: the list was its solid colour (${notes.slice(0, 2).join("; ")}); with the material (the test seam), a magenta ground under the page showed through neither the strip nor the conversation (${notes.slice(2, 6).join("; ")}; at most ${MAIN_MAX}); a message half under the bar passed beneath it unreadable (${notes.slice(6).join("; ")}; at most ${BAR_TRACE_MAX} apart); the system's own blur of a real desktop isn't drawn here`;
+  return `no material: the list was its solid colour (${notes.slice(0, 2).join("; ")}); with the material (the test seam), a magenta ground under the page showed through neither the strip nor the conversation (${notes.slice(2, 6).join("; ")}; at most ${MAIN_MAX}); what passes under the head goes soft and can't be read at the window's top (${notes.slice(6).join("; ")}; at most ${EDGE_TRACE_MAX}); the system's own blur of a real desktop isn't drawn here`;
 }
 
 /** The last row: MOSS Code's own answer key registered on the same computer (as MOSS Code's window registers it,

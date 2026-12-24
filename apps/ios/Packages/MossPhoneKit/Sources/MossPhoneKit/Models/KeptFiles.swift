@@ -89,6 +89,11 @@ public final class KeptFiles {
     var asks: Fetches.Large? { fetches.asks.first { $0.by == ObjectIdentifier(self) } }
     func decide(_ yes: Bool) { if let key = asks?.id { fetches.decide(key, yes) } }
 
+    /// "61 of 96 MB": the unit once, where both have the same.
+    static func words(_ got: Int64, of all: Int64) -> String {
+        let a = words(got), b = words(all), unit = b.split(separator: " ").last.map { " " + $0 } ?? ""
+        return (!unit.isEmpty && a.hasSuffix(unit) ? String(a.dropLast(unit.count)) : a) + " of " + b
+    }
     static func words(_ size: Int64) -> String { ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
 
     /// Why it can't be opened now, as its card says it; nil: it can.
@@ -114,8 +119,9 @@ public final class KeptFiles {
     }
     func line(_ key: String, kept: Bool, size: Int64?) -> String? {
         if let c = coming[key] {
-            guard let all = c.size, all > 2_000_000 else { return c.waits ? "Waiting for the link" : "Getting it" }
-            return (c.waits ? "Waiting for the link · " : "") + "\(Self.words(c.got)) of \(Self.words(all))"
+            let waits = c.waits ? "Waiting for \(states[key]?.on ?? "your environment")" : nil
+            guard let all = c.size, all > 2_000_000 else { return waits ?? "Getting it" }
+            return [waits, Self.words(c.got, of: all)].compactMap { $0 }.joined(separator: " · ")
         }
         if let words = refused[key] { return words }
         let on = !kept ? nil : here.contains(key) ? "On this phone" : states[key]?.on.map { "On \($0)" }

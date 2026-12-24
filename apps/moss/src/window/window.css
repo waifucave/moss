@@ -504,6 +504,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .reply-files { align-self: flex-start; max-width: 100%; margin-top: 6px; }
 .reply-files__caption { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
 .reply-files__row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+/* File cards that stand together are all as wide as the widest of them, one under the other. */
+.reply-files__row:not(:has(> .reply-files__picture)) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: fit-content; max-width: 100%; align-items: stretch; }
 .reply-files__picture { display: block; padding: 0; border: 0; background: none; cursor: pointer; }
 .reply-files__img { display: block; max-width: 320px; max-height: 240px; border-radius: 12px; border: 1px solid var(--line); }
 .reply-files__chip { font: inherit; color: inherit; cursor: pointer; text-align: left; }
@@ -772,7 +774,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .conversation[data-floating] > .cl-title-tone { display: none; }
 .conversation[data-floating]:not(:has(.card)) > .conversation__head { background: none; backdrop-filter: none; box-shadow: none; will-change: auto; }
 /* What scrolls under the head, the message box and the row of pages goes soft and pales as under the system's own soft scroll edge: measured
-   on the iPad row by row (mock/DESIGN.md, "The soft edges"). Three blurs that fade in one after the other, then the page's colour. Chromium
+   on the iPad row by row (mock/DESIGN.md, "The soft edges"). Two blurs that fade in one after the other, then the page's colour. As few as
+   do: each picture of the bot's face, which moves over them, has every one of them drawn again. Chromium
    drops such a fade as soon as a parent clips to round corners, so the page clips nothing while a conversation shows (`.middle` below) and
    the edge wears the corners itself. */
 .soft-edge { --in: to top; --wide: 0.76; --pale: 0.5; position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none; }
@@ -784,9 +787,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 /* It reaches over the button to the end while that is there. */
 .conversation:has(> .jump:not([data-gone])) > .soft-edge--foot { height: calc(var(--cl-dock-height, 70px) + 50px); }
 .soft-edge > i, .soft-edge::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-.soft-edge > i:nth-child(1) { backdrop-filter: blur(1px); mask-image: linear-gradient(var(--in), transparent, rgb(0 0 0 / 55%) 10px, rgb(0 0 0 / 70%) 26px, rgb(0 0 0 / 80%) 48px, black 72px); }
-.soft-edge > i:nth-child(2) { backdrop-filter: blur(2.2px); mask-image: linear-gradient(var(--in), transparent 22px, rgb(0 0 0 / 56%) 54px, rgb(0 0 0 / 77%) 72px, rgb(0 0 0 / 84%) 90px); }
-.soft-edge > i:nth-child(3) { backdrop-filter: blur(16px); opacity: var(--wide); mask-image: linear-gradient(var(--in), transparent 8px, rgb(0 0 0 / 25%) 36px, rgb(0 0 0 / 58%) 60px, rgb(0 0 0 / 94%) 90px, black 110px); }
+.soft-edge > i:nth-child(1) { backdrop-filter: blur(1.8px); mask-image: linear-gradient(var(--in), transparent, rgb(0 0 0 / 48%) 10px, rgb(0 0 0 / 67%) 26px, rgb(0 0 0 / 87%) 48px, black 72px); }
+.soft-edge > i:nth-child(2) { backdrop-filter: blur(16px); opacity: var(--wide); mask-image: linear-gradient(var(--in), transparent 8px, rgb(0 0 0 / 25%) 36px, rgb(0 0 0 / 58%) 60px, rgb(0 0 0 / 94%) 90px, black 110px); }
 .soft-edge::after { opacity: var(--pale); background: linear-gradient(var(--in), transparent, color-mix(in srgb, var(--bg) 8%, transparent) 10px, color-mix(in srgb, var(--bg) 38%, transparent) 36px, color-mix(in srgb, var(--bg) 70%, transparent) 60px, color-mix(in srgb, var(--bg) 95%, transparent) 90px, var(--bg) 110px); }
 .conversation:has(.card) > .soft-edge, .messages[data-at-start] ~ .soft-edge--top, .messages[data-at-end] ~ .soft-edge--foot { display: none; }
 .conversation[data-floating] > .cl-conversation-edge { visibility: hidden; }
@@ -1126,6 +1128,11 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 /* The glass lies behind the card's frame, on a layer of its own: a frame under a filter reads as hidden, and its answers count for nothing (press.ts). */
 .conversation[data-floating] > .composer .composer__box[data-asking] { background: none; backdrop-filter: none; will-change: auto; }
 .composer__box[data-asking]::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--glass-fill); backdrop-filter: blur(14px) saturate(1.8); }
+/* Glass with nothing behind it looks the same without its blur, which a bot at work (its face moves in the name's bar) would have drawn again with every picture:
+   the name and the corner's buttons while the conversation is at its start, the message box while it is at its end. */
+.conversation[data-floating]:has(> .messages[data-at-start]):not(:has(> .thread)) :is(.conversation__capsule, .conversation__actions .round-button),
+.conversation[data-floating]:has(> .messages[data-at-end]):not(:has(> .thread)) > .composer .composer__box,
+.conversation[data-floating]:has(> .messages[data-at-end]):not(:has(> .thread)) > .composer .composer__box[data-asking]::before { backdrop-filter: none; will-change: auto; }
 .box-card { padding: 16px; }
 .box-card iframe { display: block; width: 100%; border: 0; background: transparent; color-scheme: normal; transition: height 0.35s cubic-bezier(0.2, 0, 0, 1); }
 .box-card .card__said { padding: 12px 0 0; }

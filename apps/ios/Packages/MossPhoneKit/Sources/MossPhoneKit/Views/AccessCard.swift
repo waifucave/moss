@@ -203,10 +203,10 @@ struct AccessCard: View {
         let yes = option.kind == .approve, quiet = option.kind == .deny, rests = busy || moved || card.away != nil || !ready(option)
         return Button { onAnswer(option) } label: {
             Text(Sealed.visible(option.label)).frame(maxWidth: wide || typeSize.isAccessibilitySize ? .infinity : nil)
-                .foregroundStyle(quiet || (yes && rests) ? Theme.subtle : yes ? CardPalette.reply(accent, .ink) : Color.primary)
+                .foregroundStyle(quiet || (yes && rests) ? Theme.subtle : yes ? CardPalette.answer(accent, .ink) : Color.primary)
         }
         .modifier(CardButtonLook(filled: yes, rests: card.away != nil))
-        .tint(quiet ? Theme.subtle : CardPalette.reply(accent))
+        .tint(quiet ? Theme.subtle : CardPalette.answer(accent))
         .disabled(rests)
         .accessibilityHint(quiet ? "Refuses this request" : "Approves this request")
     }

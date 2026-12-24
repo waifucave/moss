@@ -78,6 +78,8 @@ enum CardPalette {
         let light = name == nil ? UIColor.label : uiColor(neutral)
         return Color(uiColor: UIColor { ($0.userInterfaceStyle == .dark ? .systemGray : light).resolvedColor(with: $0) })
     }
+    /// An answer that says yes on a permission card: the bot's own bright colour in both looks (the owner, 2026-12-24), a black bot's the look's own.
+    static func answer(_ name: String?, _ role: Role = .fill) -> Color { reply(name.map { $0 != neutral && values[$0] != nil ? hex($0, dark: true) : $0 }, role) }
     static func reply(_ name: String?, _ role: Role = .fill, step: Int = 0) -> Color {
         guard let name else { return role == .ink ? Color(uiColor: .systemBackground) : .primary }
         let source = uiColor(name, step: step)
