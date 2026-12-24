@@ -2,14 +2,14 @@ import QuickLook
 import SwiftUI
 
 /// The strip at the page's other side in a wide window, as on the desktop: what belongs to the open bot (its screen, the files it
-/// sent, its agents, its routines, its memory, another computer's screen, its settings). Wide enough for each entry's
+/// sent, its agents, its routines, another computer's screen, its settings). Wide enough for each entry's
 /// name beside its icon to begin with; an entry that shows something widens it and leaves the icons.
 /// What it shows can take the whole window (`full`), and comes back.
 struct BotSideStrip: View {
     enum Entry: String, CaseIterable, Identifiable {
-        case screen = "Screen", files = "Library", agents = "Agents", routines = "Routines", memory = "Memory", environment = "Computer", plugins = "Plugins"
+        case screen = "Screen", files = "Library", agents = "Agents", routines = "Routines", environment = "Computer", plugins = "Plugins"
         var id: String { rawValue }
-        var icon: MossIcon { switch self { case .screen: .monitor; case .files: .library; case .agents: .agent; case .routines: .calendar; case .memory: .memory; case .environment: .laptop; case .plugins: .plugin } }
+        var icon: MossIcon { switch self { case .screen: .monitor; case .files: .library; case .agents: .agent; case .routines: .calendar; case .environment: .laptop; case .plugins: .plugin } }
     }
     static let page: CGFloat = 304
     /// The rail with the names.
@@ -110,8 +110,6 @@ struct BotSideStrip: View {
             SideComputers(model: settings) { openScreen?($0) }
         case .plugins:
             SidePlugins(model: settings, onPlugin: onPlugin)
-        case .memory:
-            SideNone(more: "What \(bot.name) remembers about you and your work shows up here.")
         }
     }
 }

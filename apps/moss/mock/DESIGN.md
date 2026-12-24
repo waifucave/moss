@@ -297,11 +297,11 @@ The field stands at the foot, just over the keyboard, where the message box stan
 
 ## The blocks behind the grid (iPhone, the owner's word and pictures, 2026-12-24)
 
-The iPhone's bar ends in our grid sign (filled while it is chosen). Its page holds what belongs to the bot beside its chat, as blocks: Plugins, Routines, Computer (was "Another computer"), Memory, Agents, Library (was "Files"), Screen.
+The iPhone's bar ends in our grid sign (filled while it is chosen). Its page holds what stands beside the chat, as blocks: Plugins, Routines, Computer (was "Another computer"), Agents, Library (was "Files"), Screen.
 
 | What | How |
 |---|---|
-| A block | two in a row, 15 apart, 22 from the sides; 110 high, corner 26, continuous, the bots' bubble grey; its name 17 medium at the top, our sign 26 in the bot's own colour at the foot |
+| A block | two in a row, 15 apart, 22 from the sides; 110 high, corner 26, continuous, the bots' bubble grey; its name 17 medium at the top, our sign 26 in the text's colour at the foot. Screen's alone wears the bot's colour: it is the bot's own, the others belong to all of MOSS (the owner, 2026-12-24) |
 | A press | opens its page in the tab, with the arrow back |
 | A hold | Apple's own menu: Reorder, Pin to tab bar (or Unpin). The bar holds the chat, up to three pinned ones and the grid; Routines and Library are pinned to begin with. In Reorder the blocks are dragged and the check at the top ends it |
 | The top | the bots' button left, the gear right: Settings |
@@ -309,7 +309,9 @@ The iPhone's bar ends in our grid sign (filled while it is chosen). Its page hol
 
 The Library holds files alone: the row "Screen" it had on the phones is gone, Computer opens a computer's screen.
 
-iPad and Mac have no such page: the right sidebar has all seven, Plugins new, Computer and Library under their new names (signs: laptop, books). A plugin pressed there opens in Settings.
+iPad and Mac have no such page: the right sidebar has all six, no sign in a bot's colour, Plugins new, Computer and Library under their new names (signs: laptop, books). A plugin pressed there opens in Settings.
+
+Memory is no block and no entry of the sidebar any more (the owner, 2026-12-24: "remove the memory from there also, it will have its tab in settings"). It is a tab of the bot's own settings: the Mac had it there already, the iPhone and the iPad have it third, after Conversation and Instructions. To build: they can't read a bot's memory yet and show one line; the Mac lists its files.
 
 Routines are cards (corner 24, the rim): a clock, the name, when it runs, the three dots; over them Active, Paused, Completed; the plus goes to the chat, where the bot is asked for one.
 

@@ -1,5 +1,5 @@
 // The strip on the right: the bots' strip mirrored, with what belongs to the open bot (its screen, the files it sent, its agents, its
-// routines, its memory, a computer's screen, the plugins, its settings). It takes the bots' place: while it stands open the bots are away. It
+// routines, a computer's screen, the plugins, its settings). It takes the bots' place: while it stands open the bots are away. It
 // starts wide enough for each entry's name beside its icon; an entry that shows something widens it and leaves the icons. What it shows
 // can take the whole window (`wide`), and comes back.
 import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -11,13 +11,12 @@ import { bridge } from "./bridge";
 import { BotHome, ENVIRONMENT_SCREEN, Routines, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
 import type { Attachment, BotRow, CodingSessionNow, PluginRow } from "../shared/view";
 
-export type SideEntry = "screen" | "files" | "agents" | "routines" | "memory" | "environment" | "plugins";
-const ENTRIES: { id: SideEntry; name: string; icon: "monitor" | "library" | "agent" | "calendar" | "memory" | "laptop" | "plugin" }[] = [
+export type SideEntry = "screen" | "files" | "agents" | "routines" | "environment" | "plugins";
+const ENTRIES: { id: SideEntry; name: string; icon: "monitor" | "library" | "agent" | "calendar" | "laptop" | "plugin" }[] = [
   { id: "screen", name: "Screen", icon: "monitor" },
   { id: "files", name: "Library", icon: "library" },
   { id: "agents", name: "Agents", icon: "agent" },
   { id: "routines", name: "Routines", icon: "calendar" },
-  { id: "memory", name: "Memory", icon: "memory" },
   { id: "environment", name: "Computer", icon: "laptop" },
   { id: "plugins", name: "Plugins", icon: "plugin" },
 ];
