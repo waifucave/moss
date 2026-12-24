@@ -1,0 +1,43 @@
+# Computer use
+
+*Read this before you touch OpenSky, which apps a bot may use, the built-in browser, or the older computer-use code.*
+
+There are two systems in this repository. **OpenSky** is the one MOSS ships. The other came with the code from the Mac app before MOSS; it is still here and tested, but nothing turns it on in MOSS.
+
+## OpenSky
+
+OpenSky is its own project (`waifucave/opensky`). It comes as a bundled plugin that offers one MCP server: a model writes a script that reads an app's window and clicks, types and scrolls in it. Browsers are apps like any other, and there is no separate browser tool.
+
+| Part | Where |
+|---|---|
+| The plugin on macOS | `plugins/moss/plugins/opensky` |
+| The plugin on Windows and Linux | `plugins/moss/plugins/opensky-browser` |
+| Which OpenSky is taken, and its checksum | `moss.build.json` and `scripts/fetch-runtime.ts` in each |
+| The question for each app, and the answers | `packages/core/src/approvals/app-access.ts` |
+| MOSS's built-in browser, offered to OpenSky as one more | `packages/core/src/browser/attach.ts` |
+| The person's own browser, through its extension | `packages/core/src/browser/own-browser.ts`, `approvals/browser-choice.ts` |
+| The extension | `extensions/winter-for-chrome` (OpenSky for Chrome) |
+| The program that sees and controls the screen | `native/screen` (`moss-screen`; on macOS inside "MOSS Screen", which holds the system's permissions) |
+
+How it fits together:
+
+- **A card for each app**, once. "Always allow" and "refuse" hold for every bot and agent on that environment until the person changes them in Settings. It shows at every level ([permission-cards.md](permission-cards.md)).
+- OpenSky asks through MCP, before each act that reaches an app. The engine keeps the only list of answers; OpenSky keeps none.
+- On macOS one program, MOSS Screen, holds Accessibility and Screen Recording for all of MOSS.
+- On Linux under Wayland there is no mouse and keyboard; an app's own buttons and text fields still work.
+
+To change what OpenSky itself does, change it there and move the pin here. Don't patch the fetched copy.
+
+## The built-in browser
+
+Its pages live in MOSS Code's program (`apps/desktop/src/main/browser`), or in a headless one the engine starts (`packages/core/src/browser/headless`). The engine's `browser/service.ts` owns the tabs, whoever looks at them: the panel, a phone, a bot. A person can take a tab over from any of their devices; the bot waits until they give it back (`browser/handback.ts`, `browser/remote-take.ts`). A bot uses a browser profile of its own unless the person lets it use theirs.
+
+## The older system
+
+The `computer_v2` tool (`packages/core/src/computer-use`, `capabilities/computer-v2.ts`) needs a signed Mac helper, "Winter Computer Use" (`apple/ComputerUse`), which MOSS doesn't ship. Without it the tool isn't offered.
+
+- Its tests run, and CI builds its worker (`verify:automation-worker`). Keep them green or remove the whole.
+- The wire contracts are [the helper's](../../apple/ComputerUse/PROTOCOL.md) and [the browser host's](../../apple/ComputerUse/WinterBrowserHost/PROTOCOL.md). A test holds the second to the code (`packages/core/test/computer-use/extension/parity.test.ts`).
+- `dev:helper` and `dev:headless` refuse to run: they would take over the older app's helper and its permissions on that Mac.
+- **Never run its live suite** (`e2e:cu-live`) from an agent. It takes over the screen.
+- How it was built, in detail: [computer use](../archive/old-app/computer-use.md), [browsers](../archive/old-app/computer-use-browsers.md), [the windowless browser](../archive/old-app/headless.md).

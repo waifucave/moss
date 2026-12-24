@@ -1,7 +1,5 @@
 # Internal jobs
 
-> **Reference: Winter's code.** This file describes Winter's code as it stood at the `winter-before-moss` tag, before the MOSS rename (C0). Where it describes code that C0 renamed, read `winter-core` as `moss-core`, `WINTER_*` as `MOSS_*` and `~/.winter` as `~/.moss`. For MOSS itself, [the spec](../moss-spec.md) is the source of truth, then [the plan](../archive/moss-plan.md).
-
 *Read this before touching titles, the bash safety reviewer, the dreamer or the session cleaner — how they pick a model, effort or credential.*
 
 ## The four jobs
@@ -32,7 +30,7 @@ One `QuotaManager` per provider (`InternalRouter.quotaFor`) — a Codex 429's ho
 
 ## Live view + self-heal
 
-`providers/internal-view.ts` holds the ONE mutable fact (which eligible providers hold material): seeded from the boot probe, refreshed inside `credential.set`/`remove`/`list` before they return; the wire (`settings.modelRoles`), the default-tag readers and the dispatcher derive from it synchronously; per-provider `Provider`s are cached on `view.generation()` + base URL. One log line per change, never per call. `winter login`/`logout` write `codex-oauth:default` in-process, so the CLI pokes a live daemon via `credential.list` and the router self-heals with `view.refreshSoon()` (coalesced, ≤ 1 probe per `REFRESH_SOON_MIN_MS` = 30 s) on `no-internal-credential` (never `no-default-model`), on any `auth`-classified failure of the four, and once per dreamer tick.
+`providers/internal-view.ts` holds the ONE mutable fact (which eligible providers hold material): seeded from the boot probe, refreshed inside `credential.set`/`remove`/`list` before they return; the wire (`settings.modelRoles`), the default-tag readers and the dispatcher derive from it synchronously; per-provider `Provider`s are cached on `view.generation()` + base URL. One log line per change, never per call. `moss login`/`logout` write `codex-oauth:default` in-process, so the CLI pokes a live daemon via `credential.list` and the router self-heals with `view.refreshSoon()` (coalesced, ≤ 1 probe per `REFRESH_SOON_MIN_MS` = 30 s) on `no-internal-credential` (never `no-default-model`), on any `auth`-classified failure of the four, and once per dreamer tick.
 
 ## Role problems — `providers/internal-role-problems.ts`
 

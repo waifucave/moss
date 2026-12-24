@@ -1,7 +1,5 @@
 # Protocol and remote
 
-> **Reference: Winter's code.** This file describes Winter's code as it stood at the `winter-before-moss` tag, before the MOSS rename (C0). Where it describes code that C0 renamed, read `winter-core` as `moss-core`, `WINTER_*` as `MOSS_*` and `~/.winter` as `~/.moss`. For MOSS itself, [the spec](../moss-spec.md) is the source of truth, then [the plan](../archive/moss-plan.md).
-
 *Read this before changing a `SessionEvent` variant or field, adding an RPC method, or touching what a remote (phone) client sees.*
 
 ## Protocol change checklist
@@ -46,5 +44,5 @@ A phone attached to a session sees Winter.app's own computer-use mirror of it, l
 
 ## Transient events
 
-- ONE constant: `TRANSIENT_EVENT_TYPES` (`packages/protocol/src/events.ts`, 14 types) ↔ Swift `SessionEvent.transientTypes`/`.isTransient`, pinned by literal parity tests both sides (`remote-live-stream.test.ts`, `SessionEventTransientTests`). `WinterClient`, `WinterSessionClient` and the remote-stream filter DERIVE from it — never hand-copy.
+- ONE constant: `TRANSIENT_EVENT_TYPES` (`packages/protocol/src/events.ts`, 14 types) ↔ Swift `SessionEvent.transientTypes`/`.isTransient`, pinned by literal parity tests both sides (`remote-live-stream.test.ts`, `SessionEventTransientTests`). `MossClient`, `WinterSessionClient` and the remote-stream filter DERIVE from it — never hand-copy.
 - The daemon stamps a transient with the store's CURRENT `lastSeq` (`packages/core/src/sessions/hub.ts`): a client that dedupes by seq or advances its cursor on one drops them all, forever, silently.
