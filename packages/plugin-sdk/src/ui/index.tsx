@@ -497,7 +497,10 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
   const latest = useRef(0);
   const tries = useRef(0);
   const again = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** What the places shown now were asked for: they answer that, and nothing else (another session's, another bot's). */
+  const shownFor = useRef<string | undefined>(undefined);
   const resolve = useCallback(() => {
+    const asked = JSON.stringify([part.mount, name, spotKey ?? null, session ?? null, entry ?? null, forBot ?? null]);
     if (again.current !== undefined) clearTimeout(again.current);
     again.current = undefined;
     const mine = ++latest.current;
@@ -513,12 +516,19 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
         if (mine !== latest.current) return;
         tries.current = 0;
         answered.current = v.items.map((i) => i.mount);
+        shownFor.current = asked;
         setView((old) => (sameView(old, v) ? old : v));
       }, (err: unknown) => {
         if (!mounted.current || mine !== latest.current) return;
-        setView(undefined);
-        // Asked while the document was loading again (not bound yet): asked again; any other refusal stays as it was.
-        if (tries.current < RETRY_TRIES && entriesNotReady(err)) again.current = setTimeout(resolve, retryWaitMs(tries.current++));
+        // Asked while the document was loading again (not bound), or its connection not open: no answer. It is asked again, and what shows for this very
+        // question stays meanwhile. A plugin put in, switched on or off makes every spot ask at once, and the first that needs the new layer has the
+        // document loaded anew: the others are refused, and emptied they left a window with no sidebar and no page until the new document had drawn.
+        const waits = tries.current < RETRY_TRIES && entriesNotReady(err);
+        if (!waits || shownFor.current !== asked) {
+          shownFor.current = undefined;
+          setView(undefined);
+        }
+        if (waits) again.current = setTimeout(resolve, retryWaitMs(tries.current++));
       });
   }, [r, part.mount, name, spotKey, session, entry, forBot, instance]);
   useEffect(() => {
