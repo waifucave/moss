@@ -71,7 +71,7 @@ fun canvasGraph(sessions: List<SessionRow>, bots: List<Bot>, directory: CodeDire
             else -> null
         }
         val title = if (row.isProjectLead) row.codingProject?.name else row.title
-        blocks[row.id] = CanvasBlock(row.id, title?.ifBlank { null } ?: "Untitled", row,
+        blocks[row.id] = CanvasBlock(row.id, title?.ifBlank { null } ?: row.untitled, row,
             parent?.takeUnless { it == row.id }, effort = details?.effort)
         for (agent in details?.agents.orEmpty()) {
             val key = "sub:${row.id}:${agent.id}"
