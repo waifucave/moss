@@ -2,9 +2,10 @@
 // builds it, but in development mode so React's warnings show), then run under happy-dom. Every
 // story must mount, none may fail, and nothing may log an error.
 //
-// The stories are drawn in parts, one after the other, each taken down before the next (PARTS): the test DOM holds about 20 kB for an element, so all
-// of them at once were 270,000 elements and 6 GB. On GitHub's Macs, which have 7, that left no memory free, and the drawing alone took 120 to 200 s
-// (2026-12-24); a quarter of them takes 1.4 GB and 8 s. A part that has grown past some 80,000 elements is to be cut in two.
+// The stories are drawn in parts, one after the other, each taken down before the next (AT_1440, ICONS and OTHERS below): the test DOM holds about 20 kB
+// for an element, so all of them at once were 270,000 elements and 6 GB. On GitHub's Macs, which have 7, that left no memory free, and the drawing alone
+// took 120 to 200 s; in parts the longest took 13 s there, and the file 3 GB at most (2026-12-24). A part of windows that has grown past some 80,000
+// elements (the largest has 52,000) is to be cut in two.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { fireEvent, within } from "@testing-library/dom";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
