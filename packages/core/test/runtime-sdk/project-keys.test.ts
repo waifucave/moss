@@ -237,22 +237,26 @@ describe("a slow or failing thread", () => {
       const r = repo(join(root, "r"));
       const mark = join(root, "asked");
       const entry = fixture(root, `
-        import { existsSync, writeFileSync } from "node:fs";
-        if (existsSync(${JSON.stringify(mark)})) await import(${JSON.stringify(REAL_WORKER)});
-        else { writeFileSync(${JSON.stringify(mark)}, ""); (self as any).onmessage = () => {}; ${silent} }
+        import { writeFileSync } from "node:fs";
+        let first = true;
+        try { writeFileSync(${JSON.stringify(mark)}, "", { flag: "wx" }); } catch { first = false; }
+        if (first) { (self as any).onmessage = () => {}; ${silent} } else await import(${JSON.stringify(REAL_WORKER)});
       `);
       const wanted = direct(r);
       setProjectKeysWorkerEntryForTests(entry, 400);
       const lines: string[] = [];
-      expect(await projectKeysForStart(r, { log: (l) => lines.push(l) })).toEqual(wanted);
+      // Once a fresh one is asked it has all the time it takes: however slow the machine, only a second question would be another line.
+      const log = (l: string): void => { lines.push(l); if (l.includes("asking a fresh one beside it")) setProjectKeysWorkerEntryForTests(entry, 600_000); };
+      expect(await projectKeysForStart(r, { log })).toEqual(wanted);
       expect(lines.filter((l) => l.includes("asking a fresh one beside it")).length).toBe(1);
 
       rmSync(mark);
+      setProjectKeysWorkerEntryForTests(entry, 400);
       _clearRepoRootCacheForTests();
       _clearGitRootCacheForTests();
       await projectRootsOffLoop(r);
       expect(await gitRunIn(root, () => { repoRootFor(r); gitRootFor(r); })).toBe(false);
-    }, 20_000);
+    }, 60_000);
   }
 
   test("a slow thread is still heard after a fresh one was asked beside it", async () => {
@@ -291,21 +295,15 @@ describe("a slow or failing thread", () => {
       record: { v: 1, sessionId: "agent_member01", backend: "moss-code", computer: "Studio", root: "home/Studio/r", startedAt: 1 } as never, meta: { meta: 1, id: "agent_member01", kind: "coding" },
     });
     const written = (home: string) => JSON.parse(readFileSync(sessionMetaPath(home, undefined, "agent_member01"), "utf8")) as unknown;
-    /** The first thread does `first` and says nothing; the ones after it are the real one. */
-    const silentOnce = (root: string, first: string) => fixture(root, `
-      import { existsSync, writeFileSync } from "node:fs";
-      if (existsSync(${JSON.stringify(join(root, "asked"))})) await import(${JSON.stringify(REAL_WORKER)});
-      else { writeFileSync(${JSON.stringify(join(root, "asked"))}, ""); ${first} }
-    `);
-
     test("a thread that writes nothing and one that never says it was done: a fresh one is asked, and the files are there once", async () => {
       for (const first of ["(self as any).onmessage = () => {}; self.postMessage({ ready: true });", `
         const say = (self as any).postMessage.bind(self); (self as any).postMessage = (m: any) => { if (m.ready) say(m); };
         await import(${JSON.stringify(REAL_WORKER)});`]) {
         const root = temp();
-        setProjectKeysWorkerEntryForTests(silentOnce(root, first), 700);
+        setProjectKeysWorkerEntryForTests(fixture(root, first), 700);
         const lines: string[] = [];
-        await prepareMemberFiles(files(join(root, "home")), (l) => lines.push(l));
+        // The one asked next is the real one, and has all the time it takes: only a third question would be another line.
+        await prepareMemberFiles(files(join(root, "home")), (l) => { lines.push(l); setProjectKeysWorkerEntryForTests(REAL_WORKER, 600_000); });
         expect(written(join(root, "home"))).toEqual(files("").meta);
         expect(lines.length).toBe(1);
       }
