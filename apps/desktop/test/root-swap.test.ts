@@ -1,0 +1,47 @@
+// The window while its document loads again (a plugin put in, switched on or off): the core's root keeps the old one on the screen until the new one stands
+// there with all it shows, and then changes them once.
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const consoleError = console.error;
+console.error = (...args: unknown[]) => {
+  if (!/Iframe page loading is disabled/.test(String(args[0]))) consoleError(...args);
+};
+GlobalRegistrator.register({ settings: { navigation: { disableChildFrameNavigation: true } } });
+afterAll(async () => {
+  await GlobalRegistrator.unregister();
+  console.error = consoleError;
+});
+
+test("the old document stays until the new one has drawn, a second load takes the first's place unseen, and an overdue one waits only for its load", async () => {
+  document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(readFileSync(join(import.meta.dir, "../src/core/index.html"), "utf8"))![1]!;
+  let tell: (m: unknown) => void = () => undefined;
+  const w = window as unknown as Record<string, unknown>;
+  w.mossLayer = {
+    describe: async () => ({ mount: "m", pluginId: "p", entryId: "e", spot: "app.root", props: {}, tokens: {}, css: [], context: { os: "linux", safeMode: false, material: "none", window: { narrow: false } }, strings: { lang: "en", strings: {} } }),
+    resolve: async () => ({ items: [{ kind: "frame", mount: "m-1", url: "about:blank?first", ref: "moss/shell", layer: "moss" }] }),
+    onMessage: (cb: typeof tell) => { tell = cb; }, rectReply: () => undefined, reload: async () => undefined,
+  };
+  w.mossRoot = { frameMetrics: () => undefined, command: () => undefined, call: async (name: string) => (name === "notices.list" ? { notices: [] } : name === "plugins.list" ? { plugins: [] } : {}) };
+  await import(`../src/core/root${"?swap"}`);
+  await new Promise((r) => setTimeout(r, 100));
+  /** The window's frames, the one a person sees first with no mark. */
+  const frames = () => [...document.querySelectorAll<HTMLIFrameElement>("#moss-stage iframe")].map((f) => `${f.src.split("?")[1]}${Number(f.style.opacity || 1) < 0.01 ? " unseen" : ""}${f.inert ? " inert" : ""}`);
+  const again = (name: string) => tell({ type: "child-reload", child: "m-1", url: `about:blank?${name}` });
+  expect(frames()).toEqual(["first"]);
+  again("second");
+  tell({ type: "child-size", child: "m-1", height: 820 });
+  expect(frames()).toEqual(["first inert", "second unseen inert"]);
+  again("third");
+  expect(frames()).toEqual(["first inert", "third unseen inert"]);
+  tell({ type: "child-drawn", child: "m-1" });
+  expect(frames()).toEqual(["third"]);
+  // Overdue: not before it has loaded (it would be a blank page).
+  again("fourth");
+  tell({ type: "child-drawn", child: "m-1", late: true });
+  expect(frames()).toEqual(["third inert", "fourth unseen inert"]);
+  document.querySelector("#moss-stage iframe[data-moss-pending]")!.dispatchEvent(new Event("load"));
+  expect(frames()).toEqual(["fourth"]);
+});
