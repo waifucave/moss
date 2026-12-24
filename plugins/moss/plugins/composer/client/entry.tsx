@@ -383,7 +383,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     }));
   }, [take]);
   // A part of a page: one picture in the box, its words beside it as a file. It waits for the person's own Send.
-  const handed = useCallback((part: HandedPart): boolean => {
+  const takePart = useCallback((part: HandedPart): boolean => {
     const pictures = held.current.filter((f) => f.mediaType !== undefined).length;
     const files = held.current.length - pictures + held.current.filter((f) => f.words !== undefined).length;
     if (!takesFiles) return false;
@@ -401,7 +401,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     return true;
   }, [takesFiles]);
   const { onHanded } = props;
-  useEffect(() => onHanded?.(handed), [onHanded, handed]);
+  useEffect(() => onHanded?.(takePart), [onHanded, takePart]);
   const addGrants = useCallback((grants: readonly unknown[]): void => {
     const now = Date.now();
     const items: { name: string; size?: number; previewUrl?: string; bytes: Promise<Uint8Array> }[] = [];
