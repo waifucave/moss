@@ -64,6 +64,7 @@ import { prepareMemberFiles, projectRootsOffLoop } from "../runtime-sdk/project-
 import { RESUMABLE_STOP_REASONS, type SessionSpec, type SessionDriver, type SessionHost, type TurnInput } from "../contracts/session-host";
 import type { Tree } from "../contracts/tree";
 import type { AcpStartSpec, AgentWire } from "./backend";
+import { besideOf } from "./beside";
 import type { HookSession, HookSource } from "../runtime-sdk/turn-loop/hooks";
 import { acpHookCall } from "./acp-hook-call";
 import { BridgeTokens } from "./bridge/tokens";
@@ -248,7 +249,7 @@ const DEFAULT_STYLE = "default";
 const FOLDERS_MAX = 20;
 
 /** What an agent takes from the person, as `session.offers` tells it. */
-export interface AgentOffers { joins: boolean; compacts: boolean; folders?: string[]; style?: { now: string; list: { name: string; description: string }[] }; compactAt?: { now: number; usual: number }; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
+export interface AgentOffers { joins: boolean; compacts: boolean; sideChats?: true; folders?: string[]; style?: { now: string; list: { name: string; description: string }[] }; compactAt?: { now: number; usual: number }; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
 
 /** How often a held agent looks at the switch when the gate can't say it moved. */
 const PAUSE_POLL_MS = 1_000;
@@ -2667,7 +2668,7 @@ export class AgentManager {
     const isSkill = (name: string) => placed.has(name.slice(name.lastIndexOf(":") + 1));
     const reported = said.commands.map((c) => ({ ...c, kind: isSkill(c.name) ? "skill" as const : "command" as const }));
     const skills = reported.some((c) => c.kind === "skill") ? [] : (await this.#skillsOf(e)).map((s) => ({ name: s.name, description: s.description.replace(/\s+/g, " ").trim().slice(0, 500), kind: "skill" as const }));
-    return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), ...this.#stylesOf(e), ...(this.#takesFolders(e) && e.backend.compactsAt !== undefined ? { compactAt: { now: e.daemon.compactAt ?? e.backend.compactsAt, usual: e.backend.compactsAt } } : {}), commands: [...skills, ...reported].slice(0, 1_000) };
+    return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#takesFolders(e) && besideOf(e.backend).sideChats === true ? { sideChats: true as const } : {}), ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), ...this.#stylesOf(e), ...(this.#takesFolders(e) && e.backend.compactsAt !== undefined ? { compactAt: { now: e.daemon.compactAt ?? e.backend.compactsAt, usual: e.backend.compactsAt } } : {}), commands: [...skills, ...reported].slice(0, 1_000) };
   }
 
   /** The person's own session, run here: the one kind that is given more folders and an answer style. */

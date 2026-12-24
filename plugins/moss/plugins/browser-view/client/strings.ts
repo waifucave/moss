@@ -35,12 +35,17 @@ export const S = {
     none: "No dev server is running for this session.",
     failed: "The servers couldn't be looked for.",
     list: "Dev servers",
-    elsewhere: (environment: string) => `Runs on ${environment}, so it can't be opened here yet`,
+    elsewhere: (title: string, environment: string) => `${title}, runs on ${environment}`,
     inside: "Only this session's own commands can reach it",
   },
+  /** A page that runs in another environment's browser and is shown here as its live picture. */
+  runsOn: (environment: string) => `This page runs on ${environment}. Press in it to take over.`,
+  runsOnHeld: (environment: string) => `This page runs on ${environment}. You have it now; your agent waits until you give it back.`,
   /** The page's own menu, after the address. */
   more: "More",
   copyAddress: "Copy address",
+  /** Off, on a page of another environment: what is marked there goes to that environment's clipboard, not the person's. */
+  noCopy: (environment: string) => `Copy: not possible from a page on ${environment}`,
   openOutside: "Open in your browser",
   reloadAll: "Reload without the cache",
   notCopied: "The address wasn't copied. Choose it in the menu again.",

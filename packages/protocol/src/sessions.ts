@@ -16,6 +16,7 @@ import { canonicalJson } from "./approvals";
 import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES, STAGE_IMAGE_MEDIA_TYPES } from "./methods";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
+import { TabView } from "./browser";
 import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
 import { PICTURE_PREVIEW_B64_MAX_LENGTH, ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
 
@@ -554,7 +555,7 @@ export type SessionPointLook = z.infer<typeof SessionPointLook>;
 export const SESSION_WORK_CALLS = [
   "session.diff", "session.diffLines", "session.turnChanges", "session.changes", "session.branches", "session.switchBranch", "session.createPr",
   "session.markSeen", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.servers",
-  "session.points", "session.pointLook", "session.goBack",
+  "session.points", "session.pointLook", "session.goBack", "session.openPage",
 ] as const;
 export type SessionWorkCall = (typeof SESSION_WORK_CALLS)[number];
 /** The most lines one `session.diffLines` call reads. */
@@ -851,6 +852,13 @@ export const SESSIONS_METHODS = {
     result: z.object({ servers: z.array(SessionServer).max(SESSION_SERVERS_MAX), /** Why none could be looked for. */ notice: Text.optional() }),
     doc: "The web servers of a coding session on the computer that runs it, looked for now: what its running commands said they serve, and the programs that work in its folder, listen on a port and answer as a web server does.",
   }),
+  sessionOpenPage: defineMethod({
+    name: "session.openPage", owner: "L", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.looking,
+    params: z.object({ id: SessionId, /** A web page's address: http or https. */ url: utf16(8192, 1), /** The session's tab that goes there; left out, a new one. */ tab: utf16(128, 1).optional() }),
+    result: z.object({ tab: TabView }),
+    doc: "The person opens an address in a coding session's browser, on the computer that runs it: in a new tab of the session's, or in the one named. Only http and https. The session is told, so its agent reads the page again; the person sees it as a live picture.",
+  }),
   sessionStopTask: defineMethod({
     name: "session.stopTask", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
@@ -922,7 +930,7 @@ export const SESSIONS_METHODS = {
     doc: "How full a session's context is: its last turn's measured prompt (`turn_completed.contextTokens`, for an agent the context it reported) against its model's context window; `{ reported: false }` for a coding session or an agent whose agent has reported none; null when neither is known. With `kinds`, about how much of it each kind takes: the messages, the answers, what the tools read and wrote, and the rest.",
   }),
   sessionOffers: defineMethod({
-    name: "session.offers", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.offers", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: SessionParams,
     result: z.object({
@@ -930,6 +938,8 @@ export const SESSIONS_METHODS = {
       joins: z.boolean(),
       /** `session.compact` works on it. */
       compacts: z.boolean(),
+      /** `session.sideChat` begins one beside it. */
+      sideChats: z.literal(true).optional(),
       /** The folders it works in beside its own, as tree paths; absent: it can't be given any. */
       folders: z.array(TreePath).max(20).optional(),
       /** The answer style it has, and those there are; absent: none can be chosen. */
@@ -969,14 +979,14 @@ export const SESSIONS_METHODS = {
     doc: "Where a coding session's agent makes its conversation short by itself, as a part of the context's window, from its next turn on. Only for an agent whose `session.offers` names `compactAt`.",
   }),
   sessionTakeBack: defineMethod({
-    name: "session.takeBack", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.takeBack", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.talk,
     params: z.object({ id: SessionId, seq: z.number().int().nonnegative() }),
     result: z.object({ text: utf16(1_000_000) }),
     doc: "Takes back a message of the person's that still waits for a coding session's next turn, by the seq it was first shown as: it leaves the line and the conversation, and its words come back. `not_found` once the agent has it.",
   }),
   sessionSendWaiting: defineMethod({
-    name: "session.sendWaiting", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.sendWaiting", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.talk,
     params: z.object({ id: SessionId, seq: z.number().int().nonnegative() }), result: Ok,
     doc: "Sends a waiting message of the person's now: into the running turn where the agent takes one mid-turn; otherwise the running step stops and the next turn starts with it.",
@@ -1158,7 +1168,7 @@ export const SESSIONS_METHODS = {
     doc: "While a moved session waits for an environment that can't be reached (`moveStatus` says `waiting`): a session of its own here, from everything this environment holds of it. The other one may have gone on with it.",
   }),
   sessionSideChat: defineMethod({
-    name: "session.sideChat", owner: "K", roles: ["app", "cli"], userOnly: true,
+    name: "session.sideChat", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: SessionParams, result: z.object({ id: SessionId }),
     doc: "Opens a side chat beside a coding session, where that session runs: a session with `sideOf`, whose agent knows the conversation so far, reads what the session may read and changes nothing (`read-only`). Nothing of it reaches the session unless the person sends it. The first question comes after, as `session.send`.",
@@ -1377,7 +1387,7 @@ export const SESSIONS_METHODS = {
     doc: "The person's switch: on links `<home>/bin/moss` to the engine and adds one marked line to their shell's startup file (Windows: `<home>\\bin` on the user's `Path`, no admin); off removes exactly that line and the link. Only new terminal windows see it.",
   }),
   sessionCompact: defineMethod({
-    name: "session.compact", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "session.compact", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.noControl,
     params: SessionParams, result: Ok,
     doc: "Compacts now: the conversation becomes a summary and the prompt's harness blocks are rebuilt (a cache miss). A conversation inside the compaction's retention window is refused as having nothing to compact; an instructions edit doesn't need it, since it reaches the next turn (§5.6).",

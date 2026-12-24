@@ -7,7 +7,7 @@ import type { MossConn, MossHandler } from "../ipc/moss";
 import type { Runner } from "../platform/login/live";
 import type { DaemonPlatform } from "../platform/transport";
 import type { MossProfile } from "../profile";
-import { hostDoor, type HostDoor } from "./door";
+import { type AwayTabs, hostDoor, type HostDoor } from "./door";
 import { EngineHostSupervisor } from "./supervisor";
 import { EngineTabFrames } from "./tab-frames";
 import { engineHostWorld, hostLockHolder, launchApp, recordedHostPid } from "./world";
@@ -35,6 +35,8 @@ export interface HostSupervisionInput {
   tabs(): readonly TabView[];
   /** Gives a held tab back to its bot (the browser's `hold(id, false)`): a window that leaves a tab it held does it through the door. */
   releaseTab?(id: string): void;
+  /** The tabs shown here that run in another environment's browser. */
+  away?(): AwayTabs | undefined;
   /** Stops the engine (and with it, by `app.quit`, the apps) after the host was told to go. */
   quitEverything(): void;
   /** The newest app that carries the host (lane RL's `hostSource`); default: the world's own read of the records. */
@@ -109,6 +111,7 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     endHost: (pid) => { process.kill(pid); },
     midWork: () => midWorkOf(input.busy()),
     tab: (id) => input.tabs().find((t) => t.id === id),
+    ...(input.away !== undefined ? { away: () => input.away!() } : {}),
     ...(input.releaseTab !== undefined ? { releaseTab: (id: string) => input.releaseTab!(id) } : {}),
     // The views follow lane BT's switch: MOSS Code shows the bots until they are served as records.
     botsShownIn: () => (botSource(input.env) === "plugins" ? "code" : "moss"),

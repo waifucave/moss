@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import type { TabView } from "@waifucave/moss-protocol";
 import { RealInput, tabInputOf, REAL_INPUT_WINDOW_MS } from "../src/main/browser/remote-input";
-import { pictureOffset } from "../src/main/browser/picture-offset";
+import { pictureFit, pictureOffset } from "../src/main/browser/picture-offset";
 import { RemoteViews, type RemoteViewport } from "../src/main/browser/remote-view";
 import type { ViewportInput } from "../src/main/browser/viewport";
 
@@ -11,13 +11,14 @@ function tab(id: string, owner: TabView["owner"], view?: string): TabView {
   return { id, computer: "c", owner, partition: "p", url: "https://example.test/", title: "", place: view !== undefined ? "shown" : "headless", viewport: { width: 800, height: 600 }, loading: false, heldByUser: false, ...(view !== undefined ? { view } : {}) };
 }
 
-function harness() {
+function harness(clipboard = "", took?: (events: unknown[]) => Promise<void>) {
   let now = 1_000;
   const calls: { method: string; params: unknown }[] = [];
   const vps: (RemoteViewport & { drawn: number; destroyed: boolean; loading: boolean[]; send(ev: ViewportInput, focused?: boolean): void })[] = [];
   const views = new RemoteViews({
     settleMs: 0,
-    request: async (method, params) => { calls.push({ method, params }); return method === "browser.view.open" ? { stream: `s${calls.length}` } : { ok: true }; },
+    clipboardText: async () => clipboard,
+    request: async (method, params) => { calls.push({ method, params }); if (method === "browser.view.input") await took?.((params as { events: unknown[] }).events); return method === "browser.view.open" ? { stream: `s${calls.length}` } : { ok: true }; },
     makeViewport: () => {
       let fn: ((ev: ViewportInput, focused: boolean) => void) | undefined;
       const vp = { real: new RealInput(() => now), drawn: 0, destroyed: false, loading: [] as boolean[], setLoading: (on: boolean) => { vp.loading.push(on); }, place: () => undefined, draw: () => { vp.drawn++; }, onInput: (f: typeof fn) => { fn = f; }, destroy: () => { vp.destroyed = true; }, send: (ev: ViewportInput, focused = false) => fn?.(ev, focused) };
@@ -90,7 +91,8 @@ test("the person's input goes out only after a real press in the panel's own fra
   vp.send(down);
   vp.send({ type: "mouseMove", x: 7, y: 8 });
   vp.send(down);
-  const sent = h.calls.filter((c) => c.method === "browser.view.input").map((c) => (c.params as { events: unknown[] }).events[0]);
+  await settle();
+  const sent = h.calls.filter((c) => c.method === "browser.view.input").flatMap((c) => (c.params as { events: unknown[] }).events);
   expect(sent).toEqual([{ kind: "mouse", type: "down", x: 5, y: 6, button: "left", clicks: 1 }, { kind: "mouse", type: "move", x: 7, y: 8 }]);
   // A real key long ago doesn't stand for a key now.
   vp.real.saw("key");
@@ -157,4 +159,78 @@ test("a panel press lands on the centred picture, including after a resize", () 
   expect(pictureOffset(820, 600)).toBe(110);
   expect(pictureOffset(802, 800)).toBe(0);
   expect(pictureOffset(600, 800)).toBe(0);
+});
+
+test("a page of another environment is shown whoever runs this computer's pages, whole in the panel", async () => {
+  const h = harness();
+  h.views.setTarget("browser", target);
+  h.views.tabChanged(tab("t1", { kind: "session", session: "s_1" } as TabView["owner"], "browser"));
+  await settle();
+  expect(h.calls).toEqual([]);
+  h.views.tabChanged({ ...tab("away_1", { kind: "session", session: "s_1" } as TabView["owner"], "browser") });
+  h.views.tabClosed("t1");
+  await settle();
+  expect(h.calls[0]).toEqual({ method: "browser.view.open", params: { tab: "away_1", viewport: { width: 640, height: 480 } } });
+});
+
+test("such a page fits into the panel whole, centred, and never grows past its own size", () => {
+  expect(pictureFit({ w: 460, h: 700 }, { w: 1280, h: 800 })).toEqual({ w: 460, h: 288, left: 0, top: 206 });
+  expect(pictureFit({ w: 1600, h: 900 }, { w: 1280, h: 800 })).toEqual({ w: 1280, h: 800, left: 160, top: 50 });
+  expect(pictureFit({ w: 0, h: 0 }, { w: 1280, h: 800 })).toEqual({ w: 1, h: 1, left: 0, top: 0 });
+});
+
+test("the person's paste into such a page goes there as their own text, in pieces that never cut a character; without a real key, or into this computer's own pages, nothing goes", async () => {
+  const h = harness("a".repeat(599) + "\u{1F600}b");
+  h.views.enable(true);
+  h.views.setTarget("browser", target);
+  h.views.tabChanged(tab("away_1", { kind: "session", session: "s_1" } as TabView["owner"], "browser"));
+  await settle();
+  const texts = () => h.calls.filter((c) => c.method === "browser.view.input").flatMap((c) => (c.params as { events: { kind: string; text: string }[] }).events.map((e) => [e.kind, e.text]));
+  h.vps[0]!.send({ kind: "paste" }, true);
+  await settle();
+  expect(texts()).toEqual([]);
+  h.vps[0]!.real.saw("key");
+  h.vps[0]!.send({ kind: "paste" }, true);
+  await settle();
+  expect(texts()).toEqual([["ime", "a".repeat(599)], ["ime", "\u{1F600}b"]]);
+  h.views.tabClosed("away_1");
+  h.views.tabChanged(tab("t1", { kind: "session", session: "s_1" } as TabView["owner"], "browser"));
+  await settle();
+  h.vps[1]!.real.saw("key");
+  h.vps[1]!.send({ kind: "paste" }, true);
+  await settle();
+  expect(texts()).toHaveLength(2);
+});
+
+test("what is typed while the engine is still busy with the press before it goes after it, together and in order: one call at a time", async () => {
+  // An engine that takes two calls up at once and is done with the first one last, as it may be while a press takes a tab over.
+  const typed: string[] = [];
+  let calls = 0, busy = 0, most = 0;
+  const h = harness("", async (events) => {
+    most = Math.max(most, ++busy);
+    await new Promise((r) => setTimeout(r, calls++ === 0 ? 30 : 1));
+    for (const e of events as { kind: string; type?: string; key?: string }[]) if (e.kind === "key" && e.type === "char") typed.push(e.key!);
+    busy--;
+  });
+  h.views.enable(true);
+  h.views.setTarget("browser", target);
+  h.views.tabChanged(tab("t1", { kind: "session", session: "s_1" } as TabView["owner"], "browser"));
+  await settle();
+  const vp = h.vps[0]!;
+  vp.real.saw("down");
+  vp.send({ type: "mouseDown", x: 5, y: 5, button: "left", clickCount: 1 } as ViewportInput);
+  for (const key of "typedfromhere") {
+    vp.real.saw("key");
+    vp.send({ type: "keyDown", keyCode: key } as ViewportInput);
+    vp.send({ type: "char", keyCode: key } as ViewportInput);
+    if (key === "f") await settle();
+  }
+  for (let i = 0; i < 100 && typed.length < 13; i++) await new Promise((r) => setTimeout(r, 5));
+  expect([typed.join(""), most]).toEqual(["typedfromhere", 1]);
+  // A pointer moving on while a call is out needs its last place alone.
+  const before = h.calls.length;
+  for (let x = 1; x <= 50; x++) vp.send({ type: "mouseMove", x, y: 5 } as ViewportInput);
+  await new Promise((r) => setTimeout(r, 20));
+  const moves = h.calls.slice(before).flatMap((c) => (c.params as { events: { x: number }[] }).events.map((e) => e.x));
+  expect(moves).toEqual([1, 50]);
 });
