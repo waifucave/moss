@@ -115,6 +115,19 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
     });
     await cdp.click(box.session, box.c.x, box.c.y);
     await cdp.send("Input.insertText", { text: HALF }, box.session);
+    // Some of it selected, in the middle: it is selected again in each window that loads anew. A file is attached too.
+    const FROM = HALF.indexOf("sentence"), TO = FROM + "sentence".length;
+    await cdp.evaluate(box.session, `document.activeElement.setSelectionRange(${FROM}, ${TO})`);
+    await cdp.evaluate(box.session, `(() => { const files = new DataTransfer(); files.items.add(new File(["notes"], "acceptance-notes.txt", { type: "text/plain" })); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: files, bubbles: true, cancelable: true })); return true; })()`);
+    const inBox = async (): Promise<{ value: string; at: [number, number]; focused: boolean; files: string[] } | undefined> => {
+      for (const d of await treeDocs(cdp)) {
+        const got = await cdp.evaluate(d.session, "(() => { const b = document.querySelector('.cl-composer textarea'); return b === null ? '' : JSON.stringify({ value: b.value, at: [b.selectionStart, b.selectionEnd], focused: document.activeElement === b, files: [...document.querySelectorAll('.cl-composer__attachment')].map((e) => e.getAttribute('title')) }); })()").catch(() => "");
+        if (typeof got === "string" && got !== "") return JSON.parse(got) as { value: string; at: [number, number]; focused: boolean; files: string[] };
+      }
+      return undefined;
+    };
+    const FILES = "acceptance-notes.txt";
+    await until("the file attached to the message box", 10_000, async () => ((await inBox())?.files.join() === FILES ? true : undefined), async () => JSON.stringify(await inBox()));
     await sleep(1_500);
     watch = await watchWindow(cdp);
     if (watch.first.box !== HALF) fail(`the box holds ${JSON.stringify(watch.first.box)}, not what was typed`);
@@ -123,18 +136,27 @@ export async function conversationCopyStep(ctx: ExampleCtx, _session: string): P
       async () => JSON.stringify(await rpc.request("plugin.get", { id: COPY_ID }).catch(() => null)).slice(0, 300));
     said.push("the copy installed behind an OK card that says it reads your conversations and sends as you, and runs after the press");
 
+    // Nobody has pressed the box since: the words, the selection in them, the focus and the file are there again. (Typing on through a load is the canvas unit's
+    // row: it needs a window that has the focus, and this one is hidden.)
+    const kept = async (when: string) => {
+      const wanted = JSON.stringify({ value: HALF, at: [FROM, TO], focused: true, files: [FILES] });
+      await until(`the words, their selection, the focus and the file in the box ${when}`, 30_000, async () => (JSON.stringify(await inBox()) === wanted ? true : undefined), async () => `${JSON.stringify(await inBox())}, not ${wanted}`);
+    };
+    await kept("after the window loaded anew for the copy");
+
     // 2. It takes the bundled one's place in the code session's tab (the bundled one switched off, as a user would in the Plugins page).
     await rpc.request("plugin.setEnabled", { id: BUNDLED, enabled: false }, 30_000);
     switchedOff = true;
     await until("the copy in a window that loaded anew", 60_000, async () => ((await layerDocs(cdp, COPY_ID)).length > 0 ? true : undefined));
     await sleep(3_000);
+    await kept("after the bundled one was switched off");
     const watched = await watch.stop();
     if (watched.changes.length > 0) fail(`while the window loaded anew the person saw it change (${watched.looks} looks at ${watched.documents} document(s); at first ${JSON.stringify(watch.first)}): ${watched.changes.join(" | ")}`);
     if (watched.documents < 2) fail(`the window never loaded anew while it was watched (${watched.looks} looks)`);
-    said.push(`the window loaded anew under half a typed sentence, and in ${watched.looks} looks the person saw the same sidebar, bar, conversation and message box`);
+    said.push(`the window loaded anew under half a typed sentence, and in ${watched.looks} looks the person saw the same sidebar, bar, conversation and message box; the word selected in it was selected in each new window, and the file attached stayed`);
     // The box is left empty for the rows after.
     for (const d of await treeDocs(cdp)) {
-      if ((await cdp.evaluate(d.session, "(() => { const b = document.querySelector('.cl-composer textarea'); b?.focus(); b?.select(); return b !== null; })()").catch(() => false)) !== true) continue;
+      if ((await cdp.evaluate(d.session, "(() => { const b = document.querySelector('.cl-composer textarea'); document.querySelector('.cl-composer [aria-label=\"Remove acceptance-notes.txt\"]')?.click(); b?.focus(); b?.select(); return b !== null; })()").catch(() => false)) !== true) continue;
       for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, d.session);
     }
     await toSessionTab(ctx, session);

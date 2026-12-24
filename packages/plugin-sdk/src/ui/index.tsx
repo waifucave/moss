@@ -6,6 +6,7 @@
 // the layer's root; E-M2 the themes' sheets, strings (`useT`) and layouts. Sealed cards (`<Card>`, `useApprovals`,
 // E-M3), MCP Apps (`<AppView>`, E-M3) and the plugin API in layers (`usePluginApi`, with lane B's host side) are
 // placeholders that draw nothing and never fail, so components written against the declarations already run.
+import { follow, leave } from "./hand-over";
 import { EVENT_AREAS } from "./event-areas";
 import { BackendNamesReader } from "./backend-names";
 import {
@@ -138,6 +139,7 @@ export function configureLayer(input: { bridge: LayerBridge; modules?: Record<st
       }
     }
     if (m.type === "focus-returned") restoreFocus();
+    if (m.type === "leaving") leave(KEPT_DOC, lastFocused);
     if (m.type === "questions") r.questions = m.questions;
     if (m.type === "api-event") {
       const e = m.params as { type?: unknown; card?: CardMeta; id?: unknown; outcome?: unknown } | undefined;
@@ -184,8 +186,13 @@ function trackFocus(): void {
   document.addEventListener("focusin", (e) => {
     if (e.target instanceof Element && e.target !== document.body) lastFocused = e.target;
   });
-  window.addEventListener("focus", () => queueMicrotask(restoreFocus));
+  window.addEventListener("focus", () => {
+    typing?.arrived(true);
+    queueMicrotask(restoreFocus);
+  });
+  typing = follow((el) => { lastFocused = el; });
 }
+let typing: ReturnType<typeof follow> | undefined;
 function restoreFocus(): void {
   if (typeof document === "undefined") return;
   const active = document.activeElement;
@@ -325,6 +332,7 @@ function tellDrawn(r: Runtime): void {
     // It is there: said once it is on the picture too, two frames on (or, where the browser gives this document none, a moment later).
     const say = () => {
       if (d.told || d.waiting > 0) return;
+      if (typing?.ready() === false) return void setTimeout(say, 100);
       d.told = true;
       r.bridge.reportDrawn?.();
     };
@@ -557,6 +565,12 @@ export function Spot({ name, spotKey, entry: entryRef, only, props, fallback, fo
         }
         // An older ask: the newer one's answer has the places now (the core kept the newer's and let the rest go).
         if (mine !== latest.current) return;
+        // This very ask has the document loaded anew: as with the asks refused then (below), what shows stays. Drawn here, the new part would be a tall
+        // empty box: this document can't frame it.
+        if (v.loadsAnew === true) {
+          if (shownFor.current !== asked) setView(undefined);
+          return;
+        }
         tries.current = 0;
         answered.current = v.items.map((i) => i.mount);
         shownFor.current = asked;

@@ -120,6 +120,7 @@ export function Composer(props: ComposerProps) {
     hint,
     mac,
     autoFocus,
+    typesOn,
     fieldRef,
     renderAction,
     added,
@@ -754,6 +755,7 @@ export function Composer(props: ComposerProps) {
           <textarea
             ref={field}
             className="cl-composer__field"
+            data-moss-types-on={typesOn}
             rows={1}
             value={value}
             aria-label={S.label(botName)}

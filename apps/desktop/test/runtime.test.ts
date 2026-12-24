@@ -1248,7 +1248,8 @@ describe("the E-M1 review's fixes", () => {
     s.rt.setRegistry([...readUiPlugins([...mossViews(), alphaView()] as never), ...composerFixture()]);
     s.sent.length = 0;
     const tab = s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "agent").items[0]!;
-    s.rt.resolve(shell.shellFrame, tab.mount, "composer");
+    // The answer says so: the document this one replaces draws nothing of it.
+    expect(tab === undefined ? undefined : s.rt.resolve(shell.shellFrame, tab.mount, "composer").loadsAnew).toBe(true);
     const reload = s.sent.find((x) => x.m.type === "child-reload");
     expect(reload?.to).toBe(`${s.rootFrame.processId}:${s.rootFrame.routingId}`);
     const url = (reload!.m as { url: string }).url;
@@ -1278,6 +1279,8 @@ describe("the E-M1 review's fixes", () => {
     s.rt.reportDrawn(at);
     expect([swaps(), later.length]).toEqual([[], 0]);
     refresh();
+    // The old one is told first, while it can still be reached.
+    expect(s.sent.slice(-2).map((x) => [x.to, x.m.type])).toEqual([[`${at.processId}:${at.routingId}`, "leaving"], [`${s.rootFrame.processId}:${s.rootFrame.routingId}`, "child-reload"]]);
     // Its size comes with the first thing it draws: not yet.
     bind();
     s.rt.reportSize(at, 820);

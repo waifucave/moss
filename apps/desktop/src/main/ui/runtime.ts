@@ -709,6 +709,7 @@ export class UiRuntime {
     if (parentDoc === undefined) return;
     this.log(`layers: ${m.id} loads again (${why})`);
     this.opts.windowChanged?.(m.windowId, false, m.frame);
+    if (parentDoc.kind === "root") this.post(m.id, { type: "leaving" });
     this.post(parentDoc.id, { type: "child-reload", child: m.id, url: this.frameUrl(m), ...this.frameFlags(m) });
     this.awaitDrawn(m, parentDoc);
   }
@@ -747,6 +748,7 @@ export class UiRuntime {
     const parent = this.mounts.get(doc.parent);
     const parentDoc = parent === undefined ? undefined : this.docOf(parent);
     if (parentDoc === undefined) return;
+    if (parentDoc.kind === "root") this.post(doc.id, { type: "leaving" });
     const url = this.reissue(doc);
     // The address is on its way: a load of the one it replaced that lands in the next second (the old document, still loading) must not
     // send it a second time, or the parent loads the same spent address twice and the second document can't bind (a window that "stopped
@@ -1027,10 +1029,11 @@ export class UiRuntime {
         this.drop(id);
       }
     }
-    if (doc.allowedLayers !== undefined && items.some((i) => i.kind === "frame" && i.layer !== doc.layer && !doc.allowedLayers!.includes(i.layer))) this.refreshDocument(doc);
+    const loadsAnew = doc.allowedLayers !== undefined && items.some((i) => i.kind === "frame" && i.layer !== doc.layer && !doc.allowedLayers!.includes(i.layer));
+    if (loadsAnew) this.refreshDocument(doc);
     // A part placed or restyled inline changes the document's sheets.
     this.restyle(doc);
-    return { spot, ...(cellKey !== undefined ? { key: cellKey } : {}), shape: cell.shape, items, hidden: cell.hidden, conflict: cell.conflict };
+    return { spot, ...(cellKey !== undefined ? { key: cellKey } : {}), shape: cell.shape, items, hidden: cell.hidden, conflict: cell.conflict, ...(loadsAnew ? { loadsAnew: true as const } : {}) };
   }
 
   private capLoggedAt = new Map<string, number>();
