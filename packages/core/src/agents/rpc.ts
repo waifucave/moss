@@ -364,7 +364,7 @@ export function lateAgentMethods(
   const names = [AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.moves ? [SESSIONS_METHODS.sessionMove.name, SESSIONS_METHODS.sessionMoveStatus.name, SESSIONS_METHODS.sessionMoveGo.name, SESSIONS_METHODS.sessionMoveStop.name] : []), ...(o.besides ? [SESSIONS_METHODS.sessionSideChat.name, SESSIONS_METHODS.sessionBranch.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
   return Object.fromEntries(names.map((name) => [name, async (params: unknown, ctx: { caller: Caller }) => {
     const a = agents();
-    if (!a) throw new MethodError(ERR.RETRY, "MOSS's agents aren't running on this environment yet: try again in a moment");
+    if (!a) throw new MethodError(ERR.RETRY, "MOSS's agents aren't running on this environment yet: try again in a moment", { code: "not_yet" });
     try {
       return await methodsOf(a)[name]!(params, ctx);
     } catch (err) {

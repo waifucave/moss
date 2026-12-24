@@ -20,7 +20,7 @@ import type { PluginHost } from "../contracts/plugin-host";
 import type { PluginRecord } from "../contracts/plugin-registry";
 import type { SecretStore } from "../contracts/secret-store";
 import type { OpenedRegistry } from "../registry/open";
-import { handler, requireUser, type MethodHandler } from "../rpc/handler";
+import { toMethodError, handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { pluginPath } from "./paths";
 import { onCardYes } from "./card-yes";
 import { manifestIconOf } from "./ui";
@@ -858,5 +858,6 @@ export function beforePluginsOpen(method: string): unknown {
   if (method === "point.list") return { points: [] };
   if (method === "point.active.list") return { points: [] };
   if (method === "command.list") return { commands: [] };
-  throw new ContractError("refused", "the plugin registry is still opening; try again in a moment");
+  // Thrown past the methods' own mapping (`handler`), so mapped here: a client reads the code in the error's data.
+  throw toMethodError(new ContractError("not_yet", "the plugin registry is still opening; try again in a moment"));
 }

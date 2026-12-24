@@ -16,6 +16,7 @@ import { beforeItsCommitWasHeard, isServerPageUrl, serverOptInHeaders, serverPag
 import { builtClientFile, dataFile, DOWNLOAD_FILE_MAX_BYTES, downloadFile, rangeResponse, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
 import { SEALED_BARS, SEALED_PRESS_WORDS } from "../sealed-pages";
 import { thinBarsOn } from "@waifucave/moss-plugin-sdk/scroll-bars";
+import { forPage } from "./not-yet";
 import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
 import { FileGrants, PICK_METHODS, grantResponse, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
 import { PickTokens, routeCall, type KeyTarget, type PickUse } from "./tree-calls";
@@ -916,7 +917,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       },
       log,
       refuse: (why) => new LayerError(why),
-    });
+    }).catch((err: unknown) => { throw forPage(err); });
   });
   // A file dropped on a plugin's page (the preload read the real paths of a trusted drop): tokens like a pick's, for a plugin
   // that holds `files`, sent back to that frame's page as `files-dropped`.
