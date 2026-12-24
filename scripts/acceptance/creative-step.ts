@@ -863,7 +863,7 @@ export async function creativeStrokeStep(ctx: ExampleCtx): Promise<string> {
 }
 
 /** A page photographed on a table and nothing else in the file: no word of it is text. */
-async function scannedPdf(ctx: ExampleCtx, heading: string, lines: readonly string[]): Promise<{ bytes: Uint8Array; /** Where the first and the last word begin, in points from the page's left. */ from: { first: number; last: number } }> {
+async function scannedPdf(ctx: ExampleCtx, heading: string, lines: readonly string[]): Promise<{ bytes: Uint8Array; /** Where the heading and the last line begin, in points from the page's left. */ from: { first: number; last: number } }> {
   const made = await inLayer<string>(ctx, `(() => {
     const c = Object.assign(document.createElement("canvas"), { width: 1240, height: 1604 }), g = c.getContext("2d");
     g.fillStyle = "#4a443d"; g.fillRect(0, 0, c.width, c.height);
@@ -872,10 +872,9 @@ async function scannedPdf(ctx: ExampleCtx, heading: string, lines: readonly stri
     g.fillStyle = "#26241f"; g.font = "bold 58px sans-serif"; g.fillText(${JSON.stringify(heading)}, 80, 160);
     g.font = "32px sans-serif";
     ${JSON.stringify(lines)}.forEach((line, i) => g.fillText(line, 80, 270 + i * 64));
-    const last = ${JSON.stringify(lines.at(-1)!)}, before = g.measureText(last.slice(0, last.lastIndexOf(" ") + 1)).width;
     // The middle of the letters' height, as the page is turned.
     const at = (x, y) => (120 + x * Math.cos(0.035) + y * Math.sin(0.035)) * 612 / 1240;
-    return JSON.stringify({ jpeg: c.toDataURL("image/jpeg", 0.9).split(",")[1], from: { first: at(80, 140), last: at(80 + before, 258 + ${lines.length - 1} * 64) } });
+    return JSON.stringify({ jpeg: c.toDataURL("image/jpeg", 0.9).split(",")[1], from: { first: at(80, 140), last: at(80, 258 + ${lines.length - 1} * 64) } });
   })()`);
   const scan = JSON.parse(made?.value ?? fail("no picture of the page")) as { jpeg: string; from: { first: number; last: number } };
   const jpeg = Buffer.from(scan.jpeg, "base64");
@@ -896,7 +895,7 @@ async function scannedPdf(ctx: ExampleCtx, heading: string, lines: readonly stri
   return { bytes: new Uint8Array(Buffer.concat(parts)), from: scan.from };
 }
 
-/** Where each word of the file's first page begins, in points from the page's left. */
+/** Where each piece of text on the file's first page begins, in points from the page's left: a word, or a line whose words stand close. */
 async function wordsFrom(file: string): Promise<{ word: string; from: number }[]> {
   const { getDocumentProxy } = await import("../../packages/core/node_modules/unpdf");
   const page = await (await getDocumentProxy(new Uint8Array(readFileSync(file)))).getPage(1);
@@ -988,10 +987,10 @@ export async function creativeReadStep(ctx: ExampleCtx): Promise<string> {
     // Tesseract, looking for English and German at once, takes the capital Ä for an A: that is its own reading, not MOSS's. The other three it has to find.
     const wanted = process.platform === "linux" ? ["Größere", "für Müller", ...words] : [heading, ...words];
     for (const line of wanted) if (!text.includes(line)) fail(`the saved file doesn't hold ${JSON.stringify(line)}; a PDF reader finds ${JSON.stringify(text.slice(0, 300))}`);
-    // Each word lies on its picture, also on this slanted page: a reader may give the places as if the page were straight.
-    const places = await wordsFrom(file), [first, last] = [places.find((p) => p.word.startsWith("Gr")), places.findLast((p) => p.word.startsWith("Sunday"))];
+    // The words lie on their picture, also on this slanted page: a reader may give the places as if the page were straight, here 6 to 8 points off.
+    const places = await wordsFrom(file), [first, last] = [places.find((p) => p.word.startsWith("Größere")), places.find((p) => p.word.startsWith("Seeds"))];
     out(`read places first=${first?.from.toFixed(1)} (drawn at ${scan.from.first.toFixed(1)}) last=${last?.from.toFixed(1)} (drawn at ${scan.from.last.toFixed(1)})`);
-    if (first === undefined || last === undefined || Math.abs(first.from - scan.from.first) > 4 || Math.abs(last.from - scan.from.last) > 4) fail(`the recognized words don't lie on their picture: ${first?.word} at ${first?.from} and ${last?.word} at ${last?.from}, drawn at ${scan.from.first.toFixed(1)} and ${scan.from.last.toFixed(1)}`);
+    if (first === undefined || last === undefined || Math.abs(first.from - scan.from.first) > 3 || Math.abs(last.from - scan.from.last) > 3) fail(`the recognized words don't lie on their picture: ${first?.word} at ${first?.from} and ${last?.word} at ${last?.from}, drawn at ${scan.from.first.toFixed(1)} and ${scan.from.last.toFixed(1)}`);
     if (quads < 16) fail("the recognized words could not be selected: the highlight covers no two lines");
     await open();
     return `creative ${osName()}: the computer read the scanned page, its words were selected and highlighted, and the saved file holds them: ${text.slice(0, 120)}`;
