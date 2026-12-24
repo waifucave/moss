@@ -247,8 +247,8 @@ export function App() {
     away: busy, bots: listView.bots.map((b) => b.id), bot: botId,
     onBot: (id) => setPage({ bot: id }), onNew: () => { setSide({ open: false }); ask("new"); }, onFind: () => { setSide({ open: false }); ask("find"); }, onSettings: () => openPage({ page: "settings" }),
     onCloseTab: tabs.front !== undefined ? () => tabs.close(tabs.front!.key) : undefined,
-    onNextTab: tabs.files.length === 0 ? undefined : (by) => { const all = [undefined, ...tabs.files.map((f) => f.key)]; tabs.show(all[(all.indexOf(tabs.front?.key) + by + all.length) % all.length]); },
-    onClose: side.wide === true ? () => setSide((s) => ({ ...s, wide: false })) : side.open ? () => setSide({ open: false }) : undefined,
+    onNextTab: tabs.files.length === 0 ? undefined : (by) => { const all = tabs.files.map((f) => f.key), at = tabs.front === undefined ? (by > 0 ? -1 : 0) : all.indexOf(tabs.front.key); tabs.show(all[(at + by + all.length) % all.length]); },
+    onClose: side.wide === true ? () => setSide((s) => ({ ...s, wide: false })) : side.open ? () => setSide({ open: false }) : tabs.front !== undefined ? () => tabs.show(undefined) : undefined,
   });
   const openFile = useCallback((file: Attachment) => { if (MAC && botId !== undefined) tabs.open(sentFile(botId, file)); else setSide({ open: true, at: "files", file }); }, [botId, tabs.open]);
   const front = tabs.front;
@@ -272,7 +272,7 @@ export function App() {
     }} data-keys={keysHeld ? "" : undefined} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} data-side-full={side.open && side.wide === true ? "" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
       <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onFound={(id, message) => { setSeek({ bot: id, message }); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
-      <FileTabs tabs={tabs} bot={bot} waits={front !== undefined && inConversation.length > 0} />
+      <FileTabs tabs={tabs} />
       <div className="middle">
         {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}

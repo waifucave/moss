@@ -9,7 +9,7 @@ export interface WindowKeys {
   /** The bots in the order they are drawn, and the open one. */
   bots: readonly string[]; bot: string | undefined;
   onBot: (id: string) => void; onNew: () => void; onFind: () => void; onSettings: () => void;
-  /** Closes the strip on the right; undefined while it is closed. */
+  /** Closes the strip on the right, then goes back from a file to the chat; undefined while there is neither. */
   onClose: (() => void) | undefined;
   /** The file in front closes on W, and Ctrl with Tab goes through the open ones; undefined while there is none. */
   onCloseTab?: (() => void) | undefined; onNextTab?: ((by: 1 | -1) => void) | undefined;

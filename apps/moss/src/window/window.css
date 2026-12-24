@@ -996,14 +996,11 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 /* ---- Files in the top bar (FileTabs.tsx): tabs as high as the bar's signs and with their corner, from the page's edge to the bell. ---- */
 .top-tabs { position: absolute; top: 8px; left: 84px; right: 84px; z-index: 4; display: flex; gap: 4px; width: fit-content; max-width: calc(100% - 168px); height: 28px; overflow-x: auto; scrollbar-width: none; -webkit-app-region: no-drag; }
 .top-tab { position: relative; flex: 0 1 auto; display: flex; align-items: center; min-width: 96px; max-width: 240px; border-radius: 8px; color: var(--muted); }
-.top-tab:first-child { flex: none; min-width: 0; max-width: 180px; }
 .top-tab:hover { background: var(--hover); }
 .top-tab[data-front] { background: var(--mark-fill); color: var(--text); }
 .top-tab__show { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 8px; border: 0; border-radius: inherit; background: none; color: inherit; font: inherit; font-size: 13px; text-align: start; }
 .top-tab__show > svg { flex: none; }
 .top-tab__name { min-width: 0; overflow: hidden; white-space: nowrap; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
-.top-tab__face { position: relative; flex: none; display: grid; place-items: center; width: 20px; height: 20px; }
-.top-tab__face > i { position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--waiting); }
 .top-tab__close { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin: 0 4px 0 -6px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); opacity: 0; }
 .top-tab:is(:hover, [data-front], :focus-within) > .top-tab__close { opacity: 1; }
 .top-tab__close:hover { background: var(--hover); color: var(--text); }

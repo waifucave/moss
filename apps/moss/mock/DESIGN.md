@@ -84,7 +84,7 @@ Side by side, 12 apart, each in its own shape at one height (252 on the Mac, 214
 
 ## Files in the Mac's top bar (the owner's word, 2026-12-24)
 
-A file that is pressed (in a reply, a photo, the right sidebar's Files, the bot's folder) opens as a tab in the top bar and fills the page. The first tab is the chat's, with the open bot's small face and name; the row is there only while a file is open. The files are the window's: they stay while bots are switched, and a bot that is chosen brings its chat to the front. A file that is open already comes to the front instead of opening twice.
+A file that is pressed (in a reply, a photo, the right sidebar's Files, the bot's folder) opens as a tab in the top bar and fills the page. Only files stand in the bar, no bot and no chat: they are simple file viewers. The chat is there again when a bot is chosen, on Escape, on a press on the tab in front, or when the last file is closed. The files are the window's: they stay while bots are switched. A file that is open already comes to the front instead of opening twice.
 
 | | |
 |---|---|
@@ -94,7 +94,6 @@ A file that is pressed (in a reply, a photo, the right sidebar's Files, the bot'
 | The page | a picture or the document's first page up to 760 wide, "Open" and "Show in folder" under it; a text file as text |
 | Closing | the cross, the middle button, Command W; the tab before it comes to the front |
 | Keys | Control Tab and Control Shift Tab go through the tabs |
-| Waiting | the chat's tab wears an orange dot while a card waits in the chat behind a file |
 
 Windows and Linux have no such bar yet: there a file still shows in the right sidebar.
 
