@@ -53,6 +53,7 @@ private struct BotFiles: View {
     let model: ConversationModel
     let client: any EngineClient
     let botID: String
+    @State private var showAll = false
     @State private var older = [ChatMessage]()
     @State private var cursor: Int64?
     @State private var scanned = false
@@ -95,7 +96,8 @@ private struct BotFiles: View {
         let replies = self.replies
         PhoneList {
             EnvironmentScreenRow()
-            NavigationLink { LibraryScreen(client: client) } label: { Label("All files", moss: .library).frame(minHeight: 44) }
+            Button { showAll = true } label: { Label("All files", moss: .library).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect) }
+                .buttonStyle(.plain)
                 .accessibilityIdentifier("all-files")
             ForEach(replies) { message in
                 ReplyFilesRow(message: message) { file in
@@ -109,6 +111,10 @@ private struct BotFiles: View {
                     .disabled(paging)
             }
         }
+        .navigationDestination(isPresented: $showAll) { LibraryScreen(client: client) }
+        #if DEBUG
+        .task { if UserDefaults.standard.string(forKey: "settingsTab") == "library" { showAll = true } }
+        #endif
         .overlay {
             if !model.loaded { DaybreakConnecting(loading: "Opening files", retry: { await model.load() }) }
             else if paging { ProgressView() }

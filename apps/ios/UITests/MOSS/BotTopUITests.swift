@@ -248,6 +248,32 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars.matching(NSPredicate(format: "identifier CONTAINS 'Notes' OR label CONTAINS 'Notes'")).firstMatch.waitForExistence(timeout: 15) || app.otherElements["QLPreviewControllerView"].exists)
     }
 
+    /// Every file of the person's, from the bot's own: found by name, opened, and deleted after one question.
+    func testTheLibraryFindsOpensAndDeletes() {
+        let app = launch(["-scenario", "keptFiles"])
+        XCTAssertTrue(app.otherElements["phone-tabs"].buttons["Files"].waitForExistence(timeout: 30))
+        app.otherElements["phone-tabs"].buttons["Files"].tap()
+        let all = app.buttons["all-files"]
+        XCTAssertTrue(all.waitForExistence(timeout: 10))
+        all.tap()
+        let plan = app.buttons["library-Trip plan.pdf"], budget = app.buttons["library-Budget 2027.xlsx"]
+        XCTAssertTrue(plan.waitForExistence(timeout: 10))
+        XCTAssertLessThan(plan.frame.midY, budget.frame.midY)
+        plan.press(forDuration: 1.2)
+        let delete = app.buttons["Delete"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 10))
+        delete.tap()
+        let ask = app.alerts["Delete Trip plan.pdf?"]
+        XCTAssertTrue(ask.waitForExistence(timeout: 10))
+        ask.buttons["Delete"].tap()
+        XCTAssertTrue(plan.waitForNonExistence(timeout: 10))
+        let field = app.searchFields.firstMatch
+        field.tap()
+        field.typeText("budget")
+        XCTAssertTrue(app.buttons["library-Harbour.jpg"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(budget.exists)
+    }
+
     /// The line of a turn that runs is spoken whole, never as letters; while a card waits it isn't there (the card is).
     func testTheTurnsLineIsSpokenWhole() {
         XCTAssertFalse(element(launch(["-scenario", "midTurn"]), "bot-turn-dots").waitForExistence(timeout: 10))
