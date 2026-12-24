@@ -18,7 +18,9 @@ struct BotRoutines: View {
         NavigationStack {
             PhoneList {
                 if let routines = model.routines, !routines.isEmpty {
-                    Section { ForEach(routines) { row($0) } } header: { FormHeader(bot.name) }
+                    Section { ForEach(routines) { row($0) } } header: { FormHeader(bot.name) } footer: {
+                        if let away = model.away { Text(away).foregroundStyle(Theme.subtle).accessibilityIdentifier("routines-away") }
+                    }
                 }
             }
             .overlay {
@@ -28,7 +30,7 @@ struct BotRoutines: View {
                     } actions: { Button("Try again") { Task { await model.load() } } }
                 } else if model.routines == nil { DaybreakConnecting(loading: "Opening routines", compact: true, retry: { await model.load() }) }
                 else if model.routines?.isEmpty == true {
-                    ContentUnavailableView { Label("No routines", moss: .calendar, size: 48) } description: { Text("Ask \(bot.name) to make one.").foregroundStyle(Theme.subtle) }
+                    ContentUnavailableView { Label("No routines", moss: .calendar, size: 48) } description: { Text(model.away ?? "Ask \(bot.name) to make one.").foregroundStyle(Theme.subtle) }
                 }
             }
             .scrollEdgeEffectStyle(.soft, for: .bottom)

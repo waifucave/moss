@@ -1,0 +1,44 @@
+// A file the person sends to a bot, and one the bot made, are in the library and open on the person's other environment. Two whole engines: the bot's own
+// folders, its fence and the message box as they are, against a stand-in for Anthropic.
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { botPaths } from "../../src/bots/paths";
+import { environment, fresh, pairUp, say, stopAll, until, type Engine } from "./whole-engines";
+
+setDefaultTimeout(120_000);
+afterEach(stopAll);
+
+test("a file the person sends to a bot and one the bot made open on the other environment", async () => {
+  const { api, net } = fresh();
+  const studio = await (await environment("Studio", net, api))(), laptop = await (await environment("Laptop", net, api))();
+  await pairUp(studio, laptop);
+  const bot = (await studio.app.request("bot.list", {})).bots[0] as { id: string; mainSession: string };
+  type Said = { type: string; files?: { path?: string; name?: string; file?: string }[] };
+  const events = async () => (await studio.app.request("session.history", { id: bot.mainSession, limit: 500 })).events as Said[];
+  const turns = async (n: number) => until(`turn ${n}`, async () => (await events()).filter((e) => e.type === "turn_completed").length >= n);
+  const opens = async (e: Engine, id: string) => {
+    await until(`${id} there`, async () => (await e.app.request("library.files", { ids: [id] })).files[0].state === "ready");
+    const r = await e.app.request("library.read", { id: `k.${id}`, whole: true });
+    return Buffer.from(r.dataBase64 as string, "base64").toString();
+  };
+  const folder = botPaths(join(dirname(studio.userHome), "Studio"), bot.id).scratch;
+  // Where a file from a phone, or one dropped on the window, is put for the bot.
+  const seeds = join(folder, "attachments", "phone-1", "seeds.txt");
+  mkdirSync(dirname(seeds), { recursive: true });
+  writeFileSync(seeds, "forty tomato seeds");
+  await studio.app.request("session.send", { id: bot.mainSession, message: { text: "look-at-these [File #1]", files: [{ n: 1, path: `home/Studio/.moss/scratch/${bot.id}/attachments/phone-1/seeds.txt` }], clientMessageId: "seeds-1" } });
+  await turns(1);
+  const sent = (await events()).flatMap((e) => e.files ?? []).find((f) => f.path?.endsWith("seeds.txt"))!;
+  expect([await opens(studio, sent.file!), await opens(laptop, sent.file!)]).toEqual(["forty tomato seeds", "forty tomato seeds"]);
+
+  const report = join(folder, "report.txt");
+  writeFileSync(report, "they will grow");
+  // (A bot has no `send_file`: it names the file in its message, `bots/file-forms.ts`.)
+  api.answer("show-me-the-report", { say: `Here it is.\n\n\`\`\`moss-bot\n${JSON.stringify({ type: "files", items: [report] })}\n\`\`\`\n` });
+  await say(studio, bot.mainSession, "show-me-the-report");
+  await turns(2);
+  const shown = (await events()).flatMap((e) => e.files ?? []).find((f) => f.name === "report.txt");
+  expect(shown?.file).toMatch(/^file_[0-9a-f]{32}$/);
+  expect(await opens(laptop, shown!.file!)).toBe("they will grow");
+});

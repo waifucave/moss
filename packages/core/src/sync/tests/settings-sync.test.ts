@@ -16,6 +16,8 @@ import { SystemClock } from "../../clock/system-clock";
 import { makeLinkCluster, recordFor } from "../../links/testing";
 import { EngineNoticeStore } from "../../engine-notices/store";
 import { ConflictNotifier } from "../conflict-notices";
+import { BotGate, pausedFile, readPaused, syncedPause } from "../../bots/gate";
+import type { MainComputer } from "../../bots/main-computer";
 import { pluginSettingsSource, pluginStoresSource, startSettingsSync, type SettingsSync } from "../settings";
 
 const temps: string[] = [];
@@ -81,7 +83,10 @@ async function world(names: string[], phones: string[] = [], o: { scanEveryMs?: 
     const log: string[] = [];
     const listeners = new Set<() => void>();
     const notices: { kind: string; text: string; where?: { computer?: string } }[] = [];
+    const gate = new BotGate({ home, main: { watch: () => () => {}, runsHere: () => true } as unknown as MainComputer }), moved = new Set<() => void>();
+    const pauseMoved = (paused: boolean): void => { if (gate.setPaused(paused, now)) for (const f of [...moved]) f(); };
     const sync: SettingsSync = await startSettingsSync({
+      pause: { ...syncedPause({ home, now: () => now, bots: () => ({ pauseMoved }) }), watch: (fn) => { moved.add(fn); return () => void moved.delete(fn); } },
       notices: { add: (n) => void notices.push({ kind: n.kind, text: n.text, ...(n.where ? { where: n.where } : {}) }) }, conflictBurstMs: 150,
       settingsPath: path, pendingPath: join(home, "settings", "plugin-settings-pending.json"), registry, pluginSettings: backend, pluginSettingsHost: () => host, stores, log: (m) => log.push(m),
       onSettingsChanged: (fn) => { listeners.add(fn); return () => void listeners.delete(fn); },
@@ -89,7 +94,9 @@ async function world(names: string[], phones: string[] = [], o: { scanEveryMs?: 
     });
     stops.push(() => sync.stop());
     return {
-      d, home, path, registry, backend, host, stores, storeBackend, log, sync, notices,
+      d, home, path, registry, backend, host, stores, storeBackend, log, sync, notices, gate,
+      /** The person presses the pause switch here (`bots.pause`). */
+      pause(on: boolean) { tick(); pauseMoved(on); },
       /** The settings watcher's apply, as the daemon wires it. */
       fire() { tick(); for (const f of [...listeners]) f(); },
       edit(f: (s: Settings) => Settings) { saveSettings(path, f(loadSettings(path))); this.fire(); },
@@ -115,6 +122,21 @@ describe("the synced settings list", () => {
     for (const k of local) expect(Object.hasOwn(Settings.shape, k)).toBe(true);
     // A block that is local never has a synced path under it.
     for (const k of SYNCED_SETTINGS_KEYS) expect(local.has(k.split(".")[0]!)).toBe(false);
+  });
+});
+
+describe("the bots' pause switch", () => {
+  test("pressed on one environment it holds on the others, and lets go from any of them; one that was off hears it when it is back; one it was never pressed on says nothing", async () => {
+    const w = await world(["Studio", "Laptop"]), a = w.at("Studio"), b = w.at("Laptop");
+    const acts = () => [a, b].map((c) => c.gate.mayAct({ kind: "agent" }));
+    a.pause(true);
+    expect(acts()).toEqual([false, true]);
+    await w.link("Studio", "Laptop");
+    await waitFor(() => b.gate.paused);
+    expect([acts(), readPaused(pausedFile(b.home)).paused]).toEqual([[false, false], true]);
+    b.pause(false);
+    await waitFor(() => !a.gate.paused);
+    expect([acts(), a.notices]).toEqual([[true, true], []]);
   });
 });
 

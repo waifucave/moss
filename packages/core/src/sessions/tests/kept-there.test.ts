@@ -1,19 +1,20 @@
 // Which of the person's environments keeps a session, and what they do with it there (`KeptThere`): every door of theirs asks this one part.
+import { OlderPlace } from "../../agents/older-place";
 import { expect, test } from "bun:test";
 import { ContractError } from "../../contracts/common";
 import { actHere, KeptThere, SessionLists, type KeptThereOptions } from "../kept-there";
 
 const SESSIONS: Record<string, { kind: string; computer: string }> = {
-  c_here: { kind: "coding", computer: "Studio" }, c_there: { kind: "coding", computer: "Laptop" }, a_there: { kind: "agent", computer: "Laptop" },
+  c_here: { kind: "coding", computer: "Studio" }, c_there: { kind: "coding", computer: "Laptop" }, a_there: { kind: "agent", computer: "Laptop" }, t_there: { kind: "side-thread", computer: "Laptop" },
 };
 const host = { get: (id: string) => SESSIONS[id], runsElsewhere: (id: string) => SESSIONS[id]?.computer === "Laptop" } as unknown as KeptThereOptions["host"];
 const sent: unknown[] = [];
 const part = (ask?: KeptThereOptions["ask"]) => new KeptThere({ host, send: async (...m) => { sent.push(m); return { seq: 3 }; }, ...(ask === undefined ? {} : { ask }) });
 const why = (p: Promise<unknown>) => p.then(() => "ok", (e: Error) => e.message);
 
-test("a session kept here is nobody else's; one kept there is that environment's, and only a coding session's acts are done there", () => {
+test("a session kept here is nobody else's; one kept there is that environment's, and what is done with it is done there, a bot's agent as a coding session", () => {
   const p = part(async () => ({}));
-  expect(["c_here", "c_there", "a_there", "c_none"].map((id) => [p.keeper(id), p.acts(id)])).toEqual([[undefined, undefined], ["Laptop", "Laptop"], ["Laptop", undefined], [undefined, undefined]]);
+  expect(["c_here", "c_there", "a_there", "t_there", "c_none"].map((id) => [p.keeper(id), p.acts(id)])).toEqual([[undefined, undefined], ["Laptop", "Laptop"], ["Laptop", "Laptop"], ["Laptop", undefined], [undefined, undefined]]);
 });
 
 test("where no environment can be asked only a message goes there", async () => {
@@ -24,7 +25,7 @@ test("where no environment can be asked only a message goes there", async () => 
   expect(await why(p.act("Laptop", { method: "session.setModel", params: { id: "c_there" } }))).toBe("This environment has no way to ask Laptop.");
 });
 
-test("each thing goes by its own call; an environment that is away is said in a sentence, and its own refusal stays as it says it", async () => {
+test("the person's calls go by the one door, a file is asked for by its place; an environment that is away is said in a sentence, and its own refusal stays as it says it", async () => {
   const asked: unknown[] = [];
   const p = part(async (computer, call, params) => { asked.push([computer, call, params]); return { path: "/laptop/one.png" }; });
   await p.act("Laptop", { method: "session.setModel", params: { id: "c_there" }, phone: true });
@@ -32,7 +33,7 @@ test("each thing goes by its own call; an environment that is away is said in a 
   await p.askFile("Laptop", { id: "c_there", name: "notes.md" } as never);
   expect(asked).toEqual([
     ["Laptop", "session.act", { method: "session.setModel", params: { id: "c_there" }, phone: true }],
-    ["Laptop", "picture.put", { id: "c_there", mediaType: "image/png", dataBase64: "AA==" }],
+    ["Laptop", "session.act", { method: "session.stageImage", params: { id: "c_there", mediaType: "image/png", dataBase64: "AA==" } }],
     ["Laptop", "session.file", { id: "c_there", name: "notes.md" }],
   ]);
   const act = { method: "session.setModel", params: { id: "c_there" } };
@@ -40,6 +41,19 @@ test("each thing goes by its own call; an environment that is away is said in a 
   const out = new KeptThere({ host, send: async () => ({ seq: 3 }), ask: async () => { throw new ContractError("computer_offline", "Laptop can't be reached now."); }, out: () => true });
   expect(await why(out.act("Laptop", act))).toBe("Laptop isn't one of your environments any more, and this session is there.");
   expect(await why(part(async () => { throw new ContractError("refused", "The model isn't there."); }).act("Laptop", act))).toBe("The model isn't there.");
+});
+
+test("one whose MOSS is older takes a picture and a file's pieces, and deletes, by the calls it knows", async () => {
+  const asked: string[] = [];
+  const p = part(async (_computer, call, params) => {
+    if (call === "session.act") throw new OlderPlace("refused", "Laptop's MOSS is older");
+    asked.push(`${call} ${String(params["id"])}`);
+    return call === "file.put" ? { upload: "u1", path: "home/Laptop/plan.txt" } : { path: "/laptop/one.png" };
+  });
+  expect(await p.picture("Laptop", { id: "c_there", mediaType: "image/png", dataBase64: "AA==" })).toBe("/laptop/one.png");
+  expect(await p.file("Laptop", "c_there", { path: import.meta.path, name: "plan.txt" }).catch((e: Error) => e.message)).toBe("home/Laptop/plan.txt");
+  await p.delete("Laptop", "c_there");
+  expect(asked).toEqual(["picture.put c_there", "file.put c_there", "session.delete c_there"]);
 });
 
 test("a phone's call carried here is the phone's own where this environment knows it, refused where it isn't one of the person's devices, or isn't named", async () => {

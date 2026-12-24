@@ -5,7 +5,7 @@ import { SESSIONS_METHODS, type SessionView } from "@waifucave/moss-protocol";
 import { awayError } from "../links/away";
 import { ContractError } from "../contracts/common";
 import { handler, type CardOpener, type MethodHandler } from "../devices/rpc";
-import { byThePerson } from "./person";
+import { byThePerson, requirePerson } from "./person";
 import { tombstoneConversation, tombstoneSessions } from "./tombstones";
 import { journalSessionDeletion, LeftBehind, removeSessionFiles, removeWhatIsLeft, unjournalSessions, type SessionFileDeps } from "./session-files";
 import { agentSessionsOf, placedOf } from "./agent-sessions";
@@ -125,7 +125,7 @@ export const AGENT_KEEPS = "what an agent of another maker keeps in its own file
 export async function deleteKeptHere(deps: SessionDeletionMethodsDeps, id: string): Promise<{ ok: true }> {
   const v = deps.host.get(id);
   if (v !== undefined) {
-    if (v.kind !== "coding" || deps.computer === undefined || v.computer !== deps.computer() || deps.host.runsElsewhere?.(id) === true) throw new ContractError("refused", "That session isn't kept here.");
+    if ((v.kind !== "coding" && v.kind !== "agent") || deps.computer === undefined || v.computer !== deps.computer() || deps.host.runsElsewhere?.(id) === true) throw new ContractError("refused", "That session isn't kept here.");
     await deleteSession(deps, id);
   }
   return { ok: true };
@@ -146,6 +146,8 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
   const M = SESSIONS_METHODS;
   return {
     [M.sessionDelete.name]: handler(M.sessionDelete, async (p, ctx) => {
+      // (Asked of the person where they pressed it, on another of their environments.)
+      if (ctx.from !== undefined) { requirePerson(ctx, "delete a session"); return { applied: true as const, ...(await deleteKeptHere(deps, p.id)) }; }
       const v = deps.host.get(p.id);
       if (!v) throw new ContractError("not_found", `no session ${p.id}`);
       const main = isMain(deps, v);
@@ -161,7 +163,7 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
         throw new ContractError("refused", `${v.bot}'s conversation runs on another computer: delete it there, where the copy the others follow is kept`);
       }
       if (!main && deps.computer !== undefined && v.computer !== undefined && v.computer !== deps.computer()) {
-        if (v.kind !== "coding" || deps.there === undefined || deps.host.runsElsewhere?.(p.id) !== true) throw new ContractError("refused", `this session runs on ${v.computer}: delete it there`);
+        if ((v.kind !== "coding" && v.kind !== "agent") || deps.there === undefined || deps.host.runsElsewhere?.(p.id) !== true) throw new ContractError("refused", `this session runs on ${v.computer}: delete it there`);
         const there = v.computer;
         if (deps.putAway !== undefined && deps.there.out?.(there) === true) {
           // A project's main session: with those of its sessions that are there too.

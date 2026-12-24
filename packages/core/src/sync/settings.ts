@@ -1,7 +1,7 @@
 // Settings sync between a person's computers (lead L12, lane KS4; spec §8.5 "Settings and access", §5.4). One signed
 // record stream (`sync/record-stream.ts`, prefix `settings:`, state file `sync/settings-records.json`) over one source
-// with three kinds of record: `s:<path>` one per synced settings key (`SYNCED_SETTINGS_KEYS`), `p:<json>` one per
-// plugin account/bot setting, `t:<plugin id>` one per plugin synced store. Nothing here signs, orders or sends: the stream
+// with four kinds of record: `s:<path>` one per synced settings key (`SYNCED_SETTINGS_KEYS`), `p:<json>` one per
+// plugin account/bot setting, `t:<plugin id>` one per plugin synced store, and `b:paused` the bots' pause switch (`bots.pause`), which holds on every environment. Nothing here signs, orders or sends: the stream
 // does (the later write on the shared clock wins, then the writer id), and calls `apply` for a record that won. A remote value is written through the same doors a local
 // edit uses (`loadSettings`/`saveSettings`, `PluginSettings.set`, `SyncedStores.replaceFromSync`), so the file watcher's live
 // reload and the plugins' own change events fire as for any change; there is no second reader of settings.json.
@@ -22,8 +22,9 @@ import { RecordStream, type RecordFrom, type RecordSource, type RecordStreamOpti
 /** One kind of record's side of the source: ids, current value, and writing a version that won. */
 export interface PartSource<V> {
   list(): string[];
-  read(id: string): V | undefined;
-  apply(id: string, value: V | undefined, from: string): void;
+  read(id: string): V | undefined | Promise<V | undefined>;
+  /** Done once the value is kept: the stream says it holds the version after that. */
+  apply(id: string, value: V | undefined, from: string): void | Promise<void>;
 }
 
 /** Stable JSON: object keys sorted, so the same value always encodes the same. */
@@ -278,7 +279,7 @@ export function pluginSettingsSource(d: PluginSettingsSourceDeps): PluginSetting
 
 export interface PluginStoresSourceDeps {
   registry: Pick<PluginRegistry, "list">;
-  stores: Pick<SyncedStores, "syncedView" | "replaceFromSync">;
+  stores: Pick<SyncedStores, "syncedView" | "replaceFromSync" | "written">;
   log?(msg: string): void;
 }
 
@@ -289,17 +290,20 @@ export function pluginStoresSource(d: PluginStoresSourceDeps): PartSource<Record
   const bytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
   return {
     list: () => d.registry.list().map((r) => r.id).filter((id) => Object.keys(d.stores.syncedView(id)).length > 0),
-    read(id) {
+    async read(id) {
+      // What the plugin just stored is kept here first: a version of it goes to the others only then.
+      await d.stores.written(id);
       const v = d.stores.syncedView(id);
       return Object.keys(v).length === 0 || bytes(v) > SYNCED_STORE_LIMIT_BYTES ? undefined : v;
     },
-    apply(id, value, from) {
+    async apply(id, value, from) {
       if (value !== undefined && (!isObject(value) || bytes(value) > SYNCED_STORE_LIMIT_BYTES)) return log(`plugin store sync: ${id}'s store from ${from} is over ${SYNCED_STORE_LIMIT_BYTES} bytes or not an object; refused`);
       try {
         d.stores.replaceFromSync(id, value ?? {});
       } catch (err) {
-        log(`plugin store sync: ${id}'s store from ${from} refused: ${err instanceof Error ? err.message : String(err)}`);
+        return log(`plugin store sync: ${id}'s store from ${from} refused: ${err instanceof Error ? err.message : String(err)}`);
       }
+      await d.stores.written(id); // couldn't be written: not taken, and pulled again
     },
   };
 }
@@ -313,14 +317,20 @@ export const SETTINGS_STREAM_FILE = "settings-records";
 /** The most a plugin's store may hold as a record: the store's own limit and the JSON around it. */
 const STORE_RECORD_BYTES = SYNCED_STORE_LIMIT_BYTES + 4_096;
 
-type Kind = "s" | "p" | "t";
-const kindOf = (id: string): Kind | undefined => (id.startsWith("s:") ? "s" : id.startsWith("p:") ? "p" : id.startsWith("t:") ? "t" : undefined);
+type Kind = "s" | "p" | "t" | "b";
+/** The pause switch's record. */
+export const PAUSE_RECORD = "b:paused";
+const kindOf = (id: string): Kind | undefined => (id === PAUSE_RECORD ? "b" : id.startsWith("s:") ? "s" : id.startsWith("p:") ? "p" : id.startsWith("t:") ? "t" : undefined);
 
 export interface SettingsParts {
   settings: SettingsSource;
   plugin: Pick<PluginSettingsPart, "list" | "read" | "apply"> & Partial<Pick<PluginSettingsPart, "accepts">>;
   stores: PartSource<Record<string, unknown>>;
+  pause?: PausePart;
 }
+
+/** The bots' pause switch. `read`: undefined while it was never moved here, or can't be read. */
+export interface PausePart { read(): boolean | undefined; set(paused: boolean): void }
 
 /** The three kinds as the one `RecordSource` the stream takes. `list` and `read` throw while settings.json has never been
  *  readable. A part's `apply` never awaits the stream (the stream's queue runs it). */
@@ -330,12 +340,14 @@ export function settingsRecordSource(parts: SettingsParts): RecordSource<unknown
       ...parts.settings.list().map((k) => `s:${k}`),
       ...parts.plugin.list().map((i) => `p:${i}`),
       ...parts.stores.list().map((i) => `t:${i}`),
+      ...(parts.pause?.read() === undefined ? [] : [PAUSE_RECORD]),
     ],
     read(id) {
       switch (kindOf(id)) {
         case "s": return parts.settings.read(id.slice(2));
         case "p": return parts.plugin.read(id.slice(2));
         case "t": return parts.stores.read(id.slice(2));
+        case "b": return parts.pause?.read();
         default: return undefined;
       }
     },
@@ -344,6 +356,8 @@ export function settingsRecordSource(parts: SettingsParts): RecordSource<unknown
         case "s": return parts.settings.apply(id.slice(2), value, from.writer);
         case "p": return parts.plugin.apply(id.slice(2), value, from.writer);
         case "t": return parts.stores.apply(id.slice(2), value as Record<string, unknown> | undefined, from.writer);
+        // (Taken away there says nothing of it: it stays as it is here.)
+        case "b": return typeof value === "boolean" ? parts.pause?.set(value) : undefined;
         default: return undefined;
       }
     },
@@ -352,6 +366,7 @@ export function settingsRecordSource(parts: SettingsParts): RecordSource<unknown
       try {
         const v: unknown = JSON.parse(text);
         if (kindOf(id) === "t" && !isObject(v)) return undefined;
+        if (kindOf(id) === "b" && typeof v !== "boolean") return undefined;
         return v;
       } catch {
         return undefined;
@@ -362,6 +377,7 @@ export function settingsRecordSource(parts: SettingsParts): RecordSource<unknown
         case "s": return (SYNCED_SETTINGS_KEYS as readonly string[]).includes(id.slice(2));
         case "p": return parts.plugin.accepts?.(id.slice(2)) ?? parseSettingId(id.slice(2)) !== undefined;
         case "t": return AnyPluginId.safeParse(id.slice(2)).success;
+        case "b": return parts.pause !== undefined;
         default: return false;
       }
     },
@@ -374,7 +390,9 @@ export interface SettingsSyncDeps extends SettingsSourceDeps {
   pluginSettingsHost(): Pick<PluginSettings, "set" | "watch"> | undefined;
   /** Values for plugins this computer doesn't know yet wait in this file (under the settings folder). */
   pendingPath?: string;
-  stores: Pick<SyncedStores, "syncedView" | "replaceFromSync" | "watchAll">;
+  stores: Pick<SyncedStores, "syncedView" | "replaceFromSync" | "written" | "watchAll">;
+  /** The bots' pause switch here (bots/gate.ts); `watch`: it was moved here. */
+  pause?: PausePart & { watch(fn: () => void): Unsubscribe };
   /** Calls `fn` after each settled change of settings.json (the settings watcher's apply). */
   onSettingsChanged(fn: () => void): Unsubscribe;
   /** What `RecordStream.start` needs besides the source and the prefix: home, self, key, store, transport, registry, now,
@@ -428,6 +446,7 @@ export function settingRecordWords(id: string, registry: Pick<PluginRegistry, "g
       return `${words !== undefined && words !== "" ? words : p.key} setting of ${plugin(p.pluginId)}`;
     }
     case "t": return `${plugin(id.slice(2))} saved data`;
+    case "b": return "pause of your bots";
     default: return "setting";
   }
 }
@@ -454,7 +473,7 @@ export async function startSettingsSync(d: SettingsSyncDeps): Promise<SettingsSy
       d.stream.onConflict?.(id, kept, dropped);
     },
     prefix: SETTINGS_STREAM_PREFIX, fileName: SETTINGS_STREAM_FILE, limits: { valueBytes: STORE_RECORD_BYTES },
-    source: settingsRecordSource({ settings, plugin, stores }),
+    source: settingsRecordSource({ settings, plugin, stores, ...(d.pause === undefined ? {} : { pause: d.pause }) }),
   });
   const offs: Unsubscribe[] = [];
   // A plugin that arrives (or whose manifest changes) settles what waited for it.
@@ -471,6 +490,7 @@ export async function startSettingsSync(d: SettingsSyncDeps): Promise<SettingsSy
       if (slot !== undefined) void stream.changed(`p:${settingId(c.pluginId, slot, c.key, c.bot)}`);
     }));
   }
+  if (d.pause !== undefined) offs.push(d.pause.watch(() => void stream.changed(PAUSE_RECORD)));
   offs.push(d.stores.watchAll((pluginId) => void stream.changed(`t:${pluginId}`)));
   return {
     stream,

@@ -46,6 +46,9 @@ function sessionSegment(id: string): string {
   return id;
 }
 
+/** A path in the MOSS home of `computer`, as it is named on every environment of the tree. */
+export const thereIn = (computer: string, path: string): string => `home/${computer}/.moss/${path}`;
+
 /** The transcript folder's real path and its tree path. */
 export function transcriptPaths(home: string, sessionId: string, bot?: string): { dir: string; treeDir: string } {
   const p = transcriptSteps(home, sessionId, bot);

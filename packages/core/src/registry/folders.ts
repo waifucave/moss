@@ -60,6 +60,7 @@ export function ownPointsFirst(tree: TreeReport, fallback: CodeFieldsOf): CodeFi
 }
 import { thisPlatform, type RegistryCore, type RegistryInput } from "./core";
 import type { OkText } from "./ok-cards";
+import { okWords } from "./ok-words";
 import { wrapperNetworkOpen } from "./wrap";
 import { FingerprintCache, fingerprint } from "./fingerprint";
 import type { DevFolderState, RegistryStore } from "./state";
@@ -112,6 +113,11 @@ export const PROVENANCE_TEXT: Readonly<Record<PluginProvenance["by"], string>> =
   bundled: "It ships with MOSS.",
   plugin: "A plugin asked to add it.",
 };
+
+/** Where a plugin is from when somebody asked for it through the person's own door. */
+export function wantedText(w: NonNullable<PluginProvenance["wanted"]>): string {
+  return w.asked === true ? `${w.by} added it because you asked.` : `${w.by} asked for it.`;
+}
 
 /** The OK card's source line for a plugin a component asked to install (`plugins.install`): which plugin asked. */
 export function askedByPluginText(asker: string, name: string): string {
@@ -533,12 +539,12 @@ export class PluginFolders {
   /** A folder `plugin.install` just copied into the plugins folder: read now, with who installed it as its provenance
    *  (the OK card's "from" line). A plugin the core generated around a bare item is `wrapped`: its source says so, and
    *  its provenance keeps what it was made from and the parts left unused (§5.1). */
-  async installed(id: string, by: "user-app" | "user-terminal" | "bot" | "plugin", from: { wrapped?: NonNullable<PluginProvenance["wrapped"]>; index?: NonNullable<PluginProvenance["index"]>; npm?: NonNullable<PluginProvenance["npm"]>; bot?: string; plugin?: string } = {}): Promise<void> {
+  async installed(id: string, by: "user-app" | "user-terminal" | "bot" | "plugin", from: { wrapped?: NonNullable<PluginProvenance["wrapped"]>; index?: NonNullable<PluginProvenance["index"]>; npm?: NonNullable<PluginProvenance["npm"]>; bot?: string; plugin?: string; wanted?: PluginProvenance["wanted"] } = {}): Promise<void> {
     // A bot's install (the workshop's `PluginInstall`) names its builder: its edits are judged by the workshop rule.
     if (by === "bot" && from.bot === undefined) throw new Error("a bot's install names the bot");
     // A component's (`plugins.install`) names the plugin that asked: its OK card says so.
     if (by === "plugin" && from.plugin === undefined) throw new Error("a plugin's install names the plugin");
-    this.#installedBy.set(id, { by, at: this.#now(), ...(from.bot !== undefined ? { bot: from.bot } : {}), ...(from.plugin !== undefined ? { plugin: from.plugin } : {}), ...(from.wrapped !== undefined ? { wrapped: from.wrapped } : {}), ...(from.index !== undefined ? { index: from.index } : {}), ...(from.npm !== undefined ? { npm: from.npm } : {}) });
+    this.#installedBy.set(id, { by, at: this.#now(), ...(from.bot !== undefined ? { bot: from.bot } : {}), ...(from.plugin !== undefined ? { plugin: from.plugin } : {}), ...(from.wanted !== undefined ? { wanted: from.wanted } : {}), ...(from.wrapped !== undefined ? { wrapped: from.wrapped } : {}), ...(from.index !== undefined ? { index: from.index } : {}), ...(from.npm !== undefined ? { npm: from.npm } : {}) });
     try {
       await this.refresh(join(this.#o.pluginsDir, id));
     } finally {
@@ -679,33 +685,36 @@ export class PluginFolders {
     if (!r) return { title: id, lines: [`${id} was found on disk.`], source: PROVENANCE_TEXT.found };
     const name = r.tree.top.manifest?.name;
     const title = typeof name === "string" ? name : (name as { en?: string } | undefined)?.en ?? id;
-    return {
-      title,
-      lines: [
-        ...describeOk(r.tree.top, {
-          os, restylesCards: r.tree.restylesCards, restylesWindow: r.tree.restylesWindow, hostNetworkHeld, platform: thisPlatform(),
-          ...(sandboxed !== undefined ? { sandboxed } : {}),
-          // The fence reads the same fact (`wrapperOpensNetwork`): the record's grant, and no `network:` host in the tree.
-          ...(wrapperNetworkOpen(r.provenance.wrapped, [r.tree.top, ...r.tree.children.map((c) => c.report)].flatMap((m) => m.capabilities)) ? { networkOpen: true } : {}),
-          // Its read-only tools still ask where its tree can reach the network (`pluginToolReadOnly` reads the same).
-          treeCapabilities: [r.tree.top, ...r.tree.children.map((c) => c.report)].flatMap((m) => m.capabilities),
-          wrappedNetwork: r.provenance.wrapped?.network !== undefined,
-        }),
-        // What the points it fills give it, in their declarers' words (a point's `fills`).
-        ...fillsOkLines([r.tree.top, ...r.tree.children.map((c) => c.report)], this.#o.fillsOf),
-        // What its hooks see of the conversation (the plugin's and its children's), in MOSS's words.
-        ...hookOkLines([r.tree.top, ...r.tree.children.map((c) => c.report)]),
-        // What it runs without being asked: its routine triggers, and where its host code runs in the background.
-        ...backgroundOkLines([r.tree.top, ...r.tree.children.map((c) => c.report)]),
-        ...agentEnvLines(r.folder, r.tree),
-        ...wrappedLines(r.provenance.wrapped),
-        ...gainsNetworkLines(this.#o.store.loadOk(id), [r.tree.top, ...r.tree.children.map((c) => c.report)]),
-        ...this.#updateLineOf(id),
-      ],
-      source: r.provenance.by === "bot" && r.provenance.bot !== undefined ? builtByText(this.#botName?.(r.provenance.bot) ?? r.provenance.bot)
-        : r.provenance.by === "plugin" && r.provenance.plugin !== undefined ? askedByPluginText(this.#pluginName(r.provenance.plugin), title)
-        : PROVENANCE_TEXT[r.provenance.by],
-    };
+    const lines = [
+      ...describeOk(r.tree.top, {
+        os, restylesCards: r.tree.restylesCards, restylesWindow: r.tree.restylesWindow, hostNetworkHeld, platform: thisPlatform(),
+        ...(sandboxed !== undefined ? { sandboxed } : {}),
+        // The fence reads the same fact (`wrapperOpensNetwork`): the record's grant, and no `network:` host in the tree.
+        ...(wrapperNetworkOpen(r.provenance.wrapped, [r.tree.top, ...r.tree.children.map((c) => c.report)].flatMap((m) => m.capabilities)) ? { networkOpen: true } : {}),
+        // Its read-only tools still ask where its tree can reach the network (`pluginToolReadOnly` reads the same).
+        treeCapabilities: [r.tree.top, ...r.tree.children.map((c) => c.report)].flatMap((m) => m.capabilities),
+        wrappedNetwork: r.provenance.wrapped?.network !== undefined,
+      }),
+      // What the points it fills give it, in their declarers' words (a point's `fills`).
+      ...fillsOkLines([r.tree.top, ...r.tree.children.map((c) => c.report)], this.#o.fillsOf),
+      // What its hooks see of the conversation (the plugin's and its children's), in MOSS's words.
+      ...hookOkLines([r.tree.top, ...r.tree.children.map((c) => c.report)]),
+      // What it runs without being asked: its routine triggers, and where its host code runs in the background.
+      ...backgroundOkLines([r.tree.top, ...r.tree.children.map((c) => c.report)]),
+      ...agentEnvLines(r.folder, r.tree),
+      ...wrappedLines(r.provenance.wrapped),
+      ...gainsNetworkLines(this.#o.store.loadOk(id), [r.tree.top, ...r.tree.children.map((c) => c.report)]),
+      ...this.#updateLineOf(id),
+    ];
+    const { by, wanted } = r.provenance;
+    const source = wanted !== undefined ? wantedText(wanted)
+      : r.provenance.by === "bot" && r.provenance.bot !== undefined ? builtByText(this.#botName?.(r.provenance.bot) ?? r.provenance.bot)
+      : r.provenance.by === "plugin" && r.provenance.plugin !== undefined ? askedByPluginText(this.#pluginName(r.provenance.plugin), title)
+      : PROVENANCE_TEXT[r.provenance.by];
+    const words = okWords({ id: r.tree.top.id ?? id, name: title, report: r.tree.top, provenance: r.provenance, lines, again: this.#o.store.loadOk(id) !== undefined });
+    // Whoever else brought it is said in view: a bot's own plugin may be changed by it later without asking.
+    if (by !== "user-app" && wanted === undefined) words.what.push(source);
+    return { title, lines, source, words };
   }
 
   /** The files line of the update that put this tree in place, while the record is on that tree. */

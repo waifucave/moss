@@ -131,7 +131,9 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
               <div className="clv-answer-words">
                 {/* What the person is asked is never cut: it takes the lines it needs. */}
                 {titled ? <kit.Field name="title" /> : null}
-                <kit.Field name="what" lines={lines} {...(titled ? { className: "clv-card-sentence" } : {})} />
+                <kit.Field name="what" lines={titled ? Math.max(lines, 12) : lines} {...(titled ? { className: "clv-card-sentence" } : {})} />
+                {/* Who wants it and what for belongs to the question: whole, above its answers. */}
+                {titled ? <kit.Field name="reason" lines={6} className="clv-reason" /> : null}
                 {card.kind === "link" ? (
                   <span className="clv-host-line">
                     <Glyph name="lock" />
@@ -142,7 +144,7 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
               {buttons}
             </div>
             {card.kind === "approval" ? <kit.Field name="risk" lines={2} className="clv-risk" /> : null}
-            {card.kind === "approval" ? <kit.Field name="reason" lines={2} className="clv-reason" /> : null}
+            {card.kind === "approval" && !titled ? <kit.Field name="reason" lines={2} className="clv-reason" /> : null}
             <kit.Field name="always" className="clv-always" />
             {withCommand && card.kind === "approval" ? <kit.Field name="command" className="clv-command" lines={6} /> : null}
           </>

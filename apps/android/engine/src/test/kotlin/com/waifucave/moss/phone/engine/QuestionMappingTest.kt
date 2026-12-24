@@ -24,7 +24,7 @@ class QuestionMappingTest {
             seq = 9uL,
             at = 2_000L,
             late = false,
-            kind = ItemKind.User(text = "Taxes", device = null, answersQuestion = "ask_2", disposition = null),
+            kind = ItemKind.User(text = "Taxes", device = null, answersQuestion = "ask_2", disposition = null, files = emptyList()),
         )
         val mapped = Typed.message(item, bot = true) { null }!!
         assertEquals(MessageRole.user, mapped.role)
@@ -32,7 +32,7 @@ class QuestionMappingTest {
         assertEquals("ask_2", mapped.answersQuestion)
 
         val plain = Typed.message(
-            item.copy(kind = ItemKind.User(text = "Hello", device = null, answersQuestion = null, disposition = null)),
+            item.copy(kind = ItemKind.User(text = "Hello", device = null, answersQuestion = null, disposition = null, files = emptyList())),
             bot = true,
         ) { null }!!
         assertNull(plain.answersQuestion)
@@ -44,7 +44,7 @@ class QuestionMappingTest {
         fun asked(id: String, vararg texts: String) = item(1, ItemKind.QuestionAsked(AskQuestion(id, texts.map { Question(it, null, emptyList(), false, null) }, 1uL, 1L)))
         fun resolved(id: String, end: QuestionEnd, vararg given: QuestionAnswer) = item(2, ItemKind.QuestionResolved(id, "user", end is QuestionEnd.Skipped, true, null, end, given.toList()))
         val records = QuestionRecords()
-        fun said(id: String) = records.answered(Typed.message(item(3, ItemKind.User("My answers to your questions: ...", null, id, null)), bot = true) { null }!!)
+        fun said(id: String) = records.answered(Typed.message(item(3, ItemKind.User("My answers to your questions: ...", null, id, null, emptyList())), bot = true) { null }!!)
 
         assertEquals("the record isn't read yet", "My answers to your questions: ...", said("two").text)
         listOf(

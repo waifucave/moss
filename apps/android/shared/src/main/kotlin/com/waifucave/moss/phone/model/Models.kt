@@ -141,11 +141,23 @@ data class ChatReplyFile(
     val n: Int,
     val name: String,
     val picture: Boolean,
-    /** `ok`, `too_large` or `unchecked`, as the engine recorded it. */
+    /** `ok`, `too_large` or `unchecked`, as the engine recorded it; `attached`: the person's own. */
     val state: String,
     val size: Long? = null,
     val preview: String? = null,
+    /** Its id in the library, when the library keeps it ([KeptFile]). */
+    val file: String? = null,
 )
+
+/** Whether a file of a conversation can be opened now (`library.files`). */
+data class KeptFile(val id: String, val state: State, /** Where it lies; an older MOSS says it only of one that is away. */ val on: String? = null, val size: Long? = null) {
+    /** `away`: only on [on], which is off. `deleted`: from the library, by the person. `none`: not kept, so it is opened as ever. */
+    enum class State { ready, away, deleted, none }
+}
+
+/** The person's words without the places of what they attached (`[File #1]`): the cards under them show those. */
+val ChatMessage.wordsAlone: String get() =
+    if (role != MessageRole.user || files.isEmpty()) text else text.replace(Regex("[ \\t]*\\[(?:Image|File) #[0-9]{1,3}]"), "").trim()
 
 /** One message of a conversation, already read out of the session's events by the client. */
 data class ChatMessage(
@@ -796,12 +808,13 @@ data class NewBotOptions(val models: List<ModelChoice>, val defaultModel: String
 /** The engine refused something and said why in words meant for the person (a bot over the day's limit, for one). */
 class EngineRefusal(message: String) : Exception(message)
 
-/** "1.2 MB", "50 MB", "840 KB": a size as the chip and the refusal say it (the engine's limits are in binary units). */
+/** "840 KB", "1.2 MB", "1.24 GB": a size as the iPhone and a Mac write it, in thousands. */
 fun byteCount(bytes: Long): String {
-    if (bytes < 1024) return "$bytes bytes"
+    if (bytes < 1000) return "$bytes bytes"
     val units = listOf("KB", "MB", "GB")
-    var v = bytes / 1024.0; var u = 0
-    while (v >= 1024 && u < units.size - 1) { v /= 1024; u++ }
-    val n = if (v < 10) String.format(java.util.Locale.US, "%.1f", v).removeSuffix(".0") else Math.round(v).toString()
-    return "$n ${units[u]}"
+    // (Rounded up to a thousand it is one of the next: 999,960 bytes are 1 MB.)
+    var v = bytes / 1000.0; var u = 0
+    while (u < units.size - 1 && String.format(java.util.Locale.US, "%.${u}f", v).toDouble() >= 1000) { v /= 1000; u++ }
+    val n = String.format(java.util.Locale.US, "%.${u}f", v)
+    return "${if (u == 0) n else n.trimEnd('0').trimEnd('.')} ${units[u]}"
 }

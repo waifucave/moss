@@ -4,6 +4,7 @@
 import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, unlinkSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
+import { queuedText } from "../file-writes";
 import { syncDir, syncFile } from "./durable-io";
 import { renameOverSync } from "../platform/rename-retry";
 
@@ -39,11 +40,14 @@ export function removeFileDurably(path: string): void {
   syncDir(dirname(path));
 }
 
-/** The file's JSON, or `undefined` when it doesn't exist or doesn't parse. */
+const textOf = (t: string | Uint8Array): string => (typeof t === "string" ? t : new TextDecoder().decode(t));
+
+/** The file's JSON, or `undefined` when it doesn't exist or doesn't parse. One queued to be written (file-writes.ts) reads as what is queued. */
 export function readJson(path: string): unknown {
-  if (!existsSync(path)) return undefined;
+  const queued = queuedText(path);
+  if (queued === undefined ? !existsSync(path) : queued.text === undefined) return undefined;
   try {
-    return JSON.parse(readFileSync(path, "utf8")) as unknown;
+    return JSON.parse(queued === undefined ? readFileSync(path, "utf8") : textOf(queued.text!)) as unknown;
   } catch {
     return undefined;
   }

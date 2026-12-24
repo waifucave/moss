@@ -2374,7 +2374,8 @@ export function Card({ id, tokens, className, children }: CardElementProps) {
 function CardReview({ mount, cardId }: { mount: string; cardId: string }) {
   const meta = useApprovals().cards.find((c) => c.id === cardId);
   const [opened, setOpened] = useState<"idle" | "opening" | "no">("idle");
-  if (meta?.kind !== "plugin-ok" || rt().bridge.cardPage === undefined) return null;
+  // (A connector's OK names no plugin: it has no files to review.)
+  if (meta?.kind !== "plugin-ok" || meta.pluginId === undefined || rt().bridge.cardPage === undefined) return null;
   return (
     <button
       type="button"
@@ -2432,8 +2433,8 @@ export function CardDeny(props: CardButtonProps) {
 }
 
 /** For the view that shows a card whose answer has a key (`look="key"`): `press` asks the app for it inside the person's own key press, and `note` keeps
- *  what they wrote until they answer. Both undefined where the app has neither. */
-export function useCardAnswer(cardId: string): { press?: () => Promise<boolean>; note?: (text: string) => Promise<void> } {
+ *  what they wrote until they answer (false: the app hasn't got it). Both undefined where the app has neither. */
+export function useCardAnswer(cardId: string): { press?: () => Promise<boolean>; note?: (text: string) => Promise<boolean> } {
   const { mount } = usePart();
   return useMemo(() => {
     const b = rt().bridge;

@@ -185,9 +185,12 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String
     /// A file a reply listed (`session.replyFile`): the full bytes, fetched in chunks by the core.
     func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data
+    /// Whether files of a conversation can be opened now (`library.files`).
+    func libraryFiles(_ ids: [String]) async throws -> [KeptFile]
+    func attachedFile(session: String, seq: UInt64, file: String) async throws -> Data
 
     func activities(kind: String) async throws -> [PhoneActivity]
-    func routines(bot: String) async throws -> [PhoneRoutine]
+    func routines(bot: String) async throws -> RoutineListing
     func bots() async throws -> [Bot]
     func botSummaries() async throws -> [BotSummary]
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
@@ -278,7 +281,7 @@ public extension ConnectionLink {
     func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
     func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
     func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
-    func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
+    func routines(bot: String) async throws -> RoutineListing { throw RoutineListUnavailable() }
     /// A link without screens reads as an engine that doesn't offer them.
     func screenDisplays() async throws -> ComputerDisplays { throw ScreenNotOffered() }
     /// A link that doesn't know the call keeps nothing.
@@ -323,6 +326,8 @@ public protocol CoreLink: AnyObject, Sendable {
 }
 
 public extension ConnectionLink {
+    func libraryFiles(_ ids: [String]) async throws -> [KeptFile] { [] }
+    func attachedFile(session: String, seq: UInt64, file: String) async throws -> Data { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func readEnvironments() async throws -> LinkGroup { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
     func saySamePhone(_ other: LinkSamePhone) async throws -> Bool { false }
     func reach() -> LinkReach { state() == .up ? .up : .trying }

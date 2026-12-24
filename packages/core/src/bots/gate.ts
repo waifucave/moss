@@ -21,7 +21,8 @@
 //
 // **The pause switch** is one of the core's settings, kept in `<home>/settings/bots.json` with the others, in the
 // fenced set (§9.1), so no bot can unpause itself. It outlives restarts, and it fails closed: a file that is there
-// but can't be read as the switch reads as paused (review S3). The bot service moves it (`bots.pause`).
+// but can't be read as the switch reads as paused (review S3). The bot service moves it (`bots.pause`), and it goes to the person's other
+// environments with the synced settings (sync/settings.ts): pressed on one, it holds on all, the later press winning.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SessionKind } from "@waifucave/moss-protocol";
@@ -50,6 +51,18 @@ export function readPaused(file: string): { paused: boolean; unreadable?: true }
   return { paused: true, unreadable: true };
 }
 
+function writePaused(file: string, paused: boolean, at: number): void { writeJsonAtomic(file, { paused, at }); }
+
+/** The switch as the person's environments tell each other of it: nothing while it was never moved here, or can't be read (this one is paused then, and
+ *  says nothing of it). Moved elsewhere it moves here, in its file until the bot side is up. */
+export function syncedPause(o: { home: string; now(): number; bots(): { pauseMoved(paused: boolean): void } | undefined }): { read(): boolean | undefined; set(paused: boolean): void } {
+  const file = pausedFile(o.home);
+  return {
+    read: () => { const at = existsSync(file) ? readPaused(file) : undefined; return at === undefined || at.unreadable === true ? undefined : at.paused; },
+    set: (paused) => { const bots = o.bots(); if (bots === undefined) writePaused(file, paused, o.now()); else bots.pauseMoved(paused); },
+  };
+}
+
 export class BotGate {
   readonly main: MainComputer;
   readonly #file: string;
@@ -74,7 +87,7 @@ export class BotGate {
   /** Moves the pause switch; false when it was already there. Written before it takes effect. */
   setPaused(paused: boolean, at: number): boolean {
     if (paused === this.#paused) return false;
-    writeJsonAtomic(this.#file, { paused, at });
+    writePaused(this.#file, paused, at);
     this.#paused = paused;
     this.#changes.emit();
     return true;

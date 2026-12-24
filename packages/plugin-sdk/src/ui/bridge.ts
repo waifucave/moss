@@ -467,8 +467,9 @@ export interface LayerBridge {
   /** The person pressed the key that allows a card (Command or Ctrl with Return): asks the app to press that card's `key` button. The app
    *  goes by the press it saw itself come to this frame, and the button by its own checks; a call without one does nothing. */
   cardKey?(mount: string, cardId: string): Promise<boolean>;
-  /** What the person wrote to go with their answer to a card, kept by the app until they press one of its buttons; an empty text takes it back. */
-  cardNote?(mount: string, cardId: string, text: string): Promise<void>;
+  /** What the person wrote to go with their answer to a card, kept by the app until they press one of its buttons; an empty text takes it back. Answers
+   *  whether the app has it (false: an answer would go without it). */
+  cardNote?(mount: string, cardId: string, text: string): Promise<boolean>;
   /** MCP Apps (`<AppView call>`): where the page of a tool call goes, in this document's viewport (null: hidden). The core
    *  reads the page through the engine and draws it in a view of its own over that place; its answer is the state of the
    *  view now (`pending` until the page is read), and later changes arrive as `app-view` messages. `gone`: its place is no

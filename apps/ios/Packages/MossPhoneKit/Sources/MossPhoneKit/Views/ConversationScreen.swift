@@ -1,3 +1,4 @@
+import QuickLook
 import SwiftUI
 
 /// A conversation: messages, the turn's one status line, the cards that wait in it, and the composer. It serves a bot's
@@ -27,7 +28,7 @@ public struct ConversationScreen: View {
     /// The Browser screen over the conversation: the tab the bot or session has open on the computer, watched live.
     @State private var watching: TabWatchModel?
     /// A fetched reply file, shown in the share sheet (Save / Share).
-    @State private var shareFile: ShareFile?
+    @State private var openFile: URL?
     private struct Linked: Identifiable {
         let id: String
         let model: ConversationModel
@@ -130,7 +131,7 @@ public struct ConversationScreen: View {
     private struct FreshLook: Equatable { var count: Int, first, last: String?, earlier, running, here, atEnd: Bool }
     private var freshLook: FreshLook {
         FreshLook(count: drawn.messages.count, first: drawn.messages.first?.id, last: drawn.messages.last?.id, earlier: model.hasEarlier, running: model.isRunning,
-                  here: scene == .active && (scrollTarget == nil || atTarget || leftInitialPosition) && model.loaded && cards.loaded && !composerCovering && watching == nil && linked == nil && shareFile == nil,
+                  here: scene == .active && (scrollTarget == nil || atTarget || leftInitialPosition) && model.loaded && cards.loaded && !composerCovering && watching == nil && linked == nil && openFile == nil,
                   atEnd: atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil)))
     }
 
@@ -201,7 +202,7 @@ public struct ConversationScreen: View {
                                          places: topBot == nil ? [:] : inSight(block, places),
                                          seenID: seen,
                                          lastAnswer: lastAnswer, now: nowOverride, day: day) { f, m in
-                            Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
+                            Task { if let url = await model.fetchReplyFile(f, in: m) { openFile = url } }
                         }).equatable()
                     }
                     let pending = drawn.cards, newest = newest
@@ -258,6 +259,7 @@ public struct ConversationScreen: View {
                 }
                 .padding(.horizontal, ReplyStyle.of(model.kind).sideMargin).padding(.top, 8)
                 .environment(\.replyInterface, replyInterface)
+                .environment(\.keptFiles, model.keptFiles)
                 .onChange(of: replyTurnNow, initial: true) { _, now in replyTurn.now = now }
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.
                 .environment(\.replyStyle, ReplyStyle.of(model.kind))
@@ -497,7 +499,7 @@ public struct ConversationScreen: View {
                     }
             }
         }
-        .sheet(item: $shareFile) { f in ShareSheet(url: f.url) }
+        .quickLookPreview($openFile)
         #if DEBUG
         .overlay(alignment: .topTrailing) { if KeyboardTrace.shared.enabled { KeyboardReport() } }
         .overlay(alignment: .top) { if FrameTimes.shared.enabled { FrameTimesReport() } }
@@ -943,7 +945,8 @@ struct MessageRow: View, Equatable {
     private var row: some View {
         switch message.role {
         case .user:
-            let parts = style.hasBubble ? MessageQuote.split(message.text) : (quote: nil, body: message.text)
+            let own = message.wordsAlone, parts = style.hasBubble ? MessageQuote.split(own) : (quote: nil, body: own)
+            VStack(alignment: .trailing, spacing: ChatRhythm.sameSpeaker) {
             VStack(alignment: .trailing, spacing: ChatRhythm.sameSpeaker) {
                 // Several questions stand in the bubble, each over its answer: only one is named above it.
                 if let id = message.answersQuestion, (message.answers?.count ?? 1) == 1 {
@@ -952,13 +955,14 @@ struct MessageRow: View, Equatable {
                         .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
                 if let quote = parts.quote { QuoteStrip(text: quote) }
-                userWords(parts.body)
+                if !parts.body.isEmpty { userWords(parts.body)
                     .padding(.horizontal, style.hasBubble ? ChatRhythm.horizontal : 15)
                     .padding(.vertical, style.hasBubble ? ChatRhythm.vertical : 11)
                     // In a bot's conversation the person's bubble wears the bot's face colour (black words, as every fill of the ten has; the neutral one's flip);
                     // a coding session has no face colour and keeps the neutral bubble.
                     .foregroundStyle(visual?.accent.map { CardPalette.ink(on: $0) } ?? Theme.userBubbleText)
                     .background(visual?.accent.map { CardPalette.color($0) } ?? Theme.userBubble, in: RoundedRectangle(cornerRadius: style.hasBubble ? ChatRhythm.radius : 20, style: .continuous))
+                }
                 if let mark {
                     DeliveryMarkView(mark: mark)
                         .padding(.trailing, mark == .taken ? ChatRhythm.horizontal : 0)
@@ -967,6 +971,8 @@ struct MessageRow: View, Equatable {
 
             .accessibilityElement(children: .combine)
             .accessibilityLabel((parts.quote.map { "Replying to \($0). " } ?? "") + (message.answersQuestion == nil ? "You: \(parts.body)" : "Your answer: \(parts.body)") + (mark.map { ". \($0.label)" } ?? ""))
+            if !message.files.isEmpty { ReplyFilesRow(message: message, onOpen: onOpenReplyFile).padding(.leading, 44) }
+            }
         case .bot, .agent:
             if let visual, let pieces = pieces ?? standsAlone {
                 piecedReply(pieces, visual)
@@ -1046,67 +1052,60 @@ struct FileCard: View {
     }
 }
 
-/// The files a reply showed, under its words: a picture from its preview inline, any other file as a chip with
-/// its name. A tap fetches the full file (`onOpen`); a `too_large` entry can't be fetched to a phone, so its
-/// chip says so and does nothing.
+/// The files of a message, under its words: a picture from its preview inline, any other as a card with its name and, under it, where it is and how
+/// large. A press gets it (`onOpen`) and opens it; one that can't be had now says why, and a press does nothing.
 struct ReplyFilesRow: View {
     let message: ChatMessage
     var onOpen: ((ChatReplyFile) -> Void)? = nil
+    @Environment(\.keptFiles) private var library
+    private var kept: KeptFiles { library ?? KeptFiles(client: NoEngineClient()) }
     private func image(_ f: ChatReplyFile) -> UIImage? {
         guard f.picture, let p = f.preview, let d = Data(base64Encoded: p) else { return nil }
         return UIImage(data: d)
     }
-    private func detail(_ f: ChatReplyFile) -> String {
-        if f.state == "too_large" { return f.name + " · Too large to fetch" }
-        guard let size = f.size else { return f.name }
-        let fmt = ByteCountFormatter(); fmt.countStyle = .file
-        return "\(f.name) · \(fmt.string(fromByteCount: size))"
-    }
     var body: some View {
-        VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
+        let kept = self.kept
+        VStack(alignment: message.role == .user ? .trailing : .leading, spacing: ChatRhythm.sameSpeaker) {
             if let caption = message.replyCaption {
                 Text(caption).font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(message.files, id: \.n) { f in
+                let shut = kept.shut(f), getting = kept.isGetting(f, in: message), line = kept.line(f, in: message), said = ([f.name] + (line.map { [$0] } ?? [])).joined(separator: " · ")
                 if let img = image(f) {
                     Button { onOpen?(f) } label: {
-                        Image(uiImage: img).resizable().scaledToFit().frame(maxWidth: 280).clipShape(RoundedRectangle(cornerRadius: 12))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Image(uiImage: img).resizable().scaledToFit().frame(maxWidth: 280).clipShape(RoundedRectangle(cornerRadius: 12))
+                                .overlay { if getting { ProgressView().padding(12).background(.regularMaterial, in: Circle()) } }
+                            if let word = kept.word(f) ?? kept.refused[KeptFiles.key(f, message)] { Text(word).font(.footnote).foregroundStyle(Theme.subtle) }
+                        }
                     }
-                    .disabled(f.state == "too_large")
-                    .accessibilityLabel("Picture: \(detail(f))")
+                    .disabled(shut || getting)
+                    .accessibilityLabel("Picture: \(said)")
                 } else {
-                    Button { onOpen?(f) } label: {
+                    Button { if !shut { onOpen?(f) } } label: {
                         HStack(spacing: 8) {
                             MossGlyph(f.picture ? .image : .file).foregroundStyle(.secondary)
-                            Text(detail(f)).font(.subheadline).fadesWhenLong(wrapLines: 1)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(f.name).font(.subheadline).fadesWhenLong(wrapLines: 2)
+                                if let line { Text(line).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
+                            }
+                            .multilineTextAlignment(.leading)
                             Spacer(minLength: 8)
-                            MossGlyph(.downCircle, size: 23).foregroundStyle(.secondary)
+                            if getting { ProgressView().frame(width: 23, height: 23) }
+                            else if !shut, f.file.map(kept.here.contains) != true { MossGlyph(.downCircle, size: 23).foregroundStyle(.secondary) }
                         }
                         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
                         .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.primary.opacity(0.14), lineWidth: 0.5))
                     }
-                    .disabled(f.state == "too_large")
-                    .accessibilityLabel("File: \(detail(f))")
+                    // Why it can't be opened stays readable: a press does nothing, and nothing is dimmed.
+                    .disabled(f.state == "too_large" || getting).allowsHitTesting(!shut)
+                    .accessibilityLabel("File: \(said)").accessibilityRemoveTraits(shut && line != "Too large to fetch" ? .isButton : [])
                 }
             }
         }
+        .task(id: message.files.compactMap(\.file)) { await library?.follow(message.files.compactMap(\.file)) }
     }
-}
-
-/// A fetched reply file for the share sheet (Save / Share).
-struct ShareFile: Identifiable {
-    let url: URL
-    var id: String { url.absoluteString }
-}
-
-/// The system's share sheet over a fetched file.
-struct ShareSheet: UIViewControllerRepresentable {
-    let url: URL
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
-    }
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 private struct ScrollToKey: EnvironmentKey { static let defaultValue: String? = nil }

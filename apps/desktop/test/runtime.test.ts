@@ -1472,13 +1472,16 @@ describe("a part's Review on a plugin's card: the app's own page for it, by the 
     const store = new SealedFrames();
     s.rt.sealed = store;
     const base = { computer: null, origin: "user", issuedAt: 1, expiresAt: null, hash: "b".repeat(64), fields: {}, options: [{ id: "approve", kind: "approve", label: "Approve" }] } as const;
-    store.fromCore({ ...base, id: "card_okown", kind: "plugin-ok", bot: "fixture-card/bot", ownedBy: ["fixture-card"] });
-    store.fromCore({ ...base, id: "card_okother", kind: "plugin-ok", bot: "alpha", ownedBy: ["alpha"] });
+    store.fromCore({ ...base, id: "card_okown", kind: "plugin-ok", pluginId: "fixture-card/pack", bot: "fixture-card/bot", ownedBy: ["fixture-card"] });
+    store.fromCore({ ...base, id: "card_okother", kind: "plugin-ok", pluginId: "alpha/pack", bot: "alpha", ownedBy: ["alpha"] });
+    // A connector's OK names no plugin: it has no files, so there is no Review to open.
+    store.fromCore({ ...base, id: "card_connector", kind: "plugin-ok", bot: "fixture-card/bot", ownedBy: ["fixture-card"] });
     store.fromCore({ ...base, id: "card_toolown", kind: "tool", ownedBy: ["fixture-card"] });
     const opened: string[] = [];
     s.rt.onCardPage = async (id) => { opened.push(id); return true; };
     expect(await s.rt.cardPageOf(docFrame, info.mount, "card_okown")).toBe(true);
     await expect(s.rt.cardPageOf(docFrame, info.mount, "card_okother")).rejects.toThrow("takes a card of this plugin's own tools");
+    expect(await s.rt.cardPageOf(docFrame, info.mount, "card_connector")).toBe(false);
     expect(await s.rt.cardPageOf(docFrame, info.mount, "card_toolown")).toBe(false);
     expect(await s.rt.cardPageOf(docFrame, info.mount, "card_unknown")).toBe(false);
     expect(opened).toEqual(["card_okown"]);

@@ -9,7 +9,7 @@ import { FrameSplitter } from "../../src/screen/remote";
 import { peekFrame } from "../../src/screen/wire";
 import { FakeLinkNetwork } from "../../src/contracts/fakes/link-transport";
 import type { MossConn } from "../../src/ipc/moss";
-import { peerCall } from "../../src/links/peer-call";
+import { callsAsPerson, servesPerson } from "../person-there";
 import { mountScreen, RemoteHubPorts, ScreenRemote, encodeJsonFrame, screenStreamOffer } from "../../src/screen";
 import { encodeScreenAck } from "../../src/screen/ack";
 import { ENGINE, StreamHub, type StreamEvent } from "../../src/streams/hub";
@@ -172,11 +172,8 @@ describe("a screen session's frames through the window door", () => {
     const net = new FakeLinkNetwork();
     const helper = new FakeHelper();
     const b = mountScreen({ transport: net.endpoint("B"), helper: { spawn: helper.spawn }, tuning: { idleMs: 25 }, helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });
-    net.endpoint("B").handle("peer.call", (params, from) => peerCall({
-      computer: () => "Studio", devices: {} as never, ledger: {} as never, render: {} as never, clock: { now: () => 1_000 },
-      dispatch: async (method, p, caller) => b.handlers[method]!(p, { caller }),
-    }, params, from));
-    const remote = new ScreenRemote({ transport: net.endpoint("A"), deviceOf: (n) => (n === "Studio" ? "B" : undefined), streamWaitMs: 300 });
+    servesPerson(net.endpoint("B"), b.handlers);
+    const remote = new ScreenRemote({ transport: net.endpoint("A"), deviceOf: (n) => (n === "Studio" ? "B" : undefined), call: callsAsPerson(net.endpoint("A"), (n) => (n === "Studio" ? "B" : undefined)), streamWaitMs: 300 });
     const hub = new StreamHub();
     const ports = new RemoteHubPorts({ hub, remote });
     hub.offer(screenStreamOffer(ports));
@@ -216,11 +213,8 @@ function viewerEngines(o: { deviceOf?: (n: string) => string | undefined; backlo
   const net = new FakeLinkNetwork();
   const helper = new FakeHelper();
   const b = mountScreen({ transport: net.endpoint("B"), helper: { spawn: helper.spawn }, tuning: { idleMs: 25 }, helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });
-  net.endpoint("B").handle("peer.call", (params, from) => peerCall({
-    computer: () => "Studio", devices: {} as never, ledger: {} as never, render: {} as never, clock: { now: () => 1_000 },
-    dispatch: async (method, p, caller) => b.handlers[method]!(p, { caller }),
-  }, params, from));
-  const remote = new ScreenRemote({ transport: net.endpoint("A"), deviceOf: o.deviceOf ?? ((n) => (n === "Studio" ? "B" : undefined)), streamWaitMs: 300, ...(o.backlogMax !== undefined ? { backlogMax: o.backlogMax } : {}) });
+  servesPerson(net.endpoint("B"), b.handlers);
+  const remote = new ScreenRemote({ transport: net.endpoint("A"), deviceOf: o.deviceOf ?? ((n) => (n === "Studio" ? "B" : undefined)), call: callsAsPerson(net.endpoint("A"), o.deviceOf ?? ((n) => (n === "Studio" ? "B" : undefined))), streamWaitMs: 300, ...(o.backlogMax !== undefined ? { backlogMax: o.backlogMax } : {}) });
   const hub = new StreamHub();
   hub.offer(screenStreamOffer(new RemoteHubPorts({ hub, remote })));
   const door = streamWindowHandlers({ hub });

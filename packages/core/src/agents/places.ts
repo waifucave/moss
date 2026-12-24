@@ -21,7 +21,7 @@ import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { readJsonFile, writeJsonFile } from "../devices/json-file";
 import type { FileDeviceRegistry } from "../devices/registry";
-import { NOT_CARRIED, OlderPlace } from "./older-place";
+import { NOT_ASKED, NOT_CARRIED, OlderPlace } from "./older-place";
 import { deviceOfComputer, peerComputer, servesNo } from "../links/bot-relay";
 import { personGit } from "../sessions/work/git";
 import type { GhRunner } from "../sessions/work/github";
@@ -374,13 +374,21 @@ const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.m
  *  before the wait ends and a refused start's `worktree.drop` never meets one still being written. */
 const WORKTREE_WAIT_MS = 4 * 60_000;
 /** What reads or writes a whole folder. */
-const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["picture.put", "move.look", "move.pack", "move.same", "move.place", "move.take", "move.settle", "session.act", "session.begin", "projects.begin"]);
+const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["picture.put", "move.look", "move.pack", "move.same", "move.place", "move.take", "move.settle", "session.act", "session.begin", "projects.begin", "agent.begin"]);
+
+/** An environment that has just come up answers its link before its sessions are up (`busy`, "starting"). Nothing ran there, so it is asked again this
+ *  often, as long as a short call waits at most. */
+const STARTING_AGAIN_MS = 250, STARTING_WAIT_MS = 60_000;
+/** What an environment tells of itself is as things stand at that moment: held back and told later it would undo what was told since. It isn't asked
+ *  again here; whoever tells it tells it anew (`SessionLists`, `KeptTold`, the cards). */
+const TOLD: ReadonlySet<AgentPlaceCall> = new Set(["session.told", "session.offer", "session.cards", "list.changed"]);
+const isStarting = (err: unknown): boolean => err instanceof ContractError && err.detail?.["reason"] === "starting";
 
 export interface AnyPlaceOptions {
   /** Stages a picture of the person's next message to a session this computer keeps; answers its path here. */
   picture?(p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): string;
   /** A session this computer keeps, from another that has its copy (sessions/kept-there.ts): the person's act on it, and what is told. */
-  kept?: { act(raw: unknown, from: string): Promise<unknown>; told(from: string, raw: unknown): unknown; /** The coding sessions that computer keeps, as it lists them. */ offered(from: string, raw: unknown): unknown; /** A list of that computer's changed, and what is open here reads it again. */ changed(from: string, raw: unknown): unknown; /** That computer's cards changed (approvals/cards-there.ts). */ cards(from: string, raw: unknown): unknown; /** A session the person starts here from there. */ begin(raw: unknown): Promise<unknown>; /** What lies here of a file its conversation names (sessions/named-files.ts). */ file(raw: unknown): Promise<unknown>; /** The outputs here of sessions this computer keeps (sessions/library/). */ made(raw: unknown): Promise<unknown>; /** The person deletes a session this computer keeps, from another. */ remove(id: string): Promise<unknown> };
+  kept?: { act(raw: unknown, from: string): Promise<unknown>; told(from: string, raw: unknown): unknown; /** The coding sessions that computer keeps, as it lists them. */ offered(from: string, raw: unknown): unknown; /** A list of that computer's changed, and what is open here reads it again. */ changed(from: string, raw: unknown): unknown; /** That computer's cards changed (approvals/cards-there.ts). */ cards(from: string, raw: unknown): unknown; /** A session the person starts here from there. */ begin(raw: unknown): Promise<unknown>; /** An agent of a bot that runs on that computer. */ beginAgent(raw: unknown): Promise<unknown>; /** What lies here of a file its conversation names (sessions/named-files.ts). */ file(raw: unknown): Promise<unknown>; /** The outputs here of sessions this computer keeps (sessions/library/). */ made(raw: unknown): Promise<unknown>; /** The person deletes a session this computer keeps, from another. */ remove(id: string): Promise<unknown> };
   here: StartPlaces;
   self(): string;
   files: SentFiles;
@@ -399,8 +407,6 @@ export interface PlaceAgents {
 }
 
 /** Each question answered by the environment it is about. */
-const NOT_ASKED = "not a question about where a session starts";
-
 export class AnyPlace {
   #agents: PlaceAgents | undefined;
   constructor(private readonly o: AnyPlaceOptions) {}
@@ -418,9 +424,16 @@ export class AnyPlace {
     const device = link === undefined ? undefined : deviceOfComputer(link.registry, computer);
     if (link === undefined || device === undefined) throw new ContractError("computer_offline", `${computer} isn't one of your environments now.`, { about: "environment" });
     try {
-      const peer = await link.transport.connect(device);
-      const r = await peer.request<{ result: unknown }>(PLACE.name, { computer: this.o.self(), call, params }, { timeoutMs: call === "worktree.make" ? WORKTREE_WAIT_MS : LONG_CALLS.has(call) ? 30 * 60_000 : 60_000 });
-      return r?.result as T;
+      for (const till = Date.now() + STARTING_WAIT_MS; ;) {
+        try {
+          const peer = await link.transport.connect(device);
+          const r = await peer.request<{ result: unknown }>(PLACE.name, { computer: this.o.self(), call, params }, { timeoutMs: call === "worktree.make" ? WORKTREE_WAIT_MS : LONG_CALLS.has(call) ? 30 * 60_000 : 60_000 });
+          return r?.result as T;
+        } catch (err) {
+          if (TOLD.has(call) || !isStarting(err) || Date.now() >= till) throw err;
+          await new Promise((again) => setTimeout(again, STARTING_AGAIN_MS));
+        }
+      }
     } catch (err) {
       if (servesNo(err, PLACE.name)) throw new OlderPlace("refused", `${computer}'s MOSS is older, so a session can't be set up on it from here. Update MOSS there.`, { about: "environment" });
       if (err instanceof ContractError && err.code === "invalid" && (err.message.endsWith(NOT_ASKED) || err.message.endsWith(NOT_CARRIED))) throw new OlderPlace("refused", `${computer}'s MOSS is older, so this can't be done on it from here. Update MOSS there.`, { about: "environment" });
@@ -472,6 +485,7 @@ export class AnyPlace {
         return { path: this.o.picture(p) };
       }
       case "projects.begin":
+      case "agent.begin":
       case "session.begin":
       case "session.file":
       case "session.made":
@@ -482,7 +496,7 @@ export class AnyPlace {
       case "list.changed":
       case "session.told":
         if (this.o.kept === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
-        return call === "session.act" ? this.o.kept.act(params, from) : call === "session.begin" || call === "projects.begin" ? this.o.kept.begin(params) : call === "session.file" ? this.o.kept.file(params) : call === "session.made" ? this.o.kept.made(params) : call === "session.delete" ? this.o.kept.remove(text("id")) : call === "session.offer" ? this.o.kept.offered(from, params) : call === "session.cards" ? this.o.kept.cards(from, params) : call === "list.changed" ? this.o.kept.changed(from, params) : this.o.kept.told(from, params);
+        return call === "session.act" ? this.o.kept.act(params, from) : call === "agent.begin" ? this.o.kept.beginAgent(params) : call === "session.begin" || call === "projects.begin" ? this.o.kept.begin(params) : call === "session.file" ? this.o.kept.file(params) : call === "session.made" ? this.o.kept.made(params) : call === "session.delete" ? this.o.kept.remove(text("id")) : call === "session.offer" ? this.o.kept.offered(from, params) : call === "session.cards" ? this.o.kept.cards(from, params) : call === "list.changed" ? this.o.kept.changed(from, params) : this.o.kept.told(from, params);
       case "move.look": return this.o.moves.look(params);
       case "move.pack": return this.o.moves.pack(params);
       case "move.read": return this.o.moves.read(params);

@@ -5,6 +5,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runHelper } from "../../fence/win-profile";
 import { hostTaskName, hostUnitName } from "../../host/world";
 import { systemDirectory } from "../../secrets/private-file";
 import type { LoginOsDeps, TaskDef } from "./manager";
@@ -28,6 +29,14 @@ export const bunRunner: Runner = async (argv) => {
   } catch (e) {
     return { ok: false, out: (e as Error).message };
   }
+};
+
+/** The engine's, for the system's short tools (`whoami`, `icacls`): on Windows off its main thread, which a program's start holds for as long as
+ *  the disk takes to read the program. */
+export const engineRunner: Runner = async (argv) => {
+  if (process.platform !== "win32") return bunRunner(argv);
+  const r = await runHelper(argv, { timeoutMs: 120_000 });
+  return { ok: r.code === 0 && r.timedOut !== true, out: r.stdout + r.stderr };
 };
 
 /** How long the probe for a Linux user service manager may take before the manager is taken as there (a slow one is not a missing one). */

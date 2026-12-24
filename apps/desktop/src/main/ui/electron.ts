@@ -556,7 +556,8 @@ export interface IpcHooks {
   sealedPress(token: string, what: string, press?: PressRef, senderWindow?: number): void;
   /** The key that allows a card (card-extras.ts): whether its button was told of the press. */
   cardKey(windowId: number, cardId: string, frameId: string): boolean;
-  cardNote(cardId: string, text: string): void;
+  /** Whether the note is kept to go with the answer. */
+  cardNote(cardId: string, text: string): boolean;
   readNextLevel(cardId: string): Promise<void>;
   readStep(cardId: string): Promise<void>;
   /** The app's own card page says how tall it is, so its window fits it (a number, nothing else). */
@@ -1117,7 +1118,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const cardId = str(a.cardId, 64);
     if (mount === undefined || cardId === undefined || typeof a.text !== "string") throw new LayerError("bad card note");
     runtime.mayAnswerWith(s.frame, mount, cardId);
-    hooks.cardNote(cardId, a.text);
+    return hooks.cardNote(cardId, a.text);
   });
   handle("moss:sealed-frame", async (event, a) => {
     const s = sender(event);

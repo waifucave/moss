@@ -11,6 +11,7 @@ import type { GhRunner } from "../../sessions/work/github";
 import type { DurableSessionHost } from "../../sessions/durable-host";
 import { AnyPlace, cloneRefusal, cloneStep, StartPlaces, worktreesBegun } from "../places";
 import { agentMethods } from "../rpc";
+import { ContractError } from "../../contracts/common";
 import { sessionsMethods } from "../../bots/rpc";
 import { repoOf } from "../../sessions/work/repo";
 import { SentFiles } from "../sent-files";
@@ -313,6 +314,22 @@ describe("on another environment", () => {
       const said = JSON.stringify(await waitFor(() => w.report("prompt")[0], `the prompt on ${where}`));
       expect([where, said.includes(`[File #1: ${join(w.userHome, ...file.path.split("/").slice(2))}]`), said.includes(png)]).toEqual([where, true, true]);
     }
+  });
+
+  test("an environment that is still starting is asked again until its sessions are up: one start, one worktree, its words once", async () => {
+    const { p, studio, laptop } = two();
+    laptop.off();
+    let asked = 0;
+    const early = p.net.endpoint(LAPTOP).handle("link.agent.place", () => { asked++; throw new ContractError("busy", "Laptop is still starting; try again in a moment", { reason: "starting" }); });
+    const going = studio.call("agent.start", start({ worktree: {}, prompt: "Go" }));
+    await waitFor(() => asked >= 2, "asked again while it starts");
+    // What is told of the sessions here is of this moment: it isn't held back and told late.
+    for (const call of ["session.offer", "session.told", "session.cards", "list.changed"] as const) await expect(studio.place.ask("Laptop", call, {})).rejects.toMatchObject({ code: "busy" });
+    early();
+    laptop.place.mount();
+    const { session } = await going;
+    await waitFor(() => p.b.report("prompt")[0], "the prompt there");
+    expect([p.a.host.get(session)?.computer, p.b.report("prompt").length, readdirSync(join(p.b.userHome, "MOSS", "worktrees", "project1")).length]).toEqual(["Laptop", 1, 1]);
   });
 
   test("off, older or read only, it says so, and nothing is made there", async () => {

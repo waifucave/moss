@@ -12,6 +12,7 @@
 // `plugin.auth.*` are lane A's.
 import { CORE_VERSION } from "../version";
 import { verbs } from "../approvals/verbs";
+import { keptWish, wishNow } from "../approvals/wanted-by";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { PLUGINS_METHODS, PluginDetail, PluginSummary, topPluginIdOf, type InstallSource, type PluginProvenance } from "@waifucave/moss-protocol";
@@ -37,6 +38,7 @@ import { connectorAt, connectorList } from "../registry/connector-list";
 import { installWrapped } from "../registry/wrap";
 import { DataFolderBusy, forgetRemovedPlugin, hasRemovingMark, removingMarkIsBound, pendingRemovals, RemovalIncomplete, settleMarkedRemoval } from "../registry/leftovers";
 import { redactReadText } from "../computer-use/browser/http-read";
+import { namedHere } from "../links/away";
 import { REDACTED } from "../computer-use/browser/page-runtime/redact";
 import type { CardOpener } from "../devices/rpc";
 import { realpathSync, statSync } from "node:fs";
@@ -327,6 +329,8 @@ export function pluginRegistryMethods(o: {
   deviceOfComputer?: (name: string) => string | undefined;
   /** The names of the person's computers in the folder tree, for `plugin.setComputers`' check. */
   computerNames?: () => readonly string[];
+  /** This environment's name. */
+  self?: () => string;
   /** A plugin was removed here (`plugin.remove`, or a removal finished at start): the synced list sends the delete. */
   onRemoved?: (id: string) => void;
 }): Record<string, MethodHandler> {
@@ -345,7 +349,9 @@ export function pluginRegistryMethods(o: {
       if (source.from === "npm" && o.indexes === undefined) notServed("installing from npm", "this environment has no index client");
       if (source.from === "index" && o.indexes === undefined) notServed("installing from a plugin index", "this environment has no index client");
       const by = who.by;
-      const asker = who.by === "plugin" ? { plugin: who.plugin } : {};
+      // Somebody asked for it through the person's own door: the record says who, so nothing says the person added it.
+      const wish = who.by === "plugin" ? undefined : wishNow();
+      const asker = who.by === "plugin" ? { plugin: who.plugin } : wish !== undefined ? { wanted: keptWish(wish) } : {};
       const leftovers = o.opened.leftovers;
       const target = {
         pluginsDir: join(o.home, "plugins"), stagingDir: installStagingDir(o.home),
@@ -459,7 +465,8 @@ export function pluginRegistryMethods(o: {
       await o.host.restart(id);
       return { ok: true as const };
     }),
-    [M.pluginLogs.name]: handler(M.pluginLogs, ({ id, lines }) => {
+    [M.pluginLogs.name]: handler(M.pluginLogs, ({ id, lines, computer }) => {
+      namedHere(computer, o.self);
       must(id);
       // Only this plugin's own file; a line that carries a key or a token (a URL's secret parts, a key-looking run) is
       // shown with it cut out ("…"), for every client.
