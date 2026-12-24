@@ -250,6 +250,7 @@ export class FirstRunService {
       if (gate !== undefined) {
         while (!ended && !gate.here()) await Bun.sleep(100);
         if (!ended) gate.answer(await letGo());
+        else this.d.log("[sandbox] the elevated step ended before it was seen here");
       }
       const code = await step;
       if (before !== "done") return notStarted(before);
