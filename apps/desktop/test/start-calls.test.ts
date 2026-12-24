@@ -121,12 +121,23 @@ describe("a start", () => {
     expect(p.shown).toEqual(["agent_1", "agent_1", "agent_1"]);
   });
 
-  test("a chat names no folder; its files go after it as any session's", async () => {
+  test("a chat works in a folder of its own; its files go after it as any session's", async () => {
     const p = page({ "agent.start": () => ({ session: "agent_1" }) });
     expect(await p.call("agent.start", { backend: "moss-code", computer: "Studio", chat: true, prompt: "Hi" })).toEqual({ session: "agent_1" });
     expect(p.of("agent.start")).toEqual([{ backend: "moss-code", computer: "Studio", chat: true, prompt: "Hi" }]);
-    await expect(start(p, { chat: true })).rejects.toThrow("a chat names no folder");
-    await expect(p.call("agent.start", { backend: "moss-code", computer: "Studio", chat: true, worktree: {} })).rejects.toThrow("a chat names no folder");
+    await expect(p.call("agent.start", { backend: "moss-code", computer: "Studio", chat: true, worktree: {} })).rejects.toThrow("a chat works in no worktree");
+  });
+
+  test("a folder the person chose for a chat is given to it before the first words; one that can't be given leaves them unsent", async () => {
+    const p = page({ "agent.start": () => ({ session: "agent_1" }), "session.addFolder": () => ({ ok: true }), "session.send": () => ({ seq: 1 }) });
+    const chat = (q: typeof p) => q.call("agent.start", { backend: "moss-code", computer: "Studio", chat: true, prompt: "What is in it?", root: q.tokens.issue(PART, "home/Studio/docs", "agent.start") });
+    expect(await chat(p)).toEqual({ session: "agent_1" });
+    expect(p.sent.map((s) => s[0]).filter((m) => m !== "agent.options")).toEqual(["agent.start", "session.addFolder", "session.send"]);
+    expect(p.of("agent.start")).toEqual([{ backend: "moss-code", computer: "Studio", chat: true }]);
+    expect(p.of("session.addFolder")).toEqual([{ id: "agent_1", folder: "home/Studio/docs" }]);
+    const q = page({ "agent.start": () => ({ session: "agent_1" }), "session.addFolder": no(undefined, "That folder isn't there any more."), "session.send": () => ({ seq: 1 }) });
+    expect(await chat(q)).toMatchObject({ session: "agent_1", unsent: expect.any(String) });
+    expect(q.of("session.send")).toEqual([]);
   });
 
   test("pictures and files go with the first words, right after the start; a large file in pieces", async () => {

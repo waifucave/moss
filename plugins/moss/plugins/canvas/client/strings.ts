@@ -84,8 +84,10 @@ export const S = {
   noRepositories: "No repository by that name",
   refreshList: "Refresh the list",
   openFolder: "Open a folder",
-  chat: "Chat",
-  chatDetail: "Sees only what you send it",
+  /** Under the box of a chat, whose own folder is MOSS's: the person's folder that is added to it. */
+  folder: "Folder",
+  addFolder: "Add a folder",
+  withoutFolder: "No folder",
   chatNoCommands: "Chats can't run commands on Windows yet. A session in a folder can.",
   runsOn: "Runs on",
   environmentPill: (name: string) => `Runs on ${name}`,

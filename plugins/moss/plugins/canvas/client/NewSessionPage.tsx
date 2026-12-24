@@ -52,8 +52,6 @@ export interface NewSessionPageProps {
   initialMenu?: StartMenu;
   /** Whether the page is to start a chat: at first, and as the window's own switch changes it. */
   initialChat?: boolean;
-  /** Told as the person chooses a chat, or a folder in its place. */
-  onChat?: (chat: boolean) => void;
   /** The person's name, for a chat's greeting. */
   personName?: string;
   /** The hour it is (the gallery's and the tests' own). */
@@ -139,12 +137,25 @@ export function NewSessionPage(p: NewSessionPageProps) {
     }, (e: unknown) => { if (mine === turn.current) refuse(e); });
   }, [source, refuse]);
 
-  /** The agent chosen before the chat, for a session again. */
-  const agentBefore = useRef<string | undefined>(undefined);
-  const leaveChat = () => { if (chat) { setChat(false); setAgent(agentBefore.current); } };
-  const noChat = () => { leaveChat(); if (chat) p.onChat?.(false); };
-  /** The person's own pick of a folder: a session in it, not a chat. */
-  const take = (f: StartFolder, on: string | undefined, open = false) => { noChat(); choose(f, on, open); };
+  /** The agent and the folder chosen before the chat, for a session again. A chat begins with none: one the person picks is added to its own. */
+  const before = useRef<{ agent?: string | undefined; folder?: string | undefined }>({});
+  const inChat = useRef(chat);
+  const leaveChat = () => {
+    if (!inChat.current) return;
+    inChat.current = false;
+    setChat(false);
+    setAgent(before.current.agent);
+    if (environment === undefined) return;
+    const on = environment === "" ? undefined : environment;
+    const mine = ++turn.current;
+    void source.folders(on).then((l) => {
+      if (mine !== turn.current) return;
+      setLists({ home: l });
+      const f = [...(l.recent ?? []), ...l.folders].find((x) => x.name === before.current.folder) ?? l.recent?.[0];
+      if (f !== undefined) choose(f, on);
+      else setFolder(undefined);
+    }, (e: unknown) => { if (mine === turn.current) refuse(e); });
+  };
 
   // Where the person was last: the environment, then its folders and agents.
   useEffect(() => {
@@ -177,6 +188,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
       // The folder asked for, once: its name among the last ones there, then in the home folder. Not there, the person chooses.
       const asked = wanted.current?.computer === on ? wanted.current?.folder : undefined;
       wanted.current = undefined;
+      if (inChat.current) return;
       if (asked === undefined) {
         const first = l.recent?.[0];
         if (first !== undefined) choose(first, on);
@@ -272,7 +284,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
     setBusy(true);
     setRefusal(undefined);
     void source.start({
-      agent: agent!, ...(chat ? { chat: true as const } : { folder: folder! }), prompt: draft, images, files,
+      agent: agent!, ...(chat ? { chat: true as const } : {}), ...(folder !== undefined ? { folder } : {}), prompt: draft, images, files,
       ...(on !== undefined ? { computer: on } : {}), ...(!chat && worktree !== undefined && git !== undefined ? { worktree } : {}),
       ...(pick!.model !== undefined ? { model: pick!.model } : {}), ...(pick!.effort !== undefined ? { effort: pick!.effort } : {}),
       ...(project !== undefined ? { projectName: project.trim() } : {}),
@@ -325,31 +337,36 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const toggle = (which: StartMenu) => () => { setFind(""); setInner(""); setMenu((m) => (m === which ? undefined : which)); };
   const startClone = (repo: string) => {
     if (on === undefined) return;
-    noChat();
     setRefusal(undefined);
     void source.clone(on, repo).then((id) => setCloning({ id, repo, environment: on }), refuse);
   };
 
   // A chat is with MOSS's own agent, on this environment.
   const beChat = () => {
-    if (!chat) agentBefore.current = agent;
+    if (!inChat.current) {
+      before.current = { agent, folder: folder?.name };
+      inChat.current = true;
+      turn.current++;
+      setFolder(undefined);
+      setGit(undefined);
+      setWorktree(undefined);
+    }
     setChat(true);
     setRefusal(undefined);
     setProject(undefined);
     setAgent(MOSS_CODE);
     if (here !== undefined) setEnvironment(here);
   };
-  const startChat = () => { beChat(); p.onChat?.(true); };
   // The window's switch: to a chat, or back to a session in the folder that was chosen. (A chat runs on this environment, which is known a moment later.)
   useEffect(() => { if (p.initialChat === true) beChat(); else if (p.initialChat === false) leaveChat(); }, [p.initialChat, here]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The menus. Each section is there only when it leads somewhere.
   const folderItem = (f: StartFolder, id: string): MenuItem => ({
-    id, label: f.name, icon: <MossIcon name="folder" size={16} />, ...(f.branch !== undefined ? { value: f.branch } : {}), checked: f.name === folder?.name && !chat && id.startsWith("recent"), onPick: () => take(f, on),
+    id, label: f.name, icon: <MossIcon name="folder" size={16} />, ...(f.branch !== undefined ? { value: f.branch } : {}), checked: f.name === folder?.name && id.startsWith("recent"), onPick: () => choose(f, on),
   });
   const repositoryItem = (r: Repository): MenuItem => ({
     id: `repo-${r.repo}`, label: r.repo, ...(r.folder !== undefined ? { tag: S.cloned } : r.private ? { tag: S.privateRepository } : {}), action: true,
-    onPick: () => (r.folder !== undefined ? take(r.folder, on) : startClone(r.repo)),
+    onPick: () => (r.folder !== undefined ? choose(r.folder, on) : startClone(r.repo)),
   });
   const folderSections = (): MenuSection[] => {
     const home = lists.home;
@@ -358,7 +375,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
       const typed = wide ? repositoryOf(word) : undefined;
       return [
         { items: [...(home?.recent ?? []).filter((f) => has(f.name, word)).map((f) => folderItem(f, `recent-${f.token}`)), ...(home?.folders ?? []).filter((f) => has(f.name, word) && !home?.recent?.some((r) => r.name === f.name)).map((f) => folderItem(f, `folder-${f.token}`))].slice(0, FOUND) },
-        { items: [...(repositories?.repositories ?? []).filter((r) => has(r.repo, word)).slice(0, FOUND).map(repositoryItem), ...(typed !== undefined && !repositories?.repositories.some((r) => r.repo === typed) ? [{ id: "clone-typed", label: S.cloneThis(typed), icon: <MossIcon name="download" size={16} />, action: true, onPick: () => startClone(typed) }] : [])] },
+        ...(chat ? [] : [{ items: [...(repositories?.repositories ?? []).filter((r) => has(r.repo, word)).slice(0, FOUND).map(repositoryItem), ...(typed !== undefined && !repositories?.repositories.some((r) => r.repo === typed) ? [{ id: "clone-typed", label: S.cloneThis(typed), icon: <MossIcon name="download" size={16} />, action: true, onPick: () => startClone(typed) }] : [])] }]),
       ].filter((s) => s.items.length > 0);
     }
     const at = lists.at ?? home;
@@ -366,7 +383,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
     const typed = repositoryOf(inner);
     const found = (repositories?.repositories ?? []).filter((r) => has(r.repo, inner)).slice(0, FOUND);
     return [
-      ...(wide && here !== undefined && choices?.some((c) => c.id === MOSS_CODE && c.installed) ? [{ items: [{ id: "chat", label: S.chat, detail: S.chatDetail, icon: <MossIcon name="chat" size={16} />, checked: chat, onPick: startChat }] }] : []),
+      ...(chat && folder !== undefined ? [{ items: [{ id: "without", label: S.withoutFolder, action: true, onPick: () => { turn.current++; setFolder(undefined); } }] }] : []),
       ...((home?.recent?.length ?? 0) > 0 ? [{ title: S.recentFolders, items: home!.recent!.slice(0, 6).map((f) => folderItem(f, `recent-${f.token}`)) }] : []),
       {
         items: [
@@ -380,11 +397,11 @@ export function NewSessionPage(p: NewSessionPageProps) {
                   // One level below the home folder there is no token for the one above: the home's own list again.
                   { id: "up", label: S.upOne, icon: <MossIcon name="arrow-up" size={16} />, action: true, stays: true, onPick: () => { setInner(""); void source.folders(on, at.up).then((l) => setLists((was) => (l.home === true ? { home: l } : { ...was, at: l })), refuse); } },
                 ] }] : []),
-                { items: inside.length > 0 ? inside.map((f) => ({ id: `in-${f.token}`, label: f.name, action: true, stays: true, onPick: () => { setInner(""); take(f, on, true); } })) : [{ id: "none", label: S.noFolders, off: true, action: true, stays: true }] },
+                { items: inside.length > 0 ? inside.map((f) => ({ id: `in-${f.token}`, label: f.name, action: true, stays: true, onPick: () => { setInner(""); choose(f, on, true); } })) : [{ id: "none", label: S.noFolders, off: true, action: true, stays: true }] },
               ],
             },
-          },
-          {
+          }] : []),
+          ...(wide && !chat ? [{
             id: "repositories", label: S.repositories, icon: <MossIcon name="repository" size={16} />,
             submenu: {
               label: S.repositories, find: { label: S.filterRepositories, value: inner, onChange: setInner },
@@ -398,7 +415,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
               ],
             },
           }] : []),
-          ...(on === undefined || on === here ? [{ id: "open", label: S.openFolder, icon: <MossIcon name="folder-open" size={16} />, action: true, onPick: () => { void source.dialog().then((f) => { if (f !== undefined) take(f, on); }, refuse); } }] : []),
+          ...(on === undefined || on === here ? [{ id: "open", label: S.openFolder, icon: <MossIcon name="folder-open" size={16} />, action: true, onPick: () => { void source.dialog().then((f) => { if (f !== undefined) choose(f, on); }, refuse); } }] : []),
         ],
       },
     ].filter((s) => s.items.length > 0);
@@ -514,7 +531,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
           <p className="cv-start__line" role="status"><span>{S.needsFolder}</span><button type="button" className="cv-start__act" onClick={p.compose!.onPage}>{S.pickFolder}</button></p>
         )}
         {!compose && <div className="cv-start__under">
-          {chat ? pill("folder", S.chat, <><MossIcon name="chat" size={16} /><span className="cv-start__word">{S.chat}</span></>, "folder") : pill("folder", folder === undefined ? S.pickFolder : S.folderPill(folder.name), <><MossIcon name="folder" size={16} /><span className="cv-start__word">{folder?.name ?? S.pickFolder}</span></>, "folder")}
+          {chat ? pill("folder", folder === undefined ? S.addFolder : S.folderPill(folder.name), <><MossIcon name="folder" size={16} /><span className="cv-start__word">{folder?.name ?? S.folder}</span></>, "folder") : pill("folder", folder === undefined ? S.pickFolder : S.folderPill(folder.name), <><MossIcon name="folder" size={16} /><span className="cv-start__word">{folder?.name ?? S.pickFolder}</span></>, "folder")}
           {!chat && git !== undefined && pill("where", `${S.whereMenu}: ${worktree === undefined ? S.inFolder : S.ownWorktree}`, <><MossIcon name={worktree === undefined ? "branch" : "worktree"} size={16} /><span className="cv-start__word">{worktree === undefined ? git.branch ?? S.inFolder : S.ownWorktree}</span></>, "worktree")}
           {!chat && environments.length > 0 && (wide
             ? pill("environment", S.environmentPill(environment ?? ""), <><MossIcon name={environment === here ? "laptop" : "monitor"} size={16} /><span className="cv-start__word">{environment}</span></>, "environment")

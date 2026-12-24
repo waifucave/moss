@@ -767,7 +767,7 @@ const CHAT_CODE: ConversationItem[] = [
 const inChat = (id: string, items: readonly ConversationItem[], chats = CHATS): ScreenConfig => ({ start: { route: { route: "agent", params: { session: id } }, tabs: [id] }, world: { transcripts: { [id]: { items } }, extraSessions: chats } });
 const chatCode: ScreenConfig = (() => { const c = inChat("chat-trip", CHAT_CODE, MANY_CHATS); return { ...c, world: { ...c.world, beside: { id: "MOSS's coding agent", branches: "answer" } } }; })();
 const CHAT_SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
-  { id: "chat-folder", title: "A chat, in the folder menu", notes: "The first choice, over the folders: a session without a folder of the person's.", config: chatStart("folder", { menu: "folder" }) },
+  { id: "chat-folder", title: "A folder for a chat", notes: "Under a chat's box stands Folder: one of the person's, added to the chat's own. No repositories here, and no worktree.", config: chatStart("folder", { chat: true, menu: "folder" }) },
   { id: "chat-start", title: "A chat chosen", notes: "No worktree, environment or agent to choose: a chat is with MOSS's own agent, on this environment.", config: chatStart("start", { chat: true }) },
   { id: "chat-start-windows", title: "A chat chosen on Windows", notes: "One line says that chats can't run commands there yet.", config: chatStart("windows", { chat: true, windows: true }) },
   { id: "chat-empty", title: "An empty chat", notes: "Nothing said yet. The sidebar is on the chats' side: they stand under Recent, and no coding session among them.", config: inChat("chat-new", []) },

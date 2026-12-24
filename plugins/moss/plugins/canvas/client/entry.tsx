@@ -187,7 +187,6 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
         ? { mic: (insert: (words: string) => void) => mics.map((e) => <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ insert }} />) }
         : {})}
       initialChat={props.params?.chat !== undefined} {...(props.personName !== undefined ? { personName: props.personName } : {})}
-      {...(props.navigate !== undefined && compose === undefined ? { onChat: (chat: boolean) => props.navigate!({ route: "new", params: chat ? { chat: "1" } : {} }) } : {})}
       source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
       {...(compose !== undefined ? { compose: { onPage: () => { setKept(draft); props.navigate?.({ route: "new", params: {} }); } } } : {})}
       {...(props.params?.computer !== undefined ? { at: { computer: props.params.computer, ...(props.params.folder !== undefined ? { folder: props.params.folder } : {}) } } : {})}

@@ -141,9 +141,9 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
     keys("backend", "root", "chat", "model", "effort", "prompt", "projectName", "worktree", "images", "files");
     const worktree = raw.worktree === undefined ? undefined : obj(raw.worktree);
     if (raw.worktree !== undefined && (raw.worktree === null || typeof raw.worktree !== "object" || Object.keys(worktree!).some((k) => k !== "base") || (worktree!.base !== undefined && (typeof worktree!.base !== "string" || worktree!.base === "" || worktree!.base.length > 256)))) throw r.refuse("a worktree names the branch it starts from, or nothing");
-    // A chat has a folder of its own, made at its start (`agent.start` with `chat`).
+    // A chat has a folder of its own, made at its start (`agent.start` with `chat`): a folder named here is given to it beside that one.
     const chat = raw.chat === true;
-    if (raw.chat !== undefined && (!chat || raw.root !== undefined || raw.worktree !== undefined || raw.projectName !== undefined)) throw r.refuse("a chat names no folder");
+    if (raw.chat !== undefined && (!chat || raw.worktree !== undefined || raw.projectName !== undefined)) throw r.refuse("a chat works in no worktree and is no project");
     // The person's first message: the same right as a send of its own.
     const images = sendImages(raw.images);
     const files = sentFiles(raw.files);
@@ -158,14 +158,15 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
       if (err instanceof RpcCallError) return refusedOf(err, "agent", `${computer} didn't answer.`);
       throw err;
     }
-    const at = chat ? undefined : await redeem(raw.root);
+    const at = chat && raw.root === undefined ? undefined : await redeem(raw.root);
     if (at !== undefined && "refused" in at) return at;
-    // With pictures or files the words go with them, right after the start; words alone go with the start itself.
+    // With pictures, files or a folder given to a chat the words go right after the start; words alone go with the start itself.
     const { prompt, ...rest } = checked;
-    const attached = pictures.length > 0 || files.length > 0;
+    const given = chat ? at : undefined;
+    const attached = pictures.length > 0 || files.length > 0 || given !== undefined;
     let session: string;
     try {
-      const got = obj(await r.request("agent.start", { ...rest, computer, ...(at === undefined ? { chat: true } : { root: at.root }), ...(worktree === undefined ? {} : { worktree }), ...(attached || prompt === undefined ? {} : { prompt }) }));
+      const got = obj(await r.request("agent.start", { ...rest, computer, ...(at === undefined || chat ? { chat: true } : { root: at.root }), ...(worktree === undefined ? {} : { worktree }), ...(attached || prompt === undefined ? {} : { prompt }) }));
       if (typeof got.session !== "string") return { refused: { about: "agent", why: "The session didn't start." } };
       session = got.session;
     } catch (err) {
@@ -175,6 +176,8 @@ export async function startCall(r: TreeRoute, part: string, c: TreeCaller, has: 
     r.openSession?.(c.windowId, session);
     if (!attached) return { session };
     try {
+      if (given !== undefined) await r.request("session.addFolder", { id: session, folder: given.root });
+      if (given !== undefined && pictures.length === 0 && files.length === 0 && typeof prompt !== "string") return { session };
       await sendWith(r.request, session, typeof prompt === "string" ? prompt : "", pictures, files);
       return { session };
     } catch (err) {
