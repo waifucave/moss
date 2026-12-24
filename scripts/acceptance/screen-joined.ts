@@ -95,7 +95,8 @@ const logOf = (name: string): string => { try { return readFileSync(join(logs, `
 interface Engine { name: string; home: string; user: string; env: Record<string, string>; app: MossClient; words: string[][] }
 
 async function engine(name: "Alpha" | "Beta", extra: Record<string, string>, settings: object): Promise<Engine> {
-  const home = join(root, name, "home"), user = join(root, name, "user"), tmp = join(root, name, "tmp"), keychain = join(root, name, "k.keychain-db");
+  // (For the sessions MOSS's home lies in the person's, as on their computer: a chat's folder has its place beside it.)
+  const user = join(root, name, "user"), home = SESSIONS ? join(user, ".moss") : join(root, name, "home"), tmp = join(root, name, "tmp"), keychain = join(root, name, "k.keychain-db");
   for (const d of [home, user, tmp]) mkdirSync(d, { recursive: true, mode: 0o700 });
   spawnSync("security", ["create-keychain", "-p", TEST_KEYCHAIN_PASSWORD, keychain]);
   spawnSync("security", ["set-keychain-settings", keychain]);
