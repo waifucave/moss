@@ -1,0 +1,106 @@
+// A terminal a coding session's agent opens, in MOSS Code's real window: the panel stays closed and its button wears a sign, the
+// person's box keeps the focus, the quiet line in the conversation leads to the tab, the person answers the program there with their own
+// keys, and the agent reads what came out. Then one outside the sandbox where the session asks: the card has the exact line, and a no
+// runs nothing.
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { picture } from "./code-voice-step";
+import { fail, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+
+export const AGENT_TERMINAL_STEP = "a terminal a coding session's agent opened: the closed panel keeps shut and wears a sign, the line in the conversation leads to the tab, the person's answer typed there reaches the program and the agent reads the result; outside the sandbox the card shows the exact line and a no runs nothing";
+
+const ASK = "ACCEPTANCE-TAG-COLOUR";
+const TITLE = "Colour";
+/** Asks one thing, says it back, then goes on, as a dev server does. */
+const PROGRAM = process.platform === "win32"
+  ? "Write-Output 'Which colour?'; $c = [Console]::In.ReadLine(); Write-Output \"painted it $c\"; Start-Sleep -Seconds 120"
+  : "printf 'Which colour? '; read c; echo \"painted it $c\"; sleep 120";
+const OUTSIDE = "echo outside-the-sandbox";
+
+interface Tab { id: string; title: string; running: boolean }
+interface Seen { id: string; status?: string; terminals?: Tab[] }
+
+export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
+  const { cdp, rpc } = ctx;
+  const done: string[] = [];
+  let session: string | undefined;
+  const view = async (): Promise<Seen> => (await rpc.request<{ session: Seen }>("session.get", { id: session })).session;
+  /** What each document of the window answers to `js`, those that answer nothing left out. */
+  const seen = async (js: string): Promise<{ doc: string; says: string }[]> => (await Promise.all((await treeDocs(cdp)).map(async (d) => ({ doc: d.session, says: String((await cdp.evaluate(d.session, js).catch(() => undefined)) ?? "") })))).filter((x) => x.says !== "" && x.says !== "false");
+  const there = (what: string, selector: string) => until(what, 30_000, async () => (await seen(`document.querySelector(${JSON.stringify(selector)}) !== null`))[0], async () => (await seen("document.querySelector('.cl-window')?.innerText.slice(0, 600) ?? ''")).map((x) => x.says).join(" | "));
+  const press = async (what: string, selector: string, text?: string): Promise<string> => {
+    const at = await until(what, 30_000, async () => {
+      for (const d of await treeDocs(cdp)) {
+        const c = await cdp.centerOf(d.session, selector, text).catch(() => undefined);
+        if (c !== undefined) return { doc: d.session, ...c };
+      }
+      return undefined;
+    });
+    await cdp.click(at.doc, at.x, at.y);
+    return at.doc;
+  };
+  const screen = async () => (await seen("document.querySelector('.cl-term__screen')?.innerText ?? ''")).map((x) => x.says).join(" | ");
+  const idle = () => until("the session at rest", 90_000, async () => ((await view()).status === "idle" ? true : undefined));
+  const say = (text: string) => rpc.request("session.send", { id: session, message: { text, clientMessageId: crypto.randomUUID() } });
+
+  try {
+    const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]?.name ?? fail("computer.list lists no computer");
+    const model = (await rpc.request<{ bots: { id: string; model?: string }[] }>("bot.list", {})).bots.find((b) => b.id === "alpha")?.model ?? fail("Alpha has no model to give the session");
+    mkdirSync(join(ctx.userHome, "agent-terminal"), { recursive: true });
+    session = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/agent-terminal`, model, prompt: ASK }, 30_000)).session;
+    await idle();
+    await press("the session's row", `[data-session=${JSON.stringify(session)}]`);
+    await there("the session's conversation", ".cl-agent-tab[data-place=main] .cl-composer textarea");
+    const box = await press("the box", ".cl-agent-tab[data-place=main] .cl-composer textarea");
+    await cdp.send("Input.insertText", { text: "While it works I write" }, box);
+
+    await say(`ACCEPTANCE-CALL Terminal ${JSON.stringify({ do: "open", title: TITLE, command: PROGRAM })}`);
+    const tab = await until("the agent's terminal in the engine", 90_000, async () => (await view()).terminals?.[0], async () => `the last answer: ${ctx.requests().at(-1)?.toolResult?.text ?? "none"}`);
+    if (tab.title !== TITLE) fail(`the tab is called ${JSON.stringify(tab.title)}`);
+    await there("the sign on the panel's button", "[data-panel-button][data-news]");
+    if ((await seen("document.querySelector('.cl-window__panel') !== null")).length > 0) fail("the closed panel opened by itself");
+    const focus = await seen("document.activeElement?.closest('.cl-composer') !== null && document.activeElement?.value === 'While it works I write'");
+    if (focus.length === 0) fail("the person's box lost the focus or its words");
+    await idle();
+    await picture(ctx, "agent-terminal-closed");
+    done.push("the agent opened a terminal; the panel stayed closed with a sign, and the box kept the focus and its words");
+
+    await press("the line in the conversation", ".cl-conv-tools[data-kind=terminal] button", `Opened a terminal: ${TITLE}`);
+    await until("the program's question on the tab", 30_000, async () => ((await screen()).includes("Which colour?") ? true : undefined), screen);
+    if ((await seen("document.querySelector('[data-panel-button][data-news]') !== null")).length > 0) fail("the sign stayed after the tab was opened");
+    await picture(ctx, "agent-terminal-asks");
+    const doc = await press("the terminal", ".cl-term__screen");
+    for (const c of "green") {
+      const key = { key: c, code: `Key${c.toUpperCase()}`, windowsVirtualKeyCode: c.toUpperCase().charCodeAt(0) };
+      await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", text: c, ...key }, doc);
+      await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...key }, doc);
+    }
+    for (const type of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, doc);
+    await until("the program's answer on the tab", 30_000, async () => ((await screen()).includes("painted it green") ? true : undefined), screen);
+    await picture(ctx, "agent-terminal-answered");
+    done.push("its line led to the tab, and the person's answer typed there reached the program");
+
+    const from = ctx.requests().length;
+    await say(`ACCEPTANCE-CALL Terminal ${JSON.stringify({ do: "read", tab: tab.id })}`);
+    await until("the agent's read of the tab", 90_000, () => ctx.requests().slice(from).find((r) => r.toolResult?.text.includes("painted it green")) !== undefined ? true : undefined, () => ctx.requests().slice(from).map((r) => r.toolResult?.text.slice(0, 200) ?? "no result").join(" | "));
+    await idle();
+    if ((await view()).terminals?.[0]?.running !== true) fail("the terminal ended with the agent's turn");
+    done.push("the agent read the result, and the program goes on after its turn");
+
+    await rpc.request("session.setLevel", { id: session, level: "ask" });
+    await say(`ACCEPTANCE-CALL Terminal ${JSON.stringify({ do: "open", title: "Outside", command: OUTSIDE, outside: true })}`);
+    const card = await until("the card for a terminal outside the sandbox", 90_000, async () => (await rpc.request<{ cards: { id: string; session?: string; fields?: { command?: { code?: string } } }[] }>("card.list", {})).cards.find((c) => c.session === session));
+    if (card.fields?.command?.code !== OUTSIDE) fail(`the card's line is ${JSON.stringify(card.fields?.command?.code)}`);
+    await picture(ctx, "agent-terminal-card");
+    await ctx.denyCard(card.id);
+    await idle();
+    if ((await view()).terminals?.length !== 1) fail("a refused terminal was opened");
+    done.push("outside the sandbox the card had the exact line, and a no opened nothing");
+    return done.join("; ");
+  } catch (err) {
+    return fail(`${err instanceof Error ? err.message : String(err)} (passed before it: ${done.join("; ") || "nothing"})`);
+  } finally {
+    if (session !== undefined) await rpc.request("session.delete", { id: session, confirm: true }).catch(() => undefined);
+    await toSessionTab(ctx).catch(() => undefined);
+  }
+}
