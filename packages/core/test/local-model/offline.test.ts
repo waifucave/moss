@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { RoutineRunView } from "@waifucave/moss-protocol";
 import type { BotSessionContext, SideThreadRun } from "../../src/bots/service";
-import { FakeClock } from "../../src/contracts/fakes/clock";
+import { FakeClock, flush } from "../../src/contracts/fakes/clock";
 import type { SessionDriver, TurnInput } from "../../src/contracts/session-host";
 import type { LocalModelPresence } from "../../src/local-model/address";
 import { LOCAL_MODEL_NOTE, withLocalModel } from "../../src/local-model/bot-driver";
@@ -61,6 +61,7 @@ describe("no internet: ask", () => {
     await until(() => c.open()[0]?.session === "b_wren", "the card came along");
     expect(c.open()).toHaveLength(1);
     expect(c.asked).toEqual({ own: [], small: [] });
+    await flush();
     expect(c.notes("luna").map((n) => [n.warning, n.text])).toEqual([[WAITING_NOTE, WAITING_TEXT]]);
     expect([c.host.waiting("b_luna"), c.host.waiting("b_wren"), c.host.get("b_luna")!.status]).toEqual([1, 1, "idle"]);
   });
@@ -111,6 +112,7 @@ describe("no internet: ask", () => {
     await until(() => c.asked.own.length === 1, "answered");
     expect(c.open()).toEqual([]);
     expect(c.asked.small).toEqual([]);
+    await flush();
     expect(c.ends("luna").map((e) => [e.reason, e.held])).toEqual([["interrupted", true], ["end_turn", undefined]]);
   });
 

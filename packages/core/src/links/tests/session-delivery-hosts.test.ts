@@ -169,6 +169,7 @@ describe("a session's message to a session another environment runs", () => {
     await Bun.sleep(300);
     expect([told().length, w.laptop.outbox.waiting]).toEqual([1, 0]);
     w.studio.host.reopenStopped("c_project1", new FakeSessionDriver());
+    await w.studio.host.settled("c_project1");
     follow(w.studio, w.laptop, "c_project1");
     await until(() => told().length > 1);
     expect(told().slice(1)).toEqual([["c_child01", "Three boats."]]);

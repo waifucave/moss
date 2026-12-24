@@ -528,6 +528,8 @@ interface Running {
   acks: boolean;
   /** How many of the turn's inputs (the start, then what `folds` handed) the model took, as the driver said. */
   taken: number;
+  /** Its agent has it: before that the drive didn't hold its start yet. */
+  begun?: true;
   /** The seq of the turn's `turn_started` record: what names its report. */
   startedSeq: number;
   /** The person pressed Stop on it (`interrupt(id, { by: "user" })`): at its end none of their own messages go back in
@@ -1388,16 +1390,19 @@ export class DurableSessionHost implements SessionHost {
     const attach = (full.images ?? full.files) === undefined ? undefined : this.#replyFiles?.(s.meta)?.attach;
     for (const ref of [...(full.images ?? []), ...(full.files ?? [])]) { delete ref.file; const file = attach?.(ref.path); if (file !== undefined) ref.file = file; }
     if (s.running && s.meta.kind === "bot") {
-      const record = this.#record(s, { type: "input", input: full, disposition: "interrupted" });
-      rememberClientId(s.clientIds, full.clientMessageId, { seq: record.seq, disposition: "interrupted" });
-      enqueue(s.queue, { seq: record.seq, input: full, ahead: true }, true);
       const during = s.running;
+      // It goes ahead of what waits; but a turn its agent doesn't have yet began with something said before it, which keeps its place.
+      const ahead = during.begun === true;
+      const disposition: Disposition = ahead ? "interrupted" : "queued";
+      const record = this.#record(s, { type: "input", input: full, disposition });
+      rememberClientId(s.clientIds, full.clientMessageId, { seq: record.seq, disposition });
+      enqueue(s.queue, { seq: record.seq, input: full, ...(ahead ? { ahead } : {}) }, ahead);
       await this.#kept(s);
       if (s.running !== during) {
         // That turn ended by itself meanwhile, and the message was next.
         this.#pump(s);
         this.#link(undefined, id, "message");
-        return { disposition: "interrupted", seq: record.seq };
+        return { disposition, seq: record.seq };
       }
       // A compaction the context forced finishes first (§6.3); the step is interrupted as it ends, or after
       // `COMPACTION_HOLD_MAX_MS` at most.
@@ -1416,7 +1421,7 @@ export class DurableSessionHost implements SessionHost {
       } else await this.#interruptStep(s);
       this.#pump(s);
       this.#link(undefined, id, "message");
-      return { disposition: "interrupted", seq: record.seq };
+      return { disposition, seq: record.seq };
     }
     // The user's message drops a cache-timed compaction, which is tried again later (§6.3).
     if (s.compacting?.reason === "cache") s.compacting.abort.abort("the user's message");
@@ -3565,7 +3570,10 @@ export class DurableSessionHost implements SessionHost {
     this.#out(s, () => {
       if (s.running !== running || s.stopping || s.releasing) return;
       if (running.abort.signal.aborted) void this.#completed(s, running, { reason: "interrupted" });
-      else begin();
+      else {
+        running.begun = true;
+        begin();
+      }
     });
   }
 

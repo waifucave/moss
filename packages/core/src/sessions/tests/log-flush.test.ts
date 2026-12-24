@@ -394,3 +394,19 @@ describe("order", () => {
     await host.close();
   });
 });
+
+test("two messages of the person's, the second while the first one's turn waits for the drive: they stay in the order they were sent", async () => {
+  const { disk, host, driver } = await opened();
+  disk.hold();
+  const first = host.sendUser("b_alpha", user("one"));
+  await until(() => disk.waiting().length > 0);
+  const second = host.sendUser("b_alpha", user("two"));
+  await aWhile();
+  expect(driver.turns).toHaveLength(0);
+  disk.go();
+  await Promise.all([first, second]);
+  await until(() => driver.turns.length === 2);
+  expect(driver.turns.map((t) => ("text" in t.input ? t.input.text : ""))).toEqual(["one", "two"]);
+  expect(texts(host, "b_alpha")).toEqual(["one", "two"]);
+  await host.close();
+});
