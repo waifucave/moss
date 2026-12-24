@@ -9,7 +9,7 @@ import { createApiRouter } from "../api/router";
 const USER: Caller = { kind: "user", client: "app" };
 const record = (id: string, granted: string[]) => ({ id, enabled: true, state: "running", granted, capabilities: granted }) as never;
 
-function world(o: { granted?: string[]; running?: boolean; length?: number; records?: unknown[]; transients?: { type: string }[]; noApp?: boolean; exitsOnOpen?: boolean; floodOnOpen?: boolean; historyThrows?: boolean; transientThrows?: boolean } = {}) {
+function world(o: { granted?: string[]; running?: boolean; length?: number; records?: unknown[]; transients?: { type: string }[]; noApp?: boolean; exitsOnOpen?: boolean; floodOnOpen?: boolean; historyThrows?: boolean; transientThrows?: boolean; whole?: (id: string) => Promise<void> } = {}) {
   const delivered: unknown[] = [];
   const treeCalls: unknown[] = [];
   const written: unknown[] = [];
@@ -23,6 +23,7 @@ function world(o: { granted?: string[]; running?: boolean; length?: number; reco
   // s_1 is a side thread (a bot's, so `conversation.*` reads it), s_2 the bot's main conversation, s_code a code session.
   const sessions = [{ id: "s_1", kind: "side-thread" }, { id: "s_2", kind: "bot", bot: "luna" }, { id: "s_code", kind: "coding" }];
   const services: AreaServices = {
+    ...(o.whole === undefined ? {} : { whole: o.whole }),
     bots: () => o.running === false ? undefined : ({
       host: {
         list: () => sessions, get: (id: string) => sessions.find((s) => s.id === id),
@@ -206,6 +207,14 @@ describe("the API's areas", () => {
     const stops: (() => void)[] = [];
     for (let i = 0; i < WATCHES_PER_PLUGIN; i++) stops.push((await w.call("bots.watch", [() => {}])) as () => void);
     for (const stop of stops) stop();
+  });
+
+  test("a conversation that is only listed here comes before the page that opens it reads it; a list's look at it, or a plugin's own code, brings nothing", async () => {
+    const records: unknown[] = [], whole: string[] = [];
+    const w = world({ granted: ["sessions.read"], records, whole: async (id) => { whole.push(id); await Promise.resolve(); records.push({ type: "turn_started", seq: 0, sessionId: id, ts: 1 }); } });
+    const read = async (page: object, from: object) => ((await w.call("sessions.history", ["s_code", { limit: 5, ...page }], from)) as { events: unknown[] }).events.length;
+    expect([await read({}, { process: "ui" }), await read({ opened: true }, {}), whole]).toEqual([0, 0, []]);
+    expect([await read({ opened: true }, { process: "ui" }), whole]).toEqual([1, ["s_code"]]);
   });
 
   // #334's review.

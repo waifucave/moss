@@ -22,7 +22,7 @@ import type { AnyPlace, Worktree } from "./places";
 import { besideCall, besideOf, type Beside, type Besides } from "./beside";
 import { moveCall, type SessionMoves } from "./moves";
 import type { StartThere } from "./hand-over";
-import { actThere } from "../sessions/kept-there";
+import type { KeptThere } from "../sessions/kept-there";
 
 export interface AgentMethodsOptions {
   manager: AgentManager;
@@ -56,14 +56,12 @@ export interface AgentMethodsOptions {
   followed?: (made: unknown, computer: string) => string;
   /** A session this computer keeps (`session.putFile`). */
   session?: (id: string) => SessionView | undefined;
-  /** The other computer that keeps a coding session, when one does. */
-  keeper?: (id: string) => string | undefined;
+  /** Which of the person's environments keeps a session, and what they do with it there. */
+  there?: () => KeptThere | undefined;
   /** Starts a session on another computer, which keeps it (`HandOver.startThere`). */
   startThere?: () => StartThere | undefined;
   /** Finishes a project where its main agent runs (`Projects.finish`); without it, only one of this computer's. */
   finishProject?: (id: string) => Promise<void>;
-  /** The person's first message to a session started there. */
-  sendThere?: (computer: string, session: string, m: { text: string; device: string; clientMessageId: string }) => Promise<unknown>;
   now?: () => number;
   /** Whether the paired phone `device` may start a session now (`mayStartSessions` over the device registry's record of it).
    *  `agent.start` from a phone's connection (`remote`) is refused unless this says yes; without it none is let start. */
@@ -177,9 +175,27 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
   const movedBy = new Map<string, string>();
   const A = AGENTS_METHODS;
   /** A chat (`agents/chat.ts`): MOSS's own agent, on the environment it is started on. */
+  const older = (computer: string, what: string): ContractError => new ContractError("refused", `${computer}'s MOSS is older, so ${what} can't be started on it from here. Update MOSS there.`, { about: "environment" });
+  /** The person's first message to a session just begun on `computer`, which keeps it. */
+  const saidThere = async (there: KeptThere, computer: string, id: string, text: string, caller: Extract<Caller, { kind: "user" }>): Promise<{ session: string }> => {
+    const message = { text, clientMessageId: randomUUID(), sentAt: Date.now() };
+    if (text !== "") await there.send(computer, id, { ...message, device: caller.device ?? o.localDevice() }, message).catch((err: unknown) => {
+      const lost = !(err instanceof ContractError) || ["offline", "computer_offline", "timeout", "closed"].includes(err.code);
+      throw new ContractError(lost ? "computer_offline" : err.code, `${lost ? `Your message didn't reach ${computer}.` : err.message} The session is there, without your message.`, { about: "environment" });
+    });
+    return { session: id };
+  };
   const startChat = async (p: z.output<typeof AGENTS_METHODS.agentStart.params>, ctx: { caller: Extract<Caller, { kind: "user" }> }): Promise<{ session: string }> => {
     if (p.backend !== MOSS_CODE_ID) throw new ContractError("refused", "Chats are with MOSS's own agent.", { about: "agent" });
     if (p.root !== undefined || p.projectName !== undefined || p.worktree !== undefined || p.definition !== undefined) throw new ContractError("invalid", "A chat has a folder of its own.", { about: "folder" });
+    const started = o.startThere?.(), there = o.there?.();
+    if (elsewhere(p.computer) && started !== undefined && there !== undefined) {
+      const id = await started(p.computer, { backend: p.backend, chat: true, ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }), ...(ctx.caller.client === "app" || isPhoneCaller(ctx.caller) ? { visual: true as const } : {}) })
+        // (An older MOSS starts only in a folder.)
+        .catch((err: unknown) => { if (err instanceof ContractError && err.code === "invalid") return undefined; throw aboutStart(err) ?? err; });
+      if (id === undefined) throw older(p.computer, "a chat");
+      return saidThere(there, p.computer, id, p.prompt ?? "", ctx.caller);
+    }
     if (p.computer !== o.computer) throw new ContractError("refused", "A chat runs on the environment it is started on.", { about: "environment" });
     const r = await o.manager.startChat({
       caller: { kind: "user", device: ctx.caller.device ?? o.localDevice(), clientMessageId: randomUUID() }, prompt: p.prompt ?? "",
@@ -193,15 +209,15 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
   const begin = async (p: z.output<typeof AGENTS_METHODS.agentStart.params>, ctx: { caller: Caller }, project?: AgentRequest["project"]): Promise<{ session: string }> => {
     if (ctx.caller.kind !== "user") throw new ContractError("refused", "only the user starts a coding session");
     // A phone's start (the owner's decision of 2026-11-24): the same call and the same checks below, with two more. The phone
-    // is still a paired phone with an answer key (read from the registry now, so a revocation ends it), and it names this
-    // computer, the one its link reaches: starting on another computer through this one is the desktop's door, not a phone's.
+    // is still a paired phone with an answer key (read from the registry now, so a revocation ends it). One it names on another of
+    // the person's environments is handed on as the desktop's is: that environment starts it and keeps it, never this one for it.
     const fromPhone = isPhoneCaller(ctx.caller);
     if (p.projectName !== undefined && ((!fromPhone && ctx.caller.client !== "app") || p.definition !== undefined || !p.projectName.trim() || /[\r\n]/.test(p.projectName))) {
       throw new ContractError("refused", "Start a named project in MOSS Code with a coding agent.");
     }
     if (fromPhone) {
       if (ctx.caller.device === undefined || o.phoneMayStart?.(ctx.caller.device) !== true) throw new ContractError("refused", "this phone isn't paired with an answer key any more, so it can't start a session here");
-      if (p.computer !== o.computer) throw new ContractError("refused", `a phone starts a session on the environment it is linked to (${o.computer}), not on ${p.computer.slice(0, 80)}`);
+      if (p.computer !== o.computer && (!elsewhere(p.computer) || o.startThere?.() === undefined || o.there?.() === undefined)) throw new ContractError("refused", `a phone starts a session on the environment it is linked to (${o.computer}), not on ${p.computer.slice(0, 80)}`);
     }
     if (o.backends().find((b) => b.id === p.backend)?.userStartable === false) throw new ContractError("refused", `${p.backend.slice(0, 64)} is not an agent a person opens a session with`);
     if (p.chat === true) return startChat(p, { caller: ctx.caller });
@@ -224,12 +240,12 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     };
     // The worktree is made where the folder is, before the session, and goes again if the session doesn't start.
     const tree = p.worktree === undefined ? undefined : await place().ask<Worktree>(p.computer, "worktree.make", { root, ...(p.worktree.base === undefined ? {} : { base: p.worktree.base }) });
-    const started = o.startThere?.();
+    const started = o.startThere?.(), there = o.there?.();
     // On another of the person's computers: that one starts and keeps it, and works on when this one is off.
-    if (elsewhere(p.computer) && started !== undefined && o.sendThere !== undefined) {
+    if (elsewhere(p.computer) && started !== undefined && there !== undefined) {
       const id = await started(p.computer, {
         backend: p.backend, root: tree?.root ?? root, ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, title: def.name }),
-        ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }), ...(ctx.caller.client === "app" ? { visual: true as const } : {}),
+        ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }), ...(ctx.caller.client === "app" || fromPhone ? { visual: true as const } : {}),
         ...(p.projectName === undefined ? {} : { projectName: p.projectName.trim(), title: p.projectName.trim(), ...(project === undefined ? {} : { project }) }),
       }).catch(async (err: unknown) => {
         // Only a no that was heard: without one it may have started there, in that worktree.
@@ -238,14 +254,9 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       });
       if (id !== undefined) {
         remember();
-        if (prompt !== "") await o.sendThere(p.computer, id, { text: prompt, device: ctx.caller.device ?? o.localDevice(), clientMessageId: randomUUID() })
-          .catch((err: unknown) => {
-            const lost = !(err instanceof ContractError) || ["offline", "computer_offline", "timeout", "closed"].includes(err.code);
-            throw new ContractError(lost ? "computer_offline" : err.code, `${lost ? `Your message didn't reach ${p.computer}.` : err.message} The session is there, without your message.`, { about: "environment" });
-          });
-        return { session: id };
+        return saidThere(there, p.computer, id, prompt, ctx.caller);
       }
-      if (p.projectName !== undefined) throw new ContractError("refused", `${p.computer}'s MOSS is older, so a project can't be started on it from here. Update MOSS there.`, { about: "environment" });
+      if (p.projectName !== undefined || fromPhone) throw older(p.computer, p.projectName !== undefined ? "a project" : "a session");
     }
     const r = await o.manager.start({
       caller: { kind: "user", device: ctx.caller.device ?? o.localDevice(), clientMessageId: randomUUID() },
@@ -273,11 +284,11 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       const mine = moves(ctx);
       await mine.settled(id);
       // One that another computer keeps is moved by that one. Whoever moved it says how it went, wherever the session is then.
-      const keeper = o.keeper?.(id);
+      const there = o.there?.(), keeper = there?.acts(id);
       if (spec === SESSIONS_METHODS.sessionMove) { if (keeper === undefined) movedBy.delete(id); else movedBy.set(id, keeper); }
       const by = spec === SESSIONS_METHODS.sessionMoveStatus ? movedBy.get(id) ?? (mine.status(id) === null ? keeper : undefined) : keeper;
-      if (by === undefined) return moveCall(mine, spec.name, raw);
-      return actThere((computer, act) => place().ask(computer, "session.act", act))(by, { method: spec.name, params: raw as Record<string, unknown> }).catch((err: unknown) => { if (keeper === undefined) return null; throw err; });
+      if (by === undefined || there === undefined) return moveCall(mine, spec.name, raw);
+      return there.act(by, { method: spec.name, params: raw as Record<string, unknown> }).catch((err: unknown) => { if (keeper === undefined) return null; throw err; });
     }])),
     ...Object.fromEntries([SESSIONS_METHODS.sessionSideChat, SESSIONS_METHODS.sessionBranch].map((spec): [string, AgentMethod] => [spec.name, async (raw, ctx) => {
       const { id } = parse(spec, raw);
@@ -288,9 +299,9 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       const at = o.besides?.();
       if (at === undefined) throw new ContractError("refused", "MOSS isn't ready for this yet. Try again in a moment.");
       await o.moves?.()?.settled(id);
-      const keeper = o.keeper?.(id);
-      if (keeper === undefined) return { id: (await besideCall(at, spec.name, raw)).id };
-      const made = await actThere((computer, act) => place().ask(computer, "session.act", act))(keeper, { method: spec.name, params: raw as Record<string, unknown> }).catch((err: unknown) => {
+      const there = o.there?.(), keeper = there?.acts(id);
+      if (there === undefined || keeper === undefined) return { id: (await besideCall(at, spec.name, raw)).id };
+      const made = await there.act(keeper, { method: spec.name, params: raw as Record<string, unknown> }).catch((err: unknown) => {
         // An older MOSS there knows neither call.
         if (err instanceof ContractError && err.code === "invalid") throw new ContractError("refused", `MOSS on ${keeper} is too old for this. Update it, then try again.`);
         throw err;
@@ -308,7 +319,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     [AGENTS_METHODS.agentBackends.name]: async (raw, ctx) => {
       const { computer } = parse(AGENTS_METHODS.agentBackends, raw);
       if (!isPhoneCaller(ctx.caller) && elsewhere(computer)) return place().ask(computer, "agent.backends", {});
-      if (isPhoneCaller(ctx.caller)) return phoneRead(ctx.caller, "backends", async () => ({ backends: backendsForPhone((await desktopBackends()).backends) }));
+      if (isPhoneCaller(ctx.caller)) return phoneRead(ctx.caller, elsewhere(computer) ? `backends:${computer}` : "backends", async () => ({ backends: backendsForPhone((elsewhere(computer) ? await place().ask<{ backends: AgentBackendView[] }>(computer, "agent.backends", {}) : await desktopBackends()).backends) }));
       return desktopBackends();
     },
     [AGENTS_METHODS.agentDefinitions.name]: async (raw) => {
@@ -344,7 +355,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     const start = o.startOptions;
     methods[AGENTS_METHODS.agentOptions.name] = async (raw, ctx) => {
       const p = parse(AGENTS_METHODS.agentOptions, raw);
-      if (isPhoneCaller(ctx.caller)) return phoneRead(ctx.caller, `options:${p.backend}`, () => start.options(p.backend, p.computer));
+      if (isPhoneCaller(ctx.caller)) return phoneRead(ctx.caller, `options:${p.backend}${elsewhere(p.computer) ? `:${p.computer}` : ""}`, () => (elsewhere(p.computer) ? place().ask(p.computer, "agent.options", { backend: p.backend }) : start.options(p.backend, p.computer)));
       if (elsewhere(p.computer)) return place().ask(p.computer, "agent.options", { backend: p.backend });
       return start.options(p.backend, p.computer);
     };
@@ -384,12 +395,12 @@ export function pluginAgentDefinitions(registry: Pick<PluginRegistry, "entries">
  *  getter, and is refused while none run. A thrown `ContractError` becomes its JSON-RPC code (`toMethodError`). */
 export function lateAgentMethods(
   agents: () => RunningAgents | undefined,
-  o: Pick<AgentMethodsOptions, "localDevice" | "definitions" | "definition" | "looks" | "startOptions" | "now" | "phoneMayStart" | "place" | "session" | "moves" | "besides" | "followed" | "keeper" | "startThere" | "sendThere" | "finishProject">,
+  o: Pick<AgentMethodsOptions, "localDevice" | "definitions" | "definition" | "looks" | "startOptions" | "now" | "phoneMayStart" | "place" | "session" | "moves" | "besides" | "followed" | "there" | "startThere" | "finishProject">,
 ): Record<string, AgentMethod> {
   const made = new WeakMap<RunningAgents, Record<string, AgentMethod>>();
   const methodsOf = (a: RunningAgents): Record<string, AgentMethod> => {
     let m = made.get(a);
-    if (!m) made.set(a, (m = agentMethods({ manager: a.manager, backends: a.backends, computer: a.computer, localDevice: o.localDevice, ...(o.definitions ? { definitions: o.definitions } : {}), ...(o.definition ? { definition: o.definition } : {}), ...(o.looks ? { looks: o.looks } : {}), ...(o.startOptions ? { startOptions: o.startOptions } : {}), ...(o.now ? { now: o.now } : {}), ...(o.phoneMayStart ? { phoneMayStart: o.phoneMayStart } : {}), ...(o.place ? { place: o.place } : {}), ...(o.moves ? { moves: o.moves } : {}), ...(o.finishProject ? { finishProject: o.finishProject } : {}), ...(o.besides ? { besides: o.besides } : {}), ...(o.followed ? { followed: o.followed } : {}), ...(o.keeper ? { keeper: o.keeper } : {}), ...(o.startThere ? { startThere: o.startThere } : {}), ...(o.sendThere ? { sendThere: o.sendThere } : {}), ...(o.session ? { session: o.session } : {}) })));
+    if (!m) made.set(a, (m = agentMethods({ manager: a.manager, backends: a.backends, computer: a.computer, localDevice: o.localDevice, ...(o.definitions ? { definitions: o.definitions } : {}), ...(o.definition ? { definition: o.definition } : {}), ...(o.looks ? { looks: o.looks } : {}), ...(o.startOptions ? { startOptions: o.startOptions } : {}), ...(o.now ? { now: o.now } : {}), ...(o.phoneMayStart ? { phoneMayStart: o.phoneMayStart } : {}), ...(o.place ? { place: o.place } : {}), ...(o.moves ? { moves: o.moves } : {}), ...(o.finishProject ? { finishProject: o.finishProject } : {}), ...(o.besides ? { besides: o.besides } : {}), ...(o.followed ? { followed: o.followed } : {}), ...(o.there ? { there: o.there } : {}), ...(o.startThere ? { startThere: o.startThere } : {}), ...(o.session ? { session: o.session } : {}) })));
     return m;
   };
   const names = [AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.projectCreate.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.moves ? [SESSIONS_METHODS.sessionMove.name, SESSIONS_METHODS.sessionMoveStatus.name, SESSIONS_METHODS.sessionMoveGo.name, SESSIONS_METHODS.sessionMoveStop.name] : []), ...(o.besides ? [SESSIONS_METHODS.sessionSideChat.name, SESSIONS_METHODS.sessionBranch.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];

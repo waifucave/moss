@@ -53,8 +53,8 @@ export interface CodeRoutinesOptions {
   others?(): string[];
   /** One question to another of them (`AnyPlace.ask`): `computer_offline` when it can't be reached. */
   ask?(computer: string, call: CodeRoutineCall, params: Record<string, unknown>): Promise<unknown>;
-  /** Makes the session of a run on another environment readable here (`Projects.follow`). */
-  follow?(computer: string, session: string): Promise<void>;
+  /** Opens the session of a run on another environment (`KeptThere.open`). */
+  open?(computer: string, session: string): Promise<void>;
   watchSleep?: RoutineEngineOptions["watchSleep"];
   watchFiles?: boolean;
   log?(line: string): void;
@@ -168,9 +168,8 @@ export class CodeRoutines {
   }
 
   async openRun(computer: string, session: string): Promise<void> {
-    if (this.o.host.get(session) !== undefined) return;
-    if (!this.#away(computer) || this.o.follow === undefined) throw new ContractError("not_found", "That session isn't there any more.");
-    await this.o.follow(computer, session);
+    if (this.o.host.get(session) === undefined && (!this.#away(computer) || this.o.open === undefined)) throw new ContractError("not_found", "That session isn't there any more.");
+    await this.o.open?.(computer, session);
   }
 
   /** What another of the person's environments asks this one. */

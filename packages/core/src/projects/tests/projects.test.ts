@@ -1,10 +1,10 @@
 // A coding project across the person's environments (projects/service.ts): two of them, each with a real manager and a real session
 // host, over an in-memory link. The records' own stream has its rows in `sync.test.ts`; here a record written on one is put on the other.
+import { listing } from "../../sessions/tests/listing";
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ProjectView, SessionView } from "@waifucave/moss-protocol";
-import { hostForSync } from "../../daemon-session-sync";
 import { HandOver } from "../../agents/hand-over";
 import { MoveHalves } from "../../agents/move-halves";
 import { AnyPlace, StartPlaces } from "../../agents/places";
@@ -14,7 +14,6 @@ import { closePair, LAPTOP, make, STUDIO } from "../../agents/tests/pair";
 import { waitFor, type World } from "../../agents/tests/world";
 import { DurableSessionHost } from "../../sessions/durable-host";
 import { sessionLogPath, sessionMetaPath } from "../../sessions/ids";
-import { SessionRecordSync } from "../../sync/session-records";
 import { hostOs } from "../../tree/names";
 import { projectMethods } from "../rpc";
 import { Projects } from "../service";
@@ -36,24 +35,24 @@ function world(o: { suggest?: (words: string) => Promise<string> } = {}) {
     const host = w.host as unknown as DurableSessionHost, transport = p.net.endpoint(self);
     const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
     const place: AnyPlace = new AnyPlace({
-      kept: { act: async () => ({}), told: () => ({ ok: true }), begin: (raw) => over.begin(raw), file: async () => ({}), made: async () => ({}), remove: async () => ({}) }, projects: () => projects,
+      kept: { offered: (from, raw) => lists.hear(from, raw), cards: () => ({ ok: true }), act: async () => ({}), told: () => ({ ok: true }), begin: (raw) => over.begin(raw), file: async () => ({}), made: async () => ({}), remove: async () => ({}) }, projects: () => projects,
       self: () => w.computer, files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => ({ projects: w.mossHome, temp: w.mossHome }), over }),
       here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (r) => w.manager.startRoot(r) }),
       link: { transport, registry: registry as never, level: () => "ask" },
     });
     const projects = new Projects({
-      home: w.mossHome, self: () => w.computer, host, now: () => Date.now(), ask: (c, call, params) => place.ask(c, call, params), folder: (r) => w.manager.startRoot(r),
+      home: w.mossHome, self: () => w.computer, host, now: () => Date.now(), ask: (c, call, params) => place.ask(c, call, params), open: (c, id) => there.open(c, id), folder: (r) => w.manager.startRoot(r),
       suggest: (words) => { asked.push(words); return (o.suggest ?? (async () => OFFERS))(words); },
     });
     projects.start();
-    const sync = new SessionRecordSync({ self, computer: () => w.computer, transport, registry: registry as never, host: hostForSync(host), scope: () => "account" });
     const off = place.mount();
-    closers.push(() => { off(); sync.close(); projects.close(); });
+    const { there, lists, close } = listing({ host, transport, registry, self, computer: () => w.computer, peer, other: named(peer).computer, place: () => place });
+    closers.push(() => { off(); close(); projects.close(); });
     const methods = {
       ...agentMethods({
         manager: w.manager, backends: () => [w.backend], computer: w.computer, localDevice: () => self, place: () => place, session: (id) => host.get(id), finishProject: (id) => projects.finish(id),
-        startThere: () => over.startThere((c, params) => place.ask(c, params["projectName"] === undefined ? "session.begin" : "projects.begin", params)), sendThere: async () => ({}),
+        startThere: () => over.startThere((c, params) => place.ask(c, params["projectName"] === undefined ? "session.begin" : "projects.begin", params)), there: () => there,
       }),
       ...projectMethods(() => projects),
     };
@@ -122,6 +121,7 @@ test("with its environment off a project can be read and changed here, says it i
   expect(away).toMatchObject({ offline: true, here: true });
   expect("state" in away).toBe(false);
   await b.call("projects.edit", { id: project, patch: { goal: "Sell tables" } });
+  expect(await b.call("projects.openSession", { project, session: "agent_neverheardof" }).catch((e: Error) => e.message)).toBe("That session can't be opened from here now. Open it on Studio.");
   expect((await b.call("projects.get", { id: project })).project).toMatchObject({ goal: "Sell tables", offline: true });
   expect(await b.call("agent.finishProject", { session: project }).catch((e: Error) => e.message)).toBe("Studio can't be reached now.");
   expect(a.host.get(project)?.project?.id).toBe(project);

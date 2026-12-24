@@ -79,6 +79,7 @@ describe("project", () => {
     const waiting = project(pending);
     expect((waiting.items[0] as ToolItem).call).toMatchObject({ status: "waiting", detail: "git push" });
     expect(waiting.items[1]).toMatchObject({ kind: "approval", cardId: "card-1", state: "pending", computer: "Studio", cardKind: "tool" });
+    expect(waiting.items[1]).not.toHaveProperty("away");
     expect(waiting.turn).toEqual({ running: true, phase: "waiting", startedAt: pending[0]!.ts as number });
     const approved = project([...pending, ev("card_resolved", { id: "card-1", outcome: "approved", device: "dev_iphone" })], { name: () => "iPhone" });
     expect((approved.items[0] as ToolItem).call.status).toBe("running");
