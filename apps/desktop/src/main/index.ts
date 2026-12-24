@@ -114,6 +114,8 @@ import { FrameWatches } from "./ui/frame-watches";
 import { LAYER_SCHEME } from "./ui/documents";
 import { micHandlers } from "./ui/microphone";
 import { LayerError, surfaceSettingHolds, UiRuntime, type SealedAskOutcome } from "./ui/runtime";
+import { HeldBy } from "./held-by";
+import { HELD_CHANNEL } from "./held-press";
 import { PluginKeys, keysMayRun, type HoldStep } from "./plugin-keys";
 import { WebViews, isWebViewContents, webSpec } from "./ui/web-views";
 import type { Os } from "./ui/spots";
@@ -4243,6 +4245,21 @@ ipcMain.on("moss:press-seen", (event) => {
   // press's own mouse-down never came through `before-mouse-event`, or was spent or late): window id only.
   if (!taken && (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string")) log(`press: a pointerdown was reported in window ${win.id} with no press to take it`);
 });
+// The person took hold of something in a frame of a window, or in the browser's view over it, or let go: the window's shell moves nothing meanwhile.
+// A document that goes meanwhile says no end: it is let go here (held-by.ts).
+const heldBy = new HeldBy((window, held) => runtime.rootPartMessage(window, { type: "command", name: "panel-held", args: { held: held ? "yes" : "no" } }));
+/** The window these contents stand in: its own page, or a view that lies over it now. */
+const windowShowing = (wc: Electron.WebContents) => BrowserWindow.getAllWindows().find((w) => !w.isDestroyed() && (w.webContents === wc || w.contentView.children.some((v) => "webContents" in v && v.webContents === wc)));
+ipcMain.on(HELD_CHANNEL, (event, held: unknown) => {
+  const who = `${event.processId}:${event.frameId}`, frame = event.senderFrame, win = windowShowing(event.sender);
+  if (held !== true || frame === null || win === undefined) { heldBy.gone(who); return; }
+  const { processId, frameToken, osProcessId } = frame, wc = event.sender;
+  heldBy.said(who, win.id, true, () => {
+    const now = webFrameMain.fromFrameToken(processId, frameToken);
+    // (Electron tells of no subframe's process that ended: the process is asked. It throws when there is none.)
+    return now !== null && !now.detached && process.kill(osProcessId, 0) && windowShowing(wc) === win;
+  });
+});
 // The preload's synchronous ask, from a frame's capture-phase keydown: whether that key-down is the window's held key binding's
 // (its down or a repeat), which the page must not get. Main's `before-input-event` already ran for that same event.
 ipcMain.on("moss:held-key", (event, a: { key?: unknown; code?: unknown }) => {
@@ -4553,6 +4570,7 @@ function watchWindow(win: BrowserWindow): void {
     // A frame that navigated is a document of its own from now on (the review's S2): its old record must not serve it.
     keys.forget(`${frameProcessId}:${frameRoutingId}`);
     sends.forgetFrame(`${frameProcessId}:${frameRoutingId}`);
+    heldBy.gone(`${frameProcessId}:${frameRoutingId}`);
   });
   win.webContents.on("render-process-gone", () => {
     // A renderer gone takes its frames' records with it; its new render starts empty.
