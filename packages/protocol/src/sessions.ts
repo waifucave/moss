@@ -344,9 +344,13 @@ export const SessionView = z.object({
    *  file at `path` in its folder), `tasks`, `page` (the web page at `url`, in the built-in browser), `terminal` (the one at `tab`), or `nothing` (taken back). `n` tells one ask from the next: a window shows each once. A plain
    *  string on purpose: a window that doesn't know a later release's word shows nothing. Not kept: gone when the engine starts again. */
   shows: z.object({ n: Timestamp, what: utf16(32, 1), path: TreePath.or(utf16(4096, 1)).optional(), /** `page`: its address. */ url: utf16(4096, 1).optional(), /** `terminal`: which of `terminals`. */ tab: utf16(128, 1).optional() }).optional(),
-  /** The terminal tabs its agent opened beside it, each with the name it gave it and whether its command still runs; a window joins one with
-   *  `terminal.join`. The person's own tabs are their window's and aren't here. */
-  terminals: z.array(z.object({ id: utf16(128, 1), title: utf16(120, 1), running: z.boolean() })).max(32).optional(),
+  /** The terminal tabs beside it that hold one command each, with their names and whether it still runs: those its agent opened, and those of a
+   *  command the person ran from a reply (`line`: the reply and where its block begins, `terminal.runLine`; `code`: how it ended, null when it
+   *  was stopped). A window joins one with `terminal.join`. The shells the person opened are their window's and aren't here. */
+  terminals: z.array(z.object({
+    id: utf16(128, 1), title: utf16(120, 1), running: z.boolean(),
+    line: z.object({ seq: z.number().int().nonnegative(), at: z.number().int().nonnegative() }).optional(), code: z.number().int().nullable().optional(),
+  })).max(32).optional(),
   /** The session it goes on from (`session.branch`): a session of its own, which a list draws under that one. Absent: from none, or it was
    *  made before this was kept. */
   branchOf: SessionId.optional(),

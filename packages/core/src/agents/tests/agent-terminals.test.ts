@@ -114,6 +114,37 @@ test.skipIf(!posix)("each session's are its own, and end with it; an ended one m
   expect([w.t.of("s1").length, w.t.of("s2").length, w.book.list("s1").length]).toEqual([0, 1, 0]);
 });
 
+test.skipIf(!posix)("a command the person runs from a reply: in a tab of its own, named after it; pressed again it runs there; the agent reads it and leaves it be", async () => {
+  const w = world();
+  const run = (command: string, at = 4) => w.t.run({ session: "s1", command, cwd: w.cwd, folder: "home/Studio/shop", line: { seq: 7, at } });
+  const ask = (input: object) => terminalCall(w.book, "s1", input, {
+    mayRead: async (folder) => (folder === "home/Studio/shop" ? { allowed: true } : { allowed: false, message: "no" }),
+    own: { terminals: w.t, cwd: w.cwd, mayRun: async () => ({ allowed: true }), opened: () => {} },
+  });
+  const line = '[ -t 0 ] && printf "Sure? "; read a; echo "said $a"; exit 3';
+  const id = await run(line);
+  await w.has(id, "Sure?");
+  expect(w.views.at(-1)).toEqual([{ id, title: line, running: true, line: { seq: 7, at: 4 } }]);
+  // Pressed again while it runs, it is the same one.
+  expect(await run(line)).toBe(id);
+  await w.t.write(id, "yes\r");
+  await waitFor(() => (w.t.of("s1")[0]!.running ? undefined : true), "its end");
+  expect(w.t.of("s1")[0]).toEqual({ id, title: line, running: false, line: { seq: 7, at: 4 }, code: 3 });
+  // The agent sees it among the person's terminals.
+  expect((await ask({ do: "list" })).text).toBe(`- ${id}: ${JSON.stringify(line)}, a command from your reply, run by the user, ended with code 3, opened in "home/Studio/shop"`);
+  expect((await ask({ do: "read", tab: id })).text).toContain("said yes");
+  for (const act of ["stop", "close"]) expect((await ask({ do: act, tab: id })).text).toBe(`${act} is for a tab you opened; name it in tab.`);
+  await expect(ask({ do: "open", title: "Mine", command: "echo mine", tab: id })).rejects.toThrow("isn't one you opened");
+  // Again: in the same tab, cleared for the person. Another block's is another tab.
+  expect(await run(line)).toBe(id);
+  expect(w.book.kept("s1", id)!.data).toContain(`\u001b[H\u001b[2J$ ${line}`);
+  expect(await run("true", 40)).not.toBe(id);
+  // Stopped by the person: ended, with no code.
+  await w.t.write(id, "\u0003");
+  await waitFor(() => (w.t.of("s1")[0]!.running ? undefined : true), "its end");
+  expect(w.t.of("s1")[0]!.code).not.toBe(0);
+});
+
 test("a line typed to a program on pipes: echoed, corrected, sent at Enter; Ctrl+D ends its input, an arrow key does nothing", () => {
   const said: string[] = [], sent: string[] = [];
   let ended = 0, stopped = 0;

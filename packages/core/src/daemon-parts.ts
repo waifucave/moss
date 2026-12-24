@@ -122,6 +122,7 @@ import { MossUsageCounter } from "./usage/counter";
 import { mossUsageDbPath, UsageLedger } from "./usage/ledger";
 import { usageMethods } from "./usage/rpc";
 import { listedBackendOf, MOSS_BACKEND } from "./runtime-sdk/turn-loop/only-backends";
+import type { DurableSessionHost } from "./sessions/durable-host";
 import { type LightWriter, NextMessages } from "./sessions/next-messages";
 import { sessionPanelMethods, type SessionPanelDeps } from "./sessions/panel-reads";
 import { sessionSearch, type OldSession } from "./sessions/search-rpc";
@@ -629,6 +630,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     let node: ComputerNode | undefined;
     const terminalTabs = new TerminalTabs();
     let agentTerminals: AgentTerminals | undefined;
+    /** The host those stand beside, for the replies whose commands the person runs. */
+    let replies: Pick<DurableSessionHost, "answerText" | "get"> | undefined;
     // The one MossFence and the one approval broker on this computer: the node (its folder tree, its terminals' paste
     // card), the agents and the bot side all go through these, never a copy of their own.
     const fence = new MossFence({
@@ -741,7 +744,13 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // The terminal panel's methods for this computer's app (lane J's `appTerminals`): the node's terminals, the paste
       // card with them, the output to the connection that opened each one.
       if (input.coreEvent) {
-        const panel = appTerminals({ terminals: n.terminals, tabs: terminalTabs, agent: () => agentTerminals, coreEvent: input.coreEvent, log: (line) => log(`[environments] ${line}`) });
+        const panel = appTerminals({ terminals: n.terminals, tabs: terminalTabs, agent: () => agentTerminals, coreEvent: input.coreEvent, log: (line) => log(`[environments] ${line}`),
+          // (Its folder, where that is on this environment's disk.)
+          reply: {
+            text: (id, seq) => replies?.answerText(id, seq),
+            folder: (id) => { const root = replies?.get(id)?.root; try { return root !== undefined && n.tree.resolve(root).computer === n.registry.self().name ? root : undefined; } catch { return undefined; } },
+          },
+        });
         Object.assign(input.handlers, panel.handlers);
         closers.push(() => panel.close());
       }
@@ -907,6 +916,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(agentSpawner === undefined ? {} : { windows: { spawner: agentSpawner, caller: (session: string) => ({ kind: "session", sessionId: session, sessionKind: "agent" }) as Extract<Caller, { kind: "session" }> } }),
             log: (line) => console.error(`[agents] ${line}`),
           });
+          replies = d.host;
           const agentTabs = agentTerminals = new AgentTerminals({
             book: terminalTabs, inside: exec.local, changed: (id, tabs) => d.host.setTerminals(id, tabs), confirmPaste: confirmPasteVia(approvals, () => here),
           });

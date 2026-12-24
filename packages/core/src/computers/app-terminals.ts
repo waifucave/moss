@@ -7,12 +7,13 @@
 //   terminals close with it.
 // * A paste of several lines goes through the node's paste card (`nodeParts`'s `confirmPaste`); without a card path it
 //   is refused with the reason, which the method's error carries to the panel: never dropped silently.
-import { COMPUTERS_METHODS, type Caller } from "@waifucave/moss-protocol";
+import { COMPUTERS_METHODS, shellLineAt, type Caller } from "@waifucave/moss-protocol";
 import type { MossConn, MossHandler } from "../ipc/moss";
 import type { CoreEventInput, CoreEventOptions } from "../ipc/core-events";
 import { MethodError, toMethodError } from "../rpc/handler";
 import { ERR } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
+import { hostOs } from "../tree/names";
 import type { TerminalRouter } from "../tree/terminals";
 import type { AgentTerminals } from "./agent-terminals";
 import type { TerminalTabs } from "./terminal-tabs";
@@ -20,13 +21,15 @@ import type { TerminalTabs } from "./terminal-tabs";
 const M = COMPUTERS_METHODS;
 
 export interface AppTerminalsOptions {
-  terminals: Pick<TerminalRouter, "open" | "write" | "resize" | "close" | "onOutput">;
+  terminals: Pick<TerminalRouter, "open" | "write" | "resize" | "close" | "onOutput" | "folderHere">;
   /** The MOSS server's `core.event` sender (`MossServer.coreEvent`), which routes each event by its rules. */
   coreEvent: (event: CoreEventInput, opts?: CoreEventOptions) => number;
   /** What stands in each tab, for the agent of its session (`terminal-tabs.ts`): told of a tab from its opening until the window closes it, its shell's end between. */
   tabs?: Pick<TerminalTabs, "opened" | "output" | "closed" | "kept">;
   /** The tabs the sessions' agents opened, which any window of the person may join; undefined until the agents are up. */
   agent?: () => AgentTerminals | undefined;
+  /** For a command of a reply the person runs: the reply's text, and the folder its session works in, as the tree names it. */
+  reply?: { text(session: string, seq: number): string | undefined; folder(session: string): string | undefined };
   log?: (line: string) => void;
 }
 
@@ -105,6 +108,16 @@ export function appTerminals(o: AppTerminalsOptions): { handlers: Record<string,
       joined.set(p.terminalId, set.add(conn));
       conn.follows.set(joinKey(p.terminalId), () => leave(p.terminalId, conn));
       return kept;
+    }),
+    // The person's own press on a command an agent wrote (the app proves the press, as for all of theirs). It runs as what they type in a terminal does.
+    [M.terminalRunLine.name]: wrap(async (conn, raw) => {
+      const p = parse(M.terminalRunLine, raw);
+      if (conn.caller.kind !== "user") throw new ContractError("refused", "a command in a reply is run by the person's own press alone");
+      const agent = o.agent?.(), text = o.reply?.text(p.session, p.seq), folder = o.reply?.folder(p.session);
+      if (agent === undefined || folder === undefined) throw new ContractError("refused", "No terminal can be opened for this session here.");
+      if (text === undefined || shellLineAt(text, p.at, hostOs() === "windows") !== p.line) throw new ContractError("refused", "That command doesn't stand in the reply as one line that can be run. Copy it instead.");
+      const cwd = await o.terminals.folderHere(folder, conn.caller);
+      return { terminalId: await agent.run({ session: p.session, command: p.line, cwd, folder, line: { seq: p.seq, at: p.at } }) };
     }),
     [M.terminalWrite.name]: wrap(async (conn, raw) => {
       const p = parse(M.terminalWrite, raw);

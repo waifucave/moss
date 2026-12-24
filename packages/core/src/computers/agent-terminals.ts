@@ -6,19 +6,29 @@
 //     program runs on pipes, and what the person types is echoed and sent line by line here (`PipeKeys`);
 //   * outside: in the person's own shell, on a terminal, once the level, the reviewer or the person said yes.
 // A tab ends with its command and stays, with what it said, until it is closed; the same tab may then take the agent's next one.
+//
+// Beside them stand the tabs of commands the person ran from a reply (`line`): in the person's own shell, on a terminal, at their press alone
+// (`app-terminals.ts`). The agent reads those as it does the person's other terminals, and stops, closes or uses none.
 import { ContractError } from "../contracts/common";
 import type { LocalStarter } from "../exec-tools/local";
 import { hostOs } from "../tree/names";
 import { LocalTerminals, userShell, type TerminalOutput } from "../tree/terminals";
 import type { TerminalTabs } from "./terminal-tabs";
 
-/** The most tabs of an agent beside one session; an ended one makes room. */
+/** The most tabs of an agent beside one session, and the most of commands the person ran from its replies; an ended one makes room. */
 export const AGENT_TABS_MAX = 8;
 export const TAB_TITLE_MAX = 60;
 const SIZE = { cols: 100, rows: 30 };
 
 /** What the window draws of them (`SessionView.terminals`). */
-export interface AgentTab { id: string; title: string; running: boolean }
+export interface AgentTab {
+  id: string; title: string; running: boolean;
+  /** A command the person ran from a reply: which reply, and where its block begins there. */
+  line?: ReplyLine;
+  /** Of such a one that has ended: how; null when it was stopped. */
+  code?: number | null;
+}
+export interface ReplyLine { seq: number; at: number }
 
 /** What the person types to a program on pipes, as a terminal's line would take it: echoed, corrected, sent at Enter. */
 export class PipeKeys {
@@ -75,33 +85,43 @@ export class AgentTerminals {
 
   onOutput(fn: (o: TerminalOutput) => void): () => void { this.#listeners.add(fn); return () => this.#listeners.delete(fn); }
   has(id: string): boolean { return this.#tabs.has(id); }
-  of(session: string): AgentTab[] { return [...this.#tabs.values()].filter((t) => t.session === session).map(({ id, title, running }) => ({ id, title, running })); }
+  of(session: string): AgentTab[] { return [...this.#tabs.values()].filter((t) => t.session === session).map(({ id, title, running, line, code }) => ({ id, title, running, ...(line === undefined ? {} : { line, ...(running ? {} : { code: code ?? null }) }) })); }
+
+  /** Runs the line of a reply for the person: in a tab of its own, or the one it ran in before once it has ended there. */
+  async run(o: { session: string; command: string; cwd: string; folder?: string; line: ReplyLine }): Promise<string> {
+    const had = [...this.#tabs.values()].find((t) => t.session === o.session && t.line?.seq === o.line.seq && t.line.at === o.line.at);
+    // (Pressed twice, before the first answer came: it runs once.)
+    if (had?.running === true) return had.id;
+    return this.open({ ...o, title: o.command, outside: true, ...(had === undefined ? {} : { tab: had.id }) });
+  }
 
   /** Runs `command` in a tab: a new one, or `tab` when its command has ended. `cwd`: a folder of this disk, `folder` its name in the tree. */
-  async open(o: { session: string; title: string; command: string; cwd: string; folder?: string; outside: boolean; tab?: string }): Promise<string> {
+  async open(o: { session: string; title: string; command: string; cwd: string; folder?: string; outside: boolean; tab?: string; line?: ReplyLine }): Promise<string> {
     const title = o.title.replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim().slice(0, TAB_TITLE_MAX) || "Terminal";
     let t: Tab;
     if (o.tab !== undefined) {
       const have = this.#tabs.get(o.tab);
-      if (have === undefined || have.session !== o.session) throw new ContractError("not_found", "that tab isn't one you opened; leave tab out for a new one");
+      if (have === undefined || have.session !== o.session || (have.line === undefined) !== (o.line === undefined)) throw new ContractError("not_found", "that tab isn't one you opened; leave tab out for a new one");
       if (have.running) throw new ContractError("conflict", "a command still runs in that tab; leave tab out for a new one, or stop it first");
       t = have;
     } else {
-      const mine = [...this.#tabs.values()].filter((x) => x.session === o.session);
+      const mine = [...this.#tabs.values()].filter((x) => x.session === o.session && (x.line === undefined) === (o.line === undefined));
       if (mine.length >= AGENT_TABS_MAX) {
         const ended = mine.find((x) => !x.running);
-        if (ended === undefined) throw new ContractError("refused", `you have ${AGENT_TABS_MAX} commands running in tabs here; stop or close one first`);
+        if (ended === undefined) throw new ContractError("refused", `${o.line === undefined ? "you have " : ""}${AGENT_TABS_MAX} commands ${o.line === undefined ? "" : "from replies are "}running in tabs here; stop or close one first`);
         this.#drop(ended);
       }
       const id = `tab_${++this.#seq}_${Date.now().toString(36)}`;
-      t = { id, session: o.session, title, running: false, n: 0 };
+      t = { id, session: o.session, title, running: false, n: 0, ...(o.line === undefined ? {} : { line: o.line }) };
       this.#tabs.set(id, t);
-      this.#o.book.opened(id, o.session, o.folder, title);
+      this.#o.book.opened(id, o.session, o.folder, title, o.line !== undefined);
     }
     t.title = title;
     t.running = true;
     const n = ++t.n;
     this.#o.book.again(t.id, title);
+    // Pressed again, what the person sees is what it says this time.
+    if (o.line !== undefined && n > 1) this.#say(t, n, "\u001b[H\u001b[2J");
     // The line it runs stands first, as it does under a prompt.
     this.#say(t, n, `$ ${o.command.replace(/\r?\n/g, "\r\n")}\r\n`);
     try {
@@ -188,6 +208,7 @@ export class AgentTerminals {
   #ended(t: Tab, n: number, code: number | null, note?: string): void {
     if (t.n !== n || !t.running) return;
     t.running = false;
+    t.code = code;
     delete t.run;
     if (!this.#tabs.has(t.id)) return;
     this.#emit({ terminalId: t.id, data: note ?? "", exited: { code } });

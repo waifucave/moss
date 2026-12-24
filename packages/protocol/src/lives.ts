@@ -73,6 +73,8 @@ const LINES: Lines = [
   [{ of: "session", key: "id", paired: "start a session", writes: true }, "session.answerProposal"],
   [{ of: "session", key: "session", paired: "send a message again" }, "session.resend"],
   [{ of: "session", key: "session" }, "terminal.join"],
+  // (In the session's folder, beside its agent: there, as its agent's own terminals are.)
+  [{ of: "session", key: "session", writes: true }, "terminal.runLine"],
   [{ of: "session", key: "session", elseHere: true }, "models.list"],
   [{ of: "session", key: "id", elseHere: true }, "session.composerOffers session.connectors session.context"],
   [{ of: "session", key: "id", by: "copy" }, "session.get session.attach session.detach session.history session.openQuestions session.nextMessages"],
