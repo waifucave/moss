@@ -156,7 +156,7 @@ struct BotFiles: View {
         .task(id: model.loaded) {
             if model.loaded && model.hasEarlier && replies.isEmpty && !scanned { await scan() }
         }
-        .scrollEdgeEffectStyle(.soft, for: .bottom)
+        .fadesUnderTabs()
         .navigationTitle("Library")
         .navigationBarTitleDisplayMode(.inline)
         .quickLookPreview($open)
