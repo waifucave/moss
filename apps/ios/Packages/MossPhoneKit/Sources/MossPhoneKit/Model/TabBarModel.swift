@@ -21,6 +21,8 @@ public final class MemoryBarStore: BarStore {
 }
 public final class DefaultsBarStore: BarStore {
     static let prefix = "moss.code.bar."
+    /// Where the session opened last is kept. No environment is named so.
+    static func lastSessionKey(_ hostID: String) -> String { prefix + (hostID == "default" ? "" : "host.\(hostID).") + "#last" }
     /// Removes one host's saved tab bar lists.
     public static func clear(hostID: String, defaults: UserDefaults = .standard) {
         if hostID == "default" {
