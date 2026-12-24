@@ -5,6 +5,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { acceptChannels, type DownloadStatus } from "@waifucave/moss-plugin-sdk";
 import { bridgeCalls, fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { QuietTop } from "../client/quiet";
 import { CreativePanel, CreativePreview, DesignOpen, VectorOpen } from "../client/index";
 import { editorFor, glueLoaderOf, installFontsShim, NO_LOADER, PdfEditor, VectorEditor, type EditorLike, type EditorStatus } from "../client/editor";
 import { appById, type CreativeApp } from "../shared/apps";
@@ -32,6 +33,7 @@ class StubEditor implements EditorLike {
   async save() { return { name: "x", bytes: new Uint8Array() }; }
   async copy() { return { name: "x", bytes: new Uint8Array() }; }
   async saved() {}
+  renamed() {}
   async refresh() {}
   onChange(fn: () => void) { this.#change.add(fn); return () => this.#change.delete(fn); }
 }
@@ -254,6 +256,48 @@ describe("PDF's strip", () => {
     expect(await open(screen.getByRole("button", { name: "Share" }))).toEqual(["Export to Word…", "Export as a picture…", "Print…", "Save a copy…"]);
     await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Export to Word…" })); await settle(); });
     expect(asked).toEqual(["run:print.dialog", "run:export.docx"]);
+  });
+
+  test("a secondary click on Undo lists the steps: the one chosen takes the ones above it along, and the line says how many", async () => {
+    const back: number[] = [];
+    const quiet = (id: string, run = () => undefined as unknown) => ({ id, label: id, run });
+    const { container } = render(<QuietTop name="Plan.docx" dirty={false} ready state={{ left: false, right: false, ink: "dark" }} menu={[[quiet("open")]]} undo={quiet("Undo", () => back.push(0))} redo={quiet("Redo")}
+      steps={{ list: async () => ["Typing", "Bold", "Insert Table"], undo: (n) => back.push(n) }} />);
+    const undo = screen.getByRole("button", { name: "Undo" });
+    await act(async () => { fireEvent.click(undo); await settle(); });
+    expect(back).toEqual([0]);
+    await act(async () => { fireEvent.contextMenu(undo); await settle(); });
+    const rows = screen.getAllByRole("option");
+    expect(rows.map((r) => r.textContent)).toEqual(["Typing", "Bold", "Insert Table"]);
+    expect(container.querySelector(".moss-quiet__count")!.textContent).toBe("Undo 1 step");
+    await act(async () => { fireEvent.keyDown(rows[0]!, { key: "ArrowDown" }); await settle(); });
+    expect([container.querySelector(".moss-quiet__count")!.textContent, rows.map((r) => r.getAttribute("aria-selected"))]).toEqual(["Undo 2 steps", ["true", "true", "false"]]);
+    await act(async () => { fireEvent.click(rows[1]!); await settle(); });
+    expect([back, container.querySelector("[data-quiet-steps]")]).toEqual([[0, 2], null]);
+  });
+
+  test("Rename… is in the name's menu where the file is known: the name is written in its place, Enter gives it and Escape leaves it", async () => {
+    const given: string[] = [];
+    const quiet = (id: string) => ({ id, label: id, run: () => undefined });
+    const strip = (rename?: (n: string) => void) => <QuietTop name="Plan.pdf" dirty={false} ready state={{ left: false, right: false, ink: "dark" }} menu={[[quiet("open")]]} undo={quiet("undo")} redo={quiet("redo")} {...(rename ? { rename } : {})} />;
+    const { container, rerender } = render(strip());
+    const menu = async () => { await act(async () => { fireEvent.click(container.querySelector("[data-quiet-file]")!); await settle(); }); return container.querySelector<HTMLElement>("[data-quiet-rename]"); };
+    expect(await menu()).toBeNull();
+    await act(async () => { fireEvent.pointerDown(document.body); await settle(); });
+    rerender(strip((n) => given.push(n)));
+    const write = async (key: string, value: string) => {
+      const row = (await menu())!;
+      await act(async () => { fireEvent.click(row); await settle(); });
+      const field = container.querySelector<HTMLInputElement>("[data-quiet-name-field]")!;
+      expect([field.value, field.selectionStart, field.selectionEnd, document.activeElement === field]).toEqual(["Plan.pdf", 0, 4, true]);
+      field.value = value;
+      await act(async () => { fireEvent.keyDown(field, { key }); await settle(); });
+      expect(container.querySelector("[data-quiet-name-field]")).toBeNull();
+    };
+    await write("Escape", "Other");
+    expect(given).toEqual([]);
+    await write("Enter", "Other");
+    expect(given).toEqual(["Other"]);
   });
 });
 

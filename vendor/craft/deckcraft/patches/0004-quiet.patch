@@ -442,7 +442,7 @@ new file mode 100644
 index 0000000..85360e3
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,810 @@
+@@ -0,0 +1,899 @@
 +//! MOSS: Slides in the Quiet style (vendor/craft/README.md). The slide fills the panel; one bar of tools, a bubble
 +//! over what is selected, and the slides, the options, the notes and each of the ribbon's tabs as a card that shows
 +//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -457,6 +457,7 @@ index 0000000..85360e3
 +
 +use crate::icons::{self, Icon};
 +use crate::moss_quiet::{self as parts, Palette, Places, Side};
++use crate::qat::{self, QatItem};
 +use crate::theme::{self, Tokens};
 +use crate::{SlideApp, ViewMode, ribbon, widgets};
 +
@@ -677,24 +678,74 @@ index 0000000..85360e3
 +    }
 +}
 +
++/// The commands the person has put in the bar: what the editor calls the Quick Access Toolbar, without what it starts
++/// with (the strip over the page has that).
++fn own_tools(app: &SlideApp) -> Vec<QatItem> {
++    let first = qat::defaults();
++    app.ui.qat.iter().filter(|q| !first.iter().any(|f| f.same(&q.id, &q.params))).cloned().collect()
++}
++
++/// How soon a command of the person's own gives way in a narrow panel: after the bar's own less used ones.
++const OWN_KEEP: u8 = 4;
++
 +fn bar(app: &mut SlideApp, ui: &mut Ui, places: &Places, t: &Tokens) {
 +    let look = parts::palette().look();
-+    let (rect, at) = parts::lay_bar(places, &BAR.map(|(_, keep)| keep));
++    let own = own_tools(app);
++    let (tools, last) = BAR.split_at(BAR.len() - 1);
++    let mut keep: Vec<u8> = tools.iter().map(|t| t.1).collect();
++    if !own.is_empty() {
++        keep.push(parts::GAP_ITEM);
++        keep.extend(own.iter().map(|_| OWN_KEEP));
++    }
++    keep.extend(last.iter().map(|t| t.1));
++    let (rect, at) = parts::lay_bar(places, &keep);
 +    ui.interact(rect, ui.scope_id().with("quiet_bar"), Sense::click_and_drag());
 +    parts::surface(ui.painter(), rect, parts::BAR_R, &look);
 +    let st = ribbon::fmt_state(app);
 +    let mut hidden = Vec::new();
-+    for ((tool, _), r) in BAR.into_iter().zip(at) {
++    let mut hidden_own = Vec::new();
++    let mut at = at.into_iter();
++    for (&(tool, _), r) in tools.iter().zip(&mut at) {
 +        match (tool, r) {
 +            (Tool::Gap, Some(r)) => parts::divider(ui.painter(), r.min.x, r.center().y, &look),
 +            (Tool::Gap, None) => {}
-+            (_, Some(r)) => tool_cell(app, ui, tool, r, &st, &hidden, t),
++            (_, Some(r)) => tool_cell(app, ui, tool, r, &st, (&hidden, &hidden_own), t),
 +            (_, None) => hidden.push(tool),
++        }
++    }
++    if !own.is_empty() {
++        if let Some(Some(r)) = at.next() {
++            parts::divider(ui.painter(), r.min.x, r.center().y, &look);
++        }
++        for (item, r) in own.into_iter().zip(&mut at) {
++            match r {
++                Some(r) => own_cell(app, ui, &item, r, t),
++                None => hidden_own.push(item),
++            }
++        }
++    }
++    for (&(tool, _), r) in last.iter().zip(&mut at) {
++        if let Some(r) = r {
++            tool_cell(app, ui, tool, r, &st, (&hidden, &hidden_own), t);
 +        }
 +    }
 +}
 +
-+fn tool_cell(app: &mut SlideApp, ui: &mut Ui, tool: Tool, r: Rect, st: &Value, hidden: &[Tool], t: &Tokens) {
++/// A command of the person's own in the bar; a secondary press takes it off again.
++fn own_cell(app: &mut SlideApp, ui: &mut Ui, item: &QatItem, r: Rect, t: &Tokens) {
++    let resp = mark(ui, r, &format!("own {} {}", item.id, item.params), item.icon(), &item.label, false, qat::is_enabled(app, &item.id), t);
++    if resp.clicked() {
++        qat::run(app, item);
++    }
++    Popup::context_menu(&resp).show(|ui| {
++        if ui.button("Remove from the bar").clicked() {
++            let _ = qat::command(app, &json!({"remove": item.id, "params": item.params}));
++            ui.close();
++        }
++    });
++}
++
++fn tool_cell(app: &mut SlideApp, ui: &mut Ui, tool: Tool, r: Rect, st: &Value, hidden: (&[Tool], &[QatItem]), t: &Tokens) {
 +    let flag = |k: &str| st.get(k).and_then(Value::as_bool).unwrap_or(false);
 +    let on = match tool {
 +        Tool::Text => app.session.tool.kind == ToolKind::TextBox,
@@ -798,7 +849,7 @@ index 0000000..85360e3
 +}
 +
 +/// What the bar had no room for, then every tab of the ribbon: each opens as a card over the bar.
-+fn more(app: &mut SlideApp, ui: &mut Ui, hidden: &[Tool]) {
++fn more(app: &mut SlideApp, ui: &mut Ui, (hidden, own): (&[Tool], &[QatItem])) {
 +    ui.set_min_width(200.0);
 +    for tool in hidden {
 +        match tool {
@@ -819,7 +870,13 @@ index 0000000..85360e3
 +            }
 +        }
 +    }
-+    if !hidden.is_empty() {
++    for item in own {
++        if widgets::small_button(ui, item.icon(), &item.label, qat::is_enabled(app, &item.id), false).clicked() {
++            qat::run(app, item);
++            ui.close();
++        }
++    }
++    if !hidden.is_empty() || !own.is_empty() {
 +        ui.separator();
 +    }
 +    for tab in ribbon::tabs(app) {
@@ -829,6 +886,17 @@ index 0000000..85360e3
 +        }
 +    }
 +    ui.separator();
++    ui.menu_button("Tools in the bar", |ui| {
++        let first = qat::defaults();
++        for c in qat::common().into_iter().filter(|c| !first.iter().any(|f| f.id == c.id)) {
++            let mut on = app.ui.qat.iter().any(|q| q.same(&c.id, &Value::Null));
++            if ui.checkbox(&mut on, &c.label).changed() {
++                let _ = qat::command(app, &json!({(if on { "add" } else { "remove" }): c.id}));
++            }
++        }
++        ui.separator();
++        ui.label(egui::RichText::new("Any button in the cards: a secondary click adds it.").weak());
++    });
 +    for (name, id) in [("Find", "app.find"), ("All commands", "app.palette")] {
 +        if ui.button(name).clicked() {
 +            run(app, id, json!({}));
@@ -1041,7 +1109,19 @@ index 0000000..85360e3
 +        return deckcraft_color::Rgba::from_hex(hex).map(theme::to_color32);
 +    }
 +    let name = c.get("scheme")?;
-+    let slots = [Slot::Tx1, Slot::Dk1, Slot::Lt1, Slot::Dk2, Slot::Lt2, Slot::Accent1, Slot::Accent2, Slot::Accent3, Slot::Accent4, Slot::Accent5, Slot::Accent6];
++    let slots = [
++        Slot::Tx1,
++        Slot::Dk1,
++        Slot::Lt1,
++        Slot::Dk2,
++        Slot::Lt2,
++        Slot::Accent1,
++        Slot::Accent2,
++        Slot::Accent3,
++        Slot::Accent4,
++        Slot::Accent5,
++        Slot::Accent6,
++    ];
 +    let slot = slots.into_iter().find(|s| ribbon::cref_param(&ColorRef::scheme(*s)).get("scheme") == Some(name))?;
 +    let sc = scheme(app);
 +    Some(theme::to_color32(sc.get(if slot == Slot::Tx1 { Slot::Dk1 } else { slot })))
@@ -1123,7 +1203,9 @@ index 0000000..85360e3
 +        });
 +    });
 +    if app.session.active().is_some_and(|d| d.missing_fonts.iter().any(|f| f.eq_ignore_ascii_case(&family))) {
-+        ui.add(egui::Label::new(egui::RichText::new("Not on this computer, shown in a similar font").font(theme::font(12.0)).color(t.text_dim)).wrap());
++        ui.add(
++            egui::Label::new(egui::RichText::new("Not on this computer, shown in a similar font").font(theme::font(12.0)).color(t.text_dim)).wrap(),
++        );
 +    }
 +    ui.horizontal(|ui| {
 +        let size = st.get("size").and_then(Value::as_f64).map(|s| widgets::fmt_num(s, "")).unwrap_or_default();
@@ -1199,7 +1281,14 @@ index 0000000..85360e3
 +    let base = |s: Slot| if s == Slot::Tx1 { sc.get(Slot::Dk1) } else { sc.get(s) };
 +    let rounds: Vec<(Color32, &str)> = slots.iter().map(|s| (theme::to_color32(base(*s)), s.label())).collect();
 +    let text = is_text(app);
-+    let now = if text { { let st = ribbon::fmt_state(app); text_colour(app, &st) } } else { fill_colour(app) };
++    let now = if text {
++        {
++            let st = ribbon::fmt_state(app);
++            text_colour(app, &st)
++        }
++    } else {
++        fill_colour(app)
++    };
 +    let set = |app: &mut SlideApp, c: &ColorRef| {
 +        run(app, if text { "format.color" } else { "shape.fill" }, json!({"color": ribbon::cref_param(c)}));
 +    };
@@ -1258,7 +1347,7 @@ new file mode 100644
 index 0000000..d190f07
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,185 @@
 +//! MOSS: Slides in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 +
@@ -1426,6 +1515,23 @@ index 0000000..d190f07
 +        h.run_steps(2);
 +        assert_eq!(crate::ribbon::pretty_shortcut("Cmd+Shift+P"), said);
 +    }
++}
++
++#[test]
++fn the_person_puts_a_command_of_their_own_in_the_bar() {
++    let mut h = panel(1286.0);
++    assert!(!has(&h, "Spelling") && !has(&h, "Save"), "the bar has what nobody put there");
++    crate::qat::command(h.state_mut(), &json!({"add": "review.spelling"})).unwrap();
++    h.run_steps(3);
++    let place = |h: &Harness<'static, SlideApp>, name: &str| h.query_all_by_role_and_label(Role::Button, name).next().unwrap().rect();
++    let (own, more) = (place(&h, "Spelling"), place(&h, "More"));
++    assert!(own.max.x <= more.min.x && (own.center().y - more.center().y).abs() < 1.0, "{own:?} is not beside {more:?}");
++    press(&mut h, "Spelling");
++    assert!(h.state().dialog.is_some(), "a press does not run it");
++    h.state_mut().dialog = None;
++    crate::qat::command(h.state_mut(), &json!({"remove": "review.spelling"})).unwrap();
++    h.run_steps(3);
++    assert!(!has(&h, "Spelling"), "it stays in the bar");
 +}
 diff --git a/crates/ui-egui/src/ribbon.rs b/crates/ui-egui/src/ribbon.rs
 index 90a3869..9bbf486 100644
@@ -1746,6 +1852,47 @@ index ac54e23..c4fd0ed 100644
      });
      group(ui, |ui| {
          let r = big_button(ui, Icon::Zoom, "Zoom", enabled(app, "insert.zoom"));
+diff --git a/crates/ui-egui/src/ribbon/qat.rs b/crates/ui-egui/src/ribbon/qat.rs
+index 7edde77..4e3a3d9 100644
+--- a/crates/ui-egui/src/ribbon/qat.rs
++++ b/crates/ui-egui/src/ribbon/qat.rs
+@@ -30,10 +30,10 @@ impl QatItem {
+     pub fn new(id: &str, label: &str, icon: Icon) -> Self {
+         QatItem { id: id.into(), params: Value::Null, label: label.into(), icon: icon.name().into() }
+     }
+-    fn icon(&self) -> Icon {
++    pub(crate) fn icon(&self) -> Icon {
+         Icon::from_name(&self.icon).unwrap_or(Icon::More)
+     }
+-    fn same(&self, id: &str, params: &Value) -> bool {
++    pub(crate) fn same(&self, id: &str, params: &Value) -> bool {
+         self.id == id && (self.params == *params || (self.params.is_null() && params.as_object().is_some_and(|o| o.is_empty())))
+     }
+ }
+@@ -89,7 +89,7 @@ pub fn command(app: &mut SlideApp, p: &Value) -> Result<Value, String> {
+     serde_json::to_value(&app.ui.qat).map_err(|e| e.to_string())
+ }
+ 
+-fn run(app: &mut SlideApp, q: &QatItem) {
++pub(crate) fn run(app: &mut SlideApp, q: &QatItem) {
+     match q.id.as_str() {
+         "file.save" => app.save(),
+         "show.fromStart" => app.start_show(app.show_start_index(), false),
+@@ -183,7 +183,13 @@ pub fn show(app: &mut SlideApp, ui: &mut Ui) {
+ pub fn ribbon_menu(app: &mut SlideApp, r: &egui::Response, icon: Icon, label: &str, id: &str, p: &Value) {
+     r.context_menu(|ui| {
+         let has = app.ui.qat.iter().any(|q| q.same(id, p));
+-        let text = if has { "Remove from Quick Access Toolbar" } else { "Add to Quick Access Toolbar" };
++        // MOSS: in the panel what the person adds stands in the bar over the page ([`crate::quiet`]).
++        let text = match (crate::moss_quiet::hosted(), has) {
++            (true, true) => "Remove from the bar",
++            (true, false) => "Add to the bar",
++            (false, true) => "Remove from Quick Access Toolbar",
++            (false, false) => "Add to Quick Access Toolbar",
++        };
+         if ui.button(text).clicked() {
+             let label = label.replace('\n', " ");
+             let key = if has { "remove" } else { "add" };
 diff --git a/crates/ui-egui/src/ribbon/transitions.rs b/crates/ui-egui/src/ribbon/transitions.rs
 index a3b1ad3..94245a3 100644
 --- a/crates/ui-egui/src/ribbon/transitions.rs

@@ -42,6 +42,8 @@ export interface EditorLike {
   copy(format: string, name: string): Promise<{ name: string; bytes: Uint8Array }>;
   /** The file was stored under `name`: the editor is told, and its report of the shown document is read again. */
   saved(name: string): Promise<void>;
+  /** The document's file has another name now; what is open, and whether it is saved, stays as it is. */
+  renamed(name: string): void;
   /** Reads the shown document's unsaved report now. */
   refresh(): Promise<void>;
   onChange(fn: () => void): () => void;
@@ -326,6 +328,10 @@ export abstract class BaseEditor implements EditorLike {
     this.name = name;
     this.bound?.names.add(nameKey(name));
     this.tell();
+  }
+
+  renamed(name: string): void {
+    this.adoptName(name);
   }
 
   async saved(name: string): Promise<void> {

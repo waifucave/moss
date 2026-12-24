@@ -134,6 +134,9 @@
     {"name": "mac", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{"from": "middle", "x": 190, "y": 264}, {"from": "middle", "x": 226, "y": 204}]},
     {"name": "selected", "steps": [{"from": "middle", "x": -140, "y": -97}]},
     {"name": "slides", "steps": [{"press": "[aria-label=Slides]"}]},
+    {"name": "own-list", "sizes": ["wide"], "steps": [{"run": ["app.qat", {"add": "review.spelling"}]}, {"from": "middle", "x": 206, "y": 264}, {"x": 878, "y": 502}]},
+    {"name": "own-card", "sizes": ["wide"], "steps": [{"from": "middle", "x": 190, "y": 264}, {"x": 850, "y": 440}, {"x": 304, "y": 525, "button": "right"}]},
+    {"name": "own-tools", "steps": [{"run": ["app.qat", {"add": "review.spelling"}]}, {"run": ["app.qat", {"add": "app.print"}]}, {"run": ["app.qat", {"add": "app.find"}]}]},
     {"name": "options", "steps": [{"from": "middle", "x": -140, "y": -97}, {"press": "[aria-label='All options']"}]},
     {"name": "options-slide", "steps": [{"press": "[aria-label='All options']"}], "sizes": ["wide"]},
     {"name": "shape-options", "steps": [{"from": "middle", "x": 240, "y": 40}, {"press": "[aria-label='All options']"}], "sizes": ["wide"]},
@@ -173,6 +176,10 @@
     {"name": "find", "sizes": ["wide"], "steps": [{"key": "Control+f"}]},
     {"name": "comment", "sizes": ["wide"], "steps": [{"x": 420, "y": 262, "double": true}, {"x": 468, "y": 224}, {"type": "Which cup?"}]},
     {"name": "styles", "sizes": ["wide"], "steps": [{"run": ["view.stylesPane", {"value": true}]}]},
+    {"name": "rename", "steps": [{"press": "[data-quiet-file]"}, {"press": "[data-quiet-rename]"}]},
+    {"name": "own-tools", "steps": [{"run": ["tools.customizeRibbon", {"qatAdd": "view.marks"}]}, {"run": ["tools.customizeRibbon", {"qatAdd": "review.spelling"}]}, {"run": ["tools.customizeRibbon", {"qatAdd": "file.print"}]}]},
+    {"name": "own-choose", "sizes": ["wide"], "steps": [{"run": ["ui.dialog", {"name": "customizeQuickAccess"}]}]},
+    {"name": "undo-steps", "steps": [{"x": 420, "y": 262, "double": true}, {"key": "Control+b"}, {"key": "Control+i"}, {"type": "Moss"}, {"press": "[aria-label=Undo]", "button": "right"}, {"key": "ArrowDown"}]},
     {"name": "table", "sizes": ["wide"], "steps": [{"x": 420, "y": 640}]}
   ]
 }
