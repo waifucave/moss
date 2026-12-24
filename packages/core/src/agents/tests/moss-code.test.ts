@@ -598,6 +598,18 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     for (const fn of listeners) fn();
   }, 60_000);
 
+  darwinTest("its background command ends after its turn: it goes on in a turn of its session, and the bot is told of that one too", async () => {
+    const w = make(spawn);
+    const { sessionId } = await w.manager.start({
+      caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user", level: "automatic" },
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Background",
+      prompt: `CALL Bash ${JSON.stringify({ command: "sleep 2; echo ready", run_in_background: true, description: "wait" })}`,
+      model: MODEL,
+    });
+    await waitFor(() => w.parentInputs("task-notification").length === 2, "both reports");
+    expect(w.host.history(sessionId).flatMap((r) => (r.type === "turn_ended" ? [r.end.reason] : []))).toEqual(["end_turn", "end_turn"]);
+  }, 60_000);
+
   test("it lists as an ACP backend of this environment, sandboxed, at the SDK's version", async () => {
     const w = make(spawn);
     const methods = agentMethods({ manager: w.manager, backends: () => [new MossCodeBackend({ clock: { now: () => 0 } as never, defaultModel: () => MODEL, baseOptions: baseOptionsFor(w.mossHome, spawn), sandboxReady: SANDBOX_READY })], computer: "Studio", localDevice: () => "a".repeat(32) });

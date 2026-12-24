@@ -187,6 +187,11 @@ interface Turn {
 
 /** What MOSS's own agent does beside ACP (`moss-code/mid-turn.ts`). */
 export interface InProcessAgent {
+  /** The agent has begun a turn of its own (background work ended), held until one of the session's covers it. */
+  onLate(fn: () => void): Unsubscribe;
+  hasLate(): boolean;
+  /** The next prompt is only that turn's. */
+  takeLate(): void;
   canSteer(): boolean;
   steer(text: string): Promise<SteerOutcome>;
   compact(signal: AbortSignal): Promise<{ compacted: boolean; nothing?: true }>;
@@ -498,7 +503,7 @@ export class AcpAgentSession implements AgentSession {
     }
   }
 
-  async prompt(input: { text: string; images?: PromptPicture[] }): Promise<AgentTurnEnd> {
+  async prompt(input: { text: string; images?: PromptPicture[]; late?: boolean }): Promise<AgentTurnEnd> {
     if (this.#state === "stopped" || this.#state === "failed") throw new ContractError("closed", "the agent's session has ended");
     if (this.#state === "prompting" || this.#state === "cancelling") throw new ContractError("conflict", "a turn is running; the host queues the next prompt");
     if (this.#state === "starting") throw new ContractError("conflict", "the agent is still starting");
@@ -512,6 +517,7 @@ export class AcpAgentSession implements AgentSession {
     this.#preamble = undefined;
     const blocks: Obj[] = [{ type: "text", text }];
     if (this.#caps?.image) for (const img of input.images ?? []) if (IN_PROMPT.has(img.mimeType)) blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
+    if (input.late === true) this.#inProcess?.takeLate();
     const run = (async (): Promise<AgentTurnEnd> => {
       let stopReason: AgentTurnEnd["stopReason"];
       let errorText: string | undefined;
@@ -570,6 +576,10 @@ export class AcpAgentSession implements AgentSession {
 
   /** MOSS's own agent: what the person says mid-turn and a compaction go to its runtime itself, not over ACP. */
   serveInProcess(o: InProcessAgent): void { this.#inProcess = o; }
+
+  /** What `driver.ts` starts a turn for (MOSS's own agent's alone). */
+  onLate(fn: () => void): Unsubscribe { return this.#inProcess?.onLate(fn) ?? (() => {}); }
+  hasLate(): boolean { return this.#inProcess?.hasLate() ?? false; }
 
   /** Compacts the idle conversation now (MOSS's own agent's alone). */
   async compact(signal: AbortSignal): Promise<{ compacted: boolean; nothing?: true }> {

@@ -30,6 +30,8 @@ export const LATE_RESULT_TASK = "late-result";
 /** What that turn's prompt says: the answer itself reaches the bot with this turn's end (the session's carry-over), so it
  *  is not repeated here. */
 export const LATE_RESULT_TEXT = "Your background work finished after your last turn ended, and what you said then goes to whoever started you with this turn's report. Add only what is still needed, briefly.";
+/** What stands over such a turn in a session of the person's own. */
+export const LATE_RESULT_NOTE = { label: "", text: "Background work finished" };
 
 /** A session that keeps an answer its runtime gave on its own after a turn (the in-process agent): it says when one
  *  waits, so a turn starts and that answer reaches the bot. */
@@ -38,7 +40,7 @@ interface LateResults {
   hasLate(): boolean;
 }
 
-function lateResultsOf(s: AgentSession): LateResults | undefined {
+export function lateResultsOf(s: AgentSession): LateResults | undefined {
   const l = s as Partial<LateResults>;
   return typeof l.onLate === "function" && typeof l.hasLate === "function" ? (l as LateResults) : undefined;
 }
@@ -311,11 +313,13 @@ export class AgentDriver implements SessionDriver {
     this.#offLate = undefined;
     const late = lateResultsOf(s);
     if (late === undefined || this.#opts.lateResult === undefined) return;
-    this.#offLate = late.onLate(() => {
-      if (this.#session !== s || this.#origin !== undefined || this.#lateAsked || this.#stopping || this.#ended) return;
-      this.#lateAsked = true;
-      try { this.#opts.lateResult?.(); } catch { this.#lateAsked = false; }
-    });
+    this.#offLate = late.onLate(() => { if (this.#session === s && this.#origin === undefined) this.#askLate(); });
+  }
+
+  #askLate(): void {
+    if (this.#lateAsked || this.#stopping || this.#ended) return;
+    this.#lateAsked = true;
+    try { this.#opts.lateResult?.(); } catch { this.#lateAsked = false; }
   }
 
   async turn(input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
@@ -326,6 +330,8 @@ export class AgentDriver implements SessionDriver {
       return { reason: "end_turn", text: "(Its background work's answer went with its previous report.)" };
     }
     const end = await this.#turn(input, ctl);
+    // One that came while this turn was ending: it asked no one then.
+    if (this.#session !== undefined && lateResultsOf(this.#session)?.hasLate() === true) this.#askLate();
     try { this.#opts.turnEnded?.(); } catch { /* the level's follow-up never changes how a turn ended */ }
     // A failed turn says why in the conversation (the wire's turn end carries no text): the provider's own words, or MOSS's, as a
     // notice the person reads before they send again. The session is open, so what to do next is theirs to see.
@@ -447,10 +453,12 @@ export class AgentDriver implements SessionDriver {
       // Stopped while the prompt was made: nothing is sent (the cancel above found no prompt to cancel).
       if (this.#stopping) return { reason: "stopped" };
       if (ctl.signal.aborted) return { reason: "interrupted" };
+      // Only for what the agent began on its own: no words of the session's go with it.
+      const late = input.from === "task" && input.task === LATE_RESULT_TASK;
       // (A command's words are its own: what waits goes with the next message.)
-      const notes = input.from === "user" && input.text.trimStart().startsWith("/") ? [] : ctl.takeNotes?.() ?? [];
+      const notes = late || (input.from === "user" && input.text.trimStart().startsWith("/")) ? [] : ctl.takeNotes?.() ?? [];
       const prompt = notes.length === 0 ? made : { ...made, text: [...notes.map(noteText), made.text].join("\n\n") };
-      const end = await session.prompt(input.from === "user" ? { ...prompt, byUser: true } : prompt);
+      const end = await session.prompt(input.from === "user" ? { ...prompt, byUser: true } : late ? { ...prompt, late: true } : prompt);
       flusher.flush();
       if (this.#stalled) return await this.#failStalled();
       if (this.#stopping) return { reason: "stopped", text: end.text };
