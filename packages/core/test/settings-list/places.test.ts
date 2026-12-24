@@ -99,7 +99,7 @@ describe("a place in Settings for everything MOSS can change", () => {
     expect(spelled.length).toBeGreaterThan(20);
     const known = new Set([...Object.keys(PLACES), ...(await listed()).map(placeKey)]);
     // A bot's face traits share one template (`bot:*.*`): the list's own answer above names each.
-    expect(spelled.filter((id) => id !== "bot:*.*" && !known.has(id))).toEqual([]);
+    expect(spelled.filter((id) => id !== "bot:*.*" && !known.has(placeKey(id)))).toEqual([]);
   });
 
   test("every action of MOSS's tools has a place too", () => {
