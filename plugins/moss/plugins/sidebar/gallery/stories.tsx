@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from "react";
 import { MossMark } from "../client/icons";
 import { Sidebar } from "../client/Sidebar";
-import { MovePage, type MoveStand } from "@waifucave/moss-plugin-sdk/move";
+import { MoveHere, MovePage, type MoveStand } from "@waifucave/moss-plugin-sdk/move";
 import type { SidebarProject, SidebarProps, SidebarRoute } from "../client/types";
 import { ACCOUNT, APPS, BUNDLED_APPS, PROJECTS } from "./fixtures";
 import type { Story } from "./story";
@@ -96,6 +96,13 @@ export const stories: Story[] = [
     height: 480,
     render: () => <div className="story-move"><MovePage title="Garden calendar" to="Studio" stand={stand} {...(id === "whole-chat" ? { chat: { stays: ["home/Laptop/Recipes", "home/Laptop/Documents/Letters"] } } : {})} onPrepare={noop} onGo={noop} onStop={noop} onCopy={noop} onOpen={noop} onClose={noop} /></div>,
   })),
+  {
+    id: "sidebar/move-here",
+    title: "Over a chat's box: another environment runs it, it is off, and it is off with nothing of the chat here",
+    width: 760,
+    height: 160,
+    render: () => <div>{[{}, { off: true, onCopy: noop }, { off: true }].map((o, i) => <MoveHere key={i} from="Laptop" to="Studio" onPress={noop} {...o} />)}</div>,
+  },
   {
     id: "sidebar/code",
     title: "The code sessions",
