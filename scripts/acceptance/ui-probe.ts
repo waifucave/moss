@@ -81,7 +81,7 @@ async function main(): Promise<void> {
   const pkgDir = dirname(req.resolve("electron/package.json"));
   const exe = join(pkgDir, "dist", readFileSync(join(pkgDir, "path.txt"), "utf8").trim());
   const port = 9300 + Math.floor(Math.random() * 500);
-  start("app", exe, [DESKTOP, ...(REAL_WINDOW ? [`--user-data-dir=${join(root, "user-data")}`] : ["--moss-headless", ...(process.env.PROBE_NO_CAPTURE === "1" ? [] : [`--moss-capture=${join(root, "cap.png")}`])]), "--use-mock-keychain", `--remote-debugging-port=${port}`], {
+  start("app", exe, [DESKTOP, ...(REAL_WINDOW ? [...(process.env.PROBE_SCALE === undefined ? [] : [`--force-device-scale-factor=${process.env.PROBE_SCALE}`]), `--user-data-dir=${join(root, "user-data")}`] : ["--moss-headless", ...(process.env.PROBE_NO_CAPTURE === "1" ? [] : [`--moss-capture=${join(root, "cap.png")}`])]), "--use-mock-keychain", `--remote-debugging-port=${port}`], {
     ...env(), MOSS_DAEMON_BIN: stubBin, MOSS_DEV_DEBUG: "1", ...(JSON.parse(process.env.PROBE_APP_ENV ?? "{}") as Record<string, string>),
   });
   let cdp: Cdp | undefined;
