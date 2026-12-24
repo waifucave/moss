@@ -42,6 +42,10 @@ on:
         description: "Only the galleries job (use with stories)"
         type: boolean
         default: false
+      readme_code:
+        description: "Only the README's picture of MOSS Code (assets/readme/), light and dark, drawn on a Mac"
+        type: boolean
+        default: false
       stories:
         description: "Which gallery pictures the galleries job prints: a regex on each picture's path under the gallery folder"
         type: string
@@ -85,7 +89,7 @@ env:
 jobs:
   moss:
     name: pictures · moss ${{ matrix.part }}
-    if: ${{ !inputs.galleries_only && (inputs.systems == '' || inputs.systems == 'mac') }}
+    if: ${{ !inputs.readme_code && !inputs.galleries_only && (inputs.systems == '' || inputs.systems == 'mac') }}
     runs-on: macos-latest
     # Every scene in light and dark at three sizes is more than one run's twenty minutes: three share them.
     strategy:
@@ -323,7 +327,7 @@ jobs:
 
   acceptance:
     name: pictures · ${{ matrix.unit }}
-    if: ${{ !inputs.readme_only && !inputs.galleries_only && inputs.scenes == '' }}
+    if: ${{ !inputs.readme_code && !inputs.readme_only && !inputs.galleries_only && inputs.scenes == '' }}
     runs-on: macos-latest
     timeout-minutes: 45
     strategy:
@@ -389,9 +393,33 @@ jobs:
   # Use the same ten gallery shards as ci.yml. Each (theme, story) pair belongs to exactly one.
   # The first also renders the canvas and base theme. Each leg prints its own selection under
   # galleries-<i>of10. The stories filter only controls which finished pictures are printed.
+  readme-code:
+    name: pictures · the README's MOSS Code
+    if: ${{ inputs.readme_code }}
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Draw it
+        working-directory: plugins/moss/plugins/shell
+        run: |
+          bun gallery/build.ts "$RUNNER_TEMP/site"
+          node node_modules/playwright/cli.js install chromium
+          node gallery/readme.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/readme"
+      - name: Print it
+        if: ${{ !cancelled() }}
+        run: PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/readme" readme-code
+
   galleries:
     name: pictures · galleries (pretend world) ${{ matrix.shard }} of 10
-    if: ${{ !inputs.readme_only && inputs.scenes == '' }}
+    if: ${{ !inputs.readme_code && !inputs.readme_only && inputs.scenes == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     strategy:

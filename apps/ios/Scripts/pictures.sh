@@ -412,6 +412,13 @@ for AP in light dark; do
   shoot $AP moss $MOSS host-add-provider -screen settings -scenario quiet -settingsTab 'keys|provider'
   shoot $AP moss $MOSS host-secret-new -screen settings -scenario quiet -settingsTab 'keys|new'
   shoot $AP moss $MOSS host-secret -screen settings -scenario quiet -settingsTab 'keys|calendar'
+  # The README's three, and the card beside its words (assets/readme/).
+  if [ "$LABEL" = after ]; then
+    shoot $AP moss $MOSS readme-bot -screen conversation -scenario readme -open juniper
+    shoot $AP code $CODE readme-session -screen session -scenario readme -open c2
+    shoot $AP moss $MOSS readme-library -screen conversation -scenario readme -open juniper -settingsTab library
+    shoot $AP moss $MOSS readme-card -screen conversation -scenario readmeCard -open juniper
+  fi
   # The files the library keeps: one that opens, one on an environment that is off, one deleted.
   shoot $AP moss $MOSS files-kept -screen conversation -scenario keptFiles -open alpha
   shoot $AP moss $MOSS files-kept-largest -screen conversation -scenario keptFiles -open alpha -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
