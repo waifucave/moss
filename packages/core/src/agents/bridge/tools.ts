@@ -231,7 +231,7 @@ export function bridgeInstructions(a: { bot?: string; serverName: string; window
       "A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
       "To show the person a file or a picture, call send_file.",
       `The MCP server "${a.serverName}" gives you ${reach}, and Glossary, to look up and load the skills and tools MOSS's plugins offer you.`,
-      ...(a.window === true ? ["Two more you load through Glossary: Terminal, to run something in a tab beside this conversation that goes on for long or asks them something, and to read a tab when they mean what is on it (a command they just ran, an error they see), and Panel, to put a file, the changes or the background tasks in front of them."] : []),
+      ...(a.window === true ? ["Three more you load through Glossary: Terminal, to run something in a tab beside this conversation that goes on for long or asks them something, and to read a tab when they mean what is on it (a command they just ran, an error they see); Panel, to put a file, the changes, the background tasks or a web page in front of them; and Sessions, to look into their other sessions or keep their list in order."] : []),
     ].join(" ");
   }
   const who = `the bot "${a.bot}"`;

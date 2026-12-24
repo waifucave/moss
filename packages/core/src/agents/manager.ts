@@ -39,6 +39,7 @@ import type { DurableSessionHost } from "../sessions/durable-host";
 import { keptContext, windowOf } from "../sessions/context-kept";
 import { HarnessGroup } from "./bridge/group";
 import { PANEL, panelCall, type PanelShow } from "./bridge/panel";
+import { SESSIONS, sessionsCall, type SessionsCall } from "./bridge/sessions";
 import { TERMINAL, terminalCall } from "./bridge/terminal";
 import type { AgentTerminals } from "../computers/agent-terminals";
 import type { TerminalTabs } from "../computers/terminal-tabs";
@@ -180,6 +181,8 @@ export interface AgentManagerOptions {
     /** The site of a page that MOSS or the person keeps closed to web reading (`WebFetch` refuses it too), for a session in `root`. */
     closedSite?(url: string, root: string): string | undefined;
   };
+  /** `Sessions`: one of its calls, done as the person's own (through the one door between their environments). Without it none is offered it. */
+  sessionCalls?(call: SessionsCall, params: Record<string, unknown>): Promise<unknown>;
   terminals?: {
     tabs: Pick<TerminalTabs, "list" | "read">; folder(treePath: string): Promise<string | undefined>;
     /** The tabs an agent opens itself (`computers/agent-terminals.ts`), and a folder of this disk as the tree names it. */
@@ -3178,7 +3181,9 @@ export class AgentManager {
           const mayRead = async (at: string) => (await judged({ served: "Read", input: { file_path: at } })) ?? { allowed: true as const };
           const agentTabs = this.#o.terminals?.agent;
           const folder = this.#o.terminals?.treePath?.(e.rootPath);
-          const r: { text: string; isError: boolean; display?: ToolDisplay } = c.tool === PANEL.name
+          const r: { text: string; isError: boolean; display?: ToolDisplay } = c.tool === SESSIONS.name
+            ? await sessionsCall(c.input, { self: e.id, readOnly: (this.#routineLevelOf(e) ?? this.#levelOf(e)) === "read-only", ask: (call, params) => this.#o.sessionCalls!(call, params) })
+            : c.tool === PANEL.name
             ? await panelCall(c.input, {
               root: e.rootPath, mayRead, show: (what) => this.#o.panel!.show(e.id, what), treePath: (real) => this.#o.panel!.treePath(real),
               look: async (real) => { try { return (await stat(real)).isFile() ? "file" : "folder"; } catch { return "gone"; } },
@@ -3264,11 +3269,11 @@ export class AgentManager {
     return this.#o.tellPerson !== undefined && e.bot === undefined && e.peer === undefined && view !== undefined && this.#o.tellPerson.may(view);
   }
 
-  /** The tools for the window beside the conversation, each loaded when it is needed: for one of the person's coding sessions, here, with its
+  /** The tools for the window beside the conversation and for the person's list of sessions, each loaded when it is needed: for one of the person's coding sessions, here, with its
    *  folder. (A bot has no such window.) */
   #windowTools(e: Entry): readonly BridgeToolDef[] {
     if (e.bot !== undefined || e.peer !== undefined || e.chat === true || projectLead(this.#o.host.get(e.id))) return [];
-    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL])];
+    return [...(this.#o.terminals === undefined ? [] : [TERMINAL]), ...(this.#o.panel === undefined ? [] : [PANEL]), ...(this.#o.sessionCalls === undefined ? [] : [SESSIONS])];
   }
 
   /** What the bridge offers a session now: its own tools, the plugins' tools in its scope as they are this moment, and

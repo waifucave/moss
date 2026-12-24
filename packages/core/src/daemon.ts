@@ -113,7 +113,7 @@ import { grantFiles, pluginGrantMethods, PluginGrants } from "./fence/plugin-gra
 import { closeAllPiecedWrites, dropPluginPiecedWrites, usePiecedRecord } from "./files-pieced/pieced";
 import { dropPluginServers, migrateBrowserPermission, pruneDroppedTools, toolPermissionMethods, toolSettingFor } from "./approvals/tool-permissions";
 import { EngineToolSettings, LoadsForgotten } from "./approvals/tool-settings";
-import { createMossServer, laneMethodHandlers, MossRpcError, type MossHandler, type MossServer } from "./ipc/moss";
+import { createMossServer, laneMethodHandlers, MossRpcError, personMethods, type MossHandler, type MossServer } from "./ipc/moss";
 import { activityMossHandlers } from "./activity/api";
 import { ActivityTracker } from "./activity/derive";
 import { EngineActivityFeed } from "./activity/feed";
@@ -220,6 +220,7 @@ import { getOrCreateSecret, type SecretStore as ContractSecretStore } from "./co
 import { createHash as createDeviceHash } from "node:crypto";
 import { startKeySync, type DeviceLinks } from "./links/node";
 import { OneDoor } from "./links/one-door";
+import { SESSIONS_CALLS } from "./agents/bridge/sessions";
 import { dangerousUrlMatch, SHIPPED_DANGEROUS_DOMAINS } from "./agent/dangerous-domains";
 import { readJsonFile, writeJsonFile } from "./devices/json-file";
 import { lateKeyOrigins, notifyingSecretStore, type KeySync } from "./sync/keys";
@@ -7089,6 +7090,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           botWriteRoots: (conversation, bot, level) => botShellRoots?.(conversation, bot, level) ?? [],
           turnStarted: (id, input, origin) => agentTurnSeen?.(id, input, origin),
           deviceLine: (id, input) => deviceLineTold?.lineFor(id, input),
+          // An agent's `Sessions`: the calls the person's window makes, carried to the environment that keeps the session.
+          sessionCalls: async (method, params) => {
+            const caller = { kind: "user", client: "app" } as const, run = personMethods(mossLaneHandlers)(method);
+            if (!SESSIONS_CALLS.includes(method) || run === undefined) throw new Error("This environment isn't ready yet. Try again in a moment.");
+            return oneDoor.through(method, params, caller, () => run(params, { caller }));
+          },
           // MOSS's list, the project's and the person's additions to it, and the web plugin's own setting: what its WebFetch never reads.
           closedSite: (url, root) => {
             let more: unknown;

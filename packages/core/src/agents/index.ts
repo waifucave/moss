@@ -171,6 +171,8 @@ export interface AgentsOptions {
   terminals?: AgentManagerOptions["terminals"];
   /** What `Panel` reaches the window by (the manager's `panel`). */
   panel?: AgentManagerOptions["panel"];
+  /** What `Sessions` asks the engine for (the manager's `sessionCalls`). */
+  sessionCalls?: AgentManagerOptions["sessionCalls"];
   /** The host's exchange depths, shared with the bots' `SendMessage` (`DurableSessionHost.depths`). */
   depths?: AgentManagerOptions["depths"];
   log?: (line: string) => void;
@@ -269,6 +271,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
     ...(o.deviceLine ? { deviceLine: o.deviceLine } : {}),
     ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
+    ...(o.sessionCalls ? { sessionCalls: o.sessionCalls } : {}),
     ...(o.terminals ? { terminals: o.terminals } : {}),
     ...(o.panel ? { panel: o.panel } : {}),
     ...(o.depths ? { depths: o.depths } : {}),

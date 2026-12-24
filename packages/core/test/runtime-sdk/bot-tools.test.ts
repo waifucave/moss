@@ -207,12 +207,20 @@ test.skipIf(process.platform === "win32")("a coding session finds Terminal and r
   await w.until("the file on the view", async () => (await app!.request("session.get", { id: sessionId })).session?.shows !== undefined);
   expect((await app!.request("session.get", { id: sessionId })).session.shows).toMatchObject({ what: "file", path: "home/Studio/work/plan.md" });
   await w.until("its answer", () => said("show-it-to-me").length === 5);
+  // `Sessions` beside them: its own name in the person's list, and the search that finds what was said here.
+  const sessions = name.replace("Terminal", "Sessions");
+  w.api.answer("tidy-up", { call: "Glossary", input: { load: "Sessions" } }, { call: sessions, input: { do: "rename", session: "this", title: "Two and forty" } }, { call: sessions, input: { do: "read", session: sessionId } }, { call: sessions, input: { do: "list" } });
+  await w.ask(sessionId, "tidy-up");
+  await w.until("the list", () => said("tidy-up").length === 9);
+  expect((await app!.request("session.get", { id: sessionId })).session.title).toBe("Two and forty");
+  expect(said("tidy-up")[7]).toContain("show-it-to-me");
+  expect(said("tidy-up")[8]).toContain('title "Two and forty"');
   // Closed by the person: no longer there for the agent.
   await app!.request("terminal.close", { terminalId });
   w.api.answer("and-now", { call: name, input: { do: "list" } });
   await w.ask(sessionId, "and-now");
-  await w.until("the second list", () => said("and-now").length === 6);
-  expect(w.results("and-now")[5]).toContain("No terminal tab is open");
+  await w.until("the second list", () => said("and-now").length === 10);
+  expect(w.results("and-now")[9]).toContain("No terminal tab is open");
 });
 
 test.skipIf(process.platform === "win32")("a coding session's agent opens a terminal: the person answers its program there, and it reads what came out; outside the sandbox by the session's level", async () => {
