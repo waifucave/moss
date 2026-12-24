@@ -133,7 +133,8 @@ export async function agentTerminalStep(ctx: ExampleCtx): Promise<string> {
       if (await signed()) since++;
     }
     if ((await wrote()) !== before + letters) fail(`the box has ${JSON.stringify((await wrote()).slice(-80))}, not ${JSON.stringify(before)} and the ${letters.length} letters after it`);
-    if (!(await screen()).includes("painted it green") || (await seen("document.querySelector('[data-panel-tab] [aria-selected=true]')?.textContent.includes('Colour')")).length === 0) fail("the page took the place of the terminal the person looked at");
+    // (In a narrow window the row draws a tab as its icon: its name is then the button's label.)
+    if (!(await screen()).includes("painted it green") || (await seen("(() => { const t = document.querySelector('[data-panel-tab] [aria-selected=true]'); return t !== null && (t.getAttribute('aria-label') ?? t.textContent).includes('Colour'); })()")).length === 0) fail("the page took the place of the terminal the person looked at");
     await picture(ctx, "agent-page-beside");
     await press("the page's tab", "[data-panel-tab]:has(.cl-panel-tabs__news) [role=tab]");
     const address = async () => (await seen("document.querySelector('.cl-browser__address')?.value ?? ''")).map((x) => x.says).join(" | ");
