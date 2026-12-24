@@ -77,6 +77,11 @@ jobs:
           pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
           [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js" || node "$pkg/install.js"
           test -f "$pkg/path.txt"
+      - name: Build MOSS (a test build)
+        if: ${{ inputs.only != 'page' }}
+        timeout-minutes: 10
+        working-directory: apps/moss
+        run: bun run scripts/build.ts --test-build
       - name: The sessions of another environment and their cards in the window
         if: ${{ inputs.only != 'page' }}
         timeout-minutes: 15

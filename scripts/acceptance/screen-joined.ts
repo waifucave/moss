@@ -16,7 +16,7 @@
 // panel on Alpha, which finds the server, opens its page in Beta's browser and shows its live picture; a press and typing in the picture reach the page itself.
 // With --sessions they carry sessions: one begun on Beta stands in the list of MOSS Code's window on Alpha, its conversation comes when it is opened, a message
 // typed there is answered on Beta, and the cards of its steps are shown in that window: pressed there the step runs on Beta, answered on Beta they go, and with
-// Beta away the card says so.
+// Beta away the card says so. Before that, a bot: it runs on the main environment of the two, and its card is shown and pressed in MOSS's window on the other one.
 // With --relay the two links have only the product's default relay between them (a few megabytes go through it): the smaller video.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -31,6 +31,7 @@ import { MOSS_PROTOCOL_VERSION } from "../../packages/protocol/src/index";
 import { Cdp } from "./cdp";
 import { hello, type MossClient } from "./client";
 import { startFakeAnthropic } from "./fake-anthropic";
+import { MossWindow } from "./moss-step";
 import { sessionRowSelector } from "./ui-steps";
 
 if (process.env.GITHUB_ACTIONS !== "true" || process.env.RUNNER_ENVIRONMENT !== "github-hosted") {
@@ -278,6 +279,49 @@ async function signIn(e: Engine): Promise<void> {
   await e.app.request("plugin.auth.signIn", { id: "moss/model-anthropic", index: auth.auth.find((a) => a.method === "api-key")!.index, key: dummyKey });
 }
 
+/** A bot's card in MOSS's window on the environment that doesn't run the bots (`--sessions`). */
+async function botCardRows(both: Engine[]): Promise<void> {
+  const leads = async (e: Engine): Promise<string | undefined> => (await e.app.request<{ lease: { heldBy?: { kind: string } | null } }>("main.get", {})).lease.heldBy?.kind;
+  const [main, other] = await until("one of the two to run the bots, and the other to know it", 90_000, async () => {
+    const kinds = await Promise.all(both.map(leads)), at = kinds.indexOf("self");
+    return at >= 0 && kinds[1 - at] === "computer" ? [both[at]!, both[1 - at]!] as const : undefined;
+  });
+  row("bots_run_on", main.name);
+  await signIn(main);
+  await main.app.request("computer.setLevel", { name: main.name, level: "ask" });
+  type Bot = { id: string; mainSession: string };
+  const bots = async (e: Engine): Promise<Bot[]> => (await e.app.request<{ bots: Bot[] }>("bot.records", {})).bots;
+  const bot = await until("a bot on both", 90_000, async () => { const there = await bots(other); return (await bots(main)).find((b) => there.some((t) => t.id === b.id)); });
+  await main.app.request("bot.edit", { id: bot.id, patch: { model: "anthropic/claude-opus-5-5" } });
+
+  const mossDir = join(REPO, "apps", "moss"), pkgDir = dirname(createRequire(join(mossDir, "package.json")).resolve("electron/package.json"));
+  const front = join(root, "moss-front");
+  writeFileSync(front, "front");
+  const port = 9900 + Math.floor(Math.random() * 90);
+  start("moss", join(pkgDir, "dist", readFileSync(join(pkgDir, "path.txt"), "utf8").trim()), [mossDir, "--mute-audio", "--moss-headless", `--remote-debugging-port=${port}`], {
+    ...other.env, MOSS_USER_DATA: join(root, "moss-user-data"), MOSS_TEST_DEBUG: "1", MOSS_TEST_ANSWER_KEY: join(root, "moss-answer-key"), MOSS_TEST_MAIN_FRONT_FILE: front,
+  });
+  const window = await until("MOSS's devtools", 90_000, () => Cdp.connect(port).catch(() => undefined), 500);
+  try {
+    const why = (e: unknown): string => (e instanceof Error ? e.message : String(e)).slice(0, 600);
+    const w = new MossWindow({ until, fail: (d) => { throw new Error(d); }, readLog: (p) => { try { return readFileSync(p, "utf8"); } catch { return ""; } }, why, logs }, window, join(logs, "moss.log"));
+    await w.waitFor("the bot's row in MOSS's list", `!!document.querySelector(${J(`[data-bot-row="${bot.id}"]`)})`, 90_000);
+    await w.click(`[data-bot-row=${J(bot.id)}]`);
+    await other.app.request("session.send", { id: bot.mainSession, message: { text: `ACCEPTANCE-CALLS ${J([{ tool: "Bash", input: { command: "touch from-the-bot.txt", description: "Create a file" } }])}`, clientMessageId: randomBytes(8).toString("hex") } }, 30_000);
+    const cards = async (e: Engine): Promise<(Card & { bot?: string })[]> => (await e.app.request<{ cards: (Card & { bot?: string })[] }>("card.list")).cards.filter((c) => c.bot === bot.id);
+    const card = await until("the bot's card where it runs", 90_000, async () => (await cards(main))[0]);
+    check("a_bots_card_is_on_the_other_environment_too", await until("the card there", 30_000, async () => (await cards(other)).some((c) => c.id === card.id)).then(() => true, () => false));
+    check("pressed_in_its_window_there", await w.pressApprove(card.id).then((said) => said === "accepted", (e) => { row("moss_press", why(e)); return false; }));
+    check("the_bots_card_is_closed_on_both", await until("no card of the bot left", 30_000, async () => (await cards(main)).concat(await cards(other)).every((c) => c.id !== card.id)).then(() => true, () => false));
+    const ran = async (): Promise<boolean> => J(await main.app.request("session.history", { id: bot.mainSession, limit: 50 })).includes("ACCEPTANCE-DONE");
+    check("and_the_bot_went_on_where_it_runs", await until("the bot's turn done", 60_000, ran).then(() => true, () => false));
+  } catch (e) {
+    row("moss_window", (await window.documents().then((d) => d.map((x) => `${x.url.slice(0, 50)}: ${x.text.replace(/\s+/g, " ").slice(0, 500)}`).join("\n"), () => "(unread)")).slice(0, 3000));
+    for (const l of logOf("moss").split("\n").slice(-15)) row("log_moss", l.slice(0, 300));
+    throw e;
+  } finally { window.close(); }
+}
+
 /** Beta's sessions and their cards in the window on Alpha (`--sessions`). */
 async function sessionRows(alpha: Engine, beta: Engine): Promise<void> {
   await signIn(beta);
@@ -461,7 +505,10 @@ async function main(): Promise<void> {
   row("engines_up", true);
   await pair(alpha, beta);
   check("paired_over_two_link_sidecars", true);
-  if (PAGE || SESSIONS) { try { return await (PAGE ? pageRows : sessionRows)(alpha, beta); } finally { fake.close(); } }
+  if (PAGE || SESSIONS) { try { if (PAGE) return await pageRows(alpha, beta);
+    // (Each says its own red: the second runs all the same.)
+    await botCardRows([alpha, beta]).catch((e: unknown) => { failed++; row("bots_error", e instanceof Error ? e.message : String(e)); });
+    return await sessionRows(alpha, beta); } finally { fake.close(); } }
   const listed = await alpha.app.request<{ displays: { id: number; width: number; height: number; scale: number; main: boolean }[]; reason?: string; os?: string }>("screen.remote.displays", { computer: "Beta" });
   const display = listed.displays.find((d) => d.main) ?? listed.displays[0];
   check("beta_lists_a_display", display !== undefined, listed.reason ?? `${listed.os} ${display?.width}x${display?.height}@${display?.scale}`);
