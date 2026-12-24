@@ -1215,7 +1215,7 @@ public actor FakeEngineClient: EngineClient {
         let from = min(Int(offset), data.count), to = min(from + pieceSize, data.count)
         return FilePiece(size: said ?? Int64(data.count), bytes: data.subdata(in: from..<to), next: to < data.count ? Int64(to) : nil)
     }
-    public var libraryItems = SampleData.libraryItems
+    public var libraryItems = SampleData.libraryShown
     public private(set) var removed: [[String]] = []
     /// The next so many answers come before the list was made: nothing in them, and it is still looked for.
     private var libraryLooks = 0

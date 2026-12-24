@@ -2,7 +2,8 @@
 // session, side threads included, counted once even across a restart, and read back through `usage.rows` and
 // `usage.summary`.
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { ERR, USAGE_METHODS, UsageRow } from "@waifucave/moss-protocol";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import type { SessionRecord } from "../../contracts/session-host";
@@ -214,5 +215,37 @@ describe("MOSS's usage", () => {
     expect(() => ledger.add([{ ...row, dedupe: "s:3", costUsd: Number.NaN }])).toThrow();
     expect(ledger.totals().rows).toBe(1);
     ledger.close();
+  });
+
+  test("a turn is added without waiting for the drive, which gets it right after; one a power cut took is counted again from its log, once", async () => {
+    const home = tempDir();
+    const b = await twoBots(home, new FakeClock());
+    const { ledger, counter } = counterFor(b);
+    const say = async (text: string) => {
+      await b.host.sendUser("b_alpha", user(text));
+      await flush();
+      b.drivers.for("b_alpha").end({ text: "ok", usage: { inputTokens: 100, outputTokens: 10 } });
+      await flush();
+    };
+    const path = mossUsageDbPath(home);
+    const keep = (to: string) => { for (const x of ["", "-wal"]) copyFileSync(`${path}${x}`, `${to}${x}`); return to; };
+    await say("one");
+    await b.host.settled("b_alpha");
+    await ledger.flushed();
+    const before = keep(join(tempDir(), "before.db"));
+    await say("two");
+    await b.host.settled("b_alpha");
+    await ledger.flushed();
+    const after = keep(join(tempDir(), "after.db"));
+    const read = async (db: string) => {
+      const l = new UsageLedger({ path: db, computer: "Studio" });
+      const had = l.totals().rows, c = new MossUsageCounter({ ledger: l, host: b.host });
+      await c.start();
+      try { return [had, l.totals().rows, l.totals().inputTokens]; } finally { c.stop(); l.close(); }
+    };
+    expect([await read(after), await read(before)]).toEqual([[2, 2, 200], [1, 2, 200]]);
+    counter.stop();
+    ledger.close();
+    await b.host.close();
   });
 });

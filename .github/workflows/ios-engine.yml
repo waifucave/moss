@@ -4,8 +4,11 @@ name: iOS apps on the real engine
 # each run a test hosted in the app (so its Keychain is real) that pairs with an engine started on this runner from source
 # (apps/ios/EngineTests/harness/engine.ts: temp home, the real link sidecar on loopback, fake brains for the bots and a
 # coding session), sends and hears replies, answers cards from the card on screen, survives the engine restarting and
-# unpairs. A gate: a failing step fails the job (later steps still run, so every result is read). A job for each app, side by side: MOSS's has the
-# uninstall and the timing of the way back, MOSS Code's the packages' own rows and the Release builds.
+# unpairs. A gate: `ios-engine` is the run's one verdict.
+#
+# In parts since 2026-12-24 (two jobs of about 55 minutes, each of which built the core and the link for itself): the core's three slices, the link and
+# the client's tests start at once; the apps are built once, beside the binding's rows and the Release builds; then each hosted part has a Mac and an
+# engine of its own. At most five Macs at a time. What is built once is handed on as this run's artifacts.
 on:
   push:
     # The integration branch (lane-int/moss) runs this twice a day from nightly-lane-int.yml (workflow_dispatch); a push to it does not start it.
@@ -26,19 +29,23 @@ env:
   CARGO_TERM_COLOR: never
 
 jobs:
-  engine:
-    name: ${{ matrix.app }} · real engine · simulator
+  core:
+    name: the core · ${{ matrix.slice }}
     runs-on: xcode-27
-    timeout-minutes: 75
+    timeout-minutes: 30
     strategy:
-      fail-fast: false
       matrix:
-        app: [MOSS, MOSSCode]
+        include:
+          - { slice: ios, target: aarch64-apple-ios }
+          - { slice: ios-sim, target: aarch64-apple-ios-sim }
+          - { slice: mac, target: "" }
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - &checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - name: Use the image's default Xcode (27.x) and pick the simulator
+      - &xcode
+        name: Use the image's default Xcode (27.x) and pick the simulator
         run: |
           echo "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer" >> "$GITHUB_ENV"
           export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
@@ -46,134 +53,135 @@ jobs:
           xcodebuild -version
           SIM="$(apps/ios/Scripts/pick-sim.sh "iPhone 17")"
           echo "SIM=$SIM" >> "$GITHUB_ENV"
-      # The Swift-only client first: a Swift error fails here in minutes, before any Rust is built.
-      - name: Runner load (client tests)
-        if: matrix.app == 'MOSSCode'
-        run: apps/ios/Scripts/runner-load.sh
-      - name: The engine client's own tests (no core)
-        if: matrix.app == 'MOSSCode'
-        working-directory: apps/ios/Packages/MossEngineClient
-        run: xcodebuild test -scheme MossEngineClient -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd-client" CODE_SIGNING_ALLOWED=NO -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation 2>&1 | tail -60 ; exit ${PIPESTATUS[0]}
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: |
-            native/link -> target
-            native/phone-core -> target
-      - name: Build the core's XCFramework and its Swift bindings (as phone-core.yml)
+          workspaces: native/phone-core -> target
+          key: ${{ matrix.slice }}
+      - name: Build this slice (as phone-core.yml)
+        if: matrix.target != ''
+        working-directory: native/phone-core
         run: |
-          cd native/phone-core
-          for t in aarch64-apple-ios aarch64-apple-ios-sim; do cargo build --release --locked --lib --target $t; done
+          cargo build --release --locked --lib --target ${{ matrix.target }}
+          mkdir "$RUNNER_TEMP/slice" && cp target/${{ matrix.target }}/release/libmoss_phone_core.a "$RUNNER_TEMP/slice/"
+      - name: Build the Mac's slice and the Swift bindings (as phone-core.yml)
+        if: matrix.slice == 'mac'
+        working-directory: native/phone-core
+        run: |
+          mkdir "$RUNNER_TEMP/slice"
           cargo build --release --locked --lib
-          cargo run --release --locked --features bindgen --bin uniffi-bindgen -- generate --library target/release/libmoss_phone_core.dylib --language swift --out-dir "$RUNNER_TEMP/swift"
-          mkdir -p "$RUNNER_TEMP/headers"
-          cp "$RUNNER_TEMP/swift/MossPhoneCoreFFI.h" "$RUNNER_TEMP/headers/"
-          cp "$RUNNER_TEMP/swift/MossPhoneCoreFFI.modulemap" "$RUNNER_TEMP/headers/module.modulemap"
-          mkdir -p apple/Sources/MossPhoneCore
-          cp "$RUNNER_TEMP/swift/MossPhoneCore.swift" apple/Sources/MossPhoneCore/
-          xcodebuild -create-xcframework \
-            -library target/aarch64-apple-ios/release/libmoss_phone_core.a -headers "$RUNNER_TEMP/headers" \
-            -library target/aarch64-apple-ios-sim/release/libmoss_phone_core.a -headers "$RUNNER_TEMP/headers" \
-            -library target/release/libmoss_phone_core.a -headers "$RUNNER_TEMP/headers" \
-            -output apple/MossPhoneCoreFFI.xcframework
-      - name: The binding's own rows (the core's records as the screens' model)
-        if: matrix.app == 'MOSSCode'
-        working-directory: apps/ios/Packages/MossEngineCore
-        run: xcodebuild test -scheme MossEngineCore -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd-binding" CODE_SIGNING_ALLOWED=NO -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation 2>&1 | grep -E "Test Case|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-300 ; exit ${PIPESTATUS[0]}
+          cargo run --release --locked --features bindgen --bin uniffi-bindgen -- generate --library target/release/libmoss_phone_core.dylib --language swift --out-dir "$RUNNER_TEMP/slice"
+          cp target/release/libmoss_phone_core.a "$RUNNER_TEMP/slice/"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: core-${{ matrix.slice }}
+          path: ${{ runner.temp }}/slice
+          retention-days: 3
+          if-no-files-found: error
+
+  link:
+    name: moss-link
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *xcode
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/link -> target
       - name: Build moss-link
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
-      - name: Install dependencies
-        shell: bash
-        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Generate the real project and build the app with its tests
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: moss-link
+          path: native/link/target/release/moss-link
+          retention-days: 3
+          if-no-files-found: error
+
+  # The Swift-only client needs no Rust: a Swift error shows here in minutes.
+  client:
+    name: the engine client's own tests
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *xcode
+      - &load
+        name: Runner load
+        run: apps/ios/Scripts/runner-load.sh
+      - name: The engine client's own tests (no core)
+        working-directory: apps/ios/Packages/MossEngineClient
+        run: xcodebuild test -scheme MossEngineClient -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd-client" CODE_SIGNING_ALLOWED=NO -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation 2>&1 | tail -60 ; exit ${PIPESTATUS[0]}
+
+  binding:
+    name: the binding's own rows
+    needs: core
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *xcode
+      - &slices
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: core-*
+          path: ${{ runner.temp }}/slices
+      - &xcframework
+        name: The core's XCFramework and its Swift bindings
+        run: apps/ios/Scripts/core-xcframework.sh "$RUNNER_TEMP/slices"
+      - name: The binding's own rows (the core's records as the screens' model)
+        working-directory: apps/ios/Packages/MossEngineCore
+        run: xcodebuild test -scheme MossEngineCore -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd-binding" CODE_SIGNING_ALLOWED=NO -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation 2>&1 | grep -E "Test Case|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-300 ; exit ${PIPESTATUS[0]}
+
+  apps:
+    name: build both apps and their engine tests
+    needs: core
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - *checkout
+      - *xcode
+      - *slices
+      - *xcframework
+      - name: Generate the real project and build both apps with their tests
         working-directory: apps/ios
         run: |
-          # xcodegen at a fixed release, checked against the release asset's own SHA-256 (GitHub's digest for it).
-          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.47.0/xcodegen.zip
-          echo "6ef12a3ef5327c2c713397f46d9160550f8b1cdc5c925cd884d65c77c9f696cd  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
-          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
-          export PATH="$RUNNER_TEMP/xcodegen/xcodegen/bin:$PATH"
-          xcodegen generate --spec project-real.yml
-          # The apps resolve the shared package's dependencies (OpenUI, swift-syntax) as it pins them.
-          mkdir -p MOSSPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
-          cp Packages/MossPhoneKit/Package.resolved MOSSPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
-          for s in ${{ matrix.app }}EngineTests; do
+          Scripts/real-project.sh project-real.yml
+          for s in MOSSEngineTests MOSSCodeEngineTests; do
             xcodebuild build-for-testing -project MOSSPhone.xcodeproj -scheme $s -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation 2>&1 | grep -E "error:|warning: .*Moss(Engine|PhoneCore)|BUILD (SUCCEEDED|FAILED)|TEST BUILD" | head -80
             test ${PIPESTATUS[0]} -eq 0
           done
-      - name: Start the engine
-        env:
-          MOSS_LINK_BIN: ${{ github.workspace }}/native/link/target/release/moss-link
-        run: |
-          nohup bun --preload ./packages/core/test/preload.ts apps/ios/EngineTests/harness/engine.ts --control-port 8790 --bind 127.0.0.1:47811 > "$RUNNER_TEMP/engine.log" 2>&1 &
-          for i in $(seq 1 120); do grep -q "engine ready" "$RUNNER_TEMP/engine.log" && break; sleep 1; done
-          cat "$RUNNER_TEMP/engine.log"
-          grep -q "engine ready" "$RUNNER_TEMP/engine.log"
-      # A second engine for the keep-alive timing through a relay (KeepAliveTimingTests): n0's public relays, and a link with no IP
-      # transport (the link's own test switch, MOSS_LINK_TEST_NO_IP, set by this wrapper since the engine passes the link no
-      # environment), so the relay is its only path. Control on 8791.
-      - name: Start the relay engine (keep-alive timing)
-        if: matrix.app == 'MOSS'
-        env:
-          LINK: ${{ github.workspace }}/native/link/target/release/moss-link
-        run: |
-          printf '#!/bin/sh\nMOSS_LINK_TEST_NO_IP=1 exec "%s" "$@"\n' "$LINK" > "$RUNNER_TEMP/moss-link-relay-only"
-          chmod +x "$RUNNER_TEMP/moss-link-relay-only"
-          MOSS_LINK_BIN="$RUNNER_TEMP/moss-link-relay-only" nohup bun --preload ./packages/core/test/preload.ts apps/ios/EngineTests/harness/engine.ts --relay default --control-port 8791 --bind 127.0.0.1:47812 > "$RUNNER_TEMP/engine-relay.log" 2>&1 &
-          for i in $(seq 1 120); do grep -q "engine ready" "$RUNNER_TEMP/engine-relay.log" && break; sleep 1; done
-          cat "$RUNNER_TEMP/engine-relay.log"
-          grep -q "engine ready" "$RUNNER_TEMP/engine-relay.log"
-      - name: Runner load (hosted test)
-        run: apps/ios/Scripts/runner-load.sh
-      - name: MOSS on the real engine (hosted test)
-        if: matrix.app == 'MOSS'
-        working-directory: apps/ios
-        env:
-          TEST_RUNNER_MOSS_IW_ENGINE: "1"
-        run: |
-          xcodebuild test-without-building -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -project MOSSPhone.xcodeproj -scheme MOSSEngineTests -skip-testing:MOSSEngineTests/InstalledAgainTests -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/moss.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW |VISUAL " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0
-      # The app is really taken off the simulator between the two rows; its Keychain items stay, as on a phone.
-      - name: MOSS taken off the phone and installed again (hosted test)
-        if: always() && matrix.app == 'MOSS'
-        working-directory: apps/ios
-        env:
-          TEST_RUNNER_MOSS_IW_ENGINE: "1"
-        run: |
-          row() { xcodebuild test-without-building -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -project MOSSPhone.xcodeproj -scheme MOSSEngineTests -only-testing:"MOSSEngineTests/InstalledAgainTests/$1" -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/$2.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0; }
-          row testAPhoneIsPaired again1
-          # (The simulator's own service may break off between two runs: wait for it, and ask it again. The rows themselves run once.)
-          for i in 1 2 3; do
-            xcrun simctl bootstatus "$SIM" -b
-            xcrun simctl uninstall "$SIM" com.waifucave.moss.ios && break
-            sleep 10
-          done
-          ! xcrun simctl get_app_container "$SIM" com.waifucave.moss.ios > /dev/null 2>&1
-          row testInstalledAgainItIsTheSameDevice again2
-      - name: MOSS Code on the real engine (hosted test)
-        if: matrix.app == 'MOSSCode'
-        working-directory: apps/ios
-        env:
-          TEST_RUNNER_MOSS_IW_ENGINE: "1"
-        run: |
-          xcodebuild test-without-building -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -project MOSSPhone.xcodeproj -scheme MOSSCodeEngineTests -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/code.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW |VISUAL " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0
-      - name: No test was skipped
-        if: always()
-        run: |
-          for r in ${{ matrix.app == 'MOSS' && 'moss again1 again2' || 'code' }}; do
-            [ -d "$RUNNER_TEMP/$r.xcresult" ] || { echo "no result for $r"; exit 1; }
-            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/$r.xcresult" | tee "$RUNNER_TEMP/$r.json"
-            python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(sys.argv[1], "passed", s.get("passedTests"), "failed", s.get("failedTests"), "skipped", s.get("skippedTests")); sys.exit(1 if s.get("skippedTests",0) or s.get("failedTests",0) or not s.get("passedTests") else 0)' "$RUNNER_TEMP/$r.json"
-          done
+          cd "$RUNNER_TEMP/dd/Build/Products"
+          ls -1
+          tar -czf "$RUNNER_TEMP/built.tgz" --exclude='*.swiftmodule' --exclude='*.o' --exclude='*.dSYM' ./*.xctestrun Debug-iphonesimulator
+          ls -lh "$RUNNER_TEMP/built.tgz"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: built-for-testing
+          path: ${{ runner.temp }}/built.tgz
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+  release:
+    name: the Release builds
+    needs: core
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - *checkout
+      - *xcode
+      - *slices
+      - *xcframework
+      - name: Generate the real project
+        run: apps/ios/Scripts/real-project.sh project-real.yml
       - name: The Release builds a person runs carry no fake, sample data or launch-argument door
-        if: always() && matrix.app == 'MOSSCode'
         working-directory: apps/ios
         run: |
           FOUND=0
@@ -192,23 +200,141 @@ jobs:
           [ "$FOUND" = 0 ] && echo "both Release builds run on the real client only"
           exit $FOUND
       - name: Both regular Release apps keep their original signing requirements
-        if: always() && matrix.app == 'MOSSCode'
+        if: always()
         working-directory: apps/ios
         run: |
           python3 Scripts/check-push-products.py off "$RUNNER_TEMP/dd-rel/Build/Products/Release-iphonesimulator"
+
+  push:
+    name: the opt-in Release builds
+    needs: core
+    runs-on: xcode-27
+    timeout-minutes: 40
+    steps:
+      - *checkout
+      - *xcode
+      - *slices
+      - *xcframework
+      - name: Generate the opt-in project
+        run: apps/ios/Scripts/real-project.sh project-real-push.yml
       - name: Both opt-in Release apps embed their APNs extension and share its keychain group
-        if: always() && matrix.app == 'MOSSCode'
         working-directory: apps/ios
         run: |
-          "$RUNNER_TEMP/xcodegen/xcodegen/bin/xcodegen" generate --spec project-real-push.yml
-          mkdir -p MOSSPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
-          cp Packages/MossPhoneKit/Package.resolved MOSSPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
           # Separate products prevent an extension left by one build from satisfying the other.
           for S in MOSS MOSSCode; do
             xcodebuild -project MOSSPhone.xcodeproj -scheme "$S" -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-push-rel" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation ARCHS=arm64 build 2>&1 | grep -E "error:|Undefined symbol|ld: |BUILD (SUCCEEDED|FAILED)"
             test ${PIPESTATUS[0]} -eq 0
           done
           python3 Scripts/check-push-products.py on "$RUNNER_TEMP/dd-push-rel/Build/Products/Release-iphonesimulator"
+
+  # Each part on a Mac, a simulator and an engine of its own.
+  hosted:
+    name: ${{ matrix.name }} · real engine · simulator
+    needs: [apps, link]
+    runs-on: xcode-27
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: moss, name: MOSS, results: moss }
+          - { part: timing, name: "MOSS, the way back", results: timing }
+          - { part: again, name: "MOSS, installed again", results: again1 again2 }
+          - { part: code, name: MOSS Code, results: code }
+    steps:
+      - *checkout
+      - *xcode
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: moss-link
+          path: native/link/target/release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: built-for-testing
+          path: ${{ runner.temp }}
+      - name: The built apps and their tests
+        run: |
+          chmod +x native/link/target/release/moss-link
+          mkdir "$RUNNER_TEMP/built"
+          tar -xzf "$RUNNER_TEMP/built.tgz" -C "$RUNNER_TEMP/built"
+          ls -1 "$RUNNER_TEMP/built"
+      # (Its start takes most of the runner: over before the engine and its app talk to each other.)
+      - name: Start the simulator
+        run: xcrun simctl bootstatus "$SIM" -b | tail -1
+      - name: Start the engine
+        env:
+          MOSS_LINK_BIN: ${{ github.workspace }}/native/link/target/release/moss-link
+        run: |
+          nohup bun --preload ./packages/core/test/preload.ts apps/ios/EngineTests/harness/engine.ts --control-port 8790 --bind 127.0.0.1:47811 > "$RUNNER_TEMP/engine.log" 2>&1 &
+          for i in $(seq 1 120); do grep -q "engine ready" "$RUNNER_TEMP/engine.log" && break; sleep 1; done
+          cat "$RUNNER_TEMP/engine.log"
+          grep -q "engine ready" "$RUNNER_TEMP/engine.log"
+      # A second engine for the keep-alive timing through a relay (KeepAliveTimingTests): n0's public relays, and a link with no IP
+      # transport (the link's own test switch, MOSS_LINK_TEST_NO_IP, set by this wrapper since the engine passes the link no
+      # environment), so the relay is its only path. Control on 8791.
+      - name: Start the relay engine (keep-alive timing)
+        if: matrix.part == 'timing'
+        env:
+          LINK: ${{ github.workspace }}/native/link/target/release/moss-link
+        run: |
+          printf '#!/bin/sh\nMOSS_LINK_TEST_NO_IP=1 exec "%s" "$@"\n' "$LINK" > "$RUNNER_TEMP/moss-link-relay-only"
+          chmod +x "$RUNNER_TEMP/moss-link-relay-only"
+          MOSS_LINK_BIN="$RUNNER_TEMP/moss-link-relay-only" nohup bun --preload ./packages/core/test/preload.ts apps/ios/EngineTests/harness/engine.ts --relay default --control-port 8791 --bind 127.0.0.1:47812 > "$RUNNER_TEMP/engine-relay.log" 2>&1 &
+          for i in $(seq 1 120); do grep -q "engine ready" "$RUNNER_TEMP/engine-relay.log" && break; sleep 1; done
+          cat "$RUNNER_TEMP/engine-relay.log"
+          grep -q "engine ready" "$RUNNER_TEMP/engine-relay.log"
+      - *load
+      # Every class but the two that have a Mac of their own: one that is added runs here.
+      - name: MOSS on the real engine (hosted test)
+        if: matrix.part == 'moss'
+        env:
+          TEST_RUNNER_MOSS_IW_ENGINE: "1"
+        run: |
+          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSEngineTests_*.xctestrun)" -skip-testing:MOSSEngineTests/InstalledAgainTests -skip-testing:MOSSEngineTests/KeepAliveTimingTests -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/moss.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW |VISUAL " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0
+      - name: The way back to a live link, timed (hosted test)
+        if: matrix.part == 'timing'
+        env:
+          TEST_RUNNER_MOSS_IW_ENGINE: "1"
+        run: |
+          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSEngineTests_*.xctestrun)" -only-testing:MOSSEngineTests/KeepAliveTimingTests -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/timing.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW |VISUAL " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0
+      # The app is really taken off the simulator between the two rows; its Keychain items stay, as on a phone.
+      - name: MOSS taken off the phone and installed again (hosted test)
+        if: matrix.part == 'again'
+        env:
+          TEST_RUNNER_MOSS_IW_ENGINE: "1"
+        run: |
+          row() { xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSEngineTests_*.xctestrun)" -only-testing:"MOSSEngineTests/InstalledAgainTests/$1" -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/$2.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0; }
+          row testAPhoneIsPaired again1
+          # (The simulator's own service may break off between two runs: wait for it, and ask it again. The rows themselves run once.)
+          for i in 1 2 3; do
+            xcrun simctl bootstatus "$SIM" -b
+            xcrun simctl uninstall "$SIM" com.waifucave.moss.ios && break
+            sleep 10
+          done
+          ! xcrun simctl get_app_container "$SIM" com.waifucave.moss.ios > /dev/null 2>&1
+          row testInstalledAgainItIsTheSameDevice again2
+      - name: MOSS Code on the real engine (hosted test)
+        if: matrix.part == 'code'
+        env:
+          TEST_RUNNER_MOSS_IW_ENGINE: "1"
+        run: |
+          xcodebuild test-without-building -xctestrun "$(ls "$RUNNER_TEMP"/built/MOSSCodeEngineTests_*.xctestrun)" -destination "id=$SIM" -resultBundlePath "$RUNNER_TEMP/code.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW |VISUAL " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0
+      - name: No test was skipped
+        if: always()
+        run: |
+          for r in ${{ matrix.results }}; do
+            [ -d "$RUNNER_TEMP/$r.xcresult" ] || { echo "no result for $r"; exit 1; }
+            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/$r.xcresult" | tee "$RUNNER_TEMP/$r.json"
+            python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); print(sys.argv[1], "passed", s.get("passedTests"), "failed", s.get("failedTests"), "skipped", s.get("skippedTests")); sys.exit(1 if s.get("skippedTests",0) or s.get("failedTests",0) or not s.get("passedTests") else 0)' "$RUNNER_TEMP/$r.json"
+          done
       - name: Logs
         if: always()
         run: |
@@ -216,3 +342,17 @@ jobs:
           grep -h "SLOW PING\|has not answered app.ping\|didn't answer app.ping" "$RUNNER_TEMP"/engine*.log | sed 's/^/::warning::/' || true
           echo "--- engine"; cat "$RUNNER_TEMP/engine.log" || true
           echo "--- relay engine"; cat "$RUNNER_TEMP/engine-relay.log" 2>/dev/null || true
+
+  # The run's one verdict: every part ran and passed.
+  ios-engine:
+    needs: [core, link, client, binding, apps, release, push, hosted]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.value.result)\t\(.key)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")' > /dev/null
