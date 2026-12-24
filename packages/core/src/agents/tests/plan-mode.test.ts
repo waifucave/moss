@@ -6,8 +6,11 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Options, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
-import { PLAN_KEEP, PLAN_QUESTION, PLAN_START } from "@waifucave/moss-protocol";
+import { PLAN_KEEP, PLAN_QUESTION, PLAN_START, SESSIONS_METHODS as M, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
+import type { z } from "zod";
 import { botQuestions, type BotQuestions } from "../../bots/questions";
+import { sessionsMethods } from "../../bots/rpc";
+import { composerOffersMethods } from "../../sessions/composer-offers";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
 import { testProviderNameFor } from "../../runtime-sdk/provider-selection";
 import { DurableSessionHost } from "../../sessions/durable-host";
@@ -39,6 +42,61 @@ const MODES = ["default", "plan"];
 const PLAN = "1. Make the file.\n2. Test it.";
 const present = { tool: { kind: "switch_mode", title: "Ready to code?", rawInput: { plan: PLAN }, ask: true } } as const;
 const edit = { tool: { kind: "edit", title: "Write new.txt", paths: ["new.txt"], ask: true } };
+
+/** The session methods as a paired phone calls them. */
+function phoneOf(t: ReturnType<typeof make>) {
+  const phone: Caller = { kind: "user", client: "ios", device: "phone00000000000000" };
+  const { manager, clock, mossHome } = t.w;
+  const methods = {
+    ...sessionsMethods({
+      home: mossHome, computer: "Studio", bots: { botsRunHere: () => [], mainSession: () => "", awaitingConversation: () => false }, host: t.host, clock, localDevice: "d_user", questions: t.questions, phoneMay: () => true,
+      setAgentLevel: (id: string, level: never, planning?: never) => manager.setLevel(id, level, planning), startAgentPlan: (id: string) => manager.startPlan(id),
+    } as unknown as Parameters<typeof sessionsMethods>[0]),
+    ...composerOffersMethods({
+      view: (id: string) => t.host.get(id), heldHere: () => true, filesOpen: false, phoneMay: () => true, commands: () => [], botModel: () => undefined,
+      models: async () => ({ models: [] }), plans: async (id: string) => (await manager.offers(id)).plans === true,
+    } as unknown as Parameters<typeof composerOffersMethods>[0]),
+  };
+  return async <S extends MethodSpec>(spec: S, params: unknown): Promise<z.output<S["result"]>> => spec.result.parse(await methods[spec.name]!(spec.params.parse(params), { caller: phone })) as z.output<S["result"]>;
+}
+
+describe("from a phone", () => {
+  test("it is offered, chosen, read and started; the level it goes on with is changed while the plan waits", async () => {
+    const t = make({ modes: MODES, script: [[{ say: "Hello." }], [present, { say: "Done." }]] });
+    const id = await t.start(), call = phoneOf(t);
+    expect((await call(M.sessionComposerOffers, { id })).plans).toBe(true);
+    await call(M.sessionSetLevel, { id, level: "read-only", planning: {} });
+    await t.say(id, "Make a file.");
+    await t.asked(id);
+    const [card] = (await call(M.sessionOpenQuestions, { id })).open;
+    expect(card!.questions[0]).toMatchObject({ question: PLAN_QUESTION, plan: PLAN });
+    await call(M.sessionSetLevel, { id, level: "read-only", planning: { then: "accept-edits" } });
+    expect((await call(M.sessionOpenQuestions, { id })).open.map((q) => q.callId)).toEqual([card!.callId]);
+    // Fully automatic after it asks as fully automatic now does.
+    await expect(call(M.sessionSetLevel, { id, level: "read-only", planning: { then: "automatic" } })).rejects.toThrow("confirmation");
+    await call(M.sessionAnswer, { id, callId: card!.callId, answers: { [PLAN_QUESTION]: PLAN_START } });
+    await t.idle(id, 2);
+    expect([t.host.get(id)?.level, t.host.get(id)?.planning]).toEqual(["accept-edits", undefined]);
+  });
+
+  test("the person's words keep it planning", async () => {
+    const t = make({ modes: MODES, script: [[{ say: "Hello." }], [present, { say: "I look again." }], [{ say: "Here." }]] });
+    const id = await t.start(), call = phoneOf(t);
+    await call(M.sessionSetLevel, { id, level: "read-only", planning: {} });
+    await t.say(id, "Make a file.");
+    await t.asked(id);
+    const [card] = (await call(M.sessionOpenQuestions, { id })).open;
+    await call(M.sessionAnswer, { id, callId: card!.callId, answers: { [PLAN_QUESTION]: "Test it first." } });
+    await t.idle(id, 2);
+    expect(t.host.get(id)).toMatchObject({ level: "read-only", planning: { then: "ask" } });
+  });
+
+  test("a chat isn't offered it", async () => {
+    const t = make({ modes: MODES, script: [[{ say: "Hello." }]] });
+    t.host.open({ id: "c_chat", kind: "coding", computer: "Studio", root: "home/Studio/chat", backend: "fake", chat: {} } as Parameters<DurableSessionHost["open"]>[0], { send: async () => {}, interrupt: async () => {}, stop: async () => {} } as never);
+    expect((await phoneOf(t)(M.sessionComposerOffers, { id: "c_chat" })).plans).toBeUndefined();
+  });
+});
 
 describe("another program's agent", () => {
   test("it goes into its plan mode at read-only; Start gives back the level it had, in the same turn", async () => {
