@@ -116,6 +116,7 @@ export class BrowserHost {
     this.env = {
       computer: opts.computer,
       report: (event) => host.queue(event),
+      log: (line) => opts.network?.log?.(line),
       whyFailed: (url, said) => {
         const why = host.network.reasonFor(url, said);
         // With no network at all no name resolves: that is the reason worth saying.

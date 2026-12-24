@@ -31,6 +31,8 @@ export const REPAINT_EVERY_MS = 1_000;
 export interface TabEnv {
   computer: string;
   report(event: AppTabEvent): void;
+  /** A line for the app's log: sizes and times only, never a page or a host. */
+  log?(line: string): void;
   /** Why a page didn't load, where Chromium's own word only says that its proxy (our network filter) couldn't connect. */
   whyFailed(url: string, said: string): string;
   /** A page opened a window: the host decides what becomes of it. */
@@ -258,6 +260,8 @@ export class OffscreenTab extends BrowserTab {
   /** A frame at the current size has come since the tab was made or resized. */
   private drawn = false;
   private streamFps = 0;
+  /** The last picture the tab painted, of whatever size, and how many since its last resize: for the log's line alone. */
+  private last = { at: 0, width: 0, height: 0, since: 0 };
 
   private constructor(id: string, owner: TabOwner, window: BrowserWindow, env: TabEnv) {
     super(id, owner, "offscreen", window.webContents, env);
@@ -287,6 +291,7 @@ export class OffscreenTab extends BrowserTab {
     tab.contents.setFrameRate(BOT_FPS);
     tab.contents.on("paint", (_e, dirty, image) => {
       const fitted = tab.fit(image);
+      tab.last = { at: Date.now(), ...image.getSize(), since: tab.last.since + 1 };
       if (fitted !== undefined) {
         tab.drawn = true;
         tab.frames.put(fitted, Date.now());
@@ -311,6 +316,7 @@ export class OffscreenTab extends BrowserTab {
       sizeContent(this.window, viewport.width, viewport.height);
       this.frames.clear();
       this.drawn = false;
+      this.last.since = 0;
     }
     this.applyRate();
     this.leftPresentingView();
@@ -340,12 +346,17 @@ export class OffscreenTab extends BrowserTab {
   }
 
   protected async picture(): Promise<{ image: NativeImage; contentAgeMs: number } | undefined> {
+    const from = Date.now(), before = this.frames.get()?.at, copies: string[] = [];
+    const say = (how: string): void => {
+      const [w, h] = this.window.getContentSize(), b = this.window.contentView.getBounds();
+      this.env.log?.(`browser: a tab's picture: ${how} after ${Date.now() - from} ms; ${this.place}, painting ${this.contents.isPainting()} at ${this.contents.getFrameRate()} a second, wanted ${this.viewport.width}x${this.viewport.height}, the window ${w}x${h} and its view ${b.width}x${b.height}, last painted ${this.last.width}x${this.last.height} ${this.last.at === 0 ? "never" : `${Date.now() - this.last.at} ms ago`}, ${this.last.since} since the resize, the one that fits ${before === undefined ? "none" : `${from - before} ms old`}${copies.length === 0 ? "" : `, copies ${copies.join(" ")}`}`);
+    };
     const painting = this.contents.isPainting();
     const newest = this.frames.get();
     const now = Date.now();
     // A still page sends no frames, so an old frame can still be the page as it is; ask for a fresh one to be sure.
     if (painting) {
-      if (newest !== undefined && now - newest.at < FRESH_MS) return { image: newest.image, contentAgeMs: now - newest.at };
+      if (newest !== undefined && now - newest.at < FRESH_MS) say("a new one stood"); if (newest !== undefined && now - newest.at < FRESH_MS) return { image: newest.image, contentAgeMs: now - newest.at };
       // Asked again every second, with the compositor's copy tried between (a repaint request can be lost while a
       // loaded machine catches up), until the tab has had its time.
       const deadline = now + (this.drawn ? STALL_MS : FIRST_FRAME_MS);
@@ -353,11 +364,13 @@ export class OffscreenTab extends BrowserTab {
         const next = this.frames.next(Math.min(REPAINT_EVERY_MS, Math.max(1, deadline - Date.now())));
         this.contents.invalidate();
         const frame = await next;
-        if (frame !== undefined) return { image: frame.image, contentAgeMs: Date.now() - frame.at };
-        const copy = await withTimeout(this.contents.capturePage(), REPAINT_EVERY_MS).catch(() => undefined);
+        if (frame !== undefined) { say("painted again"); return { image: frame.image, contentAgeMs: Date.now() - frame.at }; }
+        const copy = await withTimeout(this.contents.capturePage(), REPAINT_EVERY_MS).catch((e: unknown) => { copies.push(e instanceof Error ? e.message : "?"); return undefined; });
+        if (copy !== undefined) copies.push(copy.isEmpty() ? "empty" : `${copy.getSize().width}x${copy.getSize().height}`);
         const fittedCopy = copy === undefined ? undefined : this.fit(copy);
-        if (fittedCopy !== undefined) return { image: fittedCopy, contentAgeMs: 0 };
+        if (fittedCopy !== undefined) { say("a copy"); return { image: fittedCopy, contentAgeMs: 0 }; }
       }
+      say("none");
       return undefined;
     }
     // Painting stopped (a resting tab), or no frame came: the compositor's own copy (about one frame's wait).
