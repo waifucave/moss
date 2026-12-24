@@ -66,6 +66,13 @@ public protocol EngineClient: AnyObject, Sendable {
     /// `session.send` with a `UserMessageInput` (the client id makes a resend one message). Bots' conversations and
     /// coding sessions are both sessions, so one call serves both.
     func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws
+    /// The same message, as an answer to a message of a bot's conversation (`ChatMessage.message`).
+    func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?) async throws
+    /// `session.react`: the person's reaction to one piece of a message of a bot's conversation; `emoji` `nil` takes it back. `words`: what the piece says, so
+    /// the bot is told what was meant.
+    func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws
+    /// `session.thread`: the whole thread of replies a message is in, oldest first, also what isn't loaded.
+    func thread(session: String, message: String) async throws -> MessagePage
     /// The same message, but it waits for the running turn's end even where the agent would take it now (`wait`).
     func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws
     /// `session.offers`: what a coding session's message box can do now. Throws `MessageBoxNotOffered` on an older MOSS.
@@ -252,6 +259,11 @@ public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
 
 public extension EngineClient {
     func finishProject(session: String) async throws { throw SessionEditUnavailable() }
+    func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?) async throws {
+        try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files)
+    }
+    func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws { throw NotAvailableYet("session.react") }
+    func thread(session: String, message: String) async throws -> MessagePage { throw NotAvailableYet("session.thread") }
     func sendWaiting(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws { throw MessageBoxNotOffered() }
     func messageBox(session: String) async throws -> MessageBox { throw MessageBoxNotOffered() }
     @discardableResult

@@ -161,12 +161,12 @@ describe("the conversation", () => {
     const second = heard.get("Tuesday first")!;
     expect(second).toMatchObject({ replyTo: first.id, thread: first.id });
     expect((await engine.replyThread("juniper", second.id))?.messages.map((m) => m.id)).toEqual([first.id, second.id]);
-    expect(await engine.reactTo("juniper", second.id, "1", "\u{1F44D}", "first")).toEqual({ ok: true });
+    expect(await engine.react("juniper", second.id, "\u{1F44D}", "1", "first")).toEqual({ ok: true });
     await until(() => heard.get("Tuesday first")!.ownReactions !== undefined);
     expect(heard.get("Tuesday first")).toMatchObject({ id: second.id, ownReactions: { "1": "\u{1F44D}" } });
-    expect(await engine.reactTo("juniper", second.id, "1", null)).toEqual({ ok: true });
+    expect(await engine.react("juniper", second.id, null, "1")).toEqual({ ok: true });
     await until(() => heard.get("Tuesday first")!.ownReactions === undefined);
-    expect(await engine.reactTo("juniper", "s_x:999", "0", "\u{1F44D}")).toMatchObject({ ok: false });
+    expect(await engine.react("juniper", "s_x:999", "\u{1F44D}", "0")).toMatchObject({ ok: false });
     expect(await engine.replyThread("juniper", "s_x:999")).toBeUndefined();
   });
 

@@ -26,6 +26,7 @@ import com.waifucave.moss.phonecore.SessionRow as CRow
 import com.waifucave.moss.phonecore.SessionStatus as CStatus
 import com.waifucave.moss.phonecore.Notice as CNotice
 import com.waifucave.moss.phonecore.ReplyFile as CReplyFile
+import com.waifucave.moss.phonecore.ReplyNote as CReplyNote
 import com.waifucave.moss.phonecore.SettingBelongs as CSettingBelongs
 import com.waifucave.moss.phonecore.SettingChange as CSettingChange
 import com.waifucave.moss.phonecore.SettingChoice as CSettingChoice
@@ -98,6 +99,19 @@ object Typed {
      * bot's, a coding session's the agent's; `deviceName` names another device a user message came from (`null`: this phone).
      */
     fun message(i: SessionItem, bot: Boolean, deviceName: (String) -> String?): ChatMessage? {
+        val m = said(i, bot, deviceName) ?: return null
+        val n = i.note ?: return m
+        return m.copy(message = n.message, withMessage = n.withMessage, reaction = n.bot, reactions = n.person.associate { it.piece to it.emoji }, edited = n.edited != null)
+            .answers(n.replyTo?.let { link(it, i.session) })
+    }
+
+    /** The answered message by the id it has here: the place in its own id is where it was written. */
+    fun link(r: CReplyNote, session: String): ReplyLink {
+        fun here(id: String) = "$session#${id.drop(1).substringBefore('-')}"
+        return ReplyLink(here(r.message), here(r.thread), r.said?.let { ReplyLink.Said(it.byPerson, it.text, it.files, it.takenBack) })
+    }
+
+    private fun said(i: SessionItem, bot: Boolean, deviceName: (String) -> String?): ChatMessage? {
         if (!bot) i.action?.let { action ->
             return ChatMessage(i.id, MessageRole.note, "", i.at,
                 action = ToolAction(action.callId, action.parentCallId, action.name, action.failed))
@@ -132,6 +146,7 @@ object Typed {
                 val words = listOfNotNull(k.label?.takeIf { it.isNotBlank() }, k.text).joinToString(": ")
                 k.approval?.let { ChatMessage(i.id, MessageRole.note, words, i.at, approval = approval(it)) } ?: note(words)
             }
+            is ItemKind.MessageGone -> ChatMessage(i.id, if (k.byPerson) MessageRole.user else MessageRole.bot, "", i.at, takenBack = true)
             is ItemKind.TurnError -> note("Something went wrong: ${k.text}")
             is ItemKind.TurnEnded -> if (k.reason == "aborted") note(DeliveryWords.interrupted) else null
             // A bot's agent start the engine refused: one line, naming the backend as the phone names agents.

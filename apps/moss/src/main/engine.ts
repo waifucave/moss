@@ -1397,7 +1397,7 @@ export class MossEngine {
     return log?.idAt(Number(id.slice(at + 1)));
   }
 
-  async reactTo(bot: string, message: string, piece: string, emoji: string | null, words?: string): Promise<{ ok: true } | { ok: false; why: string }> {
+  async react(bot: string, message: string, emoji: string | null, piece = "0", words?: string): Promise<{ ok: true } | { ok: false; why: string }> {
     const session = this.records.get(bot)?.mainSession, id = this.messageIdOf(message);
     if (this.client === undefined) return { ok: false, why: "MOSS isn't connected to its engine." };
     if (session === undefined || id === undefined) return { ok: false, why: "That message isn't here any more." };

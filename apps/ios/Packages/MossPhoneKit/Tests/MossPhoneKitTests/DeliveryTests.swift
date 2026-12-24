@@ -151,6 +151,68 @@ final class DeliveryTests: XCTestCase {
         XCTAssertEqual(m.messages.first { $0.id == "d5" }?.delivery?.label, "Not run: you pressed Stop before it ran")
     }
 
+    /// A bot's conversation as the engine names its messages: corrected, reacted to and taken back where they stand; the files sent with one go with it.
+    @MainActor func testWhatBecomesOfAMessageInABotsConversation() async {
+        let c = FakeEngineClient()
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c), s = "s_alpha"
+        func said(_ id: String, _ role: MessageRole = .bot, _ text: String, files: Bool = false) {
+            var x = ChatMessage(id: id, role: role, text: text, at: 9_000_000_000_000, files: files ? [ChatReplyFile(n: 1, name: "plan.pdf", picture: false, state: "ok")] : [])
+            x.message = "m1-\(id)"; x.withMessage = files
+            m.apply(.message(subject: s, x))
+        }
+        func now(_ id: String) -> ChatMessage? { m.messages.first { $0.id == id } }
+        said("a", "It leaves at 9:14."); said("f", "", files: true)
+        m.apply(.corrected(subject: s, id: "a", text: "It leaves at 9:40."))
+        XCTAssertEqual(now("a")?.edited, true)
+        m.apply(.reacted(subject: s, id: "a", mine: false, piece: "0", emoji: "✅"))
+        m.apply(.reacted(subject: s, id: "a", mine: true, piece: "1", emoji: "👍"))
+        m.apply(.reacted(subject: s, id: "f", mine: true, piece: "f1", emoji: "❤️"))
+        XCTAssertEqual(now("a")?.reaction, "✅")
+        XCTAssertEqual(now("a")?.reactions, ["1": "👍"])
+        XCTAssertEqual(now("f")?.reactions, ["f1": "❤️"])
+        m.apply(.reacted(subject: s, id: "a", mine: true, piece: "1", emoji: nil))
+        XCTAssertEqual(now("a")?.reactions, [:])
+        for id in ["a", "f"] { m.apply(.delivered(subject: s, id: id, mark: .takenBack)) }
+        XCTAssertNil(now("a")); XCTAssertNil(now("f"))
+    }
+
+    /// Bubbles that come as an answer say which message they answer, from the first one on.
+    @MainActor func testBubblesSayWhichMessageTheyAnswer() async {
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: FakeEngineClient()), s = "s_alpha"
+        let to = ReplyLink(id: "q", thread: "p", said: .init(mine: true, text: "at what time?"))
+        m.apply(.replyBubble(subject: s, text: "At nine.\n\n", first: true, answers: to))
+        m.apply(.replyBubble(subject: s, text: "Shall I remind you?\n\n", first: false))
+        let coming = m.messages.last
+        XCTAssertEqual(coming?.coming, true)
+        XCTAssertEqual([coming?.replyTo, coming?.thread, coming?.replied?.text], ["q", "p", "at what time?"])
+    }
+
+    /// The person answers a message, reads its thread, and reacts to one bubble; one the environment doesn't take goes again.
+    @MainActor func testThePersonRepliesAndReacts() async throws {
+        let c = FakeEngineClient()
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.load()
+        let events = await c.events()
+        let to = try XCTUnwrap(m.messages.last { $0.role == .bot })
+        var named = to; named.id = "named"; named.message = to.id; named.at += 1
+        m.apply(.message(subject: "s_alpha", named))
+        m.draft = "at what time?"; m.answering = "named"
+        let went = await m.send()
+        XCTAssertTrue(went)
+        XCTAssertNil(m.answering)
+        for await e in events { if case .message(_, let sent) = e { XCTAssertEqual([sent.replyTo, sent.thread], [to.id, to.id]); break } }
+        let thread = await m.wholeThread(of: "named")
+        XCTAssertEqual(thread?.map(\.text), [to.text, "at what time?"])
+        await m.react("👍", to: "named", piece: "0", words: "Shall I?")
+        XCTAssertEqual(m.messages.first { $0.id == "named" }?.reactions, ["0": "👍"])
+        let told = await c.reacted
+        XCTAssertEqual(told.map(\.words), ["Shall I?"])
+        await c.setFail(.init("unreachable"))
+        await m.react(nil, to: "named", piece: "0", words: "")
+        XCTAssertEqual(m.messages.first { $0.id == "named" }?.reactions, ["0": "👍"])
+        XCTAssertEqual(m.errorText, "Your reaction wasn't sent.")
+    }
+
     /// The phone's Stop-why equals the protocol's `STOPPED_BEFORE_RUN_WHY` (lead L10's M18 adds it; until it is there, the row skips).
     func testTheStopWhyIsTheProtocols() throws {
         var url = URL(fileURLWithPath: #filePath)

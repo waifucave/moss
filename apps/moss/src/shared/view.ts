@@ -522,9 +522,9 @@ export interface MossBridge {
    *  ids, by kind); main takes it only right after their own key press or click. The engine's refusal of a file (too many,
    *  too big, a folder) comes back as its own plain sentence in `why`. */
   send(bot: string, text: string, images?: readonly string[], files?: readonly string[], /** The message this answers (its `id`). */ replyTo?: string): Promise<{ ok: true } | { ok: false; why: string }>;
-  /** The person reacts to one piece of a message, or takes that back (`null`), by their own press. `message`: its `id`; `words`: what the piece says, for the bot.
-   *  The message comes again with it (`onMessage`). Absent on an older main process. */
-  reactTo?(bot: string, message: string, piece: string, emoji: string | null, words?: string): Promise<{ ok: true } | { ok: false; why: string }>;
+  /** The person reacts to a message, or takes the reaction back (`null`), by their own press. `message`: its `id`; `piece`: which piece of it (`MessagePiece`; left
+   *  out: the first bubble); `words`: what the piece says, for the bot. The message comes again with it (`onMessage`). Absent on an older main process. */
+  react?(bot: string, message: string, emoji: string | null, piece?: string, words?: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** The whole thread of replies a message is in, oldest first, also what isn't loaded; `more`: some between its first message and these were left out. */
   replyThread?(bot: string, message: string): Promise<{ messages: Message[]; more: boolean } | undefined>;
   /** The person picks what to attach (main's own file dialog, any file): a PNG, JPEG or WebP up to 10 MB is a picture (at most
@@ -712,7 +712,7 @@ export const BRIDGE_CHAT: { readonly [K in keyof Required<MossBridge>]: ChatReac
   onMessage: "none",
   onConversationReset: "none",
   send: "none",
-  reactTo: "none",
+  react: "none",
   replyThread: "none",
   pickAttachments: "none",
   dropAttachments: "none",

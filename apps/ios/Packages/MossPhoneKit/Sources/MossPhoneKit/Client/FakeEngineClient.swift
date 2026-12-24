@@ -1016,6 +1016,26 @@ public actor FakeEngineClient: EngineClient {
     public func letSendGo() { holdsSend = false; held?.resume(); held = nil }
 
     public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
+        try await send(session: session, text: text, clientMessageId: clientMessageId, images: images, files: files, replyTo: nil)
+    }
+    /// (The sample's messages are named by their own `id`.)
+    private func at(_ message: String, in session: String) -> Int? { conversations[session]?.firstIndex { $0.message == message || $0.id == message } }
+    private func root(_ i: Int, in all: [ChatMessage]) -> String { all[i].thread ?? all[i].id }
+    public private(set) var reacted: [(message: String, piece: String, emoji: String?, words: String)] = []
+    public func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws {
+        try await maybeFail()
+        guard let i = at(message, in: session) else { throw Failure("no such message") }
+        reacted.append((message, piece, emoji, words))
+        conversations[session]![i].reactions[piece] = emoji
+        emit(.reacted(subject: session, id: conversations[session]![i].id, mine: true, piece: piece, emoji: emoji))
+    }
+    public func thread(session: String, message: String) async throws -> MessagePage {
+        try await maybeFail()
+        guard let i = at(message, in: session), let all = conversations[session] else { throw Failure("no such message") }
+        let first = root(i, in: all)
+        return MessagePage(session: session, messages: all.indices.filter { root($0, in: all) == first }.map { all[$0] }, hasMore: false)
+    }
+    public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String], replyTo: String?) async throws {
         if holdsSend { await withCheckedContinuation { held = $0; awaited?.resume(); awaited = nil } }
         try await maybeFail()
         if scenario == .sendFails { throw Failure("send failed") }
@@ -1023,7 +1043,10 @@ public actor FakeEngineClient: EngineClient {
         if sent.contains(where: { $0.clientMessageId == clientMessageId }) { return }
         sent.append((session, text, clientMessageId))
         filesThisMessage[session] = nil
-        let m = ChatMessage(id: clientMessageId, role: .user, text: text, at: clock())
+        var m = ChatMessage(id: clientMessageId, role: .user, text: text, at: clock())
+        if let to = replyTo, let i = at(to, in: session), let all = conversations[session] {
+            m.answers(ReplyLink(id: all[i].id, thread: root(i, in: all), said: .init(mine: all[i].role == .user, text: all[i].text)))
+        }
         conversations[session, default: []].append(m)
         emit(.message(subject: session, m))
         let isBot = botList.contains { $0.mainSession == session }

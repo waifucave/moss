@@ -157,6 +157,22 @@ public extension ChatMessage {
     }
 }
 
+/// Which message one answers, by the ids they have in the conversation.
+public struct ReplyLink: Hashable, Sendable {
+    /// How the answered message begins, as it stands now.
+    public struct Said: Hashable, Sendable {
+        public var mine: Bool
+        public var text: String
+        public var files: [String]
+        public var takenBack: Bool
+        public init(mine: Bool, text: String, files: [String] = [], takenBack: Bool = false) { self.mine = mine; self.text = text; self.files = files; self.takenBack = takenBack }
+    }
+    public var id: String
+    public var thread: String
+    public var said: Said?
+    public init(id: String, thread: String, said: Said? = nil) { self.id = id; self.thread = thread; self.said = said }
+}
+
 public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var id: String
     public var role: MessageRole
@@ -206,9 +222,34 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// The person sent it from this phone, just now.
     var sent = false
 
+    // In a bot's conversation (an older MOSS says none of it):
+    /// The engine's id of it, which a reply to it and a reaction name; of files sent with a message, that message's.
+    public var message: String?
+    /// These files were sent with a message, in one: they go when it is taken back.
+    public var withMessage = false
+    /// The message it answers and the first one of that thread of replies (their `id`s), and how the answered one begins, for when it isn't loaded.
+    public var replyTo: String?
+    public var thread: String?
+    public var replied: ReplyLink.Said?
+    /// The bot's reaction to it, and the person's own by piece ("0" and up: the nth of `Markdown.pieces`; "f1": the file with that `n`).
+    public var reaction: String?
+    public var reactions: [String: String] = [:]
+    /// The bot corrected it; its sender took it back: then nothing of it is here but its place.
+    public var edited = false
+    public var takenBack = false
+
     /// A bot corrected it: its words, or the line over files it sent without any.
     mutating func correct(_ words: String) {
         if text.isEmpty && !files.isEmpty { replyCaption = words } else { text = words }
+        edited = true
+    }
+    public mutating func takeBack() {
+        text = ""; file = nil; files = []; replyCaption = nil; delivery = nil
+        reaction = nil; reactions = [:]; edited = false; takenBack = true
+    }
+    public mutating func answers(_ to: ReplyLink?) { replyTo = to?.id; thread = to?.thread; replied = to?.said }
+    mutating func react(_ emoji: String?, by person: Bool, on piece: String) {
+        if person { reactions[piece] = emoji } else { reaction = emoji }
     }
 
     public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
@@ -441,14 +482,16 @@ public enum EngineEvent: Hashable, Sendable {
     case statusLine(subject: String, line: String?)
     /// What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `nil`: it has answered.
     case turnStep(subject: String, text: String?)
-    /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it.
-    case replyBubble(subject: String, text: String, first: Bool)
+    /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it, and `answers` the message it is a reply to.
+    case replyBubble(subject: String, text: String, first: Bool, answers: ReplyLink? = nil)
     case toolActivity(subject: String, callId: String, icon: MossIcon?)
     case message(subject: String, ChatMessage)
     /// A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `nil` for none.
     case delivered(subject: String, id: String, mark: Delivery?)
     /// A bot corrected a message already shown (`message_changed`): its words now, or the line over files it sent without any.
     case corrected(subject: String, id: String, text: String)
+    /// A reaction to a message already shown (`message_reaction`), the person's own to one piece of it or the bot's; `emoji` `nil`: taken back.
+    case reacted(subject: String, id: String, mine: Bool, piece: String, emoji: String?)
     case sessionChanged(SessionRow)
     case sessionLink(SessionConnection)
     case cardRequested(Card)

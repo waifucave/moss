@@ -1775,9 +1775,10 @@ impl Connection {
     pub async fn session_seen(&self, session: String, up_to: i64) -> Result<(), CoreError> {
         typed!(self, |i| crate::engine::session_seen(&*i, &session, up_to))
     }
-    /// `session.react`: the person's reaction to a message of a bot's conversation (`MessageNote.message`); none takes it back.
-    pub async fn react(&self, session: String, message: String, emoji: Option<String>) -> Result<(), CoreError> {
-        typed!(self, |i| crate::engine::react(&*i, &session, &message, emoji))
+    /// `session.react`: the person's reaction to one piece (`ReactionMark.piece`) of a message of a bot's conversation (`MessageNote.message`); none takes it
+    /// back. `words`: what the piece says.
+    pub async fn react(&self, session: String, message: String, piece: String, emoji: Option<String>, words: String) -> Result<(), CoreError> {
+        typed!(self, |i| crate::engine::react(&*i, &session, &message, &piece, emoji, &words))
     }
     /// `session.thread`: a thread of replies, found from any message in it, as a page.
     pub async fn thread(&self, session: String, message: String) -> Result<crate::engine::MessagePage, CoreError> {

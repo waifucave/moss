@@ -73,13 +73,15 @@ public enum LinkItem: Sendable, Equatable {
     /// What a bot is doing right now, in the engine's words (`turn_step`); `nil`: it has answered.
     case turnStep(String?)
     /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it.
-    case replyBubble(String, first: Bool)
+    case replyBubble(String, first: Bool, answers: ReplyLink? = nil)
     /// A turn ended by the person's Stop (`stopReason` `aborted`): its "Interrupted" note.
     case turnAborted(ChatMessage)
     /// Messages already shown changed how they stand (`message_delivery`).
     case delivery(messages: [UInt64], change: DeliveryChange, why: String?)
     /// A bot corrected the message shown under `of` (`message_changed`).
     case corrected(of: UInt64, text: String)
+    /// A reaction to the message shown under `of` (`message_reaction`).
+    case reacted(of: UInt64, mine: Bool, piece: String, emoji: String?)
     /// A question closed, and how (`question_resolved`).
     /// `answers`: what the person gave, when the answer went to the bot as their message.
     case questionResolved(callId: String, state: AskedQuestion.State, answers: [QuestionAnswer]? = nil)
@@ -185,6 +187,10 @@ public protocol ConnectionLink: AnyObject, Sendable {
     /// Signs and sends the answer to the card the core issued (`answer_card`): `card.handle` goes back as it came.
     func answer(_ card: ShownCard, option: String, children: [String]) async throws -> (accepted: Bool, reason: String?)
     func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64
+    /// The same as an answer to a message of a bot's conversation.
+    func sendReply(session: String, text: String, clientMessageId: String, images: [String], files: [String], to message: String) async throws -> UInt64
+    func react(session: String, message: String, piece: String, emoji: String?, words: String) async throws
+    func thread(session: String, message: String) async throws -> LinkPage
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String)
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String
     /// A file a reply listed (`session.replyFile`): the full bytes, fetched in chunks by the core.
