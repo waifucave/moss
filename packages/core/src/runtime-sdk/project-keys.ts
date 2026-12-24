@@ -7,7 +7,9 @@
 // The answer can wait on the disk (git, or the files git reads) for seconds, so it is never worked out on the engine's
 // main thread: each start asks a fresh Worker (`project-keys-worker.ts`), and the start waits for it with the loop free,
 // with no time limit for a local folder (a key made up in its place would hide the folder's memory). After 2 s, and every
-// 2 s after, the start's log says what it waits for. A Worker that started and then died or failed is tried once more in
+// 2 s after, the start's log says what it waits for. A Worker still silent after 10 s may never answer (seen once on Windows:
+// the session's messages waited behind it for good), so a fresh one is asked beside it, three at most: the first answer
+// counts, the slow one's too. A Worker that started and then died or failed is tried once more in
 // a fresh one; when that fails too, the start fails with one plain sentence naming the folder and the reason, nothing is
 // kept under any key, and the next start asks again. A Worker that could not be made at all (a build without its entry)
 // is a build fault: the start works the keys out directly, as before, and says so in one error line.
@@ -58,10 +60,16 @@ export class ProjectKeysRefusal extends Error {
   }
 }
 
+/** A Worker silent this long gets a fresh one beside it (the slowest that answered took 7 s, on a busy Windows runner). */
+const ASK_BESIDE_MS = 10_000;
+const THREADS_MOST = 3;
+
 let entryForTests: string | undefined;
-/** Tests: the Worker entry (a file path) in place of the real one; none puts it back. */
-export function setProjectKeysWorkerEntryForTests(entry?: string): void {
+let besideMs = ASK_BESIDE_MS;
+/** Tests: the Worker entry (a file path) in place of the real one, and how long it may be silent; none puts them back. */
+export function setProjectKeysWorkerEntryForTests(entry?: string, silentMs = ASK_BESIDE_MS): void {
   entryForTests = entry;
+  besideMs = silentMs;
 }
 
 function workerEntry(): string {
@@ -69,14 +77,17 @@ function workerEntry(): string {
   return inCompiledBinary() ? COMPILED_PROJECT_KEYS_WORKER_ENTRY : fileURLToPath(new URL("./project-keys-worker.ts", import.meta.url));
 }
 
-/** One question to a fresh Worker. */
 export function prepareMemberFiles(files: MemberFiles): Promise<void> {
   return during("project member: prepare session files", () => askWorker(files));
 }
 
-function askWorker(cwd: string): Promise<ProjectKeys>;
+/** What a caller that asks another beside it needs of a Worker: whether it has loaded, and its end. */
+interface Asked { loaded: boolean; stop(): void }
+
+/** One question to a fresh Worker. */
+function askWorker(cwd: string, asked: Asked): Promise<ProjectKeys>;
 function askWorker(files: MemberFiles): Promise<void>;
-function askWorker(request: string | MemberFiles): Promise<ProjectKeys | void> {
+function askWorker(request: string | MemberFiles, asked?: Asked): Promise<ProjectKeys | void> {
   const entry = workerEntry();
   let w: Worker;
   try {
@@ -93,9 +104,10 @@ function askWorker(request: string | MemberFiles): Promise<ProjectKeys | void> {
       try { w.terminate(); } catch { /* already gone */ }
       f();
     };
+    if (asked !== undefined) asked.stop = () => done(() => {});
     w.onmessage = (e: MessageEvent) => {
       const m = e.data as { ready?: boolean } & ProjectKeysAnswer;
-      if (m.ready === true) { ready = true; w.postMessage(typeof request === "string" ? { cwd: request } : request); return; }
+      if (m.ready === true) { ready = true; if (asked !== undefined) asked.loaded = true; w.postMessage(typeof request === "string" ? { cwd: request } : request); return; }
       if (typeof request !== "string") {
         done(() => m.ok && m.prepared ? resolvePromise() : reject(new Error("Could not prepare the member's session files.")));
         return;
@@ -115,6 +127,38 @@ function askWorker(request: string | MemberFiles): Promise<ProjectKeys | void> {
   });
 }
 
+/** The first answer of a Worker and of those asked beside it while it is silent. A failure counts once no other is still out. */
+function askKeys(cwd: string, said: (line: string) => void): Promise<ProjectKeys> {
+  return new Promise<ProjectKeys>((resolvePromise, reject) => {
+    const all: Asked[] = [];
+    let out = 0;
+    let over = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const end = (f: () => void): void => {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
+      for (const a of all) a.stop();
+      f();
+    };
+    const ask = (): void => {
+      const mine: Asked = { loaded: false, stop: () => {} };
+      all.push(mine);
+      out += 1;
+      askWorker(cwd, mine).then((keys) => end(() => resolvePromise(keys)), (err: unknown) => {
+        out -= 1;
+        if (out === 0) end(() => reject(err));
+      });
+      if (all.length === THREADS_MOST) return;
+      timer = setTimeout(() => {
+        said(`[project keys] ${cwd}: the thread working them out has been silent for ${besideMs / 1000} s (${mine.loaded ? "it loaded, and gave no answer" : "it hasn't loaded"}); asking a fresh one beside it`);
+        ask();
+      }, besideMs);
+    };
+    ask();
+  });
+}
+
 /** A Worker's answer, asked once more in a fresh one after any failure (one that died while loading too). What the
  *  second failure was decides: a Worker that couldn't be made or loaded again is a build fault (worked out here, one
  *  error line), any other failure is the start's refusal. */
@@ -124,11 +168,11 @@ async function askWorkerTwice(cwd: string, said: (line: string) => void): Promis
     return keysHere(cwd);
   };
   try {
-    return await during("project keys: worked out off the loop", () => askWorker(cwd));
+    return await during("project keys: worked out off the loop", () => askKeys(cwd, said));
   } catch (first) {
     said(`[project keys] ${cwd}: the thread working them out failed (${(first as Error).message}); asking a fresh one`);
     try {
-      return await during("project keys: worked out off the loop", () => askWorker(cwd));
+      return await during("project keys: worked out off the loop", () => askKeys(cwd, said));
     } catch (second) {
       if (second instanceof ProjectKeysWorkerUnavailable) return fallBack(second);
       throw new ProjectKeysRefusal(cwd, (second as Error).message);
@@ -285,7 +329,7 @@ export async function projectRootsOffLoop(cwd: unknown): Promise<void> {
   if (repoRootKnown(cwd) && gitRootKnown(cwd)) return;
   if (!existsSync(cwd)) return;
   try {
-    await projectKeysOffLoop([cwd], () => {});
+    await projectKeysOffLoop([cwd]);
   } catch (err) {
     console.error(`[project keys] ${cwd}: its project roots weren't worked out off the loop (${err instanceof Error ? err.message : String(err)}); read on the engine's thread`);
   }
