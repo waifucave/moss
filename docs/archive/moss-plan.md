@@ -1,6 +1,6 @@
 # MOSS — implementation plan
 
-Date: November 4, 2026; updated November 5 for spec revision 18. Builds [the spec](moss-spec.md) at revision 18, whose plugin section is frozen.
+Date: November 4, 2026; updated November 5 for spec revision 18. Builds [the spec](../moss-spec.md) at revision 18, whose plugin section is frozen.
 Status: **approved by the owner** (§12). Wave 2 is under way; the status board is [`moss-status.md`](moss-status.md).
 
 ---
@@ -300,7 +300,7 @@ Every lane runs on this Mac, in its own worktree, with CI for the other OSes (§
   * `packages/core/src/{identity,devices,links,sync,lease,clock}/`
   * `plugins/moss/{relay-n0,relay-cloud-computer}`
   * `native/link/`, the `moss-link` sidecar that holds iroh, and `native/link-sidecar/`, S1's lab code
-* **M0, the lab half of spike S1** ([report](research/2026-11-05-s1-transport.md)):
+* **M0, the lab half of spike S1** ([report](../research/2026-11-05-s1-transport.md)):
   * iroh under Bun and inside `bun build --compile`, on all three OSes
   * punching through routers with no relay, and quinn as the alternative
   * delay and throughput
@@ -601,7 +601,7 @@ Then the owner decides whether to ship.
 The controller is the Claude session that runs this plan, and it:
 
 * writes each lane's brief, from this plan, the spec sections and §9
-* keeps the status board, `docs/moss-status.md`: lanes, milestones, PRs, blockers and the next merges
+* keeps the status board, `docs/archive/moss-status.md`: lanes, milestones, PRs, blockers and the next merges
 * merges reviewed milestones, keeps main green, and tells lanes about contract changes
 * folds spike results into the spec: [P] changes directly, anything touching a [D] through the owner
 * checks that lane C stops the VMs when idle, and never leaves one running idle

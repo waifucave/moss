@@ -97,7 +97,7 @@ retry may switch between `--content`, `--content-file` and `--stdin` as long as 
 workspace, revision, digest and resulting bytes are identical; the daemon then returns the
 recorded receipt. Any difference, including a trailing newline (`echo` adds one, `printf`
 does not), is a `request_conflict`: use a new request ID for a new change. Details:
-[shared-guidance CLI inputs](research/2026-10-14-guidance-cli-input.md).
+[shared-guidance CLI inputs](../research/2026-10-14-guidance-cli-input.md).
 
 Verification uses private homes, isolated coordination/Git configuration,
 file-secret stores and no agent backend. Source identities are synthetic; no

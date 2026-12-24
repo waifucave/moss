@@ -1,6 +1,6 @@
 # Guest file channel, read side: DTOs and a fenced Core client
 
-**Date:** 2026-10-16 · **Status:** source slice, unwired · **Base:** `cowork/output-integration` · **Contract:** [`docs/cowork-execution-contracts.md`](../cowork-execution-contracts.md), "Guest router, file channel and immutable runtime".
+**Date:** 2026-10-16 · **Status:** source slice, unwired · **Base:** `cowork/output-integration` · **Contract:** [`docs/cowork-execution-contracts.md`](../../cowork-execution-contracts.md), "Guest router, file channel and immutable runtime".
 
 This slice adds `packages/core/src/cowork/guest-file-channel.ts`: versioned request and response DTOs for `stat`, `read` and `readRange` of guest files, a strict closed frame parser, and a Core client over two injected ports. It enables no Cowork execution. Nothing under `src/` imports it, it has no barrel export, and neither port has an implementation anywhere in `src/` (an anti-wiring test pins all three). There is no guest implementation: whoever builds the guest component supplies the frame port, and the host composition supplies the authority port.
 

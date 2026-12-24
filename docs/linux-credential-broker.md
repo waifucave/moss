@@ -1,7 +1,7 @@
 # The Linux credential broker: the Secret Service inside the fence
 
 Lane LB, 2026-11-24. Spec §4 (the Linux Bash cell), §9.1, §14 items 8 and 76, the revision-18 defaults; the
-[S2/S8 report](research/2026-11-05-s2-s8-fence-and-secrets.md) (S8.2) and its prototype
+[S2/S8 report](archive/research/2026-11-05-s2-s8-fence-and-secrets.md) (S8.2) and its prototype
 (`spikes/s8-secrets/secret-broker.py`). Code: `packages/core/src/fence/linux-secret-broker.ts`,
 `dbus-wire.ts`, `linux-bus-relay.ts`; the fence's Linux leg in `fenced-process.ts` and `linux-bwrap.ts`.
 

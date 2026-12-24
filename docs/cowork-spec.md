@@ -1,10 +1,10 @@
 # Cowork working specification
 
-Status: user-approved design direction, updated 2026-10-11. Cowork is not implemented. The user accepted this specification's direction and the source/publication decisions below; detailed mechanisms remain proposed until validated. The user subsequently authorized starting implementation; the initial isolated probe is documented in the [gate-1 measurement record](research/2026-10-11-cowork-gate1-results.md). Cowork execution remains unavailable and no full feasibility gate has passed. Automatic resource return is a feasibility requirement to validate, not an established property of the selected backend direction.
+Status: user-approved design direction, updated 2026-10-11. Cowork is not implemented. The user accepted this specification's direction and the source/publication decisions below; detailed mechanisms remain proposed until validated. The user subsequently authorized starting implementation; the initial isolated probe is documented in the [gate-1 measurement record](archive/research/2026-10-11-cowork-gate1-results.md). Cowork execution remains unavailable and no full feasibility gate has passed. Automatic resource return is a feasibility requirement to validate, not an established property of the selected backend direction.
 
-The [host records and protocol inventory](cowork-host-protocol.md) defines canonical state, RPCs/events and local/paired-client access. The [execution and integration contracts](cowork-execution-contracts.md) are part of this specification: Linux confinement, policy/messaging matrices, guest router/file readers, extensions/trust, provider/Git gateways, network enforcement and lifecycle/retention. The [independent review ledger](research/2026-10-11-cowork-spec-review.md) tracks the gaps those contracts address. No review or document edit establishes that a feasibility gate passed.
+The [host records and protocol inventory](cowork-host-protocol.md) defines canonical state, RPCs/events and local/paired-client access. The [execution and integration contracts](cowork-execution-contracts.md) are part of this specification: Linux confinement, policy/messaging matrices, guest router/file readers, extensions/trust, provider/Git gateways, network enforcement and lifecycle/retention. The [independent review ledger](archive/research/2026-10-11-cowork-spec-review.md) tracks the gaps those contracts address. No review or document edit establishes that a feasibility gate passed.
 
-Independent review accepted specification commit `21e3e5f4` for planning gates 1–4 with no remaining blocker. The [review ledger](research/2026-10-11-cowork-spec-review.md#acceptance-of-21e3e5f4-and-planning-follow-ups) records that acceptance and the subsequent non-blocking protocol clarifications. Feasibility and implementation remain unproven.
+Independent review accepted specification commit `21e3e5f4` for planning gates 1–4 with no remaining blocker. The [review ledger](archive/research/2026-10-11-cowork-spec-review.md#acceptance-of-21e3e5f4-and-planning-follow-ups) records that acceptance and the subsequent non-blocking protocol clarifications. Feasibility and implementation remain unproven.
 
 ## Accepted behavior
 
@@ -60,7 +60,7 @@ flowchart TB
   S <-->|Authenticated, versioned stream| D
 ```
 
-See the [options comparison](research/2026-10-10-cowork-vm-options.md) for alternatives. Nested VMs, unrelated workspaces sharing one guest kernel, remote execution and macOS guests remain future directions unless a concrete requirement changes this baseline.
+See the [options comparison](archive/research/2026-10-10-cowork-vm-options.md) for alternatives. Nested VMs, unrelated workspaces sharing one guest kernel, remote execution and macOS guests remain future directions unless a concrete requirement changes this baseline.
 
 ## Ownership and authority
 
@@ -122,7 +122,7 @@ The following Cowork paths are proposed; they have not been created by this spec
 
 Selected Mac folders stay at their original Mac paths, outside these images. They are mounted into `/workspace/folders/<grant-id>`; their direct edits are not copied back from a private snapshot and are not rolled back with the VM.
 
-The existing host event log is `<WINTER_HOME>/sessions/<scope>/<session-id>.jsonl`, with its index in `<WINTER_HOME>/sessions/index.db`. Existing runtime directory/mailbox/delivery infrastructure uses `<WINTER_HOME>/runtimes/runtime-state.db`; reuse/evolve it for the new messaging contract where appropriate. These host records remain readable while the guest is stopped. Existing Code runtime SDK files normally live under `<WINTER_HOME>/sdk/projects`; Cowork's proposed guest SDK homes are a distinct location. [Host session storage](../packages/core/src/sessions/store.ts), [host paths](../packages/core/src/winter-dir.ts), [runtime home paths](../packages/core/src/agent/paths.ts)
+The existing host event log is `<WINTER_HOME>/sessions/<scope>/<session-id>.jsonl`, with its index in `<WINTER_HOME>/sessions/index.db`. Existing runtime directory/mailbox/delivery infrastructure uses `<WINTER_HOME>/runtimes/runtime-state.db`; reuse/evolve it for the new messaging contract where appropriate. These host records remain readable while the guest is stopped. Existing Code runtime SDK files normally live under `<WINTER_HOME>/sdk/projects`; Cowork's proposed guest SDK homes are a distinct location. [Host session storage](../packages/core/src/sessions/store.ts), host paths, [runtime home paths](../packages/core/src/agent/paths.ts)
 
 Cold restoration means: load authenticated canonical host authority, validate the storage manifest/backing directories against it, obtain helper-authorized unlock for a new VM incarnation, attach the retained base/environment/data, revalidate and mount current folder grants, then start Winter and restore its parent/subagent histories and identities from the SDK stores. Missing keys or failed integrity checks block restoration; they do not create replacement data. This does **not** restore a RAM snapshot. There is no required `.vmstate` memory-dump file in this baseline, and old sockets/process stacks do not survive. If the guest data volume is lost, a readable host transcript alone does not establish complete SDK continuation.
 
@@ -323,4 +323,4 @@ Implementation spans Winter's protocol/daemon/native packaging and Mac UI, agent
 
 [Agent SDK PR #2](https://github.com/yanlingLabs/winter-agent-sdk/pull/2) merged as `ec8012b5` at reviewed head `27f1c43e`. It adds durable subagent continuation with current authority checks and interrupted-history repair. It has not been released or pinned into Winter in this work. Root-shutdown ownership/timeout handling, typed refusal codes, fork snapshot deduplication and a worktree re-entry case remain follow-ups.
 
-The [implementation map](cowork-status.md) separates existing host/UI infrastructure from unimplemented Cowork execution. The [research record](research/2026-10-10-cowork-vm-research.md) preserves source evidence, earlier proposals and accepted changes. This specification must not be used to enable Cowork before its execution and acceptance gates are implemented.
+The [implementation map](cowork-status.md) separates existing host/UI infrastructure from unimplemented Cowork execution. The [research record](archive/research/2026-10-10-cowork-vm-research.md) preserves source evidence, earlier proposals and accepted changes. This specification must not be used to enable Cowork before its execution and acceptance gates are implemented.

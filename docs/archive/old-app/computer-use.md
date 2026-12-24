@@ -1,6 +1,6 @@
 # Computer use (ComputerV2)
 
-> **Reference: Winter's code.** This file describes Winter's code as it stood at the `winter-before-moss` tag, before the MOSS rename (C0). Where it describes code that C0 renamed, read `winter-core` as `moss-core`, `WINTER_*` as `MOSS_*` and `~/.winter` as `~/.moss`. For MOSS itself, [the spec](../moss-spec.md) is the source of truth, then [the plan](../moss-plan.md).
+> **Reference: Winter's code.** This file describes Winter's code as it stood at the `winter-before-moss` tag, before the MOSS rename (C0). Where it describes code that C0 renamed, read `winter-core` as `moss-core`, `WINTER_*` as `MOSS_*` and `~/.winter` as `~/.moss`. For MOSS itself, [the spec](../../moss-spec.md) is the source of truth, then [the plan](../moss-plan.md).
 
 *Read this before touching `packages/core/src/computer-use/`, the `computer_v2` capability, the helper client, the app adapters or Settings → Computer Use. Browser tabs, Phase 3, WebMCP, Winter for Chrome: [computer-use-browsers.md](./computer-use-browsers.md); Winter Headless: [headless.md](./headless.md); wake triggers: [Wake triggers](#wake-triggers-computer-usewakes); the guardian, the focus blip and "never move the user's view": [Focus, the guardian and the user's view](#focus-the-guardian-and-the-users-view).*
 
@@ -157,4 +157,4 @@ AX where macOS has an element; a window no client ever read while on the active 
 ### Dev and tests
 - `bun run dev:helper` rebuilds the dev helper; a rebuild has been observed to lose its Screen Recording grant (Accessibility survives) — never rebuild or restart it during a live task.
 - Logs: `/usr/bin/log show --predicate 'subsystem BEGINSWITH "com.winter.computeruse"'` (categories `bind`, `act`, `guardian`, `presentation`, `helper`; zsh's `log` is a builtin).
-- The live suite (`WINTER_CU_LIVE_TESTS=1 bun run e2e:cu-live --unattended …`) takes over the screen and runs only with the user's standing go-ahead — see [testing](./testing.md). `bun run check:idle-wakeups [--pid N]` measures a process's wakeups ([testing](./testing.md#idle-wakeups)).
+- The live suite (`WINTER_CU_LIVE_TESTS=1 bun run e2e:cu-live --unattended …`) takes over the screen and runs only with the user's standing go-ahead — see [testing](../../claude/testing.md). `bun run check:idle-wakeups [--pid N]` measures a process's wakeups ([testing](../../claude/testing.md#idle-wakeups)).

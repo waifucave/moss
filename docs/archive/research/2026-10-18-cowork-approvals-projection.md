@@ -2,7 +2,7 @@
 
 Date: 2026-10-18. Status: source and tests; reachable only through an injected port that production never supplies.
 
-Inputs: the Cowork host policy matrix and transition machine (`docs/research/2026-10-16-cowork-host-policy.md`), `docs/cowork-execution-contracts.md` "Approval policies", `docs/cowork-spec.md` (approval cards, occupancy, unattended work), `docs/claude/tool-surface.md`, `docs/claude/island.md`.
+Inputs: the Cowork host policy matrix and transition machine (`docs/archive/research/2026-10-16-cowork-host-policy.md`), `docs/cowork-execution-contracts.md` "Approval policies", `docs/cowork-spec.md` (approval cards, occupancy, unattended work), `docs/claude/tool-surface.md`, `docs/claude/island.md`.
 
 ## What was built
 

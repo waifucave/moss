@@ -2,7 +2,7 @@
 
 The user authorized implementation after the specification review. This first
 slice implements an opt-in native/guest feasibility probe under
-[`spikes/cowork-vm`](../../spikes/cowork-vm/README.md). **Gate 1 is not complete and
+[`spikes/cowork-vm`](../../../spikes/cowork-vm/README.md). **Gate 1 is not complete and
 Cowork is not enabled.** It does not contain a running Winter agent inside the
 guest or demonstrate SDK conversation/subagent restoration.
 
@@ -20,7 +20,7 @@ guest or demonstrate SDK conversation/subagent restoration.
 - Ad-hoc signed fixture executable, explicit virtualization/JIT/FFI entitlements.
   Production Developer ID, library validation and TCC packaging remain untested.
 - Kata 3.17.0 ARM64 kernel `6.12.28`, digest-pinned upstream vminit and Alpine
-  images. The [asset record](../../spikes/cowork-vm/pins.json) records provenance.
+  images. The [asset record](../../../spikes/cowork-vm/pins.json) records provenance.
   This kernel follows the pinned Makefile's downloadable input but is below the
   README's stated tested kernel baseline of 6.14.9; do not generalize its results
   to every Containerization/kernel configuration.
@@ -28,8 +28,8 @@ guest or demonstrate SDK conversation/subagent restoration.
   Only newly created temporary fixture folders/disks were attached. No live
   Winter home, app/daemon, Keychain or real user source folder was used.
 
-The [full reviewed-run JSON evidence](../../spikes/cowork-vm/results/2026-10-11-reviewed-offline-probe.json)
-and later [targeted host-enforcement evidence](../../spikes/cowork-vm/results/2026-10-11-host-enforcement-probe.json)
+The [full reviewed-run JSON evidence](../../../spikes/cowork-vm/results/2026-10-11-reviewed-offline-probe.json)
+and later [targeted host-enforcement evidence](../../../spikes/cowork-vm/results/2026-10-11-host-enforcement-probe.json)
 are derived from the actual per-phase reports, which remain in the local fixture
 named by the runner. No large VM images or build outputs are checked in.
 
@@ -93,7 +93,7 @@ This result is not a claim that every Apple VM backend fails reclaim.
 
 ## Review follow-up
 
-The [original run](../../spikes/cowork-vm/results/2026-10-11-offline-probe.json)
+The [original run](../../../spikes/cowork-vm/results/2026-10-11-offline-probe.json)
 retains the initial 314–339 ms measurements and simpler guest-local checks.
 Independent review identified that arbitrary command failure was insufficient
 denial evidence and that virtiofs protection needed its own tests. The reviewed

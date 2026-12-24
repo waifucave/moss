@@ -162,5 +162,5 @@ Remove only the disposable VM's lane-created sandbox packages, filters, users, t
 python3 spikes/s2-windows-fence/remote.py windows spikes/s8-secrets/cleanup-windows.ps1
 ```
 
-See [the report](../../docs/research/2026-11-05-s2-s8-fence-and-secrets.md) for verdicts,
+See [the report](../../docs/archive/research/2026-11-05-s2-s8-fence-and-secrets.md) for verdicts,
 the controller's ruling, negative results, live gates and runtime-versus-agent integration limits.

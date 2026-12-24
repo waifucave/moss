@@ -1,6 +1,6 @@
 # MOSS status board
 
-Kept by the controller ([plan](moss-plan.md) §11). Last updated November 5, 2026, late evening. The contract is [the spec](moss-spec.md), now at revision 18.
+Kept by the controller ([plan](moss-plan.md) §11). Last updated November 5, 2026, late evening. The contract is [the spec](../moss-spec.md), now at revision 18.
 
 ## Now
 

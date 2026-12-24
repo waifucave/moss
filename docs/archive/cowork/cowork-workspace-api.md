@@ -2,7 +2,7 @@
 
 Implemented on 2026-10-11 in the isolated `cowork/workspace-api` worktree, based on
 `cowork/host-authority` at `10296d6b`. This is a host metadata/control slice of the
-accepted [host protocol](cowork-host-protocol.md). It does not pass the native,
+accepted [host protocol](../../cowork-host-protocol.md). It does not pass the native,
 encrypted storage, active memory-return, execution or UI gates.
 
 ## Implemented surface

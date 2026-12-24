@@ -1,6 +1,6 @@
 # Cowork session door, D1: the spine (unwired)
 
-Slice D1 of [the session door design](2026-10-18-cowork-session-door-design.md) (sections 6 and 7). It lands the wire fields, the ports the other lanes build against, migration 18, and the test that proves the door is off. Nothing here makes a Cowork session creatable or runnable: production passes no `CoworkSessionDoor`, so `session.create {mode: "cowork"}` still answers `unsupported_topology` for every role.
+Slice D1 of [the session door design](../../research/2026-10-18-cowork-session-door-design.md) (sections 6 and 7). It lands the wire fields, the ports the other lanes build against, migration 18, and the test that proves the door is off. Nothing here makes a Cowork session creatable or runnable: production passes no `CoworkSessionDoor`, so `session.create {mode: "cowork"}` still answers `unsupported_topology` for every role.
 
 Owner decisions applied (2026-10-18): O1 (the first session binds to its own outputs location), G7 (ids in the store's format, a later slice), G5/G6 (`conversation_limit` and `cold_resume_unavailable` refuse and never queue), and DOOR owning every schema migration this wave.
 

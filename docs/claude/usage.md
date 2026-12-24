@@ -1,6 +1,6 @@
 # Usage and cost tracking
 
-> **Reference: Winter's code.** This file describes Winter's code as it stood at the `winter-before-moss` tag, before the MOSS rename (C0). Where it describes code that C0 renamed, read `winter-core` as `moss-core`, `WINTER_*` as `MOSS_*` and `~/.winter` as `~/.moss`. For MOSS itself, [the spec](../moss-spec.md) is the source of truth, then [the plan](../moss-plan.md).
+> **Reference: Winter's code.** This file describes Winter's code as it stood at the `winter-before-moss` tag, before the MOSS rename (C0). Where it describes code that C0 renamed, read `winter-core` as `moss-core`, `WINTER_*` as `MOSS_*` and `~/.winter` as `~/.moss`. For MOSS itself, [the spec](../moss-spec.md) is the source of truth, then [the plan](../archive/moss-plan.md).
 
 *Read this before touching `packages/core/src/usage/`, the projector's `onTurnUsage`, the `usage.*` RPCs, `settings.usage`, the MOSS Usage plugin (`plugins/moss/plugins/usage/`). The old Mac app's Swift Usage window and island tab left this repo and are described below only as history.*
 

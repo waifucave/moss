@@ -1,6 +1,6 @@
 # Cowork session door, D2: the guest tool surface (wired behind the refusal)
 
-Slice D2 of [the session door design](2026-10-18-cowork-session-door-design.md), section 4. One composition now decides what a Cowork guest incarnation is offered. The prompt, the tool list and the guest launch all start from it.
+Slice D2 of [the session door design](../../research/2026-10-18-cowork-session-door-design.md), section 4. One composition now decides what a Cowork guest incarnation is offered. The prompt, the tool list and the guest launch all start from it.
 
 Nothing becomes creatable or runnable. `session.create {mode: "cowork"}` still answers `unsupported_topology` in production, and nothing in src constructs the guest runtime supervisor that calls the composition.
 

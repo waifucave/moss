@@ -1,6 +1,6 @@
 # Cowork specification review disposition
 
-An independent read-only review of specification commit `c7fd1f87` found a coherent product direction but five unresolved execution/integration contracts. Source was checked against Winter `c7fd1f87`, agent SDK checkout `27f1c43e` and runtime SDK checkout `c542420`; the SDK checkout is not a claim about Winter's released pin. The revisions below update the [main specification](../cowork-spec.md) and add its normative [execution companion](../cowork-execution-contracts.md).
+An independent read-only review of specification commit `c7fd1f87` found a coherent product direction but five unresolved execution/integration contracts. Source was checked against Winter `c7fd1f87`, agent SDK checkout `27f1c43e` and runtime SDK checkout `c542420`; the SDK checkout is not a claim about Winter's released pin. The revisions below update the [main specification](../../cowork-spec.md) and add its normative [execution companion](../../cowork-execution-contracts.md).
 
 Status: independent re-review of `21e3e5f4` accepted C1/C2 and R-a–g, in addition to the earlier acceptance of B1–B5, H1–H5 and R1–R8 at `da073e0d`. No remaining blocker or contradiction with accepted product choices was found; the reviewed specification is ready to plan all four gates. Five non-blocking planning details from that acceptance are recorded below. This is not implementation approval or proof that any feasibility gate passed. No VM was launched, dependency installed, live app/daemon changed, SDK released or pin bumped during these review responses.
 
@@ -37,7 +37,7 @@ Status: independent re-review of `21e3e5f4` accepted C1/C2 and R-a–g, in addit
 
 ## Re-review of da073e0d: later planning contracts and refinements
 
-The [host protocol inventory](../cowork-host-protocol.md) and expanded [execution contracts](../cowork-execution-contracts.md) address this second review. The prior review's readiness judgment applies to its reviewed commit, not automatically to later edits.
+The [host protocol inventory](../../cowork-host-protocol.md) and expanded [execution contracts](../../cowork-execution-contracts.md) address this second review. The prior review's readiness judgment applies to its reviewed commit, not automatically to later edits.
 
 | Finding | Documented disposition | Remaining validation |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ how to protect private VM data from commands approved outside Code's sandbox.
 The reviewer relayed the exact choice and its helper-only Keychain custody,
 ciphertext-at-rest and detectable-not-preventable corruption/deletion limits.
 Fence-only protection and blocking Code escapes while Cowork data exists were
-the rejected alternatives. The new [storage contract](../cowork-storage-security.md)
+the rejected alternatives. The new [storage contract](../../cowork-storage-security.md)
 records this as a subsequent product decision, not a property of the earlier
 plaintext probes or a passed gate. The reviewer subsequently narrowed their
 control-record extension to integrity protection for broker/worker-consumed

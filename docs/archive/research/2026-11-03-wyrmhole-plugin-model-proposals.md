@@ -3,7 +3,7 @@
 Date: November 3, 2026
 Status: **proposals for the owner's choice** — written by an independent Opus design review of `docs/wyrmhole-spec.md` (revision 10), the DeepSeek Harness source and the prior research. Nothing here is decided until it is written into the spec.
 **Outcome (November 3):** The owner chose C, with three changes: bots may carry code and style only their own tab (outside the tab is another plugin, which can be a child); a bot's plugin can style the approval card in its tab; and MCP servers follow his placement design (local servers per computer with Mirror and a `computer` field, remote servers from anywhere with `saveTo`). The spec's revision 11 has the result (§5, §9.1, §14.2 items 47–50) and wins wherever this note differs.
-Companion: [Wyrmhole direction spec](../clover-spec.md), [Claude mods vs DeepSeek Harness plugins](2026-11-02-claude-mods-vs-deepseek-harness.md)
+Companion: [Wyrmhole direction spec](../../moss-spec.md), [Claude mods vs DeepSeek Harness plugins](2026-11-02-claude-mods-vs-deepseek-harness.md)
 
 **Bottom line:** drop both kinds and packages, so the model has four concepts:
 

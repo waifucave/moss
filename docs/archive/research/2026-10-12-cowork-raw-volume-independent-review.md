@@ -79,7 +79,7 @@ The initial `bcd6ea5b` submission required the R1 correction. The correction at 
 
 ## Correction re-review at `2ba89506`
 
-Reviewed the actual `bcd6ea5b..2ba89506d86966a74528136ad2dbf5e6456fc069` source/test/documentation diff and `docs/research/2026-10-12-cowork-raw-volume-r1-correction.md`. Worktree HEAD matched the correction and was clean before and after testing. `claim` now checks `db.inTransaction` at `volumes.ts:238`; `open` at `:263`; `release` at `:276`. Each guard precedes the internal transaction and every authority/stop callback, ownership mutation, backup validation and writable descriptor open. Successful standalone lifecycle calls retain their existing top-level transaction behavior.
+Reviewed the actual `bcd6ea5b..2ba89506d86966a74528136ad2dbf5e6456fc069` source/test/documentation diff and `docs/archive/research/2026-10-12-cowork-raw-volume-r1-correction.md`. Worktree HEAD matched the correction and was clean before and after testing. `claim` now checks `db.inTransaction` at `volumes.ts:238`; `open` at `:263`; `release` at `:276`. Each guard precedes the internal transaction and every authority/stop callback, ownership mutation, backup validation and writable descriptor open. Successful standalone lifecycle calls retain their existing top-level transaction behavior.
 
 Inspected and reran the two added regression tests at `packages/core/test/cowork/volumes.test.ts:168` and `:196`. They independently exercise caught refusals for all three methods, matching previously committed owners, outer rollback, absence of authority/stop callbacks and descriptors, competing-owner refusal, and normal committed transfer with retained data.
 
