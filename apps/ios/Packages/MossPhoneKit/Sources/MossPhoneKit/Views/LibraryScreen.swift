@@ -129,8 +129,8 @@ struct LibraryScreen: View {
             HStack(spacing: 12) {
                 MossGlyph(LibraryModel.icon(item.kind), size: 22).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.name).font(.subheadline).fadesWhenLong(wrapLines: 1)
-                    Text(model.line(item)).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 2)
+                    Text(item.name).font(.subheadline).fadesWhenLong(wrapLines: 2)
+                    Text(model.line(item)).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 if let coming { FetchRing(coming: coming) }

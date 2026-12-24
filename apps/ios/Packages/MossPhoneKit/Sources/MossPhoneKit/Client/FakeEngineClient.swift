@@ -1576,6 +1576,8 @@ public actor FakeEngineClient: EngineClient {
         emit(.message(subject: session, m))
         if followedSeq[session] != nil { followedSeq[session] = seq }
     }
+    /// Tests: how the link stands, with nothing told.
+    public func setLink(_ state: ConnectionState) { connection = state }
     /// The link goes (the app was put away): events still happen on the computer but are not heard.
     public func dropLink() {
         linkDown = true

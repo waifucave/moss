@@ -30,7 +30,7 @@ class KeptFiles(private val client: EngineClient?) {
     /** An older MOSS keeps none and says nothing: every file is then opened as ever. */
     suspend fun ask(ids: List<String>) {
         if (ids.isEmpty()) return
-        fetched?.let { mine -> here = here + withContext(Dispatchers.IO) { ids.filter { mine.at(it) != null } } }
+        fetched?.let { mine -> here = here + ids.filter { mine.at(it) != null } } // (A look at a few small folders.)
         val said = try { client?.keptFiles(ids.take(ASKED)) ?: return } catch (e: CancellationException) { throw e } catch (_: Exception) { return }
         states = states + said.associateBy { it.id }
         // Deleted for every device of the person's.
