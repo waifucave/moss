@@ -4,7 +4,7 @@ import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ReactElement, ReactNode } from "react";
 import { PanelHost } from "../client/PanelHost";
 import { PanelOptions } from "../client/PanelOptions";
-import { FULL_SLOT, layoutFor, PanelTabRow, TAB_GAP, TAB_ICON, TAB_READABLE } from "../client/PanelTabRow";
+import { FULL_SLOT, layoutFor, PanelTabRow, roomOf, TAB_GAP, TAB_ICON, TAB_READABLE } from "../client/PanelTabRow";
 import { belongsIn, PanelToggles } from "../client/PanelToggles";
 import * as T from "../client/panel-tabs";
 import type { PanelView } from "../client/panel-types";
@@ -188,6 +188,30 @@ describe("the row, the options page and the host", () => {
     expect(pills.filter((p) => p.hasAttribute("data-compact"))).toHaveLength(3);
     expect(pills[frontAt]!.hasAttribute("data-compact")).toBe(false);
     expect(pills.map((p) => p.hasAttribute("data-compact"))).toEqual(five.tabs.map((_, i) => layoutFor(450, 5, frontAt).icons.includes(i)));
+  });
+
+  test("the room kept for the window's own buttons is no room of the tabs': a narrow panel's one tab is its icon there, and keeps its name without them", () => {
+    const one = T.openTab(T.EMPTY_TABS, "files");
+    const signs = { onHide: none, onFull: none, onTools: none, float: { on: false } };
+    // The panel at 380: 8 px at each side, and 138 more at the right where Windows draws the window's buttons.
+    const drawn = (right: number, px: number) => {
+      const style = document.createElement("style");
+      style.textContent = `.cl-panel-tabs { padding: 0 ${8 + right}px 2px 8px; }`;
+      document.head.append(style);
+      try {
+        const { container, unmount } = widthed(px, row({ model: one, ...signs }));
+        const icon = container.querySelector("[data-panel-tab]")!.hasAttribute("data-compact");
+        unmount();
+        return icon;
+      } finally { style.remove(); }
+    };
+    expect([drawn(0, 380), drawn(138, 380), drawn(138, 380 + 138)]).toEqual([false, true, false]);
+    const el = document.createElement("div");
+    Object.defineProperty(el, "clientWidth", { value: 380 });
+    el.style.cssText = "padding: 0 146px 2px 8px";
+    document.body.append(el);
+    expect(roomOf(el)).toBe(242);
+    el.remove();
   });
 
   test("the row draws no shortcuts (they are the bar's, while the panel is closed); a press on + opens the picker", () => {
