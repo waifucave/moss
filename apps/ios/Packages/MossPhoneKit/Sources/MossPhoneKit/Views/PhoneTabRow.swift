@@ -355,7 +355,31 @@ struct PhoneBar<Accessory: View>: View {
     }
 }
 
+/// A list that ends at the tab row: what scrolls fades out above the row's icons instead of running through them, and its end rests free of them. The
+/// list goes on to the window's edge, under the row, so its bar is as tall as what the row covers, as a composer's is. The system draws no edge for a
+/// bar with nothing in it (the tab row stands outside the page), so the fade is drawn, inside the bar: the list's last line never lies under it.
+private struct FadesUnderTabs: ViewModifier {
+    func body(content: Content) -> some View {
+        let page = Color(uiColor: .systemBackground)
+        content
+            .safeAreaBar(edge: .bottom, spacing: 0) {
+                PhoneBar { Color.clear.frame(height: 28) }
+                    .background {
+                        VStack(spacing: 0) {
+                            LinearGradient(stops: [.init(color: page.opacity(0), location: 0), .init(color: page.opacity(0.7), location: 0.5), .init(color: page, location: 1)], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 28)
+                            page
+                        }
+                        .ignoresSafeArea(.container, edges: .bottom)
+                    }
+                    .accessibilityHidden(true).allowsHitTesting(false)
+            }
+            .scrollEdgeEffectStyle(.soft, for: .bottom)
+    }
+}
+
 extension View {
+    func fadesUnderTabs() -> some View { modifier(FadesUnderTabs()) }
     func phoneTabs<T: Hashable>(_ selection: Binding<T>, items: [(T, String, MossIcon)], shardChoice: T? = nil) -> some View {
         modifier(PhoneTabInset(selection: selection, items: items, shardChoice: shardChoice))
     }

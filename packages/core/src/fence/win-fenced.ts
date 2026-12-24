@@ -508,8 +508,10 @@ export function winExecArgv(o: {
   env: Readonly<Record<string, string>>; shell: readonly string[]; heldBy: number;
   /** A pool account's session says its loopback mode (its filters carry the loopback PERMIT); the escape account's does not. */
   allowLoopback?: boolean;
+  /** The command's input is kept open for it (`FencedRun.stdinPort`). */
+  forwardStdin?: boolean;
 }): { argv: string[] } | { refused: string } {
-  const base = [...execArgs({ launcher: o.launcher, shell: o.shell, denyRead: o.denyRead, denyWrite: o.denyWrite, env: o.env, writeRoots: o.plan.writeRoots, user: o.user, heldBy: o.heldBy, allowLoopback: o.allowLoopback === true })];
+  const base = [...execArgs({ launcher: o.launcher, shell: o.shell, denyRead: o.denyRead, denyWrite: o.denyWrite, env: o.env, writeRoots: o.plan.writeRoots, user: o.user, heldBy: o.heldBy, allowLoopback: o.allowLoopback === true, forwardStdin: o.forwardStdin === true })];
   // `--deny-read-except` sits with the other options, before `--`.
   const dash = base.indexOf("--");
   const except = o.plan.denyReadExcept.flatMap((p) => ["--deny-read-except", p]);
@@ -2891,7 +2893,7 @@ export function winFencedSpawner(o: {
             try { const home = runHome; shellLine = shellScriptArgv(shell, exe, blocking("win fence: command script written", () => writeCommandScript(shell, r.command, home))); }
             catch (e) { return refuse(`the command is too long for Windows' command line and its script couldn't be written in ${runHome} (${e instanceof Error ? e.message : String(e)}); nothing ran`); }
           } else shellLine = shellArgv(shell, exe, r.command);
-          const built = blocking("win fence: launcher argv", () => winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead: deps.alsoPerExec === true ? denyRead : [], denyWrite: deps.alsoPerExec === true ? denyWrite : [], env, shell: shellLine, heldBy: process.pid, allowLoopback: got.marker.ports === true }));
+          const built = blocking("win fence: launcher argv", () => winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead: deps.alsoPerExec === true ? denyRead : [], denyWrite: deps.alsoPerExec === true ? denyWrite : [], env, shell: shellLine, heldBy: process.pid, allowLoopback: got.marker.ports === true, forwardStdin: r.stdinPort !== undefined }));
           if ("refused" in built) return refuse(built.refused);
           // The stamps are this process's, not the launcher's (`acl stamp --holder-pid`): the launcher takes the denies it stamped per exec
           // off when it ends, and a process the command left outside its job (a COM server, anything that outlived it) holds the command's

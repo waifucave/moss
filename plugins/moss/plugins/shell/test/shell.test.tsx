@@ -12,6 +12,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { OverGround } from "@waifucave/moss-plugin-sdk/window-over";
+import { Held } from "../client/held";
 import { AgentStatus, AgentTab } from "../client/Tabs";
 import { LISTING } from "../client/data";
 import { WindowShell } from "../client/WindowShell";
@@ -2079,6 +2080,33 @@ describe("the panel filling the area", () => {
     act(() => approvals.set([]));
     await act(() => settle(20));
     expect(fillButton().disabled).toBe(false);
+    expect(filled()).toBe(true);
+  });
+
+  test("a card that comes while the person holds something waits with the split until they let go; its answer does the same", async () => {
+    const held = new Held();
+    const { approvals, send } = await mount(code);
+    await send({ held });
+    fireEvent.click(fillButton());
+    act(() => held.set(true));
+    act(() => approvals.set([card("c-held", { session: "code-1" })]));
+    await act(() => settle(20));
+    expect(filled()).toBe(true);
+    act(() => held.set(false));
+    expect(filled()).toBe(false);
+    act(() => held.set(true));
+    act(() => approvals.set([]));
+    await act(() => settle(20));
+    expect(filled()).toBe(false);
+    act(() => held.set(false));
+    expect(filled()).toBe(true);
+    // Answered before they let go: nothing moved, and nothing does.
+    act(() => held.set(true));
+    act(() => approvals.set([card("c-brief", { session: "code-1" })]));
+    await act(() => settle(20));
+    act(() => approvals.set([]));
+    await act(() => settle(20));
+    act(() => held.set(false));
     expect(filled()).toBe(true);
   });
 

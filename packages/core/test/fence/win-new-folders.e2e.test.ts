@@ -19,7 +19,7 @@
 //    in it (another app home's `projects\<p>\<x>.provider-state.jsonl`, taken from the bot's own read denies; a dummy); a second command's start grants the folder; the
 //    FIRST command still can't read the held file, while it reads the folder's other file (the grant reached it).
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1. Lines start `[nf]`; it prints only whether the dummies were read.
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
@@ -40,8 +40,11 @@ import { botSandboxSettings } from "../../src/fence/sandbox-settings";
 import { botSandbox, withBotKeyReads, withSecretReads } from "../../src/runtime-sdk/turn-loop/driver";
 import { windowsShellTools } from "../../src/fence/win-shell-tools";
 import type { CoreToolDef } from "../../src/runtime-sdk/turn-loop/servers";
+import { partRows } from "./win-parts";
 
 const run = process.platform === "win32" && process.env.MOSS_WIN_FENCE_E2E === "1";
+/** This run's part of the rows (win-parts.ts says which). */
+const test = partRows("new-folders");
 const home = process.env.USERPROFILE ?? "C:\\Users\\nobody";
 const moss = join(home, ".moss-nf");
 const BOT = "nf";
@@ -273,8 +276,11 @@ describe.skipIf(!run)("srt-win patch 0008: what is new in the home is readable t
     const up = join(scratch, `nf-up-${tag}`);
     rmSync(up, { force: true });
     const long = timed(`echo up > '${fwd(up)}'; sleep 20; echo long-done`);
+    // (A command that is over without its mark won't make one: in a session where every launch is refused, this waited its ten minutes out.)
+    let over = false;
+    void long.then(() => { over = true; }, () => { over = true; });
     const upBy = Date.now() + 600_000;
-    while (!existsSync(up) && Date.now() < upBy) await Bun.sleep(200);
+    while (!existsSync(up) && !over && Date.now() < upBy) await Bun.sleep(200);
     expect(existsSync(up)).toBe(true);
     const fenceB = new MossFence({ home, mossHome: b });
     const bashB = windowsShellTools({ spawner: fencedSpawner({ fence: fenceB }), caller: CALLER, kind: "bot", cwd: () => join(b, "scratch", BOT), userHome: home, temp: fenceB.temp, mossHome: b,
