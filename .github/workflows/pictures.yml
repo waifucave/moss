@@ -7,6 +7,7 @@ name: pictures
 #                              (scripts/ci/acceptance-unit.ts writes them under <out>/renders): the setup guide, the canvas start
 #                              pages, the Plugins page; a red row still prints what was drawn, and its failed-step picture
 #   pictures · the README's MOSS Code  (readme_code) the gallery's `screen/readme`, light and dark, and the README's own page on GitHub
+#   pictures · measured        (measure) the gallery's whole windows on a Mac at a laptop's size, each with every element's place and styles as JSON
 #   pictures · galleries       (ten legs, 1 to 10 of 10) the plugins' own galleries (a pretend world in Chromium, not the app): the canvas and the shell's whole-window screens
 #
 # The README's MOSS pictures (`readme-*.png`, light, 1280x820, the fake engine's README world) are drawn in `pictures · moss`, each
@@ -47,6 +48,10 @@ on:
         description: "Only the README's picture of MOSS Code (assets/readme/), light and dark, drawn on a Mac"
         type: boolean
         default: false
+      measure:
+        description: "Only the measured windows: a regex on the stories' ids (for example ^screen/look-), each drawn at 1512 x 949 on a Mac, dark and light, with every element's place and styles"
+        type: string
+        default: ""
       stories:
         description: "Which gallery pictures the galleries job prints: a regex on each picture's path under the gallery folder"
         type: string
@@ -90,7 +95,7 @@ env:
 jobs:
   moss:
     name: pictures · moss ${{ matrix.part }}
-    if: ${{ !inputs.readme_code && !inputs.galleries_only && (inputs.systems == '' || inputs.systems == 'mac') }}
+    if: ${{ inputs.measure == '' && !inputs.readme_code && !inputs.galleries_only && (inputs.systems == '' || inputs.systems == 'mac') }}
     runs-on: macos-latest
     # Every scene in light and dark at three sizes is more than one run's twenty minutes: three share them.
     strategy:
@@ -328,7 +333,7 @@ jobs:
 
   acceptance:
     name: pictures · ${{ matrix.unit }}
-    if: ${{ !inputs.readme_code && !inputs.readme_only && !inputs.galleries_only && inputs.scenes == '' }}
+    if: ${{ inputs.measure == '' && !inputs.readme_code && !inputs.readme_only && !inputs.galleries_only && inputs.scenes == '' }}
     runs-on: macos-latest
     timeout-minutes: 45
     strategy:
@@ -391,6 +396,51 @@ jobs:
         run: |
           [ "$UNIT" != failure ] || { echo "::error::the step 'Acceptance · ${{ matrix.unit }} (for its renders)' failed"; exit 1; }
 
+  measured:
+    name: pictures · measured ${{ matrix.part }} of 4
+    if: ${{ inputs.measure != '' }}
+    runs-on: macos-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Draw and measure
+        id: measured
+        continue-on-error: true
+        working-directory: plugins/moss/plugins/shell
+        env:
+          MEASURE: ${{ inputs.measure }}
+          MEASURE_PART: ${{ matrix.part }}/4
+        run: |
+          bun gallery/build.ts "$RUNNER_TEMP/site"
+          node node_modules/playwright/cli.js install chromium
+          node gallery/measure.mjs "$RUNNER_TEMP/site" "$RUNNER_TEMP/measured" "$MEASURE"
+      - name: Print the measures and the pictures (2000 wide, as a laptop's screenshot is)
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/measured" || exit 1
+          for f in */*.json; do
+            echo "@@JSON $f"; gzip -9c "$f" | base64 | tr -d '\n' | fold -w 3000 | sed 's/^/@@J /'; echo; echo "@@ENDJSON $f"
+          done
+          for f in */*.png; do sips --resampleWidth 2000 "$f" >/dev/null; done
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/measured" "measured-${{ matrix.part }}"
+      - name: Fail the job when a story wasn't drawn
+        if: ${{ always() }}
+        env:
+          MEASURED: ${{ steps.measured.outcome }}
+        run: |
+          [ "$MEASURED" != failure ] || { echo "::error::the step 'Draw and measure' failed (its log above names the stories)"; exit 1; }
+
   readme-code:
     name: pictures · the README's MOSS Code
     if: ${{ inputs.readme_code }}
@@ -422,7 +472,7 @@ jobs:
   # galleries-<i>of10. The stories filter only controls which finished pictures are printed.
   galleries:
     name: pictures · galleries (pretend world) ${{ matrix.shard }} of 10
-    if: ${{ !inputs.readme_code && !inputs.readme_only && inputs.scenes == '' }}
+    if: ${{ inputs.measure == '' && !inputs.readme_code && !inputs.readme_only && inputs.scenes == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     strategy:
