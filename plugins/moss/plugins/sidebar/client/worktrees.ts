@@ -18,8 +18,10 @@ export function projectOf(s: InFolder, listed: readonly InFolder[]): { path?: st
   const made = MADE.exec(s.root!), inside = made?.[2];
   const name = made?.[1] ?? (s.repository === undefined ? undefined : last(s.repository));
   if (name === undefined) return undefined;
+  // Only a repository on GitHub is called the same in all its folders (`owner/name`); any other goes by the folder it is read in, a worktree's its own.
+  const named = s.repository?.includes("/") === true;
   const own = listed.filter((x) => x.root !== undefined && x.computer === s.computer && x.chat === undefined && !inWorktree(x)
-    && (x.repository !== undefined && s.repository !== undefined ? x.repository === s.repository : last(x.root) === name));
+    && (named && x.repository !== undefined ? x.repository === s.repository : last(x.root) === name));
   const roots = [...new Set(own.map((x) => x.root!))].sort((a, b) => a.length - b.length);
   const path = (inside === undefined ? undefined : roots.find((r) => r.endsWith(`/${inside}`))) ?? roots[0];
   return { ...(path === undefined ? {} : { path }), name: path === undefined ? name : last(path) };

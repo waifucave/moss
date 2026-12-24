@@ -17,6 +17,12 @@ test("it does from the first moment, before its folder was read, and another fol
   expect(projectOf(fresh, [{ ...shop, computer: "Laptop", root: "home/Laptop/work/web-app" }, fresh])).toEqual({ name: "web-app" });
 });
 
+test("a project that isn't on GitHub: its worktrees go by their own folder's name, and stand under it all the same", () => {
+  const plain = { computer: "Studio", root: "home/Studio/work/mobile-app", repository: "mobile-app", branch: "main" };
+  const s = { computer: "Studio", root: "home/Studio/MOSS/worktrees/mobile-app/lively-comet", repository: "lively-comet", worktree: true, branch: "moss/lively-comet" };
+  expect(projectOf(s, [plain, s])).toEqual({ path: plain.root, name: "mobile-app" });
+});
+
 test("with no session in the project's own folder the worktrees share one place by the project's name", () => {
   expect(projectOf(tree("soft-comet"), [tree("soft-comet"), tree("quiet-reef")])).toEqual({ name: "web-app" });
   // One the person made themselves, anywhere: its repository says the name; not read yet, it is a folder like any other.
