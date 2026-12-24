@@ -30,6 +30,9 @@ import { localHostName, type PlatformFetch } from "../plugin-host/pinned-fetch";
 /** The most one message (a JSON answer, or one event's data) may hold. */
 export const HTTP_MCP_MESSAGE_MAX = 8 * 1024 * 1024;
 
+/** How long the messages after "initialized" wait for the server's answer to it. */
+const GREETED_WAIT_MS = 3_000;
+
 /** A plugin's http entry as its manifest gives it. */
 interface HttpEntry {
   type: "http";
@@ -118,6 +121,8 @@ class HttpChannel implements McpChannel {
   #session: string | undefined;
   #version: string | undefined;
   #closed = false;
+  /** The "initialized" on its way, until the server has it. */
+  #greeted: Promise<void> | undefined;
 
   constructor(private readonly o: { url: URL; headers: Record<string, string>; fetch: PlatformFetch; label: string; log?: (line: string) => void }) {}
 
@@ -132,7 +137,19 @@ class HttpChannel implements McpChannel {
 
   send(message: Record<string, unknown>, _as?: Caller): void {
     if (this.#closed) return;
-    void this.#post(message);
+    // Each message is a request of its own, so the one sent later may arrive first. A server takes nothing before "initialized": what
+    // follows waits until the server has answered it. One that doesn't answer it holds the rest up for no longer than `GREETED_WAIT_MS`.
+    if (message.method === "notifications/initialized") {
+      let late: ReturnType<typeof setTimeout> | undefined;
+      const greeted = Promise.race([this.#post(message), new Promise<void>((done) => { late = setTimeout(done, GREETED_WAIT_MS); })]).finally(() => {
+        clearTimeout(late);
+        if (this.#greeted === greeted) this.#greeted = undefined;
+      });
+      this.#greeted = greeted;
+      return;
+    }
+    if (this.#greeted === undefined) return void this.#post(message);
+    void this.#greeted.then(() => (this.#closed ? undefined : this.#post(message)));
   }
 
   close(): void {

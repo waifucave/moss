@@ -9,8 +9,9 @@ const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
 /** Leaves that may move or fade: they never hold a sealed frame. */
 const LEAVES: string[] = [".cl-settings-icon"];
 
-/** Nothing leaves the flow: a switch's knob and a language's check are laid out in their buttons. */
-const POSITIONED: string[] = [];
+/** Two things of MOSS Code's window leave the flow: a list to pick from, over the rows under its own, and the cards of the person's own
+ *  change, over the whole window and that list too, so nothing ever sits on a card. */
+const POSITIONED: string[] = ["[data-code-settings] .cl-settings__pick", "[data-code-settings] > .cl-settings__cards"];
 
 describe("the settings stylesheet", () => {
   test("uses exactly the tokens tokens.ts names", () => {
@@ -44,6 +45,17 @@ describe("the settings stylesheet", () => {
     expect(decl(".cl-settings__tool-group .cl-settings__text", "flex")).toMatch(/\b1 1 \d+(\.\d+)?rem$/);
     expect(decl(".cl-settings__tool-group .cl-settings__control", "margin-inline-start")).toBe("auto");
     expect(decl(".cl-settings__tool-group .cl-settings__tool-rule", "flex-basis")).toBe("100%");
+  });
+
+  test("the cards stand over everything else in the window", () => {
+    const layer = (selector: string) => Number(parseCss(css).find((r) => r.prelude === selector)?.declarations.find((d) => d.property === "z-index")?.value);
+    expect(layer("[data-code-settings] > .cl-settings__cards")).toBeGreaterThan(layer("[data-code-settings] .cl-settings__pick"));
+  });
+
+  test("MOSS Code's window is his picture's: 1024 by 800 with a head of 44, a list of 219, rows of 53, chips with a corner of 5", () => {
+    const of = (selector: string, property: string) => parseCss(css).filter((r) => r.prelude.split(",").map((x) => x.trim()).includes(selector)).flatMap((r) => r.declarations).filter((d) => d.property === property).pop()?.value;
+    expect([of(".cl-settings", "width"), of(".cl-settings", "height"), of(".cl-settings__head", "height")]).toEqual(["min(100%, 1024px)", "min(100%, 800px)", "44px"]);
+    expect([of("[data-code-settings] .cl-settings__nav", "width"), of("[data-code-settings] .cl-settings__row", "min-height"), of("[data-code-settings] .cl-settings__state", "border-radius")]).toEqual(["219px", "53px", "5px"]);
   });
 
   test("animations stop for reduced motion", () => {

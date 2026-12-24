@@ -1,4 +1,4 @@
-// Watching and driving another of the person's computers from MOSS's side panel (protocol `screen.ts`, `screen.remote.*`): the port the
+// Watching and driving another of the person's computers from a window of the app's own (protocol `screen.ts`, `screen.remote.*`): the port the
 // window's bridge serves for it. The window (`window/panel/EnvironmentScreen.tsx`, MOSS Code's own view of a screen over this port) decodes, draws and maps the person's input; main (`main/remote-screen.ts`) holds the connection to the engine, starts the session
 // and carries the stream bytes through the engine's window door (`stream.open`, `stream.write`, `stream.ack`, `stream.event`).
 import type { ScreenDisplay, ScreenOs } from "@waifucave/moss-protocol";

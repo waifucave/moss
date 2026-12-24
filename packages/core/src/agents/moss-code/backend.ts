@@ -34,24 +34,27 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import { query as sdkQuery, SDK_VERSION, type CanUseTool, type HookCallbackMatcher, type McpSdkServerConfigWithInstance, type Options } from "@waifucave/clover-agent-sdk";
+import { DEFAULT_COMPACTION_THRESHOLD, query as sdkQuery, SDK_VERSION, type CanUseTool, type HookCallbackMatcher, type McpSdkServerConfigWithInstance, type Options } from "@waifucave/clover-agent-sdk";
 import { serveAcpAgent, type AcpAgentServer, type AcpQuery, type AcpQueryFn } from "@waifucave/clover-agent-sdk/acp";
 import type { AgentBackend, AgentDetection, AgentQuirks } from "../../contracts/agent-backend";
 import type { Clock } from "../../contracts/clock";
+import { MidTurn } from "./mid-turn";
 import { ContractError } from "../../contracts/common";
 import { UserSelections } from "../acp/selections";
 import { AcpAgentSession, type AgentProcess } from "../acp/session";
 import type { AcpStartSpec, AgentWire } from "../backend";
 import type { AgentPauseGate } from "../manager";
 import type { TaskInfo } from "../../sessions/work/tasks";
-import { agentPolicyOf, deniesAround, fileToolDenials, holdsMemory, withMemoryOpen } from "../memory";
+import type { Os } from "@waifucave/moss-protocol";
+import { agentPolicyOf, deniesAround, fileToolDenials, holdsMemory, realPathOf, withMemoryOpen } from "../memory";
 import { fileToolRefusal } from "../file-tool-fence";
+import { chatDeleteTool, chatEnv, chatFileRefusal, chatHasCommands, chatRoots, chatSandbox, type ChatPlaces } from "../chat";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { inProcessSandboxReady, notAvailableHere } from "../sandbox/in-process";
 import { GLOSSARY } from "../bridge/tools";
 import { ScriptCalls } from "../../projector/script-calls";
 import { botSandbox, isUnknownTask } from "../../runtime-sdk/turn-loop/driver";
-import { ownSocketSandbox } from "../../fence/runtime-sockets";
+import { ownSocketSandbox, runtimeSessionTemp } from "../../fence/runtime-sockets";
 import { hostOsOf } from "../../runtime-sdk/turn-loop/home-deny";
 import { MISPLACED_SANDBOX_FLAG_REFUSAL, fencedReadOnlyCommand, misplacedSandboxFlag, outsideSandboxFlagOf, realFileWriteInput, windowsFileToolInput } from "../../approvals/bot-check";
 import { botChildSandboxOf, botChildWriteRefusal, type BotChildSandbox } from "../../runtime-sdk/turn-loop/subagent-backend";
@@ -95,6 +98,11 @@ export const MOSS_CODE_TOOLS: readonly string[] = [
   "Monitor", "EnterPlanMode", "ExitPlanMode",
   ...(process.platform === "win32" ? ["PowerShell"] : []),
 ];
+
+/** A chat's (`agents/chat.ts`): the same without plan mode, and without the shells and their tasks where it has no commands. */
+const NOT_IN_A_CHAT: ReadonlySet<string> = new Set(["EnterPlanMode", "ExitPlanMode"]);
+const COMMAND_TOOLS: ReadonlySet<string> = new Set(["Bash", "PowerShell", "Monitor", "TaskOutput", "TaskStop"]);
+export const chatTools = (os: Os): string[] => MOSS_CODE_TOOLS.filter((t) => !NOT_IN_A_CHAT.has(t) && (chatHasCommands(os) || !COMMAND_TOOLS.has(t)));
 
 /** What MOSS's ACP client reads for this agent (S5 §8's rows), from its own code in clover-sdk's `acp/agent.ts`. */
 export const MOSS_CODE_QUIRKS: AgentQuirks = {
@@ -191,6 +199,8 @@ export interface MossCodeDeps {
   /** A session recorded as attached to a computer gets the door and its tools (`routing.ts`); every other session is what
    *  it was. Never for the one-off served query. */
   routing?: AgentRoutingFactory;
+  /** `send_file` for a chat, which gets no routing (`agents/chat.ts`). */
+  chatFiles?(s: { sessionId: string; folder: string }): CoreToolDef | undefined;
 }
 
 /** Where a session's background tasks are told (the session host: `taskStarted`, `taskEnded`, `tasksGone`). */
@@ -297,6 +307,8 @@ export class MossCodeBackend implements AgentBackend {
   readonly pluginId = "moss/agent-moss-code";
   readonly name = "MOSS's coding agent";
   readonly quirks = MOSS_CODE_QUIRKS;
+  readonly compacts = true as const;
+  readonly compactsAt = DEFAULT_COMPACTION_THRESHOLD;
   /** Tells the manager to hand this backend the session's in-process bridge (`inProcessBridge`). */
   readonly inProcess = true;
   /** It draws a bot's child by the bot's own builder (`botChild`), so the manager may let the child's commands run
@@ -474,7 +486,7 @@ export class MossCodeBackend implements AgentBackend {
 
   /** The text of the instruction files (`instruction-files.ts`). A bot's agent gets the project's, not the person's own, and none in its
    *  bot's own work folder, which is no project. */
-  async #instructionFiles(spec: Pick<AcpStartSpec, "root" | "fence"> & { bot?: string }): Promise<string | undefined> {
+  async #instructionFiles(spec: Pick<AcpStartSpec, "root" | "fence" | "chat"> & { bot?: string }): Promise<string | undefined> {
     const home = this.#deps.home;
     if (home === undefined || spec.fence.ownScratch !== undefined) return undefined;
     await projectRootsOffLoop(spec.root);
@@ -482,6 +494,7 @@ export class MossCodeBackend implements AgentBackend {
     return instructionFilesText({ ...(spec.bot === undefined ? { home } : {}), root: spec.root, refused: (path) => {
       const input = { file_path: path };
       return fileToolRefusal({ tool_name: "Read", tool_input: input }, spec.fence, spec.root) !== undefined
+        || (spec.chat !== undefined && chatFileRefusal({ tool_name: "Read", tool_input: input }, [spec.chat.folder], spec.root) !== undefined)
         || (rules?.held !== undefined && personReadFileRefusal("Read", input, rules, { cwd: spec.root, userHome: homedir() }) !== undefined);
     } });
   }
@@ -520,8 +533,9 @@ export class MossCodeBackend implements AgentBackend {
     }, scripts, edits, usage.spent);
     const files = await this.#instructionFiles(spec);
     const wire = deps.wire?.(spec.sessionId) ?? {};
+    const midTurn = new MidTurn(deps.log);
     const proc = inMemoryAgent((write) => serveAcpAgent({
-      query,
+      query: (args) => midTurn.watch(query({ ...args, prompt: midTurn.prompts(args.prompt) } as typeof args)),
       options: options as unknown as Record<string, unknown>,
       agentInfo: { name: MOSS_CODE_ID, title: "MOSS's coding agent", version: SDK_VERSION },
       write: usage.writer(write),
@@ -567,6 +581,7 @@ export class MossCodeBackend implements AgentBackend {
     activeSession = session;
     const own = session.waitingOnUser.bind(session);
     Object.defineProperty(session, "waitingOnUser", { value: () => own() || asking(), configurable: true });
+    session.serveInProcess({ canSteer: () => midTurn.can, steer: (text) => midTurn.steer(text), compact: (signal) => midTurn.compact(signal) });
     return session;
   }
 
@@ -606,7 +621,7 @@ export class MossCodeBackend implements AgentBackend {
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
    *  the fence's sandbox and deny rules, the pause and the fence's hooks), checked and filled. */
-  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "bot" | "memory" | "level" | "sessionRouting" | "background" | "coordinating">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
+  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "folders" | "compactAt" | "bot" | "chat" | "memory" | "level" | "sessionRouting" | "background" | "coordinating">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, edits?: EditWatch, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
     const deps = this.#deps;
     // The session's own question card (`questions`): a session MOSS runs, never the served query.
     const questions = spec.served === true ? undefined : deps.questions;
@@ -641,8 +656,13 @@ export class MossCodeBackend implements AgentBackend {
     // protocol's one reach rule; an agent reaches another session through the bridge's SendMessage alone (§9.5), which that
     // rule judges, so host messaging stays refused.
     if ((base as { hostMessaging?: unknown }).hostMessaging !== undefined) throw new ContractError("refused", "MOSS's coding agent wasn't started: its options carry host messaging");
+    const { chat } = spec;
+    /** A chat's own temp folder, once its session has an id: its commands' output lies there. */
+    let chatTemp: string | undefined;
     // Each file tool's path as it really is: the deny rules match a path as written, so a link from the root into a
-    // denied folder (the MOSS home) would pass them.
+    // denied folder (the MOSS home) would pass them. A chat's may lead to its own places alone.
+    const refusalOf = (call: { tool_name?: unknown; tool_input?: unknown }): string | undefined => fileToolRefusal(call, fence, spec.root, spec.memory)
+      ?? (chat === undefined ? undefined : chatFileRefusal(call, [...chatRoots(chat), ...(chatTemp === undefined ? [] : [chatTemp])], spec.root));
     const fenceHook: HookCallbackMatcher[] = [{
       failClosed: true,
       hooks: [async (input) => {
@@ -651,7 +671,7 @@ export class MossCodeBackend implements AgentBackend {
         // runtime's read-before-edit check (`windowsFileToolInput`); judged in that very spelling, the one opened.
         const respelled = typeof call.tool_name === "string" ? windowsFileToolInput(call.tool_name, call.tool_input, spec.root) : undefined;
         // Both spellings judged: the one written and the one opened; either refused is refused.
-        const why = fileToolRefusal(call, fence, spec.root, spec.memory) ?? (respelled === undefined ? undefined : fileToolRefusal({ tool_name: call.tool_name, tool_input: respelled }, fence, spec.root, spec.memory));
+        const why = refusalOf(call) ?? (respelled === undefined ? undefined : refusalOf({ tool_name: call.tool_name, tool_input: respelled }));
         if (why !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
         return respelled === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: respelled } };
       }],
@@ -731,15 +751,19 @@ export class MossCodeBackend implements AgentBackend {
     // Windows (lane WS8): the core's fenced Bash and PowerShell in place of the runtime's (`windowsShell`), on the
     // session's sandbox as drawn below; served by an in-process server under their plain names.
     let sessionSandbox: NonNullable<Options["sandbox"]> | undefined;
-    const shellTools = deps.windowsShell?.({ sessionId: spec.shellSession, root: spec.root, sandbox: () => sessionSandbox!, served: spec.served === true, ...(spec.bot === undefined ? {} : { bot: spec.bot }) });
-    const servedTools = [...(shellTools ?? []), ...(small ? [] : routing?.tools ?? [])].filter((t) =>
+    const shellTools = chat !== undefined ? undefined : deps.windowsShell?.({ sessionId: spec.shellSession, root: spec.root, sandbox: () => sessionSandbox!, served: spec.served === true, ...(spec.bot === undefined ? {} : { bot: spec.bot }) });
+    const sendFile = chat === undefined || small ? undefined : deps.chatFiles?.({ sessionId: spec.shellSession, folder: chat.folder });
+    const deleteFile = chat === undefined || small ? undefined : chatDeleteTool(chat);
+    const servedTools = [...(shellTools ?? []), ...(small ? [] : routing?.tools ?? []), ...(sendFile === undefined ? [] : [sendFile]), ...(deleteFile === undefined ? [] : [deleteFile])].filter((t) =>
       !spec.coordinating || ["Bash", "PowerShell", "exec_command", "write_stdin"].includes(t.name));
-    const nativeTools = spec.coordinating ? MOSS_CODE_TOOLS.filter((t) => ["Bash", "PowerShell", "TaskOutput", "TaskStop"].includes(t)) : MOSS_CODE_TOOLS;
+    const nativeTools = spec.coordinating ? MOSS_CODE_TOOLS.filter((t) => ["Bash", "PowerShell", "TaskOutput", "TaskStop"].includes(t)) : chat !== undefined ? chatTools(denyOs) : MOSS_CODE_TOOLS;
     const shellServer = servedTools.length === 0 ? undefined : coreToolsServer(() => servedTools);
     // The runtime's capability switch and its explicit built-in list must both offer exec.
-    const script = !small && spec.served !== true && deps.execTool?.(spec.bot) === true;
+    const script = !small && chat === undefined && spec.served !== true && deps.execTool?.(spec.bot) === true;
     const options: Options = {
       ...base,
+      ...(spec.folders?.length ? { additionalDirectories: [...spec.folders] } : {}),
+      ...(spec.compactAt === undefined ? {} : { compactionThreshold: spec.compactAt }),
       tools: small ? SMALL_TOOLS.filter((t) => nativeTools.includes(t)) : [...(shellTools === undefined ? nativeTools : nativeTools.filter((t) => t !== "Bash" && t !== "PowerShell")), ...(questions === undefined ? [] : [ASK_USER_QUESTION_TOOL]), ...(script ? ["exec"] : [])],
       // Every MCP tool the bridge doesn't flag starts deferred (a plugin tool set "on demand"), and the bridge's `Glossary` loads
       // it in the turn (the runtime's load key in its result), as a bot's does; the flagged ones (always on, `anthropic/alwaysLoad`) are up front.
@@ -767,6 +791,8 @@ export class MossCodeBackend implements AgentBackend {
     // MOSS's own shells on Windows keep the whole home closed: notes go through the file tools there.
     sessionSandbox = options.sandbox;
     if (memory !== undefined) Object.assign(options, { sandbox: withMemoryOpen(options.sandbox!, memory), sandboxFromHost: true });
+    const drawn = options.sandbox!;
+    if (chat !== undefined) Object.assign(options, { sandboxFromHost: true, env: chatEnv(options.env ?? {}, chat) });
     await fillProvider(deps.fillProvider ? { provider: (m, o) => deps.fillProvider!(m, o) } : {}, options);
     // The session's own address, so what the local model has read of it is kept while its engine is let go.
     if (small) options.provider = { ...options.provider!, connection: { ...options.provider?.connection, baseUrl: localAddress(spec.shellSession)! } };
@@ -801,7 +827,8 @@ export class MossCodeBackend implements AgentBackend {
         }
         // A call the door answered on another computer (it already ran there, judged by that computer) and the session's own
         // computer tools (nothing of them runs here): let through once, after the pause.
-        if (routing !== undefined && (routing.answered(opts.toolUseID) || routing.ownTool(name))) {
+        // (`delete_file` asks by itself, for what needs it: `agents/chat.ts`.)
+        if (routing?.answered(opts.toolUseID) === true || routing?.ownTool(name) === true || (sendFile !== undefined && name === sendFile.name) || (deleteFile !== undefined && name === deleteFile.name)) {
           if (!(await holdWhilePaused(gate, AbortSignal.any([opts.signal, abort.signal])))) return { behavior: "deny", message: PAUSED };
           return { behavior: "allow", updatedInput: given as Record<string, unknown> };
         }
@@ -842,6 +869,11 @@ export class MossCodeBackend implements AgentBackend {
       // The session's own temp folder is a socket root too (tools keep their sockets under TMPDIR): the runtime always grants it to the command as a write root, and its path is
       // the runtime's own `sessionTempDir` of this session's id (the ACP layer's `sessionId`, or the `resume` id) and START folder, so the host names exactly that folder.
       // Where the core serves the shell itself (`windowsShell`: the runtime's own Bash is not offered) the session's sandbox stays as drawn: that shell has its own fence.
+      if (chat !== undefined) {
+        const temp = runtimeSessionTemp({ cwd: o.cwd ?? spec.root, sessionId: o.sessionId ?? o.resume, ...(o.brand === undefined ? {} : { brand: o.brand }) });
+        chatTemp = temp === undefined ? undefined : realPathOf(temp, spec.root);
+        options.sandbox = o.sandbox = chatSandbox(drawn, { ...chat, os: denyOs, ...(chatTemp === undefined ? {} : { temp: chatTemp }) });
+      }
       const own = shellTools !== undefined ? undefined : ownSocketSandbox(o, spec.root, deps.socketRoots?.({ shellSession: spec.shellSession, ...(spec.bot !== undefined ? { bot: spec.bot } : {}) }) ?? []);
       if (spec.background && bridge) {
         // The foreground ACP turn can already be over. Keep the same checks

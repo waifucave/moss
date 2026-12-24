@@ -11,11 +11,12 @@ export interface KeyInfo {
   keyCode?: number;
 }
 
-export type KeyAction = "send" | "stop" | "none";
+/** `wait`: send it, to go out once the running turn is over. */
+export type KeyAction = "send" | "wait" | "stop" | "none";
 
 export function keyAction(e: KeyInfo, running: boolean): KeyAction {
   if (e.isComposing || e.keyCode === 229) return "none";
-  if (e.key === "Enter" && !e.shiftKey && !e.altKey) return "send";
+  if (e.key === "Enter" && !e.shiftKey && !e.altKey) return running && (e.metaKey || e.ctrlKey) ? "wait" : "send";
   if (e.key === "Escape" && running) return "stop";
   return "none";
 }

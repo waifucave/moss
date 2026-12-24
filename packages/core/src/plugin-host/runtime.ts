@@ -28,6 +28,7 @@ import { acceptStreams, openOutsideProcess, openPicture, openFromEngine, openInt
 import { LISTENER_ARG } from "./api-channel";
 import type { RpcPeer } from "./link";
 import { WorkerFetches } from "./fetch-worker";
+import { WorkerSockets } from "./socket-worker";
 
 export interface StartParams {
   pluginId: string;
@@ -151,11 +152,14 @@ export class HostRuntime {
   readonly #early = new Map<string, unknown[]>();
   /** The plugins' `net.fetch` across the link (fetch-worker.ts). */
   readonly #fetches: WorkerFetches;
+  /** The plugins' `net.socket`, likewise (socket-worker.ts). */
+  readonly #sockets: WorkerSockets;
 
   constructor(o: HostRuntimeOptions) {
     this.#o = o;
     const p = o.peer;
     this.#fetches = new WorkerFetches(p);
+    this.#sockets = new WorkerSockets(p);
     p.handle("pluginHost.start", (x: StartParams) => this.#start(x));
     p.handle("pluginHost.stop", (x: { pluginId: string; reason: string }) => this.#stop(x.pluginId, x.reason));
     p.handle("pluginHost.invoke", (x: InvokeParams) => this.#invoke(x));
@@ -551,6 +555,8 @@ export class HostRuntime {
           const inside = invocation ?? this.#scope.getStore();
           // `net.fetch` crosses as its own messages: a RequestInit and a Response can't go as call arguments.
           if (call === "net.fetch") return this.#fetches.fetch(pluginId, inside, args).catch((err: unknown) => { throw apiFailure(err, call); });
+          // So does `net.socket`: what the plugin holds is an object over them.
+          if (call === "net.socket") return this.#sockets.socket(pluginId, inside, args).catch((err: unknown) => { throw apiFailure(err, call); });
           // `turns.take` answers a `Turn` once the turn comes: a watch on the wire, whose events make it.
           if (call === "turns.take") return this.#turnTake(pluginId, inside, args);
           // A stream's two ends and a handler's stream are Web streams made from watches (the SDK's streams.ts).

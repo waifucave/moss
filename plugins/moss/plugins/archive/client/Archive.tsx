@@ -20,12 +20,13 @@ function meta(s: ArchivedSession, now: number, format: ArchiveProps["format"]): 
 
 export function Archive(props: ArchiveProps) {
   const selected = props.sessions.find((s) => s.id === props.selected);
-  if (selected) {
-    const title = selected.title ?? S.untitled;
+  if (props.selected !== undefined) {
+    // One the window's search found may be older than the pages read so far: its name came with it.
+    const title = selected?.title ?? props.selectedTitle ?? S.untitled;
     return (
       <Page className="cl-archive" title={title} fill mark={<PageIconButton label={S.back} icon={<IconBack />} onClick={props.onBack} />}>
         <section className="cl-archive__reader" aria-label={title}>
-          <p className="cl-archive__reader-meta">{[meta(selected, props.now, props.format), selected.model, S.messages(selected.messages)].filter(Boolean).join(" · ")}</p>
+          {selected !== undefined && <p className="cl-archive__reader-meta">{[meta(selected, props.now, props.format), selected.model, S.messages(selected.messages)].filter(Boolean).join(" · ")}</p>}
           <p className="cl-archive__reader-note">{S.readOnly}</p>
           <div className="cl-archive__transcript">{props.transcript}</div>
         </section>

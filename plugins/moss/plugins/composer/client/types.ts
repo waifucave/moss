@@ -1,6 +1,9 @@
+import type { HintId } from "./hints";
+import type { PlanNote } from "./plan-note";
 import type { MenuModel } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { ReactNode, RefObject } from "react";
 import type { SlashCommand } from "./slash";
+import type { SlashEntry } from "./slash-rows";
 
 // The composer's props contract: plain data and callbacks the host routes back (spec §5.5). The
 // draft is the host's (controlled), so it survives a remount and waits while the bot is asleep.
@@ -64,6 +67,8 @@ export interface ComposerLevel {
   computer: string;
   level: string;
   levels: ComposerLevelOption[];
+  /** The names of all levels, where they aren't the usual ones (a chat's). */
+  words?: Readonly<Record<string, { label: string; short: string }>>;
   /** The environment's level now: what the session follows with none of its own. Where the two differ the words stand in a box with a cross. */
   follows?: string;
   /** The person's own pick (a level), or following the environment again (`null`): the host sets it, and MOSS asks before Fully automatic. Without
@@ -97,6 +102,11 @@ export interface ComposerAttached {
 export interface ComposerSlash {
   /** Undefined while the list is being read. */
   commands: SlashCommand[] | undefined;
+  /** What the box can't know itself: the agent's own commands and skills, and MOSS's that act on the whole session. The model, the level
+   *  and the rest it has controls for are its own. */
+  entries?: readonly SlashEntry[];
+  /** The skills used last, by name, the newest first. */
+  recent?: readonly string[];
   /** The menu opened: read the list again. */
   onOpen: () => void;
   /** Run `command` with the rest of the line, inside the key press or click that picked it. */
@@ -104,6 +114,67 @@ export interface ComposerSlash {
   /** The last command's result or refusal, a row above the box until dismissed. */
   result?: { name: string; text: string; refused: boolean };
   onDismissResult: () => void;
+  goBack?: ComposerGoBack;
+  folders?: ComposerFolders;
+}
+
+export interface ComposerContext {
+  used: number;
+  tokens: number;
+  window: number;
+  /** What fills it, in tokens, about; read when the card opens. */
+  kinds?: { messages: number; answers: number; tools: number; rest: number; summarized: boolean };
+  /** Where in the window its agent makes the conversation short by itself, where the person can say so; null: its own place. */
+  compactAt?: { now: number; usual: number; onChange: (at: number | null) => void };
+  /** Makes it short now. */
+  onCompact?: () => void;
+}
+
+/** The folders of the environment a session runs on, to add one from (`/add-dir` where it isn't this one). */
+export interface ComposerFolders {
+  environment: string;
+  /** The folder stood in; none: its home. */
+  name?: string;
+  /** Undefined while they are being read. */
+  inside: readonly { name: string; onOpen: () => void }[] | undefined;
+  recent: readonly { name: string; branch?: string; onAdd: () => void }[];
+  word: string;
+  onWord: (word: string) => void;
+  onAdd?: () => void;
+  onUp?: () => void;
+  onClose: () => void;
+}
+
+/** Going back to the files of an earlier message, asked first (`/rewind`). */
+export interface ComposerGoBack {
+  /** That message's first line. */
+  to: string;
+  /** What it does to each file; undefined while that is being read. */
+  files: readonly { path: string; what: "changes" | "goes" | "comes-back"; added?: number; removed?: number; after?: true }[] | undefined;
+  total: number;
+  /** How many of them were changed after one of the agent's turns. */
+  after: number;
+  /** The first of the files too large to be kept that changed since, and how many: they stay as they are. */
+  large: readonly string[];
+  largeTotal: number;
+  busy: boolean;
+  onGo: () => void;
+  onLeave: () => void;
+}
+
+/** That the plan of the session's agent runs out before it resets: a line over the box. */
+export interface ComposerPlanNote { note: PlanNote; onOpen?: () => void; onAway: () => void }
+
+/** A message of the person's that waits for the running turn's end: a row over the box. */
+export interface ComposerWaiting {
+  id: string;
+  text: string;
+  /** How many files and pictures go with it. */
+  attachments: number;
+  onSendNow: () => void;
+  onTakeBack: () => void;
+  /** Back into the box; absent where its files can't come with it. */
+  onEdit?: () => void;
 }
 
 export interface ComposerProps {
@@ -112,7 +183,13 @@ export interface ComposerProps {
   onChange: (value: string) => void;
   /** Called inside the key press or click that sent, so the app can count the send as the user's
    *  (spec §5.5: one hardware key press or click covers one send). */
-  onSend: (message: ComposerMessage) => void;
+  onSend: (message: ComposerMessage, o?: { /** It waits until the running turn is over. */ wait: true }) => void;
+  /** What a message sent while a turn runs does: goes in after the next step, waits for the turn's end, or stops the running step (a
+   *  bot's conversation, and where nothing is said); null: not known yet. */
+  whileRunning?: "joins" | "waits" | "interrupts" | null;
+  planNote?: ComposerPlanNote;
+  /** The messages that wait for the turn's end, in the order they go. */
+  waiting?: ComposerWaiting[];
   /** A short line by the composer: why the last send did not go (the draft is still in the box). */
   /** Messages the person might write next, over an empty box. A press puts one into it. */
   next?: { messages: readonly string[]; onPick: (text: string) => void };
@@ -141,13 +218,17 @@ export interface ComposerProps {
   attached?: ComposerAttached;
   /** Where the session works, at the start of the row under the box: its folder, and the environment it runs on. */
   /** How full the model's context is: a small meter at the row's end, and its card. */
-  context?: { used: number; tokens: number; window: number };
+  context?: ComposerContext;
+  /** Its card opened: read what fills it. */
+  onContextOpen?: () => void;
   /** The meter comes with the session's first answer: its room is kept until then, so nothing in the row moves under the pointer. */
   contextLater?: boolean;
   /** What the branch's name can do; none: the name alone. */
   branches?: ComposerBranches;
-  /** The plugins this session has, in the + menu; a press opens one's page, or all of them. */
-  plugins?: { list: { id: string; name: string; needSignIn: boolean }[]; onOpen: (id?: string) => void };
+  /** The plugins this session has, in the + menu, each with a switch for this session; the way to their page. */
+  plugins?: { list: { id: string; name: string; needSignIn: boolean; off?: boolean }[]; onOpen: (id?: string) => void; onSwitch?: (id: string, on: boolean) => void };
+  /** Another folder for the session, in the + menu. */
+  onAddFolder?: () => void;
   /** What the folder's name can do; each part left out has no row. */
   folder?: { onShow?: () => void; onTerminal?: () => void; repository?: { name: string; onOpen: () => void }; onCopyPath?: () => void };
   /** The person's other environments (`off` says why one can't be had now): the session goes on in one (`onContinue`, where it can be moved), and a new
@@ -160,6 +241,10 @@ export interface ComposerProps {
   /** At most this many attachments ride one message. */
   maxAttachments?: number;
   placeholder?: string;
+  /** A coding session's grey words, in the placeholder's stead (`hints.tsx`). */
+  hint?: HintId;
+  /** Its keys as a Mac writes them; the computer it runs on when absent. */
+  mac?: boolean;
   autoFocus?: boolean;
   /** The text box, for its host: where the cursor is. */
   fieldRef?: RefObject<HTMLTextAreaElement | null>;

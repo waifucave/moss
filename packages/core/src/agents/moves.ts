@@ -164,6 +164,7 @@ export class SessionMoves {
         if (v === undefined) { this.#queued.clear(); break; }
         this.#queued.delete(v.id);
         if (this.#cantYet(v) || !this.#atRest(v)) continue;
+        const links = this.#links;
         try {
           // A breath between two: nothing here is in a hurry.
           if (went > 0) await new Promise((r) => setTimeout(r, this.o.betweenMs ?? BETWEEN_MS));
@@ -173,7 +174,9 @@ export class SessionMoves {
           // It works on as before meanwhile. A computer that is away or too old is so for all its sessions: its next link; one session
           // that can't go doesn't hold the others, and is tried again later.
           const all = err instanceof OlderPlace || (err instanceof ContractError && err.code === "computer_offline");
-          if (all) this.#notYet.set(v.computer.toLowerCase(), undefined);
+          // A link came up since this try began: that was the next one, and nothing more is waited for.
+          if (all && links !== this.#links) this.#queued.add(v.id);
+          else if (all) this.#notYet.set(v.computer.toLowerCase(), undefined);
           else {
             const t = setTimeout(() => { this.#notYet.delete(v.id); this.#look(v.id); }, this.o.laterMs ?? LATER_MS);
             t.unref?.();
@@ -186,6 +189,8 @@ export class SessionMoves {
     })().finally(() => { this.#draining = undefined; if (this.#queued.size > 0 && !this.#closed) void this.#drain(); }));
   }
   #draining: Promise<void> | undefined;
+  /** How many links came up so far. */
+  #links = 0;
   readonly #queued = new Set<string>();
   /** Computers that wait for their next link, and sessions that wait for theirs or for a while. */
   readonly #notYet = new Map<string, ReturnType<typeof setTimeout> | undefined>();
@@ -201,6 +206,7 @@ export class SessionMoves {
   /** A link to `computer` is up (again). */
   up(computer: string): void {
     const its = (key: string) => key === computer.toLowerCase() || this.o.host.get(key)?.computer.toLowerCase() === computer.toLowerCase();
+    this.#links++;
     for (const [key, t] of [...this.#notYet]) if (its(key)) { clearTimeout(t); this.#notYet.delete(key); }
     this.askAgain(computer);
     void this.settleIn(computer);
@@ -281,6 +287,7 @@ export class SessionMoves {
     if (v.kind !== "coding" || v.bot !== undefined || v.root === undefined || agent === undefined) return "This session can't be moved.";
     if (v.sideOf !== undefined) return "A side chat stays beside its session.";
     if (v.project !== undefined) return "A project's sessions can't be moved yet.";
+    if (v.chat !== undefined) return "A chat can't be moved yet.";
     if (!agent.movable) return `Only sessions of MOSS's own agent can be moved yet: ${agent.name} keeps its memory in its own program's folders.`;
     if (v.status === "stopped" || v.status === "failed") return "This session has ended. Send it a message first, then move it.";
     if (idle && v.status !== "idle") return "This session is working. Move it when it is done, or stop it first.";

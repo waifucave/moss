@@ -4,6 +4,7 @@
 // CLI is a stand-in that gives recorded answers, never the real one.
 import { keepEditLines, stretch } from "../../diffs/edit-lines";
 import { afterAll, describe, expect, test } from "bun:test";
+import { FolderPoints } from "../work/points";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -476,11 +477,29 @@ describe("the calls", () => {
     expect(s.h.work.get("s_code")!.branch).toBe("main");
   });
 
+  test("the files go back to before a message, never while an agent works in that folder", async () => {
+    const { dir } = clone();
+    const home = temp("home");
+    const points = new FolderPoints({ home, userHome: tmpdir().concat("-nobody"), now: () => 1 });
+    await points.keep("s_code", dir, "Rename it");
+    writeFileSync(join(dir, "a.txt"), "other\n");
+    const s = service({ dir, more: { points: () => points } });
+    const { points: [point] } = await s.call("session.points");
+    expect(point).toMatchObject({ text: "Rename it" });
+    const { now, files } = await s.call("session.pointLook", { point: point.id });
+    expect(files).toMatchObject([{ path: "a.txt", what: "changes" }]);
+    const busy = service({ dir, views: [view(), view({ id: "s_two", status: "prompting" })], more: { points: () => points } });
+    await expect(busy.call("session.goBack", { point: point.id, now })).rejects.toThrow("An agent is working in this folder");
+    expect(await s.call("session.goBack", { point: point.id, now })).toEqual({ files: 1 });
+    expect(readFileSync(join(dir, "a.txt"), "utf8")).toContain("line twenty");
+    expect(await service({}).call("session.points")).toEqual({ git: false, points: [] });
+  });
+
   test("only the person acts: a session, a bot's and a plugin's connection are refused each press", async () => {
     const { dir } = clone();
     const s = service({ dir });
     for (const caller of [{ kind: "session", sessionId: "s_code", sessionKind: "coding" }, { kind: "session", sessionId: "b_a", sessionKind: "bot", bot: "a" }, { kind: "plugin", pluginId: "acme/x" }, { kind: "peer", device: "d", asKind: "user" }]) {
-      for (const [m, p] of [["session.switchBranch", { branch: "main" }], ["session.createPr", {}], ["session.markSeen", { path: "a.txt", mark: "m", seen: true }], ["session.stopTask", {}], ["session.clearTasks", {}]] as const) await expect(s.call(m, p, { caller } as never)).rejects.toThrow("only the user");
+      for (const [m, p] of [["session.switchBranch", { branch: "main" }], ["session.createPr", {}], ["session.openPage", { url: "http://localhost:5173/" }], ["session.markSeen", { path: "a.txt", mark: "m", seen: true }], ["session.stopTask", {}], ["session.clearTasks", {}], ["session.points", {}], ["session.pointLook", { point: "p1" }], ["session.goBack", { point: "p1", now: "x" }]] as const) await expect(s.call(m, p, { caller } as never)).rejects.toThrow("only the user");
     }
     expect([git(dir, "branch", "--show-current"), s.gh.made().length]).toEqual(["fix", 0]);
   });
@@ -596,7 +615,8 @@ describe("the calls", () => {
 // the one that started them, and are proven with real managers and hosts in agents/tests/remote-work.test.ts.
 describe("a copy of a session another computer keeps and runs", () => {
   /** Two computers with one link between them, as `mountSessionWork` and `askComputer` use it: Laptop looks, Studio runs it. */
-  function pair(dir: string, o: { level?: string; paired?: boolean; gh?: ReturnType<typeof ghStandIn> } = {}) {
+  const TAB = { id: "tab_1", computer: "Studio", owner: { kind: "session" as const, session: "s_code" }, partition: "p", url: "", title: "", place: "headless" as const, viewport: { width: 1280, height: 800 }, loading: false, heldByUser: false };
+  function pair(dir: string, o: { level?: string; paired?: boolean; gh?: ReturnType<typeof ghStandIn>; more?: Partial<SessionWorkDeps> } = {}) {
     const doors = new Map<string, Map<string, (p: unknown, from: string) => unknown>>([["studio", new Map()], ["laptop", new Map()]]);
     const transport = (self: string, peer: string) => ({
       handle: (m: string, fn: (p: unknown, from: string) => unknown) => { doors.get(self)!.set(m, fn); return () => { doors.get(self)!.delete(m); }; },
@@ -610,7 +630,7 @@ describe("a copy of a session another computer keeps and runs", () => {
     const pulls = new PullRequests({ gh: gh.gh, changed: () => {} });
     const feed = new WorkFeed({ host: studio.host, pulls, folderOf: () => dir });
     const home = temp("home");
-    const there = sessionWork({ home, view: studio.host.get, localFolder: () => ({ path: dir }), self: () => "Studio", host: studio.host, feed, pulls, gh: gh.gh });
+    const there = sessionWork({ home, view: studio.host.get, localFolder: () => ({ path: dir }), self: () => "Studio", host: studio.host, feed, pulls, gh: gh.gh, ...o.more });
     mountSessionWork({ transport: transport("studio", "laptop"), registry, self: () => "Studio", level: () => o.level ?? "ask-risky", view: studio.host.get, setWork: studio.host.setWork, watchViews: studio.host.watch, service: there, feed, gatherMs: 0 });
     const laptop = hostOf([view(), { ...view(), id: "s_here", computer: "Laptop" }]);
     const nothing = new WorkFeed({ host: laptop.host, pulls: new PullRequests({ gh: gh.gh, changed: () => {} }), folderOf: () => undefined });
@@ -656,12 +676,27 @@ describe("a copy of a session another computer keeps and runs", () => {
     expect(() => heard({ computer: "Laptop", sessions: [] }, "studio")).toThrow("names another environment");
   });
 
+  test("an address the person opens in the session's browser goes to the environment that runs it, web pages only; one that is read only refuses", async () => {
+    const { dir } = clone();
+    const opened: unknown[] = [];
+    const openPage = async (...a: unknown[]) => { opened.push(a); return { ...TAB, url: (a[1] as { url: string }).url }; };
+    const p = pair(dir, { more: { openPage } });
+    expect((await p.call("session.openPage", { url: "http://localhost:5173/" })).tab.url).toBe("http://localhost:5173/");
+    expect((await p.call("session.openPage", { url: "https://example.test/", tab: "tab_1" })).tab.id).toBe("tab_1");
+    expect(opened).toEqual([["s_code", { url: "http://localhost:5173/" }, "laptop"], ["s_code", { url: "https://example.test/", tab: "tab_1" }, "laptop"]]);
+    for (const url of ["file:///etc/hosts", "about:blank", "chrome://version", "localhost:5173"]) await expect(p.call("session.openPage", { url })).rejects.toThrow("Only a web page opens here");
+    await expect(pair(dir, { level: "read-only", more: { openPage } }).call("session.openPage", { url: "http://localhost:5173/" })).rejects.toThrow("Studio is set to read only");
+    await expect(pair(dir).call("session.openPage", { url: "http://localhost:5173/" })).rejects.toThrow("Studio has no browser now.");
+    expect(opened).toHaveLength(2);
+  });
+
   test("an environment whose MOSS doesn't know a call yet says so in a sentence, not as a failure", async () => {
     const { dir } = clone();
     const p = pair(dir);
     p.doors.get("studio")!.set("link.session.work", () => { throw new ContractError("invalid", "not a call about a session's folder"); });
     expect(await p.call("session.servers")).toEqual({ servers: [], notice: "Studio's MOSS is older and can't show this here. Update MOSS there." });
     await expect(p.call("session.stopTask", { task: "x" })).rejects.toThrow("Studio's MOSS is older and can't do this from here. Update MOSS there.");
+    await expect(p.call("session.openPage", { url: "http://localhost:5173/" })).rejects.toThrow("Studio's MOSS is older and can't do this from here. Update MOSS there.");
   });
 
   test("while it can't be reached the reads are empty, the changes panel says why, and a press is refused", async () => {

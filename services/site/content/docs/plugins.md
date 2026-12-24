@@ -21,12 +21,13 @@ Plugins are trusted code: install the ones you trust, and read the card before y
 
 {{picture moss-plugins "MOSS's Plugins page: a field to add a plugin from a link or a file, which runs only after you OK its card; then the MOSS Browser plugin's tools, Click, Fill, Open and Read, each with two settings: whether bots get it (Off, On demand, Always on) and what happens when a bot uses it (Always allow, Ask, Always block)." "MOSS's Plugins page, with the browser's tools."}}
 
-**In MOSS Code**, press **Plugins** in the sidebar, then **Add**:
+**In MOSS Code**, press **Plugins** in the sidebar, then **Add**, and pick where it comes from:
 
-- **From a folder on this environment**: a MOSS plugin, a Claude Code plugin, a skill folder or an agent file. MOSS copies the folder into its plugins folder and leaves the original as it is. Unzip a `.zip` first.
+- **From a folder**: a MOSS plugin, a Claude Code plugin, a skill folder or an agent file. MOSS copies the folder into its plugins folder and leaves the original as it is. Unzip a `.zip` first.
 - **From npm**: a package's name, and a version if you want one. Its files are checked against npm's own record.
 - **An MCP server**: paste a configuration (an `.mcp.json`, or its `mcpServers`) or a server's address. Each server becomes a plugin of its own, and keys in the configuration go into your system's secret store.
-- **From an index**: search the plugin indexes you added under **Indexes**.
+- **From an index**: search the plugin indexes you added (**…**, then **Indexes**).
+- **Make one**: the folder of a plugin you are writing. MOSS loads it again each time you save.
 
 **From a terminal**, with MOSS running:
 
@@ -67,10 +68,10 @@ A bot's tools come from the plugins installed on the environment it runs on, and
 
 ## Turning one off, updating, removing
 
-In MOSS Code, open a plugin from **Installed** to see what it may do, the tools it gives your bots, its settings, its sign-ins and its log, with these buttons:
+In MOSS Code, press a plugin on the **Plugins** page to see what it may do, the tools it gives your bots, its settings, its sign-ins and its log, with these buttons:
 
 - **Turn off** and **Turn on**. MOSS's own window has no switch for a whole plugin: turn it off in MOSS Code, or from a terminal by its id. `moss plugin disable moss/web`, for example, turns off web search and fetch.
 - **Restart**, while it runs.
 - **Remove…**, or **Remove and delete its data…**. Both ask you on a card first.
 
-**Updates.** A plugin from npm or from an index may have a newer version. MOSS offers it under **Updates** and never applies one on its own: **Check now** looks, **Apply** takes one, and **Hold back** keeps a plugin at its version until you let it update.
+**Updates.** A plugin from npm or from an index may have a newer version. MOSS Code's **Plugins** page offers it under **…**, then **Updates**, and never applies one on its own: **Check now** looks, **Apply** takes one, and **Hold back** keeps a plugin at its version until you let it update.

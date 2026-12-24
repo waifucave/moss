@@ -29,11 +29,12 @@ afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true
 const BOT: Caller = { kind: "session", sessionId: "b_alpha", botId: "alpha" } as unknown as Caller;
 
 /** A Streamable HTTP MCP server: `initialize` gives a session, `tools/list` answers as an event stream, `tools/call`
- *  as JSON; every request after the handshake must carry the session and version. What it saw is kept. */
-function remoteServer() {
+ *  as JSON; every request after the handshake must carry the session and version. What it saw is kept. `greets`: it takes that long (ms) over
+ *  "initialized", and refuses anything asked before it is done with it, as a strict server does. */
+function remoteServer(o: { greets?: number } = {}) {
   const seen: { method: string; session: string | null; version: string | null; auth: string | null; httpMethod: string }[] = [];
   /** The session the server holds now; `end()` forgets it (a server restart), so the next request with it gets a 404. */
-  const st = { session: "sess-1", n: 1 };
+  const st = { session: "sess-1", n: 1, greeted: false };
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
     async fetch(req) {
@@ -46,7 +47,12 @@ function remoteServer() {
       const m = (await req.json()) as { id?: number; method: string; params?: { name?: string; arguments?: { text?: string } } };
       seen.push({ method: m.method, session: req.headers.get("mcp-session-id"), version: req.headers.get("mcp-protocol-version"), auth: req.headers.get("authorization"), httpMethod: req.method });
       if (m.method !== "initialize" && req.headers.get("mcp-session-id") !== st.session) return new Response("no session", { status: req.headers.get("mcp-session-id") ? 404 : 400 });
-      if (m.id === undefined) return new Response(null, { status: 202 });
+      if (m.id === undefined) {
+        if (o.greets !== undefined) await Bun.sleep(o.greets);
+        st.greeted = true;
+        return new Response(null, { status: 202 });
+      }
+      if (o.greets !== undefined && m.method !== "initialize" && !st.greeted) return Response.json({ jsonrpc: "2.0", id: m.id, error: { code: -32002, message: "asked before initialized" } });
       if (m.method === "initialize") {
         return Response.json({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "remote", version: "1" } } }, { headers: { "mcp-session-id": st.session } });
       }
@@ -138,6 +144,19 @@ describe("a plugin's http MCP server", () => {
       // Closing the door ends the session at the server.
       w.mcp.close();
       await until("the session ended at the server", 10_000, () => (r.seen.some((s) => s.httpMethod === "DELETE" && s.session === "sess-2") ? true : undefined));
+    } finally {
+      await w.ph.close();
+      r.server.stop(true);
+    }
+  }, 60_000);
+
+  test("a server that takes a moment over \"initialized\" is asked for its tools only once it has it", async () => {
+    const r = remoteServer({ greets: 300 });
+    const w = await world({ remote: { type: "http", url: `${r.url}/mcp`, headers: { Authorization: "Bearer ${secret:token}" } } });
+    try {
+      await until("its tool listed", 20_000, () => (w.mcp.servers("bot").some((s) => s.server === "remote-tools-remote" && s.tools.some((t) => t.name === "echo")) ? true : undefined));
+      expect(r.seen.map((s) => s.method)).toEqual(["initialize", "notifications/initialized", "tools/list"]);
+      expect(w.lines.filter((l) => l.includes("before initialized"))).toEqual([]);
     } finally {
       await w.ph.close();
       r.server.stop(true);

@@ -8,6 +8,8 @@
 //   them in Settings, and the card says so. "session" is a coding session's until it ends; a bot's chat never ends, so for a bot
 //   it is that bot's (its chat, its routines, its agents) until MOSS restarts, and the button says that. "once" holds until the
 //   turn that used it ends. Both live in memory. In Settings an app answered with either stands as Ask.
+// * **The person's own browser is one thing**, as an app and through its extension (`also`): refusing one refuses the other, until
+//   the person's later word about that other one. "Always allow" is never a yes to the other.
 // * **The card** shows at every level, fully automatic included, until "Always allow" (the owner's word). At read-only an app
 //   may be looked at (its card asks for that), and every act is refused with no card.
 // * **Waiting:** a bot's turn never waits on it (the bots' rule): the bot is told at once that the answer is still open,
@@ -25,6 +27,7 @@ import { APP_ACCESS_ANSWERS, APP_ACCESS_FOREGROUND, APP_ACCESS_ID_PREFIX, APP_AC
 import type { ApprovalDecision } from "../contracts/approval-broker";
 import { renameOverSync } from "../platform/rename-retry";
 import type { MossApprovalBroker, MossApprovalRequest } from "./broker";
+import type { BlockedWhy, BrowserWord } from "./browser-choice";
 import { plainOf } from "./strings";
 
 /** The interface's name in both sides' `capabilities.experimental` and in a question's `_meta`, and its version. */
@@ -60,6 +63,8 @@ export const AccessQuestion = z.object({
   session: z.string().min(1).max(256),
   note: z.string().max(512).optional(),
   app: AppRef.nullish(),
+  /** The other ways to the same thing: the person's own browser as an app and through its extension. */
+  also: z.array(z.string().min(1).max(512)).max(64).optional(),
 });
 export type AccessQuestion = z.infer<typeof AccessQuestion>;
 
@@ -94,6 +99,11 @@ export interface AccessThere {
   /** The question was settled here without its card: by an answer that counts for others, in Settings, or with the conversation's end.
    *  `tell`: the conversation went on without the answer, and hears it now. */
   close(ask: string, how: Choice | "cancel", tell: boolean): void;
+  /** A browser that can't be used: the card that offers MOSS's own shows there, or goes; and what its conversation hears later
+   *  (browser-choice.ts). Left out with an environment that is older. */
+  offer?(q: { ask: string; id: string; name: string; why: BlockedWhy }): Promise<void>;
+  unoffer?(ask: string): void;
+  word?(what: BrowserWord, id: string, name: string): void;
 }
 
 /** One row of the list in Settings. */
@@ -366,10 +376,11 @@ export class AppAccess {
     if (this.#readOnly.has(who.session) && !ACCESS_READ_ACTIONS.includes(q.action)) return "decline";
     if (q.kind === "foreground" && q.app) {
       // An app the person refused stays refused; one they allowed needs no question of its own for the mouse and keyboard.
-      const app = this.#known(who, q.app.id);
+      const app = this.#known(who, q.app.id, q.also);
       if (app !== undefined) return app;
     }
-    const known = this.#known(who, q.id);
+    const also = q.kind === "app" ? q.also : undefined;
+    const known = this.#known(who, q.id, also);
     if (known !== undefined) return known;
     const key = `${who.session}\u0000${q.id}`;
     let open = this.#open.get(key);
@@ -382,13 +393,13 @@ export class AppAccess {
       this.#open.set(key, open);
       await this.#loadIcon(q, who);
       // Answered in Settings, or the conversation gone, while the icon was read.
-      if (this.#open.get(key) !== open) return this.#known(who, q.id) ?? "cancel";
+      if (this.#open.get(key) !== open) return this.#known(who, q.id, also) ?? "cancel";
     }
     if (open.there !== undefined || fresh) {
       const shown = open.there === undefined ? this.#raise(key, open, q, who)
         : await open.there.ask({ ask: open.ask, kind: q.kind, id: q.id, name: q.name, note: q.note !== undefined }).then(() => true, () => false);
       // Settled while it was being shown, or at once (a broker that is stopping).
-      if (this.#open.get(key) !== open) return this.#known(who, q.id) ?? "cancel";
+      if (this.#open.get(key) !== open) return this.#known(who, q.id, also) ?? "cancel";
       if (!shown) { this.#open.delete(key); return "cancel"; }
     }
     if (!who.waits) { open.tell = true; return "cancel"; }
@@ -474,14 +485,25 @@ export class AppAccess {
     }
   }
 
-  #known(who: { session: string; bot?: string }, id: string): "accept" | "decline" | undefined {
-    const answer = this.#rows.get(id)?.answer;
-    if (answer === "refuse") return "decline";
+  /** Whether a conversation's call now running may only look. */
+  readOnly(session: string): boolean { return this.#readOnly.has(session); }
+
+  #known(who: { session: string; bot?: string }, id: string, also: readonly string[] = []): "accept" | "decline" | undefined {
+    const mine = this.#rows.get(id);
+    const answer = mine?.answer;
+    if (answer === "refuse" || this.#refusedAs(also, mine?.at ?? 0)) return "decline";
     if (answer === "always" || this.#session.get(holderOf(who))?.has(id) === true) return "accept";
     const once = this.#once.get(who.session);
     if (once?.has(id) !== true) return undefined;
     once.set(id, true);
     return "accept";
+  }
+
+  /** Refused under one of its other names (whatever their case), and not allowed or set to ask under this one since. */
+  #refusedAs(also: readonly string[], since: number): boolean {
+    if (also.length === 0) return false;
+    const names = new Set(also.map((a) => a.toLowerCase()));
+    return [...this.#rows.values()].some((r) => r.answer === "refuse" && r.at >= since && names.has(r.id.toLowerCase()));
   }
 
   #of<V>(map: Map<string, V>, key: string, make: () => V): V {

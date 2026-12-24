@@ -1,6 +1,8 @@
 // The "Other apps" section of Settings: how other apps on this computer hand work to MOSS. It writes no setting and has no switch.
+// Rows as Settings' other pages have them: a name, a quiet line, and what to copy behind its button.
 // Plain neutral on the app's tokens (`--moss-color-*`, each with a light fallback), so it follows light and dark.
 
+import { HelpMark } from "@waifucave/moss-plugin-sdk/ui";
 import { useState, type CSSProperties, type ReactElement } from "react";
 import { appConfigs, PLAIN_COMMAND, taskExample, TOOLS } from "./configs";
 import { t } from "./strings";
@@ -16,61 +18,45 @@ export interface DelegationViewProps {
 const color = {
   text: "var(--moss-color-text, #1F1F1F)",
   muted: "var(--moss-color-text-muted, #6B6B6B)",
-  surface: "var(--moss-color-surface, #FFFFFF)",
-  field: "var(--moss-color-raised, #F7F7F7)",
-  rim: "var(--moss-color-hairline-raised, #DCDCDC)",
+  button: "var(--moss-color-selected, #DFDFDF)",
   line: "var(--moss-color-hairline, #E8E8E8)",
 };
 const sans = "var(--moss-font-sans, system-ui, sans-serif)";
-const mono = "var(--moss-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace)";
+const size = "var(--moss-font-size-control, 14px)";
 
-const box: CSSProperties = { font: `400 13px/1.5 ${sans}`, color: color.text, display: "grid", gap: 16, maxWidth: 680 };
-const h: CSSProperties = { margin: "0 0 6px", font: `600 13px ${sans}` };
-const pre: CSSProperties = { margin: 0, padding: "8px 10px", background: color.field, border: `1px solid ${color.rim}`, borderRadius: 6, font: `400 12px/1.45 ${mono}`, whiteSpace: "pre-wrap", overflowWrap: "anywhere" };
-const btn: CSSProperties = { font: `400 12px ${sans}`, color: color.text, background: color.surface, border: `1px solid ${color.line}`, borderRadius: 6, padding: "2px 10px", cursor: "pointer" };
-const row: CSSProperties = { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 };
+const page: CSSProperties = { font: `400 ${size}/1.4 ${sans}`, color: color.text };
+const note: CSSProperties = { margin: 0, color: color.muted };
+const heading: CSSProperties = { display: "flex", alignItems: "center", margin: "36px 0 8px", font: `600 ${size}/1.4 ${sans}` };
+const line = (last: boolean): CSSProperties => ({ boxSizing: "border-box", display: "flex", alignItems: "center", gap: 16, minHeight: 53, padding: "12px 0", borderBottom: `1px solid ${last ? "transparent" : color.line}` });
+const words: CSSProperties = { display: "flex", flex: "1 1 auto", flexDirection: "column", gap: 4, minWidth: 0 };
+const btn: CSSProperties = { flex: "none", height: 28, padding: "0 12px", font: `400 ${size} ${sans}`, color: color.text, background: color.button, border: 0, borderRadius: "var(--cl-button-radius, 6px)", cursor: "pointer" };
 
-function CopyBlock({ label, where, text, copy }: { label: string; where?: string | undefined; text: string; copy: (t: string) => void | Promise<void> }): ReactElement {
+function CopyRow({ label, detail, help, text, last = false, copy }: { label: string; detail?: string | undefined; help?: string | undefined; text: string; last?: boolean; copy: (t: string) => void | Promise<void> }): ReactElement {
   const [done, setDone] = useState(false);
   return (
-    <div data-block={label}>
-      <div style={row}>
-        <span><strong style={{ fontWeight: 600 }}>{label}</strong>{where ? <span style={{ color: color.muted }}>{`  ${where}`}</span> : null}</span>
-        <button type="button" style={btn} aria-label={t("moss.delegation.copyLabel", { name: label })} onClick={() => { void Promise.resolve(copy(text)).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}>{done ? t("moss.delegation.copied") : t("moss.delegation.copy")}</button>
+    <div data-block={label} style={line(last)}>
+      <div style={words}>
+        <span style={{ display: "inline-flex", alignItems: "center" }}>{label}{help !== undefined ? <HelpMark text={help} /> : null}</span>
+        {detail !== undefined ? <span style={{ color: color.muted, overflowWrap: "anywhere" }}>{detail}</span> : null}
       </div>
-      <pre style={pre}>{text}</pre>
+      <button type="button" style={btn} aria-label={t("moss.delegation.copyLabel", { name: label })} onClick={() => { void Promise.resolve(copy(text)).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}>{done ? t("moss.delegation.copied") : t("moss.delegation.copy")}</button>
     </div>
   );
 }
 
 export function DelegationView({ command, copy = (t) => navigator.clipboard.writeText(t) }: DelegationViewProps): ReactElement {
   const cmd = command ?? PLAIN_COMMAND;
+  const apps = appConfigs(cmd);
+  const can = `${t("moss.delegation.can")}: ${TOOLS.map((x) => t(`moss.delegation.tool.${x}`)).join(" · ")}. ${t("moss.delegation.cards")}`;
   return (
-    <div style={box} data-section="other-apps">
-      <p style={{ margin: 0 }}>{t("moss.delegation.disclosure")}</p>
-      <div>
-        <h4 style={h}>{t("moss.delegation.can")}</h4>
-        <ul style={{ margin: 0, paddingLeft: 18 }}>{TOOLS.map((x) => <li key={x}><code style={{ font: `400 12px ${mono}` }}>{x}</code>{`: ${t(`moss.delegation.tool.${x}`)}`}</li>)}</ul>
-        <p style={{ margin: "6px 0 0", color: color.muted }}>{t("moss.delegation.cards")}</p>
-      </div>
-      <div>
-        <h4 style={h}>{t("moss.delegation.command")}</h4>
-        <CopyBlock label={t("moss.delegation.commandLabel")} text={cmd} copy={copy} />
-        <p style={{ margin: "6px 0 0", color: color.muted }}>
-          {command === undefined
-            ? t("moss.delegation.commandPlain")
-            : t("moss.delegation.commandKnown")}
-        </p>
-        <p style={{ margin: "6px 0 0", color: color.muted }}>{t("moss.delegation.pathNote")}</p>
-      </div>
-      <div>
-        <h4 style={h}>{t("moss.delegation.add")}</h4>
-        <div style={{ display: "grid", gap: 12 }}>{appConfigs(cmd).map((c) => <CopyBlock key={c.id} label={c.app} where={c.whereKey !== undefined ? t(c.whereKey) : c.where} text={c.text} copy={copy} />)}</div>
-      </div>
-      <div>
-        <h4 style={h}>{t("moss.delegation.terminal")}</h4>
-        <CopyBlock label={t("moss.delegation.taskLabel")} text={taskExample(cmd)} copy={copy} />
-      </div>
+    <div style={page} data-section="other-apps">
+      <p style={note}>{t("moss.delegation.disclosure")}<HelpMark text={can} /></p>
+      <h4 style={heading}>{t("moss.delegation.add")}</h4>
+      {/* What each app is given is copied, never shown: its row says where it goes. */}
+      {apps.map((c, i) => <CopyRow key={c.id} label={c.app} detail={c.whereKey !== undefined ? t(c.whereKey) : c.where ?? c.text} text={c.text} last={i === apps.length - 1} copy={copy} />)}
+      <h4 style={heading}>{t("moss.delegation.terminal")}</h4>
+      <CopyRow label={t("moss.delegation.commandLabel")} detail={command === undefined ? t("moss.delegation.commandPlain") : cmd} help={[...(command === undefined ? [] : [t("moss.delegation.commandKnown")]), t("moss.delegation.pathNote")].join(" ")} text={cmd} copy={copy} />
+      <CopyRow label={t("moss.delegation.taskLabel")} detail={taskExample(cmd)} text={taskExample(cmd)} last copy={copy} />
     </div>
   );
 }

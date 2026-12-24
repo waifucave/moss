@@ -149,9 +149,16 @@ export function servesNo(err: unknown, method: string): boolean {
   return err instanceof ContractError && err.code === "not_found" && err.message.includes(`serves no \`${method}\``);
 }
 
+/** A report without how long it took, which stays on this computer (`DeliveredInput`). */
+function untimed(input: DeliveredInput): DeliveredInput {
+  if (input.from !== "task-notification") return input;
+  const { tookMs: _t, ...rest } = input;
+  return rest;
+}
+
 /** The input as the protocol carries it: the delivery id travels beside it, never in it (each kind is strict). */
 function wireInput(input: DeliveredInput): DeliveredInput {
-  const { deliveryId: _id, ...rest } = input as DeliveredInput & { deliveryId?: unknown };
+  const { deliveryId: _id, ...rest } = untimed(input) as DeliveredInput & { deliveryId?: unknown };
   return rest as DeliveredInput;
 }
 
@@ -207,7 +214,7 @@ export function linkBotRelay(o: { transport: Pick<LinkTransport, "connect">; reg
       try {
         const link = await o.transport.connect(device(computer));
         const fence = o.fence?.();
-        return await link.request<{ disposition: Disposition; seq: number }>(SESSION_DELIVER, { id: session, computer: o.self(), input, ...(fence ? { fence } : {}) });
+        return await link.request<{ disposition: Disposition; seq: number }>(SESSION_DELIVER, { id: session, computer: o.self(), input: untimed(input), ...(fence ? { fence } : {}) });
       } catch (e) {
         return asleep(computer, e);
       }

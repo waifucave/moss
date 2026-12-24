@@ -79,7 +79,8 @@ type DeliveredBody =
   /** Another session's `SendMessage` to a session the person started (spec revision 20, §9.5, lane CM), from any session, a
    *  bot's too: the sending session is recorded (`session_message`); its turn is never the person's. */
   | { from: "session"; session: string; text: string; depth?: number }
-  | { from: "task-notification"; agent: string; backend: string; stopReason: AgentStopReason; text: string; transcript: string; usage?: { inputTokens: number; outputTokens: number } }
+  | { from: "task-notification"; agent: string; backend: string; stopReason: AgentStopReason; text: string; transcript: string; usage?: { inputTokens: number; outputTokens: number };
+      /** How long the turn it reports took. Kept here: it never goes over a link, where an older receiver refuses what it doesn't know. */ tookMs?: number }
   /** `failed`, on a result posted to the bot's conversation: the run didn't finish well (an error, a timeout, a
    *  refusal, stopped or cut off). `notify`, on a result given to the bot's conversation as a notification the person
    *  does not see: it starts (or folds into) a turn like any other message, and the bot writes it up in its own words;
@@ -175,6 +176,8 @@ export interface SessionSpec {
   /** The session's own approval level (`SessionView.level`), recorded when an agent or coding session is first made: its computer's
    *  level then, or its parent's. A later open of the same session never changes it; `update` does. */
   level?: string;
+  /** A chat (`SessionView.chat`), recorded when the session is first made. */
+  chat?: SessionView["chat"];
 }
 
 export interface TurnEnd {

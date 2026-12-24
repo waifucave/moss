@@ -20,6 +20,7 @@ export const S = {
   lastTurnFailed: "Idle · the last turn failed",
   jobs: (n: number) => plural(n, "background job", "background jobs"),
   children: (n: number) => plural(n, "session it started", "sessions it started"),
+  untilYouStop: (app: string) => `until you stop using ${app}`,
   sessionsCount: (n: number) => plural(n, "session", "sessions"),
   subagents: (n: number) => plural(n, "subagent", "subagents"),
   subagent: "subagent",
@@ -28,6 +29,7 @@ export const S = {
   bot: "bot",
   botState: { idle: "Idle", listening: "Listening", thinking: "Thinking", working: "Working", asking: "Asking you", stuck: "Stuck", done: "Done", asleep: "Asleep" } as const,
   untitled: "Untitled session",
+  untitledChat: "New chat",
   emptyTitle: "No sessions yet",
   emptyDetail: "Press + on the bar to start one. Each session shows here as a block, with lines to the sessions it starts and talks to.",
   message: "Message this session…",
@@ -42,7 +44,18 @@ export const S = {
   close: "Close",
   // The new session page.
   greetings: ["What shall we build?", "Where do we start?", "What's next?", "What needs doing?", "What are we making today?"],
+  /** A chat's, by the hour, with the person's name where they gave one. */
+  chatGreeting: (hour: number, name?: string) => {
+    const to = name === undefined ? "" : `, ${name}`;
+    return hour < 5 || hour >= 23 ? `Still awake${to}?` : `${hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"}${to}`;
+  },
+  chatTask: "Ask or tell me anything",
+  startChat: "Start the chat",
   task: "Describe a task or ask a question",
+  /** The box in the window's search. */
+  write: "Write a message",
+  startsIn: (folder: string, environment?: string) => (environment === undefined ? `in ${folder}` : `in ${folder} on ${environment}`),
+  needsFolder: "It needs a folder to work in.",
   startSession: "Start the session",
   sendMessage: "Send",
   add: "Add",
@@ -71,6 +84,9 @@ export const S = {
   noRepositories: "No repository by that name",
   refreshList: "Refresh the list",
   openFolder: "Open a folder",
+  chat: "Chat",
+  chatDetail: "Sees only what you send it",
+  chatNoCommands: "Chats can't run commands on Windows yet. A session in a folder can.",
   runsOn: "Runs on",
   environmentPill: (name: string) => `Runs on ${name}`,
   thisEnvironment: "This environment",

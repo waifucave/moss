@@ -119,6 +119,30 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
     /** Follows a session live (its events come as the core's `SessionEvent`s); with `since`, the ones after it come first. */
     suspend fun sessionAttach(id: String, since: Long?) { call("session.attach", p("id" to id, "since" to since)) }
     suspend fun sessionDetach(id: String) { call("session.detach", p("id" to id)) }
+    /** What a coding session's message box can do now; how full its context is only colours a hint, so without it the box is whole. */
+    suspend fun messageBox(id: String): MessageBox {
+        val o = call("session.offers", p("id" to id))
+        val compacts = o["compacts"].bool() == true
+        return MessageBox(
+            joins = o["joins"].bool() == true, compacts = compacts, sideChats = o["sideChats"].bool() == true,
+            commands = o["commands"].arr().mapNotNull { c ->
+                val name = c["name"].str()?.ifBlank { null } ?: return@mapNotNull null
+                MessageBox.Command(name, clean(c["description"].str() ?: ""), c["hint"].str()?.let(clean), c["kind"].str() == "skill")
+            },
+            waiting = o["waiting"].arr().mapNotNull { w ->
+                MessageBox.Waiting(w["seq"].long() ?: return@mapNotNull null, w["text"].str() ?: "", (w["images"].long() ?: 0).toInt(), (w["files"].long() ?: 0).toInt())
+            },
+            used = if (!compacts) null else try { (call("session.context", p("id" to id))["used"] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() }
+                catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null },
+        )
+    }
+    suspend fun act(id: String, act: BoxAct): String? = when (act) {
+        is BoxAct.TakeBack -> call("session.takeBack", p("id" to id, "seq" to act.seq))["text"].str()
+        is BoxAct.SendNow -> { call("session.sendWaiting", p("id" to id, "seq" to act.seq)); null }
+        BoxAct.Compact -> { call("session.compact", p("id" to id)); null }
+        BoxAct.SideChat -> call("session.sideChat", p("id" to id))["id"].str()
+    }
+
     /** Extra canvas fields the shared session row does not carry. Never read conversation text for a line. */
     suspend fun organizeSession(id: String, edit: SessionEdit) {
         val field = when (edit) {

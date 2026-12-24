@@ -5,7 +5,7 @@
 import type { TokenValue } from "./catalogs/tokens";
 import { sealedEscape } from "@waifucave/moss-protocol";
 import type { SealedLook } from "./api/ui-api";
-import { pieces } from "./ui/code-pieces";
+import { byLine, pieces, type Piece } from "./ui/code-pieces";
 import { THIN_BARS_ATTRIBUTE, THIN_BARS_VALUE, THIN_BAR_INKS, thinBarsCss } from "./scroll-bars";
 // A device's add card draws the four words the same way in both apps' own card pages and in the gallery's picture of it.
 export { pairWordsHtml, PAIR_WORDS_CSS, sealedEscape } from "@waifucave/moss-protocol";
@@ -117,6 +117,8 @@ export function esc(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
+const colouredHtml = (cut: readonly { text: string; is?: Piece }[]): string =>
+  cut.map((p) => (p.is === undefined ? esc(p.text) : `<span data-code="${p.is}">${esc(p.text)}</span>`)).join("");
 /** The caps of the key that allows a card, drawn as marks: Command or Ctrl, then Return. */
 const RETURN = `<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.6 1.8v2.4a1.6 1.6 0 0 1-1.6 1.6H1.6M3.7 3.6 1.5 5.8l2.2 2.2"/></svg>`;
 
@@ -138,9 +140,14 @@ export function sealedButtonHtml(b: SealedButton): string {
  *  for letter, what the frame shows without colours. What a program is given wears one colour, what joins programs none. */
 export function commandLineHtml(line: string): string {
   const shown = sealedEscape(line);
-  const span = (is: string, text: string) => `<span data-code="${is}">${esc(text)}</span>`;
-  return (pieces(shown, "sh") ?? [{ text: shown }]).map((p) => (p.is === "number" ? span("string", p.text) : p.is !== undefined ? span(p.is, p.text)
-    : p.text.replace(/[^\s;|&()<>]+|[\s;|&()<>]+/g, (t) => (/^[\s;|&()<>]/.test(t) ? esc(t) : span("string", t))))).join("");
+  return colouredHtml(pieces(shown, "sh") ?? [{ text: shown }]);
+}
+
+/** The lines of one command, each as `commandLineHtml` draws one, read together: words in quotes over several lines keep their colour in every one. */
+export function commandLinesHtml(lines: readonly string[]): string[] {
+  const shown = lines.map((l) => sealedEscape(l));
+  const cut = shown.some((l) => l.includes("\n")) ? undefined : pieces(shown.join("\n"), "sh");
+  return cut === undefined ? lines.map(commandLineHtml) : byLine(cut).map(colouredHtml);
 }
 
 /** A shown command's lines in their box: the prompt's mark before the first, and what wraps under the line's own first letter. */
@@ -321,10 +328,12 @@ const TITLE_SCRIPT = `addEventListener("DOMContentLoaded", () => {
     const folded = innerHeight > 0 && innerHeight < height && innerHeight < 2 * parseFloat(getComputedStyle(title).lineHeight);
     document.body.style.height = folded ? height + "px" : "";
     document.documentElement.style.overflow = folded ? "hidden" : "";
-    if (folded) title.style.whiteSpace = "nowrap";
+    title.style.maskImage = "";
+    if (!folded) return;
+    title.style.whiteSpace = "nowrap";
+    if (title.scrollWidth > title.clientWidth + 1) title.style.maskImage = "linear-gradient(to right, #000 calc(100% - 32px), transparent)";
   };
   title.style.overflow = "hidden";
-  title.style.textOverflow = "ellipsis";
   title.title = title.textContent;
   addEventListener("resize", fit);
   fit();
@@ -365,6 +374,13 @@ export const CUT_LOOK = `<style>
 /** For a card that asks with its title (the no-internet card), in front of a field's words: the title is read first, and the sentence under it is a
  *  step quieter. */
 export const QUESTION_STYLE = "<style>.ask, .ask .by, .ask .note { font-weight: 400 } .ask .target { font-weight: 500 }</style>\n";
+/** Labelled rows as two columns and a card's second line on its own line: beside the shared sheet (its text is held still by a test). */
+export const ROWS_STYLE = `<style>
+.ask .note.also { display: block; margin-top: 2px }
+dl.rows { display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr); gap: 2px 14px; margin: 0 }
+dl.rows dt { color: var(--moss-card-muted, var(--seal-muted)) }
+dl.rows dd { margin: 0; min-width: 0; overflow-wrap: anywhere }
+</style>`;
 export const TITLED_STYLE = "<style>.seal-title body { font-size: 1em; color: var(--moss-card-text, var(--seal-text)) } .seal-what .text { font-size: 0.9em; color: var(--moss-card-muted, var(--seal-muted)) }</style>\n";
 
 /** A sealed page. With `bars` (its OS draws classic scroll bars: `thinBarsOn(process.platform)`), its root carries the thin bars' mark and the

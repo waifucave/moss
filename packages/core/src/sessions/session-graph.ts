@@ -35,6 +35,8 @@ interface Node {
   starter?: string;
   ended: boolean;
   tasks: Set<string>;
+  /** The app the person is using themselves: the session goes on with it once they have stopped. */
+  app?: string;
   subagents: SessionSubagent[];
   /** The first delivery from its starter has been heard (that one is the spawn). */
   spawned: boolean;
@@ -279,6 +281,7 @@ export class EngineSessionGraph implements SessionGraph {
     if (n.ended) return;
     n.ended = true;
     n.tasks.clear();
+    delete n.app;
     this.#dropLinksOf(session);
     if (n.starter !== undefined) {
       const set = this.#children.get(n.starter);
@@ -343,6 +346,14 @@ export class EngineSessionGraph implements SessionGraph {
     n.tasks.clear();
     this.#changed(session);
     if (n.idle && n.starter !== undefined) this.#changed(n.starter);
+  }
+
+  waitsForApp(session: string, app: string | undefined): void {
+    const n = this.#nodes.get(session);
+    if (n === undefined || n.app === app || (n.ended && app !== undefined)) return;
+    if (app === undefined) delete n.app;
+    else n.app = app;
+    this.#changed(session);
   }
 
   subagent(parent: string, row: SessionSubagent): void {
@@ -433,7 +444,7 @@ export class EngineSessionGraph implements SessionGraph {
     const tasks = n.tasks.size;
     return {
       startedBy: structuredClone(n.by),
-      ...(tasks + children > 0 ? { waiting: { tasks, children } } : {}),
+      ...(tasks + children > 0 || n.app !== undefined ? { waiting: { tasks, children, ...(n.app === undefined ? {} : { app: n.app }) } } : {}),
       ...(n.subagents.length > 0 ? { subagents: n.subagents.map((s) => ({ ...s })) } : {}),
     };
   }

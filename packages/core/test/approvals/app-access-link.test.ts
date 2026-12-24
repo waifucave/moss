@@ -1,10 +1,11 @@
 // A bot of one environment that uses an app on another (approvals/app-access-link.ts): one card where its conversation is, naming the
 // app and its environment; the answer kept where the app is. Two whole ends over the fake link, each with its own broker and answers.
 import { afterEach, describe, expect, test } from "bun:test";
-import { LINK_FEATURE_APP_ACCESS, type Card } from "@waifucave/moss-protocol";
+import { LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE, type Card } from "@waifucave/moss-protocol";
 import { AccessLink, peerSession, type AccessConversation } from "../../src/approvals/app-access-link";
 import { AccessQuestion, AppAccess, accessRowId, type AccessRow } from "../../src/approvals/app-access";
 import { MossApprovalBroker } from "../../src/approvals/broker";
+import { BlockedQuestion, BrowserChoice, BusyQuestion, type BlockedWhy } from "../../src/approvals/browser-choice";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeLinkNetwork } from "../../src/contracts/fakes/link-transport";
 
@@ -24,21 +25,28 @@ function environment(net: FakeLinkNetwork, device: string, o: { conversations?: 
   const settled: string[] = [];
   broker.watch((e) => { if (e.type === "requested") cards.push(e.card); else settled.push(`${e.outcome}${e.optionId === undefined ? "" : ` ${e.optionId}`}`); });
   const told: [string, string][] = [];
+  const waits: [string, string | undefined][] = [];
   let rows: AccessRow[] = [];
   const access = new AppAccess({
     store: { load: () => rows, save: (r) => { rows = [...r]; } }, broker: () => broker, computer: () => NAMES[device]!, now: () => 1, agentWaitMs: 200,
     tell: (s, t) => told.push([s, t]),
   });
+  const mac = { allowed: false, guides: 0, closed: (_open: boolean) => {} };
+  const choice = new BrowserChoice({
+    broker: () => broker, computer: () => NAMES[device]!, readOnly: () => false, tell: (s, t) => told.push([s, t]), agentWaitMs: 200,
+    screen: () => ({ allowed: async () => mac.allowed, guide: async () => { mac.guides++; }, watch: (fn) => { mac.closed = fn; return () => {}; } }),
+  });
   const link = new AccessLink({
+    choice,
     transport: net.endpoint(device), mayCall: () => o.paired?.() ?? true, features: () => o.features ?? [LINK_FEATURE_APP_ACCESS], access,
-    conversation: (s) => o.conversations?.[s], nameOf: (d) => NAMES[d], broker: () => broker, tell: (s, t) => told.push([s, t]),
+    conversation: (s) => o.conversations?.[s], nameOf: (d) => NAMES[d], broker: () => broker, tell: (s, t) => told.push([s, t]), waits: (s, app) => waits.push([s, app]),
   });
   closing.push(() => link.close());
   const answer = async (card: Card, option: string) => {
     expect(await broker.answer(card.id, { optionId: option, hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" })).toBe("accepted");
     await settle();
   };
-  return { broker, access, link, cards, settled, told, answer, rows: () => rows };
+  return { broker, access, link, choice, mac, cards, settled, told, waits, answer, rows: () => rows };
 }
 
 function world(o: { conversations?: Record<string, AccessConversation>; studioFeatures?: readonly string[] } = {}) {
@@ -235,5 +243,53 @@ describe("who is heard", () => {
     const w = world({ studioFeatures: ["settings-1"] });
     expect(await w.ask("s_alpha")).toBe("nobody");
     expect(w.studio.cards).toEqual([]);
+  });
+});
+
+describe("their browser on another environment", () => {
+  const BOTH = [LINK_FEATURE_APP_ACCESS, LINK_FEATURE_BROWSER_CHOICE];
+  const CHROME = { version: 1, id: "com.google.Chrome", name: "Google Chrome", system: "mac", action: "" };
+  const blocked = async (w: ReturnType<typeof world>, session: string, why: BlockedWhy) =>
+    w.laptop.choice.blocked(BlockedQuestion.parse({ ...CHROME, kind: "blocked", session, why }), (await w.laptop.link.asker(STUDIO, session))!);
+
+  test("the card shows where the conversation is and names the environment; MOSS's browser is told there", async () => {
+    const w = world({ studioFeatures: BOTH });
+    expect(await blocked(w, "s_alpha", "refused")).toBe("cancel");
+    expect(w.laptop.cards).toEqual([]);
+    expect((w.studio.cards[0]!.fields.reason as { text: string }).text).toBe("You don't let bots and agents use Google Chrome on Laptop. You can change that in Settings.");
+    await w.studio.answer(w.studio.cards[0]!, "builtin");
+    expect(w.studio.told.map(([s, t]) => [s, t.slice(0, 81)])).toEqual([["s_alpha", "The person wants you to use MOSS's own browser instead of Google Chrome on Laptop"]]);
+    expect(w.laptop.told).toEqual([]);
+  });
+
+  test("a coding agent there waits for the answer; Set up access opens the guide where the browser is", async () => {
+    const w = world({ studioFeatures: BOTH });
+    const asked = blocked(w, "s_code", "refused");
+    await settle();
+    await w.studio.answer(w.studio.cards[0]!, "builtin");
+    expect(await asked).toBe("accept");
+    expect(await blocked(w, "s_alpha", "permissions")).toBe("cancel");
+    await w.studio.answer(w.studio.cards[1]!, "setup");
+    expect([w.laptop.mac.guides, w.studio.mac.guides]).toEqual([1, 0]);
+    w.laptop.mac.allowed = true;
+    w.laptop.mac.closed(false);
+    await settle();
+    expect(w.studio.told).toEqual([["s_alpha", "Google Chrome on Laptop can be used now. Go on with what you needed it for."]]);
+  });
+
+  test("the word that the person has stopped reaches it; an older environment gets neither, and the card goes with the conversation", async () => {
+    const w = world({ studioFeatures: BOTH });
+    expect(w.laptop.choice.busy(BusyQuestion.parse({ ...CHROME, kind: "busy", session: "s_alpha" }), (await w.laptop.link.asker(STUDIO, "s_alpha"))!, true)).toBe("accept");
+    w.laptop.choice.free({ id: CHROME.id, name: CHROME.name, session: "s_alpha" });
+    await settle();
+    expect(w.studio.told).toEqual([["s_alpha", "The person has stopped using Google Chrome on Laptop. Look at it again and go on where you were."]]);
+    expect([w.studio.waits, w.laptop.waits]).toEqual([[["s_alpha", "Chrome on Laptop"], ["s_alpha", undefined]], []]);
+    await blocked(w, "s_alpha", "refused");
+    w.studio.link.sessionEnded("s_alpha");
+    await settle();
+    expect(w.studio.broker.cards()).toEqual([]);
+    const old = world();
+    expect(await blocked(old, "s_alpha", "refused")).toBe("decline");
+    expect(old.studio.cards).toEqual([]);
   });
 });

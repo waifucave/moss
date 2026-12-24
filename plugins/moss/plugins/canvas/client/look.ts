@@ -10,11 +10,11 @@ export type Motion = "running" | "waiting" | "still" | "ended";
 
 /** `sessionMotion` (protocol `session-graph.ts`): running while a turn runs, else waiting while something will wake it,
  *  else still; stopped and failed are ended. */
-export function motionOf(view: { status: string; waiting?: { tasks: number; children: number } | undefined }): Motion {
+export function motionOf(view: { status: string; waiting?: { tasks: number; children: number; app?: string } | undefined }): Motion {
   if (view.status === "stopped" || view.status === "failed") return "ended";
   if (view.status === "starting" || view.status === "prompting" || view.status === "cancelling") return "running";
   const w = view.waiting;
-  return w !== undefined && w.tasks + w.children > 0 ? "waiting" : "still";
+  return w !== undefined && (w.tasks + w.children > 0 || w.app !== undefined) ? "waiting" : "still";
 }
 
 /** The stronger of two motions, for a bot whose sessions move apart: running, then waiting, then still. */
@@ -112,7 +112,7 @@ export function statusLine(view: Pick<SessionView, "status" | "waiting" | "needs
   }
   if (motion === "waiting") {
     const w = view.waiting!;
-    const parts = [w.tasks > 0 ? S.jobs(w.tasks) : undefined, w.children > 0 ? S.children(w.children) : undefined];
+    const parts = [w.tasks > 0 ? S.jobs(w.tasks) : undefined, w.children > 0 ? S.children(w.children) : undefined, w.app !== undefined ? S.untilYouStop(w.app) : undefined];
     return `${S.waiting} · ${parts.filter(Boolean).join(", ")}`;
   }
   return view.failure !== undefined ? S.lastTurnFailed : S.idle;

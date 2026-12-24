@@ -61,8 +61,10 @@ export type SessionView = {
   routine?: string;
   shellMode?: string;
   attachedComputer?: string;
+  chat?: Record<string, never>;
   level?: string;
   definition?: string;
+  queued?: number;
   needsYou?: {
     cards: number;
     questions: number;
@@ -72,7 +74,9 @@ export type SessionView = {
   archivedWhy?: string;
   pinned?: boolean;
   transcript?: "short" | "all";
+  pins?: number;
   unread?: true;
+  seen?: number;
   awake?: true;
   turnTokens?: number;
   startedBy?: {
@@ -92,6 +96,7 @@ export type SessionView = {
   waiting?: {
     tasks: number;
     children: number;
+    app?: string;
   };
   subagents?: {
     id: string;
