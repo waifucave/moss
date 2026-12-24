@@ -31,8 +31,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -166,7 +168,13 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                     QuietStop(model.isInterrupting) { scope.launch { model.stop() } }
                     SendWhileWorking(joins = model.box?.joins == true, enabled = model.canSend, send)
                 }
-                ComposerRules.Primary.send -> InverseCircle(36.dp, "Send", enabled = model.canSend, onClick = { send(false) }) { Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse, modifier = Modifier.size(20.dp)) }
+                ComposerRules.Primary.send -> {
+                    // In MOSS Code Send wears the person's own colour, as on the iPhone.
+                    val fill = if (twoRow) codeAccent() else c.inverse
+                    InverseCircle(if (twoRow) 32.dp else 36.dp, "Send", enabled = model.canSend, onClick = { send(false) }, fill = fill) {
+                        Icon(MossIcon.ArrowUp.vector, null, tint = if (twoRow) arrowOn(fill) else c.onInverse, modifier = Modifier.size(20.dp))
+                    }
+                }
                 // Nothing to press on a phone without it: the slot stays, so the hint keeps its place.
                 ComposerRules.Primary.microphone -> if (!mic) Spacer(Modifier.size(44.dp))
             }
@@ -225,14 +233,17 @@ internal fun ComposerFrame(tall: Boolean, field: @Composable (Modifier) -> Unit,
     }
 }
 
+/** White while it stands 3 to 1 against the disc, as a drawing must; else black. */
+internal fun arrowOn(fill: Color): Color = if (1.05f / (fill.luminance() + 0.05f) >= 3f) Color.White else Color.Black
+
 @Composable
-internal fun InverseCircle(size: Dp, label: String?, enabled: Boolean = true, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
+internal fun InverseCircle(size: Dp, label: String?, enabled: Boolean = true, onClick: (() -> Unit)? = null, fill: Color = MossTheme.colors.inverse, content: @Composable () -> Unit) {
     val c = MossTheme.colors
     val base = Modifier.size(44.dp)
     val m = if (onClick != null && label != null) base.clip(CircleShape).clickable(enabled = enabled, role = Role.Button, onClick = onClick).semantics { contentDescription = label }
             else base.clearAndSetSemantics {}
     Box(m, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(size).background(c.inverse, CircleShape).alpha(if (enabled) 1f else 0.5f), contentAlignment = Alignment.Center) { content() }
+        Box(Modifier.size(size).background(fill, CircleShape).alpha(if (enabled) 1f else 0.5f), contentAlignment = Alignment.Center) { content() }
     }
 }
 

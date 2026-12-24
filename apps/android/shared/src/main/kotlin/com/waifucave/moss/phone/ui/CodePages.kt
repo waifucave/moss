@@ -84,7 +84,7 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
                     if (model.prompt.isEmpty()) FadingText(dictationHint(dictation, if (model.chat) "Ask or tell me anything" else "Message"), MossType.body, c.secondary, Modifier.fillMaxWidth(),
                         textAlign = if (editing) TextAlign.Start else TextAlign.Center)
                     BasicTextField(box.value, { if (it.text != box.value.text) dictation.off(); box.value = it }, enabled = !starting && !model.starting,
-                        textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text), maxLines = 5,
+                        textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(codeAccent()), maxLines = 5,
                         modifier = Modifier.fillMaxWidth().onFocusChanged { editing = it.isFocused }.testTag("new-prompt"))
                 }
             // As much room at the start as the microphone has at the end: the resting words stay in the middle.
@@ -92,8 +92,8 @@ internal fun CodeHome(model: NewSessionModel, sessions: SessionsListModel, clien
                 val mic = ComposerRules.showsMic(starting || model.starting, model.prompt, dictation.here, editing || spoken, dictation.isOn)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (mic) DictationButton(dictation, box, editing)
-                    if (model.prompt.isNotBlank()) InverseCircle(36.dp, "Start and send", !starting && !pending && model.canStart, { dictation.off(); start() }) {
-                        Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse)
+                    if (model.prompt.isNotBlank()) InverseCircle(32.dp, "Start and send", !starting && !pending && model.canStart, { dictation.off(); start() }, fill = codeAccent()) {
+                        Icon(MossIcon.ArrowUp.vector, null, tint = arrowOn(codeAccent()), modifier = Modifier.size(20.dp))
                     } else if (!mic) Spacer(Modifier.size(44.dp))
                 }
             }) {}
