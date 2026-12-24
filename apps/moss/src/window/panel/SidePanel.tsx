@@ -221,7 +221,7 @@ export function SidePanel(props: { environment?: EnvironmentTab; bot: BotRow; ke
   );
 }
 
-export function BotHome({ bot }: { bot: string }) {
+export function BotHome({ bot, title = "Home" }: { bot: string; /** Its name while the folder itself is shown. */ title?: string }) {
   const [path, setPath] = useState("");
   const [revision, setRevision] = useState(0);
   const [view, setView] = useState<BotHomeView>();
@@ -237,7 +237,7 @@ export function BotHome({ bot }: { bot: string }) {
   return <section data-bot-home="">
     <header>
       {path && <button type="button" onClick={() => setPath(path.split("/").slice(0, -1).join("/"))}>Back</button>}
-      <h3><bdi>{path || "Home"}</bdi></h3>
+      <h3><bdi>{path || title}</bdi></h3>
       <button type="button" onClick={() => setRevision(n => n + 1)}>Refresh</button>
     </header>
     {!view ? <p role="status">Loading</p>

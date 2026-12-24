@@ -66,6 +66,10 @@ Skipping a coding agent's question: the engine takes it as an empty answer and d
 
 Not looked at: a very long question, the card over the keys on the screen, a small iPad window.
 
+## No row of pages on the Mac (the owner's word, 2026-12-24)
+
+The row at the foot (Chat, Routines, Files) is the iPad's and the iPhone's alone. The desktop window has none: the message box stands 16 over the page's foot, and routines and files are in the right sidebar. Its Files shows what the bot sent ("Sent to you") and under it the bot's own folder ("Luna's folder"), which the row's page used to show.
+
 ## Corners and the rim in a conversation (the owner's word, 2026-12-23)
 
 | What | Corner |

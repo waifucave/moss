@@ -17,7 +17,7 @@ import { EnvironmentScreen, HostSlot } from "./panel/EnvironmentScreen";
 import type { PanelTabs } from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { SidePanel } from "./panel/SidePanel";
 import { FilePreview, SideButton, SideStrip, type SideEntry } from "./SideStrip";
-import { Bell, BotPlace, PlaceRow, type Place } from "./BotPlaces";
+import { Bell } from "./Bell";
 import { PluginsPage } from "./plugins/PluginsPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { BotLook } from "./bots/BotLook";
@@ -55,7 +55,6 @@ export function App() {
   const [side, setSide] = useState<{ open: boolean; at?: SideEntry; file?: Attachment; wide?: boolean }>({ open: false });
   const previewFile = useCallback((file: Attachment) => setSide({ open: true, at: "files", file }), []);
   /** Which of the bot's pages is in front; another bot opens at its chat. */
-  const [places, setPlaces] = useState<{ bot: string; place: Place }>();
   /** Another environment's screen, the side panel's Screen tab: one for the window, whichever bot is open. `computer`: the one asked for in Settings,
    *  `asked`: how often one was. */
   const [environment, setEnvironment] = useState<{ open: boolean; front: boolean; asked: number; computer?: string }>({ open: false, front: false, asked: 0 });
@@ -214,7 +213,6 @@ export function App() {
   const bot = shown !== undefined && "bot" in shown ? shownView.bots.find((b) => b.id === shown.bot) : undefined;
   /** The default bot (MOSS, id alpha, `default-bot.ts`), else the first: where the finished setup guide lands. */
   const defaultBot = shownView.bots.find((b) => b.id === "alpha") ?? shownView.bots[0];
-  const place: Place = bot !== undefined && places?.bot === bot.id ? places.place : "chat";
   const names = useMemo(() => new Map(shownView.bots.map((b) => [b.id, b.name])), [shownView.bots]);
   const pairing = bot && view.pairing?.bot === bot.id ? view.pairing : bot && view.chatPairResult?.bot === bot.id ? view.chatPairResult : undefined;
   // A device confirmation has no session. Use the same sealed frame in the
@@ -262,10 +260,10 @@ export function App() {
     <div inert={waiting && !settings} onMouseDown={(e) => {
       // A press with the mouse on the strips, the bar or the bottom row does its work and leaves the keyboard where it was (the message
       // box): a button that kept it wore the keyboard's ring once the window was left and came back.
-      if (e.target instanceof Element && e.target.closest(".rail-button, .round-button, .places button, .row") !== null) e.preventDefault();
+      if (e.target instanceof Element && e.target.closest(".rail-button, .round-button, .row") !== null) e.preventDefault();
     }} data-keys={keysHeld ? "" : undefined} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} data-side-full={side.open && side.wide === true ? "" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
-      <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onFound={(id, message) => { setPlaces({ bot: id, place: "chat" }); setSeek({ bot: id, message }); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
+      <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onFound={(id, message) => { setSeek({ bot: id, message }); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
       <div className="middle">
         {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
@@ -274,12 +272,10 @@ export function App() {
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? <PluginsPage strip={strip} />
           : bot !== undefined ? <>
-            {place !== "chat" ? <BotPlace key={`${bot.id}-${place}`} bot={bot} place={place} corner={<SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} />} files={replyFiles?.bot === bot.id ? replyFiles.files : []} /> : null}
-            <FilePreview.Provider value={previewFile}><Conversation onCustomize={() => setLook(bot.id)} corner={<><Bell notices={shownView.notices} waiting={shownView.cards.length} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>} away={place !== "chat"}
+            <FilePreview.Provider value={previewFile}><Conversation onCustomize={() => setLook(bot.id)} corner={<><Bell notices={shownView.notices} waiting={shownView.cards.length} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>}
             pairing={pairing}
             {...(seek?.bot === bot.id ? { seek } : {})} onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
             () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} cards={inConversation} strip={strip} onVoiceSettings={() => setSettings({ section: "voice" })} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} /></FilePreview.Provider>
-            <PlaceRow place={place} onPlace={(to) => setPlaces({ bot: bot.id, place: to })} />
           </>
           : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? "Waiting for the engine's bots." : shownView.botsLoading === true ? "Loading your bots…" : "Make a bot with + to start."}</p></main>}
       </div>

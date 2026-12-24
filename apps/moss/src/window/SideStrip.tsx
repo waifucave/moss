@@ -6,7 +6,7 @@ import { createContext, useEffect, useRef, useState, type ReactNode } from "reac
 import { AgentMark, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import * as T from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { bridge } from "./bridge";
-import { ENVIRONMENT_SCREEN, Routines, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
+import { BotHome, ENVIRONMENT_SCREEN, Routines, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
 import type { Attachment, BotRow, CodingSessionNow } from "../shared/view";
 
 export type SideEntry = "screen" | "files" | "agents" | "routines" | "memory" | "environment";
@@ -80,12 +80,11 @@ const None = ({ children, more }: { children: ReactNode; more: string }) => <p c
 const kindOf = (name: string): string => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? "file").toUpperCase();
 
 function FileList({ bot, files, onFile }: { bot: BotRow; files: readonly Attachment[]; onFile: (file: Attachment) => void }) {
-  if (files.length === 0) return <None more={`What ${bot.name} sends you is here.`}>No files yet</None>;
-  return <ul className="side__list">{[...files].reverse().map((f) => (
+  return <div className="side__files">{files.length > 0 ? <h3>Sent to you</h3> : null}<ul className="side__list">{[...files].reverse().map((f) => (
     <li key={`${f.seq}-${f.n}`}><button type="button" onClick={() => onFile(f)}>
       <span className="found__icon">{f.preview !== undefined ? <img src={f.preview} alt="" /> : <MossIcon name="file" size={20} />}</span>
       <span className="side__words">{f.name}<small>{kindOf(f.name)}</small></span>
-    </button></li>))}</ul>;
+    </button></li>))}</ul><BotHome key={bot.id} bot={bot.id} title={`${bot.name}'s folder`} /></div>;
 }
 
 /** A file as far as it can be shown here: the picture the engine made of it. The whole of it opens in its own app. */

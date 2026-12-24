@@ -761,9 +761,9 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .middle:has(> .conversation:not([hidden])) { overflow: visible; }
 .middle > .conversation { border-radius: inherit; }
 .soft-edge--top { top: 0; height: 118px; border-top-left-radius: inherit; border-top-right-radius: inherit; }
-.soft-edge--foot { --in: to bottom; bottom: 0; height: calc(var(--cl-dock-height, 118px) + 10px); border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
+.soft-edge--foot { --in: to bottom; bottom: 0; height: calc(var(--cl-dock-height, 70px) + 10px); border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
 /* It reaches over the button to the end while that is there. */
-.conversation:has(> .jump:not([data-gone])) > .soft-edge--foot { height: calc(var(--cl-dock-height, 118px) + 53px); }
+.conversation:has(> .jump:not([data-gone])) > .soft-edge--foot { height: calc(var(--cl-dock-height, 70px) + 53px); }
 .soft-edge > i, .soft-edge::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
 .soft-edge > i:nth-child(1) { backdrop-filter: blur(1px); mask-image: linear-gradient(var(--in), transparent, rgb(0 0 0 / 55%) 10px, rgb(0 0 0 / 70%) 26px, rgb(0 0 0 / 80%) 48px, #000 72px); }
 .soft-edge > i:nth-child(2) { backdrop-filter: blur(2.2px); mask-image: linear-gradient(var(--in), transparent 22px, rgb(0 0 0 / 56%) 54px, rgb(0 0 0 / 77%) 72px, rgb(0 0 0 / 84%) 90px); }
@@ -808,7 +808,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .messages__time { align-self: center; margin: 20px 0 12px; color: var(--muted); font-size: 12px; }
 /* The way back to the end, over the message box while the person reads further up: an arrow, dots while the bot thinks, "Answer" once one came. */
 .jump {
-  position: absolute; white-space: nowrap; bottom: calc(var(--cl-dock-height, 118px) + 2px); left: 50%; translate: -50% 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; min-width: 44px; height: 44px; padding: 0;
+  position: absolute; white-space: nowrap; bottom: calc(var(--cl-dock-height, 70px) + 2px); left: 50%; translate: -50% 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 6px; box-sizing: border-box; min-width: 44px; height: 44px; padding: 0;
   border: 0; border-radius: 22px; background: var(--glass-fill); backdrop-filter: blur(14px) saturate(1.8); box-shadow: inset 0 0 0 1px var(--glass-rim), inset 0 1px 0 var(--glass-light), var(--glass-shadow); color: var(--text); font: inherit; font-size: 15px; font-weight: 600;
 }
 .jump:is([data-jump="answer"], [data-jump="thinking"]) { padding: 0 18px; }
@@ -831,7 +831,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
    by the measured edges, which come a moment after the window's size and let the bubbles stretch with it meanwhile. */
 .conversation[data-floating] > .messages { padding-inline: max(18px, calc((100% - var(--cl-input-width, 768px)) / 2)); }
 /* The conversation runs to the window's foot, under the message box and the row of pages. */
-.conversation[data-floating] > .composer { padding-top: 8px; padding-bottom: 64px; }
+.conversation[data-floating] > .composer { padding-top: 8px; padding-bottom: 16px; }
 .conversation[data-floating] .composer__box { align-items: flex-end; gap: 4px; min-height: 46px; box-sizing: border-box; padding: 0 2px 0 6px; border: 0; border-radius: 23px; background: var(--glass-fill); backdrop-filter: blur(14px) saturate(1.8); box-shadow: inset 0 0 0 1px var(--glass-rim), inset 0 1px 0 var(--glass-light), var(--glass-shadow); }
 .conversation[data-floating] .composer__box textarea { min-height: 46px; padding: 12px 6px; line-height: 22px; }
 .conversation[data-floating] .composer__box textarea:placeholder-shown:not(:focus) { text-align: center; }
@@ -843,17 +843,6 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .conversation[data-floating] .composer__box > .stop, .conversation[data-floating] .composer__box > .stop:hover { background: var(--primary); color: var(--on-primary); order: 3; }
 .conversation[data-floating] .composer__box > .mic.is-on { background: var(--live); color: var(--on-live); }
 
-.places { position: absolute; z-index: 3; bottom: 0; left: 50%; translate: -50% 0; display: grid; grid-template-columns: repeat(3, 84px); height: 44px; margin-bottom: 12px; }
-.places button { position: relative; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--text); opacity: 0.5; }
-.places button:hover, .places button[aria-current] { opacity: 1; }
-.places__mark { position: absolute; top: 1.5px; left: calc(9px + 84px * var(--at)); width: 66px; height: 41px; border-radius: 21px; background: var(--mark-fill); transition: left 0.28s cubic-bezier(0.3, 1.25, 0.5, 1); }
-@media (prefers-reduced-motion: reduce) { .places__mark { transition: none; } }
-.place { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.place__title { flex: none; margin: 0; padding: 23px 0 12px; font-size: 17px; font-weight: 600; text-align: center; -webkit-app-region: drag; }
-.place__body { flex: 1; min-height: 0; overflow-y: auto; }
-.place__body { padding-bottom: 60px; }
-.place__body > * { box-sizing: border-box; width: 100%; max-width: 816px; margin-inline: auto; padding: 8px 24px 24px; }
-.place [data-routines] > h3:first-child, .place .settings-section > h3:first-child, .place section > h3:first-child { display: none; }
 
 /* The strip on the right: the bots' strip mirrored. It takes their place, and the page's round side turns with it. */
 .window, .window.has-panel { --bots-w: var(--list-w); --side-w: 0px; transition: grid-template-columns 0.32s cubic-bezier(0.32, 0.72, 0, 1); }
@@ -889,6 +878,18 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .side__none > strong { display: grid; justify-items: center; gap: 8px; color: var(--text); font-size: 15px; font-weight: 600; }
 .side__list { flex: 1; min-height: 0; margin: 0; padding: 0 8px 12px 12px; list-style: none; overflow-y: auto; }
 .side__list button { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 56px; padding: 8px; border: 0; border-radius: 14px; background: none; color: var(--text); font: inherit; font-size: 15px; text-align: left; }
+.side__files { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 12px; }
+.side__files > .side__list { padding-bottom: 0; overflow: visible; }
+.side__files h3 { margin: 0; padding: 12px 8px 4px 20px; color: var(--muted); font-size: 13px; font-weight: 500; }
+.side__files [data-bot-home] { padding: 0 8px 0 12px; }
+.side__files [data-bot-home] header { display: flex; align-items: baseline; }
+.side__files [data-bot-home] h3 { flex: 1; min-width: 0; padding-left: 8px; overflow-wrap: anywhere; }
+.side__files [data-bot-home] header button { padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 13px; }
+.side__files [data-bot-home] > button { display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 40px; padding: 4px 8px; border: 0; border-radius: 14px; background: none; color: var(--text); font: inherit; font-size: 15px; text-align: left; }
+.side__files [data-bot-home] > button > svg { flex: none; width: 20px; height: 20px; margin-inline: 8px; color: var(--muted); }
+.side__files [data-bot-home] button:hover { background: var(--hover); }
+.side__files [data-bot-home] > p { margin: 0; padding: 4px 8px; color: var(--muted); font-size: 14px; }
+.side__files [data-bot-home] > pre { margin: 0; padding: 4px 8px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .side__list button:hover { background: var(--hover); }
 .side__list button > svg:last-child { flex: none; color: var(--muted); }
 .side__list .found__icon { overflow: hidden; }
@@ -918,7 +919,6 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 .side__page > .panel { position: static; flex: 1; width: auto; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
 .side__page > .panel > .panel__head { display: none; }
 .side__page .cl-panel { background: transparent; }
-.place__corner { position: absolute; top: 12px; right: 12px; z-index: 2; }
 .side__page :is(.panel, .cl-panel, .cl-panel__body) { background: transparent !important; }
 
 /* The keys, in small signs: on the strip's buttons while Cmd (Ctrl) is held. */
@@ -943,8 +943,6 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 /* Under the pointer. */
 @media (hover: hover) {
   .round-button:hover { background: color-mix(in srgb, var(--text) 7%, var(--glass-fill)); }
-  .places button::before { content: ""; position: absolute; z-index: -1; top: 1.5px; left: 9px; width: 66px; height: 41px; border-radius: 21px; background: var(--hover); opacity: 0; }
-  .places button:not([aria-current]):hover::before { opacity: 1; }
   .conversation[data-floating] .composer__box > .send:enabled:hover { opacity: 0.82; }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
@@ -953,7 +951,7 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 }
 @media (prefers-reduced-motion: no-preference) {
   .rail-face, .key-hint, .send { transition: scale 0.18s cubic-bezier(0.3, 1.4, 0.5, 1), opacity 0.12s; }
-  .round-button, .rail-button, .composer__box > .icon-button, .places button, .places button::before { transition: background-color 0.14s, opacity 0.14s, scale 0.14s; }
+  .round-button, .rail-button, .composer__box > .icon-button { transition: background-color 0.14s, opacity 0.14s, scale 0.14s; }
 }
 
 /* ---- The Mac's top bar (the owner, 2026-12-23) ---- */
@@ -984,9 +982,9 @@ button.conversation__capsule { display: flex; align-items: center; justify-conte
 :root[data-os="mac"] .window[data-side] > .middle { border-radius: 0 var(--page-radius) 0 0; }
 :root[data-os="mac"] .window[data-side-full] > .middle { box-shadow: none; }
 /* In the bar nothing passes under a button: plain signs, no glass. */
-:root[data-os="mac"] :is(.conversation__actions, .place__corner) { position: fixed; top: 8px; right: 8px; z-index: 4; display: flex; gap: 4px; padding: 0; -webkit-app-region: no-drag; }
-:root[data-os="mac"] :is(.conversation__actions, .place__corner) .round-button { width: 28px; height: 28px; border-radius: 8px; background: none; backdrop-filter: none; box-shadow: none; }
-:root[data-os="mac"] :is(.conversation__actions, .place__corner) .round-button:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
-:root[data-os="mac"] :is(.conversation__actions, .place__corner) .round-button svg { width: 20px; height: 20px; }
+:root[data-os="mac"] .conversation__actions { position: fixed; top: 8px; right: 8px; z-index: 4; display: flex; gap: 4px; padding: 0; -webkit-app-region: no-drag; }
+:root[data-os="mac"] .conversation__actions .round-button { width: 28px; height: 28px; border-radius: 8px; background: none; backdrop-filter: none; box-shadow: none; }
+:root[data-os="mac"] .conversation__actions .round-button:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
+:root[data-os="mac"] .conversation__actions .round-button svg { width: 20px; height: 20px; }
 :root[data-os="mac"] .bell__list { top: 46px; }
-:root[data-os="mac"] .conversation > .conversation__head, :root[data-os="mac"] .place__title { -webkit-app-region: no-drag; }
+:root[data-os="mac"] .conversation > .conversation__head { -webkit-app-region: no-drag; }
