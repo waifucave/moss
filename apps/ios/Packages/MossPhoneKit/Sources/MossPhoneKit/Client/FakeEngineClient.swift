@@ -801,10 +801,13 @@ public actor FakeEngineClient: EngineClient {
 
     // MARK: Bots
 
-    public func routines(bot: String) async throws -> [PhoneRoutine] {
+    /// Environments that can't be asked for their routines now.
+    public private(set) var routinesAway: [String]?
+    public func setRoutinesAway(_ names: [String]?) { routinesAway = names }
+    public func routines(bot: String) async throws -> RoutineListing {
         try await maybeFail()
-        guard bot == "alpha", botList.contains(where: { $0.id == bot }) else { return [] }
-        return withHost { $0.routines.map(\.view) }
+        guard bot == "alpha", botList.contains(where: { $0.id == bot }) else { return RoutineListing(routines: [], away: routinesAway) }
+        return RoutineListing(routines: withHost { $0.routines.map(\.view) }, away: routinesAway)
     }
 
     public func bots() async throws -> [Bot] { try await maybeFail(); return botList }

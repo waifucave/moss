@@ -599,9 +599,11 @@ class FakeEngineClient(
 
     // Bots
 
-    override suspend fun routines(bot: String): List<PhoneRoutine> {
+    /** Environments that can't be asked for their routines now. */
+    var routinesAway = emptyList<String>()
+    override suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing {
         maybeFail()
-        return hostState.routines.map { it.view(bot) }
+        return com.waifucave.moss.phone.model.RoutineListing(hostState.routines.map { it.view(bot) }, routinesAway)
     }
 
     override suspend fun botActivity(): List<BotActivity> = if (scenario == Scenario.multiHost)

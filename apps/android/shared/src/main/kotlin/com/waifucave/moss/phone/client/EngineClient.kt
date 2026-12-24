@@ -57,7 +57,7 @@ interface EngineClient {
         val page = conversation(bot, cursor, 60)
         return page.messages to if (page.hasMore) page.messages.firstOrNull()?.at else null
     }
-    suspend fun routines(bot: String): List<PhoneRoutine>
+    suspend fun routines(bot: String): com.waifucave.moss.phone.model.RoutineListing
     suspend fun botActivity(): List<BotActivity> = emptyList()
     suspend fun bots(): List<Bot>
     suspend fun botSummaries(): List<BotSummary>

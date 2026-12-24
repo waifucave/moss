@@ -426,7 +426,6 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
 
     private struct ActivityChange: Decodable { let type: String; let activity: PhoneActivity }
     private struct ActivityList: Decodable { let activity: [PhoneActivity] }
-    private struct RoutineList: Decodable { let routines: [PhoneRoutine] }
 
     // These two read-only methods use the core's existing remote call transport.
     func activities(kind: String) async throws -> [PhoneActivity] {
@@ -438,10 +437,10 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         return try JSONDecoder().decode(ActivityList.self, from: Data(json.utf8)).activity
     }
 
-    func routines(bot: String) async throws -> [PhoneRoutine] {
+    func routines(bot: String) async throws -> RoutineListing {
         let params = String(decoding: try JSONEncoder().encode(["bot": bot]), as: UTF8.self)
         let json = try await mapped { try await c.call(method: "routine.list", paramsJson: params) }
-        return try JSONDecoder().decode(RoutineList.self, from: Data(json.utf8)).routines.filter { $0.bot == bot }
+        return try JSONDecoder().decode(RoutineListing.self, from: Data(json.utf8))
     }
 
     func bots() async throws -> [MossPhoneKit.Bot] { try await mapped { try await c.bots().map(Records.bot) } }

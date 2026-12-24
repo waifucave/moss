@@ -248,10 +248,11 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         return CodeDirectory(computers, details, edges, linksAvailable = pairs is JsonArray)
     }
 
-    suspend fun routines(bot: String): List<PhoneRoutine> {
-        val listed = call("routine.list", p("bot" to bot))["routines"] as? JsonArray
+    suspend fun routines(bot: String): RoutineListing {
+        val answer = call("routine.list", p("bot" to bot))
+        val listed = answer["routines"] as? JsonArray
             ?: throw IllegalStateException("Routines unavailable")
-        return listed.mapNotNull { item ->
+        return RoutineListing(listed.mapNotNull { item ->
             if (item["bot"].str() != bot) return@mapNotNull null
             PhoneRoutine(item["id"].str() ?: return@mapNotNull null, bot,
                 clean(item["name"].str() ?: return@mapNotNull null),
@@ -259,7 +260,7 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 item["triggers"].arr().mapNotNull { it["summary"].str()?.let(clean) },
                 item["nextRunAt"].long(), item["pausedWhy"].str()?.let(clean), item["lastRunAt"].long(),
                 item["triggers"].arr().firstOrNull { it["type"].str() == "schedule" }?.get("summary").str()?.let(clean), item["model"].str(), item["effort"].str())
-        }
+        }, answer["away"].arr().mapNotNull { it.str()?.let(clean) })
     }
 
     suspend fun botActivity(kind: String = "bots") = call("activity.list", p("kind" to kind))["activity"].arr().take(4096).mapNotNull { Decode.activity(it, kind) }

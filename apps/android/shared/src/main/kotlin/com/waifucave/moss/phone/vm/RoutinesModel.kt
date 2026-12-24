@@ -18,6 +18,9 @@ import java.util.UUID
 class RoutinesModel(val bot: Bot, internal val client: EngineClient) {
     var routines by mutableStateOf<List<PhoneRoutine>?>(null)
         private set
+    /** Which environments couldn't be asked, as the page says it. */
+    var away by mutableStateOf<String?>(null)
+        private set
     var failed by mutableStateOf(false)
         private set
     /** The routine a change is on its way for. */
@@ -32,7 +35,11 @@ class RoutinesModel(val bot: Bot, internal val client: EngineClient) {
 
     suspend fun load() {
         failed = false
-        try { routines = client.routines(bot.id).filter { it.bot == bot.id } }
+        try {
+            val listed = client.routines(bot.id)
+            routines = listed.routines.filter { it.bot == bot.id }
+            away = listed.awayWords
+        }
         catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true; routines = null }
     }
     suspend fun run(r: PhoneRoutine) {

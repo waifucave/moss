@@ -367,6 +367,21 @@ public struct PhoneActivity: Decodable, Hashable, Sendable {
     public let since: Int64
 }
 
+/// What `routine.list` answers for one bot.
+public struct RoutineListing: Decodable, Sendable {
+    public var routines: [PhoneRoutine]
+    /// The environments that couldn't be asked now: their routines aren't in the list.
+    public var away: [String]?
+    public init(routines: [PhoneRoutine], away: [String]? = nil) { self.routines = routines; self.away = away }
+
+    /// The line under the list, when an environment is away.
+    static func words(_ away: [String]) -> String? {
+        guard !away.isEmpty else { return nil }
+        let names = away.map(Sealed.visible).formatted(.list(type: .and).locale(Locale(identifier: "en")))
+        return away.count == 1 ? "\(names) is off. Its routines aren't shown here." : "\(names) are off. Their routines aren't shown here."
+    }
+}
+
 public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     public struct Trigger: Decodable, Sendable {
         public let summary: String

@@ -1065,11 +1065,12 @@ public actor CoreEngineClient: EngineClient {
         app == .moss ? activity.mapValues(\.state) : [:]
     }
 
-    public func routines(bot: String) async throws -> [PhoneRoutine] {
+    public func routines(bot: String) async throws -> RoutineListing {
         let c = try await link()
-        let list = try await c.routines(bot: bot)
+        var list = try await c.routines(bot: bot)
         guard conn === c else { throw RoutineListUnavailable() }
-        return list.filter { $0.bot == bot }
+        list.routines.removeAll { $0.bot != bot }
+        return list
     }
 
     public func bots() async throws -> [Bot] {

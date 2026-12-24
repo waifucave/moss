@@ -1036,7 +1036,7 @@ class CoreEngineClient(
         page.items.mapNotNull { Typed.message(it, true, ::deviceName)?.let(questions::answered) } to next?.takeIf { page.hasMore }
     }
 
-    override suspend fun routines(bot: String): List<PhoneRoutine> = io { calls.routines(bot) }
+    override suspend fun routines(bot: String): RoutineListing = io { calls.routines(bot) }
     override suspend fun botActivity(): List<BotActivity> = io { calls.botActivity() }
     override suspend fun bots(): List<Bot> = io { c().bots().map { Typed.bot(it).also(::remember) } }
     override suspend fun botSummaries(): List<BotSummary> = io { c().botSummaries().map(Typed::summary) }
